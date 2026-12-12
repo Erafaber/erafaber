@@ -9,7 +9,7 @@ import { RULES, START } from '../server/rules.js';
 import { plotOrigin } from '../server/config.js';
 
 const PORT = 3221;
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mundo-e2e-'));
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-e2e-'));
 const dataFile = path.join(tmp, 'world.json');
 let srv;
 
@@ -133,7 +133,7 @@ test('e2e: WebSocket join, order, MCP calls and live updates', async () => {
   // a bad command answers with an error and keeps the socket open
   ws.send(JSON.stringify({ t: 'order', unitIds: ['nope'], order: { type: 'idle' } }));
   const err = await box.waitFor((m) => m.t === 'error');
-  assert.match(err.message, /unidade não é sua/, 'browser errors are in Portuguese');
+  assert.match(err.message, /not one of your units/, 'browser errors are shown as the world wrote them');
   // inherited Object names are not commands: ignored silently, no error, socket still works
   const errorsBefore = box.msgs.filter((m) => m.t === 'error').length;
   for (const t of ['constructor', 'toString', 'hasOwnProperty', '__proto__', '__defineGetter__', 'valueOf']) ws.send(JSON.stringify({ t }));

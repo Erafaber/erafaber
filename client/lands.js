@@ -261,7 +261,7 @@ export class LandLayer {
     const c = new THREE.Mesh(cg, glowMat);
     c.position.set(S / 2, 0.01, S / 2);
     e.group.add(c);
-    e.group.add(this._sign(e, S, '#ffd76a', false, { ownerId: null, name: 'Cratera', ownerName: null, id: GEO.CRATER, crater: true }));
+    e.group.add(this._sign(e, S, '#ffd76a', false, { ownerId: null, name: 'Crater', ownerName: null, id: GEO.CRATER, crater: true }));
   }
 
   _sign(e, S, color, mine, plot) {
@@ -276,7 +276,7 @@ export class LandLayer {
     g.fillStyle = color;
     g.beginPath(); g.roundRect(22, 26, 18, 108, 9); g.fill();
     g.textAlign = 'center';
-    const title = plot.crater ? 'Cratera' : plot.name || (plot.ownerId ? `Terra de ${plot.ownerName || '?'}` : 'Terra livre');
+    const title = plot.crater ? 'Crater' : plot.name || (plot.ownerId ? `${plot.ownerName || '?'}'s land` : 'Free land');
     g.fillStyle = '#ffffff';
     let size = 46;
     g.font = `800 ${size}px system-ui, sans-serif`;
@@ -284,9 +284,9 @@ export class LandLayer {
     g.fillText(title, 270, 72);
     g.fillStyle = '#d9d2c3';
     let sub;
-    if (plot.crater) sub = 'pública · ouro e cristal';
-    else if (!plot.ownerId) sub = 'aguardando dono';
-    else sub = `${mine ? 'Sua terra' : plot.ownerName || '?'}${plot.era ? ' · ' + plot.era : ''}${plot.truce ? ' · trégua' : ''}`;
+    if (plot.crater) sub = 'public · gold and crystal';
+    else if (!plot.ownerId) sub = 'awaiting an owner';
+    else sub = `${mine ? 'Your land' : plot.ownerName || '?'}${plot.era ? ' · ' + plot.era : ''}${plot.truce ? ' · truce' : ''}`;
     // shrink the subtitle to fit before cutting it (and then cut with an ellipsis)
     let subSize = 27;
     g.font = `600 ${subSize}px system-ui, sans-serif`;

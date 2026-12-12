@@ -1,12 +1,11 @@
 // Regression tests for the v2 review fixes (land reclaim, escrow vs storage, tree walls,
-// Portuguese errors, part HP, get_world targets, units in the way, memory, refunds, state deltas,
+// browser error pass-through, part HP, get_world targets, units in the way, memory, refunds, state deltas,
 // support on pointed tops).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World, PLANT_SPACING, LAND_COLORS } from '../server/world.js';
 import { plotOrigin, plotAt, CONFIG } from '../server/config.js';
 import { UNITS, STORAGE, NODES, STRENGTH, PART, partCost, partMaxHp, bagTotal } from '../server/rules.js';
-import { toPortuguese } from '../server/errors-pt.js';
 import { worldOverview } from '../server/mcp.js';
 import { makeIpLimiter, playerMessage } from '../server/index.js';
 import { StateEncoder, applyState } from '../server/state-delta.js';
@@ -186,28 +185,17 @@ test('saplings do not block and trees cannot be planted close enough to make a w
   assert.ok(oa);
 });
 
-// ---------- 4. Portuguese errors for the browser ----------
+// ---------- 4. Errors reach the browser as written ----------
 
-test('world errors are translated to Portuguese for the browser', () => {
+test('world errors reach the browser unchanged and read well to a player', () => {
   const cases = [
-    ['No free housing: 3 settlers for 3 places. Build a bed (cost 6 plank, 6 fiber) to house one more', /moradia/],
-    ['Harvesting coal_vein needs tool tier 1; your land has 0. Craft stone_tools first', /ferramentas de pedra/],
-    ['Land 11 is in truce (its owner is offline) and cannot be raided now', /trégua/],
-    ['The bed overlaps node n454 (bush) at local (3, 4)', /cama.*arbusto/i],
-    ['Unit "u486" is not one of your units', /não é sua/],
-    ['Not enough materials to craft plank x2: missing 4 wood (needs 4 wood)', /Faltam materiais.*madeira/],
-    ['Your land already has 24 nodes (max 24); remove one first', /recursos/],
+    ['No free housing: 3 settlers for 3 places. Build a bed (cost 6 plank, 6 fiber) to house one more', /housing/],
+    ['Unit "u486" is not one of your units', /not one of your units/],
   ];
-  for (const [en, pt] of cases) {
-    const out = toPortuguese(en);
-    assert.match(out, pt, `${en} → ${out}`);
-    assert.doesNotMatch(out, /\b(the|your|needs|land)\b/i, `still English: ${out}`);
-  }
-  assert.match(toPortuguese('something new and unexpected'), /Não foi possível/);
-  // index.js keeps its own Portuguese errors as they are
-  assert.equal(playerMessage(Object.assign(new Error('Posição inválida.'), { pt: true })), 'Posição inválida.');
-  assert.match(playerMessage(new Error('Unit "u1" is not one of your units')), /não é sua/);
-  // every real world error from a UI action gets a specific translation (not the generic one)
+  for (const [msg, re] of cases) assert.match(playerMessage(new Error(msg)), re);
+  assert.equal(playerMessage(new Error('Invalid position.')), 'Invalid position.');
+  assert.equal(playerMessage(undefined), 'Something went wrong.');
+  // every real world error from a UI action is a readable English sentence (no Portuguese, no empty text)
   const { w, a } = setup();
   const msgs = [];
   const tryIt = (fn) => { try { fn(); } catch (e) { msgs.push(e.message); } };
@@ -218,7 +206,10 @@ test('world errors are translated to Portuguese for the browser', () => {
   tryIt(() => w.orderUnits(a.id, [unitsOf(w, a)[0].id], { type: 'raid', plotId: a.plotId }));
   tryIt(() => w.market.acceptOffer(a.id, 'offer-x'));
   assert.equal(msgs.length, 6);
-  for (const m of msgs) assert.doesNotMatch(toPortuguese(m), /Não foi possível fazer isso/, m);
+  for (const m of msgs) {
+    assert.match(m, /^[A-Z`"a-z]/, m);
+    assert.equal(playerMessage(new Error(m)), m);
+  }
 });
 
 // ---------- 5. part HP has an area floor ----------
@@ -461,7 +452,7 @@ test('raid notice names materials in lowercase mid-sentence', () => {
   w.players.get(b.id).stock = { iron: 8, iron_ore: 2 };
   w.orderUnits(a.id, [unitsOf(w, a)[0].id], { type: 'raid', plotId: b.plotId });
   run(w, 45);
-  const n = log.find((e) => e.kind === 'notice' && /saqueada/.test(e.text));
+  const n = log.find((e) => e.kind === 'notice' && /was raided/.test(e.text));
   assert.ok(n, 'a raid notice');
-  assert.equal(n.text, 'Sua terra foi saqueada: 8 ferro, 2 minério de ferro.');
+  assert.equal(n.text, 'Your land was raided: 8 iron, 2 iron ore.');
 });

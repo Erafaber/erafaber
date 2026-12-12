@@ -1,7 +1,7 @@
 // WebSocket connection with automatic reconnection. Protocol: SPEC.md "WebSocket protocol".
 
-const TOKEN_KEY = 'mundo-ia.token';
-const NAME_KEY = 'mundo-ia.name';
+const TOKEN_KEY = 'erafaber.token';
+const NAME_KEY = 'erafaber.name';
 
 export const storage = {
   get token() { try { return localStorage.getItem(TOKEN_KEY) || null; } catch { return null; } },
@@ -10,8 +10,8 @@ export const storage = {
   set name(v) { try { localStorage.setItem(NAME_KEY, v); } catch {} },
   flag(key, v) {
     try {
-      if (v === undefined) return localStorage.getItem('mundo-ia.' + key) === '1';
-      localStorage.setItem('mundo-ia.' + key, v ? '1' : '0');
+      if (v === undefined) return localStorage.getItem('erafaber.' + key) === '1';
+      localStorage.setItem('erafaber.' + key, v ? '1' : '0');
     } catch {}
     return false;
   },
@@ -65,7 +65,7 @@ export class Net {
           case 'land': this.h.land?.(msg.land); break;
           case 'market': this.h.market?.(msg.offers); break;
           case 'event': this.h.event?.(msg); break;
-          case 'error': this.h.error?.(msg.message || 'Erro desconhecido'); break;
+          case 'error': this.h.error?.(msg.message || 'Unknown error'); break;
         }
       } catch (err) {
         console.error('handler failed for', msg.t, err);

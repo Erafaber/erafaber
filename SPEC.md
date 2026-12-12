@@ -1,6 +1,7 @@
-# Spec v2 — land control (contract between modules)
+# Erafaber spec — land control (contract between modules)
 
-Working title: "Mundo IA" (will be renamed; keep the name in one constant per module).
+This file describes what the code does today. Where the game is going (serverless, ledger,
+inventions) is in `docs/DESIGN.md` and `ROADMAP.md`; none of that is built yet.
 
 A browser open-world strategy game. Each player **controls a land**, not a character: a
 small fixed plot with natural resources and a few settlers. The player gives orders to
@@ -18,24 +19,22 @@ Design pillars — every decision must respect them:
 5. **Anything can be traded**: materials, tools, weapons, coins and blueprints (AI-made designs).
 6. **The AI never sends executable code.** Everything is declarative, validated and limited.
 
-This file plus `server/rules.js` and `server/config.js` (both already written — read them,
-import from them, do not duplicate their numbers) are the contract. Modules are written by
-different agents in parallel: follow names, formats and signatures exactly. If something is
-ambiguous choose the simplest option and append one line to `NOTES.md` (start a new section
-`## v2`; the lines above it describe the old version and are obsolete).
+This file plus `server/rules.js` and `server/config.js` (read them, import from them, do not
+duplicate their numbers) are the contract. Modules may be written by different agents in
+parallel: follow names, formats and signatures exactly. If something is ambiguous choose the
+simplest option and append one line to `NOTES.md`.
 
 ## Stack and general rules
 
 - Node 26, ESM, plain JavaScript, no build step. Installed deps: `express@5`, `ws@8`,
   `zod@4`, `three@0.187`, `@modelcontextprotocol/server@2`, `@modelcontextprotocol/node@2`.
   No new runtime dependencies.
-- Player-facing text in **Portuguese**. Code, comments, docs, MCP descriptions and error
-  messages for the AI in **English**.
-- The existing code is version 1 (block world with avatars). Reuse what still fits (HTTP/WS
-  plumbing, MCP plumbing, auth, rate limits, rendering setup, HUD style) and delete what does
-  not. No v1 concept survives: blocks, avatars, player HP, triggers, NPC defs.
+- **Everything is English**: the game interface, item, station, unit, need and era names,
+  notices and errors shown to players, MCP descriptions, comments, tests and docs.
+- No concept of the old block-and-avatar version survives: blocks, avatars, player HP,
+  triggers, NPC defs.
 - Port `process.env.PORT || 3000`. Data file `process.env.DATA_FILE || data/world.json`
-  (format `version: 2`; a v1 file is renamed to `*.v1.bak` and ignored).
+  (format `version: 2`; a version 1 file is renamed to `*.v1.bak` and ignored).
 
 ## Files and owners
 
@@ -49,7 +48,7 @@ ambiguous choose the simplest option and append one line to `NOTES.md` (start a 
 | `server/index.js` | Express + WebSocket + tick loop. |
 | `client/*` | Three.js client. |
 | `test/*.test.js` | `node:test` (`npm test`). |
-| `README.md`, `CONTRIBUTING.md`, `LICENSE` | English docs, MIT. |
+| `README.md`, `CONTRIBUTING.md`, `LICENSE`, `BACKLOG.md` | English docs, MIT. |
 
 ## Map
 
@@ -75,7 +74,7 @@ part = { id, shape, material,        // keys of SHAPES / PART_MATERIALS
   rot,                               // yaw in degrees
   gate: bool,                        // a door: the owner's units walk through, everyone else is blocked
   color: '#rrggbb'|null,             // optional paint, free
-  hp, maxHp }                        // maxHp = partCost * STRENGTH[material]
+  hp, maxHp }                        // maxHp = partMaxHp(part) in rules.js (STRENGTH[material] times the larger of the cost and a thin-part area floor; gates get PART.GATE_HP_MULT times)
 
 station = { id, type, x, z, rot (0|90|180|270), hp, text? }   // footprint = STATIONS[type].size, centred at x,z
 
@@ -134,7 +133,9 @@ solid nodes; gates let only their owner's units through. Units do not collide wi
 other. Animals never leave their land; ballistas never move.
 - `gather`: walk to node → harvest until hands full or node empty → walk to own stockpile →
   deliver → repeat. If the node is depleted, switch to the nearest non-empty node of the same
-  type within 14 units, else go idle. Any node in the world may be targeted (expeditions).
+  type within 14 units. If there is none and the node is a food node that regrows (a fruit
+  bush), the unit waits by it in state `'waiting'` until it regrows; otherwise go idle. Any
+  node in the world may be targeted (expeditions).
 - `raid`: walk to that land's stockpile; within `RAID.REACH` grab up to `carry` units
   (highest material tier first) straight out of its stock; then go home and deliver. If the
   way is walled off the unit walks as close as it can and stops (`state: 'blocked'`): the
@@ -174,8 +175,10 @@ fighting. Units look after themselves, no order needed:
 - Needs are frozen while the unit's land is in truce. New units start at `NEEDS.START`.
 - Unit `state` gains `'eating'`, `'drinking'`, `'sleeping'`; `unit.needs` is part of the
   dynamic state. Owners may plant fruit bushes (`START.PLANT_BUSH_COST`) like trees.
-- A save from before this feature gets needs at `START` for every unit and one pond for
-  every claimed land that has no water.
+- A save from before this feature is migrated on load: every unit gets needs at
+  `NEEDS.START`, every claimed land with no pond and no well gets one pond, every land's food
+  is raised to `START.STOCK.food`, and the wild strips and the crater get the `WILD` ponds if
+  they have none.
 
 **Truce.** A land is *online* while its owner has an open WebSocket or made an MCP call in
 the last 5 minutes. `TRUCE.OFFLINE_S` after going offline the land enters truce: its parts,
@@ -270,8 +273,8 @@ Events: `'plot'(plot)` (debounced ~100 ms per plot), `'nodes'([node | {id, remov
 `'land'(playerId)` (that land's private state changed), `'market'()`,
 `'event'(evt)` with `kind`: `'kill'` {unitId, unitName, plotId, byPlotId}, `'hit'` {x, z,
 amount}, `'raid'` {fromPlotId, toPlotId, items}, `'destroyed'` {plotId, what:'part'|'station'},
-`'notice'` {playerId, text} (Portuguese, only for that player: e.g. "Sua terra está sendo
-atacada", "Estoque cheio"), `'join'|'leave'` {playerId, name}, `'truce'` {plotId, on}.
+`'notice'` {playerId, text} (English, only for that player: e.g. "Your land is under
+attack", "Stockpile full"), `'join'|'leave'` {playerId, name}, `'truce'` {plotId, on}.
 
 ## WebSocket protocol (`/ws`, JSON)
 
@@ -280,10 +283,10 @@ Client → server: `{t:'join', name, token?}` then any of
 `{t:'equip', unitId, weapon}`, `{t:'station', type, x, z, rot, text?}`,
 `{t:'removeStation', id}`, `{t:'dismiss', unitId}`,
 `{t:'market', op:'offer'|'accept'|'cancel', ...}`, `{t:'chat', text}`.
-A failed command answers `{t:'error', message}` (Portuguese where the player can fix it).
+A failed command answers `{t:'error', message}` (English).
 
 Server → client: `{t:'welcome', you:{id, token, plotId}, rules: RULES, world: staticState(), land, offers}`,
-`{t:'state', ...dynamicState()}` at `TICK_HZ`, `{t:'plot', plot}`, `{t:'nodes', nodes}`,
+`{t:'state', ...}` at `TICK_HZ` (a delta, see `server/state-delta.js`: `units` new or changed in full, `moves` `[id,x,z,angle,hp,state,needs?]`, `gone`, `shots`, `loot`; `full:true` replaces the set), `{t:'plot', plot}`, `{t:'nodes', nodes}`,
 `{t:'land', land}` (owner only), `{t:'market', offers}`, `{t:'event', ...evt}`,
 `{t:'error', message}`.
 
@@ -297,7 +300,7 @@ Save every 10 s and on SIGINT/SIGTERM.
 
 ## MCP (`server/mcp.js`)
 
-Stateless Streamable HTTP as in v1; `Authorization: Bearer <token>` or `?token=`; every call
+Stateless Streamable HTTP; `Authorization: Bearer <token>` or `?token=`; every call
 does `world.touch(playerId)`. World errors become `isError` results. The `instructions`
 teach the AI the game: it manages one land for its human; coordinates; it must call
 `get_land` and `get_rules` first; parts cost materials by volume so build thin walls and
@@ -316,7 +319,7 @@ what to gather or order settlers to gather it; never wall in the stockpile witho
 | `craft` | `{recipe, times?}` | |
 | `recruit` / `dismiss_unit` / `equip_unit` | | |
 | `order_units` | `{unit_ids, order}` | Same orders as the UI. |
-| `plant_tree` / `remove_node` | | |
+| `plant_tree` / `plant_bush` / `remove_node` | | Plant a tree or a fruit bush (the 23rd tool), or remove a node. |
 | `set_land_info` | `{name?, description?, color?, stockpile?}` | |
 | `save_blueprint` / `list_blueprints` / `place_blueprint` | | |
 | `market_list` / `market_offer` / `market_accept` / `market_cancel` | | Trade for the land. |
@@ -338,10 +341,13 @@ Three.js by importmap, no bundler. A polished top-down 3D strategy view:
 - Selection and orders: click or drag-box to select own units; right-click a node = gather,
   ground = move, enemy unit/part/station = attack, another land's stockpile = raid, own
   stockpile = go home; buttons for guard/idle/equip/dismiss. Order feedback markers.
-- Panels (Portuguese): stock with capacity and era; **Fabricar** (recipes: can make / what is
-  missing); **Recrutar**; **Estações** (place with a ghost preview); **Mercado** (offers, make
-  an offer, accept, cancel, blueprints owned); **Próximos passos** (derived from the rules:
+- Panels (English): **Stockpile** (stock with capacity and era); **Craft** (recipes: can make /
+  what is missing); **Recruit**; **Stations** (place with a ghost preview); **Market** (offers,
+  make an offer, accept, cancel, blueprints owned); **Next steps** (derived from the rules:
   what the land can make now and the nearest things it cannot, with what is missing);
-  **Conectar minha IA** (token masked, copy-ready commands as in v1, example requests);
-  event feed, notices, minimap, chat.
-- Token and name in `localStorage`; auto-reconnect.
+  **Connect my AI** (token masked, copy-ready commands, example requests); event feed,
+  notices, minimap, chat. The verification suite finds these only through `data-testid`
+  attributes (`join-name`, `join-button`, `game-canvas`, `stock-panel`, `btn-next-steps`,
+  `btn-craft`, `btn-recruit`, `btn-stations`, `btn-market`, `btn-connect-ai`, `btn-help`,
+  `panel`, `selection-panel`, `minimap`, `event-feed`), never by visible text.
+- Token and name in `localStorage` (keys `erafaber.*`); auto-reconnect.

@@ -9,7 +9,7 @@ import {
 import { isSolidPart, STOCKPILE_MOVE } from './world.js';
 import { isWaterNode, isPublicWater, ORDER_HOLD_S } from './needs.js';
 
-const GAME = 'Mundo IA';   // working title, kept in one constant
+const GAME = 'Erafaber';   // kept in one constant
 const S = CONFIG.PLOT_SIZE;
 const MAX_ITEM = 100000;
 
@@ -258,7 +258,7 @@ export function needsReport(world, plot, units, stock) {
 }
 
 function buildServer(world, player) {
-  const server = new McpServer({ name: 'mundo-ia', version: '2.0.0' }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: 'erafaber', version: '2.0.0' }, { instructions: INSTRUCTIONS });
   const pid = player.id;
   const tool = (name, description, shape, fn) => {
     // strictObject: unknown fields (e.g. plotId) are validation errors

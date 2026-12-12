@@ -9,7 +9,6 @@ import { CONFIG, CRATER_PLOT, plotOrigin, plotAt } from '../server/config.js';
 import { NEEDS, NEED_KINDS, NODES, START, STATIONS, STORAGE, TRUCE, UNITS, RAID } from '../server/rules.js';
 import { StateEncoder, applyState } from '../server/state-delta.js';
 import { needsReport } from '../server/mcp.js';
-import { toPortuguese } from '../server/errors-pt.js';
 
 const DT = 0.1;
 function run(w, seconds, dt = DT) { for (let i = 0, n = Math.round(seconds / dt); i < n; i++) w.tick(dt); }
@@ -104,7 +103,7 @@ test('no food in stock: the owner is told, the unit keeps working hungry, starve
   w.orderUnits(a.id, [u.id], { type: 'gather', nodeId: tree.id });
   u.needs.hunger = 1;
   run(w, 3);
-  const noFood = log.filter((e) => e.kind === 'notice' && e.playerId === a.id && /comida/i.test(e.text));
+  const noFood = log.filter((e) => e.kind === 'notice' && e.playerId === a.id && /food/i.test(e.text));
   assert.equal(noFood.length, 1, 'one (rate-limited) notice');
   assert.equal(u._care, null, 'did not walk to an empty stockpile');
   assert.equal(u.order.type, 'gather');
@@ -113,16 +112,16 @@ test('no food in stock: the owner is told, the unit keeps working hungry, starve
   u.hp = 30;
   run(w, 10);
   near(u.hp, 30 - NEEDS.hunger.zeroDamagePerS * 10, 0.06, 'starvation damage');
-  assert.ok(log.some((e) => e.kind === 'notice' && /morrendo de fome/.test(e.text)));
+  assert.ok(log.some((e) => e.kind === 'notice' && /dying of hunger/.test(e.text)));
   u.hp = 1;
   until(w, () => !w.units.has(u.id), 5, 'death');
   const kill = log.find((e) => e.kind === 'kill' && e.unitId === u.id);
   assert.equal(kill.cause, 'hunger');
   assert.equal(kill.byPlotId, null);
   assert.equal(p.stats.losses, 1);
-  assert.ok(log.some((e) => e.kind === 'notice' && /morreu de fome/.test(e.text)));
+  assert.ok(log.some((e) => e.kind === 'notice' && /died of hunger/.test(e.text)));
   run(w, 60);
-  assert.equal(log.filter((e) => e.kind === 'notice' && e.playerId === a.id && /Sem comida/.test(e.text)).length >= 1, true);
+  assert.equal(log.filter((e) => e.kind === 'notice' && e.playerId === a.id && /No food/.test(e.text)).length >= 1, true);
 });
 
 test('thirst at 0 kills faster (cause thirst)', () => {
@@ -182,7 +181,7 @@ test('no water on the land: a notice, settlers walk to a wild pond (never a fore
   const [u] = settlers(a);
   u.needs.thirst = 20;
   run(w, 0.2);
-  assert.ok(log.some((e) => e.kind === 'notice' && e.playerId === a.id && /não tem água/.test(e.text)));
+  assert.ok(log.some((e) => e.kind === 'notice' && e.playerId === a.id && /has no water/.test(e.text)));
   const target = w.nodes.get(u._care.nodeId);
   assert.equal(target.type, 'pond');
   assert.ok(target.plotId === null || target.plotId === CRATER_PLOT, 'a wild or crater pond');
@@ -263,7 +262,7 @@ test('at 0 energy a settler collapses where it stands for zeroSleepS, then resum
   run(w, 0.2);
   assert.equal(u.state, 'sleeping');
   assert.equal(u._care.kind, 'collapse');
-  assert.ok(log.some((e) => e.kind === 'notice' && /desmaiou/.test(e.text)));
+  assert.ok(log.some((e) => e.kind === 'notice' && /collapsed/.test(e.text)));
   const x = u.x, z = u.z;
   run(w, NEEDS.energy.zeroSleepS - 1);
   assert.equal(u.state, 'sleeping');
@@ -381,7 +380,7 @@ test('get_land needs report: water, food and plain problems', () => {
 });
 
 test('an old version-2 save gets needs at START and a pond on every claimed land without water', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mundo-needs-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-needs-'));
   const file = path.join(dir, 'world.json');
   try {
     const w = new World({ dataFile: file, seed: 5 });
@@ -613,7 +612,7 @@ test('the last water source cannot be removed: no well removal without a pond', 
   const wx = pond.x - o.x < 12 ? 20 : 4, wz = pond.z - o.z < 12 ? 20 : 4;
   const well = w.buildStation(a.id, { type: 'well', x: wx, z: wz });
   w.removeNode(a.id, pond.id);
-  assert.throws(() => w.removeStation(a.id, well.id), (e) => /build another well first/.test(e.message) && /construa outro poço/.test(toPortuguese(e.message)));
+  assert.throws(() => w.removeStation(a.id, well.id), (e) => /build another well first/.test(e.message) && /water source/.test(e.message));
   assert.equal(w.getPlot(a.plotId).stations.some((s) => s.id === well.id), true);
   // with a second water source the well may go
   const pond2 = w._newNode('pond', o.x + 12, o.z + 4, a.plotId);
@@ -628,9 +627,9 @@ test('a need death gives one notice with the advice', () => {
   u.needs.thirst = 0; u._careCd.thirst = 1e9; u.hp = 0.5;
   run(w, 1);
   assert.equal(w.units.has(u.id), false);
-  const notes = log.filter((e) => e.kind === 'notice' && e.playerId === a.id && /morreu de sede/.test(e.text));
+  const notes = log.filter((e) => e.kind === 'notice' && e.playerId === a.id && /died of thirst/.test(e.text));
   assert.equal(notes.length, 1);
-  assert.match(notes[0].text, /precisa de água/);
+  assert.match(notes[0].text, /needs water/);
 });
 
 test('after collapsing away from home a settler goes home to finish its sleep', () => {
@@ -668,7 +667,7 @@ test('balance: a fresh land with nobody on the bushes does not starve in 30 minu
 });
 
 test('a save from before needs: the land\'s food is topped up to START.STOCK.food', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mundo-needs-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-needs-'));
   const file = path.join(dir, 'world.json');
   try {
     const w = new World({ dataFile: file, seed: 5 });
@@ -726,7 +725,7 @@ test('the starting stock leaves 120 units of room in the stockpile (food does no
   assert.ok(ls.cap - ls.used >= 120, `room ${ls.cap - ls.used}`);
   // two settlers on trees and one on a bush: the pile is not full within the first two minutes
   let full = null;
-  w.on('event', (e) => { if (e.kind === 'notice' && /Estoque cheio/.test(e.text) && full === null) full = w.time; });
+  w.on('event', (e) => { if (e.kind === 'notice' && /Stockpile full/.test(e.text) && full === null) full = w.time; });
   const us = [...w.units.values()].filter((u) => u.plotId === a.plotId);
   const ns = nodesOn(w, a.plotId);
   w.orderUnits(a.id, [us[0].id, us[1].id], { type: 'gather', nodeId: ns.find((n) => n.type === 'tree').id });

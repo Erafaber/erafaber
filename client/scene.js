@@ -16,6 +16,7 @@ export class World3D {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.92;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.domElement.setAttribute('data-testid', 'game-canvas');
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();

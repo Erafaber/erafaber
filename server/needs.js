@@ -95,7 +95,7 @@ export const needMethods = {
       // exhausted: collapses where it stands, whatever it was doing (a bed it was walking to is freed)
       this._careEnd(u);
       u._care = { need: 'energy', kind: 'collapse', t: 0, act: 0, acting: true };
-      this._notice(u.ownerId, `collapse:${u.id}`, `${u.name} desmaiou de cansaço e está dormindo onde caiu.`, DYING_NOTICE_S);
+      this._notice(u.ownerId, `collapse:${u.id}`, `${u.name} collapsed from tiredness and is sleeping where they fell.`, DYING_NOTICE_S);
     }
     let cause = null;
     for (const k of ['hunger', 'thirst']) {
@@ -105,7 +105,7 @@ export const needMethods = {
     }
     if (!cause) return false;
     if (u.hp <= 0) { this._killUnit(u, null, cause); return true; }
-    this._notice(u.ownerId, `dying:${u.id}`, cause === 'thirst' ? `${u.name} está morrendo de sede!` : `${u.name} está morrendo de fome!`, DYING_NOTICE_S);
+    this._notice(u.ownerId, `dying:${u.id}`, cause === 'thirst' ? `${u.name} is dying of thirst!` : `${u.name} is dying of hunger!`, DYING_NOTICE_S);
     return false;
   },
 
@@ -231,7 +231,7 @@ export const needMethods = {
     if (!player) return null;
     if (!(player.stock.food > 0)) {
       u._careCd.hunger = NO_FOOD_RETRY_S;
-      this._notice(u.ownerId, 'no-food', 'Sem comida no estoque: suas unidades estão com fome. Colete frutas dos arbustos ou plante mais arbustos.', NOTICE_S);
+      this._notice(u.ownerId, 'no-food', 'No food in the stockpile: your units are hungry. Pick fruit from the bushes or plant more bushes.', NOTICE_S);
       return null;
     }
     const sp = this._stockpileWorld(u.plotId);
@@ -240,7 +240,7 @@ export const needMethods = {
 
   _planDrink(u) {
     const own = this._landWater(u.plotId);
-    if (!own.length) this._notice(u.ownerId, 'no-water', 'Sua terra não tem água: as unidades com sede precisam andar até uma lagoa selvagem. Construa um poço.', NOTICE_S);
+    if (!own.length) this._notice(u.ownerId, 'no-water', 'Your land has no water: thirsty units must walk to a wild pond. Build a well.', NOTICE_S);
     const sources = own.slice();
     if (u.kind !== 'animal') {   // a guard dog never leaves its land
       for (const n of this.nodes.values()) if (isPublicWater(n)) sources.push({ kind: 'pond', id: n.id, x: n.x, z: n.z });
@@ -315,7 +315,7 @@ export const needMethods = {
           c.act -= def.eatS;
           const player = this.players.get(u.ownerId);
           if (!player || !(player.stock.food > 0)) {
-            this._notice(u.ownerId, 'no-food', 'Sem comida no estoque: suas unidades estão com fome. Colete frutas dos arbustos ou plante mais arbustos.', NOTICE_S);
+            this._notice(u.ownerId, 'no-food', 'No food in the stockpile: your units are hungry. Pick fruit from the bushes or plant more bushes.', NOTICE_S);
             this._careEnd(u, NO_FOOD_RETRY_S);
             return;
           }

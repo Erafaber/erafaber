@@ -1,12 +1,12 @@
-// HTML interface: login, land card, toolbar + drawer panels (Próximos passos, Fabricar,
-// Recrutar, Estações, Mercado), selection/inspection card, event feed + chat, minimap,
-// help card and the "Conectar minha IA" panel.
+// HTML interface: join screen, land card, toolbar + drawer panels (Next steps, Craft,
+// Recruit, Stations, Market), selection/inspection card, event feed + chat, minimap,
+// help card and the "Connect my AI" panel.
 import { $, esc, bagChips, bagPlain, bagTotal, bagTimes, itemName, itemColor, stationName, nodeName, unitKindName,
-  statePt, ORDER_PT, GEO, plotOrigin, rules, GAME_NAME, needKinds, needLevel, NEED_COLOR, NEED_ICON } from './util.js';
+  stateLabel, ORDER_LABEL, GEO, plotOrigin, rules, GAME_NAME, needKinds, needLevel, NEED_COLOR, NEED_ICON } from './util.js';
 import { landInfo, nextSteps, needTips, catalog, howToGet, stationWhy, kindLabel } from './advisor.js';
 import { storage } from './net.js';
 
-const TABS = { passos: 'Próximos passos', fabricar: 'Fabricar', recrutar: 'Recrutar', estacoes: 'Estações', mercado: 'Mercado' };
+const TABS = { steps: 'Next steps', craft: 'Craft', recruit: 'Recruit', stations: 'Stations', market: 'Market' };
 const KIND_ICON = { settler: 'C', animal: 'G', ballista: 'B' };
 // Same limit as MARKET.MAX_BLUEPRINTS_PER_OFFER in server/market.js (the server checks it too).
 const MAX_BLUEPRINTS_PER_OFFER = 3;
@@ -38,21 +38,21 @@ export class Hud {
   showLogin(defaultName, hasToken, onSubmit) {
     const input = $('name-input');
     input.value = defaultName || '';
-    $('login-resume').textContent = hasToken ? 'Você já tem uma terra salva neste navegador — entre para continuar de onde parou.' : '';
+    $('login-resume').textContent = hasToken ? 'You already have a land saved in this browser: join to pick up where you left off.' : '';
     $('login').classList.remove('hidden');
     setTimeout(() => input.focus(), 50);
     $('login-form').onsubmit = (e) => {
       e.preventDefault();
       const name = input.value.trim().slice(0, 20);
-      if (!name) { $('login-error').textContent = 'Digite um nome.'; return; }
-      $('login-error').textContent = 'Conectando…';
+      if (!name) { $('login-error').textContent = 'Enter a name.'; return; }
+      $('login-error').textContent = 'Connecting…';
       if (this.submitted && name === this.submittedName) return;
       this.submitted = true;
       this.submittedName = name;
       onSubmit(name);
     };
   }
-  loginError(msg) { $('login-error').textContent = msg; if (msg !== 'Conectando…') this.submitted = false; }
+  loginError(msg) { $('login-error').textContent = msg; if (msg !== 'Connecting…') this.submitted = false; }
   hideLogin() {
     $('login').classList.add('hidden');
     $('login-error').textContent = '';
@@ -60,7 +60,7 @@ export class Hud {
     if (!storage.flag('helpSeen')) this.toggleHelp(true);
   }
   get loginVisible() { return !$('login').classList.contains('hidden'); }
-  setConnected(ok) { $('conn').textContent = 'Reconectando…'; $('conn').classList.toggle('hidden', ok); }
+  setConnected(ok) { $('conn').textContent = 'Reconnecting…'; $('conn').classList.toggle('hidden', ok); }
   showBanner(text) { $('conn').textContent = text; $('conn').classList.remove('hidden'); }
 
   // ---------- data ----------
@@ -90,11 +90,11 @@ export class Hud {
   info() { return landInfo(rules(), this.land, this.myPlot, this.myUnits, { ponds: this.a.pondCount?.() ?? null }); }
 
   landName(plotId) {
-    if (plotId === this.me.plotId) return 'sua terra';
-    if (plotId === GEO.CRATER) return 'a Cratera';
+    if (plotId === this.me.plotId) return 'your land';
+    if (plotId === GEO.CRATER) return 'the Crater';
     const p = this.plots.get(plotId);
-    if (!p) return plotId == null || plotId < 0 ? 'terra selvagem' : `terra #${plotId + 1}`;
-    return p.name || (p.ownerName ? `terra de ${p.ownerName}` : `terra #${plotId + 1}`);
+    if (!p) return plotId == null || plotId < 0 ? 'the wilds' : `land #${plotId + 1}`;
+    return p.name || (p.ownerName ? `${p.ownerName}'s land` : `land #${plotId + 1}`);
   }
   plotColor(plotId) { return this.plots.get(plotId)?.color || '#cccccc'; }
 
@@ -111,9 +111,9 @@ export class Hud {
   _renderLand() {
     const R = rules(), plot = this.myPlot, info = this.info();
     $('land-swatch').style.background = plot.color || '#888';
-    const nm = plot.name || `Terra de ${plot.ownerName || this.me.name || '?'}`;
+    const nm = plot.name || `${plot.ownerName || this.me.name || '?'}'s land`;
     if ($('land-name').textContent !== nm) $('land-name').textContent = nm;
-    $('land-era').textContent = `${plot.era || 'Coleta'}${plot.truce ? ' · em trégua' : ''}`;
+    $('land-era').textContent = `${plot.era || 'Gathering'}${plot.truce ? ' · truce' : ''}`;
     const frac = info.cap ? info.used / info.cap : 0;
     $('cap-fill').style.width = `${Math.min(100, frac * 100).toFixed(1)}%`;
     $('cap-fill').classList.toggle('full', frac >= 0.9);
@@ -121,15 +121,15 @@ export class Hud {
     const keys = Object.keys(info.stock).filter((k) => info.stock[k] > 0)
       .sort((a, b) => (R.MATERIALS[a]?.tier ?? 9) - (R.MATERIALS[b]?.tier ?? 9) || itemName(a).localeCompare(itemName(b)));
     const html = keys.length ? keys.map((k) => `<div class="stock-item${itemName(k).length > 13 ? ' wide' : ''}${(info.stock[k] > (this.prevStock[k] || 0) && this._stockInit) ? ' flash' : ''}" title="${esc(itemName(k))}"><i style="background:${esc(itemColor(k))}"></i><span>${esc(itemName(k))}</span><b>${info.stock[k]}</b></div>`).join('')
-      : '<div class="stock-empty muted">Estoque vazio — mande colonos coletar.</div>';
+      : '<div class="stock-empty muted">Stockpile empty: send settlers to gather.</div>';
     const key = keys.map((k) => k + info.stock[k]).join();
     if (key !== this._stockKey) { $('stock-grid').innerHTML = html; this._stockKey = key; }
     this.prevStock = { ...info.stock };
     this._stockInit = true;
-    const tool = info.toolTier >= 2 ? 'ferro' : info.toolTier >= 1 ? 'pedra' : 'mãos';
-    $('st-tool').innerHTML = `Ferramentas: <b>${tool}</b>`;
-    $('st-house').innerHTML = `Colonos: <b>${info.settlers}/${info.housing}</b>`;
-    $('st-units').innerHTML = `Unidades: <b>${info.units}/${R.UNITS.MAX_PER_LAND}</b>`;
+    const tool = info.toolTier >= 2 ? 'iron' : info.toolTier >= 1 ? 'stone' : 'hands';
+    $('st-tool').innerHTML = `Tools: <b>${tool}</b>`;
+    $('st-house').innerHTML = `Settlers: <b>${info.settlers}/${info.housing}</b>`;
+    $('st-units').innerHTML = `Units: <b>${info.units}/${R.UNITS.MAX_PER_LAND}</b>`;
     // single most useful next step
     const ns = nextSteps(R, info, this.myUnits);
     const warns = needTips(R, info, this.myUnits);
@@ -138,10 +138,10 @@ export class Hud {
     else if (ns.tips[0]) goal = esc(ns.tips[0].text);
     else if (ns.later[0]) {
       const c = ns.later[0];
-      const miss = c.reasons[0]?.text || (c.missingList[0] ? `faltam ${c.missingList[0].amount} ${itemName(c.missingList[0].item)} (${c.missingList[0].how.text})` : '');
+      const miss = c.reasons[0]?.text || (c.missingList[0] ? `missing ${c.missingList[0].amount} ${itemName(c.missingList[0].item)} (${c.missingList[0].how.text})` : '');
       goal = `${kindLabel(c)} <b>${esc(c.name)}</b>: ${esc(miss)}`;
     }
-    const gh = goal ? `<div class="lbl">${warns.length ? 'Atenção' : 'Próximo passo'}</div>${goal}` : '';
+    const gh = goal ? `<div class="lbl">${warns.length ? 'Attention' : 'Next step'}</div>${goal}` : '';
     if (gh !== this._goalKey) { $('next-goal').innerHTML = gh; this._goalKey = gh; }
     $('next-goal').classList.toggle('warn', warns.length > 0);
   }
@@ -150,7 +150,7 @@ export class Hud {
   _setupToolbar() {
     for (const b of document.querySelectorAll('#toolbar [data-tab]')) b.onclick = () => this.openTab(this.tab === b.dataset.tab ? null : b.dataset.tab);
     $('drawer-close').onclick = () => this.openTab(null);
-    $('next-goal').onclick = () => this.openTab('passos');
+    $('next-goal').onclick = () => this.openTab('steps');
     $('btn-home').onclick = () => this.a.home();
     $('drawer-body').addEventListener('click', (e) => {
       const el = e.target.closest('[data-act]');
@@ -165,6 +165,7 @@ export class Hud {
     this.tab = tab;
     for (const b of document.querySelectorAll('#toolbar [data-tab]')) b.classList.toggle('on', b.dataset.tab === tab);
     $('drawer').classList.toggle('hidden', !tab);
+    markPanel($('drawer'), !!tab);
     $('drawer-title').textContent = tab ? TABS[tab] : '';
     this._drawerKey = '';
     this._renderDrawer();
@@ -183,7 +184,7 @@ export class Hud {
     body.innerHTML = html;
     body.scrollTop = scroll;
     this._drawerKey = html;
-    if (this.tab === 'mercado') this._bindMarketForm();
+    if (this.tab === 'market') this._bindMarketForm();
   }
 
   _act(act, d) {
@@ -192,7 +193,7 @@ export class Hud {
       case 'recruit': this.a.recruit(d.id); break;
       case 'station': {
         const text = d.id === 'sign' ? ($('sign-text')?.value || '').trim().slice(0, 80) : undefined;
-        if (d.id === 'sign' && !text) { this.toast('Escreva o texto da placa primeiro.', 'warn'); $('sign-text')?.focus(); return; }
+        if (d.id === 'sign' && !text) { this.toast('Type the sign text first.', 'warn'); $('sign-text')?.focus(); return; }
         this.a.placeStation(d.id, text);
         break;
       }
@@ -214,91 +215,91 @@ export class Hud {
     if (showAct) {
       if (c.kind === 'recipe') {
         const max = Math.max(1, Math.min(bagTimes(have, c.cost), 99));
-        acts = `<button class="btn btn-small${c.ok ? ' btn-accent' : ''}" data-act="craft" data-id="${c.id}" data-times="1" ${c.ok ? '' : 'disabled'}>Fazer 1</button>`
-          + (c.ok && max > 1 ? `<button class="btn btn-small" data-act="craft" data-id="${c.id}" data-times="${max}">Fazer ${max}</button>` : '');
+        acts = `<button class="btn btn-small${c.ok ? ' btn-accent' : ''}" data-act="craft" data-id="${c.id}" data-times="1" ${c.ok ? '' : 'disabled'}>Make 1</button>`
+          + (c.ok && max > 1 ? `<button class="btn btn-small" data-act="craft" data-id="${c.id}" data-times="${max}">Make ${max}</button>` : '');
       } else if (c.kind === 'station') {
-        acts = `<button class="btn btn-small${c.ok ? ' btn-accent' : ''}" data-act="station" data-id="${c.id}" ${c.ok ? '' : 'disabled'}>Posicionar</button>`;
+        acts = `<button class="btn btn-small${c.ok ? ' btn-accent' : ''}" data-act="station" data-id="${c.id}" ${c.ok ? '' : 'disabled'}>Place</button>`;
       } else {
-        acts = `<button class="btn btn-small${c.ok ? ' btn-accent' : ''}" data-act="recruit" data-id="${c.id}" ${c.ok ? '' : 'disabled'}>Recrutar</button>`;
+        acts = `<button class="btn btn-small${c.ok ? ' btn-accent' : ''}" data-act="recruit" data-id="${c.id}" ${c.ok ? '' : 'disabled'}>Recruit</button>`;
       }
     }
     const reasons = [];
-    if (c.noStation) reasons.push(`precisa de uma <b>${esc(stationName(c.station))}</b> na sua terra`);
-    if (c.maxed && c.kind === 'station') reasons.push(`limite de ${c.max} por terra`);
-    if (c.maxed && c.kind === 'recruit') reasons.push(`limite de ${R.UNITS.MAX_PER_LAND} unidades`);
-    if (c.noHouse) reasons.push(`sem lugar para morar (${info.settlers}/${info.housing}): construa uma <b>${esc(stationName('bed'))}</b>`);
-    if (c.full) reasons.push('não cabe no estoque');
+    if (c.noStation) reasons.push(`needs a <b>${esc(stationName(c.station))}</b> on your land`);
+    if (c.maxed && c.kind === 'station') reasons.push(`limit of ${c.max} per land`);
+    if (c.maxed && c.kind === 'recruit') reasons.push(`limit of ${R.UNITS.MAX_PER_LAND} units`);
+    if (c.noHouse) reasons.push(`no housing left (${info.settlers}/${info.housing}): build a <b>${esc(stationName('bed'))}</b>`);
+    if (c.full) reasons.push('does not fit in the stockpile');
     const how = Object.keys(c.missing || {}).map((k) => {
       const h = howToGet(R, info, k);
       const sold = this.offers.some((o) => o.sellerId !== this.me.id && (o.give?.items?.[k] || 0) > 0);
-      return `<div class="how">Faltam <b>${c.missing[k]} ${esc(itemName(k))}</b>: ${esc(h.text)}${sold ? ' · <a href="#" data-act="tab" data-id="mercado" style="color:var(--accent)">à venda no Mercado</a>' : ''}${h.kind === 'gather' && !h.blocked && R.START.NODES[h.nodeType] ? ` <button class="btn btn-small" data-act="gatherHint" data-node="${h.nodeType}">mostrar</button>` : ''}</div>`;
+      return `<div class="how">Missing <b>${c.missing[k]} ${esc(itemName(k))}</b>: ${esc(h.text)}${sold ? ' · <a href="#" data-act="tab" data-id="market" style="color:var(--accent)">for sale on the Market</a>' : ''}${h.kind === 'gather' && !h.blocked && R.START.NODES[h.nodeType] ? ` <button class="btn btn-small" data-act="gatherHint" data-node="${h.nodeType}">show</button>` : ''}</div>`;
     }).join('');
-    const tag = c.kind === 'station' ? `<span class="tag2">${c.have}/${c.max}</span>` : c.kind === 'recipe' && c.station ? `<span class="tag2">${esc(stationName(c.station))}</span>` : c.kind === 'recipe' ? '<span class="tag2">à mão</span>' : '';
+    const tag = c.kind === 'station' ? `<span class="tag2">${c.have}/${c.max}</span>` : c.kind === 'recipe' && c.station ? `<span class="tag2">${esc(stationName(c.station))}</span>` : c.kind === 'recipe' ? '<span class="tag2">by hand</span>' : '';
     return `<div class="card ${c.ok ? 'ok' : 'off'}">
       <div class="card-head"><span class="name">${esc(c.name)}</span>${tag}</div>
       ${c.why ? `<div class="why">${esc(c.why)}</div>` : ''}
-      <div class="row"><span class="lbl">custa</span>${bagChips(c.cost, have)}</div>
-      ${c.out ? `<div class="row"><span class="lbl">rende</span>${bagChips(c.out)}</div>` : ''}
+      <div class="row"><span class="lbl">costs</span>${bagChips(c.cost, have)}</div>
+      ${c.out ? `<div class="row"><span class="lbl">yields</span>${bagChips(c.out)}</div>` : ''}
       ${reasons.map((r) => `<div class="reason">${r}</div>`).join('')}${how}
       <div class="acts">${acts}</div></div>`;
   }
 
-  _tab_passos() {
+  _tab_steps() {
     const R = rules(), info = this.info();
     const ns = nextSteps(R, info, this.myUnits);
     let h = '';
     if (ns.tips.length) {
-      h += '<div class="sec">Agora</div>';
-      h += ns.tips.map((t) => `<div class="tip${t.warn ? ' warn' : ''}${t.need ? ' need-tip' : ''}">${t.need ? NEED_ICON[t.need] || '' : ''}${esc(t.text)}${t.action === 'selectIdle' ? '<br><button class="btn btn-small" data-act="selectIdle">Selecionar parados</button>' : ''}${t.action === 'tab' ? `<br><button class="btn btn-small" data-act="tab" data-id="${esc(t.tab)}">Ver estações</button>` : ''}${t.node && R.START.NODES[t.node] ? `<br><button class="btn btn-small" data-act="gatherHint" data-node="${esc(t.node)}">mostrar ${esc(nodeName(t.node))}</button>` : ''}</div>`).join('');
+      h += '<div class="sec">Right now</div>';
+      h += ns.tips.map((t) => `<div class="tip${t.warn ? ' warn' : ''}${t.need ? ' need-tip' : ''}">${t.need ? NEED_ICON[t.need] || '' : ''}${esc(t.text)}${t.action === 'selectIdle' ? '<br><button class="btn btn-small" data-act="selectIdle">Select idle</button>' : ''}${t.action === 'tab' ? `<br><button class="btn btn-small" data-act="tab" data-id="${esc(t.tab)}">View stations</button>` : ''}${t.node && R.START.NODES[t.node] ? `<br><button class="btn btn-small" data-act="gatherHint" data-node="${esc(t.node)}">show ${esc(nodeName(t.node))}</button>` : ''}</div>`).join('');
     }
-    h += '<div class="sec">Dá para fazer agora</div>';
-    h += ns.now.length ? ns.now.map((c) => this._card(c, info)).join('') : '<div class="muted" style="font-size:12.5px;margin-bottom:8px">Nada ainda — colete mais materiais.</div>';
-    h += '<div class="sec">Os próximos mais perto</div>';
+    h += '<div class="sec">You can do now</div>';
+    h += ns.now.length ? ns.now.map((c) => this._card(c, info)).join('') : '<div class="muted" style="font-size:12.5px;margin-bottom:8px">Nothing yet: gather more materials.</div>';
+    h += '<div class="sec">Closest next goals</div>';
     h += ns.later.map((c) => this._card(c, info)).join('');
-    h += `<div class="hint" style="margin-top:10px">Construções (casas, muralhas, torres) são feitas pela sua IA com peças livres que custam materiais do estoque. <a href="#" data-act="tab" data-id="mercado" style="color:var(--accent)">Mercado</a> troca o que falta.</div>`;
+    h += `<div class="hint" style="margin-top:10px">Buildings (houses, walls, towers) are made by your AI from free-form parts that cost materials from the stockpile. The <a href="#" data-act="tab" data-id="market" style="color:var(--accent)">Market</a> trades whatever you lack.</div>`;
     return h;
   }
 
-  _tab_fabricar() {
+  _tab_craft() {
     const R = rules(), info = this.info();
     const all = catalog(R, info).filter((c) => c.kind === 'recipe');
     const groups = [null, ...Object.keys(R.STATIONS).filter((s) => Object.values(R.RECIPES).some((r) => r.station === s))];
     return groups.map((st) => {
       const list = all.filter((c) => (c.station || null) === st);
       const has = !st || info.count(st) > 0;
-      const head = st ? `<div class="st-group-head"><span>${esc(stationName(st))}</span><span class="badge ${has ? 'yes' : 'no'}">${has ? 'construída' : 'não construída'}</span></div>`
-        : '<div class="st-group-head"><span>À mão</span></div>';
-      const build = !has ? `<div class="tip warn" style="margin-bottom:7px">Construa uma ${esc(stationName(st))} para fabricar estes itens. <button class="btn btn-small" data-act="tab" data-id="estacoes">Ver estações</button></div>` : '';
+      const head = st ? `<div class="st-group-head"><span>${esc(stationName(st))}</span><span class="badge ${has ? 'yes' : 'no'}">${has ? 'built' : 'not built'}</span></div>`
+        : '<div class="st-group-head"><span>By hand</span></div>';
+      const build = !has ? `<div class="tip warn" style="margin-bottom:7px">Build a ${esc(stationName(st))} to craft these items. <button class="btn btn-small" data-act="tab" data-id="stations">View stations</button></div>` : '';
       return `<div class="st-group">${head}${build}${list.map((c) => this._card(c, info)).join('')}</div>`;
     }).join('');
   }
 
-  _tab_recrutar() {
+  _tab_recruit() {
     const R = rules(), info = this.info();
     const list = catalog(R, info).filter((c) => c.kind === 'recruit');
     const stats = (id) => {
       const u = R.UNITS[id];
       const atk = u.attack || (id === 'settler' ? R.WEAPONS[0] : null);
-      return `<div class="row"><span class="lbl">vida</span>${u.hp} · <span class="lbl" style="margin-left:6px">velocidade</span>${u.speed || 'fixa'}${u.carry ? ` · <span class="lbl" style="margin-left:6px">carrega</span>${u.carry}` : ''}${atk ? ` · <span class="lbl" style="margin-left:6px">dano</span>${atk.damage}` : ''}</div>`;
+      return `<div class="row"><span class="lbl">health</span>${u.hp} · <span class="lbl" style="margin-left:6px">speed</span>${u.speed || 'fixed'}${u.carry ? ` · <span class="lbl" style="margin-left:6px">carries</span>${u.carry}` : ''}${atk ? ` · <span class="lbl" style="margin-left:6px">damage</span>${atk.damage}` : ''}</div>`;
     };
-    const intro = `<div class="tip">Você tem <b>${info.units}/${R.UNITS.MAX_PER_LAND}</b> unidades e <b>${info.settlers}/${info.housing}</b> colonos com lugar para morar. Colonos com <b>${esc(itemName('bow'))}</b> ou <b>${esc(itemName('crossbow'))}</b> viram soldados (selecione-os e use Equipar).</div>`;
+    const intro = `<div class="tip">You have <b>${info.units}/${R.UNITS.MAX_PER_LAND}</b> units and <b>${info.settlers}/${info.housing}</b> settlers with housing. Settlers with a <b>${esc(itemName('bow'))}</b> or <b>${esc(itemName('crossbow'))}</b> become soldiers (select them and use Equip).</div>`;
     return intro + list.map((c) => this._card(c, info).replace('<div class="acts">', stats(c.id) + '<div class="acts">')).join('');
   }
 
-  _tab_estacoes() {
+  _tab_stations() {
     const R = rules(), info = this.info();
     const list = catalog(R, info).filter((c) => c.kind === 'station');
-    let intro = '<div class="tip">Escolha uma estação e clique na sua terra para posicioná-la (<kbd>R</kbd> gira, <kbd>Esc</kbd> cancela). Para remover, clique nela e use Remover.</div>';
+    let intro = '<div class="tip">Pick a station and click on your land to place it (<kbd>R</kbd> rotates, <kbd>Esc</kbd> cancels). To remove one, click it and use Remove.</div>';
     for (const w of needTips(R, info, this.myUnits)) if (w.need !== 'hunger') intro += `<div class="tip warn need-tip">${NEED_ICON[w.need] || ''}${esc(w.text)}</div>`;
     return intro + list.map((c) => {
       let h = this._card(c, info);
       const size = R.STATIONS[c.id].size;
-      h = h.replace('<div class="acts">', `<div class="row"><span class="lbl">tamanho</span>${size[0]}×${size[2]}</div>${c.id === 'sign' ? '<input id="sign-text" class="text-in" maxlength="80" placeholder="Texto da placa">' : ''}<div class="acts">`);
+      h = h.replace('<div class="acts">', `<div class="row"><span class="lbl">size</span>${size[0]}×${size[2]}</div>${c.id === 'sign' ? '<input id="sign-text" class="text-in" maxlength="80" placeholder="Sign text">' : ''}<div class="acts">`);
       return h;
     }).join('');
   }
 
-  _tab_mercado() {
+  _tab_market() {
     const R = rules(), info = this.info();
     const offers = [...this.offers].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     const myName = this.me.name;
@@ -310,13 +311,13 @@ export class Hud {
       const bps = o.give?.blueprints || [];
       const want = o.want?.items || {};
       const acts = [];
-      if (canAccept) acts.push(`<button class="btn btn-small btn-accent" data-act="accept" data-id="${esc(o.id)}" ${Object.keys(want).length && !Object.keys(want).every((k) => (info.stock[k] || 0) >= want[k]) ? 'disabled title="Você não tem o que é pedido"' : ''}>Aceitar</button>`);
-      if (mine) acts.push(`<button class="btn btn-small btn-danger" data-act="cancel" data-id="${esc(o.id)}">Cancelar</button>`);
-      else if (toMe) acts.push(`<button class="btn btn-small btn-danger" data-act="cancel" data-id="${esc(o.id)}">Recusar</button>`);
+      if (canAccept) acts.push(`<button class="btn btn-small btn-accent" data-act="accept" data-id="${esc(o.id)}" ${Object.keys(want).length && !Object.keys(want).every((k) => (info.stock[k] || 0) >= want[k]) ? 'disabled title="You do not have what is asked"' : ''}>Accept</button>`);
+      if (mine) acts.push(`<button class="btn btn-small btn-danger" data-act="cancel" data-id="${esc(o.id)}">Cancel</button>`);
+      else if (toMe) acts.push(`<button class="btn btn-small btn-danger" data-act="cancel" data-id="${esc(o.id)}">Decline</button>`);
       return `<div class="offer${mine ? ' mine' : ''}">
-        <div class="who">${mine ? 'Sua oferta' : `De <b>${esc(o.sellerName)}</b>`}${o.to ? ` · só para <b>${esc(o.to)}</b>` : ''}</div>
-        <div class="row"><span class="lbl">dá</span>${Object.keys(giveItems).length ? bagChips(giveItems) : ''}${bps.map((b) => `<span class="chip" title="Projeto: ${b.partCount} peças, custo ${esc(bagPlain(b.cost))}">▣ ${esc(b.name)}</span>`).join('')}${!Object.keys(giveItems).length && !bps.length ? '<span class="muted">nada</span>' : ''}</div>
-        <div class="row"><span class="lbl">pede</span>${Object.keys(want).length ? bagChips(want, mine ? null : info.stock) : '<span class="muted">nada (presente)</span>'}</div>
+        <div class="who">${mine ? 'Your offer' : `From <b>${esc(o.sellerName)}</b>`}${o.to ? ` · only for <b>${esc(o.to)}</b>` : ''}</div>
+        <div class="row"><span class="lbl">gives</span>${Object.keys(giveItems).length ? bagChips(giveItems) : ''}${bps.map((b) => `<span class="chip" title="Blueprint: ${b.partCount} parts, cost ${esc(bagPlain(b.cost))}">▣ ${esc(b.name)}</span>`).join('')}${!Object.keys(giveItems).length && !bps.length ? '<span class="muted">nothing</span>' : ''}</div>
+        <div class="row"><span class="lbl">wants</span>${Object.keys(want).length ? bagChips(want, mine ? null : info.stock) : '<span class="muted">nothing (a gift)</span>'}</div>
         ${acts.length ? `<div class="acts">${acts.join('')}</div>` : ''}</div>`;
     };
     const others = offers.filter((o) => o.sellerId !== this.me.id), mine = offers.filter((o) => o.sellerId === this.me.id);
@@ -325,27 +326,27 @@ export class Hud {
     const allKeys = Object.keys(R.MATERIALS);
     const opt = (keys, sel, withQty) => `<option value="">— item —</option>` + keys.map((k) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(itemName(k))}${withQty ? ` (${info.stock[k]})` : ''}</option>`).join('');
     const bps = this.land?.blueprints || [];
-    return `<div class="sec">Ofertas abertas (${others.length})</div>
-      ${others.length ? others.map(offerHtml).join('') : '<div class="muted" style="font-size:12.5px">Nenhuma oferta de outros jogadores.</div>'}
-      <div class="sec" style="margin-top:12px">Suas ofertas (${mine.length})</div>
-      ${mine.length ? mine.map(offerHtml).join('') : '<div class="muted" style="font-size:12.5px">Você não tem ofertas abertas.</div>'}
-      <div class="sec" style="margin-top:12px">Nova oferta</div>
+    return `<div class="sec">Open offers (${others.length})</div>
+      ${others.length ? others.map(offerHtml).join('') : '<div class="muted" style="font-size:12.5px">No offers from other players.</div>'}
+      <div class="sec" style="margin-top:12px">Your offers (${mine.length})</div>
+      ${mine.length ? mine.map(offerHtml).join('') : '<div class="muted" style="font-size:12.5px">You have no open offers.</div>'}
+      <div class="sec" style="margin-top:12px">New offer</div>
       <div class="card">
-        <div class="why">Os itens oferecidos saem do seu estoque e ficam guardados até alguém aceitar ou você cancelar.</div>
-        <div class="row"><span class="lbl">Você dá</span></div>
+        <div class="why">Offered items leave your stockpile and are held until someone accepts or you cancel.</div>
+        <div class="row"><span class="lbl">You give</span></div>
         ${f.give.map((r, i) => `<div class="form-row"><select data-f="give" data-i="${i}">${opt(stockKeys, r.item, true)}</select><input type="number" min="1" max="100000" value="${r.n}" data-f="giveN" data-i="${i}"></div>`).join('')}
         <button class="btn btn-small" data-act="addGive">+ item</button>
-        ${bps.length ? `<div class="row" style="margin-top:6px"><span class="lbl">Projetos (até ${MAX_BLUEPRINTS_PER_OFFER})</span></div>${bps.map((b) => `<label class="form-row" style="font-size:12px"><input type="checkbox" data-f="bp" value="${esc(b.id)}" ${f.bps.has(b.id) ? 'checked' : ''}> ${esc(b.name)} <span class="muted">(${b.partCount} peças)</span></label>`).join('')}` : ''}
-        <div class="row" style="margin-top:8px"><span class="lbl">Você pede</span></div>
+        ${bps.length ? `<div class="row" style="margin-top:6px"><span class="lbl">Blueprints (up to ${MAX_BLUEPRINTS_PER_OFFER})</span></div>${bps.map((b) => `<label class="form-row" style="font-size:12px"><input type="checkbox" data-f="bp" value="${esc(b.id)}" ${f.bps.has(b.id) ? 'checked' : ''}> ${esc(b.name)} <span class="muted">(${b.partCount} parts)</span></label>`).join('')}` : ''}
+        <div class="row" style="margin-top:8px"><span class="lbl">You ask</span></div>
         ${f.want.map((r, i) => `<div class="form-row"><select data-f="want" data-i="${i}">${opt(allKeys, r.item, false)}</select><input type="number" min="1" max="100000" value="${r.n}" data-f="wantN" data-i="${i}"></div>`).join('')}
         <button class="btn btn-small" data-act="addWant">+ item</button>
-        <div class="row" style="margin-top:8px"><span class="lbl">Só para (opcional)</span></div>
-        <input class="text-in" data-f="to" maxlength="20" placeholder="nome do jogador" value="${esc(f.to)}">
-        <div class="acts"><button class="btn btn-accent" data-act="offer">Publicar oferta</button></div>
+        <div class="row" style="margin-top:8px"><span class="lbl">Only for (optional)</span></div>
+        <input class="text-in" data-f="to" maxlength="20" placeholder="player name" value="${esc(f.to)}">
+        <div class="acts"><button class="btn btn-accent" data-act="offer">Post offer</button></div>
       </div>
-      <div class="sec" style="margin-top:12px">Seus projetos (${bps.length})</div>
-      ${bps.length ? bps.map((b) => `<div class="card"><div class="card-head"><span class="name">▣ ${esc(b.name)}</span><span class="tag2">${b.partCount} peças</span></div><div class="row"><span class="lbl">custa</span>${bagChips(b.cost, info.stock)}</div><div class="why">por ${esc(b.author || '?')} · peça à sua IA para construí-lo</div></div>`).join('')
-        : '<div class="muted" style="font-size:12.5px">Projetos são construções salvas pela sua IA (ou compradas). Podem ser vendidos aqui.</div>'}`;
+      <div class="sec" style="margin-top:12px">Your blueprints (${bps.length})</div>
+      ${bps.length ? bps.map((b) => `<div class="card"><div class="card-head"><span class="name">▣ ${esc(b.name)}</span><span class="tag2">${b.partCount} parts</span></div><div class="row"><span class="lbl">costs</span>${bagChips(b.cost, info.stock)}</div><div class="why">by ${esc(b.author || '?')} · ask your AI to build it</div></div>`).join('')
+        : '<div class="muted" style="font-size:12.5px">Blueprints are buildings saved by your AI (or bought). They can be sold here.</div>'}`;
   }
 
   _bindMarketForm() {
@@ -362,7 +363,7 @@ export class Hud {
             if (!el.checked) { f.bps.delete(el.value); break; }
             if (!f.bps.has(el.value) && f.bps.size >= MAX_BLUEPRINTS_PER_OFFER) {
               el.checked = false;
-              this.toast(`No máximo ${MAX_BLUEPRINTS_PER_OFFER} projetos por oferta.`, 'warn');
+              this.toast(`At most ${MAX_BLUEPRINTS_PER_OFFER} blueprints per offer.`, 'warn');
               break;
             }
             f.bps.add(el.value);
@@ -380,8 +381,8 @@ export class Hud {
     const bag = (rows) => { const o = {}; for (const r of rows) if (r.item && r.n > 0) o[r.item] = (o[r.item] || 0) + r.n; return o; };
     const gi = bag(f.give), wi = bag(f.want), bps = [...f.bps];
     const has = (o) => Object.keys(o).length > 0;
-    if (!has(gi) && !bps.length && !has(wi)) { this.toast('Escolha o que dar e/ou o que pedir.', 'warn'); return; }
-    if (!has(wi) && !f.to) { this.toast('Um presente (sem pedir nada) precisa de um destinatário.', 'warn'); return; }
+    if (!has(gi) && !bps.length && !has(wi)) { this.toast('Choose what to give and/or what to ask for.', 'warn'); return; }
+    if (!has(wi) && !f.to) { this.toast('A gift (asking for nothing) needs a recipient.', 'warn'); return; }
     const give = {}, want = {};
     if (has(gi)) give.items = gi;
     if (bps.length) give.blueprints = bps;
@@ -416,33 +417,33 @@ export class Hud {
       const carry = bagTotal(u.carry || {});
       const st = u.state === 'blocked' || u.state === 'full';
       const extra = u.weapon ? ` · ${esc(itemName(u.weapon))}` : '';
-      return `<div class="su" data-uid="${esc(u.id)}" title="Clique para centralizar; Shift+clique tira da seleção">
+      return `<div class="su" data-uid="${esc(u.id)}" title="Click to center; Shift+click removes from selection">
         <div class="ico" style="background:${esc(this.plotColor(u.plotId))}">${KIND_ICON[u.kind] || '?'}</div>
         <div class="info"><div class="nm">${esc(u.name || unitKindName(u.kind))}${extra}</div>
-        <div class="st${st ? ' bad' : ''}">${u.order?.type && u.order.type !== 'idle' ? `${esc(ORDER_PT[u.order.type] || u.order.type)} · ` : ''}${esc(statePt(u.state))}${carry ? ` · leva ${carry}` : ''}</div>
+        <div class="st${st ? ' bad' : ''}">${u.order?.type && u.order.type !== 'idle' ? `${esc(ORDER_LABEL[u.order.type] || u.order.type)} · ` : ''}${esc(stateLabel(u.state))}${carry ? ` · carrying ${carry}` : ''}</div>
         <div class="hp"><div style="width:${(f * 100).toFixed(0)}%;background:${f < 0.3 ? '#ff5a4a' : f < 0.6 ? '#f2c23a' : '#5fe08a'}"></div></div>${needBars(u)}</div></div>`;
     }).join('');
     const more = units.length > 12 ? `<span class="muted">+${units.length - 12}</span>` : '';
     const acts = [
-      `<button class="btn btn-small" data-sact="idle" title="Parar (X)">Parar</button>`,
-      `<button class="btn btn-small" data-sact="guard" title="Vigiar um ponto (G)">Vigiar…</button>`,
-      `<button class="btn btn-small" data-sact="home" title="Voltar para o estoque (B)">Voltar</button>`,
+      `<button class="btn btn-small" data-sact="idle" title="Stop (X)">Stop</button>`,
+      `<button class="btn btn-small" data-sact="guard" title="Guard a spot (G)">Guard…</button>`,
+      `<button class="btn btn-small" data-sact="home" title="Return to the stockpile (B)">Return</button>`,
     ];
     if (settlers.length) {
       for (const w of ['bow', 'crossbow']) {
         if (!R.MATERIALS[w]) continue;
         const need = settlers.filter((u) => u.weapon !== w).length;
         const have = stock[w] || 0;
-        acts.push(`<button class="btn btn-small" data-sact="equip" data-w="${w}" ${need && have ? '' : 'disabled'} title="${have ? `${have} no estoque` : `Sem ${esc(itemName(w))} no estoque: fabrique na ${esc(stationName(R.RECIPES[w]?.station || 'workbench'))}`}">Equipar ${esc(itemName(w))} (${have})</button>`);
+        acts.push(`<button class="btn btn-small" data-sact="equip" data-w="${w}" ${need && have ? '' : 'disabled'} title="${have ? `${have} in stockpile` : `No ${esc(itemName(w))} in the stockpile: craft it at the ${esc(stationName(R.RECIPES[w]?.station || 'workbench'))}`}">Equip ${esc(itemName(w))} (${have})</button>`);
       }
-      if (settlers.some((u) => u.weapon)) acts.push('<button class="btn btn-small" data-sact="equip" data-w="">Desarmar</button>');
+      if (settlers.some((u) => u.weapon)) acts.push('<button class="btn btn-small" data-sact="equip" data-w="">Unarm</button>');
     }
-    acts.push(`<button class="btn btn-small btn-danger" data-sact="dismiss" title="Dispensar para sempre">Dispensar</button>`);
-    return `<div class="sel-head"><span class="t">${units.length === 1 ? esc(units[0].name || unitKindName(units[0].kind)) : `${units.length} unidades`}</span>
+    acts.push(`<button class="btn btn-small btn-danger" data-sact="dismiss" title="Dismiss for good">Dismiss</button>`);
+    return `<div class="sel-head"><span class="t">${units.length === 1 ? esc(units[0].name || unitKindName(units[0].kind)) : `${units.length} units`}</span>
       <span class="muted">${units.length === 1 ? esc(unitKindName(units[0].kind)) : [...new Set(units.map((u) => unitKindName(u.kind)))].join(', ')}</span></div>
       <div class="sel-units">${rows}${more}</div>
       <div class="sel-acts">${acts.join('')}</div>
-      <div class="sel-hint">Clique direito: <span class="ord gather">recurso → coletar</span><span class="ord move">chão → mover</span><span class="ord attack">inimigo → atacar</span><span class="ord raid">estoque alheio → saquear</span><span class="ord home">seu estoque → voltar</span></div>`;
+      <div class="sel-hint">Right-click: <span class="ord gather">resource → gather</span><span class="ord move">ground → move</span><span class="ord attack">enemy → attack</span><span class="ord raid">foreign stockpile → raid</span><span class="ord home">your stockpile → return</span></div>`;
   }
 
   _inspect(t) {
@@ -451,54 +452,54 @@ export class Hud {
     const row = (k, v) => `<div class="inspect-row"><span class="muted">${k}</span>${v}</div>`;
     if (t.kind === 'node' && R.NODES[t.node.type]?.water) {
       const n = t.node;
-      return `<div class="sel-head"><span class="t">${esc(nodeName(n.type))}</span><span class="muted">água</span></div>
-        ${row('Água:', 'nunca seca')}${row('Onde:', esc(n.plotId == null ? 'terra selvagem' : this.landName(n.plotId)))}
-        <div class="sel-hint">Colonos e cães vêm beber aqui sozinhos quando têm sede${n.plotId != null && n.plotId !== this.me.plotId ? ' (só os desta terra)' : ''}.</div>`;
+      return `<div class="sel-head"><span class="t">${esc(nodeName(n.type))}</span><span class="muted">water</span></div>
+        ${row('Water:', 'never runs dry')}${row('Where:', esc(n.plotId == null ? 'the wilds' : this.landName(n.plotId)))}
+        <div class="sel-hint">Settlers and dogs come to drink here on their own when thirsty${n.plotId != null && n.plotId !== this.me.plotId ? ' (only those of this land)' : ''}.</div>`;
     }
     if (t.kind === 'node') {
       const n = t.node, def = R.NODES[n.type] || {};
       const need = def.tool > (this.land?.toolTier ?? 0);
-      return `<div class="sel-head"><span class="t">${esc(nodeName(n.type))}</span><span class="muted">${n.planted ? 'plantada' : ''}</span></div>
-        ${row('Dá', `${bagChips({ [def.gives]: n.amount })} de ${n.max}`)}
-        ${n.amount <= 0 ? row('Esgotado:', `volta a crescer em até ${def.regrowS}s`) : ''}
-        ${def.tool ? row('Ferramenta:', need ? `<span style="color:#ffb0a0">precisa de ${def.tool === 1 ? 'ferramentas de pedra' : 'ferramentas de ferro'}</span>` : 'ok') : ''}
-        ${row('Onde:', esc(n.plotId == null ? 'terra selvagem' : this.landName(n.plotId)))}
-        <div class="sel-hint">Selecione colonos e clique direito aqui para <span class="ord gather">coletar</span></div>`;
+      return `<div class="sel-head"><span class="t">${esc(nodeName(n.type))}</span><span class="muted">${n.planted ? 'planted' : ''}</span></div>
+        ${row('Gives', `${bagChips({ [def.gives]: n.amount })} of ${n.max}`)}
+        ${n.amount <= 0 ? row('Depleted:', `regrows within ${def.regrowS}s`) : ''}
+        ${def.tool ? row('Tool:', need ? `<span style="color:#ffb0a0">needs ${esc(itemName(def.tool === 1 ? 'stone_tools' : 'iron_tools'))}</span>` : 'ok') : ''}
+        ${row('Where:', esc(n.plotId == null ? 'the wilds' : this.landName(n.plotId)))}
+        <div class="sel-hint">Select settlers and right-click here to <span class="ord gather">gather</span></div>`;
     }
     if (t.kind === 'part') {
       const p = t.part;
       const mine = t.plotId === this.me.plotId;
-      return `<div class="sel-head"><span class="t">${esc(itemName(p.material))}${p.gate ? ' · portão' : ''}</span><span class="muted">${esc(p.shape)} ${p.sx}×${p.sy}×${p.sz}</span></div>
-        ${row('Vida:', `${Math.round(p.hp)}/${p.maxHp}`)}${row('De:', esc(this.landName(t.plotId)))}
-        ${p.gate ? row('Portão:', 'só as unidades do dono passam') : ''}
-        <div class="sel-hint">${mine ? 'Peças são colocadas e removidas pela sua IA.' : 'Com unidades selecionadas, clique direito para <span class="ord attack">atacar</span> esta peça.'}</div>`;
+      return `<div class="sel-head"><span class="t">${esc(itemName(p.material))}${p.gate ? ' · gate' : ''}</span><span class="muted">${esc(p.shape)} ${p.sx}×${p.sy}×${p.sz}</span></div>
+        ${row('Health:', `${Math.round(p.hp)}/${p.maxHp}`)}${row('Of:', esc(this.landName(t.plotId)))}
+        ${p.gate ? row('Gate:', 'only the owner\'s units can pass') : ''}
+        <div class="sel-hint">${mine ? 'Parts are placed and removed by your AI.' : 'With units selected, right-click to <span class="ord attack">attack</span> this part.'}</div>`;
     }
     if (t.kind === 'station') {
       const s = t.station, def = R.STATIONS[s.type] || {};
       const mine = t.plotId === this.me.plotId;
       return `<div class="sel-head"><span class="t">${esc(stationName(s.type))}</span><span class="muted">${esc(this.landName(t.plotId))}</span></div>
-        ${row('Vida:', `${Math.round(s.hp)}/${def.hp}`)}${row('Função:', esc(stationWhy(R, s.type)))}
-        ${s.text ? row('Texto:', esc(s.text)) : ''}
-        ${mine ? `<div class="sel-acts"><button class="btn btn-small btn-danger" data-sact="removeStation" data-id="${esc(s.id)}">Remover (devolve ${Math.round(R.PART.REFUND * 100)}%)</button></div>`
-          : '<div class="sel-hint">Com unidades selecionadas, clique direito para <span class="ord attack">atacar</span>.</div>'}`;
+        ${row('Health:', `${Math.round(s.hp)}/${def.hp}`)}${row('Function:', esc(stationWhy(R, s.type)))}
+        ${s.text ? row('Text:', esc(s.text)) : ''}
+        ${mine ? `<div class="sel-acts"><button class="btn btn-small btn-danger" data-sact="removeStation" data-id="${esc(s.id)}">Remove (refunds ${Math.round(R.PART.REFUND * 100)}%)</button></div>`
+          : '<div class="sel-hint">With units selected, right-click to <span class="ord attack">attack</span>.</div>'}`;
     }
     if (t.kind === 'stockpile') {
       const mine = t.plotId === this.me.plotId;
       const info = this.info();
-      return `<div class="sel-head"><span class="t">Estoque</span><span class="muted">${esc(this.landName(t.plotId))}</span></div>
-        ${mine ? row('Ocupação:', `${info.used}/${info.cap}`) + '<div class="sel-hint">Colonos entregam aqui. Clique direito com unidades: <span class="ord home">voltar</span></div>'
-          : '<div class="sel-hint">Com colonos selecionados, clique direito para <span class="ord raid">saquear</span>: eles pegam o que conseguirem carregar e voltam.</div>'}`;
+      return `<div class="sel-head"><span class="t">Stockpile</span><span class="muted">${esc(this.landName(t.plotId))}</span></div>
+        ${mine ? row('Used:', `${info.used}/${info.cap}`) + '<div class="sel-hint">Settlers deliver here. Right-click with units selected: <span class="ord home">return</span></div>'
+          : '<div class="sel-hint">With settlers selected, right-click to <span class="ord raid">raid</span>: they grab what they can carry and come back.</div>'}`;
     }
     if (t.kind === 'unit') {
       const u = t.unit;
       return `<div class="sel-head"><span class="t">${esc(u.name || unitKindName(u.kind))}</span><span class="muted">${esc(unitKindName(u.kind))} · ${esc(this.landName(u.plotId))}</span></div>
-        ${row('Vida:', `${Math.round(u.hp)}/${u.maxHp}`)}${row('Fazendo:', esc(statePt(u.state)))}${u.weapon ? row('Arma:', esc(itemName(u.weapon))) : ''}
+        ${row('Health:', `${Math.round(u.hp)}/${u.maxHp}`)}${row('Doing:', esc(stateLabel(u.state)))}${u.weapon ? row('Weapon:', esc(itemName(u.weapon))) : ''}
         ${needKinds(u).length ? `<div class="inspect-needs">${needBars(u)}</div>` : ''}
-        ${bagTotal(u.carry || {}) ? row('Carrega:', bagChips(u.carry)) : ''}
-        <div class="sel-hint">Com unidades selecionadas, clique direito para <span class="ord attack">atacar</span>.</div>`;
+        ${bagTotal(u.carry || {}) ? row('Carrying:', bagChips(u.carry)) : ''}
+        <div class="sel-hint">With units selected, right-click to <span class="ord attack">attack</span>.</div>`;
     }
     if (t.kind === 'loot') {
-      return `<div class="sel-head"><span class="t">Saque no chão</span></div>${row('Contém:', bagChips(t.loot.items))}<div class="sel-hint">Colonos que passam por perto pegam (se tiverem espaço).</div>`;
+      return `<div class="sel-head"><span class="t">Loot on the ground</span></div>${row('Contains:', bagChips(t.loot.items))}<div class="sel-hint">Settlers passing by pick it up (if they have room).</div>`;
     }
     return '';
   }
@@ -546,33 +547,33 @@ export class Hud {
     switch (evt.kind) {
       case 'kill': {
         const mineDied = evt.plotId === me, mineKilled = evt.byPlotId === me;
-        const cause = CAUSE_PT[evt.cause];
+        const cause = CAUSE_TEXT[evt.cause];
         if (cause) {
-          this.feed(`${sw(evt.plotId)}<b style="color:#fff">${esc(evt.unitName || 'Unidade')}</b> (${esc(this.landName(evt.plotId))}) morreu ${cause}`, `evt ${mineDied ? 'bad' : ''}`);
+          this.feed(`${sw(evt.plotId)}<b style="color:#fff">${esc(evt.unitName || 'Unit')}</b> (${esc(this.landName(evt.plotId))}) died ${cause}`, `evt ${mineDied ? 'bad' : ''}`);
           // no toast here: the server's death notice (with the advice) is already shown as one
           break;
         }
-        this.feed(`${sw(evt.plotId)}<b style="color:#fff">${esc(evt.unitName || 'Unidade')}</b> (${esc(this.landName(evt.plotId))}) caiu${evt.byPlotId != null ? ` em combate com ${esc(this.landName(evt.byPlotId))}` : ''}`, `evt ${mineDied ? 'bad' : mineKilled ? 'good' : ''}`);
-        if (mineDied) this.toast(`${evt.unitName || 'Uma unidade'} morreu.`, 'err');
+        this.feed(`${sw(evt.plotId)}<b style="color:#fff">${esc(evt.unitName || 'Unit')}</b> (${esc(this.landName(evt.plotId))}) fell${evt.byPlotId != null ? ` in combat with ${esc(this.landName(evt.byPlotId))}` : ''}`, `evt ${mineDied ? 'bad' : mineKilled ? 'good' : ''}`);
+        if (mineDied) this.toast(`${evt.unitName || 'A unit'} died.`, 'err');
         break;
       }
       case 'raid': {
         const items = bagPlain(evt.items);
         const cls = evt.toPlotId === me ? 'bad' : evt.fromPlotId === me ? 'good' : '';
-        this.feed(`${sw(evt.fromPlotId)}${esc(cap(this.landName(evt.fromPlotId)))} saqueou ${esc(items)} de ${esc(this.landName(evt.toPlotId))}`, `evt ${cls}`);
-        if (evt.toPlotId === me) this.toast(`Sua terra foi saqueada: ${items}`, 'err');
+        this.feed(`${sw(evt.fromPlotId)}${esc(cap(this.landName(evt.fromPlotId)))} raided ${esc(items)} from ${esc(this.landName(evt.toPlotId))}`, `evt ${cls}`);
+        if (evt.toPlotId === me) this.toast(`Your land was raided: ${items}`, 'err');
         break;
       }
       case 'destroyed':
-        this.feed(`${sw(evt.plotId)}${evt.what === 'station' ? 'Uma estação' : 'Uma peça'} de ${esc(this.landName(evt.plotId))} foi destruída`, `evt ${evt.plotId === me ? 'bad' : ''}`);
+        this.feed(`${sw(evt.plotId)}${evt.what === 'station' ? 'A station' : 'A part'} of ${esc(this.landName(evt.plotId))} was destroyed`, `evt ${evt.plotId === me ? 'bad' : ''}`);
         break;
       case 'notice':
         if (!evt.playerId || evt.playerId === this.me.id) { this.toast(evt.text, 'warn'); this.feed(esc(evt.text), 'evt warn'); }
         break;
-      case 'join': if (evt.playerId !== this.me.id) this.feed(`${esc(evt.name)} entrou no mundo.`, 'sys'); break;
-      case 'leave': this.feed(`${esc(evt.name)} saiu.`, 'sys'); break;
+      case 'join': if (evt.playerId !== this.me.id) this.feed(`${esc(evt.name)} joined the world.`, 'sys'); break;
+      case 'leave': this.feed(`${esc(evt.name)} left.`, 'sys'); break;
       case 'truce':
-        this.feed(`${sw(evt.plotId)}${esc(cap(this.landName(evt.plotId)))} ${evt.on ? 'entrou em trégua (dono ausente)' : 'saiu da trégua'}`, 'evt');
+        this.feed(`${sw(evt.plotId)}${esc(cap(this.landName(evt.plotId)))} ${evt.on ? 'entered truce (owner away)' : 'left truce'}`, 'evt');
         break;
       case 'chat': this.chatLine(evt.name, evt.text); break;
     }
@@ -597,7 +598,8 @@ export class Hud {
     $('help-ok').onclick = close;
     $('btn-help').onclick = () => this.toggleHelp($('help-card').classList.contains('hidden'));
   }
-  toggleHelp(show) { $('help-card').classList.toggle('hidden', !show); }
+  toggleHelp(show) { $('help-card').classList.toggle('hidden', !show); markPanel($('help-card'), show); }
+  get helpOpen() { return !$('help-card').classList.contains('hidden'); }
 
   // ---------- minimap ----------
   _setupMinimap() {
@@ -680,7 +682,7 @@ export class Hud {
     }
   }
 
-  // ---------- "Conectar minha IA" ----------
+  // ---------- "Connect my AI" ----------
   _setupAiPanel() {
     $('btn-ai').onclick = () => this.toggleAi(true);
     $('ai-close').onclick = () => this.toggleAi(false);
@@ -697,7 +699,7 @@ export class Hud {
           ta.remove();
         }
         const old = btn.textContent;
-        btn.textContent = ok ? 'Copiado!' : 'Falhou';
+        btn.textContent = ok ? 'Copied!' : 'Failed';
         btn.classList.add('copied');
         setTimeout(() => { btn.textContent = old; btn.classList.remove('copied'); }, 1400);
       };
@@ -706,12 +708,12 @@ export class Hud {
   _fillAiPanel() {
     const url = `${window.location.origin}/mcp`;
     const real = this.me.token || '';
-    // the token stays masked in every block until "Mostrar"; Copiar always copies the real value
+    // the token stays masked in every block until "Show"; Copy always copies the real value
     const build = (token) => ({
       token,
-      claude: `claude mcp add --transport http mundo-ia ${url} --header "Authorization: Bearer ${token}"`,
-      codex: `export MUNDO_IA_TOKEN="${token}"\ncodex mcp add mundo-ia --url ${url} --bearer-token-env-var MUNDO_IA_TOKEN`,
-      json: JSON.stringify({ mcpServers: { 'mundo-ia': { type: 'http', url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2),
+      claude: `claude mcp add --transport http erafaber ${url} --header "Authorization: Bearer ${token}"`,
+      codex: `export ERAFABER_TOKEN="${token}"\ncodex mcp add erafaber --url ${url} --bearer-token-env-var ERAFABER_TOKEN`,
+      json: JSON.stringify({ mcpServers: { 'erafaber': { type: 'http', url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2),
       urlToken: `${url}?token=${token}`,
     });
     this.copyTexts = build(real);
@@ -721,16 +723,19 @@ export class Hud {
     $('cmd-codex').textContent = shown.codex;
     $('cmd-json').textContent = shown.json;
     $('url-token').textContent = shown.urlToken;
-    $('token-toggle').textContent = this.tokenRevealed ? 'Ocultar' : 'Mostrar';
+    $('token-toggle').textContent = this.tokenRevealed ? 'Hide' : 'Show';
   }
-  toggleAi(show) { $('ai-panel').classList.toggle('hidden', !show); }
+  toggleAi(show) { $('ai-panel').classList.toggle('hidden', !show); markPanel(document.querySelector('#ai-panel .ai-card'), show); }
   get aiOpen() { return !$('ai-panel').classList.contains('hidden'); }
 }
 
-const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-const CAUSE_PT = { hunger: 'de fome', thirst: 'de sede' };
+// Only the panel that is open carries data-testid="panel" (tests address "whichever panel is open").
+function markPanel(el, open) { if (open) el.setAttribute('data-testid', 'panel'); else el.removeAttribute('data-testid'); }
 
-/** Three small bars (Fome, Sede, Cansaço), coloured by severity; '' for units without needs. */
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const CAUSE_TEXT = { hunger: 'of hunger', thirst: 'of thirst' };
+
+/** Three small bars (Hunger, Thirst, Tiredness), coloured by severity; '' for units without needs. */
 function needBars(u) {
   const R = rules();
   const kinds = needKinds(u);
@@ -739,7 +744,7 @@ function needBars(u) {
     const v = Math.max(0, Math.min(100, u.needs[k]));
     const lvl = needLevel(k, v);
     const name = R.NEEDS[k]?.name || k;
-    const tip = `${name}: ${Math.round(v)}/100${lvl === 'zero' ? (k === 'energy' ? ' (desmaiou)' : ' (perdendo vida)') : lvl === 'low' ? ' (lento)' : lvl === 'seek' ? ' (vai resolver)' : ''}`;
+    const tip = `${name}: ${Math.round(v)}/100${lvl === 'zero' ? (k === 'energy' ? ' (collapsed)' : ' (losing health)') : lvl === 'low' ? ' (slowed)' : lvl === 'seek' ? ' (will look after it)' : ''}`;
     return `<div class="need ${lvl}" title="${esc(tip)}"><span>${esc(name)}</span><div class="nb"><div style="width:${v.toFixed(0)}%;background:${NEED_COLOR[lvl]}"></div></div></div>`;
   }).join('')}</div>`;
 }

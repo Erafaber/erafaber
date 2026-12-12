@@ -447,9 +447,9 @@ test('plant a tree and set land info', () => {
   assert.equal(w.landState(a.id).stock.wood, START.STOCK.wood - 2);
   run(w, 160);
   assert.equal(tree.amount, tree.max);
-  w.setLandInfo(a.id, { name: 'Terra Nova', color: '#112233', description: 'oi' });
+  w.setLandInfo(a.id, { name: 'New Land', color: '#112233', description: 'hi' });
   const plot = w.getPlot(a.plotId);
-  assert.equal(plot.name, 'Terra Nova');
+  assert.equal(plot.name, 'New Land');
   assert.equal(plot.color, '#112233');
   assert.throws(() => w.setLandInfo(a.id, { color: 'red' }), /color/);
   w.removeNode(a.id, tree.id);
@@ -457,7 +457,7 @@ test('plant a tree and set land info', () => {
 });
 
 test('persistence: save and load restore the world', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mundo-world-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-world-'));
   const file = path.join(dir, 'world.json');
   try {
     const w = new World({ dataFile: file, seed: 3 });

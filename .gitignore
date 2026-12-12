@@ -1,3 +1,4 @@
 node_modules/
 data/world.json
 *.log
+data/*.bak

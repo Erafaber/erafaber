@@ -19,17 +19,17 @@ const SHOT_STEP = 0.25;
 const LOOT_PICK_R = 1;
 const REPLACE_NODE_R = 14;
 const ORDER_TYPES = ['idle', 'move', 'gather', 'guard', 'attack', 'raid', 'home'];
-const SETTLER_NAMES = ['Ana', 'Bruno', 'Carla', 'Davi', 'Elisa', 'Fábio', 'Gabi', 'Heitor', 'Iara', 'João', 'Kátia', 'Lucas',
-  'Marta', 'Nuno', 'Olga', 'Paulo', 'Rita', 'Sérgio', 'Tânia', 'Vítor', 'Yara', 'Zeca', 'Lia', 'Caio', 'Bia', 'Tiago', 'Nina', 'Raul'];
-const DOG_NAMES = ['Rex', 'Bidu', 'Thor', 'Mel', 'Pipoca', 'Faísca', 'Lobo', 'Pingo', 'Fumaça', 'Bolinha'];
+const SETTLER_NAMES = ['Ada', 'Ben', 'Cora', 'Dan', 'Elsa', 'Finn', 'Gwen', 'Hugo', 'Iris', 'Jack', 'Kira', 'Luke',
+  'Mara', 'Noah', 'Olga', 'Paul', 'Rita', 'Seth', 'Tess', 'Victor', 'Yara', 'Zane', 'Lia', 'Cole', 'Bea', 'Tom', 'Nina', 'Ray'];
+const DOG_NAMES = ['Rex', 'Buddy', 'Thor', 'Max', 'Popcorn', 'Spark', 'Wolf', 'Pip', 'Smoky', 'Biscuit'];
 
 function fail(msg) { throw new Error(msg); }
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const given = (v) => v !== undefined && v !== null;
 const r2 = (v) => Math.round(v * 100) / 100;
 const lowerFirst = (t) => (t ? t.charAt(0).toLowerCase() + t.slice(1) : t);
-/** "10 ferro, 2 minério de ferro": Portuguese material names, lowercase mid-sentence (as errors-pt.js). */
-export const ptBag = (bag) => Object.keys(bag).map((k) => `${bag[k]} ${lowerFirst(MATERIALS[k]?.name) || k}`).join(', ');
+/** "10 iron, 2 iron ore": material display names, lowercase mid-sentence. */
+export const bagNames = (bag) => Object.keys(bag).map((k) => `${bag[k]} ${lowerFirst(MATERIALS[k]?.name) || k}`).join(', ');
 /** Item keys, most valuable (highest tier) first, then largest amount. */
 const byValue = (bag) => Object.keys(bag).sort((a, b) => (MATERIALS[b].tier - MATERIALS[a].tier) || (bag[b] - bag[a]));
 
@@ -225,7 +225,7 @@ export const unitMethods = {
       if (!node) fail(`Node "${o.nodeId}" not found`);
       if (!NODES[node.type].gives) fail(`Node "${node.id}" is a ${node.type} (water): it cannot be gathered. Units drink from ponds and wells by themselves when thirsty`);
       const need = NODES[node.type].tool;
-      if (toolTier(player.stock) < need) fail(`Harvesting ${node.type} needs tool tier ${need}; your land has ${toolTier(player.stock)}. Craft ${need >= 2 ? 'iron_tools' : 'stone_tools'} first`);
+      if (toolTier(player.stock) < need) fail(`Harvesting ${NODES[node.type].name.toLowerCase()} (${node.type}) needs tool tier ${need}; your land has ${toolTier(player.stock)}. Craft ${need >= 2 ? 'iron tools (iron_tools)' : 'stone tools (stone_tools)'} first`);
       if (node.plotId !== null && node.plotId !== plot.id && this.plots[node.plotId].truce) fail('That land is in truce: its nodes cannot be harvested now');
     } else if (o.type === 'attack') {
       const t = this._resolveTarget(o.target);
@@ -326,7 +326,7 @@ export const unitMethods = {
     if (attacker) { t._retId = attacker.id; t._retT = RETALIATE_S; }
     if (plotAt(t.x, t.z) === t.plotId) {
       this._markAttacked(t.plotId);
-      this._notice(t.ownerId, 'attacked', 'Sua terra está sendo atacada!');
+      this._notice(t.ownerId, 'attacked', 'Your land is under attack!');
     }
     if (t.hp <= 0) this._killUnit(t, byPlotId);
     return true;
@@ -345,9 +345,9 @@ export const unitMethods = {
     const killerId = Number.isInteger(byPlotId) ? this.plots[byPlotId]?.ownerId : null;
     const killer = killerId ? this.players.get(killerId) : null;
     if (killer) { killer.stats.kills++; this._landChanged(killer.id); }
-    const how = cause === 'hunger' ? ' de fome' : cause === 'thirst' ? ' de sede' : '';
-    const advice = cause === 'hunger' ? ' Mantenha comida no estoque.' : cause === 'thirst' ? ' Sua terra precisa de água (lagoa ou poço).' : '';
-    this._notice(u.ownerId, `death:${u.id}`, `${UNITS[u.kind].name} ${u.name} morreu${how}.${advice}`);
+    const how = cause === 'hunger' ? ' of hunger' : cause === 'thirst' ? ' of thirst' : '';
+    const advice = cause === 'hunger' ? ' Keep food in the stockpile.' : cause === 'thirst' ? ' Your land needs water (a pond or a well).' : '';
+    this._notice(u.ownerId, `death:${u.id}`, `${UNITS[u.kind].name} ${u.name} died${how}.${advice}`);
   },
 
   _dropLoot(x, z, items) {
@@ -504,7 +504,7 @@ export const unitMethods = {
       if (bagTotal(u.carry) > 0) this._deliver(u);
       if (bagTotal(u.carry) === 0) return 'done';
       u.state = 'full';
-      this._notice(u.ownerId, 'full', 'Estoque cheio: colonos esperando no depósito. Construa caixotes ou gaste materiais.');
+      this._notice(u.ownerId, 'full', 'Stockpile full: settlers are waiting at the stockpile. Build crates or spend materials.');
       return 'full';
     }
     const r = this._moveToward(u, sp.x, sp.z, RAID.REACH - 0.2, dt);
@@ -541,7 +541,7 @@ export const unitMethods = {
     this._markAttacked(target.id);
     if (thief) thief.stats.stolen += n;
     this.emit('event', { kind: 'raid', fromPlotId: u.plotId, toPlotId: target.id, items });
-    this._notice(victim.id, 'raided', `Sua terra foi saqueada: ${ptBag(items)}.`, 5);
+    this._notice(victim.id, 'raided', `Your land was raided: ${bagNames(items)}.`, 5);
     this._landChanged(victim.id);
   },
 
@@ -584,7 +584,7 @@ export const unitMethods = {
       if (this._wanderT[plot.id] >= UNITS.WANDERER_S && count[plot.id] < UNITS.MAX_PER_LAND) {
         this._wanderT[plot.id] = 0;
         const u = this._spawnUnit(plot.id, 'settler');
-        this._notice(plot.ownerId, `wanderer:${u.id}`, `Um andarilho chegou à sua terra: ${u.name}.`);
+        this._notice(plot.ownerId, `wanderer:${u.id}`, `A wanderer arrived on your land: ${u.name}.`);
       }
     }
   },
@@ -650,7 +650,7 @@ export const unitMethods = {
         const t = this._resolveTarget(o.target);
         if (!t) { this._setOrder(u, { type: 'idle' }); u.state = 'idle'; break; }
         if (!this._canHurt(t)) {
-          this._notice(u.ownerId, 'truce-target', 'O alvo está em trégua (dono offline) e não pode ser atacado.');
+          this._notice(u.ownerId, 'truce-target', 'The target is under truce (owner offline) and cannot be attacked.');
           this._setOrder(u, { type: 'idle' }); u.state = 'idle'; break;
         }
         let chase = UNITS[u.kind].speed > 0;
@@ -690,12 +690,12 @@ export const unitMethods = {
       return giveUp();
     }
     if (node.plotId !== null && node.plotId !== u.plotId && this.plots[node.plotId].truce) {
-      return giveUp('truce-node', 'Essa terra está em trégua: seus recursos não podem ser coletados agora.');
+      return giveUp('truce-node', 'That land is under truce: its resources cannot be gathered right now.');
     }
     const def = NODES[node.type];
     if (!def.gives) return giveUp();   // water is not harvested
     const tier = toolTier(this.players.get(u.ownerId)?.stock);
-    if (tier < def.tool) return giveUp(`tool:${node.type}`, `Sua terra precisa de ferramentas melhores para coletar ${def.name}.`);
+    if (tier < def.tool) return giveUp(`tool:${node.type}`, `Your land needs better tools to gather ${def.name}.`);
     if (dist(u.x, u.z, node.x, node.z) <= HARVEST.REACH) {
       u._path = null;
       u.state = 'harvesting';
@@ -728,7 +728,7 @@ export const unitMethods = {
     const target = this.plots[u.order.plotId];
     if (!target?.ownerId) { this._setOrder(u, { type: 'home' }); return; }
     if (target.truce) {
-      this._notice(u.ownerId, 'truce-raid', 'Essa terra entrou em trégua: não pode ser saqueada agora.');
+      this._notice(u.ownerId, 'truce-raid', 'That land entered truce: it cannot be raided right now.');
       this._setOrder(u, { type: 'home' });
       return;
     }

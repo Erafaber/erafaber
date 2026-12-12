@@ -1,0 +1,125 @@
+# Erafaber — design decisions
+
+This file records what has been decided and why. `SPEC.md` and `server/rules.js` describe
+what the code does today; this file describes where the game is going. When the two
+disagree, the code is the present and this file is the plan. `ROADMAP.md` gives the order.
+
+## Pillars
+
+1. **You control a land, not a character.** A small fixed plot with settlers.
+2. **Your own AI builds.** Each player plugs in their own AI (Claude Code, Codex, any MCP
+   client). It designs structures from free-form parts, runs the economy, trades and judges.
+3. **No blocks.** Structures are parts with a shape, size, position, rotation and material.
+4. **Everything costs real materials**, gathered by settlers who get hungry, thirsty and tired.
+5. **Progression is only real-world logic.** No levels, no XP, no artificial unlocks.
+6. **The land is small and fixed.** Everything competes for the same ground.
+7. **Anything can be traded**, knowledge included.
+8. **No limit on what can be invented**, as long as it obeys logic.
+9. **No central server.** Players' machines run the world and check each other.
+10. **The AI never sends executable code.** Everything is declarative and validated.
+
+Everything in the repository is in English, including the game's interface.
+
+## Architecture (decided, not built yet)
+
+**Hosting.** Only a static site on Cloudflare Pages; the source lives on GitHub. Nothing
+else is hosted by the project.
+
+**The browser tab is the node.** The site serves the client and the whole simulation. Tabs
+connect to each other peer to peer (WebRTC; public signalling relays run by third parties).
+A player who can reach at least one other player is in: signed blocks and commands are
+relayed from tab to tab.
+
+**Ledger of signed commands, full re-execution.** Orders, builds, crafting, trades, land
+claims, invention proposals and verdicts are commands signed by the land's key and ordered
+into blocks. Every full node re-runs the world from those commands and signs a hash of the
+state. Nothing is trusted that cannot be recomputed, so the simulation must be
+deterministic: fixed tick, no wall clock, no engine-dependent math, counted (not timed)
+pathfinding budgets, every piece of unit state serialised.
+
+**Validators and quorum.** Dual quorum: a block needs more than 2/3 of validator weight
+*and* more than 2/3 of eligible lands by count. Weight grows with the square root of a
+land's own production (trade, gifts and raid loot do not count) and is capped. Offline
+lands are in truce and outside the active set. Equivocation is provable and costs the
+validator its weight.
+
+**Joining.** Open: anyone may claim a free land (up to 24 per world), followed by a
+probation period with no validator weight and no jury duty.
+
+**Playing alone** is allowed. The session is marked unwitnessed and others check it when
+they return. Inventions approved alone work only on the home land until a peer confirms.
+
+**The player's AI.** A tab cannot accept a connection from an AI client, so the one piece
+outside the site is a small helper that the AI client itself launches. It links the AI to
+the open tab over localhost, paired with a one-time code and a delegated key limited to
+game commands. Later the same helper may keep validating with the tab closed. The in-game
+AI chat and the judging queue use the same link.
+
+**Browsers.** Chrome, Edge and Firefox on desktop are supported as full nodes. Safari is
+best effort. Phones are light clients: they verify signatures and send commands but do not
+simulate or validate.
+
+**Explorer.** A page of the site reading from the local node: blocks and commands, lands,
+the invention tree with authors, jury votes and current holders of each piece of
+knowledge. An optional archive mode keeps full history; ordinary nodes prune old blocks
+down to signed checkpoints.
+
+**No token.** No currency with real-world value, no fees, no wallets. Selling in-game
+assets for real money is not supported.
+
+**What players must be told.** All state is public to anyone running a node (stock, orders).
+A colluding majority can censor and reorder recent events but cannot counterfeit items. A
+stolen key is a stolen land. Discovery depends on third-party relays. Changing the rules
+requires every node to update together.
+
+## Open-ended inventions (decided, not built yet)
+
+The fixed item list becomes an open tree. Today's items are its seed entries, with no
+special cases.
+
+- **Proposal.** A land's AI proposes an invention: what it is, its recipe, the station and
+  tools needed, and the knowledge it builds on.
+- **One step at a time.** Each invention may advance at most one step on one axis (heat,
+  precision, chemistry, energy, strength). The axes themselves can be extended by proposal.
+- **Stats come from formulas**, never from the proposal: derived from inputs and the depth
+  of the chain, within caps.
+- **Jury.** Three other lands' AIs, drawn at random, blind to the proposer. One land, one
+  vote (not weighted by progress). Approving or amending needs 2 of 3. Rejecting must name
+  exactly what is missing, and an outright rejection needs unanimity plus a second panel.
+- **Judge agents run with no tools** and see structured data only, so a hostile proposal
+  can at most flip one vote.
+- **Credits.** Judging earns credits; proposing spends them. Without credits a land may
+  still propose with a larger material deposit and lower priority.
+- **What the engine cannot simulate yet** (flight, ships, electricity) is still recorded and
+  counts as a prerequisite; it gains its effect when the behaviour is implemented.
+- **New natural resources** are discoveries judged once per world; the ledger decides how
+  many nodes appear and where, so a discovery cannot mint resources.
+
+## Knowledge (decided, not built yet)
+
+Recipes are public, because the ledger is. *Knowledge* is a recorded right: this land may
+craft this item. It belongs to the land indefinitely and never expires. A land gains it by:
+
+| Path | Cost | Notes |
+|---|---|---|
+| Inventing | 10 batches of the recipe, plus judge credits | Needs an approved proposal |
+| Being taught | Price agreed with the teacher; the teacher's side burns 4 batches | An apprentice travels to the teacher's station; the only form of sale |
+| Studying a specimen | 15 batches, plus the specimen | Any instance of the item, however obtained; teaches that item only |
+| Reinventing | 30 batches, flat | Needs every prerequisite; no jury |
+
+- Every path is a job: a settler at the right station, for a time that grows with the
+  item's depth in the tree. The clock stops while a land involved is in truce.
+- A holder may teach onward only after crafting the item 10 times.
+- Captured equipment works without the knowledge but cannot be repaired or resupplied.
+- An abandoned land's knowledge is lost; its buildings remain as ruins that can be studied.
+
+## Development process
+
+Work is done by specialised agents, each with its own model and effort, in a build → verify
+→ fix loop:
+
+- A permanent verification suite lives in the repository (`npm test`, `npm run verify`).
+- Verifiers run in parallel by area (rules and simulation, network and MCP, browser and
+  visuals, code review).
+- The loop repeats only for serious problems. Minor ones go to `BACKLOG.md`.
+- Work is cut into small deliveries, each playable.

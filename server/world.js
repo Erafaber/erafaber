@@ -17,7 +17,7 @@ import { partBox, stationBox, boxCorners, boxAabb, boxesOverlap, circleHitsBox, 
 import { unitMethods, takeUpTo } from './units.js';
 import { needMethods, isWaterNode, isWaterStation } from './needs.js';
 
-export const GAME_NAME = 'Mundo IA';
+export const GAME_NAME = 'Erafaber';
 
 const PS = CONFIG.PLOT_SIZE;
 const PLOT_COUNT = CONFIG.GRID * CONFIG.GRID;
@@ -288,7 +288,7 @@ export class World extends EventEmitter {
     for (const s of Array.isArray(data.players) ? data.players : []) {
       if (!isObj(s) || typeof s.id !== 'string' || typeof s.token !== 'string') continue;
       if (!Number.isInteger(s.plotId) || s.plotId < 0 || s.plotId >= PLOT_COUNT || this.plots[s.plotId].ownerId !== s.id) continue;
-      const player = this._newPlayer(s.id, s.token, cleanName(s.name) || 'Jogador', s.plotId);
+      const player = this._newPlayer(s.id, s.token, cleanName(s.name) || 'Player', s.plotId);
       for (const [k, v] of Object.entries(isObj(s.stock) ? s.stock : {})) if (Object.hasOwn(MATERIALS, k) && Number.isInteger(v) && v > 0) player.stock[k] = v;
       if (isObj(s.stats)) for (const k of Object.keys(player.stats)) player.stats[k] = finite(s.stats[k]);
       if (Number.isFinite(s.lastTouch)) player.lastTouch = s.lastTouch;
@@ -322,7 +322,7 @@ export class World extends EventEmitter {
     for (const u of Array.isArray(data.units) ? data.units : []) {
       if (!isObj(u) || typeof u.id !== 'string' || !Object.hasOwn(UNITS, u.kind) || !UNITS[u.kind]?.hp) continue;
       if (!Number.isInteger(u.plotId) || !this.plots[u.plotId]?.ownerId || !Number.isFinite(u.x) || !Number.isFinite(u.z)) continue;
-      const unit = this._makeUnit(u.kind, u.plotId, u.x, u.z, typeof u.name === 'string' ? u.name.slice(0, 30) : 'Colono', u.id);
+      const unit = this._makeUnit(u.kind, u.plotId, u.x, u.z, typeof u.name === 'string' ? u.name.slice(0, 30) : 'Settler', u.id);
       unit.angle = finite(u.angle);
       unit.hp = Math.min(unit.maxHp, Math.max(1, finite(u.hp, unit.maxHp)));
       if (u.kind === 'settler' && (u.weapon === 'bow' || u.weapon === 'crossbow')) unit.weapon = u.weapon;
@@ -468,7 +468,7 @@ export class World extends EventEmitter {
       if (plotId < 0 && this._reclaimLongestAbsent()) plotId = this._freePlotId();
       if (plotId < 0) throw new Error('WORLD_FULL');
       const id = this._id('p');
-      player = this._newPlayer(id, crypto.randomUUID(), this._uniqueName(clean || `Jogador ${id.slice(1)}`), plotId);
+      player = this._newPlayer(id, crypto.randomUUID(), this._uniqueName(clean || `Player ${id.slice(1)}`), plotId);
       this.players.set(id, player);
       this.byToken.set(player.token, player);
       this._claim(plotId, player);
@@ -480,7 +480,7 @@ export class World extends EventEmitter {
   _claim(plotId, player) {
     const plot = this.plots[plotId];
     Object.assign(plot, this._emptyPlot(plotId), {
-      ownerId: player.id, ownerName: player.name, name: `Terra de ${player.name}`.slice(0, 40),
+      ownerId: player.id, ownerName: player.name, name: `${player.name}'s land`.slice(0, 40),
       color: landColor(plotId),
     });
     player.stock = { ...START.STOCK };
@@ -974,7 +974,7 @@ export class World extends EventEmitter {
     const gone = new Set(collapsed.map((p) => p.id));
     plot.parts = rest.filter((p) => !gone.has(p.id));
     const { added: refund, lost } = this._addCapped(player, bagScale(costOfParts([...removed, ...collapsed]), PART.REFUND));
-    if (Object.keys(lost).length) this._notice(player.id, 'refund-full', 'Estoque cheio: parte do reembolso foi perdida.', 5);
+    if (Object.keys(lost).length) this._notice(player.id, 'refund-full', 'Stockpile full: part of the refund was lost.', 5);
     this._rebuildPlotIndex(plot.id);
     this._plotChanged(plot.id);
     this._landChanged(player.id);
@@ -991,7 +991,7 @@ export class World extends EventEmitter {
     const o = this.origins[plotId];
     this.emit('event', { kind: 'hit', x: round3(o.x + part.x), z: round3(o.z + part.z), amount });
     this._markAttacked(plotId);
-    this._notice(plot.ownerId, 'attacked', 'Sua terra está sendo atacada!');
+    this._notice(plot.ownerId, 'attacked', 'Your land is under attack!');
     if (part.hp <= 0) {
       const rest = plot.parts.filter((p) => p !== part);
       const collapsed = new Set(this._unsupported(rest));
@@ -1011,7 +1011,7 @@ export class World extends EventEmitter {
     const o = this.origins[plotId];
     this.emit('event', { kind: 'hit', x: round3(o.x + st.x), z: round3(o.z + st.z), amount });
     this._markAttacked(plotId);
-    this._notice(plot.ownerId, 'attacked', 'Sua terra está sendo atacada!');
+    this._notice(plot.ownerId, 'attacked', 'Your land is under attack!');
     if (st.hp <= 0) {
       plot.stations = plot.stations.filter((s) => s !== st);
       this.emit('event', { kind: 'destroyed', plotId, what: 'station', byPlotId });
@@ -1090,7 +1090,7 @@ export class World extends EventEmitter {
     }
     plot.stations = plot.stations.filter((s) => s !== st);
     const { added: refund, lost } = this._addCapped(player, bagScale(STATIONS[st.type].cost, PART.REFUND));
-    if (Object.keys(lost).length) this._notice(player.id, 'refund-full', 'Estoque cheio: parte do reembolso foi perdida.', 5);
+    if (Object.keys(lost).length) this._notice(player.id, 'refund-full', 'Stockpile full: part of the refund was lost.', 5);
     this._rebuildPlotIndex(plot.id);
     this._plotChanged(plot.id);
     this._landChanged(player.id);

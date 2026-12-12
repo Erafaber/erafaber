@@ -1,7 +1,7 @@
 // Shared client helpers: world geometry, item bags, names, formatting.
 // Game numbers come from RULES (sent in `welcome`); nothing here duplicates them.
 
-export const GAME_NAME = 'Mundo IA';
+export const GAME_NAME = 'Erafaber';
 
 // ---------- world geometry (SPEC "Map") ----------
 // The server does not send CONFIG; GRID is derived from the number of plots and WILD
@@ -71,10 +71,10 @@ export function recipeName(id) {
   return itemName(k);
 }
 
-/** "5 Madeira, 2 Pedra" as HTML chips. `have` colours each chip (enough / missing). */
+/** "5 Wood, 2 Stone" as HTML chips. `have` colours each chip (enough / missing). */
 export function bagChips(bag, have = null) {
   const keys = Object.keys(bag || {});
-  if (!keys.length) return '<span class="muted">nada</span>';
+  if (!keys.length) return '<span class="muted">nothing</span>';
   return keys.map((k) => {
     const need = bag[k];
     const h = have ? (have[k] || 0) : null;
@@ -85,17 +85,17 @@ export function bagChips(bag, have = null) {
 }
 export function bagPlain(bag) {
   const keys = Object.keys(bag || {});
-  return keys.length ? keys.map((k) => `${bag[k]} ${itemName(k)}`).join(', ') : 'nada';
+  return keys.length ? keys.map((k) => `${bag[k]} ${itemName(k)}`).join(', ') : 'nothing';
 }
 
-export const STATE_PT = {
-  idle: 'parado', walking: 'andando', moving: 'andando', harvesting: 'coletando', gathering: 'coletando',
-  hauling: 'levando ao estoque', delivering: 'entregando', fighting: 'lutando', attacking: 'atacando',
-  raiding: 'saqueando', blocked: 'caminho bloqueado', full: 'estoque cheio', guarding: 'vigiando',
-  returning: 'voltando', home: 'voltando para casa', fleeing: 'fugindo', dead: 'morto', waiting: 'esperando',
-  eating: 'comendo', drinking: 'bebendo', sleeping: 'dormindo',
+export const STATE_LABEL = {
+  idle: 'idle', walking: 'walking', moving: 'walking', harvesting: 'gathering', gathering: 'gathering',
+  hauling: 'hauling to stockpile', delivering: 'delivering', fighting: 'fighting', attacking: 'attacking',
+  raiding: 'raiding', blocked: 'path blocked', full: 'stockpile full', guarding: 'guarding',
+  returning: 'returning', home: 'heading home', fleeing: 'fleeing', dead: 'dead', waiting: 'waiting',
+  eating: 'eating', drinking: 'drinking', sleeping: 'sleeping',
 };
-export const statePt = (s) => STATE_PT[s] || s || 'parado';
+export const stateLabel = (s) => STATE_LABEL[s] || s || 'idle';
 
 // ---------- needs (hunger, thirst, tiredness; numbers in RULES.NEEDS) ----------
 /** Need kinds a unit has, in display order ([] for ballistas, or when the server has no needs). */
@@ -121,8 +121,8 @@ export const NEED_ICON = {
   energy: '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M10.6 2.2a6 6 0 1 0 3.3 8.6A5.2 5.2 0 0 1 10.6 2.2z" fill="#c9b6ff"/></svg>',
 };
 
-export const ORDER_PT = {
-  idle: 'Parado', move: 'Mover', gather: 'Coletar', guard: 'Vigiar', attack: 'Atacar', raid: 'Saquear', home: 'Voltar para casa',
+export const ORDER_LABEL = {
+  idle: 'Idle', move: 'Move', gather: 'Gather', guard: 'Guard', attack: 'Attack', raid: 'Raid', home: 'Return home',
 };
 
 export function hash01(n) { const h = Math.sin(n * 12.9898 + 78.233) * 43758.5453; return h - Math.floor(h); }

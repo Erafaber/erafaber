@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mundo IA</title>
+  <title>Erafaber</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%223%22 fill=%22%2339f0c8%22/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
   <script type="importmap">
@@ -22,140 +22,140 @@
   <div id="tooltip" class="hidden"></div>
 
   <div id="hud" class="hidden">
-    <!-- Minha terra -->
-    <div id="land-card" class="panel">
+    <!-- My land -->
+    <div id="land-card" class="panel" data-testid="stock-panel">
       <div class="land-head">
         <span id="land-swatch" class="swatch"></span>
         <div class="land-title">
           <div id="land-name">—</div>
           <div id="land-era" class="muted"></div>
         </div>
-        <button id="btn-home" class="btn btn-icon" title="Ir para a minha terra (H)">⌂</button>
+        <button id="btn-home" class="btn btn-icon" title="Go to my land (H)">⌂</button>
       </div>
       <div class="cap-row">
-        <span class="muted">Estoque</span>
+        <span class="muted">Stockpile</span>
         <div class="cap-bar"><div id="cap-fill"></div></div>
         <span id="cap-text" class="mono">0/0</span>
       </div>
       <div id="stock-grid"></div>
       <div class="land-stats">
-        <span id="st-tool" title="Melhor ferramenta no estoque: todos os colonos trabalham com ela"></span>
-        <span id="st-house" title="Colonos / lugares para morar"></span>
-        <span id="st-units" title="Unidades / máximo"></span>
+        <span id="st-tool" title="Best tool in the stockpile: every settler works with it"></span>
+        <span id="st-house" title="Settlers / beds and housing"></span>
+        <span id="st-units" title="Units / maximum"></span>
       </div>
       <div id="next-goal" class="next-goal"></div>
     </div>
 
-    <!-- Barra de ferramentas -->
+    <!-- Toolbar -->
     <div id="toolbar" class="panel">
-      <button class="tb" data-tab="passos"><b>Próximos passos</b></button>
-      <button class="tb" data-tab="fabricar">Fabricar</button>
-      <button class="tb" data-tab="recrutar">Recrutar</button>
-      <button class="tb" data-tab="estacoes">Estações</button>
-      <button class="tb" data-tab="mercado">Mercado <span id="market-count" class="pill hidden">0</span></button>
+      <button class="tb" data-tab="steps" data-testid="btn-next-steps"><b>Next steps</b></button>
+      <button class="tb" data-tab="craft" data-testid="btn-craft">Craft</button>
+      <button class="tb" data-tab="recruit" data-testid="btn-recruit">Recruit</button>
+      <button class="tb" data-tab="stations" data-testid="btn-stations">Stations</button>
+      <button class="tb" data-tab="market" data-testid="btn-market">Market <span id="market-count" class="pill hidden">0</span></button>
       <span class="tb-sep"></span>
-      <button id="btn-ai" class="btn btn-accent">✦ Conectar minha IA</button>
-      <button id="btn-help" class="tb" title="Como jogar">?</button>
+      <button id="btn-ai" class="btn btn-accent" data-testid="btn-connect-ai">✦ Connect my AI</button>
+      <button id="btn-help" class="tb" data-testid="btn-help" title="How to play">?</button>
     </div>
     <div id="mode-hint" class="hidden"></div>
 
-    <!-- Painel lateral (abas) -->
+    <!-- Side panel (tabs) -->
     <div id="drawer" class="panel hidden">
-      <div class="drawer-head"><span id="drawer-title"></span><button class="close" id="drawer-close" aria-label="Fechar">×</button></div>
+      <div class="drawer-head"><span id="drawer-title"></span><button class="close" id="drawer-close" aria-label="Close">×</button></div>
       <div id="drawer-body"></div>
     </div>
 
-    <!-- Seleção / inspeção -->
-    <div id="selection" class="panel hidden"></div>
+    <!-- Selection / inspection -->
+    <div id="selection" class="panel hidden" data-testid="selection-panel"></div>
 
-    <!-- Registro de eventos + chat -->
+    <!-- Event feed + chat -->
     <div id="chat">
-      <div id="chat-log"></div>
-      <input id="chat-input" maxlength="200" placeholder="Enter para conversar…" autocomplete="off">
+      <div id="chat-log" data-testid="event-feed"></div>
+      <input id="chat-input" maxlength="200" placeholder="Press Enter to chat…" autocomplete="off">
     </div>
 
     <div id="minimap-wrap" class="panel">
-      <canvas id="minimap" width="360" height="360"></canvas>
+      <canvas id="minimap" width="360" height="360" data-testid="minimap"></canvas>
     </div>
 
-    <!-- Cartão de ajuda -->
+    <!-- Help card -->
     <div id="help-card" class="panel hidden">
-      <button class="close" id="help-close" aria-label="Fechar">×</button>
-      <h3>Como jogar</h3>
-      <p class="muted">Você comanda uma <b>terra</b>, não um personagem. Seus colonos coletam materiais; com eles você fabrica, constrói e defende. Sua IA (via MCP) projeta e ergue as construções.</p>
+      <button class="close" id="help-close" aria-label="Close">×</button>
+      <h3>How to play</h3>
+      <p class="muted">You command a <b>land</b>, not a character. Your settlers gather materials; with them you craft, build and defend. Your AI (through MCP) designs and raises the buildings.</p>
       <ul>
-        <li><kbd>Clique</kbd> num colono para selecionar · <kbd>arraste</kbd> para selecionar vários · <kbd>Ctrl+A</kbd> todos</li>
-        <li><kbd>Clique direito</kbd> dá a ordem certa para o que está sob o cursor:
-          <span class="ord gather">árvore/rocha → coletar</span>
-          <span class="ord move">chão → mover</span>
-          <span class="ord attack">inimigo/parede → atacar</span>
-          <span class="ord raid">estoque alheio → saquear</span>
-          <span class="ord home">seu estoque → voltar</span></li>
-        <li><kbd>WASD</kbd>/setas ou bordas da tela movem a câmera · <kbd>roda</kbd> zoom · <kbd>botão do meio</kbd> arrasta · <kbd>H</kbd> sua terra</li>
-        <li>Colonos <b>comem, bebem e dormem sozinhos</b>: mantenha comida no estoque, água na terra (lagoa ou poço) e camas para todos.</li>
-        <li>Comece pelo painel <b>Próximos passos</b>: ele mostra o que dá para fazer agora e o que falta.</li>
+        <li><kbd>Click</kbd> a settler to select it · <kbd>drag</kbd> to select several · <kbd>Ctrl+A</kbd> selects all</li>
+        <li><kbd>Right-click</kbd> gives the right order for whatever is under the cursor:
+          <span class="ord gather">tree/rock → gather</span>
+          <span class="ord move">ground → move</span>
+          <span class="ord attack">enemy/wall → attack</span>
+          <span class="ord raid">foreign stockpile → raid</span>
+          <span class="ord home">your stockpile → return</span></li>
+        <li><kbd>WASD</kbd>/arrows or the screen edges move the camera · <kbd>wheel</kbd> zooms · <kbd>middle button</kbd> drags · <kbd>H</kbd> goes to your land</li>
+        <li>Settlers <b>eat, drink and sleep on their own</b>: keep food in the stockpile, water on your land (pond or well) and a bed for everyone.</li>
+        <li>Start with the <b>Next steps</b> panel: it shows what you can do now and what is missing.</li>
       </ul>
-      <button id="help-ok" class="btn btn-accent">Entendi</button>
+      <button id="help-ok" class="btn btn-accent">Got it</button>
     </div>
 
     <div id="toasts"></div>
-    <div id="conn" class="hidden">Reconectando…</div>
+    <div id="conn" class="hidden">Reconnecting…</div>
   </div>
 
-  <!-- Tela de entrada -->
+  <!-- Join screen -->
   <div id="login" class="overlay">
     <div class="login-card">
-      <div class="logo">MUNDO<span>IA</span></div>
-      <p class="tagline">Comande uma pequena terra: seus colonos coletam, sua IA constrói, e você negocia, defende e saqueia.</p>
+      <div class="logo">ERA<span>FABER</span></div>
+      <p class="tagline">Command a small land: your settlers gather, your AI builds, and you trade, defend and raid.</p>
       <form id="login-form">
-        <label for="name-input">Seu nome</label>
-        <input id="name-input" maxlength="20" placeholder="Ex.: Ana" autocomplete="off" required>
-        <button class="btn btn-accent btn-big" type="submit">Entrar no mundo</button>
+        <label for="name-input">Your name</label>
+        <input id="name-input" data-testid="join-name" maxlength="20" placeholder="e.g. Ana" autocomplete="off" required>
+        <button class="btn btn-accent btn-big" type="submit" data-testid="join-button">Enter the world</button>
       </form>
       <div id="login-error" class="error"></div>
       <div id="login-resume" class="muted"></div>
     </div>
   </div>
 
-  <!-- Painel Conectar minha IA -->
+  <!-- Connect my AI panel -->
   <div id="ai-panel" class="overlay hidden">
     <div class="ai-card">
-      <button class="close" id="ai-close" aria-label="Fechar">×</button>
-      <h2>Conectar minha IA</h2>
-      <p class="muted">Sua IA administra <b>a sua terra</b> pelo servidor MCP do jogo: projeta e constrói casas, muralhas e torres com peças livres, fabrica, dá ordens aos colonos e negocia. Use o token abaixo — ele é a sua identidade, não compartilhe.</p>
+      <button class="close" id="ai-close" aria-label="Close">×</button>
+      <h2>Connect my AI</h2>
+      <p class="muted">Your AI runs <b>your land</b> through the game's MCP server: it designs and builds houses, walls and towers from free-form parts, crafts, gives orders to settlers and trades. Use the token below: it is your identity, do not share it.</p>
 
       <div class="field">
-        <div class="field-head"><span>Seu token</span>
-          <span><button class="btn btn-small" id="token-toggle">Mostrar</button>
-          <button class="btn btn-small" data-copy="token">Copiar</button></span></div>
+        <div class="field-head"><span>Your token</span>
+          <span><button class="btn btn-small" id="token-toggle">Show</button>
+          <button class="btn btn-small" data-copy="token">Copy</button></span></div>
         <code id="ai-token" class="code"></code>
       </div>
 
       <div class="field">
-        <div class="field-head"><span>Claude Code</span><button class="btn btn-small" data-copy="claude">Copiar</button></div>
+        <div class="field-head"><span>Claude Code</span><button class="btn btn-small" data-copy="claude">Copy</button></div>
         <pre id="cmd-claude" class="code"></pre>
       </div>
 
       <div class="field">
-        <div class="field-head"><span>Codex CLI</span><button class="btn btn-small" data-copy="codex">Copiar</button></div>
+        <div class="field-head"><span>Codex CLI</span><button class="btn btn-small" data-copy="codex">Copy</button></div>
         <pre id="cmd-codex" class="code"></pre>
-        <div class="hint">O Codex lê o token de uma variável de ambiente (<code>--bearer-token-env-var</code>). Mantenha o <code>export</code> no seu shell.</div>
+        <div class="hint">Codex reads the token from an environment variable (<code>--bearer-token-env-var</code>). Keep the <code>export</code> in your shell.</div>
       </div>
 
       <div class="field">
-        <div class="field-head"><span>Outros clientes MCP (JSON <code>mcpServers</code>)</span><button class="btn btn-small" data-copy="json">Copiar</button></div>
+        <div class="field-head"><span>Other MCP clients (<code>mcpServers</code> JSON)</span><button class="btn btn-small" data-copy="json">Copy</button></div>
         <pre id="cmd-json" class="code"></pre>
-        <div class="hint">Se o cliente não aceitar cabeçalhos, use a URL com token: <code id="url-token"></code></div>
+        <div class="hint">If your client does not accept headers, use the URL with the token: <code id="url-token"></code></div>
       </div>
 
       <div class="field">
-        <div class="field-head"><span>Ideias de pedidos para a sua IA</span></div>
+        <div class="field-head"><span>Ideas to ask your AI</span></div>
         <ul class="examples">
-          <li>“Veja o que minha terra tem e construa uma cabana de madeira com telhado e porta para os colonos.”</li>
-          <li>“Monte uma muralha de pedra em volta do estoque, com um portão, gastando o mínimo de material.”</li>
-          <li>“O que falta para eu ter uma fornalha? Mande os colonos coletarem o que falta.”</li>
-          <li>“Faça uma torre de vigia de tijolos com janelas de vidro e salve como projeto para vender.”</li>
-          <li>“Ofereça 20 tábuas no mercado em troca de ferro.”</li>
+          <li>“Check what my land has and build a wooden cabin with a roof and a door for the settlers.”</li>
+          <li>“Build a stone wall around the stockpile, with a gate, using as little material as possible.”</li>
+          <li>“What do I need to get a furnace? Send the settlers to gather what is missing.”</li>
+          <li>“Make a brick watchtower with glass windows and save it as a blueprint to sell.”</li>
+          <li>“Offer 20 planks on the market in exchange for iron.”</li>
         </ul>
       </div>
     </div>

@@ -9,7 +9,7 @@ import { Hud } from './hud.js';
 import { Net, storage } from './net.js';
 import { buildStation } from './models.js';
 import { GEO, GAME_NAME, setWorldGeometry, setRules, rules, plotOrigin, yawFromRot, bagTotal, bagHas,
-  itemName, nodeName, stationName, unitKindName, statePt, esc, bagPlain } from './util.js';
+  itemName, nodeName, stationName, unitKindName, stateLabel, esc, bagPlain } from './util.js';
 
 const w3d = new World3D(document.getElementById('game'));
 const lands = new LandLayer(w3d.scene);
@@ -48,11 +48,11 @@ const hud = new Hud({
       const d = (n.x - sp.x) ** 2 + (n.z - sp.z) ** 2 + (n.plotId === me.plotId ? 0 : 1e4);
       if (d < bd) { bd = d; best = n; }
     }
-    if (!best) { hud.toast(`Nenhum(a) ${nodeName(type)} disponível agora.`, 'warn'); return; }
+    if (!best) { hud.toast(`No ${nodeName(type)} available right now.`, 'warn'); return; }
     w3d.lookAt(best.x, best.z);
     units.marker(best.x, best.z, ORDER_COLORS.gather);
     inspect = { kind: 'node', id: best.id };
-    if (!units.selected.size) hud.toast(`Selecione colonos e clique com o botão direito no(a) ${nodeName(type)}.`);
+    if (!units.selected.size) hud.toast(`Select settlers and right-click the ${nodeName(type)}.`);
   },
   selAction: (act, d) => selAction(act, d),
   // water nodes (ponds) on my land, for the "no water" warning
@@ -70,7 +70,7 @@ const hud = new Hud({
 hud.setupChat((text) => net.sendChat(text));
 
 function send(obj) {
-  if (!net.send(obj)) hud.toast('Sem conexão com o servidor.', 'err');
+  if (!net.send(obj)) hud.toast('No connection to the server.', 'err');
 }
 
 // ---------- network ----------
@@ -96,7 +96,7 @@ const net = new Net({
       hud.hideLogin();
       w3d.zoom = w3d.zoomTarget = 32;
       goHome(true);
-      hud.toast(`Bem-vindo! Esta é a sua terra. Selecione seus colonos e clique com o botão direito numa árvore para coletar.`);
+      hud.toast(`Welcome! This is your land. Select your settlers and right-click a tree to gather.`);
     }
   },
   state(msg) { units.push(msg); },
@@ -120,18 +120,18 @@ const net = new Net({
   event(evt) {
     hud.event(evt);
     if (evt.kind === 'hit') units.hit(evt);
-    if (evt.kind === 'notice' && /atacad/i.test(evt.text || '')) w3d.shake = 0.3;
+    if (evt.kind === 'notice' && /under attack|attacked/i.test(evt.text || '')) w3d.shake = 0.3;
   },
   error(message) {
-    const text = message === 'WORLD_FULL' ? 'O mundo está cheio: não há terras livres.' : message;
+    const text = message === 'WORLD_FULL' ? 'The world is full: there are no free lands.' : message;
     if (!joined) { hud.lastLoginError = text; hud.loginError(text); }
     else hud.toast(text, 'err');
   },
   status(ok) { if (joined) hud.setConnected(ok); },
   closed(code) {
-    if (code === 4000) hud.showBanner('Conexão encerrada: você entrou em outra aba. Recarregue a página para jogar aqui.');
-    else if (!joined) hud.loginError(hud.lastLoginError || 'Não foi possível entrar.');
-    else hud.showBanner('Conexão recusada pelo servidor. Recarregue a página.');
+    if (code === 4000) hud.showBanner('Connection closed: you joined from another tab. Reload the page to play here.');
+    else if (!joined) hud.loginError(hud.lastLoginError || 'Could not join.');
+    else hud.showBanner('Connection refused by the server. Reload the page.');
   },
 });
 
@@ -151,7 +151,7 @@ setWorldGeometry(192, 25);
 w3d.buildGround();
 for (let i = 0; i < 25; i++) lands.build({ id: i, ownerId: null, parts: [], stations: [] });
 hud.showLogin(storage.name, !!storage.token, (name) => { storage.name = name; net.connect(name); });
-if (storage.name && storage.token) { hud.loginError('Conectando…'); net.connect(storage.name); }
+if (storage.name && storage.token) { hud.loginError('Connecting…'); net.connect(storage.name); }
 
 // ---------- helpers ----------
 function myUnits() {
@@ -241,23 +241,23 @@ function orderFor(t) {
   const mine = (pid) => pid === me.plotId;
   switch (t.kind) {
     case 'unit':
-      if (t.unit.ownerId !== me.id) return { order: { type: 'attack', target: { kind: 'unit', id: t.id, plotId: t.unit.plotId } }, label: `Atacar ${t.unit.name || unitKindName(t.unit.kind)}` };
-      return t.point ? { order: { type: 'move', x: t.point.x, z: t.point.z }, label: 'Mover' } : null;
+      if (t.unit.ownerId !== me.id) return { order: { type: 'attack', target: { kind: 'unit', id: t.id, plotId: t.unit.plotId } }, label: `Attack ${t.unit.name || unitKindName(t.unit.kind)}` };
+      return t.point ? { order: { type: 'move', x: t.point.x, z: t.point.z }, label: 'Move' } : null;
     case 'node':
       // water is not harvested: units drink on their own; a right-click just walks there
-      if (rules().NODES[t.node.type]?.water) return t.point ? { order: { type: 'move', x: t.point.x, z: t.point.z }, label: `Ir até a ${nodeName(t.node.type)}` } : null;
-      return { order: { type: 'gather', nodeId: t.id }, label: `Coletar ${itemName(rules().NODES[t.node.type]?.gives)}` };
+      if (rules().NODES[t.node.type]?.water) return t.point ? { order: { type: 'move', x: t.point.x, z: t.point.z }, label: `Go to the ${nodeName(t.node.type)}` } : null;
+      return { order: { type: 'gather', nodeId: t.id }, label: `Gather ${itemName(rules().NODES[t.node.type]?.gives)}` };
     case 'part':
-      if (!mine(t.plotId)) return { order: { type: 'attack', target: { kind: 'part', id: t.id, plotId: t.plotId } }, label: `Atacar ${t.part.gate ? 'portão' : 'peça'} de ${itemName(t.part.material)}` };
-      return { order: { type: 'move', x: t.point.x, z: t.point.z }, label: 'Mover' };
+      if (!mine(t.plotId)) return { order: { type: 'attack', target: { kind: 'part', id: t.id, plotId: t.plotId } }, label: `Attack ${itemName(t.part.material)} ${t.part.gate ? 'gate' : 'part'}` };
+      return { order: { type: 'move', x: t.point.x, z: t.point.z }, label: 'Move' };
     case 'station':
-      if (!mine(t.plotId)) return { order: { type: 'attack', target: { kind: 'station', id: t.id, plotId: t.plotId } }, label: `Atacar ${stationName(t.station.type)}` };
-      return { order: { type: 'move', x: t.point.x, z: t.point.z }, label: 'Mover' };
+      if (!mine(t.plotId)) return { order: { type: 'attack', target: { kind: 'station', id: t.id, plotId: t.plotId } }, label: `Attack ${stationName(t.station.type)}` };
+      return { order: { type: 'move', x: t.point.x, z: t.point.z }, label: 'Move' };
     case 'stockpile':
-      if (mine(t.plotId)) return { order: { type: 'home' }, label: 'Voltar ao estoque (entregar)' };
-      return { order: { type: 'raid', plotId: t.plotId }, label: `Saquear ${hud.landName(t.plotId)}` };
-    case 'loot': return { order: { type: 'move', x: t.point.x, z: t.point.z }, label: 'Pegar o saque' };
-    case 'ground': return { order: { type: 'move', x: t.point.x, z: t.point.z }, label: 'Mover' };
+      if (mine(t.plotId)) return { order: { type: 'home' }, label: 'Return to stockpile (deliver)' };
+      return { order: { type: 'raid', plotId: t.plotId }, label: `Raid ${hud.landName(t.plotId)}` };
+    case 'loot': return { order: { type: 'move', x: t.point.x, z: t.point.z }, label: 'Pick up the loot' };
+    case 'ground': return { order: { type: 'move', x: t.point.x, z: t.point.z }, label: 'Move' };
   }
   return null;
 }
@@ -274,7 +274,7 @@ function capable(list, type) {
 function issue(order, list = selectedUnits()) {
   const ok = capable(list, order.type);
   if (!ok.length) {
-    hud.toast(order.type === 'gather' || order.type === 'raid' ? 'Só colonos coletam e saqueiam.' : 'Estas unidades não podem fazer isso (balistas não se movem).', 'warn');
+    hud.toast(order.type === 'gather' || order.type === 'raid' ? 'Only settlers gather and raid.' : 'These units cannot do that (ballistas do not move).', 'warn');
     return false;
   }
   if (order.type === 'move' || order.type === 'guard') {
@@ -308,12 +308,12 @@ function selAction(act, d) {
         send({ t: 'equip', unitId: u.id, weapon: w });
         left--; n++;
       }
-      if (!n) hud.toast(w ? `Sem ${itemName(w)} no estoque.` : 'Ninguém está armado.', 'warn');
+      if (!n) hud.toast(w ? `No ${itemName(w)} in the stockpile.` : 'Nobody is armed.', 'warn');
       break;
     }
     case 'dismiss': {
       const now = performance.now();
-      if (!selAction.pending || now - selAction.pending > 3000) { selAction.pending = now; hud.toast('Clique de novo em Dispensar para confirmar (a unidade vai embora para sempre).', 'warn'); return; }
+      if (!selAction.pending || now - selAction.pending > 3000) { selAction.pending = now; hud.toast('Click Dismiss again to confirm (the unit leaves for good).', 'warn'); return; }
       selAction.pending = 0;
       for (const u of list) send({ t: 'dismiss', unitId: u.id });
       units.selected.clear();
@@ -355,10 +355,10 @@ function setMode(m) {
     model.traverse((o) => { if (o.isMesh) o.renderOrder = 21; });
     w3d.scene.add(root);
     ghost = { root, model, foot, ok: false };
-    hud.modeHint(`Posicionando <b>${esc(stationName(m.station))}</b> — clique na sua terra · <kbd>R</kbd> gira · <kbd>Esc</kbd> cancela`);
+    hud.modeHint(`Placing <b>${esc(stationName(m.station))}</b>: click on your land · <kbd>R</kbd> rotates · <kbd>Esc</kbd> cancels`);
     hud.openTab(null);
   } else if (m?.type === 'guard') {
-    hud.modeHint('Clique no ponto que as unidades devem <b>vigiar</b> · <kbd>Esc</kbd> cancela');
+    hud.modeHint('Click the spot the units should <b>guard</b> · <kbd>Esc</kbd> cancels');
   } else hud.modeHint('');
 }
 
@@ -371,32 +371,32 @@ function placementCheck(lx, lz, type, rot) {
   const R = rules();
   const def = R.STATIONS[type];
   const plot = hud.myPlot;
-  if (!plot) return 'sem terra';
+  if (!plot) return 'no land';
   const turned = rot % 180 !== 0;
   const hw = (turned ? def.size[2] : def.size[0]) / 2, hd = (turned ? def.size[0] : def.size[2]) / 2;
   const S = GEO.PLOT_SIZE;
-  if (lx - hw < 0 || lz - hd < 0 || lx + hw > S || lz + hd > S) return 'fora da sua terra';
-  if (!bagHas(land?.stock || {}, def.cost)) return 'faltam materiais';
+  if (lx - hw < 0 || lz - hd < 0 || lx + hw > S || lz + hd > S) return 'outside your land';
+  if (!bagHas(land?.stock || {}, def.cost)) return 'missing materials';
   const count = (plot.stations || []).filter((s) => s.type === type).length;
-  if (count >= def.max) return `limite de ${def.max}`;
+  if (count >= def.max) return `limit of ${def.max}`;
   const overlap = (ax, az, ahw, ahd) => Math.abs(ax - lx) < ahw + hw && Math.abs(az - lz) < ahd + hd;
   for (const s of plot.stations || []) {
     const d = R.STATIONS[s.type]?.size || [1, 1, 1];
     const t = (s.rot || 0) % 180 !== 0;
-    if (overlap(s.x, s.z, (t ? d[2] : d[0]) / 2, (t ? d[0] : d[2]) / 2)) return `em cima de: ${stationName(s.type)}`;
+    if (overlap(s.x, s.z, (t ? d[2] : d[0]) / 2, (t ? d[0] : d[2]) / 2)) return `overlaps: ${stationName(s.type)}`;
   }
   for (const p of plot.parts || []) {
     if (!(p.y < R.PART.SOLID_MAX_Y && p.y + p.sy > R.PART.SOLID_MIN_Y)) continue;
     const a = ((p.rot || 0) * Math.PI) / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
-    if (overlap(p.x, p.z, (p.sx * c + p.sz * s) / 2, (p.sx * s + p.sz * c) / 2)) return 'em cima de uma construção';
+    if (overlap(p.x, p.z, (p.sx * c + p.sz * s) / 2, (p.sx * s + p.sz * c) / 2)) return 'overlaps a building';
   }
   const o = plotOrigin(me.plotId);
   for (const n of nodes.nodes.values()) {
     if (n.plotId !== me.plotId) continue;
     const r = R.NODES[n.type]?.water ? (R.NODES[n.type].size || 0) / 2 : R.NODES[n.type]?.radius || 0;
-    if (r && overlap(n.x - o.x, n.z - o.z, r, r)) return `em cima de: ${nodeName(n.type)}`;
+    if (r && overlap(n.x - o.x, n.z - o.z, r, r)) return `overlaps: ${nodeName(n.type)}`;
   }
-  if (plot.stockpile && overlap(plot.stockpile.x, plot.stockpile.z, 1.5, 1.5)) return 'em cima do estoque';
+  if (plot.stockpile && overlap(plot.stockpile.x, plot.stockpile.z, 1.5, 1.5)) return 'overlaps the stockpile';
   return null;
 }
 
@@ -430,6 +430,7 @@ window.addEventListener('keydown', (e) => {
   if (hud.loginVisible) return;
   if (e.key === 'Escape') {
     if (hud.aiOpen) { hud.toggleAi(false); return; }
+    if (hud.helpOpen) { storage.flag('helpSeen', true); hud.toggleHelp(false); return; }
     if (mode) { setMode(null); return; }
     if (hud.drawerOpen && !typing()) { hud.openTab(null); return; }
     if (typing()) { document.activeElement.blur(); return; }
@@ -533,7 +534,7 @@ function rightClick(e) {
   if (!sel.length) {
     const t = resolveTarget(e.clientX, e.clientY);
     if (t && t.kind !== 'ground') { inspect = { kind: t.kind, id: t.id, plotId: t.plotId }; return; }
-    hud.toast('Selecione suas unidades primeiro (clique ou arraste sobre elas).', 'warn');
+    hud.toast('Select your units first (click or drag over them).', 'warn');
     return;
   }
   const t = resolveTarget(e.clientX, e.clientY);
@@ -554,7 +555,7 @@ function modeClick(e) {
   }
   if (mode.type === 'station') {
     updateGhost(e.clientX, e.clientY);
-    if (!ghost?.ok) { hud.toast(`Não dá para posicionar aqui: ${ghost?.why || '?'}.`, 'warn'); return; }
+    if (!ghost?.ok) { hud.toast(`Cannot place here: ${ghost?.why || '?'}.`, 'warn'); return; }
     const msg = { t: 'station', type: mode.station, x: ghost.lx, z: ghost.lz, rot: mode.rot };
     if (mode.text) msg.text = mode.text;
     send(msg);
@@ -580,19 +581,19 @@ function updateHover(now) {
   const R = rules();
   let html = '';
   if (t && t.kind !== 'ground') {
-    if (t.kind === 'unit') html = `<b>${esc(t.unit.name || unitKindName(t.unit.kind))}</b> · ${esc(unitKindName(t.unit.kind))} de ${esc(hud.landName(t.unit.plotId))}<br>${Math.round(t.unit.hp)}/${t.unit.maxHp} de vida · ${esc(statePt(t.unit.state))}`;
-    else if (t.kind === 'node' && R.NODES[t.node.type]?.water) html = `<b>${esc(nodeName(t.node.type))}</b> · água que nunca seca<br>seus colonos e cães bebem aqui sozinhos`;
-    else if (t.kind === 'node') { const d = R.NODES[t.node.type]; html = `<b>${esc(nodeName(t.node.type))}</b> · ${t.node.amount}/${t.node.max} ${esc(itemName(d?.gives))}${d?.tool > (land?.toolTier ?? 0) ? `<br><span style="color:#ffb0a0">precisa de ferramentas ${d.tool === 1 ? 'de pedra' : 'de ferro'}</span>` : ''}`; }
-    else if (t.kind === 'part') html = `<b>${esc(itemName(t.part.material))}</b>${t.part.gate ? ' · portão' : ''} · ${Math.round(t.part.hp)}/${t.part.maxHp}<br>${esc(hud.landName(t.plotId))}`;
+    if (t.kind === 'unit') html = `<b>${esc(t.unit.name || unitKindName(t.unit.kind))}</b> · ${esc(unitKindName(t.unit.kind))} of ${esc(hud.landName(t.unit.plotId))}<br>${Math.round(t.unit.hp)}/${t.unit.maxHp} health · ${esc(stateLabel(t.unit.state))}`;
+    else if (t.kind === 'node' && R.NODES[t.node.type]?.water) html = `<b>${esc(nodeName(t.node.type))}</b> · water that never runs dry<br>your settlers and dogs drink here on their own`;
+    else if (t.kind === 'node') { const d = R.NODES[t.node.type]; html = `<b>${esc(nodeName(t.node.type))}</b> · ${t.node.amount}/${t.node.max} ${esc(itemName(d?.gives))}${d?.tool > (land?.toolTier ?? 0) ? `<br><span style="color:#ffb0a0">needs ${esc(itemName(d.tool === 1 ? 'stone_tools' : 'iron_tools'))}</span>` : ''}`; }
+    else if (t.kind === 'part') html = `<b>${esc(itemName(t.part.material))}</b>${t.part.gate ? ' · gate' : ''} · ${Math.round(t.part.hp)}/${t.part.maxHp}<br>${esc(hud.landName(t.plotId))}`;
     else if (t.kind === 'station') html = `<b>${esc(stationName(t.station.type))}</b> · ${esc(hud.landName(t.plotId))}`;
-    else if (t.kind === 'stockpile') html = `<b>Estoque</b> · ${esc(hud.landName(t.plotId))}`;
-    else if (t.kind === 'loot') html = `<b>Saque</b> · ${esc(bagPlain(t.loot.items))}`;
+    else if (t.kind === 'stockpile') html = `<b>Stockpile</b> · ${esc(hud.landName(t.plotId))}`;
+    else if (t.kind === 'loot') html = `<b>Loot</b> · ${esc(bagPlain(t.loot.items))}`;
   }
   const sel = units.selected.size;
   let act = '';
   if (sel && t) {
     const o = orderFor(t);
-    if (o && o.label !== 'Mover') act = `<span class="act" style="color:${ORDER_COLORS[o.order.type]}">Clique direito: ${esc(o.label)}</span>`;
+    if (o && o.label !== 'Move') act = `<span class="act" style="color:${ORDER_COLORS[o.order.type]}">Right-click: ${esc(o.label)}</span>`;
   }
   canvas.className = sel ? (act ? 'c-act' : 'c-move') : (t && t.kind === 'unit' && t.unit.ownerId === me.id ? 'c-act' : '');
   hud.tooltip(mouse.x, mouse.y, html || act ? html + act : null);

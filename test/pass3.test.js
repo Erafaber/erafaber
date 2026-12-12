@@ -1,6 +1,6 @@
 // Regression tests for the pass-3 review: stockpile dodging, reclaim of built lands, ballista
 // balance, wall/gate HP against weapons, HP deltas instead of whole plots, join rate limit,
-// land colours, Portuguese error for too many blueprints in an offer.
+// land colours, clear error for too many blueprints in an offer.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,7 +9,6 @@ import path from 'node:path';
 import { World, LAND_COLORS, landColor, STOCKPILE_MOVE, RECLAIM } from '../server/world.js';
 import { plotOrigin, CONFIG, CRATER_PLOT } from '../server/config.js';
 import { UNITS, STRENGTH, WEAPONS, PART, partMaxHp } from '../server/rules.js';
-import { toPortuguese } from '../server/errors-pt.js';
 import { makeRateWindow } from '../server/index.js';
 
 const DT = 0.1;
@@ -88,7 +87,7 @@ test('stockpile moves: cooldown, foreign units nearby, recent attack', () => {
 });
 
 test('the stockpile move cooldown survives a save and load', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mundo-ia-p3-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-p3-'));
   const dataFile = path.join(dir, 'world.json');
   try {
     const w = new World({ dataFile, seed: 3 });
@@ -145,7 +144,7 @@ test('an online player or a recent MCP call keeps a built land', () => {
 });
 
 test('real-time absence is persisted, and an online player is saved as present', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mundo-ia-p3-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-p3-'));
   const dataFile = path.join(dir, 'world.json');
   try {
     let now = 1_000_000_000_000;
@@ -306,6 +305,8 @@ test('land colours: 24 distinct hues, neighbouring lands far apart', () => {
 
 // ---------- 7. too many blueprints in an offer ----------
 
-test('too many blueprints in an offer gets a clear Portuguese message', () => {
-  assert.equal(toPortuguese('give.blueprints must be an array of up to 3 blueprint ids'), 'No máximo 3 projetos por oferta.');
+test('too many blueprints in an offer gets a clear message', () => {
+  const { w, a } = setup();
+  assert.throws(() => w.market.createOffer(a.id, { give: { blueprints: ['b1', 'b2', 'b3', 'b4'] }, want: { items: { coin: 1 } } }),
+    /up to 3 blueprint ids/);
 });

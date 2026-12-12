@@ -130,7 +130,7 @@ class Label {
     const key = icons.map((i) => i.join(':')).join(',');
     if (key !== this._n) {
       this._n = key;
-      this.needs.innerHTML = icons.map(([k, lvl]) => `<span class="ni ${lvl} ni-${k}" title="${k}">${NEED_ICON[k] || ''}</span>`).join('');
+      this.needs.innerHTML = icons.map(([k, lvl]) => `<span class="ni ${lvl} ni-${k}" title="${rules()?.NEEDS?.[k]?.name || k}">${NEED_ICON[k] || ''}</span>`).join('');
     }
     if (sleeping !== this._z) { this._z = sleeping; this.z.style.display = sleeping ? '' : 'none'; }
   }
@@ -600,9 +600,9 @@ export class UnitLayer {
       v.label.setNeeds(icons, sleeping);
       let badge = '';
       if (mine) {
-        if (u.state === 'blocked') badge = '! bloqueado';
-        else if (u.state === 'full') badge = 'estoque cheio';
-      } else if (u.state === 'raiding') badge = 'saqueador';
+        if (u.state === 'blocked') badge = '! blocked';
+        else if (u.state === 'full') badge = 'stockpile full';
+      } else if (u.state === 'raiding') badge = 'raider';
       if (!show && !badge && !icons.length && !sleeping) { v.label.place(0, 0, false); continue; }
       const lying = sleeping && (v.model.kind === 'settler' || v.model.kind === 'animal');
       const p = w3d.toScreen(v.x, (lying ? 0.8 + (v.bed?.y || 0) : v.model.headY) + 0.15, v.z, this.v);

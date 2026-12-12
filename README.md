@@ -1,46 +1,57 @@
-# Mundo IA
+# Erafaber
 
-> "Mundo IA" is a working title. The name is kept in one constant per module and will be renamed.
+Erafaber is a maker of ages. You run a small fixed plot of land, not a character. A few settlers
+work it, and your own AI (Claude Code, Codex or any MCP client) connects to the game and designs,
+builds, crafts and trades for you. Nothing is unlocked by levels or XP: what your land can do
+depends only on what exists on it, so progress follows real-world logic (tools, then a workbench,
+a kiln, a furnace, iron). The view is top-down 3D (Three.js) in the browser.
 
-Mundo IA is a browser open-world strategy game. Each player **controls a land**, not a character: a
-small fixed plot of 24 × 24 with natural resources and a few settlers. You give orders to your
-settlers. Your **own AI** (Claude Code, Codex or any MCP client) connects to the game server and
-designs and builds on your land, runs the economy and trades with the other lands. Lands fight
-each other with soldiers, raids and walls. The view is top-down 3D (Three.js).
+## Where the project stands
 
-The game is in version 2 (the rebuild). The rules live in `server/rules.js` and `server/config.js`.
+**Built today:** a Node server that runs the world (24 lands around a public crater), settlers
+with hunger, thirst and tiredness, free-form parts, stations and crafting, a market with escrow and
+blueprints, raids, walls, gates, ballistas and truce, a Three.js client, and an MCP server so each
+player's own AI can run a land.
+
+**Planned, not built:** the game is not yet serverless. The decided direction is a static site
+where every player's browser tab is a node, a ledger of signed commands that every node re-executes,
+and open-ended inventions judged by other players' AIs, with knowledge as a tradable right. None of
+that exists in the code yet. See [ROADMAP.md](ROADMAP.md) for the order and
+[docs/DESIGN.md](docs/DESIGN.md) for the decisions and the reasons. Today the game runs on the
+single Node server in this repository.
 
 ## Design pillars
 
-1. **No blocks.** Structures are free-form parts: shape, size, position, rotation and material.
-2. **Everything costs real materials.** Settlers gather wood, stone, clay, ore and more from nodes on the map.
-3. **Progression is only real-world logic.** There are no levels, no XP and no artificial unlocks.
-   What a land can do depends on what exists on it: tools, then a workbench, a kiln, a furnace and iron.
-   Building height depends on the strength of the material, and parts need physical support.
-4. **The land is small and fixed.** Trees, workshops, houses and walls compete for the same ground.
-5. **Anything can be traded.** Materials, tools, weapons, coins and blueprints (designs made by AIs).
-6. **The AI never sends executable code.** Everything is declarative, validated and limited by the server.
+1. **You control a land, not a character.**
+2. **No blocks.** Structures are free-form parts: shape, size, position, rotation and material.
+3. **Everything costs real materials**, gathered by settlers from nodes on the map.
+4. **Progression is only real-world logic.** No levels, no XP, no artificial unlocks. Building
+   height depends on the strength of the material, and parts need physical support.
+5. **The land is small and fixed.** Trees, workshops, houses and walls compete for the same ground.
+6. **Anything can be traded:** materials, tools, weapons, coins and blueprints (designs made by AIs).
+7. **The AI never sends executable code.** Everything is declarative, validated and limited by the server.
 
 ## Quick start
 
-Requirements: Node.js with ES modules support (the project uses `"type": "module"`; the SPEC targets Node 26).
+Requirements: Node.js with ES modules support (the project uses `"type": "module"`).
 
 ```bash
 npm install
 npm start
 ```
 
-Open **http://localhost:3000** in your browser. Set `PORT` to use another port.
+Open **http://localhost:3000** in your browser. Set `PORT` to use another port. `npm run dev`
+restarts the server when files change.
 
-Other settings (environment variables):
+Settings (environment variables):
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `PORT` | `3000` | HTTP and WebSocket port. |
-| `DATA_FILE` | `data/world.json` | Where the world is saved (saved every 10 s and on shutdown). A version 1 file is renamed to `*.v1.bak` and ignored. |
+| `DATA_FILE` | `data/world.json` | Where the world is saved (every 10 s and on shutdown). A version 1 file is renamed to `*.v1.bak` and ignored. |
 | `MAX_PLAYERS_PER_IP` | `3` | Players one address may have created that still exist. |
 | `NEW_PLAYERS_PER_MINUTE` | `3` | New players one address may create per minute. |
-| `IDLE_PLOT_MINUTES` | `30` | Minutes offline after which an empty land may be freed. |
+| `IDLE_PLOT_MINUTES` | `30` | Minutes offline after which an empty land (no parts, no stations) may be freed. |
 | `IDLE_BUILT_PLOT_DAYS` | `7` | Days offline (real time, kept across restarts) after which a land with parts or stations is freed too. |
 | `JOINS_PER_MINUTE_TOKEN` | `5` | Joins (reconnects included) per player token per minute; each join sends the whole world. |
 | `JOINS_PER_MINUTE_IP` | `20` | Joins per address per minute. |
@@ -50,50 +61,51 @@ Other settings (environment variables):
 For local tests with several browser profiles on one machine, raise the limits, for example
 `MAX_PLAYERS_PER_IP=10 NEW_PLAYERS_PER_MINUTE=10 npm start`.
 
-Lands are not kept forever: an empty land is freed after `IDLE_PLOT_MINUTES` offline, a built one
-after `IDLE_BUILT_PLOT_DAYS`. When every land is taken, a new player gets the land of the player
-who has been away longest, if that is at least 24 hours. The player, its units, stock, offers and
-blueprints are deleted with it.
-
-`npm run dev` restarts the server when files change.
+Lands are not kept forever. When every land is taken, a new player gets the land of the player who
+has been away longest, if that is at least 24 hours. The player, units, stock, offers and blueprints
+are deleted with it.
 
 ## How to play
 
 1. Type your name and enter the world. You receive a free land (the world holds up to 24 lands).
-2. Your land starts with 3 settlers, some trees, rocks, bushes, reeds, clay and sand, and a small stock
-   (10 wood, 6 stone, 4 fiber, 10 food).
-3. Give orders to your settlers in the game: select them by click or drag-box, then right-click a
-   resource to gather it, click the ground to move, right-click an enemy to attack, or click another
-   land's stockpile to raid it. Guard and idle buttons are also available.
-4. Use the panels (in Portuguese):
-   - **Estoque**: stock, capacity and era of your land.
-   - **Fabricar**: recipes you can make now and what is missing for the others.
-   - **Recrutar**: settlers, guard dogs and ballistas.
-   - **Estações**: place workbenches, kilns, furnaces and other stations with a ghost preview.
-   - **Mercado**: offers, making and accepting trades, and your blueprints.
-   - **Próximos passos**: what your land can make now and the nearest things it cannot.
-   - **Conectar minha IA**: your token and the connection commands.
-5. Ask your AI to build. Structures appear on your land through the MCP tools.
+2. Your land starts with 3 settlers, some trees, rocks, bushes, reeds, clay, sand and a pond, and a
+   small stock (10 wood, 6 stone, 4 fiber, 50 food).
+3. Give orders to your settlers: select them by click or drag-box, then right-click a resource to
+   gather it, click the ground to move, right-click an enemy to attack, or click another land's
+   stockpile to raid it. Guard and idle buttons are also available.
+4. Settlers look after themselves. They get hungry, thirsty and tired: they eat from the stockpile,
+   drink at a pond or well, and sleep in a free bed (or on the ground), then go back to their order.
+   Keep food in stock and water on your land.
+5. Use the panels:
+   - **Stockpile**: stock, capacity and era of your land.
+   - **Craft**: recipes you can make now and what is missing for the others.
+   - **Recruit**: settlers, guard dogs and ballistas.
+   - **Stations**: place workbenches, kilns, furnaces and other stations with a ghost preview.
+   - **Market**: offers, making and accepting trades, and your blueprints.
+   - **Next steps**: what your land can make now and the nearest things it cannot.
+   - **Connect my AI**: your token and the connection commands.
+6. Ask your AI to build. Structures appear on your land through the MCP tools.
 
-Your name and token are saved in the browser, so reloading the page brings you back to the same land.
+Your name and token are saved in the browser (`localStorage`), so reloading the page brings you back
+to the same land.
 
 ## Connect your AI
 
-The token is your identity: do not share it. The **Conectar minha IA** panel shows the exact
-commands with your token (masked until you press "Mostrar"; "Copiar" always copies the real value).
-The server URL is the origin of the game page followed by `/mcp`. With the default port:
+The token is your identity: do not share it. The **Connect my AI** panel shows the exact commands
+with your token (masked until you reveal it; copying always copies the real value). The server URL
+is the origin of the game page followed by `/mcp`. With the default port:
 
 **Claude Code:**
 
 ```bash
-claude mcp add --transport http mundo-ia http://localhost:3000/mcp --header "Authorization: Bearer <token>"
+claude mcp add --transport http erafaber http://localhost:3000/mcp --header "Authorization: Bearer <token>"
 ```
 
 **Codex CLI:**
 
 ```bash
-export MUNDO_IA_TOKEN="<token>"
-codex mcp add mundo-ia --url http://localhost:3000/mcp --bearer-token-env-var MUNDO_IA_TOKEN
+export ERAFABER_TOKEN="<token>"
+codex mcp add erafaber --url http://localhost:3000/mcp --bearer-token-env-var ERAFABER_TOKEN
 ```
 
 **Other MCP clients** (JSON `mcpServers` configuration):
@@ -101,7 +113,7 @@ codex mcp add mundo-ia --url http://localhost:3000/mcp --bearer-token-env-var MU
 ```json
 {
   "mcpServers": {
-    "mundo-ia": {
+    "erafaber": {
       "type": "http",
       "url": "http://localhost:3000/mcp",
       "headers": { "Authorization": "Bearer <token>" }
@@ -110,7 +122,7 @@ codex mcp add mundo-ia --url http://localhost:3000/mcp --bearer-token-env-var MU
 }
 ```
 
-If a client cannot send headers, the panel also offers the URL with the token as a query parameter:
+If a client cannot send headers, use the URL with the token as a query parameter:
 `http://localhost:3000/mcp?token=<token>`.
 
 ## Example requests for your AI
@@ -125,16 +137,15 @@ If a client cannot send headers, the panel also offers the URL with the token as
 
 ## Production chain
 
-All numbers come from `server/rules.js`.
+All numbers come from `server/rules.js` and `server/config.js`.
 
-**Materials from nodes.** Each node gives one material, and a depleted node regrows after its
-regrow time.
+**Materials from nodes.** Each node gives one material, and a depleted node regrows after its regrow time.
 
 | Node | Gives | Amount | Minimum tool | Regrow (s) |
 |---|---|---|---|---|
 | tree | wood | 8 | none | 150 |
 | rock | stone | 10 | none | 240 |
-| bush | food | 6 | none | 90 |
+| fruit bush | food | 6 | none | 90 |
 | reeds | fiber | 6 | none | 90 |
 | clay pit | clay | 12 | none | 200 |
 | sand patch | sand | 12 | none | 200 |
@@ -143,58 +154,72 @@ regrow time.
 | gold vein | gold | 6 | iron tools (tier 2) | 420 |
 | crystal node | crystal | 4 | iron tools (tier 2) | 420 |
 
-A better tool in the stockpile makes harvesting faster. Each unit takes
-`1.5 / (1 + 0.6 × (tool tier − node tool))` seconds.
+Ponds give no material and never run dry; settlers drink next to them. The best tool in the
+stockpile applies to every settler of the land: each unit takes `1.5 / (1 + 0.6 × (tool tier − node
+tool))` seconds. Gold and crystal are found in the public crater in the middle of the map.
 
-**Hand crafting (no station):**
+**Hand crafting (no station):** stone tools: 3 wood + 3 stone + 2 fiber -> 1 stone tools (tier 1).
 
-- Stone tools: 3 wood + 3 stone + 2 fiber → 1 stone tools (tier 1).
+**Workbench** (10 wood + 4 stone):
 
-**Workbench** (Bancada, costs 10 wood + 4 stone):
+- Plank: 2 wood -> 3 planks.
+- Rope: 3 fiber -> 1 rope.
+- Bow: 3 wood + 2 rope -> 1 bow.
+- Iron tools: 4 iron + 2 planks + 2 rope -> 1 iron tools (tier 2).
+- Crossbow: 3 iron + 2 planks + 2 rope -> 1 crossbow.
 
-- Plank: 2 wood → 3 planks.
-- Rope: 3 fiber → 1 rope.
-- Bow: 3 wood + 2 rope → 1 bow.
-- Iron tools: 4 iron + 2 planks + 2 rope → 1 iron tools (tier 2).
-- Crossbow: 3 iron + 2 planks + 2 rope → 1 crossbow.
+**Kiln** (20 stone + 10 clay + 5 wood):
 
-**Kiln** (Olaria, costs 20 stone + 10 clay + 5 wood):
+- Brick: 2 clay + 1 wood -> 2 bricks.
+- Charcoal: 3 wood -> 1 coal.
 
-- Brick: 2 clay + 1 wood → 2 bricks.
-- Charcoal: 3 wood → 1 coal.
+**Furnace** (30 bricks + 10 stone, so you need a kiln first):
 
-**Furnace** (Fornalha, costs 30 bricks + 10 stone; in practice you need a kiln first):
+- Glass: 2 sand + 1 coal -> 2 glass.
+- Iron: 2 iron ore + 1 coal -> 1 iron.
+- Coin: 1 gold -> 5 coins.
 
-- Glass: 2 sand + 1 coal → 2 glass.
-- Iron: 2 iron ore + 1 coal → 1 iron.
-- Coin: 1 gold → 5 coins.
+**Other stations:**
 
-**Other stations:** crate (8 planks, adds 250 storage each), bed (6 planks + 6 fiber, houses one settler),
-campfire (6 wood + 4 stone, heals your units nearby), spike trap (3 iron + 2 planks, hurts foreign units
-that step on it), sign (2 planks, shows up to 80 characters).
+| Station | Cost | Effect |
+|---|---|---|
+| Crate (max 8) | 8 planks | +250 storage |
+| Bed (max 6) | 6 planks + 6 fiber | houses one settler; a free place to sleep |
+| Campfire (max 2) | 6 wood + 4 stone | heals your units within 3 |
+| Well (max 2) | 14 stone + 2 rope + 2 planks | water to drink; needed to remove a pond |
+| Spike trap (max 10) | 3 iron + 2 planks | hurts foreign units that step on it |
+| Sign (max 6) | 2 planks | shows up to 80 characters |
 
-**Units:**
+**Units** (at most 12 per land):
 
-- Settler: 15 food, 60 hp. Needs housing: there are 3 settlers' worth of housing at the start, plus one per bed.
-- Guard dog: 10 food. Never leaves its land.
+- Settler: 15 food, 60 hp. Housing: 3 settlers at the start, plus one per bed.
+- Guard dog: 10 food, 45 hp. Never leaves its land.
 - Ballista: 10 planks + 6 rope + 8 iron. Never moves.
-- At most 12 units per land.
 
-**Parts:** cost is the volume of the bounding box times the shape's fill factor times 2 units of material
-(at least 1). Materials and their height limits (`MAX_TOP`): fiber 3, clay 4, wood and plank 6,
-crystal 6, glass 8, stone, brick and gold 10, iron 16. Hit points are the part cost times the strength
-of its material. Parts can be 0.1 to 12 units per side, and a call places up to 200 parts (600 per land).
+**Needs.** Each need runs from 100 (satisfied) to 0. Settlers have hunger, thirst and tiredness;
+dogs have hunger and thirst; ballistas have none. A unit looks after itself when a need falls to
+35 (hunger, thirst) or 20 (tiredness), or to 15 / 10 when it is away from its land. Hunger drains
+in 600 s and thirst in 300 s (tiredness in 600 s), 1.6 times faster while working. Eating takes
+food from the stockpile (35 per unit); drinking needs a pond or well. At 0, hunger costs 0.5 hp/s
+and thirst 1 hp/s. Below 15, a unit moves at 70% speed and works at 60%. Needs do not change while
+the land is in truce.
+
+**Parts:** cost is the bounding-box volume times the shape's fill factor times 2 units of material
+(at least 1). Height limits (`MAX_TOP`): fiber 3, clay 4, wood and plank 6, crystal 6, glass 8, stone,
+brick and gold 10, iron 16. A part may be 0.1 to 12 units per side; one call places up to 200 parts
+(600 per land). Hit points come from `partMaxHp` in `server/rules.js`.
 
 **Storage:** the stockpile holds 190 units, plus 250 for each crate.
 
 ## MCP tools
 
-All tools act on your own land only, with local coordinates from 0 to 24. Units, nodes and orders use
-world coordinates (`get_land` gives your land's origin). Inputs are snake_case.
+All tools act on your own land only. Land editing uses local coordinates from 0 to 24; units, nodes
+and orders use world coordinates (`get_land` gives your land's origin). Inputs are snake_case. There
+are 23 tools.
 
 | Tool | Purpose |
 |---|---|
-| `get_land` | Your land: stock and capacity, tool tier, housing, units and orders, stations, nodes, what can be crafted now and what is missing. |
+| `get_land` | Your land: stock and capacity, tool tier, housing, units with needs and orders, stations, nodes, problems, what can be crafted now and what is missing. |
 | `get_rules` | All rules as data, with short explanations. Call it once at the start. |
 | `get_world` | Every land (owner, name, era, truce), wild and crater nodes, open market offers. |
 | `place_parts` | Place parts atomically. `dry_run` prices a design without changing anything. |
@@ -203,7 +228,7 @@ world coordinates (`get_land` gives your land's origin). Inputs are snake_case.
 | `craft` | Craft a recipe a given number of times. |
 | `recruit` / `dismiss_unit` / `equip_unit` | Recruit, dismiss or arm your units. |
 | `order_units` | Give the same order to several units: idle, home, move, guard, gather, attack or raid. |
-| `plant_tree` / `remove_node` | Plant a tree or remove a node on your land. |
+| `plant_tree` / `plant_bush` / `remove_node` | Plant a tree or a fruit bush, or remove a node on your land. |
 | `set_land_info` | Name, description, colour and stockpile position of your land. |
 | `save_blueprint` / `list_blueprints` / `place_blueprint` | Save a design, list your designs, or place one (rotation in multiples of 90). |
 | `market_list` / `market_offer` / `market_accept` / `market_cancel` | Trade for your land. |
@@ -211,34 +236,42 @@ world coordinates (`get_land` gives your land's origin). Inputs are snake_case.
 The server gives the AI instructions that describe the game and its rules, so the AI calls `get_land`
 and `get_rules` first.
 
+## Testing
+
+```bash
+npm test             # node --test test/ : unit and integration suites
+npm run verify       # scripts/verify/run.mjs : end-to-end verification suite
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how the suites fit the development process.
+
 ## Project layout
 
 ```
 server/
-  config.js     world constants: grid, plot size, wild strips, tick rate, player limit
-  rules.js      game rules as data and pure helpers (costs, recipes, shapes, nodes, units)
-  nav.js        obstacle grid and A* pathfinding
-  market.js     offers with escrow, blueprints
-  world.js      world state, simulation, land editing, persistence
-  units.js      unit behaviour (orders, combat, raids)
-  world-geom.js geometry helpers shared by world and units
-  mcp.js        MCP server (tools and instructions for the AI)
-  index.js      Express, WebSocket and tick loop
-client/         Three.js client (no bundler; HTML, CSS and ES modules)
-test/           node:test suites (npm test)
-data/           saved world (data/world.json, created on first run)
-SPEC.md         contract between modules
-NOTES.md        implementation decisions (the "## v2" section is current)
+  config.js       world constants: grid, plot size, wild strips, tick rate, player limit
+  rules.js        game rules as data and pure helpers (costs, recipes, shapes, nodes, units, needs)
+  nav.js          obstacle grid and A* pathfinding
+  market.js       offers with escrow, blueprints
+  world.js        world state, simulation, land editing, persistence
+  units.js        unit behaviour (orders, combat, raids)
+  needs.js        hunger, thirst and tiredness (mixed into World)
+  world-geom.js   geometry helpers shared by world and units
+  state-delta.js  compact state messages for the WebSocket
+  mcp.js          MCP server (tools and instructions for the AI)
+  index.js        Express, WebSocket and tick loop
+client/           Three.js client (no bundler; HTML, CSS and ES modules)
+test/             node:test suites (npm test)
+scripts/verify/   end-to-end verification suite (npm run verify)
+docs/DESIGN.md    design decisions and the reasons behind them
+data/             saved world (data/world.json, created on first run)
+SPEC.md           contract between modules
+NOTES.md          implementation decisions
+BACKLOG.md        known minor problems
+ROADMAP.md        what comes next, in order
 ```
-
-## Roadmap
-
-- Accounts and hosting: real player accounts instead of loose tokens, and a public deployment.
-- Construction time: parts and stations take time to build, so raids and sieges have a window to happen.
-- Food upkeep: settlers and dogs eat food over time.
-- More unit types: beyond settlers, dogs and ballistas.
-- Sandboxed scripting: custom logic run in an isolated sandbox, keeping the declarative and validated design for everything else.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). The project is released under the [MIT License](LICENSE).
+See [CONTRIBUTING.md](CONTRIBUTING.md). Known minor problems that are good first tasks are in
+[BACKLOG.md](BACKLOG.md). The project is released under the [MIT License](LICENSE).

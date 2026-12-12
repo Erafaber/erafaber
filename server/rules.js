@@ -3,39 +3,39 @@
 // contract in SPEC.md; change numbers freely, change shapes of data carefully.
 
 export const MATERIALS = {
-  // id:      { name (pt),        tier, color }
-  wood:     { name: 'Madeira',   tier: 0, color: '#8a5a33' },
-  stone:    { name: 'Pedra',     tier: 0, color: '#8d9199' },
-  fiber:    { name: 'Fibra',     tier: 0, color: '#b9b05a' },
-  food:     { name: 'Comida',    tier: 0, color: '#c8473f' },
-  clay:     { name: 'Argila',    tier: 0, color: '#b0735a' },
-  sand:     { name: 'Areia',     tier: 0, color: '#e3d39a' },
-  plank:    { name: 'Tábua',     tier: 1, color: '#c59a5b' },
-  rope:     { name: 'Corda',     tier: 1, color: '#cdbb84' },
-  brick:    { name: 'Tijolo',    tier: 1, color: '#b5523f' },
-  glass:    { name: 'Vidro',     tier: 1, color: '#bfe6f2' },
-  coal:     { name: 'Carvão',    tier: 2, color: '#2b2d33' },
-  iron_ore: { name: 'Minério de ferro', tier: 2, color: '#9a6b55' },
-  iron:     { name: 'Ferro',     tier: 2, color: '#6d7783' },
-  gold:     { name: 'Ouro',      tier: 3, color: '#f2c230' },
-  crystal:  { name: 'Cristal',   tier: 3, color: '#7df0e0' },   // quartz: decorative and valuable
-  coin:     { name: 'Moeda',     tier: 3, color: '#ffd75e' },
+  // id:      { name,             tier, color }
+  wood:     { name: 'Wood',   tier: 0, color: '#8a5a33' },
+  stone:    { name: 'Stone',     tier: 0, color: '#8d9199' },
+  fiber:    { name: 'Fiber',     tier: 0, color: '#b9b05a' },
+  food:     { name: 'Food',    tier: 0, color: '#c8473f' },
+  clay:     { name: 'Clay',    tier: 0, color: '#b0735a' },
+  sand:     { name: 'Sand',     tier: 0, color: '#e3d39a' },
+  plank:    { name: 'Plank',     tier: 1, color: '#c59a5b' },
+  rope:     { name: 'Rope',     tier: 1, color: '#cdbb84' },
+  brick:    { name: 'Brick',    tier: 1, color: '#b5523f' },
+  glass:    { name: 'Glass',     tier: 1, color: '#bfe6f2' },
+  coal:     { name: 'Coal',    tier: 2, color: '#2b2d33' },
+  iron_ore: { name: 'Iron ore', tier: 2, color: '#9a6b55' },
+  iron:     { name: 'Iron',     tier: 2, color: '#6d7783' },
+  gold:     { name: 'Gold',      tier: 3, color: '#f2c230' },
+  crystal:  { name: 'Crystal',   tier: 3, color: '#7df0e0' },   // quartz: decorative and valuable
+  coin:     { name: 'Coin',     tier: 3, color: '#ffd75e' },
   // Tools are ordinary items kept in the land's stockpile: every settler of the land
   // works with the best tool in stock. They can be traded like anything else.
-  stone_tools: { name: 'Ferramentas de pedra', tier: 1, color: '#8d9199', tool: 1 },
-  iron_tools:  { name: 'Ferramentas de ferro', tier: 2, color: '#6d7783', tool: 2 },
+  stone_tools: { name: 'Stone tools', tier: 1, color: '#8d9199', tool: 1 },
+  iron_tools:  { name: 'Iron tools', tier: 2, color: '#6d7783', tool: 2 },
   // Weapons are items too; a settler becomes a soldier when one is equipped on it.
-  bow:         { name: 'Arco',   tier: 1, color: '#a9773f', weapon: 1 },
-  crossbow:    { name: 'Besta',  tier: 2, color: '#6d7783', weapon: 2 },
+  bow:         { name: 'Bow',   tier: 1, color: '#a9773f', weapon: 1 },
+  crossbow:    { name: 'Crossbow',  tier: 2, color: '#6d7783', weapon: 2 },
 };
 
 // Weapon stats, indexed by weapon tier. Tier 0 = bare hands (no item).
 // `vsParts` = damage multiplier against parts (walls, gates): arrows and bolts are made to kill
 // people, not to break planks, so breaking a wall takes much longer than walking around it.
 export const WEAPONS = [
-  { tier: 0, id: null,       name: 'Mãos',  damage: 4,  range: 1.2, cooldownS: 0.9, speed: 0,  vsParts: 1 },   // melee
-  { tier: 1, id: 'bow',      name: 'Arco',  damage: 14, range: 9,   cooldownS: 1.0, speed: 20, vsParts: 0.5 },
-  { tier: 2, id: 'crossbow', name: 'Besta', damage: 24, range: 11,  cooldownS: 1.3, speed: 26, vsParts: 0.5 },
+  { tier: 0, id: null,       name: 'Hands',  damage: 4,  range: 1.2, cooldownS: 0.9, speed: 0,  vsParts: 1 },   // melee
+  { tier: 1, id: 'bow',      name: 'Bow',  damage: 14, range: 9,   cooldownS: 1.0, speed: 20, vsParts: 0.5 },
+  { tier: 2, id: 'crossbow', name: 'Crossbow', damage: 24, range: 11,  cooldownS: 1.3, speed: 26, vsParts: 0.5 },
 ];
 export function toolTier(...bags) { let t = 0; for (const b of bags) for (const k in b || {}) if (b[k] > 0) t = Math.max(t, MATERIALS[k]?.tool || 0); return t; }
 
@@ -106,19 +106,19 @@ export function partMaxHp(part) {
 // Resource nodes. `tool` = minimum tool tier of the harvesting land; `regrowS` = seconds to
 // refill once depleted; `radius` = collision radius (0 = walkable).
 export const NODES = {
-  tree:         { name: 'Árvore',           gives: 'wood',     amount: 8,  tool: 0, regrowS: 150, radius: 0.45 },
-  rock:         { name: 'Rocha',            gives: 'stone',    amount: 10, tool: 0, regrowS: 240, radius: 0.6 },
-  bush:         { name: 'Arbusto de frutas', gives: 'food',    amount: 6,  tool: 0, regrowS: 90,  radius: 0.35 },
-  reeds:        { name: 'Capim',            gives: 'fiber',    amount: 6,  tool: 0, regrowS: 90,  radius: 0 },
-  clay_pit:     { name: 'Barreiro',         gives: 'clay',     amount: 12, tool: 0, regrowS: 200, radius: 0 },
-  sand_patch:   { name: 'Banco de areia',   gives: 'sand',     amount: 12, tool: 0, regrowS: 200, radius: 0 },
-  coal_vein:    { name: 'Veio de carvão',   gives: 'coal',     amount: 10, tool: 1, regrowS: 300, radius: 0.6 },
-  iron_vein:    { name: 'Veio de ferro',    gives: 'iron_ore', amount: 10, tool: 1, regrowS: 300, radius: 0.6 },
-  gold_vein:    { name: 'Veio de ouro',     gives: 'gold',     amount: 6,  tool: 2, regrowS: 420, radius: 0.6 },
-  crystal_node: { name: 'Cristal',          gives: 'crystal',  amount: 4,  tool: 2, regrowS: 420, radius: 0.5 },
+  tree:         { name: 'Tree',           gives: 'wood',     amount: 8,  tool: 0, regrowS: 150, radius: 0.45 },
+  rock:         { name: 'Rock',            gives: 'stone',    amount: 10, tool: 0, regrowS: 240, radius: 0.6 },
+  bush:         { name: 'Fruit bush', gives: 'food',    amount: 6,  tool: 0, regrowS: 90,  radius: 0.35 },
+  reeds:        { name: 'Reeds',            gives: 'fiber',    amount: 6,  tool: 0, regrowS: 90,  radius: 0 },
+  clay_pit:     { name: 'Clay pit',         gives: 'clay',     amount: 12, tool: 0, regrowS: 200, radius: 0 },
+  sand_patch:   { name: 'Sand patch',   gives: 'sand',     amount: 12, tool: 0, regrowS: 200, radius: 0 },
+  coal_vein:    { name: 'Coal vein',   gives: 'coal',     amount: 10, tool: 1, regrowS: 300, radius: 0.6 },
+  iron_vein:    { name: 'Iron vein',    gives: 'iron_ore', amount: 10, tool: 1, regrowS: 300, radius: 0.6 },
+  gold_vein:    { name: 'Gold vein',     gives: 'gold',     amount: 6,  tool: 2, regrowS: 420, radius: 0.6 },
+  crystal_node: { name: 'Crystal',          gives: 'crystal',  amount: 4,  tool: 2, regrowS: 420, radius: 0.5 },
   // Water: gives no material and never runs dry. Units drink standing next to it (NEEDS).
   // Walkable, cannot be harvested; the owner may remove it only if the land has a well.
-  pond:         { name: 'Lagoa',            gives: null,       amount: 1,  tool: 0, regrowS: 0,   radius: 0, water: true, size: 1.6 },
+  pond:         { name: 'Pond',            gives: null,       amount: 1,  tool: 0, regrowS: 0,   radius: 0, water: true, size: 1.6 },
 };
 
 export const HARVEST = {
@@ -143,10 +143,10 @@ export const WILD = { PER_STRIP: { coal_vein: 2, iron_vein: 2, tree: 2, rock: 1,
 // Units. `carry` = units of material a unit can haul. Dead units do not come back:
 // recruit new ones. A land with no settler left receives one wanderer after WANDERER_S.
 export const UNITS = {
-  settler: { name: 'Colono',  hp: 60,  speed: 3.5, carry: 10, radius: 0.3, cost: { food: 15 } },   // + one free bed
-  animal:  { name: 'Cão de guarda', hp: 45, speed: 5, carry: 0, radius: 0.3, cost: { food: 10 },
+  settler: { name: 'Settler',  hp: 60,  speed: 3.5, carry: 10, radius: 0.3, cost: { food: 15 } },   // + one free bed
+  animal:  { name: 'Guard dog', hp: 45, speed: 5, carry: 0, radius: 0.3, cost: { food: 10 },
              attack: { damage: 8, range: 1.2, cooldownS: 0.8 } },                                  // never leaves its land
-  ballista:{ name: 'Balista', hp: 150, speed: 0,   carry: 0,  radius: 0.6, cost: { plank: 10, rope: 6, iron: 8 },
+  ballista:{ name: 'Ballista', hp: 150, speed: 0,   carry: 0,  radius: 0.6, cost: { plank: 10, rope: 6, iron: 8 },
              attack: { damage: 30, range: 12, cooldownS: 2.0, speed: 26, vsParts: 1 } },            // never moves; two bolts kill a settler
   MAX_PER_LAND: 12,
   BASE_HOUSING: 3,            // settlers a land houses without beds (the starting camp)
@@ -163,13 +163,13 @@ export const UNITS = {
 // the need and resumes. Abroad (off its own land) it only turns back at `abroadAt`.
 // Needs do not change while the unit's land is in truce.
 export const NEEDS = {
-  hunger: { name: 'Fome',    decayPerS: 100 / 600, seekAt: 35, abroadAt: 15,
+  hunger: { name: 'Hunger',    decayPerS: 100 / 600, seekAt: 35, abroadAt: 15,
             perFood: 35, eatS: 2,                 // eats food from the land's stockpile, one unit at a time, until >= 90
             zeroDamagePerS: 0.5 },                // starving: loses health
-  thirst: { name: 'Sede',    decayPerS: 100 / 300, seekAt: 35, abroadAt: 15,
+  thirst: { name: 'Thirst',    decayPerS: 100 / 300, seekAt: 35, abroadAt: 15,
             drinkS: 3, reach: 1.6,                // drinks at any pond or well (its own land's, or one in the wild): back to 100
             zeroDamagePerS: 1 },                  // dehydration kills faster than hunger
-  energy: { name: 'Cansaço', decayPerS: 100 / 600, seekAt: 20, abroadAt: 10,
+  energy: { name: 'Tiredness', decayPerS: 100 / 600, seekAt: 20, abroadAt: 10,
             bedRecoverPerS: 100 / 40,             // sleeping in a free bed on its land
             groundRecoverPerS: 100 / 100,         // no free bed: sleeps on the ground by the stockpile
             wakeAt: 95,
@@ -187,17 +187,17 @@ export const TRUCE = { OFFLINE_S: 60 };      // seconds offline before a land en
 // Stations: fixed-size objects. `max` = how many a land may have; `solid: false` = walkable.
 // There is no level system: what a land can make depends only on what is built on it.
 export const STATIONS = {
-  workbench: { name: 'Bancada',  size: [2, 1, 1],       max: 1, hp: 120, cost: { wood: 10, stone: 4 } },
-  kiln:      { name: 'Olaria',   size: [2, 2, 2],       max: 1, hp: 200, cost: { stone: 20, clay: 10, wood: 5 } },
-  furnace:   { name: 'Fornalha', size: [2, 2.5, 2],     max: 1, hp: 260, cost: { brick: 30, stone: 10 } },
-  crate:     { name: 'Caixote',  size: [1.5, 1.2, 1.5], max: 8, hp: 80,  cost: { plank: 8 } },             // +STORAGE.PER_CRATE
-  bed:       { name: 'Cama',     size: [1, 0.6, 2],     max: 6, hp: 60,  cost: { plank: 6, fiber: 6 } },   // houses one settler
-  campfire:  { name: 'Fogueira', size: [1, 0.5, 1],     max: 2, hp: 60,  cost: { wood: 6, stone: 4 },
+  workbench: { name: 'Workbench',  size: [2, 1, 1],       max: 1, hp: 120, cost: { wood: 10, stone: 4 } },
+  kiln:      { name: 'Kiln',   size: [2, 2, 2],       max: 1, hp: 200, cost: { stone: 20, clay: 10, wood: 5 } },
+  furnace:   { name: 'Furnace', size: [2, 2.5, 2],     max: 1, hp: 260, cost: { brick: 30, stone: 10 } },
+  crate:     { name: 'Crate',  size: [1.5, 1.2, 1.5], max: 8, hp: 80,  cost: { plank: 8 } },             // +STORAGE.PER_CRATE
+  bed:       { name: 'Bed',     size: [1, 0.6, 2],     max: 6, hp: 60,  cost: { plank: 6, fiber: 6 } },   // houses one settler
+  campfire:  { name: 'Campfire', size: [1, 0.5, 1],     max: 2, hp: 60,  cost: { wood: 6, stone: 4 },
                heal: { radius: 3, perS: 3 } },                                                             // heals the land's own units
-  spike_trap:{ name: 'Armadilha de espinhos', size: [1, 0.2, 1], max: 10, hp: 40, solid: false, cost: { iron: 3, plank: 2 },
+  spike_trap:{ name: 'Spike trap', size: [1, 0.2, 1], max: 10, hp: 40, solid: false, cost: { iron: 3, plank: 2 },
                trap: { damage: 20, cooldownS: 2 } },                                                       // hurts foreign units on it
-  sign:      { name: 'Placa',    size: [0.2, 1.4, 1],   max: 6, hp: 30,  cost: { plank: 2 } },             // shows `text` (<= 80 chars)
-  well:      { name: 'Poço',     size: [1.4, 1.2, 1.4], max: 2, hp: 180, cost: { stone: 14, rope: 2, plank: 2 },
+  sign:      { name: 'Sign',    size: [0.2, 1.4, 1],   max: 6, hp: 30,  cost: { plank: 2 } },             // shows `text` (<= 80 chars)
+  well:      { name: 'Well',     size: [1.4, 1.2, 1.4], max: 2, hp: 180, cost: { stone: 14, rope: 2, plank: 2 },
                water: true },                                                                              // units drink here
 };
 
@@ -223,11 +223,11 @@ export const RECIPES = {
 // Eras are display only (a label for the plot), derived from what exists on it.
 export function eraOf({ stations = [], tool = 0 } = {}) {
   const has = (t) => stations.some((s) => s.type === t);
-  if (has('furnace')) return 'Idade do Ferro';
-  if (has('kiln')) return 'Idade da Cerâmica';
-  if (has('workbench')) return 'Idade da Madeira';
-  if (tool >= 1) return 'Idade da Pedra';
-  return 'Coleta';
+  if (has('furnace')) return 'Iron Age';
+  if (has('kiln')) return 'Ceramic Age';
+  if (has('workbench')) return 'Wood Age';
+  if (tool >= 1) return 'Stone Age';
+  return 'Gathering';
 }
 
 // ---- item bags: plain objects { materialId: positiveInteger } ----

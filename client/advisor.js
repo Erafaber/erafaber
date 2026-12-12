@@ -1,31 +1,31 @@
 // Derives, from RULES and the land's private state, what the land can make right now and
-// what is missing for the nearest next things. Pure functions; Portuguese output.
+// what is missing for the nearest next things. Pure functions; English output.
 import { bagMissing, bagTotal, itemName, stationName, nodeName, unitKindName } from './util.js';
 
 // Short reasons shown next to goals (flavour text only; numbers come from RULES).
 const WHY = {
-  stone_tools: 'colonos colhem mais rápido e podem minerar carvão e ferro',
-  iron_tools: 'coleta ainda mais rápida; permite minerar ouro e cristal',
-  plank: 'material de construção e de caixotes e camas',
-  rope: 'para arcos, ferramentas de ferro e balistas',
-  bow: 'arma de longo alcance para um colono',
-  crossbow: 'arma mais forte, de maior alcance',
-  brick: 'paredes resistentes e a fornalha',
-  charcoal: 'combustível da fornalha',
-  glass: 'janelas e construções altas',
-  iron: 'ferramentas, bestas, balistas e armadilhas',
-  coin: 'moeda para comerciar',
-  workbench: 'faz tábuas, cordas e arcos',
-  kiln: 'faz tijolos e carvão',
-  furnace: 'faz vidro, ferro e moedas',
-  bed: 'abriga mais um colono',
-  well: 'água para beber: colonos e cães vão até ele sozinhos',
-  campfire: 'cura seus colonos por perto',
-  spike_trap: 'fere invasores que pisam nela',
-  sign: 'mostra um texto na sua terra',
-  settler: 'mais mãos para coletar e lutar',
-  animal: 'defende a sua terra',
-  ballista: 'defesa fixa de longo alcance',
+  stone_tools: 'settlers gather faster and can mine coal and iron',
+  iron_tools: 'even faster gathering; lets you mine gold and crystal',
+  plank: 'building material, and used for crates and beds',
+  rope: 'for bows, iron tools and ballistas',
+  bow: 'a ranged weapon for a settler',
+  crossbow: 'a stronger weapon with longer range',
+  brick: 'sturdy walls and the furnace',
+  charcoal: 'fuel for the furnace',
+  glass: 'windows and tall buildings',
+  iron: 'tools, crossbows, ballistas and traps',
+  coin: 'currency for trading',
+  workbench: 'makes planks, rope and bows',
+  kiln: 'makes bricks and charcoal',
+  furnace: 'makes glass, iron and coins',
+  bed: 'houses one more settler',
+  well: 'drinking water: settlers and dogs go to it on their own',
+  campfire: 'heals your nearby settlers',
+  spike_trap: 'hurts invaders who step on it',
+  sign: 'shows a text on your land',
+  settler: 'more hands to gather and fight',
+  animal: 'defends your land',
+  ballista: 'fixed long-range defence',
 };
 
 export function landInfo(R, land, plot, myUnits = [], { ponds = null } = {}) {
@@ -50,10 +50,10 @@ export function landInfo(R, land, plot, myUnits = [], { ponds = null } = {}) {
 
 function toolLabel(R, tier) {
   for (const k in R.MATERIALS) if (R.MATERIALS[k].tool === tier) return R.MATERIALS[k].name;
-  return `ferramentas nível ${tier}`;
+  return `tier ${tier} tools`;
 }
 
-/** Portuguese hint on how to obtain an item. */
+/** Hint on how to obtain an item. */
 export function howToGet(R, info, item) {
   const nodes = Object.entries(R.NODES).filter(([, n]) => n.gives === item);
   if (nodes.length) {
@@ -62,17 +62,17 @@ export function howToGet(R, info, item) {
     const onLand = R.START.NODES[type];
     const inCrater = R.WILD.CRATER[type];
     const inWild = R.WILD.PER_STRIP[type];
-    if (!onLand) where = inCrater && !inWild ? ' na Cratera (centro do mapa)' : ' nas faixas selvagens entre as terras';
-    const tool = n.tool > info.toolTier ? ` — precisa de ${toolLabel(R, n.tool)}` : '';
-    return { text: `colete em ${nodeName(type)}${where}${tool}`, kind: 'gather', nodeType: type, blocked: !!tool };
+    if (!onLand) where = inCrater && !inWild ? ' in the Crater (centre of the map)' : ' in the wild strips between lands';
+    const tool = n.tool > info.toolTier ? ` (needs ${toolLabel(R, n.tool)})` : '';
+    return { text: `gather from ${nodeName(type)}${where}${tool}`, kind: 'gather', nodeType: type, blocked: !!tool };
   }
   const rec = Object.entries(R.RECIPES).find(([, r]) => r.out[item]);
   if (rec) {
     const [id, r] = rec;
-    if (r.station && !info.count(r.station)) return { text: `fabrique na ${stationName(r.station)} (construa uma primeiro)`, kind: 'craft', recipe: id, blocked: true };
-    return { text: r.station ? `fabrique na ${stationName(r.station)}` : 'fabrique à mão', kind: 'craft', recipe: id };
+    if (r.station && !info.count(r.station)) return { text: `craft at the ${stationName(r.station)} (build one first)`, kind: 'craft', recipe: id, blocked: true };
+    return { text: r.station ? `craft at the ${stationName(r.station)}` : 'craft by hand', kind: 'craft', recipe: id };
   }
-  return { text: 'compre no Mercado', kind: 'market' };
+  return { text: 'buy on the Market', kind: 'market' };
 }
 
 function itemDifficulty(R, info, item, amount, depth = 0) {
@@ -136,16 +136,16 @@ export function recipeLabel(R, id) {
 
 export function stationWhy(R, id) {
   const makes = Object.entries(R.RECIPES).filter(([, r]) => r.station === id).map(([rid]) => itemName(Object.keys(R.RECIPES[rid].out)[0]));
-  if (makes.length) return `faz ${makes.join(', ')}`;
-  if (id === 'crate') return `+${R.STORAGE.PER_CRATE} de capacidade no estoque`;
-  if (id === 'bed') return R.NEEDS ? 'abriga mais um colono e é onde ele dorme (descansa mais rápido que no chão)' : 'abriga mais um colono';
+  if (makes.length) return `makes ${makes.join(', ')}`;
+  if (id === 'crate') return `+${R.STORAGE.PER_CRATE} stockpile capacity`;
+  if (id === 'bed') return R.NEEDS ? 'houses one more settler and is where it sleeps (rests faster than on the ground)' : 'houses one more settler';
   if (R.STATIONS[id]?.water) return WHY.well;
-  if (id === 'campfire' && R.STATIONS.campfire.heal) return `cura ${R.STATIONS.campfire.heal.perS} de vida/s num raio de ${R.STATIONS.campfire.heal.radius}`;
-  if (id === 'spike_trap' && R.STATIONS.spike_trap.trap) return `${R.STATIONS.spike_trap.trap.damage} de dano em invasores`;
+  if (id === 'campfire' && R.STATIONS.campfire.heal) return `heals ${R.STATIONS.campfire.heal.perS} health/s within a radius of ${R.STATIONS.campfire.heal.radius}`;
+  if (id === 'spike_trap' && R.STATIONS.spike_trap.trap) return `${R.STATIONS.spike_trap.trap.damage} damage to invaders`;
   return WHY[id] || '';
 }
 
-/** The "Próximos passos" analysis. */
+/** The "Next steps" analysis. */
 export function nextSteps(R, info, myUnits = []) {
   const all = catalog(R, info);
   const skip = (c) => (c.kind === 'recipe' && ((c.id === 'stone_tools' && info.toolTier >= 1) || (c.id === 'iron_tools' && info.toolTier >= 2)))
@@ -154,23 +154,23 @@ export function nextSteps(R, info, myUnits = []) {
   const later = all.filter((c) => !c.ok && !skip(c)).map((c) => {
     let score = bagScore(R, info, c.missing);
     const reasons = [];
-    if (c.noStation) { score += 30 + bagScore(R, info, bagMissing(info.stock, R.STATIONS[c.station].cost)); reasons.push({ text: `precisa de uma ${stationName(c.station)}`, station: c.station }); }
-    if (c.noHouse) { score += 20; reasons.push({ text: 'sem lugar: construa uma Cama' }); }
-    if (c.full) reasons.push({ text: 'estoque sem espaço: construa um Caixote' });
+    if (c.noStation) { score += 30 + bagScore(R, info, bagMissing(info.stock, R.STATIONS[c.station].cost)); reasons.push({ text: `needs a ${stationName(c.station)}`, station: c.station }); }
+    if (c.noHouse) { score += 20; reasons.push({ text: `no housing: build a ${stationName('bed')}` }); }
+    if (c.full) reasons.push({ text: `stockpile has no room: build a ${stationName('crate')}` });
     const missing = Object.keys(c.missing).map((k) => ({ item: k, amount: c.missing[k], how: howToGet(R, info, k) }));
     return { ...c, score: score + (c.kind === 'station' && c.have === 0 ? -6 : 0), reasons, missingList: missing };
   }).sort((a, b) => a.score - b.score);
 
   const tips = needTips(R, info, myUnits);
   const idle = myUnits.filter((u) => u.kind === 'settler' && (!u.order || u.order.type === 'idle') && (u.state === 'idle' || !u.state));
-  if (idle.length) tips.push({ text: `${idle.length} ${idle.length > 1 ? 'colonos parados' : 'colono parado'}: selecione e clique com o botão direito numa árvore, rocha ou arbusto para coletar.`, action: 'selectIdle' });
+  if (idle.length) tips.push({ text: `${idle.length} idle ${idle.length > 1 ? 'settlers' : 'settler'}: select and right-click a tree, rock or bush to gather.`, action: 'selectIdle' });
   const blocked = myUnits.filter((u) => u.state === 'blocked');
-  if (blocked.length) tips.push({ text: `${blocked.length} com o caminho bloqueado: quebre a parede (clique direito nela) ou mande voltar.`, warn: true });
+  if (blocked.length) tips.push({ text: `${blocked.length} with a blocked path: break the wall (right-click it) or send them back.`, warn: true });
   const full = myUnits.filter((u) => u.state === 'full');
-  if (full.length || info.used >= info.cap * 0.9) tips.push({ text: `Estoque ${info.used}/${info.cap}: construa um ${stationName('crate')} para guardar mais.`, warn: true });
+  if (full.length || info.used >= info.cap * 0.9) tips.push({ text: `Stockpile ${info.used}/${info.cap}: build a ${stationName('crate')} to store more.`, warn: true });
   const canPaySettler = !Object.keys(bagMissing(info.stock, R.UNITS.settler.cost)).length;
-  if (canPaySettler && info.settlers >= info.housing && info.units < R.UNITS.MAX_PER_LAND) tips.push({ text: `Todos os ${info.housing} lugares estão ocupados: cada ${stationName('bed')} abriga mais um colono.` });
-  if (!myUnits.length) tips.push({ text: 'Você está sem unidades: um andarilho chega sozinho em breve.' });
+  if (canPaySettler && info.settlers >= info.housing && info.units < R.UNITS.MAX_PER_LAND) tips.push({ text: `All ${info.housing} housing spots are taken: each ${stationName('bed')} houses one more settler.` });
+  if (!myUnits.length) tips.push({ text: 'You have no units: a wanderer will arrive on its own soon.' });
   return { now, later: later.slice(0, 6), tips };
 }
 
@@ -181,15 +181,15 @@ export function needTips(R, info, myUnits = []) {
   const food = 'food';
   if (R.MATERIALS[food] && !(info.stock[food] > 0)) {
     const how = howToGet(R, info, food);
-    tips.push({ text: `Sem ${itemName(food).toLowerCase()} no estoque: os colonos vão passar fome. ${cap(how.text)} ou peça à sua IA para plantar arbustos.`, warn: true, need: 'hunger', node: how.nodeType });
+    tips.push({ text: `No ${itemName(food).toLowerCase()} in the stockpile: your settlers will go hungry. ${cap(how.text)}, or ask your AI to plant bushes.`, warn: true, need: 'hunger', node: how.nodeType });
   }
   if (info.water === 0) {
     const well = Object.keys(R.STATIONS).find((id) => R.STATIONS[id].water) || 'well';
-    tips.push({ text: `Sem água na sua terra: os colonos vão passar sede. Construa um ${stationName(well)} (aba Estações).`, warn: true, need: 'thirst', action: 'tab', tab: 'estacoes' });
+    tips.push({ text: `No water on your land: your settlers will go thirsty. Build a ${stationName(well)} (Stations tab).`, warn: true, need: 'thirst', action: 'tab', tab: 'stations' });
   }
   if (info.onGround > 0) {
     const n = info.onGround;
-    tips.push({ text: `${n} ${n > 1 ? 'colonos dormem' : 'colono dorme'} no chão por falta de cama: construa mais ${stationName('bed')}s (aba Estações).`, warn: true, need: 'energy', action: 'tab', tab: 'estacoes' });
+    tips.push({ text: `${n} ${n > 1 ? 'settlers sleep' : 'settler sleeps'} on the ground for lack of a bed: build more ${stationName('bed')}s (Stations tab).`, warn: true, need: 'energy', action: 'tab', tab: 'stations' });
   }
   return tips;
 }
@@ -205,6 +205,6 @@ function prio(c, info) {
 }
 
 export function kindLabel(c) {
-  return c.kind === 'recipe' ? 'Fabricar' : c.kind === 'station' ? 'Construir' : 'Recrutar';
+  return c.kind === 'recipe' ? 'Craft' : c.kind === 'station' ? 'Build' : 'Recruit';
 }
 export { unitKindName };

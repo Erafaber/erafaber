@@ -1,0 +1,70 @@
+# Verification suite
+
+`npm run verify` runs end-to-end scenarios against the real game code. It complements `npm test`
+(unit tests): each scenario plays a whole situation, records measurements and checks them against
+stated thresholds.
+
+```
+npm run verify                         # every scenario
+npm run verify -- --no-browser         # skip the Playwright scenario
+npm run verify -- --only combat,market # some scenarios
+npm run verify -- --out ./verify-out   # where screenshots and summary.json go
+npm run verify -- --list               # names and one-line descriptions
+```
+
+The run prints one line per scenario (failed checks are listed under it), a table, and a JSON
+summary on the last line. The same summary is written to `summary.json` in the output folder.
+The exit code is 0 only when every scenario passed.
+
+The output folder defaults to `<OS temp dir>/erafaber-verify/<timestamp>`; `--out` or the
+environment variable `ERAFABER_VERIFY_OUT` changes it. Its path is printed at the start.
+
+## Scenarios
+
+| Name | What it checks | Thresholds |
+|---|---|---|
+| `economy` | A fresh land's three settlers gather (two on trees, one on rock, nobody on bushes) for 30 game minutes with no help, on seeds 1, 2, 3, 7, 11. A second pair of runs with endless nodes measures output with needs on and with needs frozen. | All 3 settlers alive on every seed; self-care (1 − output with needs / output frozen) below 35% on every seed. |
+| `production` | By direct `World` calls: ore refused without tools; stone tools by hand; a settler fetches iron ore from a wild vein; workbench → planks; kiln → bricks and charcoal; furnace from those bricks → iron. Era after each step. Refusals change nothing. | Exact recipe outputs; era equals `eraOf()` for each step; iron ore delivered within 300 s. |
+| `building` | A 4×4 hut with a gate and a wedge roof via `placeParts`: dry run without materials (priced, missing listed, nothing changes), refused real call, then dry run and real call with materials. Rejections: floating, above `SUPPORT_GAP`, above `MAX_TOP`, outside the land, on the stockpile, too expensive, atomic batch. Removing a pillar collapses the slab and block on it. | Cost = Σ `partCost`; stock charged = dry-run cost; gate HP = `partMaxHp`; rejections place and charge nothing; 2 parts collapse. |
+| `combat` | An archer kills an intruder; loot drops and is picked up. An open stockpile is raided (highest tier first) and the loot reaches the thief's land. A ring of walls with a gate around a stockpile: the gate is open to the owner only, the owner walks in, a raider is `blocked` and steals nothing; a crossbowman breaks a wall and the raid then succeeds. A land offline for `TRUCE.OFFLINE_S` enters truce: raids and attacks on it are refused; an MCP touch ends it. | Kill within 20 s; full load stolen; wall broken within 240 s; raid through the breach within 90 s. |
+| `market` | Offer and accept swap goods; double accept and own accept fail; accept without the goods changes nothing; cancel and decline refund the escrow; a blueprint sale gives the buyer a copy with a new id at the same cost while the seller keeps the original. | Exact stocks. |
+| `live` | Starts the real server (`startServer`) on a free port with a temporary data file. WebSocket join gets `welcome`; a `move` order moves a unit in the state stream; an order on a foreign unit answers an error. MCP: 401 without or with a wrong token; `initialize` (server name `erafaber`), `tools/list` (every SPEC tool), `get_land`, `place_parts` dry run and real, `craft`. A player cannot remove, order, dismiss or delete another land's parts, units or nodes, nor pass `plot_id`. | All exact. |
+| `browser` | Playwright with a Chromium already on disk, against the same live server: join, click a settler (selection panel), right-click one of the land's trees (the server must receive a `gather` order on that tree for that settler), open and close every panel, count console errors and page errors. | Zero console errors; every panel opens and closes. |
+
+In-process scenarios advance the world with `world.tick(0.1)`: 1–6 take a few seconds together.
+The browser scenario takes about 40 s (software WebGL).
+
+## The browser contract
+
+The interface text is translated and will keep changing, so `browser` finds elements **only** by
+`data-testid` and never by visible text:
+
+`join-name`, `join-button`, `game-canvas`, `stock-panel`, `btn-next-steps`, `btn-craft`,
+`btn-recruit`, `btn-stations`, `btn-market`, `btn-connect-ai`, `btn-help`, `panel` (only the panel
+that is open carries it), `selection-panel`, `minimap`, `event-feed`.
+
+Every `btn-*` must open something marked `panel`, and `Escape` (or the same button again) must
+close it. Outside the DOM the scenario uses two things: the server's `World` (same process) for
+where units and trees are and whether an order arrived, and `window.__game.w3d.toScreen(x, y, z)`
+to turn a world point into a screen point. A click is only made where `elementFromPoint` is the
+game canvas, so HUD panels never receive it.
+
+## Browser
+
+No browser is downloaded. `playwright-core` (a dev dependency, which never downloads browsers)
+uses, in order: the executable in `ERAFABER_CHROMIUM`; Playwright's full Chromium
+(`channel: 'chromium'`) in its cache (`~/.cache/ms-playwright`, or `PLAYWRIGHT_BROWSERS_PATH`); the
+headless shell; any cached `chromium_headless_shell-*`. The full Chromium is preferred because the
+headless shell takes about 5 s per screenshot of the WebGL scene. The one used is reported in the
+summary (`metrics.chromium`). If none starts, the scenario fails saying so; use `--no-browser` on
+machines without one.
+
+## Adding a scenario
+
+Create `scenarios/<name>.mjs` exporting `name`, `description` and `async run(ctx)`, and add the name
+to `ORDER` in `run.mjs`. `run` returns `{ metrics, checks }`; build it with `Report` from
+`lib/check.mjs` (`ok`, `equal`, `atLeast`, `below`, `throws`, `succeeds`, `metric`). A scenario
+passes when it recorded at least one check and all passed; an exception or a timeout (90 s, 120 s
+for the browser) fails it. `ctx.outDir` is the output folder. `lib/sim.mjs` has in-process helpers
+(`newWorld`, `advance`, `unitsOf`, `give`, `clearNodes`...); `lib/live.mjs` starts the shared live
+server and has WebSocket and MCP clients.
