@@ -15,7 +15,8 @@ disagree, the code is the present and this file is the plan. `ROADMAP.md` gives 
 6. **The land is small and fixed.** Everything competes for the same ground.
 7. **Anything can be traded**, knowledge included.
 8. **No limit on what can be invented**, as long as it obeys logic.
-9. **No central server.** Players' machines run the world and check each other.
+9. **One world, no central server.** Every player lives on the same continuous map. Players'
+   machines run it and check each other.
 10. **The AI never sends executable code.** Everything is declarative and validated.
 
 Everything in the repository is in English, including the game's interface.
@@ -30,10 +31,10 @@ connect to each other peer to peer (WebRTC; public signalling relays run by thir
 A player who can reach at least one other player is in: signed blocks and commands are
 relayed from tab to tab.
 
-**Ledger of signed commands, full re-execution.** Orders, builds, crafting, trades, land
+**Ledger of signed commands, re-execution.** Orders, builds, crafting, trades, land
 claims, invention proposals and verdicts are commands signed by the land's key and ordered
-into blocks. Every full node re-runs the world from those commands and signs a hash of the
-state. Nothing is trusted that cannot be recomputed, so the simulation must be
+into blocks. Nodes re-run the part of the world around them from those commands and sign a
+hash of its state (see "One world, one continuous map": no node runs the whole world). Nothing is trusted that cannot be recomputed, so the simulation must be
 deterministic: fixed tick, no wall clock, no engine-dependent math, counted (not timed)
 pathfinding budgets, every piece of unit state serialised.
 
@@ -43,8 +44,8 @@ land's own production (trade, gifts and raid loot do not count) and is capped. O
 lands are in truce and outside the active set. Equivocation is provable and costs the
 validator its weight.
 
-**Joining.** Open: anyone may claim a free land (up to 24 per world), followed by a
-probation period with no validator weight and no jury duty.
+**Joining.** Open: anyone may claim a land, drawn by lot, followed by a probation period
+with no validator weight and no jury duty.
 
 **Playing alone** is allowed. The session is marked unwitnessed and others check it when
 they return. Inventions approved alone work only on the home land until a peer confirms.
@@ -71,6 +72,61 @@ assets for real money is not supported.
 A colluding majority can censor and reorder recent events but cannot counterfeit items. A
 stolen key is a stolen land. Discovery depends on third-party relays. Changing the rules
 requires every node to update together.
+
+## One world, one continuous map (decided, not built yet)
+
+Decided on 2026-12-12 after two specialist studies. There is a single world for everyone.
+The earlier idea of many small worlds of 24 lands, each hosted by a tab and joined by
+invitation, is not the destination: a world hosted by one tab survives only as a *practice
+world*, and nothing in it carries over to the World.
+
+**What the player sees.** One map with no borders, walls or loading edges. Settlers walk,
+gather, trade and raid up to 3 plots from their own land, across any internal division,
+from the first version of the shared world.
+
+**Underneath.** One tab cannot simulate thousands of lands, so the map is split into
+invisible cells of one plot each. A tab runs the 7×7 cells around its land; beyond that the
+camera shows what the tabs running those cells broadcast, about a second late. Every fact
+has one deciding cell (where the thing is; for a raid, the defender's), and what crosses a
+cell line travels as a numbered receipt.
+
+**Who checks.** Each cell is checked by the nearest eligible lands that are online, with the
+dual quorum. Nothing is final with fewer than 9 distinct checkers; below that the area is
+marked unwitnessed. The checkers, not the sender, stamp the time of an order, so no order
+can be placed in the past.
+
+**What the player will notice.** Every order starts 0.5 to 1 s later. What crosses a cell
+line arrives up to 0.2 s later. What leaves an area (loot carried home, goods sold,
+knowledge) stays pending for 2 minutes.
+
+**Fraud.** The world never goes back in time. During the 2 minutes, a proven fraud cancels
+only what was pending. A fraud proven later is punished and cleaned up instead of undone:
+the signers of the wrong result lose their weight, counterfeit items are deleted wherever
+they are (the ledger knows each item's origin), and the cheater's land pays the victims
+from its own stock. What the fraud already destroyed stays destroyed.
+
+**Truce.** An offline land enters truce 120 s after its last signed heartbeat; foreign
+units go home.
+
+**Placing a newcomer.** Always by lot: no invitation plots, no choosing neighbours. The
+random number comes from the players themselves, with no outside service; a colluding
+group can bias it, and that is accepted. An abandoned plot returns to the draw, and the
+map grows when little free land is left.
+
+**Trusting the world.** A newcomer verifies the world by the players' own signatures from
+the genesis. Snapshots published by the maintainer and by others are an alarm only: when
+they disagree with what the players sign, or with each other, the game shows the conflict
+and the player chooses. The site never decides; the maintainer is one witness among many.
+
+**What cannot be guaranteed, and players must be told.** Keys are free, so whoever keeps
+many lands always online dominates the checking; where no honest player re-runs an area in
+time, a false result stands until someone proves it. A history rewritten with old keys
+yields two valid branches, and signatures do not say which is true. Random placement does
+not stop someone from re-entering until they land near a target. The genesis comes from
+the site.
+
+**Not designed yet.** The network between tabs at this scale, the detail of the order
+blocks, phones, rule upgrades, and measurements in real browsers.
 
 ## Open-ended inventions (decided, not built yet)
 
