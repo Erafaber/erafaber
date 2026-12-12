@@ -1,88 +1,118 @@
-// Ponto de entrada do cliente: liga rede, cena, entidades, entrada do usuário e HUD.
+// Client entry point: wires network, 3D layers, input (free camera, selection, contextual
+// orders, station placement) and the HUD.
 import * as THREE from 'three';
 import { World3D } from './scene.js';
-import { Entities } from './entities.js';
+import { LandLayer } from './lands.js';
+import { NodeLayer } from './nodes.js';
+import { UnitLayer, ORDER_COLORS } from './units.js';
 import { Hud } from './hud.js';
 import { Net, storage } from './net.js';
+import { buildStation } from './models.js';
+import { GEO, GAME_NAME, setWorldGeometry, setRules, rules, plotOrigin, yawFromRot, bagTotal, bagHas,
+  itemName, nodeName, stationName, unitKindName, statePt, esc, bagPlain } from './util.js';
 
-const world = new World3D(document.getElementById('game'));
-const entities = new Entities(world, document.getElementById('labels'));
-const hud = new Hud();
-
-let me = { id: null, plotId: null };
-
-// Mundo de fundo para a tela de entrada (antes do welcome), com as constantes padrão da SPEC.
-const PREVIEW_CONFIG = {
-  GRID: 5, PLOT_SIZE: 24, ROAD: 6, MAX_HEIGHT: 12,
-  PLAYER: { MAX_HP: 100, RESPAWN_S: 3 }, SHOT: { RANGE: 18 },
-  BLOCK_TYPES: { grass: '#5a9e4b', stone: '#8d9199', wood: '#a9773f', brick: '#b5523f', glass: '#bfe6f2', leaves: '#3f7d3a', neon: '#39f0c8', water: '#3f8fd8' },
-};
-world.init({
-  config: PREVIEW_CONFIG, worldSize: 156,
-  plots: Array.from({ length: 25 }, (_, id) => ({ id, ownerId: null, ownerName: null, title: '', blocks: [], npcs: [], triggers: [] })),
-});
+const w3d = new World3D(document.getElementById('game'));
+const lands = new LandLayer(w3d.scene);
+const nodes = new NodeLayer(w3d.scene);
+const me = { id: null, plotId: null, name: '' };
 let joined = false;
-let lastKiller = null;
+let land = null;
+let inspect = null;   // { kind, id, plotId } of a non-unit thing shown in the selection card
+let mode = null;      // { type: 'station', station, rot, text } | { type: 'guard' }
 
-// ---------- rede ----------
+const units = new UnitLayer(w3d.scene, document.getElementById('labels'), {
+  colorOf: (plotId) => hud.plotColor(plotId),
+  nodeType: (id) => nodes.get(id)?.type,
+  targetPos,
+});
+
+// ---------- actions from the HUD ----------
+const hud = new Hud({
+  craft: (recipe, times) => send({ t: 'craft', recipe, times }),
+  recruit: (kind) => send({ t: 'recruit', kind }),
+  placeStation: (type, text) => startPlacement(type, text),
+  market: (msg) => send({ t: 'market', ...msg }),
+  home: () => goHome(),
+  lookAt: (x, z) => w3d.lookAt(x, z),
+  selectIdle: () => {
+    const idle = myUnits().filter((u) => u.kind === 'settler' && (!u.order || u.order.type === 'idle'));
+    select(idle.map((u) => u.id));
+    if (idle[0]) w3d.lookAt(idle[0].x, idle[0].z);
+  },
+  findNode: (type) => {
+    const sp = lands.stockpileWorld(me.plotId) || { x: 0, z: 0 };
+    let best = null, bd = Infinity;
+    for (const n of nodes.nodes.values()) {
+      if (n.type !== type || n.amount <= 0) continue;
+      const d = (n.x - sp.x) ** 2 + (n.z - sp.z) ** 2 + (n.plotId === me.plotId ? 0 : 1e4);
+      if (d < bd) { bd = d; best = n; }
+    }
+    if (!best) { hud.toast(`Nenhum(a) ${nodeName(type)} disponível agora.`, 'warn'); return; }
+    w3d.lookAt(best.x, best.z);
+    units.marker(best.x, best.z, ORDER_COLORS.gather);
+    inspect = { kind: 'node', id: best.id };
+    if (!units.selected.size) hud.toast(`Selecione colonos e clique com o botão direito no(a) ${nodeName(type)}.`);
+  },
+  selAction: (act, d) => selAction(act, d),
+  focusUnit: (id, shift) => {
+    if (shift) { units.selected.delete(id); return; }
+    const v = units.units.get(id);
+    if (v) w3d.lookAt(v.x, v.z);
+  },
+});
+hud.setupChat((text) => net.sendChat(text));
+
+function send(obj) {
+  if (!net.send(obj)) hud.toast('Sem conexão com o servidor.', 'err');
+}
+
+// ---------- network ----------
 const net = new Net({
   welcome(msg) {
-    me = { id: msg.you.id, plotId: msg.you.plotId };
-    world.setMyPlot(me.plotId);
-    world.init(msg.world);
-    entities.reset();
-    entities.setConfig(msg.world.config);
-    entities.setMe(me.id);
-    hud.setWorld(msg.world, msg.you);
+    setRules(msg.rules);
+    me.id = msg.you.id; me.plotId = msg.you.plotId; me.name = storage.name;
+    setWorldGeometry(msg.world.worldSize, msg.world.plots.length);
+    w3d.buildGround();
+    lands.clear();
+    lands.setMyPlot(me.plotId);
+    hud.setSession(msg);      // plot colours must be known before lands/units are built
+    for (const p of msg.world.plots) lands.build(p);
+    nodes.setAll(msg.world.nodes);
+    units.reset();
+    units.setMe(me.id);
+    inspect = null;
+    setMode(null);
+    land = msg.land || null;
+    updatePile();
     if (!joined) {
       joined = true;
       hud.hideLogin();
-      hud.toast('Bem-vindo ao Mundo IA! Clique em “Conectar minha IA” para construir no seu terreno.');
-      // começa a câmera sobre o próprio terreno
-      const o = myPlotCenter(msg.world);
-      if (o) { world.camTarget.set(o.x, 0, o.z); }
+      w3d.zoom = w3d.zoomTarget = 32;
+      goHome(true);
+      hud.toast(`Bem-vindo! Esta é a sua terra. Selecione seus colonos e clique com o botão direito numa árvore para coletar.`);
     }
   },
-  state(msg) {
-    entities.pushSnapshot(msg);
-    const mine = msg.players?.find((p) => p.id === me.id);
-    if (mine) hud.updateMe(mine);
-    hud.updateScoreboard(msg.players || []);
-  },
+  state(msg) { units.push(msg); },
   plot(plot) {
     if (!plot || plot.id == null) return;
-    world.updatePlot(plot);
+    lands.build(plot);
     hud.setPlot(plot);
+    if (plot.id === me.plotId) updatePile();
   },
+  hp(list) {
+    if (!Array.isArray(list)) return;
+    for (const item of list) if (Array.isArray(item)) lands.setHp(item[0], item[1], item[2]);
+  },
+  nodes(list) { nodes.apply(list); },
+  land(l) { land = l; hud.setLand(l); updatePile(); },
+  market(offers) { hud.setOffers(offers); },
   event(evt) {
-    switch (evt.kind) {
-      case 'kill':
-        hud.killFeed(evt);
-        if (evt.victimId === me.id) { lastKiller = evt.killerName || null; hud.setKiller(lastKiller); }
-        if (evt.killerId === me.id && evt.victimId !== me.id) hud.toast(`Você abateu ${evt.victimName}!`);
-        break;
-      case 'hit':
-        entities.onHit(evt);
-        break;
-      case 'message':
-        if (!evt.playerId || evt.playerId === me.id) {
-          if (!entities.speakNpc(evt)) hud.toast(evt.text);
-        }
-        break;
-      case 'chat':
-        hud.chatLine(evt.name, evt.text);
-        entities.speakPlayer(evt.name, evt.text);
-        break;
-      case 'join':
-        if (evt.playerId !== me.id) hud.chatLine(null, `${evt.name} entrou no mundo.`, true);
-        break;
-      case 'leave':
-        hud.chatLine(null, `${evt.name} saiu.`, true);
-        break;
-    }
+    hud.event(evt);
+    if (evt.kind === 'hit') units.hit(evt);
+    if (evt.kind === 'notice' && /atacad/i.test(evt.text || '')) w3d.shake = 0.3;
   },
   error(message) {
-    const text = message === 'WORLD_FULL' ? 'O mundo está cheio: não há terrenos livres.' : message;
+    const text = message === 'WORLD_FULL' ? 'O mundo está cheio: não há terras livres.' : message;
     if (!joined) { hud.lastLoginError = text; hud.loginError(text); }
     else hud.toast(text, 'err');
   },
@@ -94,127 +124,520 @@ const net = new Net({
   },
 });
 
-function myPlotCenter(w) {
-  const p = w.plots.find((q) => q.id === me.plotId);
-  if (!p) return null;
-  const C = w.config;
-  const col = p.id % C.GRID, row = Math.floor(p.id / C.GRID);
-  const ox = C.ROAD + col * (C.PLOT_SIZE + C.ROAD), oz = C.ROAD + row * (C.PLOT_SIZE + C.ROAD);
-  return { x: ox + (p.spawn?.x ?? C.PLOT_SIZE / 2) + 0.5, z: oz + (p.spawn?.z ?? C.PLOT_SIZE / 2) + 0.5 };
+function updatePile() {
+  if (!land || me.plotId == null) return;
+  lands.setPileLevel(me.plotId, land.cap ? bagTotal(land.stock || {}) / land.cap : 0.3);
 }
 
-entities.on('meHit', () => { hud.hurt(); world.shake = Math.max(world.shake, 0.25); });
-hud.setupChat((text) => net.sendChat(text));
-
-const startGame = (name) => {
-  storage.name = name;
-  net.connect(name);
-};
-hud.showLogin(storage.name, !!storage.token, startGame);
-// Já jogou neste navegador: entra direto com o token salvo.
-if (storage.name && storage.token) {
-  hud.loginError('Conectando…');
-  startGame(storage.name);
+function goHome(instant = false) {
+  const sp = lands.stockpileWorld(me.plotId);
+  if (sp) w3d.lookAt(sp.x, sp.z + 1, instant);
+  else if (me.plotId != null) { const o = plotOrigin(me.plotId); w3d.lookAt(o.x + GEO.PLOT_SIZE / 2, o.z + GEO.PLOT_SIZE / 2, instant); }
 }
 
-// ---------- entrada ----------
+// ---------- login screen: an empty world in the background ----------
+setWorldGeometry(192, 25);
+w3d.buildGround();
+for (let i = 0; i < 25; i++) lands.build({ id: i, ownerId: null, parts: [], stations: [] });
+hud.showLogin(storage.name, !!storage.token, (name) => { storage.name = name; net.connect(name); });
+if (storage.name && storage.token) { hud.loginError('Conectando…'); net.connect(storage.name); }
+
+// ---------- helpers ----------
+function myUnits() {
+  const out = [];
+  for (const u of units.latest.units.values()) if (u.ownerId === me.id) out.push(u);
+  return out;
+}
+function selectedUnits() {
+  const out = [];
+  for (const id of units.selected) { const u = units.latest.units.get(id); if (u) out.push(u); }
+  return out;
+}
+function select(ids, add = false) {
+  if (!add) units.selected.clear();
+  for (const id of ids) units.selected.add(id);
+  if (ids.length) inspect = null;
+}
+
+function targetPos(order, unit) {
+  if (!order) return null;
+  switch (order.type) {
+    case 'move': case 'guard': return { x: order.x, z: order.z };
+    case 'gather': { const n = nodes.get(order.nodeId); return n ? { x: n.x, z: n.z } : null; }
+    case 'raid': return lands.stockpileWorld(order.plotId);
+    case 'home': return lands.stockpileWorld(unit.plotId);
+    case 'attack': {
+      const t = order.target || {};
+      if (t.kind === 'unit') { const v = units.units.get(t.id); return v ? { x: v.x, z: v.z } : null; }
+      if (t.kind === 'part') return lands.partWorld(t.plotId, t.id);
+      if (t.kind === 'station') return lands.stationWorld(t.plotId, t.id);
+      return null;
+    }
+  }
+  return null;
+}
+
+// What is under the cursor → { kind, ..., point }
+const _gp = new THREE.Vector3();
+function resolveTarget(cx, cy) {
+  const ground = w3d.groundAt(cx, cy, _gp);
+  const point = ground ? { x: ground.x, z: ground.z } : null;
+  const uv = units.pickScreen(cx, cy, w3d);
+  if (uv) return { kind: 'unit', unit: uv.data, id: uv.id, point };
+  const lootObjs = [...units.loot.values()].map((l) => { l.obj.userData.lootId = l.data.id; return l.obj; });
+  const hit = w3d.raycast(cx, cy, [...lands.allPickables(), ...nodes.pickables(), ...lootObjs]);
+  if (hit) {
+    const o = hit.object;
+    const hp = { x: hit.point.x, z: hit.point.z };
+    if (o.userData.pickInst && hit.instanceId != null) return { ...o.userData.pickInst[hit.instanceId], point: hp };
+    if (o.userData.instNode && hit.instanceId != null) {
+      const n = nodes.get(o.userData.instNode[hit.instanceId]);
+      if (n) return { kind: 'node', node: n, id: n.id, point: { x: n.x, z: n.z } };
+    }
+    for (let p = o; p; p = p.parent) {
+      if (p.userData.pick) return { ...p.userData.pick, point: hp };
+      if (p.userData.lootId) { const l = units.loot.get(p.userData.lootId); if (l) return { kind: 'loot', loot: l.data, id: l.data.id, point: { x: l.data.x, z: l.data.z } }; }
+    }
+  }
+  if (!point) return null;
+  // flat nodes (reeds, pits) are easy to miss: snap to a node within 0.8
+  let near = null, nd = 0.8 ** 2;
+  for (const n of nodes.nodes.values()) { const d = (n.x - point.x) ** 2 + (n.z - point.z) ** 2; if (d < nd) { nd = d; near = n; } }
+  if (near) return { kind: 'node', node: near, id: near.id, point: { x: near.x, z: near.z } };
+  return { kind: 'ground', point };
+}
+
+/** The order a right-click on `t` gives, or null. */
+function orderFor(t) {
+  if (!t) return null;
+  const mine = (pid) => pid === me.plotId;
+  switch (t.kind) {
+    case 'unit':
+      if (t.unit.ownerId !== me.id) return { order: { type: 'attack', target: { kind: 'unit', id: t.id, plotId: t.unit.plotId } }, label: `Atacar ${t.unit.name || unitKindName(t.unit.kind)}` };
+      return t.point ? { order: { type: 'move', x: t.point.x, z: t.point.z }, label: 'Mover' } : null;
+    case 'node': return { order: { type: 'gather', nodeId: t.id }, label: `Coletar ${itemName(rules().NODES[t.node.type]?.gives)}` };
+    case 'part':
+      if (!mine(t.plotId)) return { order: { type: 'attack', target: { kind: 'part', id: t.id, plotId: t.plotId } }, label: `Atacar ${t.part.gate ? 'portão' : 'peça'} de ${itemName(t.part.material)}` };
+      return { order: { type: 'move', x: t.point.x, z: t.point.z }, label: 'Mover' };
+    case 'station':
+      if (!mine(t.plotId)) return { order: { type: 'attack', target: { kind: 'station', id: t.id, plotId: t.plotId } }, label: `Atacar ${stationName(t.station.type)}` };
+      return { order: { type: 'move', x: t.point.x, z: t.point.z }, label: 'Mover' };
+    case 'stockpile':
+      if (mine(t.plotId)) return { order: { type: 'home' }, label: 'Voltar ao estoque (entregar)' };
+      return { order: { type: 'raid', plotId: t.plotId }, label: `Saquear ${hud.landName(t.plotId)}` };
+    case 'loot': return { order: { type: 'move', x: t.point.x, z: t.point.z }, label: 'Pegar o saque' };
+    case 'ground': return { order: { type: 'move', x: t.point.x, z: t.point.z }, label: 'Mover' };
+  }
+  return null;
+}
+
+// Which of the selected units can take an order type.
+function capable(list, type) {
+  return list.filter((u) => {
+    if (u.kind === 'ballista') return type === 'attack' || type === 'guard' || type === 'idle';
+    if (u.kind === 'animal') return type !== 'gather' && type !== 'raid';
+    return true;
+  });
+}
+
+function issue(order, list = selectedUnits()) {
+  const ok = capable(list, order.type);
+  if (!ok.length) {
+    hud.toast(order.type === 'gather' || order.type === 'raid' ? 'Só colonos coletam e saqueiam.' : 'Estas unidades não podem fazer isso (balistas não se movem).', 'warn');
+    return false;
+  }
+  if (order.type === 'move' || order.type === 'guard') {
+    // spread a group around the point so they do not all stack
+    const n = ok.length;
+    if (n > 1) {
+      ok.forEach((u, i) => {
+        const a = (i / n) * Math.PI * 2, r = 0.6 + 0.25 * Math.floor(i / 6);
+        send({ t: 'order', unitIds: [u.id], order: { ...order, x: order.x + Math.cos(a) * r, z: order.z + Math.sin(a) * r } });
+      });
+      return true;
+    }
+  }
+  send({ t: 'order', unitIds: ok.map((u) => u.id), order });
+  return true;
+}
+
+function selAction(act, d) {
+  const list = selectedUnits();
+  switch (act) {
+    case 'idle': issue({ type: 'idle' }, list); break;
+    case 'home': issue({ type: 'home' }, list); break;
+    case 'guard': setMode({ type: 'guard' }); break;
+    case 'equip': {
+      const w = d.w || null;
+      const stock = land?.stock || {};
+      let left = w ? stock[w] || 0 : Infinity;
+      let n = 0;
+      for (const u of list) {
+        if (u.kind !== 'settler' || u.weapon === w || left <= 0) continue;
+        send({ t: 'equip', unitId: u.id, weapon: w });
+        left--; n++;
+      }
+      if (!n) hud.toast(w ? `Sem ${itemName(w)} no estoque.` : 'Ninguém está armado.', 'warn');
+      break;
+    }
+    case 'dismiss': {
+      const now = performance.now();
+      if (!selAction.pending || now - selAction.pending > 3000) { selAction.pending = now; hud.toast('Clique de novo em Dispensar para confirmar (a unidade vai embora para sempre).', 'warn'); return; }
+      selAction.pending = 0;
+      for (const u of list) send({ t: 'dismiss', unitId: u.id });
+      units.selected.clear();
+      break;
+    }
+    case 'removeStation': send({ t: 'removeStation', id: d.id }); inspect = null; break;
+  }
+}
+
+// ---------- station placement ----------
+// The ghost is drawn over everything (no depth test, late render order): the ground point under
+// the cursor may be hidden by a roof or a wall, and the player must still see where it goes.
+const GHOST_ON_TOP = { transparent: true, opacity: 0.6, depthWrite: false, depthTest: false };
+const ghostOk = new THREE.MeshStandardMaterial({ color: '#5fffb0', emissive: '#1f9a66', ...GHOST_ON_TOP });
+const ghostBad = new THREE.MeshStandardMaterial({ color: '#ff5a5f', emissive: '#9a1f24', ...GHOST_ON_TOP });
+let ghost = null;
+
+function setMode(m) {
+  mode = m;
+  if (ghost) {
+    w3d.scene.remove(ghost.root);
+    ghost.root.traverse((o) => { if (o === ghost.foot || o.isLineSegments) { o.geometry.dispose(); o.material.dispose(); } });
+    for (const x of [...(ghost.model.userData.ownMaterials || []), ...(ghost.model.userData.ownTextures || [])]) x.dispose();
+    ghost = null;
+  }
+  if (m?.type === 'station') {
+    const def = rules().STATIONS[m.station];
+    const root = new THREE.Group();
+    const model = buildStation(m.station, { color: hud.plotColor(me.plotId), text: m.text });
+    model.traverse((o) => { if (o.isMesh) { o.material = ghostOk; o.castShadow = false; } if (o.isSprite) o.visible = false; });
+    root.add(model);
+    const foot = new THREE.Mesh(new THREE.PlaneGeometry(def.size[0], def.size[2]).rotateX(-Math.PI / 2), ghostOk.clone());
+    foot.position.y = 0.04;
+    foot.material.opacity = 0.35;
+    const edge = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(def.size[0], 0.01, def.size[2])), new THREE.LineBasicMaterial({ color: '#ffffff', depthTest: false, transparent: true }));
+    edge.position.y = 0.05;
+    root.add(foot, edge);
+    foot.renderOrder = 20; edge.renderOrder = 22;
+    model.traverse((o) => { if (o.isMesh) o.renderOrder = 21; });
+    w3d.scene.add(root);
+    ghost = { root, model, foot, ok: false };
+    hud.modeHint(`Posicionando <b>${esc(stationName(m.station))}</b> — clique na sua terra · <kbd>R</kbd> gira · <kbd>Esc</kbd> cancela`);
+    hud.openTab(null);
+  } else if (m?.type === 'guard') {
+    hud.modeHint('Clique no ponto que as unidades devem <b>vigiar</b> · <kbd>Esc</kbd> cancela');
+  } else hud.modeHint('');
+}
+
+function startPlacement(type, text) {
+  if (!rules().STATIONS[type]) return;
+  setMode({ type: 'station', station: type, rot: 0, text });
+}
+
+function placementCheck(lx, lz, type, rot) {
+  const R = rules();
+  const def = R.STATIONS[type];
+  const plot = hud.myPlot;
+  if (!plot) return 'sem terra';
+  const turned = rot % 180 !== 0;
+  const hw = (turned ? def.size[2] : def.size[0]) / 2, hd = (turned ? def.size[0] : def.size[2]) / 2;
+  const S = GEO.PLOT_SIZE;
+  if (lx - hw < 0 || lz - hd < 0 || lx + hw > S || lz + hd > S) return 'fora da sua terra';
+  if (!bagHas(land?.stock || {}, def.cost)) return 'faltam materiais';
+  const count = (plot.stations || []).filter((s) => s.type === type).length;
+  if (count >= def.max) return `limite de ${def.max}`;
+  const overlap = (ax, az, ahw, ahd) => Math.abs(ax - lx) < ahw + hw && Math.abs(az - lz) < ahd + hd;
+  for (const s of plot.stations || []) {
+    const d = R.STATIONS[s.type]?.size || [1, 1, 1];
+    const t = (s.rot || 0) % 180 !== 0;
+    if (overlap(s.x, s.z, (t ? d[2] : d[0]) / 2, (t ? d[0] : d[2]) / 2)) return `em cima de: ${stationName(s.type)}`;
+  }
+  for (const p of plot.parts || []) {
+    if (!(p.y < R.PART.SOLID_MAX_Y && p.y + p.sy > R.PART.SOLID_MIN_Y)) continue;
+    const a = ((p.rot || 0) * Math.PI) / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
+    if (overlap(p.x, p.z, (p.sx * c + p.sz * s) / 2, (p.sx * s + p.sz * c) / 2)) return 'em cima de uma construção';
+  }
+  const o = plotOrigin(me.plotId);
+  for (const n of nodes.nodes.values()) {
+    if (n.plotId !== me.plotId) continue;
+    const r = R.NODES[n.type]?.radius || 0;
+    if (r && overlap(n.x - o.x, n.z - o.z, r, r)) return `em cima de: ${nodeName(n.type)}`;
+  }
+  if (plot.stockpile && overlap(plot.stockpile.x, plot.stockpile.z, 1.5, 1.5)) return 'em cima do estoque';
+  return null;
+}
+
+function updateGhost(cx, cy) {
+  if (!ghost || mode?.type !== 'station') return;
+  const p = w3d.groundAt(cx, cy, _gp);
+  if (!p) return;
+  const o = plotOrigin(me.plotId);
+  const lx = Math.round((p.x - o.x) * 2) / 2, lz = Math.round((p.z - o.z) * 2) / 2;
+  ghost.lx = lx; ghost.lz = lz;
+  ghost.root.position.set(o.x + lx, 0, o.z + lz);
+  ghost.root.rotation.y = yawFromRot(mode.rot);
+  const why = placementCheck(lx, lz, mode.station, mode.rot);
+  ghost.ok = !why;
+  ghost.why = why;
+  const m = why ? ghostBad : ghostOk;
+  ghost.model.traverse((q) => { if (q.isMesh) q.material = m; });
+  ghost.foot.material.color.copy(m.color);
+}
+
+// ---------- input ----------
+const canvas = w3d.renderer.domElement;
 const keys = new Set();
-const mouse = { x: 0, y: 0, ndcX: 0, ndcY: 0, down: false, inside: false };
-const canvas = world.renderer.domElement;
-
-const typing = () => hud.chatOpen || hud.loginVisible || document.activeElement?.tagName === 'INPUT';
+const mouse = { x: innerWidth / 2, y: innerHeight / 2, overCanvas: false };
+let drag = null;     // left-drag selection
+let panDrag = null;  // middle-drag pan
+let lastClick = { t: 0, id: null };
+const typing = () => hud.chatOpen || hud.loginVisible || /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName || '');
 
 window.addEventListener('keydown', (e) => {
   if (hud.loginVisible) return;
-  if (e.key === 'Escape' && hud.aiOpen) { hud.toggleAi(false); return; }
-  if (typing()) return;
+  if (e.key === 'Escape') {
+    if (hud.aiOpen) { hud.toggleAi(false); return; }
+    if (mode) { setMode(null); return; }
+    if (hud.drawerOpen && !typing()) { hud.openTab(null); return; }
+    if (typing()) { document.activeElement.blur(); return; }
+    units.selected.clear(); inspect = null;
+    return;
+  }
+  if (typing() || hud.aiOpen) return;
   if (e.key === 'Enter') { e.preventDefault(); keys.clear(); hud.openChat(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyA') { e.preventDefault(); select(myUnits().map((u) => u.id)); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  switch (e.code) {
+    case 'KeyH': goHome(); return;
+    case 'KeyR': if (mode?.type === 'station') { mode.rot = (mode.rot + 90) % 360; updateGhost(mouse.x, mouse.y); } return;
+    case 'KeyG': if (units.selected.size) setMode({ type: 'guard' }); return;
+    case 'KeyX': if (units.selected.size) selAction('idle', {}); return;
+    case 'KeyB': if (units.selected.size) selAction('home', {}); return;
+  }
   keys.add(e.code);
-  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+  if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
-window.addEventListener('blur', () => { keys.clear(); mouse.down = false; });
+window.addEventListener('blur', () => { keys.clear(); drag = null; panDrag = null; $sel().classList.add('hidden'); });
+const $sel = () => document.getElementById('selbox');
 
-canvas.addEventListener('pointermove', (e) => {
-  mouse.x = e.clientX; mouse.y = e.clientY; mouse.inside = true;
-  mouse.ndcX = (e.clientX / window.innerWidth) * 2 - 1;
-  mouse.ndcY = -(e.clientY / window.innerHeight) * 2 + 1;
-});
-canvas.addEventListener('pointerleave', () => { mouse.inside = false; });
-canvas.addEventListener('pointerdown', (e) => {
-  if (e.button === 0) { mouse.down = true; canvas.setPointerCapture?.(e.pointerId); }
-  if (hud.chatOpen) hud.closeChat();
-});
-window.addEventListener('pointerup', (e) => { if (e.button === 0) mouse.down = false; });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-canvas.addEventListener('wheel', (e) => {
-  e.preventDefault();
-  world.addZoom(Math.sign(e.deltaY) * 0.12);
-}, { passive: false });
+canvas.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });   // no autoscroll
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); w3d.addZoom(Math.sign(e.deltaY) * 0.12); }, { passive: false });
+canvas.addEventListener('pointerenter', () => { mouse.overCanvas = true; });
+canvas.addEventListener('pointerleave', () => { mouse.overCanvas = false; hud.tooltip(0, 0, null); });
 
-const aim = new THREE.Vector3();
-let lastAngle = 0;
+canvas.addEventListener('pointerdown', (e) => {
+  if (!joined) return;
+  if (hud.chatOpen) hud.closeChat();
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur?.();
+  canvas.setPointerCapture?.(e.pointerId);
+  if (e.button === 1) { e.preventDefault(); const g = w3d.groundAt(e.clientX, e.clientY); panDrag = g ? { x: g.x, z: g.z } : null; canvas.classList.add('c-pan'); return; }
+  if (e.button === 2) { rightClick(e); return; }
+  if (e.button !== 0) return;
+  if (mode) { modeClick(e); return; }
+  drag = { x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, moved: false, shift: e.shiftKey };
+});
 
-function readInput(myPos) {
-  let mx = 0, mz = 0;
-  if (!typing() && !hud.aiOpen) {
-    if (keys.has('KeyW') || keys.has('ArrowUp')) mz -= 1;
-    if (keys.has('KeyS') || keys.has('ArrowDown')) mz += 1;
-    if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
-    if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
+window.addEventListener('pointermove', (e) => {
+  mouse.x = e.clientX; mouse.y = e.clientY;
+  if (panDrag) {
+    // keep the grabbed ground point under the cursor
+    const g = w3d.groundAt(e.clientX, e.clientY);
+    if (g) { w3d.pan(panDrag.x - g.x, panDrag.z - g.z); w3d.camTarget.copy(w3d.camGoal); w3d.updateCamera(0); }
+    return;
   }
-  const len = Math.hypot(mx, mz);
-  if (len > 0) { mx /= len; mz /= len; }
-  let hasAim = false;
-  if (myPos && world.aimPoint(mouse.ndcX, mouse.ndcY, aim)) {
-    hasAim = true;
-    const dx = aim.x - myPos.x, dz = aim.z - myPos.z;
-    if (dx * dx + dz * dz > 0.04) lastAngle = Math.atan2(dz, dx); // direção = (cos, sin) em x/z
+  if (drag) {
+    drag.x1 = e.clientX; drag.y1 = e.clientY;
+    if (!drag.moved && Math.hypot(drag.x1 - drag.x0, drag.y1 - drag.y0) > 6) drag.moved = true;
+    if (drag.moved) {
+      const s = $sel();
+      s.classList.remove('hidden');
+      Object.assign(s.style, { left: `${Math.min(drag.x0, drag.x1)}px`, top: `${Math.min(drag.y0, drag.y1)}px`, width: `${Math.abs(drag.x1 - drag.x0)}px`, height: `${Math.abs(drag.y1 - drag.y0)}px` });
+    }
   }
-  const fire = (mouse.down || keys.has('Space')) && !hud.aiOpen && !typing();
-  return { mx, mz, angle: lastAngle, fire, hasAim };
+  if (mode?.type === 'station') updateGhost(e.clientX, e.clientY);
+});
+
+window.addEventListener('pointerup', (e) => {
+  if (e.button === 1 && panDrag) { panDrag = null; canvas.classList.remove('c-pan'); return; }
+  if (e.button !== 0 || !drag) return;
+  const d = drag;
+  drag = null;
+  $sel().classList.add('hidden');
+  if (d.moved) {
+    const ids = units.inRect(d.x0, d.y0, d.x1, d.y1, w3d, (u) => u.ownerId === me.id);
+    select(ids, d.shift);
+    return;
+  }
+  leftClick(e, d.shift);
+});
+
+function leftClick(e, shift) {
+  const t = resolveTarget(e.clientX, e.clientY);
+  if (t?.kind === 'unit' && t.unit.ownerId === me.id) {
+    const now = performance.now();
+    if (lastClick.id === t.id && now - lastClick.t < 350) {
+      // double click: every own unit of that kind on screen
+      const ids = units.inRect(0, 0, innerWidth, innerHeight, w3d, (u) => u.ownerId === me.id && u.kind === t.unit.kind);
+      select(ids, shift);
+    } else if (shift) {
+      units.selected.has(t.id) ? units.selected.delete(t.id) : units.selected.add(t.id);
+      inspect = null;
+    } else select([t.id]);
+    lastClick = { t: now, id: t.id };
+    return;
+  }
+  lastClick = { t: 0, id: null };
+  if (shift) return;
+  units.selected.clear();
+  inspect = t && t.kind !== 'ground' ? { kind: t.kind, id: t.id, plotId: t.plotId } : null;
 }
 
-// ---------- laço principal ----------
+function rightClick(e) {
+  if (mode) { setMode(null); return; }
+  const sel = selectedUnits();
+  if (!sel.length) {
+    const t = resolveTarget(e.clientX, e.clientY);
+    if (t && t.kind !== 'ground') { inspect = { kind: t.kind, id: t.id, plotId: t.plotId }; return; }
+    hud.toast('Selecione suas unidades primeiro (clique ou arraste sobre elas).', 'warn');
+    return;
+  }
+  const t = resolveTarget(e.clientX, e.clientY);
+  const o = orderFor(t);
+  if (!o) return;
+  if (issue(o.order, sel)) {
+    const p = targetPos(o.order, sel[0]) || t.point;
+    if (p) units.marker(p.x, p.z, ORDER_COLORS[o.order.type] || '#fff');
+  }
+}
+
+function modeClick(e) {
+  if (mode.type === 'guard') {
+    const p = w3d.groundAt(e.clientX, e.clientY, _gp);
+    if (p) { issue({ type: 'guard', x: p.x, z: p.z }); units.marker(p.x, p.z, ORDER_COLORS.guard); }
+    setMode(null);
+    return;
+  }
+  if (mode.type === 'station') {
+    updateGhost(e.clientX, e.clientY);
+    if (!ghost?.ok) { hud.toast(`Não dá para posicionar aqui: ${ghost?.why || '?'}.`, 'warn'); return; }
+    const msg = { t: 'station', type: mode.station, x: ghost.lx, z: ghost.lz, rot: mode.rot };
+    if (mode.text) msg.text = mode.text;
+    send(msg);
+    const o = plotOrigin(me.plotId);
+    units.marker(o.x + ghost.lx, o.z + ghost.lz, '#5fffb0');
+    if (!e.shiftKey) setMode(null);
+  }
+}
+
+// hover: tooltip with what is under the cursor and what a right-click would do
+let hoverAt = 0;
+function updateHover(now) {
+  if (now - hoverAt < 70) return;
+  hoverAt = now;
+  if (!joined || !mouse.overCanvas || drag || panDrag || hud.aiOpen) { units.hoverId = null; hud.tooltip(0, 0, null); return; }
+  if (mode) {
+    hud.tooltip(mouse.x, mouse.y, mode.type === 'station' && ghost && !ghost.ok ? `<span style="color:#ffb0a0">${esc(ghost.why || '')}</span>` : null);
+    canvas.className = 'c-move';
+    return;
+  }
+  const t = resolveTarget(mouse.x, mouse.y);
+  units.hoverId = t?.kind === 'unit' ? t.id : null;
+  const R = rules();
+  let html = '';
+  if (t && t.kind !== 'ground') {
+    if (t.kind === 'unit') html = `<b>${esc(t.unit.name || unitKindName(t.unit.kind))}</b> · ${esc(unitKindName(t.unit.kind))} de ${esc(hud.landName(t.unit.plotId))}<br>${Math.round(t.unit.hp)}/${t.unit.maxHp} de vida · ${esc(statePt(t.unit.state))}`;
+    else if (t.kind === 'node') { const d = R.NODES[t.node.type]; html = `<b>${esc(nodeName(t.node.type))}</b> · ${t.node.amount}/${t.node.max} ${esc(itemName(d?.gives))}${d?.tool > (land?.toolTier ?? 0) ? `<br><span style="color:#ffb0a0">precisa de ferramentas ${d.tool === 1 ? 'de pedra' : 'de ferro'}</span>` : ''}`; }
+    else if (t.kind === 'part') html = `<b>${esc(itemName(t.part.material))}</b>${t.part.gate ? ' · portão' : ''} · ${Math.round(t.part.hp)}/${t.part.maxHp}<br>${esc(hud.landName(t.plotId))}`;
+    else if (t.kind === 'station') html = `<b>${esc(stationName(t.station.type))}</b> · ${esc(hud.landName(t.plotId))}`;
+    else if (t.kind === 'stockpile') html = `<b>Estoque</b> · ${esc(hud.landName(t.plotId))}`;
+    else if (t.kind === 'loot') html = `<b>Saque</b> · ${esc(bagPlain(t.loot.items))}`;
+  }
+  const sel = units.selected.size;
+  let act = '';
+  if (sel && t) {
+    const o = orderFor(t);
+    if (o && o.label !== 'Mover') act = `<span class="act" style="color:${ORDER_COLORS[o.order.type]}">Clique direito: ${esc(o.label)}</span>`;
+  }
+  canvas.className = sel ? (act ? 'c-act' : 'c-move') : (t && t.kind === 'unit' && t.unit.ownerId === me.id ? 'c-act' : '');
+  hud.tooltip(mouse.x, mouse.y, html || act ? html + act : null);
+}
+
+// ---------- HUD refresh (selection card, minimap, unit list) ----------
+let hudAt = 0, mmAt = 0;
+function refreshHud(now, t) {
+  if (now - hudAt > 220) {
+    hudAt = now;
+    hud.setMyUnits(myUnits());
+    const sel = selectedUnits();
+    if (sel.length) hud.renderSelection({ units: sel });
+    else if (inspect) {
+      const fresh = freshInspect(inspect);
+      if (fresh) hud.renderSelection({ inspect: fresh }); else { inspect = null; hud.renderSelection(null); }
+    } else hud.renderSelection(null);
+  }
+  if (now - mmAt > 120) {
+    mmAt = now;
+    hud.drawMinimap(nodes.nodes, units.latest.units.values(), w3d.viewQuad(), t);
+  }
+}
+
+function freshInspect(i) {
+  switch (i.kind) {
+    case 'node': { const n = nodes.get(i.id); return n ? { kind: 'node', node: n } : null; }
+    case 'unit': { const u = units.latest.units.get(i.id); return u ? { kind: 'unit', unit: u } : null; }
+    case 'part': { const p = hud.plots.get(i.plotId)?.parts?.find((q) => q.id === i.id); return p ? { kind: 'part', part: p, plotId: i.plotId } : null; }
+    case 'station': { const s = hud.plots.get(i.plotId)?.stations?.find((q) => q.id === i.id); return s ? { kind: 'station', station: s, plotId: i.plotId } : null; }
+    case 'stockpile': return { kind: 'stockpile', plotId: i.plotId };
+    case 'loot': { const l = units.latest.loot.get(i.id); return l ? { kind: 'loot', loot: l } : null; }
+  }
+  return null;
+}
+
+// ---------- main loop ----------
 let prev = performance.now();
-const camTarget = new THREE.Vector3();
-const helpEl = document.getElementById('help');
-let helpHideAt = null;
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - prev) / 1000);
   prev = now;
   const t = now / 1000;
 
-  entities.update(dt, t, world.camera);
-  const myPos = entities.getMe();
-
   if (joined) {
-    const input = readInput(myPos);
-    net.sendInput(input);
-    // dica de controles: some ~6 s depois do primeiro movimento ou após 1 min de jogo
-    if (helpHideAt === null) helpHideAt = t + 60;
-    if ((input.mx || input.mz) && helpHideAt > t + 6) helpHideAt = t + 6;
-    if (t >= helpHideAt && helpEl && !helpEl.classList.contains('faded')) helpEl.classList.add('faded');
-    entities.setAim(input.hasAim && mouse.inside && !hud.aiOpen ? aim : null, myPos);
-    world.updateCutaway(dt, myPos && myPos.alive !== false ? myPos : null);
-    if (myPos) {
-      camTarget.set(myPos.x, 0, myPos.z);
-      world.updateCamera(dt, camTarget);
-    } else world.updateCamera(dt, null);
-
-    const npcList = [];
-    for (const a of entities.npcs.values()) npcList.push({ x: a.x, z: a.z, alive: a.alive, hostile: a.def?.hostile });
-    const plist = [];
-    for (const [id, a] of entities.players) plist.push({ id, x: a.x, z: a.z, angle: a.angle, alive: a.alive, appearance: a.data?.appearance });
-    if ((frame.mm = (frame.mm || 0) + 1) % 2 === 0) hud.drawMinimap(plist, npcList, me.id, world.camTarget, t);
+    // camera pan: keys + screen edges (only while the pointer is over the 3D view)
+    let px = 0, pz = 0;
+    if (!typing() && !hud.aiOpen) {
+      if (keys.has('KeyW') || keys.has('ArrowUp')) pz -= 1;
+      if (keys.has('KeyS') || keys.has('ArrowDown')) pz += 1;
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) px -= 1;
+      if (keys.has('KeyD') || keys.has('ArrowRight')) px += 1;
+      if (mouse.overCanvas && !drag && document.hasFocus()) {
+        const m = 10;
+        if (mouse.x <= m) px -= 1; else if (mouse.x >= innerWidth - m) px += 1;
+        if (mouse.y <= m) pz -= 1; else if (mouse.y >= innerHeight - m) pz += 1;
+      }
+    }
+    if (px || pz) {
+      const speed = w3d.zoom * 0.9 * dt;
+      const len = Math.hypot(px, pz);
+      w3d.pan((px / len) * speed, (pz / len) * speed);
+    }
+    updateHover(now);
+    refreshHud(now, t);
   } else {
-    // tela de entrada: câmera girando devagar sobre o mundo vazio
-    world.camTarget.set(78 + Math.cos(t * 0.1) * 20, 0, 78 + Math.sin(t * 0.1) * 20);
-    world.updateCamera(dt, null);
+    w3d.lookAt(96 + Math.cos(t * 0.08) * 30, 96 + Math.sin(t * 0.08) * 30, true);
+    w3d.zoom = w3d.zoomTarget = 70;
   }
-
-  world.animate(dt, t);
-  world.render();
+  w3d.updateCamera(dt);
+  nodes.update();
+  units.update(dt, t, w3d);
+  lands.animate(dt, t);
+  w3d.render();
 }
 requestAnimationFrame(frame);
+
+document.title = GAME_NAME;
+// debug/test hook (read-only views)
+window.__game = { w3d, lands, nodes, units, hud, me, select, resolveTarget, placementCheck, get land() { return land; } };

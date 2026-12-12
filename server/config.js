@@ -1,30 +1,34 @@
-// Constantes compartilhadas do Mundo IA (contrato em SPEC.md).
+// World constants (contract in SPEC.md). Gameplay numbers live in rules.js.
 
 export const CONFIG = {
-  GRID: 5,            // 5x5 terrenos
-  PLOT_SIZE: 24,      // lado do terreno, em tiles (1 tile = 1 unidade)
-  ROAD: 6,            // largura das ruas (área pública) entre terrenos e na borda
-  MAX_HEIGHT: 12,     // y válido dos blocos: 0..11
-  MAX_BLOCKS: 6000,   // por terreno
-  MAX_NPCS: 12,       // por terreno
-  MAX_TRIGGERS: 16,   // por terreno
-  TICK_HZ: 20,
-  PLAYER: { RADIUS: 0.4, SPEED: 7, MAX_HP: 100, RESPAWN_S: 3, INVULN_S: 2 },
-  SHOT:   { SPEED: 22, DAMAGE: 20, COOLDOWN_S: 0.35, RANGE: 18, RADIUS: 0.2 },
-  NPC:    { RESPAWN_S: 15, MAX_HP: 500, MAX_DAMAGE: 40, MAX_SPEED: 8 },
-  BLOCK_TYPES: { grass:'#5a9e4b', dirt:'#8a5a3c', stone:'#8d9199', wood:'#a9773f',
-                 brick:'#b5523f', sand:'#e3d39a', water:'#3f8fd8', glass:'#bfe6f2',
-                 gold:'#f2c230', lava:'#f25c1f', snow:'#f4f7fb', metal:'#5c6570',
-                 leaves:'#3f7d3a', neon:'#39f0c8' },
+  GRID: 5,            // 5x5 plots; the central one (CRATER_PLOT) is public and unclaimable
+  PLOT_SIZE: 24,      // side of a land, in world units
+  WILD: 12,           // width of the wild strips between lands and around the map
+  TICK_HZ: 10,        // simulation and state broadcast rate
+  NAV_CELL: 0.5,      // pathfinding grid cell
+  MAX_PLAYERS: 24,
 };
 
-// GRID*PLOT_SIZE + (GRID+1)*ROAD = 156
-export const WORLD_SIZE = CONFIG.GRID * CONFIG.PLOT_SIZE + (CONFIG.GRID + 1) * CONFIG.ROAD;
+export const CRATER_PLOT = Math.floor((CONFIG.GRID * CONFIG.GRID) / 2);   // 12
 
-// Canto de menor x/z do terreno `index` (index = row*GRID + col), em coordenadas do mundo.
+// GRID*PLOT_SIZE + (GRID+1)*WILD = 192
+export const WORLD_SIZE = CONFIG.GRID * CONFIG.PLOT_SIZE + (CONFIG.GRID + 1) * CONFIG.WILD;
+
+// Lowest x/z corner of plot `index` (index = row*GRID + col), in world coordinates.
 export function plotOrigin(index) {
   const col = index % CONFIG.GRID;
   const row = Math.floor(index / CONFIG.GRID);
-  const step = CONFIG.PLOT_SIZE + CONFIG.ROAD;
-  return { x: CONFIG.ROAD + col * step, z: CONFIG.ROAD + row * step };
+  const step = CONFIG.PLOT_SIZE + CONFIG.WILD;
+  return { x: CONFIG.WILD + col * step, z: CONFIG.WILD + row * step };
+}
+
+// Plot index containing world point (x, z), or -1 in the wild.
+export function plotAt(x, z) {
+  const step = CONFIG.PLOT_SIZE + CONFIG.WILD;
+  const cx = x - CONFIG.WILD, cz = z - CONFIG.WILD;
+  if (cx < 0 || cz < 0) return -1;
+  const col = Math.floor(cx / step), row = Math.floor(cz / step);
+  if (col >= CONFIG.GRID || row >= CONFIG.GRID) return -1;
+  if (cx - col * step >= CONFIG.PLOT_SIZE || cz - row * step >= CONFIG.PLOT_SIZE) return -1;
+  return row * CONFIG.GRID + col;
 }

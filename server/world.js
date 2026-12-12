@@ -1,130 +1,220 @@
-// Estado autoritativo do mundo: jogadores, terrenos, NPCs, gatilhos, tiros e persistência.
+// Authoritative world state (contract: SPEC.md, "server/world.js"): players and their lands,
+// parts, stations, stock, nodes, persistence. Unit simulation (orders, combat, shots, loot)
+// lives in units.js and is mixed into World.prototype.
 import { EventEmitter } from 'node:events';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CONFIG, WORLD_SIZE, plotOrigin } from './config.js';
+import { CONFIG, CRATER_PLOT, WORLD_SIZE, plotOrigin, plotAt } from './config.js';
+import {
+  MATERIALS, PART_MATERIALS, SHAPES, PART, MAX_TOP, partCost, partMaxHp, NODES, START, WILD, UNITS, TRUCE,
+  STATIONS, storageCap, RECIPES, eraOf, toolTier, bagTotal, bagMissing, bagAdd, bagSub, bagScale, bagText,
+} from './rules.js';
+import { NavGrid } from './nav.js';
+import { Market } from './market.js';
+import { partBox, stationBox, boxCorners, boxAabb, boxesOverlap, circleHitsBox, pointInBox, rotVec, Rng, round3, dist } from './world-geom.js';
+import { unitMethods, takeUpTo } from './units.js';
+
+export const GAME_NAME = 'Mundo IA';
 
 const PS = CONFIG.PLOT_SIZE;
-const MH = CONFIG.MAX_HEIGHT;
 const PLOT_COUNT = CONFIG.GRID * CONFIG.GRID;
-const MAX_BLOCKS_PER_CALL = 2000;
-const HEX_RE = /^#[0-9a-fA-F]{6}$/;
-
-const NPC_RADIUS = 0.4;
-const NPC_ATTACK_COOLDOWN_S = 1;
-const NPC_TALK_RADIUS = 2.5;
-const NPC_TALK_COOLDOWN_S = 8;
-const GUARD_LEASH = 6;
-const LAVA_DPS = 15;
+const SAVE_VERSION = 2;
+const STOCKPILE_R = 1.5;          // free radius around the stockpile spot
+const ONLINE_TOUCH_S = 300;       // an MCP call keeps the land online this long
 const PLOT_DEBOUNCE_MS = 100;
-const MOVE_SUBSTEP = 0.1;     // passo máximo da colisão (porta de 1 tile tem folga de 0.2)
-const CORNER_ASSIST = 0.75;   // alcance do empurrão lateral até o centro de uma porta (corpo cobre ≥0.15 dela)
-const CORNER_BACK = 0.3;      // idem, contra o comando lateral (diagonal que passou um pouco da porta)
-const CORNER_BACK_DOOR = 0.55; // idem, porta de 1 tile (parede dos dois lados): chegou à parede até 0.45 além do centro + 1 subpasso
+const NODE_SPACING = 1.6;
+const NODE_MIN_R = 0.3;           // even walkable nodes (reeds, clay) cannot be built over
+const GROUND_EPS = 0.05;
+const SOLID_GRID = 2;             // cell size of the per-plot solid-part index (shots, rays)
+const SOLID_CELLS = Math.ceil(PS / SOLID_GRID);
+const MAX_Y = Math.max(...Object.values(MAX_TOP));
+const HEX_RE = /^#[0-9a-fA-F]{6}$/;
+const PART_FIELDS = ['shape', 'material', 'x', 'y', 'z', 'sx', 'sy', 'sz', 'rot', 'gate', 'color'];
+// Banner colours: 24 saturated colours, 15 degrees of hue apart (no near-white: pale ones read as
+// the grey of a free land). They are listed in land order (plot ids without the crater) and were
+// arranged so that lands touching each other, diagonals included, are at least 60 degrees apart.
+export const LAND_COLORS = ['#3e69ea', '#49dc18', '#2323e7', '#18dcab', '#bf3eea', '#ea3e69', '#dcab18', '#e72385',
+  '#6bc115', '#e78523', '#18dc49', '#18abdc', '#2385e7', '#8523e7', '#ea693e', '#ea3ebf', '#abdc18', '#e72323',
+  '#c1c115', '#15c115', '#693eea', '#15c16b', '#e723e7', '#15c1c1'];
+export function landColor(plotId) { return LAND_COLORS[(plotId > CRATER_PLOT ? plotId - 1 : plotId) % LAND_COLORS.length]; }
+const NOTICE_PRUNE_S = 5;         // how often expired notice cooldowns are dropped
+// The stockpile is a pile of real goods: moving it is not a free dodge against raids.
+export const STOCKPILE_MOVE = {
+  COOLDOWN_S: 120,                // game seconds between two moves of the same land's stockpile
+  FOREIGN_NEAR: 12,               // refused while a foreign unit is on the land or this close to it
+  AFTER_ATTACK_S: 60,             // refused this long after the land was raided or attacked
+};
+// Land reclaim: a land with parts or stations is freed only after a long real-time absence;
+// when no land is free, a new player may take the land whose owner has been away longest
+// (at least FULL_MIN_MS). Real time (epoch ms, persisted), because game time stops while the
+// server is down.
+export const RECLAIM = {
+  BUILT_MS: 7 * 24 * 3600 * 1000,
+  FULL_MIN_MS: 24 * 3600 * 1000,
+};
+// Planted trees must keep this distance from every other blocking node, so a ring of trees can
+// never close a gap: two blocked discs (radius + unit inflation 0.3) leave >= 1.5 to walk through.
+export const PLANT_SPACING = 2 * (NODES.tree.radius + 0.3) + 1.5;
+// A part resting on the tip of a cone/pyramid/sphere must be centred on it (within this distance).
+const POINT_SUPPORT_R = 0.25;
+// A wedge supports only along its high edge (a strip this deep at the -z edge, before rotation).
+const WEDGE_RIDGE = 0.3;
 
-const NPC_KINDS = ['humanoid', 'slime', 'turret', 'animal'];
-const NPC_BEHAVIORS = ['idle', 'wander', 'patrol', 'guard'];
-const NPC_FIELDS = ['name', 'kind', 'color', 'x', 'z', 'behavior', 'patrol', 'hp', 'damage',
-  'speed', 'range', 'hostile', 'dialogue'];
-const NPC_DEFAULT_COLORS = { humanoid: '#d9a066', slime: '#6fd36a', turret: '#7a7f8a', animal: '#c9a27a' };
-const TRIGGER_FIELDS = ['name', 'x', 'z', 'w', 'd', 'color', 'appliesTo', 'cooldownS', 'effects'];
-const APPLIES_TO = ['everyone', 'owner', 'visitors'];
-const SHAPES = ['humanoid', 'robot', 'blob'];
-const HATS = ['none', 'cone', 'crown', 'horns'];
-const PLAYER_COLORS = ['#e6194b', '#3cb44b', '#ffe119', '#4363d8', '#f58231', '#911eb4',
-  '#46f0f0', '#f032e6', '#bcf60c', '#fabebe', '#008080', '#e6beff'];
-
-// ---------- validação ----------
+// ---------- validation helpers ----------
 
 function fail(msg) { throw new Error(msg); }
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const given = (v) => v !== undefined && v !== null;
-
-function intIn(v, min, max, label) {
-  if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) {
-    fail(`${label} must be an integer from ${min} to ${max} (got ${JSON.stringify(v)}).`);
-  }
+function num(v, min, max, label) {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) fail(`${label} must be a number from ${min} to ${max} (got ${JSON.stringify(v)})`);
   return v;
 }
-function numIn(v, min, max, label) {
-  if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) {
-    fail(`${label} must be a number from ${min} to ${max} (got ${JSON.stringify(v)}).`);
-  }
-  return v;
-}
-function bool(v, label) {
-  if (typeof v !== 'boolean') fail(`${label} must be true or false (got ${JSON.stringify(v)}).`);
-  return v;
-}
-function str(v, maxLen, label, { allowEmpty = true } = {}) {
-  if (typeof v !== 'string') fail(`${label} must be a string.`);
+function str(v, maxLen, label) {
+  if (typeof v !== 'string') fail(`${label} must be a string`);
   // eslint-disable-next-line no-control-regex
   const s = v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
-  if (s.length > maxLen) fail(`${label} is too long (${s.length} chars, max ${maxLen}).`);
-  if (!allowEmpty && !s.length) fail(`${label} must not be empty.`);
+  if (s.length > maxLen) fail(`${label} is too long (${s.length} chars, max ${maxLen})`);
   return s;
 }
-function oneOf(v, list, label) {
-  if (!list.includes(v)) fail(`${label} must be one of: ${list.join(', ')} (got ${JSON.stringify(v)}).`);
-  return v;
-}
-function color(v, label) {
-  if (typeof v !== 'string' || !HEX_RE.test(v)) fail(`${label} must be a hex color like '#ff8800' (got ${JSON.stringify(v)}).`);
+function hex(v, label) {
+  if (typeof v !== 'string' || !HEX_RE.test(v)) fail(`${label} must be a colour like "#ff8800" (got ${JSON.stringify(v)})`);
   return v.toLowerCase();
-}
-function blockKind(v, label) {
-  if (typeof v === 'string' && Object.hasOwn(CONFIG.BLOCK_TYPES, v)) return v;
-  if (typeof v === 'string' && HEX_RE.test(v)) return v.toLowerCase();
-  fail(`${label} must be a block type (${Object.keys(CONFIG.BLOCK_TYPES).join(', ')}) or a hex color like '#ff8800' (got ${JSON.stringify(v)}).`);
-}
-function rejectUnknown(obj, allowed, what) {
-  for (const k of Object.keys(obj)) {
-    if (!allowed.includes(k) && given(obj[k])) fail(`Unknown ${what} field '${k}'. Allowed fields: ${allowed.join(', ')}.`);
-  }
 }
 function cleanName(name) {
   if (typeof name !== 'string') return '';
   // eslint-disable-next-line no-control-regex
   return name.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 20);
 }
-const blockKey = (x, y, z) => (y * PS + z) * PS + x;
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+export const isSolidPart = (p) => p.y < PART.SOLID_MAX_Y && p.y + p.sy > PART.SOLID_MIN_Y;
+export const isSolidStation = (st) => STATIONS[st.type]?.solid !== false;
+function costOfParts(parts) {
+  const cost = {};
+  for (const p of parts) cost[p.material] = (cost[p.material] || 0) + partCost(p);
+  return cost;
+}
 
 // ---------- World ----------
 
 export class World extends EventEmitter {
-  constructor({ dataFile = null } = {}) {
+  // `now` = real-time clock in epoch ms (tests may inject one); used only for land reclaim.
+  constructor({ dataFile = null, seed = 1, now = null } = {}) {
     super();
+    this._now = typeof now === 'function' ? now : () => Date.now();
+    this.setMaxListeners(50);
     this.dataFile = dataFile;
+    this.seed = seed;
+    this.origins = Array.from({ length: PLOT_COUNT }, (_, i) => plotOrigin(i));
+    this.plotTimers = new Map();
+    this.nav = new NavGrid({ size: WORLD_SIZE, cell: CONFIG.NAV_CELL });
+    this.market = new Market({
+      getStock: (pid) => this.players.get(pid)?.stock ?? {},
+      getCap: (pid) => this._cap(pid),
+      getName: (pid) => this.players.get(pid)?.name ?? '?',
+      findPlayerByName: (name) => this.findPlayerByName(name)?.id ?? null,
+      newId: (prefix) => this._id(prefix),
+      stockChanged: (pid) => this._landChanged(pid),
+    });
+    this.market.on('change', () => this.emit('market'));
+    this._reset();
+    this._generateWild();
+  }
+
+  _reset() {
     this.time = 0;
     this.nextId = 1;
-    this.origins = Array.from({ length: PLOT_COUNT }, (_, i) => plotOrigin(i));
-    this.plots = [];
-    this.plotIdx = [];      // por terreno: { map: Map<key,kind>, solid: Uint8Array, lava: Uint8Array }
-    this.players = new Map(); // id -> player (com campos internos _*)
+    this.rng = new Rng(this.seed);
+    this.players = new Map();        // id -> player
     this.byToken = new Map();
-    this.npcRt = new Map();   // npcId -> estado dinâmico do NPC
+    this.plots = Array.from({ length: PLOT_COUNT }, (_, i) => this._emptyPlot(i));
+    this.nodes = new Map();          // id -> node (public object)
+    this.regrow = new Map();         // nodeId -> seconds left
+    this.units = new Map();          // id -> unit (public fields + _internals)
     this.shots = [];
-    this.plotTimers = new Map();
-    this._resetPlots();
+    this.loot = [];
+    this._solidGrid = this.plots.map(() => null);
+    this._partById = new Map();      // partId -> { plotId, part }
+    this._stationById = new Map();   // stationId -> { plotId, station }
+    this._wanderT = new Array(PLOT_COUNT).fill(0);
+    this._pathQueue = [];
+    this._noticeAt = new Map();      // `${playerId}:${key}` -> game time until which it is muted
+    this._noticePruneT = 0;
+    this._landDirty = new Set();
+    this._nodesDirty = new Map();
+    this._hpDirty = new Map();       // part/station id -> [plotId, id, hp] (sent as a small 'hp' event)
+    this._flushQueued = false;
+    for (let i = 0; i < PLOT_COUNT; i++) this.nav.setGroup(`plot:${i}`, []);
+    this.nav.setGroup('nodes', []);
   }
 
   _id(prefix) { return `${prefix}${this.nextId++}`; }
 
   _emptyPlot(id) {
-    return { id, ownerId: null, ownerName: null, title: '', description: '',
-      spawn: { x: 12, z: 12 }, blocks: [], npcs: [], triggers: [] };
+    return { id, ownerId: null, ownerName: null, name: id === CRATER_PLOT ? 'Cratera' : '', description: '',
+      color: '#7f7f7f', stockpile: { x: PS / 2, z: PS / 2 }, parts: [], stations: [], truce: false, era: eraOf({}),
+      public: id === CRATER_PLOT };
   }
 
-  _resetPlots() {
-    this.plots = Array.from({ length: PLOT_COUNT }, (_, i) => this._emptyPlot(i));
-    this.plotIdx = this.plots.map(() => ({ map: new Map(), solid: new Uint8Array(PS * PS), lava: new Uint8Array(PS * PS),
-      reach: new Uint8Array(PS * PS).fill(1), escape: new Uint8Array(PS * PS).fill(1) }));
-    this.npcRt.clear();
+  // ---------- node generation ----------
+
+  _newNode(type, x, z, plotId, { planted = false, amount } = {}) {
+    const def = NODES[type];
+    const node = { id: this._id('n'), type, x: round3(x), z: round3(z), amount: amount ?? def.amount, max: def.amount,
+      plotId, planted };
+    this.nodes.set(node.id, node);
+    return node;
   }
 
-  // ---------- persistência ----------
+  // Scatter `counts` nodes inside the world rectangle, away from other nodes and `avoid(x,z)`.
+  _scatter(counts, rect, plotId, avoid = null) {
+    const placed = [];
+    const near = [...this.nodes.values()].filter((n) => n.x > rect.x0 - 2 && n.x < rect.x1 + 2 && n.z > rect.z0 - 2 && n.z < rect.z1 + 2);
+    for (const [type, count] of Object.entries(counts)) {
+      for (let k = 0; k < count; k++) {
+        for (let attempt = 0; attempt < 80; attempt++) {
+          const x = this.rng.range(rect.x0, rect.x1), z = this.rng.range(rect.z0, rect.z1);
+          if (near.some((n) => dist(n.x, n.z, x, z) < NODE_SPACING)) continue;
+          if (avoid && avoid(x, z)) continue;
+          const node = this._newNode(type, x, z, plotId);
+          near.push(node);
+          placed.push(node);
+          break;
+        }
+      }
+    }
+    return placed;
+  }
+
+  _generateWild() {
+    const W = CONFIG.WILD, step = PS + W, m = 1.2;
+    for (let a = 0; a <= CONFIG.GRID; a++) {
+      for (let b = 0; b < CONFIG.GRID; b++) {
+        // vertical strip segment (between columns) and horizontal strip segment (between rows)
+        const v = { x0: a * step + m, x1: a * step + W - m, z0: W + b * step + m, z1: W + b * step + PS - m };
+        const h = { x0: W + b * step + m, x1: W + b * step + PS - m, z0: a * step + m, z1: a * step + W - m };
+        this._scatter(WILD.PER_STRIP, v, null);
+        this._scatter(WILD.PER_STRIP, h, null);
+      }
+    }
+    const o = this.origins[CRATER_PLOT];
+    this._scatter(WILD.CRATER, { x0: o.x + 2, x1: o.x + PS - 2, z0: o.z + 2, z1: o.z + PS - 2 }, CRATER_PLOT);
+    this._rebuildNodeNav();
+  }
+
+  /** Does the node block movement? Solid types do, except a planted tree while it is a sapling/stump. */
+  _nodeBlocks(n) {
+    return (NODES[n.type]?.radius || 0) > 0 && !(n.planted && n.amount <= 0);
+  }
+
+  _rebuildNodeNav() {
+    const shapes = [];
+    for (const n of this.nodes.values()) {
+      if (this._nodeBlocks(n)) shapes.push({ type: 'circle', x: n.x, z: n.z, r: NODES[n.type].radius });
+    }
+    this.nav.setGroup('nodes', shapes);
+  }
+
+  // ---------- persistence ----------
 
   load() {
     if (!this.dataFile || !fs.existsSync(this.dataFile)) return false;
@@ -137,77 +227,136 @@ export class World extends EventEmitter {
       console.error(`[world] could not read ${this.dataFile} (${err.message}); moved to ${bad}, starting fresh`);
       return false;
     }
-    this._resetPlots();
-    this.players.clear();
-    this.byToken.clear();
-    this.shots = [];
+    if (!isObj(data) || data.version !== SAVE_VERSION) {
+      const bak = `${this.dataFile}.v1.bak`;
+      try { fs.renameSync(this.dataFile, bak); } catch { /* ignore */ }
+      console.error(`[world] ${this.dataFile} is not a version ${SAVE_VERSION} save; moved to ${bak}, starting fresh`);
+      return false;
+    }
+    this._reset();
+    this.seed = Number.isFinite(data.seed) ? data.seed : this.seed;
+    this.time = Number.isFinite(data.time) ? data.time : 0;
+    if (Number.isInteger(data.rng)) this.rng.state = data.rng >>> 0;
     let maxId = 0;
     const seeId = (id) => { const n = parseInt(String(id).replace(/^\D+/, ''), 10); if (n > maxId) maxId = n; };
+    const finite = (v, d = 0) => (Number.isFinite(v) ? v : d);
 
     for (const p of Array.isArray(data.plots) ? data.plots : []) {
       if (!isObj(p) || !Number.isInteger(p.id) || p.id < 0 || p.id >= PLOT_COUNT) continue;
       const plot = this.plots[p.id];
-      plot.ownerId = p.ownerId ?? null;
-      plot.ownerName = p.ownerName ?? null;
-      plot.title = typeof p.title === 'string' ? p.title : '';
-      plot.description = typeof p.description === 'string' ? p.description : '';
-      if (isObj(p.spawn) && Number.isFinite(p.spawn.x) && Number.isFinite(p.spawn.z)) {
-        plot.spawn = { x: clamp(p.spawn.x, 0, PS), z: clamp(p.spawn.z, 0, PS) };
+      plot.ownerId = typeof p.ownerId === 'string' ? p.ownerId : null;
+      plot.ownerName = typeof p.ownerName === 'string' ? p.ownerName : null;
+      if (typeof p.name === 'string') plot.name = p.name.slice(0, 40);
+      if (typeof p.description === 'string') plot.description = p.description.slice(0, 300);
+      if (typeof p.color === 'string' && HEX_RE.test(p.color)) plot.color = p.color;
+      if (isObj(p.stockpile)) plot.stockpile = { x: finite(p.stockpile.x, PS / 2), z: finite(p.stockpile.z, PS / 2) };
+      plot.truce = !!p.truce;
+      for (const raw of Array.isArray(p.parts) ? p.parts : []) {
+        if (!isObj(raw) || typeof raw.id !== 'string') continue;
+        try {
+          const part = this._validPart(Object.fromEntries(PART_FIELDS.map((k) => [k, raw[k]])), 0);
+          part.id = raw.id;
+          part.maxHp = partMaxHp(part);
+          part.hp = Math.min(part.maxHp, Math.max(1, finite(raw.hp, part.maxHp)));
+          plot.parts.push(part);
+          seeId(part.id);
+        } catch { /* drop invalid part */ }
       }
-      const map = this.plotIdx[p.id].map;
-      for (const b of Array.isArray(p.blocks) ? p.blocks : []) {
-        if (!Array.isArray(b) || b.length < 4) continue;
-        const [x, y, z, kind] = b;
-        if (![x, y, z].every(Number.isInteger) || x < 0 || x >= PS || z < 0 || z >= PS || y < 0 || y >= MH) continue;
-        if (!(Object.hasOwn(CONFIG.BLOCK_TYPES, kind) || (typeof kind === 'string' && HEX_RE.test(kind)))) continue;
-        if (map.size >= CONFIG.MAX_BLOCKS) break;
-        map.set(blockKey(x, y, z), kind);
+      for (const s of Array.isArray(p.stations) ? p.stations : []) {
+        if (!isObj(s) || typeof s.id !== 'string' || !Object.hasOwn(STATIONS, s.type)) continue;
+        const st = { id: s.id, type: s.type, x: finite(s.x, 12), z: finite(s.z, 12), rot: [0, 90, 180, 270].includes(s.rot) ? s.rot : 0,
+          hp: Math.min(STATIONS[s.type].hp, Math.max(1, finite(s.hp, STATIONS[s.type].hp))) };
+        if (s.type === 'sign') st.text = typeof s.text === 'string' ? s.text.slice(0, 80) : '';
+        plot.stations.push(st);
+        seeId(st.id);
       }
-      // NPCs e gatilhos passam pela mesma validação da edição; inválidos são descartados
-      const revalidate = (list, fn, max) => (Array.isArray(list) ? list : []).flatMap((item) => {
-        if (!isObj(item) || typeof item.id !== 'string') return [];
-        const { id, ...rest } = item;
-        try { const out = fn(rest); out.id = id; return [out]; } catch { return []; }
-      }).slice(0, max);
-      plot.npcs = revalidate(p.npcs, (x) => this._validNpc(x), CONFIG.MAX_NPCS);
-      plot.triggers = revalidate(p.triggers, (x) => this._validTrigger(x), CONFIG.MAX_TRIGGERS);
-      plot.npcs.forEach((n) => seeId(n.id));
-      plot.triggers.forEach((t) => seeId(t.id));
-      this._rebuildPlot(p.id, false);
     }
     for (const s of Array.isArray(data.players) ? data.players : []) {
       if (!isObj(s) || typeof s.id !== 'string' || typeof s.token !== 'string') continue;
-      if (!Number.isInteger(s.plotId) || s.plotId < 0 || s.plotId >= PLOT_COUNT) continue;
-      if (this.plots[s.plotId].ownerId !== s.id) continue;
+      if (!Number.isInteger(s.plotId) || s.plotId < 0 || s.plotId >= PLOT_COUNT || this.plots[s.plotId].ownerId !== s.id) continue;
       const player = this._newPlayer(s.id, s.token, cleanName(s.name) || 'Jogador', s.plotId);
-      player.kills = Number.isFinite(s.kills) ? s.kills : 0;
-      player.deaths = Number.isFinite(s.deaths) ? s.deaths : 0;
-      player.score = Number.isFinite(s.score) ? s.score : 0;
-      if (isObj(s.appearance)) {
-        try { player.appearance = { ...player.appearance, ...this._validAppearance(s.appearance) }; } catch { /* keep default */ }
-      }
+      for (const [k, v] of Object.entries(isObj(s.stock) ? s.stock : {})) if (Object.hasOwn(MATERIALS, k) && Number.isInteger(v) && v > 0) player.stock[k] = v;
+      if (isObj(s.stats)) for (const k of Object.keys(player.stats)) player.stats[k] = finite(s.stats[k]);
+      if (Number.isFinite(s.lastTouch)) player.lastTouch = s.lastTouch;
+      if (Number.isFinite(s.lastSeen)) player.lastSeen = s.lastSeen;
+      // saves without it (older format): start counting the absence now
+      if (Number.isFinite(s.lastSeenAt)) player.lastSeenAt = Math.min(s.lastSeenAt, this._now());
+      if (Number.isFinite(s.stockpileMovedAt)) player.stockpileMovedAt = s.stockpileMovedAt;
+      if (Number.isFinite(s.attackedAt)) player.attackedAt = s.attackedAt;
       this.players.set(player.id, player);
       this.byToken.set(player.token, player);
+      this.plots[s.plotId].ownerName = player.name;
       seeId(player.id);
     }
-    // terreno com dono inexistente volta a ficar livre (mantém as construções)
     for (const plot of this.plots) {
       if (plot.ownerId && !this.players.has(plot.ownerId)) { plot.ownerId = null; plot.ownerName = null; }
     }
+    if (Array.isArray(data.nodes)) {
+      this.nodes.clear();
+      for (const n of data.nodes) {
+        if (!isObj(n) || typeof n.id !== 'string' || !Object.hasOwn(NODES, n.type) || !Number.isFinite(n.x) || !Number.isFinite(n.z)) continue;
+        const max = NODES[n.type].amount;
+        this.nodes.set(n.id, { id: n.id, type: n.type, x: n.x, z: n.z, amount: Math.max(0, Math.min(max, Math.floor(finite(n.amount, max)))),
+          max, plotId: Number.isInteger(n.plotId) ? n.plotId : null, planted: !!n.planted });
+        seeId(n.id);
+      }
+    }
+    for (const [id, t] of Array.isArray(data.regrow) ? data.regrow : []) {
+      if (this.nodes.has(id) && Number.isFinite(t)) this.regrow.set(id, t);
+    }
+    for (const n of this.nodes.values()) if (n.amount === 0 && !this.regrow.has(n.id)) this.regrow.set(n.id, NODES[n.type].regrowS);
+    for (const u of Array.isArray(data.units) ? data.units : []) {
+      if (!isObj(u) || typeof u.id !== 'string' || !Object.hasOwn(UNITS, u.kind) || !UNITS[u.kind]?.hp) continue;
+      if (!Number.isInteger(u.plotId) || !this.plots[u.plotId]?.ownerId || !Number.isFinite(u.x) || !Number.isFinite(u.z)) continue;
+      const unit = this._makeUnit(u.kind, u.plotId, u.x, u.z, typeof u.name === 'string' ? u.name.slice(0, 30) : 'Colono', u.id);
+      unit.angle = finite(u.angle);
+      unit.hp = Math.min(unit.maxHp, Math.max(1, finite(u.hp, unit.maxHp)));
+      if (u.kind === 'settler' && (u.weapon === 'bow' || u.weapon === 'crossbow')) unit.weapon = u.weapon;
+      for (const [k, v] of Object.entries(isObj(u.carry) ? u.carry : {})) if (Object.hasOwn(MATERIALS, k) && Number.isInteger(v) && v > 0) unit.carry[k] = v;
+      try { unit.order = this._validOrder(u.order); } catch { unit.order = { type: 'idle' }; }
+      this.units.set(unit.id, unit);
+      seeId(unit.id);
+    }
+    for (const l of Array.isArray(data.loot) ? data.loot : []) {
+      if (!isObj(l) || typeof l.id !== 'string' || !isObj(l.items) || !Number.isFinite(l.x) || !Number.isFinite(l.z)) continue;
+      const items = {};
+      for (const [k, v] of Object.entries(l.items)) if (Object.hasOwn(MATERIALS, k) && Number.isInteger(v) && v > 0) items[k] = v;
+      if (Object.keys(items).length) this.loot.push({ id: l.id, x: l.x, z: l.z, items, _ttl: finite(l.ttl, UNITS.LOOT_TTL_S) });
+      seeId(l.id);
+    }
+    if (isObj(data.market)) {
+      try { this.market.load(data.market); } catch (e) { console.error('[world] market data ignored:', e.message); }
+      for (const bp of data.market.blueprints || []) seeId(bp?.id);
+      for (const o of data.market.offers || []) seeId(o?.id);
+    }
     this.nextId = Math.max(Number.isInteger(data.nextId) ? data.nextId : 1, maxId + 1);
+    for (let i = 0; i < PLOT_COUNT; i++) { this._rebuildPlotIndex(i); this._refreshEra(i); }
+    this._rebuildNodeNav();
     return true;
   }
 
   save() {
     if (!this.dataFile) return;
     const data = {
-      version: 1,
+      version: SAVE_VERSION,
+      seed: this.seed,
+      time: this.time,
       nextId: this.nextId,
-      plots: this.plots,
+      rng: this.rng.state,
       players: [...this.players.values()].map((p) => ({
-        id: p.id, token: p.token, name: p.name, plotId: p.plotId,
-        kills: p.kills, deaths: p.deaths, score: p.score, appearance: p.appearance,
+        id: p.id, token: p.token, name: p.name, plotId: p.plotId, stock: p.stock, stats: p.stats,
+        lastTouch: Number.isFinite(p.lastTouch) ? p.lastTouch : null, lastSeen: p.lastSeen,
+        // an online player is present right now (a crash must not count its session as absence)
+        lastSeenAt: this._isOnline(p) ? this._now() : p.lastSeenAt,
+        stockpileMovedAt: Number.isFinite(p.stockpileMovedAt) ? p.stockpileMovedAt : null,
+        attackedAt: Number.isFinite(p.attackedAt) ? p.attackedAt : null,
       })),
+      plots: this.plots,
+      nodes: [...this.nodes.values()],
+      regrow: [...this.regrow.entries()],
+      units: [...this.units.values()].map((u) => this._unitView(u)),
+      loot: this.loot.map((l) => ({ id: l.id, x: l.x, z: l.z, items: l.items, ttl: l._ttl })),
+      market: this.market.toJSON(),
     };
     fs.mkdirSync(path.dirname(path.resolve(this.dataFile)), { recursive: true });
     const tmp = `${this.dataFile}.tmp-${process.pid}`;
@@ -215,327 +364,36 @@ export class World extends EventEmitter {
     fs.renameSync(tmp, this.dataFile);
   }
 
-  // ---------- índices de terreno ----------
-
-  // Reconstrói plot.blocks e as tabelas de tiles sólidos/lava a partir do mapa de blocos.
-  _rebuildPlot(plotId, notify = true) {
-    const plot = this.plots[plotId];
-    const idx = this.plotIdx[plotId];
-    idx.solid.fill(0);
-    idx.lava.fill(0);
-    const blocks = [];
-    for (const [key, kind] of idx.map) {
-      const x = key % PS;
-      const z = Math.floor(key / PS) % PS;
-      const y = Math.floor(key / (PS * PS));
-      blocks.push([x, y, z, kind]);
-      if (y <= 1) {
-        if (kind === 'lava') idx.lava[z * PS + x] = 1;
-        else if (kind !== 'water') idx.solid[z * PS + x] = 1;
-      }
-    }
-    plot.blocks = blocks;
-    this._computeReach(plotId);
-    idx.escape = this._computeEscape(plotId, plot.triggers);
-    this._syncNpcs(plotId);
-    this._freeTrapped(plotId);
-    if (notify) this._plotChanged(plotId);
-  }
-
-  // reach[i] = 1 se o tile local i é livre e dá para sair andando até a borda do terreno
-  // (ruas são sempre livres). 4-vizinhos: uma passagem de 1 tile cabe o jogador (0.8).
-  _computeReach(plotId) {
-    const { solid, reach } = this.plotIdx[plotId];
-    reach.fill(0);
-    const queue = [];
-    for (let i = 0; i < PS; i++) {
-      for (const [x, z] of [[i, 0], [i, PS - 1], [0, i], [PS - 1, i]]) {
-        const k = z * PS + x;
-        if (!solid[k] && !reach[k]) { reach[k] = 1; queue.push(k); }
-      }
-    }
-    while (queue.length) {
-      const k = queue.pop();
-      const x = k % PS;
-      const z = (k - x) / PS;
-      for (const [nx, nz] of [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]]) {
-        if (nx < 0 || nz < 0 || nx >= PS || nz >= PS) continue;
-        const n = nz * PS + nx;
-        if (!solid[n] && !reach[n]) { reach[n] = 1; queue.push(n); }
-      }
-    }
-  }
-
-  // escape[i] = 1 se de i dá para chegar à borda do terreno levando em conta os gatilhos de
-  // teleporte que afetam visitantes: pisar num deles leva ao destino, então um gatilho na
-  // única saída que manda de volta para dentro é uma prisão. Ponto fixo mínimo: começa pela
-  // borda (tiles de teleporte contam como parede) e um tile de teleporte entra em escape
-  // quando algum destino dele já está em escape (no jogo só se teleporta para destinos em
-  // escape, então quem pisa nele termina num lugar com saída).
-  _computeEscape(plotId, triggers) {
-    const { solid } = this.plotIdx[plotId];
-    const o = this.origins[plotId];
-    const tp = new Map(); // tile → [tile de destino | -1 (fora do terreno)]
-    for (const t of triggers) {
-      if (t.appliesTo === 'owner') continue;
-      const dests = [];
-      for (const e of t.effects) {
-        if (e.type !== 'teleport') continue;
-        const pos = this._freeSpot(plotId, e.x + 0.5, e.z + 0.5);
-        const lx = Math.floor(pos.x) - o.x;
-        const lz = Math.floor(pos.z) - o.z;
-        dests.push(lx < 0 || lz < 0 || lx >= PS || lz >= PS ? -1 : lz * PS + lx);
-      }
-      if (!dests.length) continue;
-      for (let z = t.z; z < t.z + t.d; z++) {
-        for (let x = t.x; x < t.x + t.w; x++) {
-          const k = z * PS + x;
-          if (solid[k]) continue;
-          if (!tp.has(k)) tp.set(k, []);
-          tp.get(k).push(...dests);
-        }
-      }
-    }
-    const esc = new Uint8Array(PS * PS);
-    const queue = [];
-    const mark = (k) => { esc[k] = 1; queue.push(k); };
-    for (let i = 0; i < PS; i++) {
-      for (const [x, z] of [[i, 0], [i, PS - 1], [0, i], [PS - 1, i]]) {
-        const k = z * PS + x;
-        if (!solid[k] && !tp.has(k) && !esc[k]) mark(k);
-      }
-    }
-    for (;;) {
-      while (queue.length) {
-        const k = queue.pop();
-        const x = k % PS;
-        const z = (k - x) / PS;
-        for (const [nx, nz] of [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]]) {
-          if (nx < 0 || nz < 0 || nx >= PS || nz >= PS) continue;
-          const n = nz * PS + nx;
-          if (!solid[n] && !tp.has(n) && !esc[n]) mark(n);
-        }
-      }
-      for (const [k, dests] of tp) {
-        if (!esc[k] && dests.some((d) => d < 0 || esc[d])) mark(k);
-      }
-      if (!queue.length) return esc;
-    }
-  }
-
-  // Tile do mundo (dentro do terreno) é livre e tem saída até a rua?
-  // grid: 'reach' (só paredes) ou 'escape' (paredes + gatilhos de teleporte), ou um Uint8Array.
-  _reachable(plotId, wx, wz, grid = 'reach') {
-    const o = this.origins[plotId];
-    const lx = Math.floor(wx) - o.x;
-    const lz = Math.floor(wz) - o.z;
-    if (lx < 0 || lz < 0 || lx >= PS || lz >= PS) return true;
-    const g = typeof grid === 'string' ? this.plotIdx[plotId][grid] : grid;
-    return g[lz * PS + lx] === 1;
-  }
-
-  // Visitante fechado num espaço sem saída (o dono murou em volta) volta ao próprio spawn.
-  _freeTrapped(plotId) {
-    const ownerId = this.plots[plotId].ownerId;
-    for (const p of this.players.values()) {
-      if (p.id === ownerId || !p.alive || this._plotAtTile(Math.floor(p.x), Math.floor(p.z)) !== plotId) continue;
-      if (!this._reachable(plotId, p.x, p.z)) this._placeAtSpawn(p);
-    }
-  }
-
-  _plotChanged(plotId) {
-    if (this.plotTimers.has(plotId)) return;
-    const t = setTimeout(() => {
-      this.plotTimers.delete(plotId);
-      this.emit('plot', this.plots[plotId]);
-    }, PLOT_DEBOUNCE_MS);
-    t.unref?.();
-    this.plotTimers.set(plotId, t);
-  }
-
-  _plotAtTile(tx, tz) {
-    const step = PS + CONFIG.ROAD;
-    const cx = tx - CONFIG.ROAD;
-    const cz = tz - CONFIG.ROAD;
-    if (cx < 0 || cz < 0) return -1;
-    const col = Math.floor(cx / step);
-    const row = Math.floor(cz / step);
-    if (col >= CONFIG.GRID || row >= CONFIG.GRID) return -1;
-    if (cx - col * step >= PS || cz - row * step >= PS) return -1;
-    return row * CONFIG.GRID + col;
-  }
-  plotAt(x, z) { return this._plotAtTile(Math.floor(x), Math.floor(z)); }
-
-  _tileFlag(tx, tz, which) {
-    const p = this._plotAtTile(tx, tz);
-    if (p < 0) return false;
-    const o = this.origins[p];
-    return this.plotIdx[p][which][(tz - o.z) * PS + (tx - o.x)] === 1;
-  }
-  _solidTile(tx, tz) {
-    if (tx < 0 || tz < 0 || tx >= WORLD_SIZE || tz >= WORLD_SIZE) return true;
-    return this._tileFlag(tx, tz, 'solid');
-  }
-  _overlapsSolid(x, z, r) {
-    for (let tx = Math.floor(x - r); tx <= Math.floor(x + r); tx++) {
-      for (let tz = Math.floor(z - r); tz <= Math.floor(z + r); tz++) {
-        if (!this._solidTile(tx, tz)) continue;
-        const dx = x - clamp(x, tx, tx + 1);
-        const dz = z - clamp(z, tz, tz + 1);
-        if (dx * dx + dz * dz < r * r - 1e-9) return true;
-      }
-    }
-    return false;
-  }
-
-  // Move uma entidade com colisão por eixo (desliza nas paredes). bounds = [minX,maxX,minZ,maxZ].
-  // Com "corner assist": se um eixo bate na parede e há uma abertura (porta) a até
-  // CORNER_ASSIST do centro do tile, empurra a entidade de lado até alinhar com ela.
-  _move(ent, dx, dz, r, bounds) {
-    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / MOVE_SUBSTEP));
-    const sx = dx / steps;
-    const sz = dz / steps;
-    const free = (x, z) => !this._overlapsSolid(x, z, r);
-    for (let i = 0; i < steps; i++) {
-      if (this._overlapsSolid(ent.x, ent.z, r)) { // preso (bloco posto em cima): deixa sair
-        ent.x = clamp(ent.x + sx, bounds[0], bounds[1]);
-        ent.z = clamp(ent.z + sz, bounds[2], bounds[3]);
-        continue;
-      }
-      const nx = clamp(ent.x + sx, bounds[0], bounds[1]);
-      const nz = clamp(ent.z + sz, bounds[2], bounds[3]);
-      // tenta as duas ordens (x→z e z→x) e fica com a que avança nos dois eixos,
-      // para não "passar reto" por uma porta numa diagonal
-      // empate (cada ordem só avança um eixo): prefere o eixo que vinha batendo na
-      // parede, ou seja, entra na abertura em vez de continuar deslizando
-      let movedX = false;
-      let movedZ = false;
-      const zFirst = sz && free(ent.x, nz) && (!sx || free(nx, nz) || !free(nx, ent.z) || ent._blocked === 'z');
-      if (zFirst) {
-        ent.z = nz; movedZ = true;
-        if (sx && free(nx, ent.z)) { ent.x = nx; movedX = true; }
-      } else {
-        if (sx && free(nx, ent.z)) { ent.x = nx; movedX = true; }
-        if (sz && free(ent.x, nz)) { ent.z = nz; movedZ = true; }
-      }
-      const blockedZ = sz && !movedZ;
-      const blockedX = sx && !movedX;
-      // canto (os dois eixos bloqueados): aplica só um empurrão — o que leva para dentro de
-      // uma porta de 1 tile (o outro tiraria da porta quem bate no batente), senão o mais curto
-      const ax = blockedZ ? this._cornerAssist(ent, 'x', 'z', sz, blockedX ? 0 : sx, r, bounds) : null;
-      const az = blockedX ? this._cornerAssist(ent, 'z', 'x', sx, blockedZ ? 0 : sz, r, bounds) : null;
-      let nudge = ax || az;
-      if (ax && az) {
-        if (ax.door !== az.door) nudge = ax.door ? ax : az;
-        else nudge = Math.abs(ax.d) <= Math.abs(az.d) ? ax : az;
-      }
-      if (nudge) ent[nudge.axis] = nudge.to;
-      if (blockedZ !== blockedX) ent._blocked = blockedZ ? 'z' : 'x';
-      else if (!blockedZ) ent._blocked = null;
-    }
-  }
-
-  // Eixo `along` bloqueado ao andar `step`: procura um centro de tile próximo em `axis`
-  // (≤ CORNER_ASSIST) onde o passo fica livre → { axis, to, d } (desliza ≤ |step|) ou null.
-  // Só empurra na direção do outro comando (other), ou para qualquer lado se ele for 0;
-  // contra ele só se a abertura estiver a ≤ CORNER_BACK (acabou de passar do centro dela),
-  // ou a ≤ CORNER_BACK_DOOR se ela for uma porta de 1 tile.
-  _cornerAssist(ent, axis, along, step, other, r, bounds) {
-    const p = ent[axis];
-    const lo = axis === 'x' ? bounds[0] : bounds[2];
-    const hi = axis === 'x' ? bounds[1] : bounds[3];
-    const pos = (a, b) => (axis === 'x' ? [a, b] : [b, a]);
-    // Largura da passagem livre que contém c no tile à frente (fileira `ahead`), até 3:
-    // 1 ou 2 = porta numa parede; 3 = chão aberto (ponta de parede, não porta).
-    const ahead = Math.floor(ent[along] + step + Math.sign(step) * r);
-    const doorWidth = (c) => {
-      const ct = Math.floor(c);
-      const solidAt = (a) => this._solidTile(...pos(a, ahead));
-      if (solidAt(ct)) return 0;
-      let w = 1;
-      for (let i = ct - 1; w < 3 && !solidAt(i); i--) w++;
-      for (let i = ct + 1; w < 3 && !solidAt(i); i++) w++;
-      return w;
-    };
-    let best = null;
-    for (const c of [Math.floor(p) + 0.5, Math.floor(p) - 0.5, Math.floor(p) + 1.5]) {
-      const d = c - p;
-      if (Math.abs(d) > CORNER_ASSIST || Math.abs(d) < 1e-9 || c < lo || c > hi) continue;
-      if (other && Math.sign(d) !== Math.sign(other)) {
-        // contra o comando lateral (diagonal que passou do centro da porta): só para uma porta
-        // de verdade (passagem de 1-2 tiles na parede). Na ponta de uma parede esse empurrão
-        // puxaria de volta para fora quem já está entrando e raspa no batente.
-        const wd = doorWidth(c);
-        if (wd < 1 || wd > 2 || Math.abs(d) > (wd === 1 ? CORNER_BACK_DOOR : CORNER_BACK)) continue;
-      }
-      if (this._overlapsSolid(...pos(c, ent[along] + step), r)) continue;
-      if (best === null || Math.abs(d) < Math.abs(best - p)) best = c;
-    }
-    if (best === null) return null;
-    const d = best - p;
-    // contra o comando lateral: desfaz também o avanço lateral deste passo (senão empata)
-    const back = other && Math.sign(d) !== Math.sign(other) ? Math.abs(other) : 0;
-    const to = p + Math.sign(d) * Math.min(Math.abs(step) + back, Math.abs(d));
-    return this._overlapsSolid(...pos(to, ent[along]), r) ? null : { axis, to, d, door: doorWidth(best) >= 1 && doorWidth(best) <= 2 };
-  }
-
-  // Posição de mundo livre mais próxima do tile local (lx,lz) do terreno.
-  _freeSpot(plotId, lx, lz, r = CONFIG.PLAYER.RADIUS) {
-    const o = this.origins[plotId];
-    const bx = clamp(Math.floor(lx), 0, PS - 1);
-    const bz = clamp(Math.floor(lz), 0, PS - 1);
-    const fx = Number.isFinite(lx) ? lx - Math.floor(lx) : 0.5;
-    const fz = Number.isFinite(lz) ? lz - Math.floor(lz) : 0.5;
-    const first = { x: o.x + bx + fx, z: o.z + bz + fz };
-    if (!this._overlapsSolid(first.x, first.z, r)) return first;
-    for (let rad = 0; rad < PS; rad++) {
-      for (let dx = -rad; dx <= rad; dx++) {
-        for (let dz = -rad; dz <= rad; dz++) {
-          if (Math.max(Math.abs(dx), Math.abs(dz)) !== rad) continue;
-          const tx = bx + dx;
-          const tz = bz + dz;
-          if (tx < 0 || tz < 0 || tx >= PS || tz >= PS) continue;
-          const c = { x: o.x + tx + 0.5, z: o.z + tz + 0.5 };
-          if (!this._overlapsSolid(c.x, c.z, r)) return c;
-        }
-      }
-    }
-    return { x: o.x + PS / 2, z: o.z - CONFIG.ROAD / 2 }; // terreno lotado: rua ao norte
-  }
-
-  // ---------- jogadores ----------
+  // ---------- players and presence ----------
 
   _newPlayer(id, token, name, plotId) {
-    const n = parseInt(id.replace(/^\D+/, ''), 10) || 0;
-    const player = {
-      id, token, name, plotId, x: 0, z: 0, angle: 0,
-      hp: CONFIG.PLAYER.MAX_HP, alive: true, kills: 0, deaths: 0, score: 0,
-      appearance: { color: PLAYER_COLORS[n % PLAYER_COLORS.length], shape: 'humanoid', hat: 'none', scale: 1 },
-      online: false,
-      _offlineSince: Date.now(),
-      _input: { mx: 0, mz: 0, angle: 0, fire: false },
-      _fireCd: 0, _respawnT: 0, _invulnT: 0, _speedMul: 1, _speedT: 0,
-      _trigCd: new Map(),
-    };
-    this._placeAtSpawn(player);
-    return player;
+    return { id, token, name, plotId, stock: {}, stats: { kills: 0, losses: 0, raided: 0, stolen: 0 },
+      online: false, lastTouch: -Infinity, lastSeen: this.time ?? 0, offlineAt: null,
+      lastSeenAt: this._now(), stockpileMovedAt: -Infinity, attackedAt: -Infinity };
   }
 
-  _placeAtSpawn(player) {
-    const plot = this.plots[player.plotId];
-    const pos = this._freeSpot(player.plotId, plot.spawn.x + 0.5, plot.spawn.z + 0.5);
-    player.x = pos.x;
-    player.z = pos.z;
+  findPlayerByName(name) {
+    if (typeof name !== 'string') return null;
+    const key = name.trim().toLowerCase();
+    for (const p of this.players.values()) if (p.name.toLowerCase() === key) return p;
+    return null;
+  }
+
+  _uniqueName(base, exceptId = null) {
+    let name = base, n = 2;
+    for (;;) {
+      const other = this.findPlayerByName(name);
+      if (!other || other.id === exceptId) return name;
+      name = `${base.slice(0, 17)} ${n++}`;
+    }
   }
 
   _freePlotId() {
     const c = (CONFIG.GRID - 1) / 2;
-    let best = -1;
-    let bestD = Infinity;
+    let best = -1, bestD = Infinity;
     for (const plot of this.plots) {
-      if (plot.ownerId) continue;
-      const col = plot.id % CONFIG.GRID;
-      const row = Math.floor(plot.id / CONFIG.GRID);
+      if (plot.ownerId || plot.id === CRATER_PLOT) continue;
+      const col = plot.id % CONFIG.GRID, row = Math.floor(plot.id / CONFIG.GRID);
       const d = (col - c) ** 2 + (row - c) ** 2;
       if (d < bestD) { bestD = d; best = plot.id; }
     }
@@ -547,24 +405,44 @@ export class World extends EventEmitter {
     let player = token ? this.byToken.get(token) : null;
     if (player) {
       if (clean && clean !== player.name) {
-        player.name = clean;
-        this.plots[player.plotId].ownerName = clean;
+        player.name = this._uniqueName(clean, player.id);
+        this.plots[player.plotId].ownerName = player.name;
         this._plotChanged(player.plotId);
       }
     } else {
-      const plotId = this._freePlotId();
+      let plotId = this._freePlotId();
+      if (plotId < 0 && this._reclaimLongestAbsent()) plotId = this._freePlotId();
       if (plotId < 0) throw new Error('WORLD_FULL');
       const id = this._id('p');
-      player = this._newPlayer(id, crypto.randomUUID(), clean || `Jogador ${id.slice(1)}`, plotId);
+      player = this._newPlayer(id, crypto.randomUUID(), this._uniqueName(clean || `Jogador ${id.slice(1)}`), plotId);
       this.players.set(id, player);
       this.byToken.set(player.token, player);
-      const plot = this.plots[plotId];
-      plot.ownerId = id;
-      plot.ownerName = player.name;
-      this._plotChanged(plotId);
+      this._claim(plotId, player);
     }
     this.setOnline(player.id, true);
     return player;
+  }
+
+  _claim(plotId, player) {
+    const plot = this.plots[plotId];
+    Object.assign(plot, this._emptyPlot(plotId), {
+      ownerId: player.id, ownerName: player.name, name: `Terra de ${player.name}`.slice(0, 40),
+      color: landColor(plotId),
+    });
+    player.stock = { ...START.STOCK };
+    // remove leftovers of an earlier owner, then scatter the starting nodes
+    for (const n of [...this.nodes.values()]) if (n.plotId === plotId) { this.nodes.delete(n.id); this.regrow.delete(n.id); this._nodeRemoved(n.id); }
+    const o = this.origins[plotId];
+    const sp = { x: o.x + plot.stockpile.x, z: o.z + plot.stockpile.z };
+    const placed = this._scatter(START.NODES, { x0: o.x + 1.5, x1: o.x + PS - 1.5, z0: o.z + 1.5, z1: o.z + PS - 1.5 }, plotId,
+      (x, z) => dist(x, z, sp.x, sp.z) < 4);
+    for (const n of placed) this._nodeChanged(n);
+    this._rebuildNodeNav();
+    this._rebuildPlotIndex(plotId);
+    for (let i = 0; i < START.SETTLERS; i++) this._spawnUnit(plotId, 'settler');
+    this._refreshEra(plotId);
+    this._plotChanged(plotId);
+    this._landChanged(player.id);
   }
 
   getPlayerByToken(token) {
@@ -576,716 +454,762 @@ export class World extends EventEmitter {
     const p = this.players.get(playerId);
     if (!p || p.online === !!online) return;
     p.online = !!online;
-    p._input = { mx: 0, mz: 0, angle: p.angle, fire: false };
-    if (p.online) {
-      // volta ao jogo descansado, no próprio terreno
-      p.hp = CONFIG.PLAYER.MAX_HP;
-      p.alive = true;
-      p._respawnT = 0;
-      p._invulnT = CONFIG.PLAYER.INVULN_S;
-      p._speedMul = 1;
-      p._speedT = 0;
-      this._placeAtSpawn(p);
-    } else {
-      p._offlineSince = Date.now();
-      this.shots = this.shots.filter((s) => s.ownerId !== p.id);
-      for (const rt of this.npcRt.values()) rt.talked.delete(p.id);
-    }
+    p.lastSeen = this.time;
+    p.lastSeenAt = this._now();
+    this._presence(p);
     this.emit('event', { kind: p.online ? 'join' : 'leave', playerId: p.id, name: p.name });
   }
 
-  setInput(playerId, { mx, mz, angle, fire } = {}) {
+  touch(playerId) {
     const p = this.players.get(playerId);
     if (!p) return;
-    let x = Number.isFinite(mx) ? clamp(mx, -1, 1) : 0;
-    let z = Number.isFinite(mz) ? clamp(mz, -1, 1) : 0;
-    const len = Math.hypot(x, z);
-    if (len > 1) { x /= len; z /= len; }
-    p._input = { mx: x, mz: z, angle: Number.isFinite(angle) ? angle : p._input.angle, fire: fire === true };
+    p.lastTouch = this.time;
+    p.lastSeenAt = this._now();
+    this._presence(p);
   }
 
-  _ownerInOwnPlot(player, plotId) {
-    return player.plotId === plotId && this.plotAt(player.x, player.z) === plotId;
-  }
+  _isOnline(p) { return p.online || this.time - p.lastTouch < ONLINE_TOUCH_S; }
 
-  // source: { type:'player'|'npc'|'trigger'|'lava', id?, name?, plotId? }
-  _damagePlayer(target, amount, source, emitHit = true) {
-    if (!target.alive || !target.online || target._invulnT > 0 || amount <= 0) return false;
-    if ((source.type === 'npc' || source.type === 'trigger') && this._ownerInOwnPlot(target, source.plotId)) return false;
-    target.hp -= amount;
-    if (emitHit) {
-      this.emit('event', { kind: 'hit', targetType: 'player', targetId: target.id, x: target.x, z: target.z, amount });
-    }
-    if (target.hp <= 0) {
-      target.hp = 0;
-      target.alive = false;
-      target.deaths += 1;
-      target._respawnT = CONFIG.PLAYER.RESPAWN_S;
-      target._input.fire = false;
-      let killerId = source.id ?? null;
-      let killerName = source.name ?? null;
-      if (source.type === 'player') {
-        const k = this.players.get(source.id);
-        if (k && k.id !== target.id) k.kills += 1;
-        killerName = k ? k.name : killerName;
-      }
-      if (source.type === 'lava') { killerId = null; killerName = 'Lava'; }
-      this.emit('event', { kind: 'kill', killerId, killerName, killerType: source.type,
-        victimId: target.id, victimName: target.name, victimType: 'player' });
-    }
-    return true;
-  }
-
-  _damageNpc(rt, amount, attacker) {
-    if (!rt.alive || amount <= 0) return;
-    rt.hp -= amount;
-    this.emit('event', { kind: 'hit', targetType: 'npc', targetId: rt.id, x: rt.x, z: rt.z, amount });
-    if (rt.hp <= 0) {
-      rt.hp = 0;
-      rt.alive = false;
-      rt.respawnT = CONFIG.NPC.RESPAWN_S;
-      this.emit('event', { kind: 'kill', killerId: attacker.id, killerName: attacker.name, killerType: 'player',
-        victimId: rt.id, victimName: rt.def.name, victimType: 'npc' });
+  _presence(p) {
+    const plot = this.plots[p.plotId];
+    if (this._isOnline(p)) {
+      p.offlineAt = null;
+      if (plot.truce) this._setTruce(plot, false);
+    } else {
+      if (p.offlineAt === null) p.offlineAt = this.time;
+      if (!plot.truce && this.time - p.offlineAt >= TRUCE.OFFLINE_S) this._setTruce(plot, true);
     }
   }
 
-  // ---------- simulação ----------
-
-  tick(dt) {
-    if (!(dt > 0)) return;
-    dt = Math.min(dt, 0.25);
-    this.time += dt;
-    if (this.time >= (this._pruneAt ?? 0)) { this._pruneAt = this.time + 5; this._prune(); }
-    for (const p of this.players.values()) if (p.online) this._tickPlayer(p, dt);
-    for (const rt of this.npcRt.values()) this._tickNpc(rt, dt);
-    this._tickShots(dt);
+  _setTruce(plot, on) {
+    plot.truce = on;
+    this.emit('event', { kind: 'truce', plotId: plot.id, on });
+    if (on) this._truceRecall(plot.id);
+    this._plotChanged(plot.id);
   }
 
-  // Remove entradas vencidas dos mapas por entidade (cooldowns de gatilho e falas de NPC):
-  // uma entrada vencida equivale a não ter entrada, então apagar não muda o comportamento.
-  _prune() {
-    for (const p of this.players.values()) {
-      for (const [id, ready] of p._trigCd) if (this.time >= ready) p._trigCd.delete(id);
-    }
-    for (const rt of this.npcRt.values()) {
-      for (const [pid, st] of rt.talked) {
-        const p = this.players.get(pid);
-        if (!p || !p.online || (!st.near && this.time >= st.next)) rt.talked.delete(pid);
-      }
-    }
-  }
-
-  // Libera terrenos de jogadores offline há mais de maxOfflineMs cujo terreno está vazio
-  // (sem blocos, NPCs nem gatilhos): apaga o jogador e o token. → lista de plotIds liberados.
-  reclaimIdlePlots(maxOfflineMs, now = Date.now()) {
+  /**
+   * Frees the lands of players who have been away (no open WebSocket, no MCP call):
+   * - an empty land (no parts, no stations) after `ms` of game time;
+   * - a built land after `builtMs` of real time (RECLAIM.BUILT_MS by default; 0 = never), so a
+   *   workbench or a single cube does not hold a land forever.
+   * The player, its token, units, nodes, offers (escrow is lost) and blueprints are deleted and
+   * the land goes back to the pool. → [freed plot ids]
+   */
+  reclaimIdlePlots(ms, { builtMs = RECLAIM.BUILT_MS } = {}) {
     const freed = [];
+    const now = this._now();
     for (const p of [...this.players.values()]) {
-      if (p.online || now - p._offlineSince < maxOfflineMs) continue;
+      if (this._isOnline(p)) continue;
       const plot = this.plots[p.plotId];
-      if (plot.ownerId !== p.id) continue;
-      if (plot.blocks.length || plot.npcs.length || plot.triggers.length) continue;
-      this.players.delete(p.id);
-      this.byToken.delete(p.token);
-      for (const rt of this.npcRt.values()) rt.talked.delete(p.id);
-      this.plots[p.plotId] = this._emptyPlot(p.plotId);
-      this._plotChanged(p.plotId);
-      freed.push(p.plotId);
+      const built = plot.parts.length > 0 || plot.stations.length > 0;
+      if (built) {
+        if (!(builtMs > 0) || now - this._lastSeenAt(p) <= builtMs) continue;
+      } else {
+        if (!(ms > 0)) continue;
+        const seen = Math.max(Number.isFinite(p.lastSeen) ? p.lastSeen : 0, Number.isFinite(p.lastTouch) ? p.lastTouch : -Infinity);
+        if (this.time - seen <= ms / 1000) continue;
+      }
+      this._dropPlayer(p);
+      freed.push(plot.id);
     }
     return freed;
   }
 
-  _tickPlayer(p, dt) {
-    if (!p.alive) {
-      p._respawnT -= dt;
-      if (p._respawnT <= 0) {
-        p.alive = true;
-        p.hp = CONFIG.PLAYER.MAX_HP;
-        p._invulnT = CONFIG.PLAYER.INVULN_S;
-        p._speedMul = 1;
-        p._speedT = 0;
-        this._placeAtSpawn(p);
-      }
-      return;
-    }
-    if (p._invulnT > 0) p._invulnT = Math.max(0, p._invulnT - dt);
-    if (p._speedT > 0) { p._speedT -= dt; if (p._speedT <= 0) { p._speedT = 0; p._speedMul = 1; } }
-    if (p._fireCd > 0) p._fireCd -= dt;
+  _lastSeenAt(p) { return Number.isFinite(p.lastSeenAt) ? p.lastSeenAt : this._now(); }
 
-    const inp = p._input;
-    p.angle = inp.angle;
-    if (inp.mx || inp.mz) {
-      const v = CONFIG.PLAYER.SPEED * p._speedMul * dt;
-      const r = CONFIG.PLAYER.RADIUS;
-      this._move(p, inp.mx * v, inp.mz * v, r, [r, WORLD_SIZE - r, r, WORLD_SIZE - r]);
+  /**
+   * World full: frees the land of the player who has been away longest in real time, if that
+   * is at least RECLAIM.FULL_MIN_MS. → freed plot id or null
+   */
+  _reclaimLongestAbsent() {
+    const now = this._now();
+    let best = null, bestAway = RECLAIM.FULL_MIN_MS;
+    for (const p of this.players.values()) {
+      if (this._isOnline(p)) continue;
+      const away = now - this._lastSeenAt(p);
+      if (away >= bestAway) { bestAway = away; best = p; }
     }
-    if (inp.fire && p._fireCd <= 0) {
-      p._fireCd = CONFIG.SHOT.COOLDOWN_S;
-      this._spawnShot(p.x, p.z, p.angle, CONFIG.PLAYER.RADIUS, {
-        ownerId: p.id, ownerType: 'player', damage: CONFIG.SHOT.DAMAGE, range: CONFIG.SHOT.RANGE,
-      });
-    }
-
-    const tx = Math.floor(p.x);
-    const tz = Math.floor(p.z);
-    if (this._tileFlag(tx, tz, 'lava')) {
-      this._damagePlayer(p, LAVA_DPS * dt, { type: 'lava', plotId: this._plotAtTile(tx, tz) }, false);
-      if (!p.alive) return;
-    }
-    this._checkTriggers(p, tx, tz);
+    if (!best) return null;
+    const plotId = best.plotId;
+    this._dropPlayer(best);
+    return plotId;
   }
 
-  _checkTriggers(p, tx, tz) {
-    const plotId = this._plotAtTile(tx, tz);
-    if (plotId < 0) return;
-    const plot = this.plots[plotId];
-    if (!plot.triggers.length) return;
-    const o = this.origins[plotId];
-    const lx = tx - o.x;
-    const lz = tz - o.z;
-    const isOwner = plot.ownerId === p.id;
-    for (const t of plot.triggers) {
-      if (lx < t.x || lx >= t.x + t.w || lz < t.z || lz >= t.z + t.d) continue;
-      if (t.appliesTo === 'owner' && !isOwner) continue;
-      if (t.appliesTo === 'visitors' && isOwner) continue;
-      const ready = p._trigCd.get(t.id) ?? 0;
-      if (this.time < ready) continue;
-      p._trigCd.set(t.id, this.time + t.cooldownS);
-      this._applyEffects(p, plotId, t);
-      if (!p.alive) return;
-    }
+  /** The land was raided or something on it was hit: its stockpile cannot be moved for a while. */
+  _markAttacked(plotId) {
+    const owner = this.plots[plotId]?.ownerId ? this.players.get(this.plots[plotId].ownerId) : null;
+    if (owner) owner.attackedAt = this.time;
   }
 
-  _applyEffects(p, plotId, t) {
-    for (const e of t.effects) {
-      if (!p.alive) return;
-      switch (e.type) {
-        case 'heal': p.hp = Math.min(CONFIG.PLAYER.MAX_HP, p.hp + e.amount); break;
-        case 'damage': this._damagePlayer(p, e.amount, { type: 'trigger', id: t.id, name: t.name, plotId }); break;
-        case 'teleport': {
-          const pos = this._freeSpot(plotId, e.x + 0.5, e.z + 0.5);
-          // destino sem saída (paredes, ou só sai pisando num gatilho de teleporte que
-          // devolve o jogador) viraria prisão: não teleporta
-          if (!this._reachable(plotId, pos.x, pos.z, 'escape')) break;
-          p.x = pos.x; p.z = pos.z;
-          break;
-        }
-        case 'message': this.emit('event', { kind: 'message', playerId: p.id, text: e.text }); break;
-        case 'score': p.score += e.amount; break;
-        case 'speed': p._speedMul = e.multiplier; p._speedT = e.seconds; break;
-        default: break;
-      }
+  _dropPlayer(p) {
+    const plotId = p.plotId;
+    this.players.delete(p.id);
+    this.byToken.delete(p.token);
+    this._landDirty.delete(p.id);
+    for (const k of [...this._noticeAt.keys()]) if (k.startsWith(`${p.id}:`)) this._noticeAt.delete(k);
+    for (const u of [...this.units.values()]) if (u.plotId === plotId) this.units.delete(u.id);
+    for (const n of [...this.nodes.values()]) {
+      if (n.plotId === plotId) { this.nodes.delete(n.id); this.regrow.delete(n.id); this._nodeRemoved(n.id); }
     }
+    this.market.dropPlayer(p.id);
+    Object.assign(this.plots[plotId], this._emptyPlot(plotId));
+    this._wanderT[plotId] = 0;
+    this._rebuildPlotIndex(plotId);
+    this._rebuildNodeNav();
+    this._plotChanged(plotId);
   }
 
-  _spawnShot(x, z, angle, offset, props) {
-    const dx = Math.cos(angle);
-    const dz = Math.sin(angle);
-    this.shots.push({
-      id: this._id('s'), x: x + dx * (offset + 0.05), z: z + dz * (offset + 0.05),
-      dx, dz, traveled: 0, ...props,
-    });
-  }
-
-  _tickShots(dt) {
-    if (!this.shots.length) return;
-    const hitR = CONFIG.PLAYER.RADIUS + CONFIG.SHOT.RADIUS;
-    const npcHitR = NPC_RADIUS + CONFIG.SHOT.RADIUS;
-    const dist = CONFIG.SHOT.SPEED * dt;
-    const steps = Math.max(1, Math.ceil(dist / 0.2));
-    const step = dist / steps;
-    const keep = [];
-    for (const s of this.shots) {
-      let dead = false;
-      for (let i = 0; i < steps && !dead; i++) {
-        s.x += s.dx * step;
-        s.z += s.dz * step;
-        s.traveled += step;
-        if (s.traveled > s.range || this._solidTile(Math.floor(s.x), Math.floor(s.z))) { dead = true; break; }
-        // tiro de NPC/torre nunca sai do terreno dele (NPCs só atacam visitantes dentro do terreno)
-        if (s.ownerType === 'npc' && this.plotAt(s.x, s.z) !== s.plotId) { dead = true; break; }
-        for (const p of this.players.values()) {
-          if (!p.online || !p.alive || p.id === s.ownerId) continue;
-          if ((p.x - s.x) ** 2 + (p.z - s.z) ** 2 > hitR * hitR) continue;
-          dead = true;
-          if (s.ownerType === 'player') {
-            const owner = this.players.get(s.ownerId);
-            this._damagePlayer(p, s.damage, { type: 'player', id: s.ownerId, name: owner?.name ?? null });
-          } else {
-            this._damagePlayer(p, s.damage, { type: 'npc', id: s.ownerId, name: s.ownerName, plotId: s.plotId });
-          }
-          break;
-        }
-        if (dead || s.ownerType !== 'player') continue;
-        for (const rt of this.npcRt.values()) {
-          if (!rt.alive || (rt.x - s.x) ** 2 + (rt.z - s.z) ** 2 > npcHitR * npcHitR) continue;
-          dead = true;
-          const owner = this.players.get(s.ownerId);
-          this._damageNpc(rt, s.damage, { id: s.ownerId, name: owner?.name ?? null });
-          break;
-        }
-      }
-      if (!dead) keep.push(s);
-    }
-    this.shots = keep;
-  }
-
-  // ---------- NPCs ----------
-
-  _syncNpcs(plotId) {
-    const plot = this.plots[plotId];
-    const ids = new Set(plot.npcs.map((n) => n.id));
-    for (const [id, rt] of this.npcRt) if (rt.plotId === plotId && !ids.has(id)) this.npcRt.delete(id);
-    for (const def of plot.npcs) {
-      const rt = this.npcRt.get(def.id);
-      if (!rt || rt.def !== def) this.npcRt.set(def.id, this._newNpcRt(plotId, def));
-    }
-  }
-
-  _newNpcRt(plotId, def) {
-    const home = this._freeSpot(plotId, def.x + 0.5, def.z + 0.5, NPC_RADIUS);
-    const o = this.origins[plotId];
-    return {
-      id: def.id, plotId, def, x: home.x, z: home.z, homeX: home.x, homeZ: home.z, angle: 0,
-      hp: def.hp, alive: true, respawnT: 0, attackCd: 0,
-      bounds: [o.x + NPC_RADIUS, o.x + PS - NPC_RADIUS, o.z + NPC_RADIUS, o.z + PS - NPC_RADIUS],
-      goal: null, waitT: Math.random() * 2, patrolIdx: 0, talked: new Map(),
-    };
-  }
-
-  _walkTo(rt, gx, gz, dt) {
-    const def = rt.def;
-    if (def.kind === 'turret' || def.speed <= 0) return true;
-    const dx = gx - rt.x;
-    const dz = gz - rt.z;
-    const d = Math.hypot(dx, dz);
-    if (d < 0.15) return true;
-    rt.angle = Math.atan2(dz, dx);
-    const v = Math.min(d, def.speed * dt);
-    const bx = rt.x;
-    const bz = rt.z;
-    this._move(rt, (dx / d) * v, (dz / d) * v, NPC_RADIUS, rt.bounds);
-    if (rt.x === bx && rt.z === bz) return true; // bloqueado: desiste do alvo
-    return false;
-  }
-
-  _tickNpc(rt, dt) {
-    const def = rt.def;
-    const plot = this.plots[rt.plotId];
-    if (!rt.alive) {
-      rt.respawnT -= dt;
-      if (rt.respawnT <= 0) {
-        const n = this._newNpcRt(rt.plotId, def);
-        Object.assign(rt, n);
-      }
-      return;
-    }
-    if (rt.attackCd > 0) rt.attackCd -= dt;
-
-    // fala quando um jogador chega perto
-    if (def.dialogue) {
-      for (const p of this.players.values()) {
-        if (!p.online || !p.alive) continue;
-        const near = (p.x - rt.x) ** 2 + (p.z - rt.z) ** 2 <= NPC_TALK_RADIUS * NPC_TALK_RADIUS;
-        const st = rt.talked.get(p.id);
-        if (near && !st?.near && this.time >= (st?.next ?? 0)) {
-          rt.talked.set(p.id, { near: true, next: this.time + NPC_TALK_COOLDOWN_S });
-          this.emit('event', { kind: 'message', playerId: p.id, text: `${def.name}: ${def.dialogue}`, npcId: def.id, plotId: rt.plotId });
-        } else if (st && st.near !== near) {
-          st.near = near;
-        }
-      }
-    }
-
-    // alvo: visitante vivo dentro do terreno
-    let target = null;
-    if (def.hostile && def.damage > 0) {
-      let best = Infinity;
-      for (const p of this.players.values()) {
-        if (!p.online || !p.alive || p._invulnT > 0 || p.id === plot.ownerId) continue;
-        if (this.plotAt(p.x, p.z) !== rt.plotId) continue;
-        const d2 = (p.x - rt.x) ** 2 + (p.z - rt.z) ** 2;
-        if (def.behavior === 'guard' && def.range <= 2
-          && (p.x - rt.homeX) ** 2 + (p.z - rt.homeZ) ** 2 > GUARD_LEASH * GUARD_LEASH) continue;
-        if (d2 < best) { best = d2; target = p; }
-      }
-    }
-
-    if (target) {
-      const dx = target.x - rt.x;
-      const dz = target.z - rt.z;
-      const d = Math.hypot(dx, dz);
-      rt.angle = Math.atan2(dz, dx);
-      const ranged = def.range > 2;
-      const reach = ranged ? def.range : def.range + CONFIG.PLAYER.RADIUS;
-      const canMove = def.kind !== 'turret' && !(def.behavior === 'guard' && ranged);
-      if (canMove && d > (ranged ? def.range * 0.8 : reach * 0.8)) this._walkTo(rt, target.x, target.z, dt);
-      if (d <= reach && rt.attackCd <= 0) {
-        rt.attackCd = NPC_ATTACK_COOLDOWN_S;
-        if (ranged) {
-          this._spawnShot(rt.x, rt.z, rt.angle, NPC_RADIUS, {
-            ownerId: rt.id, ownerType: 'npc', ownerName: def.name, plotId: rt.plotId,
-            damage: def.damage, range: def.range + 0.5,
-          });
-        } else {
-          this._damagePlayer(target, def.damage, { type: 'npc', id: rt.id, name: def.name, plotId: rt.plotId });
-        }
-      }
-      rt.goal = null;
-      return;
-    }
-
-    switch (def.behavior) {
-      case 'wander': {
-        if (rt.waitT > 0) { rt.waitT -= dt; break; }
-        if (!rt.goal) {
-          const a = Math.random() * Math.PI * 2;
-          const r = 1 + Math.random() * 4;
-          rt.goal = { x: clamp(rt.homeX + Math.cos(a) * r, rt.bounds[0], rt.bounds[1]),
-            z: clamp(rt.homeZ + Math.sin(a) * r, rt.bounds[2], rt.bounds[3]) };
-        }
-        if (this._walkTo(rt, rt.goal.x, rt.goal.z, dt)) { rt.goal = null; rt.waitT = 1 + Math.random() * 2; }
-        break;
-      }
-      case 'patrol': {
-        const pts = def.patrol;
-        if (!pts.length) break;
-        const o = this.origins[rt.plotId];
-        const pt = pts[rt.patrolIdx % pts.length];
-        if (this._walkTo(rt, o.x + pt.x + 0.5, o.z + pt.z + 0.5, dt)) rt.patrolIdx = (rt.patrolIdx + 1) % pts.length;
-        break;
-      }
-      case 'guard':
-        this._walkTo(rt, rt.homeX, rt.homeZ, dt);
-        break;
-      default: break; // idle
-    }
-  }
-
-  // ---------- leitura ----------
+  // ---------- reads ----------
 
   staticState() {
-    return { config: CONFIG, worldSize: WORLD_SIZE, plots: this.plots };
-  }
-
-  dynamicState() {
-    const players = [];
-    for (const p of this.players.values()) {
-      if (!p.online) continue;
-      players.push({ id: p.id, name: p.name, plotId: p.plotId, x: p.x, z: p.z, angle: p.angle,
-        hp: Math.ceil(p.hp), alive: p.alive, invuln: p._invulnT > 0, kills: p.kills, deaths: p.deaths,
-        score: p.score, appearance: p.appearance });
-    }
-    const npcs = [];
-    for (const rt of this.npcRt.values()) {
-      npcs.push({ id: rt.id, plotId: rt.plotId, x: rt.x, z: rt.z, angle: rt.angle,
-        hp: Math.ceil(rt.hp), maxHp: rt.def.hp, alive: rt.alive });
-    }
-    const shots = this.shots.map((s) => ({ id: s.id, x: s.x, z: s.z, ownerId: s.ownerId }));
-    return { players, npcs, shots };
+    return { worldSize: WORLD_SIZE, plots: this.plots, nodes: [...this.nodes.values()] };
   }
 
   getPlot(plotId) {
     return Number.isInteger(plotId) && plotId >= 0 && plotId < PLOT_COUNT ? this.plots[plotId] : null;
   }
 
-  // ---------- edição ----------
-
-  _ownPlot(playerId) {
+  _cap(playerId) {
     const p = this.players.get(playerId);
-    if (!p) fail('Unknown player.');
+    return p ? storageCap(this.plots[p.plotId].stations) : 0;
+  }
+
+  /** Storage in use: the stock plus whatever sits in escrow in the player's open market offers. */
+  _used(playerId) {
+    const p = this.players.get(playerId);
+    return p ? bagTotal(p.stock) + this.market.escrowTotal(playerId) : 0;
+  }
+
+  _room(playerId) { return Math.max(0, this._cap(playerId) - this._used(playerId)); }
+
+  /** Adds `items` to the stock up to the storage cap (most valuable first). → { added, lost } */
+  _addCapped(player, items) {
+    const added = takeUpTo({ ...items }, this._room(player.id));
+    bagAdd(player.stock, added);
+    const lost = bagSub({ ...items }, added);
+    return { added, lost };
+  }
+
+  _housing(plot) { return UNITS.BASE_HOUSING + plot.stations.filter((s) => s.type === 'bed').length; }
+
+  landState(playerId) {
+    const p = this.players.get(playerId);
+    if (!p) return null;
     const plot = this.plots[p.plotId];
-    if (!plot || plot.ownerId !== p.id) fail('You do not own a plot.');
-    return plot;
-  }
-
-  _box(b, needKind) {
-    if (!isObj(b)) fail('Box arguments must be an object.');
-    const c = {};
-    for (const k of ['x1', 'x2', 'z1', 'z2']) c[k] = intIn(b[k], 0, PS - 1, k);
-    for (const k of ['y1', 'y2']) c[k] = intIn(b[k], 0, MH - 1, k);
-    const box = {
-      x1: Math.min(c.x1, c.x2), x2: Math.max(c.x1, c.x2),
-      y1: Math.min(c.y1, c.y2), y2: Math.max(c.y1, c.y2),
-      z1: Math.min(c.z1, c.z2), z2: Math.max(c.z1, c.z2),
+    const escrow = this.market.escrowOf(p.id);
+    return {
+      stock: { ...p.stock }, cap: storageCap(plot.stations), used: bagTotal(p.stock) + bagTotal(escrow), escrow,
+      toolTier: toolTier(p.stock), housing: this._housing(plot),
+      blueprints: this.market.listBlueprints(p.id).map((b) => ({ id: b.id, name: b.name, author: b.author, partCount: b.partCount, cost: b.cost })),
+      stats: { ...p.stats },
     };
-    if (needKind) box.kind = blockKind(b.kind, 'kind');
-    return box;
   }
 
-  _commitBlocks(plot, writes) {
-    const map = this.plotIdx[plot.id].map;
-    let added = 0;
-    for (const [key] of writes) if (!map.has(key)) added++;
-    const total = map.size + added;
-    if (total > CONFIG.MAX_BLOCKS) {
-      fail(`Block limit exceeded: the plot would have ${total} blocks (max ${CONFIG.MAX_BLOCKS}, currently ${map.size}). Remove some blocks first.`);
+  // ---------- change notifications ----------
+
+  _plotChanged(plotId) {
+    if (this.plotTimers.has(plotId)) return;
+    const t = setTimeout(() => {
+      this.plotTimers.delete(plotId);
+      this.emit('plot', this.plots[plotId]);
+    }, PLOT_DEBOUNCE_MS);
+    t.unref?.();
+    this.plotTimers.set(plotId, t);
+  }
+
+  _refreshEra(plotId) {
+    const plot = this.plots[plotId];
+    const owner = plot.ownerId ? this.players.get(plot.ownerId) : null;
+    const era = eraOf({ stations: plot.stations, tool: owner ? toolTier(owner.stock) : 0 });
+    if (era !== plot.era) { plot.era = era; return true; }
+    return false;
+  }
+
+  _landChanged(playerId) { this._landDirty.add(playerId); this._queueFlush(); }
+  _nodeChanged(node) { this._nodesDirty.set(node.id, node); this._queueFlush(); }
+  _nodeRemoved(id) { this._nodesDirty.set(id, { id, removed: true }); this._queueFlush(); }
+  // A hit that only lowers the HP of a part or station: a tiny delta instead of the whole plot.
+  _hpChanged(plotId, id, hp) { this._hpDirty.set(id, [plotId, id, round3(hp)]); this._queueFlush(); }
+
+  _queueFlush() {
+    if (this._flushQueued) return;
+    this._flushQueued = true;
+    queueMicrotask(() => this._flush());
+  }
+
+  _flush() {
+    this._flushQueued = false;
+    if (this._hpDirty.size) {
+      const list = [...this._hpDirty.values()];
+      this._hpDirty.clear();
+      this.emit('hp', list);
     }
-    for (const [key, kind] of writes) map.set(key, kind);
-    this._rebuildPlot(plot.id);
-    return { placed: writes.size, total: map.size };
-  }
-
-  placeBlocks(playerId, blocks) {
-    const plot = this._ownPlot(playerId);
-    if (!Array.isArray(blocks) || blocks.length === 0) fail('blocks must be a non-empty array of {x,y,z,kind}.');
-    if (blocks.length > MAX_BLOCKS_PER_CALL) fail(`Too many blocks in one call (${blocks.length}, max ${MAX_BLOCKS_PER_CALL}).`);
-    const writes = new Map();
-    blocks.forEach((b, i) => {
-      if (!isObj(b)) fail(`blocks[${i}] must be an object {x,y,z,kind}.`);
-      const x = intIn(b.x, 0, PS - 1, `blocks[${i}].x`);
-      const y = intIn(b.y, 0, MH - 1, `blocks[${i}].y`);
-      const z = intIn(b.z, 0, PS - 1, `blocks[${i}].z`);
-      writes.set(blockKey(x, y, z), blockKind(b.kind, `blocks[${i}].kind`));
-    });
-    return this._commitBlocks(plot, writes);
-  }
-
-  fillBox(playerId, args) {
-    const plot = this._ownPlot(playerId);
-    const b = this._box(args, true);
-    const hollow = given(args.hollow) ? bool(args.hollow, 'hollow') : false;
-    const writes = new Map();
-    for (let y = b.y1; y <= b.y2; y++) {
-      for (let z = b.z1; z <= b.z2; z++) {
-        for (let x = b.x1; x <= b.x2; x++) {
-          // oco = paredes + teto, sem a face de baixo: o chão do mundo é o piso, e um bloco em
-          // y=0/1 dentro do prédio seria sólido e impediria entrar.
-          if (hollow && x > b.x1 && x < b.x2 && z > b.z1 && z < b.z2 && y < b.y2) continue;
-          writes.set(blockKey(x, y, z), b.kind);
-        }
+    if (this._nodesDirty.size) {
+      const list = [...this._nodesDirty.values()];
+      this._nodesDirty.clear();
+      this.emit('nodes', list);
+    }
+    if (this._landDirty.size) {
+      const ids = [...this._landDirty];
+      this._landDirty.clear();
+      for (const id of ids) {
+        const p = this.players.get(id);
+        if (!p) continue;
+        if (this._refreshEra(p.plotId)) this._plotChanged(p.plotId);
+        this.emit('land', id);
       }
     }
-    return this._commitBlocks(plot, writes);
   }
 
-  removeBox(playerId, args) {
-    const plot = this._ownPlot(playerId);
-    const b = this._box(args, false);
-    const map = this.plotIdx[plot.id].map;
-    let removed = 0;
-    for (const key of [...map.keys()]) {
-      const x = key % PS;
-      const z = Math.floor(key / PS) % PS;
-      const y = Math.floor(key / (PS * PS));
-      if (x >= b.x1 && x <= b.x2 && y >= b.y1 && y <= b.y2 && z >= b.z1 && z <= b.z2) {
-        map.delete(key);
-        removed++;
-      }
+  _notice(playerId, key, text, cooldownS = 20) {
+    if (!playerId) return;
+    const k = `${playerId}:${key}`;
+    const until = this._noticeAt.get(k);
+    if (until !== undefined && this.time < until) return;
+    this._noticeAt.set(k, this.time + cooldownS);
+    this.emit('event', { kind: 'notice', playerId, text });
+  }
+
+  /** Drops notice cooldowns that have run out (keys like `death:<unitId>` are never reused). */
+  _pruneNotices() {
+    for (const [k, until] of this._noticeAt) if (this.time >= until) this._noticeAt.delete(k);
+  }
+
+  // ---------- plot indices (nav grid, solid-part grid, id maps) ----------
+
+  _rebuildPlotIndex(plotId) {
+    const plot = this.plots[plotId];
+    const o = this.origins[plotId];
+    for (const [id, e] of this._partById) if (e.plotId === plotId) this._partById.delete(id);
+    for (const [id, e] of this._stationById) if (e.plotId === plotId) this._stationById.delete(id);
+    const grid = Array.from({ length: SOLID_CELLS * SOLID_CELLS }, () => []);
+    const shapes = [];
+    for (const part of plot.parts) {
+      this._partById.set(part.id, { plotId, part });
+      if (!isSolidPart(part)) continue;
+      const box = partBox(part);
+      shapes.push({ type: 'obb', x: o.x + box.x, z: o.z + box.z, hx: box.hx, hz: box.hz, rot: box.rot, gateOf: part.gate ? plotId : null });
+      const a = boxAabb(box);
+      const cx0 = Math.max(0, Math.floor(a.minX / SOLID_GRID)), cx1 = Math.min(SOLID_CELLS - 1, Math.floor(a.maxX / SOLID_GRID));
+      const cz0 = Math.max(0, Math.floor(a.minZ / SOLID_GRID)), cz1 = Math.min(SOLID_CELLS - 1, Math.floor(a.maxZ / SOLID_GRID));
+      for (let cz = cz0; cz <= cz1; cz++) for (let cx = cx0; cx <= cx1; cx++) grid[cz * SOLID_CELLS + cx].push({ part, box });
     }
-    if (removed) this._rebuildPlot(plot.id);
-    return { removed, total: map.size };
-  }
-
-  clearPlot(playerId, opts = {}) {
-    const plot = this._ownPlot(playerId);
-    if (!isObj(opts)) fail('clear_plot options must be an object.');
-    const blocks = given(opts.blocks) ? bool(opts.blocks, 'blocks') : true;
-    const npcs = given(opts.npcs) ? bool(opts.npcs, 'npcs') : true;
-    const triggers = given(opts.triggers) ? bool(opts.triggers, 'triggers') : true;
-    if (blocks) this.plotIdx[plot.id].map.clear();
-    if (npcs) plot.npcs = [];
-    if (triggers) { plot.triggers.forEach((t) => this._forgetTrigger(t.id)); plot.triggers = []; }
-    this._rebuildPlot(plot.id);
-    return { ok: true };
-  }
-
-  _validNpc(input, base = null) {
-    if (!isObj(input)) fail('NPC data must be an object.');
-    rejectUnknown(input, base ? [...NPC_FIELDS, 'id'] : NPC_FIELDS, 'NPC');
-    const v = (k) => (given(input[k]) ? input[k] : undefined);
-    const kind = v('kind') !== undefined ? oneOf(v('kind'), NPC_KINDS, 'kind') : (base?.kind ?? 'humanoid');
-    const n = {
-      id: base?.id,
-      name: v('name') !== undefined ? str(v('name'), 40, 'name', { allowEmpty: false }) : (base?.name ?? 'NPC'),
-      kind,
-      color: v('color') !== undefined ? color(v('color'), 'color') : (base?.color ?? NPC_DEFAULT_COLORS[kind]),
-      x: v('x') !== undefined ? numIn(v('x'), 0, PS, 'x') : base?.x,
-      z: v('z') !== undefined ? numIn(v('z'), 0, PS, 'z') : base?.z,
-      behavior: v('behavior') !== undefined ? oneOf(v('behavior'), NPC_BEHAVIORS, 'behavior') : (base?.behavior ?? 'idle'),
-      patrol: base?.patrol ?? [],
-      hp: v('hp') !== undefined ? intIn(v('hp'), 1, CONFIG.NPC.MAX_HP, 'hp') : (base?.hp ?? 100),
-      damage: v('damage') !== undefined ? numIn(v('damage'), 0, CONFIG.NPC.MAX_DAMAGE, 'damage') : (base?.damage ?? 10),
-      speed: v('speed') !== undefined ? numIn(v('speed'), 0, CONFIG.NPC.MAX_SPEED, 'speed') : (base?.speed ?? 2.5),
-      range: v('range') !== undefined ? numIn(v('range'), 1, CONFIG.SHOT.RANGE, 'range') : (base?.range ?? 1.2),
-      hostile: v('hostile') !== undefined ? bool(v('hostile'), 'hostile') : (base?.hostile ?? false),
-      dialogue: v('dialogue') !== undefined ? str(v('dialogue'), 140, 'dialogue') : (base?.dialogue ?? ''),
-    };
-    if (n.x === undefined) n.x = 12;
-    if (n.z === undefined) n.z = 12;
-    if (v('patrol') !== undefined) {
-      const pts = v('patrol');
-      if (!Array.isArray(pts) || pts.length > 8) fail('patrol must be an array of at most 8 points {x,z}.');
-      n.patrol = pts.map((pt, i) => {
-        if (!isObj(pt)) fail(`patrol[${i}] must be an object {x,z}.`);
-        return { x: numIn(pt.x, 0, PS, `patrol[${i}].x`), z: numIn(pt.z, 0, PS, `patrol[${i}].z`) };
-      });
+    for (const st of plot.stations) {
+      this._stationById.set(st.id, { plotId, station: st });
+      if (!isSolidStation(st)) continue;
+      const box = stationBox(st, STATIONS[st.type].size);
+      shapes.push({ type: 'obb', x: o.x + box.x, z: o.z + box.z, hx: box.hx, hz: box.hz, rot: box.rot });
     }
-    if (n.behavior === 'patrol' && n.patrol.length < 2) fail("behavior 'patrol' needs at least 2 patrol points {x,z}.");
-    return n;
+    this._solidGrid[plotId] = grid;
+    this.nav.setGroup(`plot:${plotId}`, shapes);
   }
 
-  spawnNpc(playerId, npcInput) {
-    const plot = this._ownPlot(playerId);
-    if (plot.npcs.length >= CONFIG.MAX_NPCS) fail(`NPC limit reached (${CONFIG.MAX_NPCS} per plot). Remove an NPC first.`);
-    const def = this._validNpc(npcInput);
-    def.id = this._id('n');
-    plot.npcs.push(def);
-    this._rebuildPlot(plot.id);
-    return def;
-  }
-
-  _findNpc(plot, npcId) {
-    const i = plot.npcs.findIndex((n) => n.id === npcId);
-    if (i < 0) fail(`No NPC with id '${npcId}' on your plot.`);
-    return i;
-  }
-
-  updateNpc(playerId, npcId, patch) {
-    const plot = this._ownPlot(playerId);
-    const i = this._findNpc(plot, npcId);
-    const def = this._validNpc(patch ?? {}, plot.npcs[i]);
-    plot.npcs[i] = def; // novo objeto: _syncNpcs recria o estado dinâmico
-    this._rebuildPlot(plot.id);
-    return def;
-  }
-
-  removeNpc(playerId, npcId) {
-    const plot = this._ownPlot(playerId);
-    plot.npcs.splice(this._findNpc(plot, npcId), 1);
-    this._rebuildPlot(plot.id);
-    return { ok: true };
-  }
-
-  _validEffect(e, i) {
-    const l = `effects[${i}]`;
-    if (!isObj(e)) fail(`${l} must be an object with a 'type'.`);
-    const only = (keys) => rejectUnknown(e, ['type', ...keys], `${l} (${e.type})`);
-    switch (e.type) {
-      case 'heal':
-      case 'damage':
-        only(['amount']);
-        return { type: e.type, amount: numIn(e.amount, 1, 100, `${l}.amount`) };
-      case 'score':
-        only(['amount']);
-        return { type: e.type, amount: intIn(e.amount, 1, 100, `${l}.amount`) };
-      case 'teleport':
-        only(['x', 'z']);
-        return { type: 'teleport', x: numIn(e.x, 0, PS, `${l}.x`), z: numIn(e.z, 0, PS, `${l}.z`) };
-      case 'message':
-        only(['text']);
-        return { type: 'message', text: str(e.text, 200, `${l}.text`, { allowEmpty: false }) };
-      case 'speed':
-        only(['multiplier', 'seconds']);
-        return { type: 'speed', multiplier: numIn(e.multiplier, 0.5, 2, `${l}.multiplier`),
-          seconds: numIn(e.seconds, 0.1, 10, `${l}.seconds`) };
-      default:
-        fail(`${l}.type must be one of: heal, damage, teleport, message, score, speed (got ${JSON.stringify(e.type)}).`);
+  /** Solid part containing the world point, or null. → { part, plotId } */
+  _solidPartAt(wx, wz, ignoreId = null) {
+    const plotId = plotAt(wx, wz);
+    if (plotId < 0) return null;
+    const grid = this._solidGrid[plotId];
+    if (!grid) return null;
+    const o = this.origins[plotId];
+    const lx = wx - o.x, lz = wz - o.z;
+    const cx = Math.min(SOLID_CELLS - 1, Math.floor(lx / SOLID_GRID)), cz = Math.min(SOLID_CELLS - 1, Math.floor(lz / SOLID_GRID));
+    for (const e of grid[cz * SOLID_CELLS + cx]) {
+      if (e.part.id !== ignoreId && pointInBox(lx, lz, e.box)) return { part: e.part, plotId };
     }
     return null;
   }
 
-  _validTrigger(input) {
-    if (!isObj(input)) fail('Trigger data must be an object.');
-    rejectUnknown(input, TRIGGER_FIELDS, 'trigger');
-    const v = (k) => (given(input[k]) ? input[k] : undefined);
-    const t = {
-      id: null,
-      name: v('name') !== undefined ? str(v('name'), 40, 'name') : '',
-      x: intIn(input.x, 0, PS - 1, 'x'),
-      z: intIn(input.z, 0, PS - 1, 'z'),
-      w: v('w') !== undefined ? intIn(v('w'), 1, PS, 'w') : 1,
-      d: v('d') !== undefined ? intIn(v('d'), 1, PS, 'd') : 1,
-      color: v('color') !== undefined ? color(v('color'), 'color') : '#ffd23f',
-      appliesTo: v('appliesTo') !== undefined ? oneOf(v('appliesTo'), APPLIES_TO, 'appliesTo') : 'everyone',
-      cooldownS: v('cooldownS') !== undefined ? numIn(v('cooldownS'), 0.5, 3600, 'cooldownS') : 2,
-      effects: [],
-    };
-    if (t.x + t.w > PS) fail(`Trigger does not fit in the plot: x + w must be <= ${PS} (got ${t.x + t.w}).`);
-    if (t.z + t.d > PS) fail(`Trigger does not fit in the plot: z + d must be <= ${PS} (got ${t.z + t.d}).`);
-    const effects = input.effects;
-    if (!Array.isArray(effects) || effects.length < 1 || effects.length > 8) fail('effects must be an array of 1 to 8 effects.');
-    t.effects = effects.map((e, i) => this._validEffect(e, i));
-    return t;
+  // ---------- land editing ----------
+
+  _ownLand(playerId) {
+    const player = this.players.get(playerId);
+    if (!player) fail('Unknown player');
+    return { player, plot: this.plots[player.plotId], o: this.origins[player.plotId] };
   }
 
-  createTrigger(playerId, input) {
-    const plot = this._ownPlot(playerId);
-    if (plot.triggers.length >= CONFIG.MAX_TRIGGERS) fail(`Trigger limit reached (${CONFIG.MAX_TRIGGERS} per plot). Remove a trigger first.`);
-    const t = this._validTrigger(input);
-    t.effects.forEach((e, i) => {
-      if (e.type !== 'teleport') return;
-      const pos = this._freeSpot(plot.id, e.x + 0.5, e.z + 0.5);
-      if (!this._reachable(plot.id, pos.x, pos.z)) {
-        fail(`effects[${i}]: teleport target (${e.x}, ${e.z}) is enclosed by walls with no way out to the plot edge; `
-          + 'players would be trapped. Open a doorway (remove_box at y=0..1) or pick another target.');
-      }
-    });
-    // Gatilhos de teleporte não podem prender: do destino de cada teleporte do novo gatilho tem
-    // que dar para chegar à borda sem ser mandado de volta (ver _computeEscape). Basta checar o
-    // novo: se os destinos dele têm saída, os tiles dele também têm (levam a um lugar com
-    // saída), então nenhum destino que já tinha saída a perde.
-    const after = this._computeEscape(plot.id, [...plot.triggers, t]);
-    t.effects.forEach((e, i) => {
-      if (e.type !== 'teleport') return;
-      const pos = this._freeSpot(plot.id, e.x + 0.5, e.z + 0.5);
-      if (this._reachable(plot.id, pos.x, pos.z, after)) return;
-      fail(`effects[${i}]: teleport target (${e.x}, ${e.z}) has no way out to the plot edge: every path out `
-        + 'crosses a teleport trigger that sends players back inside, so they would be trapped. Leave at least '
-        + 'one path from the target to the plot edge without such a teleport trigger, or pick another target/rectangle.');
-    });
-    t.id = this._id('t');
-    if (!t.name) t.name = `Gatilho ${t.id.slice(1)}`;
-    plot.triggers.push(t);
-    this._rebuildPlot(plot.id);
-    return t;
-  }
-
-  _forgetTrigger(triggerId) {
-    for (const p of this.players.values()) p._trigCd.delete(triggerId);
-  }
-
-  removeTrigger(playerId, triggerId) {
-    const plot = this._ownPlot(playerId);
-    const i = plot.triggers.findIndex((t) => t.id === triggerId);
-    if (i < 0) fail(`No trigger with id '${triggerId}' on your plot.`);
-    plot.triggers.splice(i, 1);
-    this._forgetTrigger(triggerId);
-    this._rebuildPlot(plot.id);
-    return { ok: true };
-  }
-
-  setPlotInfo(playerId, info = {}) {
-    const plot = this._ownPlot(playerId);
-    if (!isObj(info)) fail('Plot info must be an object.');
-    rejectUnknown(info, ['title', 'description', 'spawn'], 'plot info');
-    const title = given(info.title) ? str(info.title, 60, 'title') : plot.title;
-    const description = given(info.description) ? str(info.description, 300, 'description') : plot.description;
-    let spawn = plot.spawn;
-    if (given(info.spawn)) {
-      if (!isObj(info.spawn)) fail('spawn must be an object {x,z}.');
-      spawn = { x: numIn(info.spawn.x, 0, PS, 'spawn.x'), z: numIn(info.spawn.z, 0, PS, 'spawn.z') };
+  _validPart(raw, i) {
+    const at = `parts[${i}]`;
+    if (!isObj(raw)) fail(`${at} must be an object`);
+    for (const k of Object.keys(raw)) {
+      if (!PART_FIELDS.includes(k) && given(raw[k])) fail(`${at}: unknown field "${k}". Allowed: ${PART_FIELDS.join(', ')}`);
     }
-    Object.assign(plot, { title, description, spawn });
-    this._plotChanged(plot.id);
-    const { blocks, ...rest } = plot;
-    return { ...rest, blockCount: blocks.length };
+    if (!Object.hasOwn(SHAPES, raw.shape)) fail(`${at}.shape must be one of: ${Object.keys(SHAPES).join(', ')} (got ${JSON.stringify(raw.shape)})`);
+    if (!PART_MATERIALS.includes(raw.material)) fail(`${at}.material must be one of: ${PART_MATERIALS.join(', ')} (got ${JSON.stringify(raw.material)})`);
+    const p = { shape: raw.shape, material: raw.material };
+    p.x = round3(num(raw.x, 0, PS, `${at}.x`));
+    p.y = round3(num(raw.y, 0, MAX_Y, `${at}.y`));
+    p.z = round3(num(raw.z, 0, PS, `${at}.z`));
+    for (const k of ['sx', 'sy', 'sz']) p[k] = round3(num(raw[k], PART.MIN_SIZE, PART.MAX_SIZE, `${at}.${k}`));
+    const rot = given(raw.rot) ? num(raw.rot, -3600, 3600, `${at}.rot`) : 0;
+    p.rot = round3(((rot % 360) + 360) % 360);
+    if (given(raw.gate) && typeof raw.gate !== 'boolean') fail(`${at}.gate must be true or false`);
+    p.gate = !!raw.gate;
+    p.color = given(raw.color) ? hex(raw.color, `${at}.color`) : null;
+    return p;
   }
 
-  _validAppearance(patch) {
-    if (!isObj(patch)) fail('Appearance must be an object.');
-    rejectUnknown(patch, ['color', 'shape', 'hat', 'scale'], 'appearance');
-    const out = {};
-    if (given(patch.color)) out.color = color(patch.color, 'color');
-    if (given(patch.shape)) out.shape = oneOf(patch.shape, SHAPES, 'shape');
-    if (given(patch.hat)) out.hat = oneOf(patch.hat, HATS, 'hat');
-    if (given(patch.scale)) out.scale = numIn(patch.scale, 0.8, 1.3, 'scale');
+  _unitsOnPlot(plotId) {
+    const out = [];
+    for (const u of this.units.values()) if (plotAt(u.x, u.z) === plotId) out.push(u);
     return out;
   }
 
-  setAppearance(playerId, patch) {
-    const p = this.players.get(playerId);
-    if (!p) fail('Unknown player.');
-    p.appearance = { ...p.appearance, ...this._validAppearance(patch ?? {}) };
-    return p.appearance;
+  /**
+   * Does part `p` (footprint `pb`) rest on part `s` (footprint `sb`)? Its bottom must be within
+   * SUPPORT_GAP of the top of `s`, and it must sit on the part of `s` that is really up there:
+   * the whole footprint of a box or cylinder, the high edge of a wedge, the tip of a cone,
+   * pyramid or sphere (and then the resting part must be centred on that tip).
+   */
+  _restsOn(p, pb, s, sb) {
+    if (Math.abs(p.y - (s.y + s.sy)) > PART.SUPPORT_GAP + 1e-9) return false;
+    if (s.shape === 'cone' || s.shape === 'pyramid' || s.shape === 'sphere') {
+      return dist(p.x, p.z, s.x, s.z) <= POINT_SUPPORT_R && pointInBox(s.x, s.z, pb);
+    }
+    if (s.shape === 'wedge') {
+      const d = Math.min(s.sz, WEDGE_RIDGE);
+      const v = rotVec(0, -s.sz / 2 + d / 2, sb.rot);
+      return boxesOverlap(pb, { x: sb.x + v.x, z: sb.z + v.z, hx: sb.hx, hz: d / 2, rot: sb.rot });
+    }
+    return boxesOverlap(pb, sb);
+  }
+
+  // Validates geometry of new parts against the land (throws). `parts` are clean (see _validPart).
+  // Units never make a dry run fail. On a real placement a foreign unit in the way blocks it;
+  // the land's own units in the way are returned so the caller can step them aside.
+  _checkParts(plot, parts, { dryRun = false } = {}) {
+    const o = this.origins[plot.id];
+    const sp = plot.stockpile;
+    const nodes = [...this.nodes.values()].filter((n) => n.plotId === plot.id);
+    const units = dryRun ? [] : this._unitsOnPlot(plot.id);
+    const pushAside = new Set();
+    const existing = plot.parts.map((p) => ({ p, box: partBox(p) }));
+    const earlier = [];
+    parts.forEach((p, i) => {
+      const at = `parts[${i}]`;
+      const box = partBox(p);
+      for (const c of boxCorners(box)) {
+        if (c.x < -1e-6 || c.x > PS + 1e-6 || c.z < -1e-6 || c.z > PS + 1e-6) {
+          fail(`${at} sticks out of the land: its rotated footprint reaches (${round3(c.x)}, ${round3(c.z)}); everything must stay within 0..${PS}`);
+        }
+      }
+      const top = p.y + p.sy;
+      if (top > MAX_TOP[p.material] + 1e-9) {
+        fail(`${at} is too tall for ${p.material}: its top would be at y=${round3(top)} but ${p.material} can reach at most y=${MAX_TOP[p.material]}. Use a stronger material (MAX_TOP: ${Object.entries(MAX_TOP).map(([k, v]) => `${k} ${v}`).join(', ')})`);
+      }
+      if (isSolidPart(p)) {
+        if (circleHitsBox(sp.x, sp.z, STOCKPILE_R, box)) fail(`${at} would block the stockpile spot at (${sp.x}, ${sp.z}): keep a radius of ${STOCKPILE_R} around it free at ground level (or move the stockpile with set_land_info)`);
+        for (const st of plot.stations) {
+          if (boxesOverlap(box, stationBox(st, STATIONS[st.type].size))) fail(`${at} would be placed on top of station ${st.id} (${st.type}) at (${st.x}, ${st.z})`);
+        }
+        for (const n of nodes) {
+          const r = Math.max(NODE_MIN_R, NODES[n.type].radius);
+          if (circleHitsBox(n.x - o.x, n.z - o.z, r, box)) fail(`${at} would be placed on top of node ${n.id} (${n.type}) at local (${round3(n.x - o.x)}, ${round3(n.z - o.z)}); remove the node first or move the part`);
+        }
+        for (const u of units) {
+          if (!circleHitsBox(u.x - o.x, u.z - o.z, UNITS[u.kind].radius, box)) continue;
+          if (u.plotId === plot.id && UNITS[u.kind].speed > 0) { pushAside.add(u); continue; }
+          fail(`${at} would be placed on top of unit ${u.id} (${u.name}) standing at local (${round3(u.x - o.x)}, ${round3(u.z - o.z)}); ` +
+            (u.plotId === plot.id ? 'a ballista never moves: build elsewhere or dismiss it' : 'it is not yours, wait until it moves'));
+        }
+      }
+      if (p.y > GROUND_EPS) {
+        const under = [...existing, ...earlier].filter((e) => boxesOverlap(box, e.box));
+        if (!under.some((e) => this._restsOn(p, box, e.p, e.box))) {
+          const level = under.filter((e) => Math.abs(p.y - (e.p.y + e.p.sy)) <= PART.SUPPORT_GAP + 1e-9);
+          const tops = [...new Set(under.map((e) => round3(e.p.y + e.p.sy)))].slice(0, 8);
+          fail(`${at} is not supported: y=${p.y} must be on the ground (y <= ${GROUND_EPS}) or within ${PART.SUPPORT_GAP} of the top of a part under its footprint` +
+            (level.length ? ` (the part${level.length > 1 ? 's' : ''} at that height (${level.map((e) => `${e.p.id || 'new'} ${e.p.shape}`).slice(0, 4).join(', ')}) cannot hold it: ` +
+              `the top of a cone, pyramid or sphere is a point, so centre the part on it (within ${POINT_SUPPORT_R}); a wedge holds only along its high edge)`
+              : tops.length ? ` (tops under it: ${tops.join(', ')})` : ' (no part under its footprint)'));
+        }
+      }
+      earlier.push({ p, box });
+    });
+    return [...pushAside];
+  }
+
+  /** Moves the land's own units off newly built ground to the nearest free spot. */
+  _stepAside(units, plotId) {
+    for (const u of units) {
+      if (!this.units.has(u.id)) continue;
+      const f = this.nav.nearestFree(u.x, u.z, plotId);
+      u.x = Math.round(f.x * 100) / 100; u.z = Math.round(f.z * 100) / 100;
+      u._path = null; u._goal = null;
+    }
+  }
+
+  placeParts(playerId, parts, { dryRun = false } = {}) {
+    const { player, plot } = this._ownLand(playerId);
+    if (!Array.isArray(parts) || parts.length === 0) fail('parts must be a non-empty array');
+    if (parts.length > PART.MAX_PER_CALL) fail(`At most ${PART.MAX_PER_CALL} parts per call (got ${parts.length})`);
+    if (plot.parts.length + parts.length > PART.MAX_PER_PLOT) {
+      fail(`Too many parts: the land has ${plot.parts.length} and the limit is ${PART.MAX_PER_PLOT} (${PART.MAX_PER_PLOT - plot.parts.length} left)`);
+    }
+    const clean = parts.map((p, i) => this._validPart(p, i));
+    const inTheWay = this._checkParts(plot, clean, { dryRun });
+    const cost = costOfParts(clean);
+    const missing = bagMissing(player.stock, cost);
+    if (dryRun) return { placed: 0, cost, missing, ids: [], dryRun: true, count: clean.length };
+    if (Object.keys(missing).length) {
+      fail(`Not enough materials: missing ${bagText(missing)} (total cost ${bagText(cost)}). Gather or craft the missing materials, or make the design thinner`);
+    }
+    bagSub(player.stock, cost);
+    const ids = [];
+    for (const p of clean) {
+      p.id = this._id('pt');
+      p.maxHp = partMaxHp(p);
+      p.hp = p.maxHp;
+      plot.parts.push(p);
+      ids.push(p.id);
+    }
+    this._rebuildPlotIndex(plot.id);
+    this._stepAside(inTheWay, plot.id);
+    this._plotChanged(plot.id);
+    this._landChanged(player.id);
+    return { placed: ids.length, cost, missing: {}, ids };
+  }
+
+  /** Parts of `parts` that are no longer connected to the ground. */
+  _unsupported(parts) {
+    const n = parts.length;
+    const ok = new Uint8Array(n);
+    const boxes = parts.map((p) => partBox(p));
+    const queue = [];
+    for (let i = 0; i < n; i++) if (parts[i].y <= GROUND_EPS) { ok[i] = 1; queue.push(i); }
+    while (queue.length) {
+      const j = queue.pop();
+      const top = parts[j].y + parts[j].sy;
+      for (let i = 0; i < n; i++) {
+        if (ok[i] || Math.abs(parts[i].y - top) > PART.SUPPORT_GAP + 1e-9) continue;
+        if (this._restsOn(parts[i], boxes[i], parts[j], boxes[j])) { ok[i] = 1; queue.push(i); }
+      }
+    }
+    return parts.filter((_, i) => !ok[i]);
+  }
+
+  removeParts(playerId, { ids, box } = {}) {
+    const { player, plot } = this._ownLand(playerId);
+    if (!given(ids) && !given(box)) fail('Give ids (array of part ids) and/or box {x1, z1, x2, z2, y1?, y2?}');
+    const sel = new Set();
+    if (given(ids)) {
+      if (!Array.isArray(ids) || ids.length > PART.MAX_PER_PLOT) fail('ids must be an array of part ids');
+      const mine = new Set(plot.parts.map((p) => p.id));
+      for (const id of ids) {
+        if (!mine.has(id)) fail(`Part "${id}" is not on your land`);
+        sel.add(id);
+      }
+    }
+    if (given(box)) {
+      if (!isObj(box)) fail('box must be an object {x1, z1, x2, z2, y1?, y2?}');
+      const x1 = num(box.x1, -1, PS + 1, 'box.x1'), x2 = num(box.x2, -1, PS + 1, 'box.x2');
+      const z1 = num(box.z1, -1, PS + 1, 'box.z1'), z2 = num(box.z2, -1, PS + 1, 'box.z2');
+      const y1 = given(box.y1) ? num(box.y1, -1, 100, 'box.y1') : -Infinity;
+      const y2 = given(box.y2) ? num(box.y2, -1, 100, 'box.y2') : Infinity;
+      const [ax, bx] = [Math.min(x1, x2), Math.max(x1, x2)], [az, bz] = [Math.min(z1, z2), Math.max(z1, z2)];
+      const [ay, by] = [Math.min(y1, y2), Math.max(y1, y2)];
+      for (const p of plot.parts) {
+        const cy = p.y + p.sy / 2;
+        if (p.x >= ax && p.x <= bx && p.z >= az && p.z <= bz && cy >= ay && cy <= by) sel.add(p.id);
+      }
+    }
+    if (!sel.size) fail('No parts matched');
+    const removed = plot.parts.filter((p) => sel.has(p.id));
+    const rest = plot.parts.filter((p) => !sel.has(p.id));
+    const collapsed = this._unsupported(rest);
+    const gone = new Set(collapsed.map((p) => p.id));
+    plot.parts = rest.filter((p) => !gone.has(p.id));
+    const { added: refund, lost } = this._addCapped(player, bagScale(costOfParts([...removed, ...collapsed]), PART.REFUND));
+    if (Object.keys(lost).length) this._notice(player.id, 'refund-full', 'Estoque cheio: parte do reembolso foi perdida.', 5);
+    this._rebuildPlotIndex(plot.id);
+    this._plotChanged(plot.id);
+    this._landChanged(player.id);
+    const out = { removed: removed.length, collapsed: collapsed.length, refund, collapsedIds: collapsed.map((p) => p.id) };
+    if (Object.keys(lost).length) out.lostNoStorage = lost;
+    return out;
+  }
+
+  // Damage to a part (no refund when destroyed; unsupported parts collapse).
+  _damagePart(plotId, part, amount, byPlotId) {
+    const plot = this.plots[plotId];
+    if (!plot || plot.truce || !this._partById.has(part.id)) return false;
+    part.hp = Math.max(0, part.hp - amount);
+    const o = this.origins[plotId];
+    this.emit('event', { kind: 'hit', x: round3(o.x + part.x), z: round3(o.z + part.z), amount });
+    this._markAttacked(plotId);
+    this._notice(plot.ownerId, 'attacked', 'Sua terra está sendo atacada!');
+    if (part.hp <= 0) {
+      const rest = plot.parts.filter((p) => p !== part);
+      const collapsed = new Set(this._unsupported(rest));
+      plot.parts = rest.filter((p) => !collapsed.has(p));
+      this.emit('event', { kind: 'destroyed', plotId, what: 'part', byPlotId });
+      this._rebuildPlotIndex(plotId);
+      this._hpDirty.delete(part.id);
+      this._plotChanged(plotId);
+    } else this._hpChanged(plotId, part.id, part.hp);
+    return true;
+  }
+
+  _damageStation(plotId, st, amount, byPlotId) {
+    const plot = this.plots[plotId];
+    if (!plot || plot.truce || !this._stationById.has(st.id)) return false;
+    st.hp = Math.max(0, st.hp - amount);
+    const o = this.origins[plotId];
+    this.emit('event', { kind: 'hit', x: round3(o.x + st.x), z: round3(o.z + st.z), amount });
+    this._markAttacked(plotId);
+    this._notice(plot.ownerId, 'attacked', 'Sua terra está sendo atacada!');
+    if (st.hp <= 0) {
+      plot.stations = plot.stations.filter((s) => s !== st);
+      this.emit('event', { kind: 'destroyed', plotId, what: 'station', byPlotId });
+      this._rebuildPlotIndex(plotId);
+      if (plot.ownerId) this._landChanged(plot.ownerId);
+      this._hpDirty.delete(st.id);
+      this._plotChanged(plotId);
+    } else this._hpChanged(plotId, st.id, st.hp);
+    return true;
+  }
+
+  buildStation(playerId, { type, x, z, rot = 0, text } = {}) {
+    const { player, plot } = this._ownLand(playerId);
+    if (!Object.hasOwn(STATIONS, type)) fail(`type must be one of: ${Object.keys(STATIONS).join(', ')} (got ${JSON.stringify(type)})`);
+    const def = STATIONS[type];
+    num(x, 0, PS, 'x');
+    num(z, 0, PS, 'z');
+    if (!given(rot)) rot = 0;
+    if (![0, 90, 180, 270].includes(rot)) fail('rot must be 0, 90, 180 or 270');
+    if (given(text) && type !== 'sign') fail('Only a sign takes text');
+    const have = plot.stations.filter((s) => s.type === type).length;
+    if (have >= def.max) fail(`Your land already has ${have} ${type} (max ${def.max})`);
+    const st = { id: null, type, x: round3(x), z: round3(z), rot, hp: def.hp };
+    if (type === 'sign') st.text = given(text) ? str(text, 80, 'text') : '';
+    const box = stationBox(st, def.size);
+    for (const c of boxCorners(box)) {
+      if (c.x < -1e-6 || c.x > PS + 1e-6 || c.z < -1e-6 || c.z > PS + 1e-6) fail(`The ${type} (footprint ${def.size[0]}x${def.size[2]}) sticks out of the land at (${st.x}, ${st.z})`);
+    }
+    const inTheWay = this._checkFootprint(plot, box, `The ${type}`, { units: isSolidStation(st) });
+    const missing = bagMissing(player.stock, def.cost);
+    if (Object.keys(missing).length) fail(`Not enough materials for a ${type}: missing ${bagText(missing)} (cost ${bagText(def.cost)})`);
+    bagSub(player.stock, def.cost);
+    st.id = this._id('st');
+    plot.stations.push(st);
+    this._rebuildPlotIndex(plot.id);
+    this._stepAside(inTheWay, plot.id);
+    this._plotChanged(plot.id);
+    this._landChanged(player.id);
+    return st;
+  }
+
+  // Ground under a station (or planted tree) must be free of solid parts, stations, nodes, the stockpile and units.
+  _checkFootprint(plot, box, what, { units = true } = {}) {
+    const o = this.origins[plot.id];
+    const sp = plot.stockpile;
+    if (circleHitsBox(sp.x, sp.z, STOCKPILE_R, box)) fail(`${what} would cover the stockpile spot at (${sp.x}, ${sp.z}); keep a radius of ${STOCKPILE_R} free`);
+    for (const p of plot.parts) {
+      if (isSolidPart(p) && boxesOverlap(box, partBox(p))) fail(`${what} overlaps part ${p.id} at (${p.x}, ${p.z})`);
+    }
+    for (const s of plot.stations) {
+      if (boxesOverlap(box, stationBox(s, STATIONS[s.type].size))) fail(`${what} overlaps station ${s.id} (${s.type}) at (${s.x}, ${s.z})`);
+    }
+    for (const n of this.nodes.values()) {
+      if (n.plotId !== plot.id) continue;
+      if (circleHitsBox(n.x - o.x, n.z - o.z, Math.max(NODE_MIN_R, NODES[n.type].radius), box)) {
+        fail(`${what} overlaps node ${n.id} (${n.type}) at local (${round3(n.x - o.x)}, ${round3(n.z - o.z)})`);
+      }
+    }
+    const pushAside = [];
+    if (units) {
+      for (const u of this._unitsOnPlot(plot.id)) {
+        if (!circleHitsBox(u.x - o.x, u.z - o.z, UNITS[u.kind].radius, box)) continue;
+        if (u.plotId === plot.id && UNITS[u.kind].speed > 0) { pushAside.push(u); continue; }
+        fail(`${what} would be on top of unit ${u.id} (${u.name}); ${u.plotId === plot.id ? 'a ballista never moves: build elsewhere or dismiss it' : 'it is not yours, wait until it moves'}`);
+      }
+    }
+    return pushAside;
+  }
+
+  removeStation(playerId, stationId) {
+    const { player, plot } = this._ownLand(playerId);
+    const st = plot.stations.find((s) => s.id === stationId);
+    if (!st) fail(`Station "${stationId}" is not on your land`);
+    plot.stations = plot.stations.filter((s) => s !== st);
+    const { added: refund, lost } = this._addCapped(player, bagScale(STATIONS[st.type].cost, PART.REFUND));
+    if (Object.keys(lost).length) this._notice(player.id, 'refund-full', 'Estoque cheio: parte do reembolso foi perdida.', 5);
+    this._rebuildPlotIndex(plot.id);
+    this._plotChanged(plot.id);
+    this._landChanged(player.id);
+    const out = { removed: st.id, refund };
+    if (Object.keys(lost).length) out.lostNoStorage = lost;
+    return out;
+  }
+
+  craft(playerId, recipe, times = 1) {
+    const { player, plot } = this._ownLand(playerId);
+    if (!Object.hasOwn(RECIPES, recipe)) fail(`Unknown recipe ${JSON.stringify(recipe)}. Valid: ${Object.keys(RECIPES).join(', ')}`);
+    if (!given(times)) times = 1;
+    if (!Number.isInteger(times) || times < 1 || times > 1000) fail('times must be an integer from 1 to 1000');
+    const r = RECIPES[recipe];
+    if (r.station && !plot.stations.some((s) => s.type === r.station)) fail(`${recipe} needs a ${r.station} on your land (build_station type "${r.station}")`);
+    const need = bagAdd({}, r.in, times);
+    const made = bagAdd({}, r.out, times);
+    const missing = bagMissing(player.stock, need);
+    if (Object.keys(missing).length) fail(`Not enough materials to craft ${recipe} x${times}: missing ${bagText(missing)} (needs ${bagText(need)})`);
+    const cap = storageCap(plot.stations);
+    const escrow = this.market.escrowTotal(player.id);
+    const after = bagTotal(player.stock) + escrow - bagTotal(need) + bagTotal(made);
+    if (after > cap && bagTotal(made) > bagTotal(need)) {
+      fail(`Not enough storage: the stockpile would hold ${after} of ${cap}${escrow ? ` (${escrow} of it in escrow in your market offers)` : ''}. Build crates or use materials first`);
+    }
+    bagSub(player.stock, need);
+    bagAdd(player.stock, made);
+    this._landChanged(player.id);
+    return { made };
+  }
+
+  plantTree(playerId, { x, z } = {}) {
+    const { player, plot, o } = this._ownLand(playerId);
+    num(x, 0.5, PS - 0.5, 'x');
+    num(z, 0.5, PS - 0.5, 'z');
+    const count = [...this.nodes.values()].filter((n) => n.plotId === plot.id).length;
+    if (count >= START.MAX_NODES_PER_PLOT) fail(`Your land already has ${count} nodes (max ${START.MAX_NODES_PER_PLOT}); remove one first`);
+    const r = NODES.tree.radius;
+    const box = { x, z, hx: r, hz: r, rot: 0 };
+    this._checkFootprint(plot, box, 'The tree', { units: false });   // a sapling does not block anyone
+    for (const n of this.nodes.values()) {
+      const d = dist(n.x - o.x, n.z - o.z, x, z);
+      if (n.plotId === plot.id && d < 1.2) fail(`Too close to node ${n.id} (${n.type}); keep 1.2 apart`);
+      if ((NODES[n.type]?.radius || 0) > 0 && d < PLANT_SPACING) {
+        fail(`Too close to node ${n.id} (${n.type}) at local (${round3(n.x - o.x)}, ${round3(n.z - o.z)}): a tree must be planted at least ${round3(PLANT_SPACING)} from trees, rocks and veins so people can walk between them`);
+      }
+    }
+    const missing = bagMissing(player.stock, START.PLANT_TREE_COST);
+    if (Object.keys(missing).length) fail(`Not enough materials to plant a tree: missing ${bagText(missing)} (cost ${bagText(START.PLANT_TREE_COST)})`);
+    bagSub(player.stock, START.PLANT_TREE_COST);
+    // a sapling: grows into a full tree after regrowS
+    const node = this._newNode('tree', o.x + x, o.z + z, plot.id, { planted: true, amount: 0 });
+    this.regrow.set(node.id, NODES.tree.regrowS);
+    this._rebuildNodeNav();
+    this._nodeChanged(node);
+    this._landChanged(player.id);
+    return node;
+  }
+
+  removeNode(playerId, nodeId) {
+    const { plot } = this._ownLand(playerId);
+    const node = this.nodes.get(nodeId);
+    if (!node || node.plotId !== plot.id) fail(`Node "${nodeId}" is not on your land`);
+    this.nodes.delete(node.id);
+    this.regrow.delete(node.id);
+    this._rebuildNodeNav();
+    this._nodeRemoved(node.id);
+    return { removed: node.id };
+  }
+
+  setLandInfo(playerId, { name, description, color, stockpile } = {}) {
+    const { player, plot } = this._ownLand(playerId);
+    const next = {};
+    if (given(name)) { next.name = str(name, 40, 'name'); if (!next.name) fail('name must not be empty'); }
+    if (given(description)) next.description = str(description, 300, 'description');
+    if (given(color)) next.color = hex(color, 'color');
+    if (given(stockpile)) {
+      if (!isObj(stockpile)) fail('stockpile must be {x, z} (local)');
+      const sx = round3(num(stockpile.x, STOCKPILE_R, PS - STOCKPILE_R, 'stockpile.x'));
+      const sz = round3(num(stockpile.z, STOCKPILE_R, PS - STOCKPILE_R, 'stockpile.z'));
+      if (sx !== plot.stockpile.x || sz !== plot.stockpile.z) this._checkStockpileMove(player, plot);
+      for (const p of plot.parts) if (isSolidPart(p) && circleHitsBox(sx, sz, STOCKPILE_R, partBox(p))) fail(`The stockpile spot would be blocked by part ${p.id}; keep a radius of ${STOCKPILE_R} free`);
+      for (const s of plot.stations) if (circleHitsBox(sx, sz, STOCKPILE_R, stationBox(s, STATIONS[s.type].size))) fail(`The stockpile spot would overlap station ${s.id} (${s.type})`);
+      const o = this.origins[plot.id];
+      for (const n of this.nodes.values()) {
+        if (n.plotId === plot.id && dist(n.x - o.x, n.z - o.z, sx, sz) < STOCKPILE_R + NODES[n.type].radius) fail(`The stockpile spot would overlap node ${n.id} (${n.type}); remove it first or pick another spot`);
+      }
+      next.stockpile = { x: sx, z: sz };
+    }
+    if (next.stockpile && (next.stockpile.x !== plot.stockpile.x || next.stockpile.z !== plot.stockpile.z)) player.stockpileMovedAt = this.time;
+    Object.assign(plot, next);
+    this._plotChanged(plot.id);
+    return plot;
+  }
+
+  // Moving the stockpile is a slow job (the goods are real): not under attack, not with foreign
+  // units around, and not more often than STOCKPILE_MOVE.COOLDOWN_S.
+  _checkStockpileMove(player, plot) {
+    const sinceAttack = this.time - (Number.isFinite(player.attackedAt) ? player.attackedAt : -Infinity);
+    if (sinceAttack < STOCKPILE_MOVE.AFTER_ATTACK_S) fail(`Your land was attacked or raided ${Math.floor(sinceAttack)} s ago: the stockpile cannot be moved for ${Math.ceil(STOCKPILE_MOVE.AFTER_ATTACK_S - sinceAttack)} s more`);
+    const o = this.origins[plot.id];
+    for (const u of this.units.values()) {
+      // only settlers can raid; a neighbour's settlers at home (12 away across the strip) do not count
+      if (u.plotId === plot.id || u.kind !== 'settler' || plotAt(u.x, u.z) === u.plotId) continue;
+      const dx = Math.max(o.x - u.x, 0, u.x - (o.x + PS)), dz = Math.max(o.z - u.z, 0, u.z - (o.z + PS));
+      if (Math.hypot(dx, dz) < STOCKPILE_MOVE.FOREIGN_NEAR) fail(`The stockpile cannot be moved while foreign units are on or within ${STOCKPILE_MOVE.FOREIGN_NEAR} of your land (unit ${u.id})`);
+    }
+    const since = this.time - (Number.isFinite(player.stockpileMovedAt) ? player.stockpileMovedAt : -Infinity);
+    if (since < STOCKPILE_MOVE.COOLDOWN_S) fail(`The stockpile was moved ${Math.floor(since)} s ago: wait ${Math.ceil(STOCKPILE_MOVE.COOLDOWN_S - since)} s before moving it again`);
+  }
+
+  // ---------- blueprints ----------
+
+  saveBlueprint(playerId, name, partIds = null) {
+    const { plot } = this._ownLand(playerId);
+    let parts = plot.parts;
+    if (given(partIds)) {
+      if (!Array.isArray(partIds) || !partIds.length) fail('part_ids must be a non-empty array');
+      const byId = new Map(plot.parts.map((p) => [p.id, p]));
+      parts = partIds.map((id) => byId.get(id) || fail(`Part "${id}" is not on your land`));
+    }
+    if (!parts.length) fail('Your land has no parts to save');
+    const minY = Math.min(...parts.map((p) => p.y));
+    const rel = parts.map((p) => ({ shape: p.shape, material: p.material, x: p.x, y: round3(p.y - minY), z: p.z,
+      sx: p.sx, sy: p.sy, sz: p.sz, rot: p.rot, gate: p.gate, color: p.color }));
+    const bp = this.market.saveBlueprint(playerId, typeof name === 'string' ? name : '', rel);
+    this._landChanged(playerId);
+    return { id: bp.id, name: bp.name, author: bp.author, partCount: bp.partCount, cost: bp.cost };
+  }
+
+  placeBlueprint(playerId, blueprintId, { x, z, rot = 0, dryRun = false } = {}) {
+    this._ownLand(playerId);
+    const bp = this.market.getBlueprint(playerId, blueprintId);
+    num(x, 0, PS, 'x');
+    num(z, 0, PS, 'z');
+    if (!given(rot)) rot = 0;
+    if (![0, 90, 180, 270].includes(rot)) fail('rot must be 0, 90, 180 or 270');
+    const turned = bp.parts.map((p) => {
+      const v = rotVec(p.x, p.z, rot);
+      return { ...p, x: v.x, z: v.z, rot: ((p.rot || 0) + rot) % 360 };
+    });
+    let minX = Infinity, minZ = Infinity;
+    for (const p of turned) { const a = boxAabb(partBox(p)); minX = Math.min(minX, a.minX); minZ = Math.min(minZ, a.minZ); }
+    const parts = turned.map((p) => ({ ...p, x: round3(p.x - minX + x), z: round3(p.z - minZ + z) }));
+    for (const [i, p] of parts.entries()) {
+      if (p.x < 0 || p.x > PS || p.z < 0 || p.z > PS) fail(`The blueprint does not fit at (${x}, ${z}) with rot ${rot}: parts[${i}] would be at (${p.x}, ${p.z})`);
+    }
+    return this.placeParts(playerId, parts, { dryRun });
+  }
+
+  // ---------- simulation ----------
+
+  tick(dt) {
+    if (!(dt > 0)) return;
+    dt = Math.min(dt, 0.5);
+    this.time += dt;
+    for (const p of this.players.values()) this._presence(p);
+    for (const [id, t] of this.regrow) {
+      const left = t - dt;
+      if (left > 0) { this.regrow.set(id, left); continue; }
+      this.regrow.delete(id);
+      const node = this.nodes.get(id);
+      if (node) {
+        const blocked = this._nodeBlocks(node);
+        node.amount = node.max;
+        this._nodeChanged(node);
+        if (this._nodeBlocks(node) !== blocked) this._rebuildNodeNav();   // a sapling grew into a tree
+      }
+    }
+    this._noticePruneT += dt;
+    if (this._noticePruneT >= NOTICE_PRUNE_S) { this._noticePruneT = 0; this._pruneNotices(); }
+    this._tickUnits(dt);
+    this._tickShots(dt);
+    this._tickLoot(dt);
+    this._flush();
   }
 }
+
+Object.assign(World.prototype, unitMethods);

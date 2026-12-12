@@ -1,31 +1,44 @@
-// Interface em HTML: entrada, HUD, placar, abates, mensagens, chat, minimapa e painel da IA.
-import { plotOrigin, blockColor, plotAt } from './scene.js';
+// HTML interface: login, land card, toolbar + drawer panels (Próximos passos, Fabricar,
+// Recrutar, Estações, Mercado), selection/inspection card, event feed + chat, minimap,
+// help card and the "Conectar minha IA" panel.
+import { $, esc, bagChips, bagPlain, bagTotal, bagTimes, itemName, itemColor, stationName, nodeName, unitKindName,
+  statePt, ORDER_PT, GEO, plotOrigin, rules, GAME_NAME } from './util.js';
+import { landInfo, nextSteps, catalog, howToGet, stationWhy, kindLabel } from './advisor.js';
+import { storage } from './net.js';
 
-const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const TABS = { passos: 'Próximos passos', fabricar: 'Fabricar', recrutar: 'Recrutar', estacoes: 'Estações', mercado: 'Mercado' };
+const KIND_ICON = { settler: 'C', animal: 'G', ballista: 'B' };
+// Same limit as MARKET.MAX_BLUEPRINTS_PER_OFFER in server/market.js (the server checks it too).
+const MAX_BLUEPRINTS_PER_OFFER = 3;
 
 export class Hud {
-  constructor() {
-    this.config = null;
-    this.worldSize = 156;
-    this.plotImgs = new Map(); // id -> canvas 24x24 com a cor do bloco mais alto
+  constructor(actions) {
+    this.a = actions;
+    this.me = { id: null, plotId: null, token: null, name: '' };
     this.plots = new Map();
-    this.meId = null;
-    this.myPlotId = null;
-    this.token = null;
+    this.land = null;
+    this.offers = [];
+    this.myUnits = [];
+    this.tab = null;
     this.chatOpen = false;
-    this.deathUntil = 0;
-    this.lastScoreKey = '';
+    this.prevStock = {};
+    this.offerForm = { give: [{ item: '', n: 1 }], want: [{ item: '', n: 1 }], bps: new Set(), to: '' };
     this.minimap = $('minimap');
     this.mctx = this.minimap.getContext('2d');
+    this.plotImgs = new Map();
+    this._drawerKey = '';
+    this._selKey = '';
     this._setupAiPanel();
+    this._setupToolbar();
+    this._setupHelp();
+    this._setupMinimap();
   }
 
-  // ---------- entrada ----------
+  // ---------- login ----------
   showLogin(defaultName, hasToken, onSubmit) {
     const input = $('name-input');
     input.value = defaultName || '';
-    $('login-resume').textContent = hasToken ? 'Você já tem um personagem salvo neste navegador — entre para continuar de onde parou.' : '';
+    $('login-resume').textContent = hasToken ? 'Você já tem uma terra salva neste navegador — entre para continuar de onde parou.' : '';
     $('login').classList.remove('hidden');
     setTimeout(() => input.focus(), 50);
     $('login-form').onsubmit = (e) => {
@@ -33,135 +46,468 @@ export class Hud {
       const name = input.value.trim().slice(0, 20);
       if (!name) { $('login-error').textContent = 'Digite um nome.'; return; }
       $('login-error').textContent = 'Conectando…';
-      if (this.submitted && name === this.submittedName) return; // já tentando conectar
+      if (this.submitted && name === this.submittedName) return;
       this.submitted = true;
       this.submittedName = name;
       onSubmit(name);
     };
   }
-  loginError(msg) {
-    $('login-error').textContent = msg;
-    if (msg !== 'Conectando…') this.submitted = false;
-  }
+  loginError(msg) { $('login-error').textContent = msg; if (msg !== 'Conectando…') this.submitted = false; }
   hideLogin() {
     $('login').classList.add('hidden');
     $('login-error').textContent = '';
     $('hud').classList.remove('hidden');
+    if (!storage.flag('helpSeen')) this.toggleHelp(true);
   }
   get loginVisible() { return !$('login').classList.contains('hidden'); }
+  setConnected(ok) { $('conn').textContent = 'Reconectando…'; $('conn').classList.toggle('hidden', ok); }
+  showBanner(text) { $('conn').textContent = text; $('conn').classList.remove('hidden'); }
 
-  setConnected(ok) {
-    $('conn').textContent = 'Reconectando…';
-    $('conn').classList.toggle('hidden', ok);
-  }
-  showBanner(text) {
-    $('conn').textContent = text;
-    $('conn').classList.remove('hidden');
-  }
-
-  // ---------- mundo ----------
-  setWorld(world, you) {
-    this.config = world.config;
-    this.worldSize = world.worldSize;
-    this.meId = you.id;
-    this.myPlotId = you.plotId;
-    this.token = you.token;
+  // ---------- data ----------
+  setSession(msg) {
+    this.me = { id: msg.you.id, plotId: msg.you.plotId, token: msg.you.token, name: storage.name };
     this.plots.clear();
     this.plotImgs.clear();
-    for (const p of world.plots) this.setPlot(p);
+    for (const p of msg.world.plots || []) this.setPlot(p, false);
+    this.land = msg.land || null;
+    this.offers = msg.offers || [];
     this._fillAiPanel();
+    this.refresh();
   }
-
-  setPlot(plot) {
+  setPlot(plot, refresh = true) {
     this.plots.set(plot.id, plot);
-    const S = this.config.PLOT_SIZE;
-    const c = document.createElement('canvas');
-    c.width = c.height = S;
-    const g = c.getContext('2d');
-    g.fillStyle = plot.ownerId ? '#6c9f56' : '#87957a';
-    g.fillRect(0, 0, S, S);
-    const top = new Map();
-    for (const [x, y, z, kind] of plot.blocks || []) {
-      const k = x + z * S;
-      const cur = top.get(k);
-      if (!cur || y >= cur[0]) top.set(k, [y, kind]);
-    }
-    for (const [k, [y, kind]] of top) {
-      g.fillStyle = blockColor(this.config, kind);
-      g.globalAlpha = 0.75 + Math.min(1, y / 8) * 0.25;
-      g.fillRect(k % S, Math.floor(k / S), 1, 1);
-    }
-    g.globalAlpha = 1;
-    this.plotImgs.set(plot.id, c);
+    this._plotImage(plot);
+    if (refresh && plot.id === this.me.plotId) this.refresh();
+  }
+  setLand(land) { this.land = land; this.refresh(); }
+  setOffers(offers) { this.offers = offers || []; this.refresh(); }
+  setMyUnits(units) {
+    const key = units.map((u) => `${u.id}:${u.kind}:${u.state}:${u.order?.type}`).join('|');
+    this.myUnits = units;
+    if (key !== this._unitsKey) { this._unitsKey = key; this.refresh(); }
+  }
+  get myPlot() { return this.plots.get(this.me.plotId); }
+  info() { return landInfo(rules(), this.land, this.myPlot, this.myUnits); }
+
+  landName(plotId) {
+    if (plotId === this.me.plotId) return 'sua terra';
+    if (plotId === GEO.CRATER) return 'a Cratera';
+    const p = this.plots.get(plotId);
+    if (!p) return plotId == null || plotId < 0 ? 'terra selvagem' : `terra #${plotId + 1}`;
+    return p.name || (p.ownerName ? `terra de ${p.ownerName}` : `terra #${plotId + 1}`);
+  }
+  plotColor(plotId) { return this.plots.get(plotId)?.color || '#cccccc'; }
+
+  refresh() {
+    if (!rules() || !this.myPlot) return;
+    this._renderLand();
+    this._renderDrawer();
+    const n = this.offers.filter((o) => o.sellerId !== this.me.id).length;
+    $('market-count').textContent = n;
+    $('market-count').classList.toggle('hidden', !n);
   }
 
-  // ---------- status do jogador ----------
-  updateMe(me) {
-    if (!me) return;
-    const max = this.config?.PLAYER?.MAX_HP || 100;
-    const hp = Math.max(0, Math.round(me.hp ?? max));
-    $('hp-fill').style.width = `${(100 * hp) / max}%`;
-    $('hp-fill').classList.toggle('low', hp / max < 0.3);
-    $('hp-text').textContent = `${hp} / ${max}`;
-    $('st-kills').textContent = me.kills ?? 0;
-    $('st-deaths').textContent = me.deaths ?? 0;
-    $('st-score').textContent = me.score ?? 0;
-    if ($('me-name').textContent !== me.name) $('me-name').textContent = me.name;
-    $('me-swatch').style.background = me.appearance?.color || '#888';
-    $('me-plot').textContent = `terreno #${(this.myPlotId ?? 0) + 1}`;
-
-    // onde estou
-    const pid = plotAt(this.config, me.x, me.z);
-    let loc;
-    if (pid < 0) loc = 'Rua (área pública)';
-    else {
-      const p = this.plots.get(pid);
-      if (pid === this.myPlotId) loc = `Seu terreno${p?.title ? ' — ' + p.title : ''}`;
-      else if (p?.ownerId) loc = `${p.title || 'Terreno'} · de ${p.ownerName || '?'}`;
-      else loc = 'Terreno livre';
+  // ---------- land card ----------
+  _renderLand() {
+    const R = rules(), plot = this.myPlot, info = this.info();
+    $('land-swatch').style.background = plot.color || '#888';
+    const nm = plot.name || `Terra de ${plot.ownerName || this.me.name || '?'}`;
+    if ($('land-name').textContent !== nm) $('land-name').textContent = nm;
+    $('land-era').textContent = `${plot.era || 'Coleta'}${plot.truce ? ' · em trégua' : ''}`;
+    const frac = info.cap ? info.used / info.cap : 0;
+    $('cap-fill').style.width = `${Math.min(100, frac * 100).toFixed(1)}%`;
+    $('cap-fill').classList.toggle('full', frac >= 0.9);
+    $('cap-text').textContent = `${info.used}/${info.cap}`;
+    const keys = Object.keys(info.stock).filter((k) => info.stock[k] > 0)
+      .sort((a, b) => (R.MATERIALS[a]?.tier ?? 9) - (R.MATERIALS[b]?.tier ?? 9) || itemName(a).localeCompare(itemName(b)));
+    const html = keys.length ? keys.map((k) => `<div class="stock-item${itemName(k).length > 13 ? ' wide' : ''}${(info.stock[k] > (this.prevStock[k] || 0) && this._stockInit) ? ' flash' : ''}" title="${esc(itemName(k))}"><i style="background:${esc(itemColor(k))}"></i><span>${esc(itemName(k))}</span><b>${info.stock[k]}</b></div>`).join('')
+      : '<div class="stock-empty muted">Estoque vazio — mande colonos coletar.</div>';
+    const key = keys.map((k) => k + info.stock[k]).join();
+    if (key !== this._stockKey) { $('stock-grid').innerHTML = html; this._stockKey = key; }
+    this.prevStock = { ...info.stock };
+    this._stockInit = true;
+    const tool = info.toolTier >= 2 ? 'ferro' : info.toolTier >= 1 ? 'pedra' : 'mãos';
+    $('st-tool').innerHTML = `Ferramentas: <b>${tool}</b>`;
+    $('st-house').innerHTML = `Colonos: <b>${info.settlers}/${info.housing}</b>`;
+    $('st-units').innerHTML = `Unidades: <b>${info.units}/${R.UNITS.MAX_PER_LAND}</b>`;
+    // single most useful next step
+    const ns = nextSteps(R, info, this.myUnits);
+    let goal = '';
+    if (ns.tips[0]) goal = esc(ns.tips[0].text);
+    else if (ns.later[0]) {
+      const c = ns.later[0];
+      const miss = c.reasons[0]?.text || (c.missingList[0] ? `faltam ${c.missingList[0].amount} ${itemName(c.missingList[0].item)} (${c.missingList[0].how.text})` : '');
+      goal = `${kindLabel(c)} <b>${esc(c.name)}</b>: ${esc(miss)}`;
     }
-    if ($('location').textContent !== '📍 ' + loc) $('location').textContent = '📍 ' + loc;
+    const gh = goal ? `<div class="lbl">Próximo passo</div>${goal}` : '';
+    if (gh !== this._goalKey) { $('next-goal').innerHTML = gh; this._goalKey = gh; }
+  }
 
-    // tela de morte
-    const dead = me.alive === false;
-    $('death').classList.toggle('hidden', !dead);
-    if (dead) {
-      if (!this.deathUntil) this.deathUntil = performance.now() + (this.config?.PLAYER?.RESPAWN_S || 3) * 1000;
-      $('death-timer').textContent = Math.max(1, Math.ceil((this.deathUntil - performance.now()) / 1000));
-    } else {
-      this.deathUntil = 0;
+  // ---------- toolbar / drawer ----------
+  _setupToolbar() {
+    for (const b of document.querySelectorAll('#toolbar [data-tab]')) b.onclick = () => this.openTab(this.tab === b.dataset.tab ? null : b.dataset.tab);
+    $('drawer-close').onclick = () => this.openTab(null);
+    $('next-goal').onclick = () => this.openTab('passos');
+    $('btn-home').onclick = () => this.a.home();
+    $('drawer-body').addEventListener('click', (e) => {
+      const el = e.target.closest('[data-act]');
+      if (!el || el.disabled) return;
+      if (el.tagName === 'A') e.preventDefault();
+      this._act(el.dataset.act, el.dataset);
+    });
+    $('drawer-body').addEventListener('focusout', () => setTimeout(() => { if (this._drawerPending) this._renderDrawer(); }, 0));
+  }
+
+  openTab(tab) {
+    this.tab = tab;
+    for (const b of document.querySelectorAll('#toolbar [data-tab]')) b.classList.toggle('on', b.dataset.tab === tab);
+    $('drawer').classList.toggle('hidden', !tab);
+    $('drawer-title').textContent = tab ? TABS[tab] : '';
+    this._drawerKey = '';
+    this._renderDrawer();
+  }
+  get drawerOpen() { return !!this.tab; }
+
+  _renderDrawer() {
+    if (!this.tab || !rules() || !this.myPlot) return;
+    const body = $('drawer-body');
+    const ae = document.activeElement;
+    if (ae && body.contains(ae) && /INPUT|SELECT|TEXTAREA/.test(ae.tagName)) { this._drawerPending = true; return; }
+    this._drawerPending = false;
+    const html = this['_tab_' + this.tab]();
+    if (html === this._drawerKey) return;
+    const scroll = body.scrollTop;
+    body.innerHTML = html;
+    body.scrollTop = scroll;
+    this._drawerKey = html;
+    if (this.tab === 'mercado') this._bindMarketForm();
+  }
+
+  _act(act, d) {
+    switch (act) {
+      case 'craft': this.a.craft(d.id, Number(d.times) || 1); break;
+      case 'recruit': this.a.recruit(d.id); break;
+      case 'station': {
+        const text = d.id === 'sign' ? ($('sign-text')?.value || '').trim().slice(0, 80) : undefined;
+        if (d.id === 'sign' && !text) { this.toast('Escreva o texto da placa primeiro.', 'warn'); $('sign-text')?.focus(); return; }
+        this.a.placeStation(d.id, text);
+        break;
+      }
+      case 'tab': this.openTab(d.id); break;
+      case 'selectIdle': this.a.selectIdle(); break;
+      case 'accept': this.a.market({ op: 'accept', offerId: d.id }); break;
+      case 'cancel': this.a.market({ op: 'cancel', offerId: d.id }); break;
+      case 'offer': this._submitOffer(); break;
+      case 'addGive': this.offerForm.give.push({ item: '', n: 1 }); this._drawerKey = ''; this._renderDrawer(); break;
+      case 'addWant': this.offerForm.want.push({ item: '', n: 1 }); this._drawerKey = ''; this._renderDrawer(); break;
+      case 'gatherHint': this.a.findNode(d.node); break;
     }
   }
 
-  setKiller(name) { $('death-by').textContent = name ? `por ${name}` : ''; }
-
-  updateScoreboard(players) {
-    const list = [...players].sort((a, b) => (b.score - a.score) || (b.kills - a.kills) || (a.deaths - b.deaths));
-    let rows = list.slice(0, 8);
-    const meIdx = list.findIndex((p) => p.id === this.meId);
-    if (meIdx >= 8) rows = [...rows.slice(0, 7), list[meIdx]];
-    const key = rows.map((p) => `${p.id}:${p.name}:${p.kills}:${p.deaths}:${p.score}:${p.appearance?.color}`).join('|');
-    if (key === this.lastScoreKey) return;
-    this.lastScoreKey = key;
-    $('score-body').innerHTML = rows.map((p) => `<tr class="${p.id === this.meId ? 'me' : ''}">
-      <td><span class="dot" style="background:${esc(p.appearance?.color || '#888')}"></span>${esc(p.name)}</td>
-      <td>${p.kills ?? 0}</td><td>${p.deaths ?? 0}</td><td>${p.score ?? 0}</td></tr>`).join('');
+  _card(c, info, { showAct = true } = {}) {
+    const R = rules();
+    const have = info.stock;
+    let acts = '';
+    if (showAct) {
+      if (c.kind === 'recipe') {
+        const max = Math.max(1, Math.min(bagTimes(have, c.cost), 99));
+        acts = `<button class="btn btn-small${c.ok ? ' btn-accent' : ''}" data-act="craft" data-id="${c.id}" data-times="1" ${c.ok ? '' : 'disabled'}>Fazer 1</button>`
+          + (c.ok && max > 1 ? `<button class="btn btn-small" data-act="craft" data-id="${c.id}" data-times="${max}">Fazer ${max}</button>` : '');
+      } else if (c.kind === 'station') {
+        acts = `<button class="btn btn-small${c.ok ? ' btn-accent' : ''}" data-act="station" data-id="${c.id}" ${c.ok ? '' : 'disabled'}>Posicionar</button>`;
+      } else {
+        acts = `<button class="btn btn-small${c.ok ? ' btn-accent' : ''}" data-act="recruit" data-id="${c.id}" ${c.ok ? '' : 'disabled'}>Recrutar</button>`;
+      }
+    }
+    const reasons = [];
+    if (c.noStation) reasons.push(`precisa de uma <b>${esc(stationName(c.station))}</b> na sua terra`);
+    if (c.maxed && c.kind === 'station') reasons.push(`limite de ${c.max} por terra`);
+    if (c.maxed && c.kind === 'recruit') reasons.push(`limite de ${R.UNITS.MAX_PER_LAND} unidades`);
+    if (c.noHouse) reasons.push(`sem lugar para morar (${info.settlers}/${info.housing}): construa uma <b>${esc(stationName('bed'))}</b>`);
+    if (c.full) reasons.push('não cabe no estoque');
+    const how = Object.keys(c.missing || {}).map((k) => {
+      const h = howToGet(R, info, k);
+      const sold = this.offers.some((o) => o.sellerId !== this.me.id && (o.give?.items?.[k] || 0) > 0);
+      return `<div class="how">Faltam <b>${c.missing[k]} ${esc(itemName(k))}</b>: ${esc(h.text)}${sold ? ' · <a href="#" data-act="tab" data-id="mercado" style="color:var(--accent)">à venda no Mercado</a>' : ''}${h.kind === 'gather' && !h.blocked && R.START.NODES[h.nodeType] ? ` <button class="btn btn-small" data-act="gatherHint" data-node="${h.nodeType}">mostrar</button>` : ''}</div>`;
+    }).join('');
+    const tag = c.kind === 'station' ? `<span class="tag2">${c.have}/${c.max}</span>` : c.kind === 'recipe' && c.station ? `<span class="tag2">${esc(stationName(c.station))}</span>` : c.kind === 'recipe' ? '<span class="tag2">à mão</span>' : '';
+    return `<div class="card ${c.ok ? 'ok' : 'off'}">
+      <div class="card-head"><span class="name">${esc(c.name)}</span>${tag}</div>
+      ${c.why ? `<div class="why">${esc(c.why)}</div>` : ''}
+      <div class="row"><span class="lbl">custa</span>${bagChips(c.cost, have)}</div>
+      ${c.out ? `<div class="row"><span class="lbl">rende</span>${bagChips(c.out)}</div>` : ''}
+      ${reasons.map((r) => `<div class="reason">${r}</div>`).join('')}${how}
+      <div class="acts">${acts}</div></div>`;
   }
 
-  // ---------- feed / mensagens ----------
-  killFeed(evt) {
-    const el = document.createElement('div');
-    const mine = evt.killerId === this.meId || evt.victimId === this.meId;
-    el.className = 'kill' + (mine ? ' me' : '');
-    el.innerHTML = evt.killerName
-      ? `<b class="k">${esc(evt.killerName)}</b><span class="ico">⚔</span><b class="v">${esc(evt.victimName)}</b>`
-      : `<b class="v">${esc(evt.victimName)}</b><span class="ico">☠</span>`;
-    const feed = $('killfeed');
-    feed.prepend(el);
-    while (feed.children.length > 5) feed.lastChild.remove();
-    setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 600); }, 6000);
+  _tab_passos() {
+    const R = rules(), info = this.info();
+    const ns = nextSteps(R, info, this.myUnits);
+    let h = '';
+    if (ns.tips.length) {
+      h += '<div class="sec">Agora</div>';
+      h += ns.tips.map((t) => `<div class="tip${t.warn ? ' warn' : ''}">${esc(t.text)}${t.action === 'selectIdle' ? '<br><button class="btn btn-small" data-act="selectIdle">Selecionar parados</button>' : ''}</div>`).join('');
+    }
+    h += '<div class="sec">Dá para fazer agora</div>';
+    h += ns.now.length ? ns.now.map((c) => this._card(c, info)).join('') : '<div class="muted" style="font-size:12.5px;margin-bottom:8px">Nada ainda — colete mais materiais.</div>';
+    h += '<div class="sec">Os próximos mais perto</div>';
+    h += ns.later.map((c) => this._card(c, info)).join('');
+    h += `<div class="hint" style="margin-top:10px">Construções (casas, muralhas, torres) são feitas pela sua IA com peças livres que custam materiais do estoque. <a href="#" data-act="tab" data-id="mercado" style="color:var(--accent)">Mercado</a> troca o que falta.</div>`;
+    return h;
   }
 
+  _tab_fabricar() {
+    const R = rules(), info = this.info();
+    const all = catalog(R, info).filter((c) => c.kind === 'recipe');
+    const groups = [null, ...Object.keys(R.STATIONS).filter((s) => Object.values(R.RECIPES).some((r) => r.station === s))];
+    return groups.map((st) => {
+      const list = all.filter((c) => (c.station || null) === st);
+      const has = !st || info.count(st) > 0;
+      const head = st ? `<div class="st-group-head"><span>${esc(stationName(st))}</span><span class="badge ${has ? 'yes' : 'no'}">${has ? 'construída' : 'não construída'}</span></div>`
+        : '<div class="st-group-head"><span>À mão</span></div>';
+      const build = !has ? `<div class="tip warn" style="margin-bottom:7px">Construa uma ${esc(stationName(st))} para fabricar estes itens. <button class="btn btn-small" data-act="tab" data-id="estacoes">Ver estações</button></div>` : '';
+      return `<div class="st-group">${head}${build}${list.map((c) => this._card(c, info)).join('')}</div>`;
+    }).join('');
+  }
+
+  _tab_recrutar() {
+    const R = rules(), info = this.info();
+    const list = catalog(R, info).filter((c) => c.kind === 'recruit');
+    const stats = (id) => {
+      const u = R.UNITS[id];
+      const atk = u.attack || (id === 'settler' ? R.WEAPONS[0] : null);
+      return `<div class="row"><span class="lbl">vida</span>${u.hp} · <span class="lbl" style="margin-left:6px">velocidade</span>${u.speed || 'fixa'}${u.carry ? ` · <span class="lbl" style="margin-left:6px">carrega</span>${u.carry}` : ''}${atk ? ` · <span class="lbl" style="margin-left:6px">dano</span>${atk.damage}` : ''}</div>`;
+    };
+    const intro = `<div class="tip">Você tem <b>${info.units}/${R.UNITS.MAX_PER_LAND}</b> unidades e <b>${info.settlers}/${info.housing}</b> colonos com lugar para morar. Colonos com <b>${esc(itemName('bow'))}</b> ou <b>${esc(itemName('crossbow'))}</b> viram soldados (selecione-os e use Equipar).</div>`;
+    return intro + list.map((c) => this._card(c, info).replace('<div class="acts">', stats(c.id) + '<div class="acts">')).join('');
+  }
+
+  _tab_estacoes() {
+    const R = rules(), info = this.info();
+    const list = catalog(R, info).filter((c) => c.kind === 'station');
+    const intro = '<div class="tip">Escolha uma estação e clique na sua terra para posicioná-la (<kbd>R</kbd> gira, <kbd>Esc</kbd> cancela). Para remover, clique nela e use Remover.</div>';
+    return intro + list.map((c) => {
+      let h = this._card(c, info);
+      const size = R.STATIONS[c.id].size;
+      h = h.replace('<div class="acts">', `<div class="row"><span class="lbl">tamanho</span>${size[0]}×${size[2]}</div>${c.id === 'sign' ? '<input id="sign-text" class="text-in" maxlength="80" placeholder="Texto da placa">' : ''}<div class="acts">`);
+      return h;
+    }).join('');
+  }
+
+  _tab_mercado() {
+    const R = rules(), info = this.info();
+    const offers = [...this.offers].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    const myName = this.me.name;
+    const offerHtml = (o) => {
+      const mine = o.sellerId === this.me.id;
+      const toMe = o.to && o.to.toLowerCase() === (myName || '').toLowerCase();
+      const canAccept = !mine && (!o.to || toMe);
+      const giveItems = o.give?.items || {};
+      const bps = o.give?.blueprints || [];
+      const want = o.want?.items || {};
+      const acts = [];
+      if (canAccept) acts.push(`<button class="btn btn-small btn-accent" data-act="accept" data-id="${esc(o.id)}" ${Object.keys(want).length && !Object.keys(want).every((k) => (info.stock[k] || 0) >= want[k]) ? 'disabled title="Você não tem o que é pedido"' : ''}>Aceitar</button>`);
+      if (mine) acts.push(`<button class="btn btn-small btn-danger" data-act="cancel" data-id="${esc(o.id)}">Cancelar</button>`);
+      else if (toMe) acts.push(`<button class="btn btn-small btn-danger" data-act="cancel" data-id="${esc(o.id)}">Recusar</button>`);
+      return `<div class="offer${mine ? ' mine' : ''}">
+        <div class="who">${mine ? 'Sua oferta' : `De <b>${esc(o.sellerName)}</b>`}${o.to ? ` · só para <b>${esc(o.to)}</b>` : ''}</div>
+        <div class="row"><span class="lbl">dá</span>${Object.keys(giveItems).length ? bagChips(giveItems) : ''}${bps.map((b) => `<span class="chip" title="Projeto: ${b.partCount} peças, custo ${esc(bagPlain(b.cost))}">▣ ${esc(b.name)}</span>`).join('')}${!Object.keys(giveItems).length && !bps.length ? '<span class="muted">nada</span>' : ''}</div>
+        <div class="row"><span class="lbl">pede</span>${Object.keys(want).length ? bagChips(want, mine ? null : info.stock) : '<span class="muted">nada (presente)</span>'}</div>
+        ${acts.length ? `<div class="acts">${acts.join('')}</div>` : ''}</div>`;
+    };
+    const others = offers.filter((o) => o.sellerId !== this.me.id), mine = offers.filter((o) => o.sellerId === this.me.id);
+    const f = this.offerForm;
+    const stockKeys = Object.keys(info.stock).filter((k) => info.stock[k] > 0);
+    const allKeys = Object.keys(R.MATERIALS);
+    const opt = (keys, sel, withQty) => `<option value="">— item —</option>` + keys.map((k) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(itemName(k))}${withQty ? ` (${info.stock[k]})` : ''}</option>`).join('');
+    const bps = this.land?.blueprints || [];
+    return `<div class="sec">Ofertas abertas (${others.length})</div>
+      ${others.length ? others.map(offerHtml).join('') : '<div class="muted" style="font-size:12.5px">Nenhuma oferta de outros jogadores.</div>'}
+      <div class="sec" style="margin-top:12px">Suas ofertas (${mine.length})</div>
+      ${mine.length ? mine.map(offerHtml).join('') : '<div class="muted" style="font-size:12.5px">Você não tem ofertas abertas.</div>'}
+      <div class="sec" style="margin-top:12px">Nova oferta</div>
+      <div class="card">
+        <div class="why">Os itens oferecidos saem do seu estoque e ficam guardados até alguém aceitar ou você cancelar.</div>
+        <div class="row"><span class="lbl">Você dá</span></div>
+        ${f.give.map((r, i) => `<div class="form-row"><select data-f="give" data-i="${i}">${opt(stockKeys, r.item, true)}</select><input type="number" min="1" max="100000" value="${r.n}" data-f="giveN" data-i="${i}"></div>`).join('')}
+        <button class="btn btn-small" data-act="addGive">+ item</button>
+        ${bps.length ? `<div class="row" style="margin-top:6px"><span class="lbl">Projetos (até ${MAX_BLUEPRINTS_PER_OFFER})</span></div>${bps.map((b) => `<label class="form-row" style="font-size:12px"><input type="checkbox" data-f="bp" value="${esc(b.id)}" ${f.bps.has(b.id) ? 'checked' : ''}> ${esc(b.name)} <span class="muted">(${b.partCount} peças)</span></label>`).join('')}` : ''}
+        <div class="row" style="margin-top:8px"><span class="lbl">Você pede</span></div>
+        ${f.want.map((r, i) => `<div class="form-row"><select data-f="want" data-i="${i}">${opt(allKeys, r.item, false)}</select><input type="number" min="1" max="100000" value="${r.n}" data-f="wantN" data-i="${i}"></div>`).join('')}
+        <button class="btn btn-small" data-act="addWant">+ item</button>
+        <div class="row" style="margin-top:8px"><span class="lbl">Só para (opcional)</span></div>
+        <input class="text-in" data-f="to" maxlength="20" placeholder="nome do jogador" value="${esc(f.to)}">
+        <div class="acts"><button class="btn btn-accent" data-act="offer">Publicar oferta</button></div>
+      </div>
+      <div class="sec" style="margin-top:12px">Seus projetos (${bps.length})</div>
+      ${bps.length ? bps.map((b) => `<div class="card"><div class="card-head"><span class="name">▣ ${esc(b.name)}</span><span class="tag2">${b.partCount} peças</span></div><div class="row"><span class="lbl">custa</span>${bagChips(b.cost, info.stock)}</div><div class="why">por ${esc(b.author || '?')} · peça à sua IA para construí-lo</div></div>`).join('')
+        : '<div class="muted" style="font-size:12.5px">Projetos são construções salvas pela sua IA (ou compradas). Podem ser vendidos aqui.</div>'}`;
+  }
+
+  _bindMarketForm() {
+    const f = this.offerForm;
+    for (const el of $('drawer-body').querySelectorAll('[data-f]')) {
+      const upd = () => {
+        const i = Number(el.dataset.i);
+        switch (el.dataset.f) {
+          case 'give': f.give[i].item = el.value; break;
+          case 'giveN': f.give[i].n = Math.max(1, Math.floor(Number(el.value) || 1)); break;
+          case 'want': f.want[i].item = el.value; break;
+          case 'wantN': f.want[i].n = Math.max(1, Math.floor(Number(el.value) || 1)); break;
+          case 'bp':
+            if (!el.checked) { f.bps.delete(el.value); break; }
+            if (!f.bps.has(el.value) && f.bps.size >= MAX_BLUEPRINTS_PER_OFFER) {
+              el.checked = false;
+              this.toast(`No máximo ${MAX_BLUEPRINTS_PER_OFFER} projetos por oferta.`, 'warn');
+              break;
+            }
+            f.bps.add(el.value);
+            break;
+          case 'to': f.to = el.value.trim(); break;
+        }
+      };
+      el.addEventListener('input', upd);
+      el.addEventListener('change', upd);
+    }
+  }
+
+  _submitOffer() {
+    const f = this.offerForm;
+    const bag = (rows) => { const o = {}; for (const r of rows) if (r.item && r.n > 0) o[r.item] = (o[r.item] || 0) + r.n; return o; };
+    const gi = bag(f.give), wi = bag(f.want), bps = [...f.bps];
+    const has = (o) => Object.keys(o).length > 0;
+    if (!has(gi) && !bps.length && !has(wi)) { this.toast('Escolha o que dar e/ou o que pedir.', 'warn'); return; }
+    if (!has(wi) && !f.to) { this.toast('Um presente (sem pedir nada) precisa de um destinatário.', 'warn'); return; }
+    const give = {}, want = {};
+    if (has(gi)) give.items = gi;
+    if (bps.length) give.blueprints = bps;
+    if (has(wi)) want.items = wi;
+    const msg = { op: 'offer', give, want };
+    if (f.to) msg.to = f.to;
+    this.a.market(msg);
+    this.offerForm = { give: [{ item: '', n: 1 }], want: [{ item: '', n: 1 }], bps: new Set(), to: '' };
+    this._drawerKey = '';
+    setTimeout(() => this._renderDrawer(), 0);
+  }
+
+  // ---------- selection / inspection ----------
+  renderSelection(sel) {
+    const el = $('selection');
+    if (!sel) { if (this._selKey) { el.classList.add('hidden'); this._selKey = ''; } return; }
+    const html = sel.units ? this._selUnits(sel.units) : this._inspect(sel.inspect);
+    if (html === this._selKey) return;
+    this._selKey = html;
+    el.innerHTML = html;
+    el.classList.remove('hidden');
+    for (const b of el.querySelectorAll('[data-sact]')) b.onclick = () => this.a.selAction(b.dataset.sact, b.dataset);
+    for (const b of el.querySelectorAll('[data-uid]')) b.onclick = (e) => this.a.focusUnit(b.dataset.uid, e.shiftKey);
+  }
+
+  _selUnits(units) {
+    const R = rules();
+    const settlers = units.filter((u) => u.kind === 'settler');
+    const stock = this.land?.stock || {};
+    const rows = units.slice(0, 12).map((u) => {
+      const f = u.maxHp ? Math.max(0, u.hp / u.maxHp) : 1;
+      const carry = bagTotal(u.carry || {});
+      const st = u.state === 'blocked' || u.state === 'full';
+      const extra = u.weapon ? ` · ${esc(itemName(u.weapon))}` : '';
+      return `<div class="su" data-uid="${esc(u.id)}" title="Clique para centralizar; Shift+clique tira da seleção">
+        <div class="ico" style="background:${esc(this.plotColor(u.plotId))}">${KIND_ICON[u.kind] || '?'}</div>
+        <div class="info"><div class="nm">${esc(u.name || unitKindName(u.kind))}${extra}</div>
+        <div class="st${st ? ' bad' : ''}">${u.order?.type && u.order.type !== 'idle' ? `${esc(ORDER_PT[u.order.type] || u.order.type)} · ` : ''}${esc(statePt(u.state))}${carry ? ` · leva ${carry}` : ''}</div>
+        <div class="hp"><div style="width:${(f * 100).toFixed(0)}%;background:${f < 0.3 ? '#ff5a4a' : f < 0.6 ? '#f2c23a' : '#5fe08a'}"></div></div></div></div>`;
+    }).join('');
+    const more = units.length > 12 ? `<span class="muted">+${units.length - 12}</span>` : '';
+    const acts = [
+      `<button class="btn btn-small" data-sact="idle" title="Parar (X)">Parar</button>`,
+      `<button class="btn btn-small" data-sact="guard" title="Vigiar um ponto (G)">Vigiar…</button>`,
+      `<button class="btn btn-small" data-sact="home" title="Voltar para o estoque (B)">Voltar</button>`,
+    ];
+    if (settlers.length) {
+      for (const w of ['bow', 'crossbow']) {
+        if (!R.MATERIALS[w]) continue;
+        const need = settlers.filter((u) => u.weapon !== w).length;
+        const have = stock[w] || 0;
+        acts.push(`<button class="btn btn-small" data-sact="equip" data-w="${w}" ${need && have ? '' : 'disabled'} title="${have ? `${have} no estoque` : `Sem ${esc(itemName(w))} no estoque: fabrique na ${esc(stationName(R.RECIPES[w]?.station || 'workbench'))}`}">Equipar ${esc(itemName(w))} (${have})</button>`);
+      }
+      if (settlers.some((u) => u.weapon)) acts.push('<button class="btn btn-small" data-sact="equip" data-w="">Desarmar</button>');
+    }
+    acts.push(`<button class="btn btn-small btn-danger" data-sact="dismiss" title="Dispensar para sempre">Dispensar</button>`);
+    return `<div class="sel-head"><span class="t">${units.length === 1 ? esc(units[0].name || unitKindName(units[0].kind)) : `${units.length} unidades`}</span>
+      <span class="muted">${units.length === 1 ? esc(unitKindName(units[0].kind)) : [...new Set(units.map((u) => unitKindName(u.kind)))].join(', ')}</span></div>
+      <div class="sel-units">${rows}${more}</div>
+      <div class="sel-acts">${acts.join('')}</div>
+      <div class="sel-hint">Clique direito: <span class="ord gather">recurso → coletar</span><span class="ord move">chão → mover</span><span class="ord attack">inimigo → atacar</span><span class="ord raid">estoque alheio → saquear</span><span class="ord home">seu estoque → voltar</span></div>`;
+  }
+
+  _inspect(t) {
+    const R = rules();
+    if (!t) return '';
+    const row = (k, v) => `<div class="inspect-row"><span class="muted">${k}</span>${v}</div>`;
+    if (t.kind === 'node') {
+      const n = t.node, def = R.NODES[n.type] || {};
+      const need = def.tool > (this.land?.toolTier ?? 0);
+      return `<div class="sel-head"><span class="t">${esc(nodeName(n.type))}</span><span class="muted">${n.planted ? 'plantada' : ''}</span></div>
+        ${row('Dá', `${bagChips({ [def.gives]: n.amount })} de ${n.max}`)}
+        ${n.amount <= 0 ? row('Esgotado:', `volta a crescer em até ${def.regrowS}s`) : ''}
+        ${def.tool ? row('Ferramenta:', need ? `<span style="color:#ffb0a0">precisa de ${def.tool === 1 ? 'ferramentas de pedra' : 'ferramentas de ferro'}</span>` : 'ok') : ''}
+        ${row('Onde:', esc(n.plotId == null ? 'terra selvagem' : this.landName(n.plotId)))}
+        <div class="sel-hint">Selecione colonos e clique direito aqui para <span class="ord gather">coletar</span></div>`;
+    }
+    if (t.kind === 'part') {
+      const p = t.part;
+      const mine = t.plotId === this.me.plotId;
+      return `<div class="sel-head"><span class="t">${esc(itemName(p.material))}${p.gate ? ' · portão' : ''}</span><span class="muted">${esc(p.shape)} ${p.sx}×${p.sy}×${p.sz}</span></div>
+        ${row('Vida:', `${Math.round(p.hp)}/${p.maxHp}`)}${row('De:', esc(this.landName(t.plotId)))}
+        ${p.gate ? row('Portão:', 'só as unidades do dono passam') : ''}
+        <div class="sel-hint">${mine ? 'Peças são colocadas e removidas pela sua IA.' : 'Com unidades selecionadas, clique direito para <span class="ord attack">atacar</span> esta peça.'}</div>`;
+    }
+    if (t.kind === 'station') {
+      const s = t.station, def = R.STATIONS[s.type] || {};
+      const mine = t.plotId === this.me.plotId;
+      return `<div class="sel-head"><span class="t">${esc(stationName(s.type))}</span><span class="muted">${esc(this.landName(t.plotId))}</span></div>
+        ${row('Vida:', `${Math.round(s.hp)}/${def.hp}`)}${row('Função:', esc(stationWhy(R, s.type)))}
+        ${s.text ? row('Texto:', esc(s.text)) : ''}
+        ${mine ? `<div class="sel-acts"><button class="btn btn-small btn-danger" data-sact="removeStation" data-id="${esc(s.id)}">Remover (devolve ${Math.round(R.PART.REFUND * 100)}%)</button></div>`
+          : '<div class="sel-hint">Com unidades selecionadas, clique direito para <span class="ord attack">atacar</span>.</div>'}`;
+    }
+    if (t.kind === 'stockpile') {
+      const mine = t.plotId === this.me.plotId;
+      const info = this.info();
+      return `<div class="sel-head"><span class="t">Estoque</span><span class="muted">${esc(this.landName(t.plotId))}</span></div>
+        ${mine ? row('Ocupação:', `${info.used}/${info.cap}`) + '<div class="sel-hint">Colonos entregam aqui. Clique direito com unidades: <span class="ord home">voltar</span></div>'
+          : '<div class="sel-hint">Com colonos selecionados, clique direito para <span class="ord raid">saquear</span>: eles pegam o que conseguirem carregar e voltam.</div>'}`;
+    }
+    if (t.kind === 'unit') {
+      const u = t.unit;
+      return `<div class="sel-head"><span class="t">${esc(u.name || unitKindName(u.kind))}</span><span class="muted">${esc(unitKindName(u.kind))} · ${esc(this.landName(u.plotId))}</span></div>
+        ${row('Vida:', `${Math.round(u.hp)}/${u.maxHp}`)}${row('Fazendo:', esc(statePt(u.state)))}${u.weapon ? row('Arma:', esc(itemName(u.weapon))) : ''}
+        ${bagTotal(u.carry || {}) ? row('Carrega:', bagChips(u.carry)) : ''}
+        <div class="sel-hint">Com unidades selecionadas, clique direito para <span class="ord attack">atacar</span>.</div>`;
+    }
+    if (t.kind === 'loot') {
+      return `<div class="sel-head"><span class="t">Saque no chão</span></div>${row('Contém:', bagChips(t.loot.items))}<div class="sel-hint">Colonos que passam por perto pegam (se tiverem espaço).</div>`;
+    }
+    return '';
+  }
+
+  // ---------- tooltip / mode hint ----------
+  tooltip(x, y, html) {
+    const el = $('tooltip');
+    if (!html) { el.classList.add('hidden'); return; }
+    if (html !== this._tipHtml) { el.innerHTML = html; this._tipHtml = html; }
+    el.classList.remove('hidden');
+    const w = el.offsetWidth, h = el.offsetHeight;
+    el.style.left = `${Math.min(window.innerWidth - w - 8, x + 16)}px`;
+    el.style.top = `${Math.min(window.innerHeight - h - 8, y + 18)}px`;
+  }
+  modeHint(text) {
+    $('mode-hint').classList.toggle('hidden', !text);
+    if (text) $('mode-hint').innerHTML = text;
+  }
+
+  // ---------- feed / chat / toasts ----------
   toast(text, kind = '') {
     const el = document.createElement('div');
     el.className = 'toast ' + kind;
@@ -172,114 +518,156 @@ export class Hud {
     setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 600); }, 4200);
   }
 
-  chatLine(name, text, sys = false) {
+  feed(html, cls = 'evt') {
     const el = document.createElement('div');
-    el.className = 'chat-line' + (sys ? ' sys' : '');
-    el.innerHTML = sys ? esc(text) : `<b>${esc(name)}:</b> ${esc(text)}`;
+    el.className = 'chat-line ' + cls;
+    el.innerHTML = html;
     const log = $('chat-log');
     log.append(el);
     while (log.children.length > 40) log.firstChild.remove();
-    setTimeout(() => el.classList.add('faded'), 12000);
+    setTimeout(() => el.classList.add('faded'), 14000);
+  }
+  chatLine(name, text) { this.feed(`<b>${esc(name)}:</b> ${esc(text)}`, ''); }
+
+  event(evt) {
+    const sw = (pid) => `<span class="sw" style="background:${esc(this.plotColor(pid))}"></span>`;
+    const me = this.me.plotId;
+    switch (evt.kind) {
+      case 'kill': {
+        const mineDied = evt.plotId === me, mineKilled = evt.byPlotId === me;
+        this.feed(`${sw(evt.plotId)}<b style="color:#fff">${esc(evt.unitName || 'Unidade')}</b> (${esc(this.landName(evt.plotId))}) caiu${evt.byPlotId != null ? ` em combate com ${esc(this.landName(evt.byPlotId))}` : ''}`, `evt ${mineDied ? 'bad' : mineKilled ? 'good' : ''}`);
+        if (mineDied) this.toast(`${evt.unitName || 'Uma unidade'} morreu.`, 'err');
+        break;
+      }
+      case 'raid': {
+        const items = bagPlain(evt.items);
+        const cls = evt.toPlotId === me ? 'bad' : evt.fromPlotId === me ? 'good' : '';
+        this.feed(`${sw(evt.fromPlotId)}${esc(cap(this.landName(evt.fromPlotId)))} saqueou ${esc(items)} de ${esc(this.landName(evt.toPlotId))}`, `evt ${cls}`);
+        if (evt.toPlotId === me) this.toast(`Sua terra foi saqueada: ${items}`, 'err');
+        break;
+      }
+      case 'destroyed':
+        this.feed(`${sw(evt.plotId)}${evt.what === 'station' ? 'Uma estação' : 'Uma peça'} de ${esc(this.landName(evt.plotId))} foi destruída`, `evt ${evt.plotId === me ? 'bad' : ''}`);
+        break;
+      case 'notice':
+        if (!evt.playerId || evt.playerId === this.me.id) { this.toast(evt.text, 'warn'); this.feed(esc(evt.text), 'evt warn'); }
+        break;
+      case 'join': if (evt.playerId !== this.me.id) this.feed(`${esc(evt.name)} entrou no mundo.`, 'sys'); break;
+      case 'leave': this.feed(`${esc(evt.name)} saiu.`, 'sys'); break;
+      case 'truce':
+        this.feed(`${sw(evt.plotId)}${esc(cap(this.landName(evt.plotId)))} ${evt.on ? 'entrou em trégua (dono ausente)' : 'saiu da trégua'}`, 'evt');
+        break;
+      case 'chat': this.chatLine(evt.name, evt.text); break;
+    }
   }
 
   setupChat(onSend) {
     const input = $('chat-input');
     input.addEventListener('keydown', (e) => {
       e.stopPropagation();
-      if (e.key === 'Enter') {
-        const v = input.value.trim();
-        if (v) onSend(v);
-        input.value = '';
-        this.closeChat();
-      } else if (e.key === 'Escape') {
-        input.value = '';
-        this.closeChat();
-      }
+      if (e.key === 'Enter') { const v = input.value.trim(); if (v) onSend(v); input.value = ''; this.closeChat(); }
+      else if (e.key === 'Escape') { input.value = ''; this.closeChat(); }
     });
     input.addEventListener('blur', () => this.closeChat());
   }
-  openChat() {
-    this.chatOpen = true;
-    $('chat').classList.add('open');
-    $('chat-input').focus();
+  openChat() { this.chatOpen = true; $('chat').classList.add('open'); $('chat-input').focus(); }
+  closeChat() { this.chatOpen = false; $('chat').classList.remove('open'); $('chat-input').blur(); }
+
+  // ---------- help ----------
+  _setupHelp() {
+    const close = () => { storage.flag('helpSeen', true); this.toggleHelp(false); };
+    $('help-close').onclick = close;
+    $('help-ok').onclick = close;
+    $('btn-help').onclick = () => this.toggleHelp($('help-card').classList.contains('hidden'));
   }
-  closeChat() {
-    this.chatOpen = false;
-    $('chat').classList.remove('open');
-    $('chat-input').blur();
+  toggleHelp(show) { $('help-card').classList.toggle('hidden', !show); }
+
+  // ---------- minimap ----------
+  _setupMinimap() {
+    const go = (e) => {
+      const r = this.minimap.getBoundingClientRect();
+      const k = GEO.SIZE / r.width;
+      this.a.lookAt((e.clientX - r.left) * k, (e.clientY - r.top) * k);
+    };
+    let drag = false;
+    this.minimap.addEventListener('pointerdown', (e) => { drag = true; go(e); this.minimap.setPointerCapture(e.pointerId); });
+    this.minimap.addEventListener('pointermove', (e) => { if (drag) go(e); });
+    this.minimap.addEventListener('pointerup', () => { drag = false; });
+    this.minimap.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
-  hurt() {
-    let el = $('hurt');
-    if (!el) {
-      el = document.createElement('div');
-      el.id = 'hurt';
-      Object.assign(el.style, { position: 'fixed', inset: '0', pointerEvents: 'none', transition: 'opacity .35s',
-        background: 'radial-gradient(ellipse at center, transparent 55%, rgba(255,30,40,.45))', opacity: '0' });
-      document.body.appendChild(el);
+  _plotImage(plot) {
+    const S = GEO.PLOT_SIZE, px = 4;
+    const c = document.createElement('canvas');
+    c.width = c.height = S * px;
+    const g = c.getContext('2d');
+    const crater = plot.public || plot.id === GEO.CRATER;
+    g.fillStyle = crater ? '#7d7266' : plot.ownerId ? '#78ad58' : '#97a283';
+    g.fillRect(0, 0, S * px, S * px);
+    const R = rules();
+    for (const p of plot.parts || []) {
+      g.save();
+      g.translate(p.x * px, p.z * px);
+      g.rotate(-((p.rot || 0) * Math.PI) / 180);
+      g.fillStyle = p.color || R?.MATERIALS?.[p.material]?.color || '#999';
+      g.globalAlpha = p.y > 1.6 ? 0.55 : 0.95;
+      g.fillRect((-p.sx / 2) * px, (-p.sz / 2) * px, p.sx * px, p.sz * px);
+      g.restore();
     }
-    el.style.transition = 'none';
-    el.style.opacity = '1';
-    requestAnimationFrame(() => { el.style.transition = 'opacity .45s'; el.style.opacity = '0'; });
+    g.globalAlpha = 1;
+    for (const s of plot.stations || []) {
+      const size = R?.STATIONS?.[s.type]?.size || [1, 1, 1];
+      g.save();
+      g.translate(s.x * px, s.z * px);
+      g.rotate(-((s.rot || 0) * Math.PI) / 180);
+      g.fillStyle = '#5a3d22';
+      g.fillRect((-size[0] / 2) * px, (-size[2] / 2) * px, size[0] * px, size[2] * px);
+      g.restore();
+    }
+    if (plot.ownerId && plot.stockpile) {
+      g.fillStyle = '#c9a66b';
+      g.beginPath(); g.arc(plot.stockpile.x * px, plot.stockpile.z * px, 1.4 * px, 0, 7); g.fill();
+    }
+    g.strokeStyle = crater ? '#ffd76a' : plot.ownerId ? plot.color || '#fff' : 'rgba(255,255,255,.25)';
+    g.lineWidth = plot.id === this.me.plotId ? 10 : 6;
+    g.strokeRect(0, 0, S * px, S * px);
+    this.plotImgs.set(plot.id, c);
   }
 
-  // ---------- minimapa ----------
-  drawMinimap(players, npcs, meId, camTarget, t) {
-    const C = this.config;
-    if (!C) return;
-    const g = this.mctx;
-    const W = this.minimap.width;
-    const k = W / this.worldSize;
-    g.imageSmoothingEnabled = false;
-    g.fillStyle = '#3c424c';
+  drawMinimap(nodes, units, viewQuad, t) {
+    const g = this.mctx, W = this.minimap.width, k = W / GEO.SIZE;
+    g.fillStyle = '#58743f';
     g.fillRect(0, 0, W, W);
     for (const [id, img] of this.plotImgs) {
-      const o = plotOrigin(C, id);
-      g.drawImage(img, o.x * k, o.z * k, C.PLOT_SIZE * k, C.PLOT_SIZE * k);
-      if (id === this.myPlotId) {
-        g.strokeStyle = '#39f0c8';
-        g.lineWidth = 2;
-        g.strokeRect(o.x * k - 1, o.z * k - 1, C.PLOT_SIZE * k + 2, C.PLOT_SIZE * k + 2);
-      }
+      const o = plotOrigin(id);
+      g.drawImage(img, o.x * k, o.z * k, GEO.PLOT_SIZE * k, GEO.PLOT_SIZE * k);
     }
-    for (const n of npcs) {
-      if (n.alive === false) continue;
-      g.fillStyle = n.hostile ? '#ff6b6b' : '#ffd36b';
+    const R = rules();
+    for (const n of nodes.values()) {
+      g.fillStyle = n.amount > 0 ? (R?.MATERIALS?.[R.NODES[n.type]?.gives]?.color || '#fff') : 'rgba(0,0,0,.25)';
+      if (n.type === 'tree' && n.amount > 0) g.fillStyle = '#2f6a2c';
       g.fillRect(n.x * k - 1.5, n.z * k - 1.5, 3, 3);
     }
-    let me = null;
-    for (const p of players) {
-      if (p.id === meId) { me = p; continue; }
-      if (p.alive === false) continue;
-      g.fillStyle = p.appearance?.color || '#fff';
-      g.beginPath(); g.arc(p.x * k, p.z * k, 3, 0, Math.PI * 2); g.fill();
-      g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 1; g.stroke();
+    for (const u of units) {
+      const mine = u.ownerId === this.me.id;
+      g.fillStyle = this.plotColor(u.plotId);
+      g.beginPath(); g.arc(u.x * k, u.z * k, mine ? 3.4 : 2.8, 0, 7); g.fill();
+      g.strokeStyle = mine ? '#ffffff' : 'rgba(0,0,0,.7)'; g.lineWidth = mine ? 1.5 : 1; g.stroke();
     }
-    if (me) {
-      const x = me.x * k, z = me.z * k, a = me.angle || 0;
-      g.save();
-      g.translate(x, z);
-      g.rotate(a);
-      g.fillStyle = '#ffffff';
-      g.strokeStyle = '#0b0f16';
-      g.lineWidth = 1.5;
-      g.beginPath(); g.moveTo(6, 0); g.lineTo(-4, -4); g.lineTo(-2, 0); g.lineTo(-4, 4); g.closePath();
-      g.fill(); g.stroke();
-      g.restore();
-      g.strokeStyle = `rgba(255,255,255,${0.35 + 0.25 * Math.sin(t * 4)})`;
-      g.beginPath(); g.arc(x, z, 7, 0, Math.PI * 2); g.stroke();
+    if (viewQuad.length === 4) {
+      g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2;
+      g.beginPath();
+      viewQuad.forEach((p, i) => (i ? g.lineTo(p.x * k, p.z * k) : g.moveTo(p.x * k, p.z * k)));
+      g.closePath(); g.stroke();
     }
   }
 
-  // ---------- painel "Conectar minha IA" ----------
+  // ---------- "Conectar minha IA" ----------
   _setupAiPanel() {
     $('btn-ai').onclick = () => this.toggleAi(true);
     $('ai-close').onclick = () => this.toggleAi(false);
     $('ai-panel').addEventListener('mousedown', (e) => { if (e.target.id === 'ai-panel') this.toggleAi(false); });
-    $('token-toggle').onclick = () => {
-      this.tokenRevealed = !this.tokenRevealed;
-      this._fillAiPanel();
-    };
+    $('token-toggle').onclick = () => { this.tokenRevealed = !this.tokenRevealed; this._fillAiPanel(); };
     for (const btn of document.querySelectorAll('[data-copy]')) {
       btn.onclick = async () => {
         const text = this.copyTexts?.[btn.dataset.copy] || '';
@@ -297,13 +685,10 @@ export class Hud {
       };
     }
   }
-
   _fillAiPanel() {
-    const origin = window.location.origin;
-    const url = `${origin}/mcp`;
-    const real = this.token || '';
-    // o token fica oculto em TODOS os blocos até o jogador pedir "Mostrar"; os botões
-    // Copiar sempre copiam o valor real.
+    const url = `${window.location.origin}/mcp`;
+    const real = this.me.token || '';
+    // the token stays masked in every block until "Mostrar"; Copiar always copies the real value
     const build = (token) => ({
       token,
       claude: `claude mcp add --transport http mundo-ia ${url} --header "Authorization: Bearer ${token}"`,
@@ -320,7 +705,9 @@ export class Hud {
     $('url-token').textContent = shown.urlToken;
     $('token-toggle').textContent = this.tokenRevealed ? 'Ocultar' : 'Mostrar';
   }
-
   toggleAi(show) { $('ai-panel').classList.toggle('hidden', !show); }
   get aiOpen() { return !$('ai-panel').classList.contains('hidden'); }
 }
+
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+export { GAME_NAME };

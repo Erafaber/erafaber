@@ -18,54 +18,86 @@
 <body>
   <div id="game"></div>
   <div id="labels"></div>
+  <div id="selbox" class="hidden"></div>
+  <div id="tooltip" class="hidden"></div>
 
-  <!-- HUD -->
   <div id="hud" class="hidden">
-    <div id="hud-top-left" class="panel">
-      <div class="me-row">
-        <span id="me-swatch" class="swatch"></span>
-        <span id="me-name">—</span>
-        <span id="me-plot" class="muted"></span>
+    <!-- Minha terra -->
+    <div id="land-card" class="panel">
+      <div class="land-head">
+        <span id="land-swatch" class="swatch"></span>
+        <div class="land-title">
+          <div id="land-name">—</div>
+          <div id="land-era" class="muted"></div>
+        </div>
+        <button id="btn-home" class="btn btn-icon" title="Ir para a minha terra (H)">⌂</button>
       </div>
-      <div class="hp-bar"><div id="hp-fill"></div><span id="hp-text">100</span></div>
-      <div class="stats">
-        <span title="Abates">⚔ <b id="st-kills">0</b></span>
-        <span title="Mortes">☠ <b id="st-deaths">0</b></span>
-        <span title="Pontos">★ <b id="st-score">0</b></span>
+      <div class="cap-row">
+        <span class="muted">Estoque</span>
+        <div class="cap-bar"><div id="cap-fill"></div></div>
+        <span id="cap-text" class="mono">0/0</span>
       </div>
-      <div id="location" class="muted"></div>
-      <!-- no painel do canto, para não cobrir a placa do terreno ao norte -->
+      <div id="stock-grid"></div>
+      <div class="land-stats">
+        <span id="st-tool" title="Melhor ferramenta no estoque: todos os colonos trabalham com ela"></span>
+        <span id="st-house" title="Colonos / lugares para morar"></span>
+        <span id="st-units" title="Unidades / máximo"></span>
+      </div>
+      <div id="next-goal" class="next-goal"></div>
+    </div>
+
+    <!-- Barra de ferramentas -->
+    <div id="toolbar" class="panel">
+      <button class="tb" data-tab="passos"><b>Próximos passos</b></button>
+      <button class="tb" data-tab="fabricar">Fabricar</button>
+      <button class="tb" data-tab="recrutar">Recrutar</button>
+      <button class="tb" data-tab="estacoes">Estações</button>
+      <button class="tb" data-tab="mercado">Mercado <span id="market-count" class="pill hidden">0</span></button>
+      <span class="tb-sep"></span>
       <button id="btn-ai" class="btn btn-accent">✦ Conectar minha IA</button>
+      <button id="btn-help" class="tb" title="Como jogar">?</button>
+    </div>
+    <div id="mode-hint" class="hidden"></div>
+
+    <!-- Painel lateral (abas) -->
+    <div id="drawer" class="panel hidden">
+      <div class="drawer-head"><span id="drawer-title"></span><button class="close" id="drawer-close" aria-label="Fechar">×</button></div>
+      <div id="drawer-body"></div>
     </div>
 
-    <div id="hud-top-right">
-      <div id="scoreboard" class="panel">
-        <div class="panel-title">Placar</div>
-        <table><thead><tr><th>Jogador</th><th title="Abates">⚔</th><th title="Mortes">☠</th><th title="Pontos">★</th></tr></thead>
-          <tbody id="score-body"></tbody></table>
-      </div>
-      <div id="killfeed"></div>
-    </div>
+    <!-- Seleção / inspeção -->
+    <div id="selection" class="panel hidden"></div>
 
-    <div id="toasts"></div>
-
+    <!-- Registro de eventos + chat -->
     <div id="chat">
       <div id="chat-log"></div>
       <input id="chat-input" maxlength="200" placeholder="Enter para conversar…" autocomplete="off">
     </div>
 
     <div id="minimap-wrap" class="panel">
-      <canvas id="minimap" width="200" height="200"></canvas>
+      <canvas id="minimap" width="360" height="360"></canvas>
     </div>
 
-    <div id="help" class="muted">WASD mover · mouse mira · clique atira · roda: zoom · Enter: chat</div>
-
-    <div id="death" class="hidden">
-      <div class="death-title">Você foi abatido</div>
-      <div id="death-by" class="death-sub"></div>
-      <div id="death-timer" class="death-timer">3</div>
+    <!-- Cartão de ajuda -->
+    <div id="help-card" class="panel hidden">
+      <button class="close" id="help-close" aria-label="Fechar">×</button>
+      <h3>Como jogar</h3>
+      <p class="muted">Você comanda uma <b>terra</b>, não um personagem. Seus colonos coletam materiais; com eles você fabrica, constrói e defende. Sua IA (via MCP) projeta e ergue as construções.</p>
+      <ul>
+        <li><kbd>Clique</kbd> num colono para selecionar · <kbd>arraste</kbd> para selecionar vários · <kbd>Ctrl+A</kbd> todos</li>
+        <li><kbd>Clique direito</kbd> dá a ordem certa para o que está sob o cursor:
+          <span class="ord gather">árvore/rocha → coletar</span>
+          <span class="ord move">chão → mover</span>
+          <span class="ord attack">inimigo/parede → atacar</span>
+          <span class="ord raid">estoque alheio → saquear</span>
+          <span class="ord home">seu estoque → voltar</span></li>
+        <li><kbd>WASD</kbd>/setas ou bordas da tela movem a câmera · <kbd>roda</kbd> zoom · <kbd>botão do meio</kbd> arrasta · <kbd>H</kbd> sua terra</li>
+        <li>Comece pelo painel <b>Próximos passos</b>: ele mostra o que dá para fazer agora e o que falta.</li>
+      </ul>
+      <button id="help-ok" class="btn btn-accent">Entendi</button>
     </div>
 
+    <div id="toasts"></div>
     <div id="conn" class="hidden">Reconectando…</div>
   </div>
 
@@ -73,7 +105,7 @@
   <div id="login" class="overlay">
     <div class="login-card">
       <div class="logo">MUNDO<span>IA</span></div>
-      <p class="tagline">Um mundo aberto PvP onde cada jogador constrói o próprio terreno com a sua IA.</p>
+      <p class="tagline">Comande uma pequena terra: seus colonos coletam, sua IA constrói, e você negocia, defende e saqueia.</p>
       <form id="login-form">
         <label for="name-input">Seu nome</label>
         <input id="name-input" maxlength="20" placeholder="Ex.: Ana" autocomplete="off" required>
@@ -89,7 +121,7 @@
     <div class="ai-card">
       <button class="close" id="ai-close" aria-label="Fechar">×</button>
       <h2>Conectar minha IA</h2>
-      <p class="muted">Sua IA constrói no <b>seu terreno</b> pelo servidor MCP do jogo. Use o token abaixo — ele é a sua identidade, não compartilhe.</p>
+      <p class="muted">Sua IA administra <b>a sua terra</b> pelo servidor MCP do jogo: projeta e constrói casas, muralhas e torres com peças livres, fabrica, dá ordens aos colonos e negocia. Use o token abaixo — ele é a sua identidade, não compartilhe.</p>
 
       <div class="field">
         <div class="field-head"><span>Seu token</span>
@@ -118,11 +150,11 @@
       <div class="field">
         <div class="field-head"><span>Ideias de pedidos para a sua IA</span></div>
         <ul class="examples">
-          <li>“Construa um castelo com torres e dois guardas.”</li>
-          <li>“Faça um labirinto de pedra com um prêmio de 50 pontos no centro.”</li>
-          <li>“Crie um lago com uma ilha no meio e um slime amigável que diz olá.”</li>
-          <li>“Monte uma arena com lava nas bordas e uma zona de cura no meio.”</li>
-          <li>“Deixe meu personagem um robô dourado com coroa.”</li>
+          <li>“Veja o que minha terra tem e construa uma cabana de madeira com telhado e porta para os colonos.”</li>
+          <li>“Monte uma muralha de pedra em volta do estoque, com um portão, gastando o mínimo de material.”</li>
+          <li>“O que falta para eu ter uma fornalha? Mande os colonos coletarem o que falta.”</li>
+          <li>“Faça uma torre de vigia de tijolos com janelas de vidro e salve como projeto para vender.”</li>
+          <li>“Ofereça 20 tábuas no mercado em troca de ferro.”</li>
         </ul>
       </div>
     </div>

@@ -1,237 +1,321 @@
-# Mundo IA — especificação do protótipo (contrato entre módulos)
+# Spec v2 — land control (contract between modules)
 
-Mundo aberto PvP no navegador. Cada jogador recebe um **terreno** limitado e constrói nele
-usando a **própria IA** (Claude Code, Codex ou qualquer cliente MCP), que se conecta ao
-servidor MCP do jogo. Câmera vista de cima, renderização 3D (Three.js).
+Working title: "Mundo IA" (will be renamed; keep the name in one constant per module).
 
-Este arquivo é o contrato. Cada módulo é escrito por um agente diferente, em paralelo:
-**siga os nomes, formatos e assinaturas daqui exatamente**. Se algo estiver ambíguo, escolha
-a opção mais simples e registre em `NOTES.md` (uma linha por decisão).
+A browser open-world strategy game. Each player **controls a land**, not a character: a
+small fixed plot with natural resources and a few settlers. The player gives orders to
+settlers; the player's **own AI** (Claude Code, Codex, any MCP client) connects to the
+game's MCP server to design and build structures out of free-form parts, run the economy
+and trade. Lands fight each other with soldiers, raids and walls. Top-down 3D (Three.js).
 
-## Stack e regras gerais
+Design pillars — every decision must respect them:
+1. **No blocks.** Structures are free-form parts (shape, size, position, rotation, material).
+2. **Everything costs real materials** gathered by settlers from nodes (trees, rocks, veins).
+3. **Progression is only real-world logic.** No levels, no XP, no artificial unlocks: what a
+   land can do depends on what exists on it (tools → workbench → kiln → furnace → iron),
+   on material strength (height) and on physical support.
+4. **The land is small and fixed.** Trees, workshops, houses and walls compete for the same ground.
+5. **Anything can be traded**: materials, tools, weapons, coins and blueprints (AI-made designs).
+6. **The AI never sends executable code.** Everything is declarative, validated and limited.
 
-- Node 26, ESM (`"type": "module"`), JavaScript puro, sem etapa de build, sem TypeScript.
-- Dependências já instaladas: `express@5`, `ws@8`, `zod@4`, `three@0.187`,
-  `@modelcontextprotocol/server@2`, `@modelcontextprotocol/node@2`. Não adicione outras
-  dependências de runtime.
-- Texto visível ao jogador em **português**. Descrições das ferramentas MCP e mensagens de
-  erro para a IA em **inglês**. Identificadores de código em inglês.
-- Segurança: a IA do jogador **nunca** envia código executável. Tudo é declarativo (blocos,
-  NPCs com comportamentos pré-definidos, gatilhos com efeitos pré-definidos), validado e
-  limitado por terreno. O servidor é a autoridade de tudo.
-- Porta: `process.env.PORT || 3000`. Arquivo de dados: `process.env.DATA_FILE || data/world.json`.
+This file plus `server/rules.js` and `server/config.js` (both already written — read them,
+import from them, do not duplicate their numbers) are the contract. Modules are written by
+different agents in parallel: follow names, formats and signatures exactly. If something is
+ambiguous choose the simplest option and append one line to `NOTES.md` (start a new section
+`## v2`; the lines above it describe the old version and are obsolete).
 
-## Arquivos e donos
+## Stack and general rules
 
-| Arquivo | Conteúdo |
+- Node 26, ESM, plain JavaScript, no build step. Installed deps: `express@5`, `ws@8`,
+  `zod@4`, `three@0.187`, `@modelcontextprotocol/server@2`, `@modelcontextprotocol/node@2`.
+  No new runtime dependencies.
+- Player-facing text in **Portuguese**. Code, comments, docs, MCP descriptions and error
+  messages for the AI in **English**.
+- The existing code is version 1 (block world with avatars). Reuse what still fits (HTTP/WS
+  plumbing, MCP plumbing, auth, rate limits, rendering setup, HUD style) and delete what does
+  not. No v1 concept survives: blocks, avatars, player HP, triggers, NPC defs.
+- Port `process.env.PORT || 3000`. Data file `process.env.DATA_FILE || data/world.json`
+  (format `version: 2`; a v1 file is renamed to `*.v1.bak` and ignored).
+
+## Files and owners
+
+| File | Content |
 |---|---|
-| `server/config.js` | Constantes (abaixo). |
-| `server/world.js` | Classe `World`: estado, simulação, edição de terreno, persistência. |
-| `server/mcp.js` | `handleMcpRequest(world, req, res)`: servidor MCP sem estado. |
-| `server/index.js` | Express + WebSocket + laço de tick. Liga tudo. |
-| `client/index.html`, `client/style.css`, `client/*.js` | Cliente Three.js. |
-| `test/*.test.js` | Testes com `node:test` (`npm test`). |
-| `README.md` | Como rodar, jogar e conectar a IA. |
+| `server/rules.js`, `server/config.js` | Written. Rules data + pure helpers; world constants. |
+| `server/nav.js` | `NavGrid`: obstacle grid + A* pathfinding. Pure, no game knowledge. |
+| `server/market.js` | `Market`: offers with escrow, blueprints. |
+| `server/world.js` (+ `server/units.js` if split) | `World`: state, simulation, land editing, persistence. |
+| `server/mcp.js` | `handleMcpRequest(world, req, res)`. |
+| `server/index.js` | Express + WebSocket + tick loop. |
+| `client/*` | Three.js client. |
+| `test/*.test.js` | `node:test` (`npm test`). |
+| `README.md`, `CONTRIBUTING.md`, `LICENSE` | English docs, MIT. |
 
-## Constantes (`server/config.js`, export nomeado `CONFIG`)
+## Map
+
+`WORLD_SIZE` 192. 5×5 plots of 24×24 separated by 12-wide **wild** strips. Plot 12 (centre)
+is the **crater**: public, unclaimable, holds gold/crystal. The other 24 are lands, one per
+player. World coordinates: `x`,`z` in `[0, 192)`, `y` up. **Local** coordinates of a land:
+`x`,`z` in `[0, 24]` (decimals allowed), origin at `plotOrigin(id)`. All land editing (and
+MCP) uses local coordinates; units, nodes, shots and loot use world coordinates.
+
+## Data model
 
 ```js
-export const CONFIG = {
-  GRID: 5,            // 5x5 terrenos
-  PLOT_SIZE: 24,      // lado do terreno, em tiles (1 tile = 1 unidade)
-  ROAD: 6,            // largura das ruas (área pública) entre terrenos e na borda
-  MAX_HEIGHT: 12,     // y válido dos blocos: 0..11
-  MAX_BLOCKS: 6000,   // por terreno
-  MAX_NPCS: 12,       // por terreno
-  MAX_TRIGGERS: 16,   // por terreno
-  TICK_HZ: 20,
-  PLAYER: { RADIUS: 0.4, SPEED: 7, MAX_HP: 100, RESPAWN_S: 3, INVULN_S: 2 },
-  SHOT:   { SPEED: 22, DAMAGE: 20, COOLDOWN_S: 0.35, RANGE: 18, RADIUS: 0.2 },
-  NPC:    { RESPAWN_S: 15, MAX_HP: 500, MAX_DAMAGE: 40, MAX_SPEED: 8 },
-  BLOCK_TYPES: { grass:'#5a9e4b', dirt:'#8a5a3c', stone:'#8d9199', wood:'#a9773f',
-                 brick:'#b5523f', sand:'#e3d39a', water:'#3f8fd8', glass:'#bfe6f2',
-                 gold:'#f2c230', lava:'#f25c1f', snow:'#f4f7fb', metal:'#5c6570',
-                 leaves:'#3f7d3a', neon:'#39f0c8' },
-};
-// WORLD_SIZE = GRID*PLOT_SIZE + (GRID+1)*ROAD = 156
+plot = { id, ownerId|null, ownerName|null,
+  name, description,                 // <=40 / <=300 chars
+  color,                             // '#rrggbb' banner colour; the land's units wear it
+  stockpile: {x, z},                 // local; where settlers deliver and raiders steal (default 12,12)
+  parts: [part], stations: [station],
+  truce: bool, era: string }         // era = eraOf(...) from rules.js (display only)
+
+part = { id, shape, material,        // keys of SHAPES / PART_MATERIALS
+  x, y, z,                           // local; bottom-centre of the bounding box
+  sx, sy, sz,                        // bounding box size, PART.MIN_SIZE..MAX_SIZE
+  rot,                               // yaw in degrees
+  gate: bool,                        // a door: the owner's units walk through, everyone else is blocked
+  color: '#rrggbb'|null,             // optional paint, free
+  hp, maxHp }                        // maxHp = partCost * STRENGTH[material]
+
+station = { id, type, x, z, rot (0|90|180|270), hp, text? }   // footprint = STATIONS[type].size, centred at x,z
+
+node = { id, type, x, z, amount, max, plotId|null, planted: bool }   // world coords; amount 0 = depleted (stump), regrows
+
+unit = { id, kind: 'settler'|'animal'|'ballista', plotId, ownerId, name,
+  x, z, angle, hp, maxHp,
+  weapon: null|'bow'|'crossbow',     // settlers only
+  carry: {item: n},                  // total <= UNITS[kind].carry
+  order: order, state: string }      // state: short machine word for the UI ('walking','harvesting','hauling','fighting','raiding','blocked','idle'...)
+
+order = {type:'idle'} | {type:'move', x, z} | {type:'gather', nodeId}
+      | {type:'guard', x, z} | {type:'attack', target:{kind:'unit'|'part'|'station', id, plotId?}}
+      | {type:'raid', plotId} | {type:'home'}          // world coords
+
+shot = { id, x, z, ownerPlotId }           loot = { id, x, z, items }
+
+// private to its owner
+land = { stock: {item: n}, cap, toolTier, housing, blueprints: [{id, name, author, partCount, cost}], stats: {kills, losses, raided, stolen} }
+offer = { id, sellerId, sellerName, give: {items, blueprints:[{id,name,partCount,cost}]}, want: {items}, to: playerName|null, createdAt }
 ```
 
-Também exporte `WORLD_SIZE` e `plotOrigin(index)` → `{x, z}` (canto de menor x/z do terreno;
-`index = row*GRID + col`, origem = `ROAD + col*(PLOT_SIZE+ROAD)`, idem para z com `row`).
+## Rules of the simulation
 
-## Modelo de dados
+**Parts.** Placement is atomic per call (all or nothing). Each part must: lie fully inside
+the land (its rotated footprint) and not overlap the stockpile spot (1.5 radius) at ground
+level; respect `MAX_TOP[material]`; be **supported**: `y <= 0.05` or `y` within
+`PART.SUPPORT_GAP` of the top of an existing part (or an earlier part in the same call)
+whose footprint overlaps its own; total parts `<= PART.MAX_PER_PLOT`. Cost =
+`partCost(part)` units of its material from the stockpile; on failure the error says exactly
+what is missing (`bagMissing`). Removing refunds `PART.REFUND`. When a part disappears
+(removed or destroyed) parts left without support collapse too (same refund rule when the
+owner removed it, no refund when destroyed). A part blocks units and shots only if its
+vertical span overlaps `(SOLID_MIN_Y, SOLID_MAX_Y)`. Solid parts may not be placed on top
+of a unit, node or station.
 
-Coordenadas do mundo: `x` e `z` em `[0, WORLD_SIZE)`, `y` para cima. Coordenadas **locais**
-do terreno: `x`,`z` em `0..23`, `y` em `0..11`. Toda a API de edição (e as ferramentas MCP)
-usa coordenadas locais; estado dinâmico (jogadores, NPCs, tiros) usa coordenadas do mundo.
+**Stations.** Cost from the stockpile, `max` per land, footprint must be free and inside the
+land. Enable recipes (`RECIPES[..].station`), storage (crates), housing (beds), healing
+(campfire), traps, signs. Crafting is instant: needs the station on the land and the inputs
+in stock; outputs must fit the storage cap.
+
+**Stock.** One stockpile per land, capacity `storageCap(stations)` total units. Deliveries
+that do not fit stay in the settler's hands (it waits at the pile, state `'full'`).
+
+**Nodes.** Each land gets `START.NODES` at claim, placed at random free spots away from the
+stockpile. Wild strips and the crater get `WILD` nodes at world creation. A settler within
+`HARVEST.REACH` takes 1 unit every `HARVEST.intervalS(toolTier(landStock), node.tool)`; the
+land needs `toolTier >= node.tool`. Depleted nodes regrow after `regrowS`. The owner may
+remove a node on their land for good (frees the ground) or plant trees (`PLANT_TREE_COST`,
+limit `MAX_NODES_PER_PLOT`).
+
+**Units.** A land starts with `START.SETTLERS` settlers near its stockpile. Recruiting costs
+`UNITS[kind].cost`; settlers also need housing: `count < BASE_HOUSING + beds`.
+`UNITS.MAX_PER_LAND` total. Units walk with pathfinding around solid parts, stations and
+solid nodes; gates let only their owner's units through. Units do not collide with each
+other. Animals never leave their land; ballistas never move.
+- `gather`: walk to node → harvest until hands full or node empty → walk to own stockpile →
+  deliver → repeat. If the node is depleted, switch to the nearest non-empty node of the same
+  type within 14 units, else go idle. Any node in the world may be targeted (expeditions).
+- `raid`: walk to that land's stockpile; within `RAID.REACH` grab up to `carry` units
+  (highest material tier first) straight out of its stock; then go home and deliver. If the
+  way is walled off the unit walks as close as it can and stops (`state: 'blocked'`): the
+  player must break a wall first (`attack` a part).
+- `attack`: chase and hit a unit, part or station with the unit's weapon (`WEAPONS`; bare
+  hands if none). Ranged weapons fire shots that solid parts stop.
+- `guard`: stand at a point and attack any foreign unit within `UNITS.AGGRO`.
+- Automatic defence: on its own land, every armed settler that is idle or guarding, every
+  animal and every ballista attacks foreign units on that land. Any unit that is hit and has
+  a ranged weapon or is in melee range fights back.
+- Death is permanent; everything carried (and the weapon) drops as loot for `LOOT_TTL_S`.
+  Settlers walking within 1 unit of loot pick it up while they have room. A land with zero
+  settlers receives one free wanderer after `WANDERER_S`.
+- Own units regenerate `HOME_REGEN` hp/s on their land; campfires add their heal.
+- Spike traps hurt foreign units stepping on them.
+
+**Truce.** A land is *online* while its owner has an open WebSocket or made an MCP call in
+the last 5 minutes. `TRUCE.OFFLINE_S` after going offline the land enters truce: its parts,
+stations, stock and units standing on it cannot be damaged or raided, foreign units cannot
+harvest its nodes, and its own units finish their trip, go home and idle. Units still
+abroad are vulnerable until they get home.
+
+**Trade.** See Market. Offers are escrowed from the seller's stock when created. A blueprint
+is a saved design (parts relative to their bounding corner); selling one gives the buyer a
+copy and the seller keeps theirs. Placing a blueprint costs its materials like any parts.
+
+## `server/nav.js`
 
 ```js
-// Terreno (estático; muda só por edição)
-plot = {
-  id,                 // 0..24
-  ownerId,            // id do jogador ou null
-  ownerName,          // string ou null
-  title, description, // texto livre definido pelo dono (≤60 / ≤300 chars)
-  spawn: {x, z},      // local; padrão centro (12,12)
-  blocks: [[x, y, z, kind], ...],  // kind = nome em BLOCK_TYPES ou cor '#rrggbb'
-  npcs: [npcDef, ...],
-  triggers: [trigger, ...],
+export class NavGrid {
+  constructor({ size, cell = 0.5 })
+  // Replace every obstacle of one group ('plot:7', 'nodes', ...). Shapes, world coords:
+  //   {type:'obb', x, z, hx, hz, rot /*deg*/, gateOf?: plotId} | {type:'circle', x, z, r, gateOf?: plotId}
+  // `inflate` grows every shape (unit radius). A cell covered by a non-gate shape is blocked for
+  // everyone; a cell covered only by gate shapes is open to units of that plot.
+  setGroup(groupId, shapes, inflate = 0.3)
+  isBlocked(x, z, passGatesOf = null)              // → bool (outside the world = blocked)
+  lineClear(x1, z1, x2, z2, passGatesOf = null)    // → bool
+  nearestFree(x, z, passGatesOf = null)            // → {x, z}
+  // A* (8-neighbour, no corner cutting), smoothed with lineClear. If `to` is unreachable the
+  // path leads to the reachable cell closest to it and `reached` is false.
+  findPath(from, to, { passGatesOf = null, maxExpand = 30000 } = {})   // → { points: [{x,z}...], reached: bool }
 }
-npcDef = { id, name, kind,        // kind: 'humanoid' | 'slime' | 'turret' | 'animal'
-  color,                          // '#rrggbb'
-  x, z,                           // posição inicial local
-  behavior,                       // 'idle' | 'wander' | 'patrol' | 'guard'
-  patrol: [{x,z}, ...],           // local; usado por 'patrol' (≤8 pontos)
-  hp, damage, speed, range,       // range: alcance de ataque (1.2 = corpo a corpo; >2 = atira)
-  hostile,                        // true: ataca visitantes (não o dono) dentro do terreno
-  dialogue }                      // fala mostrada quando um jogador chega perto (≤140 chars)
-trigger = { id, name, x, z, w, d, // retângulo local no chão
-  color,
-  appliesTo,                      // 'everyone' | 'owner' | 'visitors'
-  cooldownS,                      // por jogador, ≥0.5
-  effects: [ {type:'heal', amount} | {type:'damage', amount}
-           | {type:'teleport', x, z}        // local, dentro do mesmo terreno
-           | {type:'message', text}
-           | {type:'score', amount}         // soma pontos ao jogador (1..100)
-           | {type:'speed', multiplier, seconds} ] }  // 0.5..2, ≤10s
-
-// Jogador
-player = { id, token, name, plotId, x, z, angle, hp, alive, kills, deaths, score,
-  appearance: { color:'#rrggbb', shape:'humanoid'|'robot'|'blob', hat:'none'|'cone'|'crown'|'horns', scale:0.8..1.3 },
-  online }
 ```
+Must be fast: typed arrays, a binary heap, no per-call allocation proportional to the grid
+(384×384 cells). `setGroup` only re-rasterizes the cells of that group.
 
-Regras de simulação:
-- Colisão: um tile com bloco em `y=0` ou `y=1` é sólido para jogadores, NPCs e tiros.
-  Blocos `water` e `lava` não bloqueiam; `lava` causa 15 de dano/s a quem está em cima.
-- Movimento: o cliente manda só intenção (`mx`,`mz` normalizados, `angle`, `fire`); o
-  servidor move. Fora do mundo não passa.
-- Tiro: sai na direção `angle`, some ao bater em bloco sólido, jogador, NPC ou no alcance.
-  Dano do jogador mata NPCs; NPC morto reaparece em `RESPAWN_S`.
-- PvP vale em todo o mundo, **exceto**: o dono dentro do próprio terreno não sofre dano de
-  NPCs/gatilhos próprios (sofre de outros jogadores normalmente).
-- Morte: +1 kill para quem matou, reaparece no `spawn` do próprio terreno após `RESPAWN_S`,
-  com `INVULN_S` de invulnerabilidade.
-- NPCs nunca saem do próprio terreno. `guard` fica parado e ataca; `wander` anda ao acaso;
-  `patrol` segue os pontos; qualquer um com `hostile:true` persegue/ataca visitantes vivos
-  dentro do terreno (turret não se move).
+## `server/market.js`
+
+```js
+import { EventEmitter } from 'node:events';
+export class Market extends EventEmitter {        // emits 'change' after any mutation
+  // host = { getStock(playerId) → mutable bag, getCap(playerId) → number, getName(playerId) → string,
+  //          findPlayerByName(name) → playerId|null, newId(prefix) → string, stockChanged(playerId) }
+  constructor(host)
+  saveBlueprint(playerId, name, parts)   // parts: [{shape,material,x,y,z,sx,sy,sz,rot,gate,color}] → blueprint {id,name,author,ownerId,parts,partCount,cost}
+  listBlueprints(playerId)               // → [blueprint without parts]
+  getBlueprint(playerId, blueprintId)    // → blueprint (throws if not owned)
+  deleteBlueprint(playerId, blueprintId)
+  createOffer(playerId, { give: {items?, blueprints?: [id]}, want: {items?}, to?: playerName })   // → offer (escrows items)
+  acceptOffer(playerId, offerId)         // atomic swap; checks buyer stock and both storage caps; → offer
+  cancelOffer(playerId, offerId)         // seller, or the `to` player (decline); refunds escrow
+  listOffers()                           // → [offer]
+  toJSON() / load(data)
+}
+```
+`give` and `want` cannot both be empty (a gift needs `to`). Max 20 open offers per player.
+Errors are `Error` with a clear English message.
 
 ## `server/world.js`
 
 ```js
-import { EventEmitter } from 'node:events';
 export class World extends EventEmitter {
-  constructor({ dataFile = null } = {})   // dataFile null = sem persistência (testes)
-  load()                                  // lê dataFile se existir
-  save()                                  // grava dataFile (síncrono, atômico via rename)
-  // jogadores
-  join(name, token = null)   // → player. Com token válido retoma; senão cria jogador,
-                             //   gera token (crypto.randomUUID) e reivindica um terreno livre.
-                             //   Lança Error('WORLD_FULL') se não houver terreno.
-  getPlayerByToken(token)    // → player | null
-  setOnline(playerId, online)
-  setInput(playerId, { mx, mz, angle, fire })
-  tick(dt)                   // avança a simulação dt segundos
-  // leitura
-  staticState()              // → { config: CONFIG, worldSize, plots: [plot...] }
-  dynamicState()             // → { players:[{id,name,plotId,x,z,angle,hp,alive,invuln,kills,deaths,score,appearance}],
-                             //     npcs:[{id,plotId,x,z,angle,hp,maxHp,alive}],
-                             //     shots:[{id,x,z,ownerId}] }   (só jogadores online)
-  getPlot(plotId)            // → plot
-  // edição — todas recebem playerId, só agem no terreno DELE, validam tudo e
-  // lançam Error com mensagem clara em inglês quando inválido.
-  placeBlocks(playerId, blocks)            // blocks: [{x,y,z,kind}]  → { placed, total }
-  fillBox(playerId, {x1,y1,z1,x2,y2,z2,kind, hollow=false})  → { placed, total }
-  removeBox(playerId, {x1,y1,z1,x2,y2,z2}) → { removed, total }
-  clearPlot(playerId, { blocks=true, npcs=true, triggers=true }) → { ok:true }
-  spawnNpc(playerId, npcInput)             → npcDef
-  updateNpc(playerId, npcId, patch)        → npcDef
-  removeNpc(playerId, npcId)               → { ok:true }
-  createTrigger(playerId, triggerInput)    → trigger
-  removeTrigger(playerId, triggerId)       → { ok:true }
-  setPlotInfo(playerId, { title, description, spawn }) → plot (sem blocks)
-  setAppearance(playerId, appearancePatch) → appearance
+  constructor({ dataFile = null, seed = 1 } = {})    // null = no persistence (tests)
+  load()  save()
+  market                                              // Market instance
+  nav                                                 // NavGrid instance
+  join(name, token = null)        // → player {id, token, name, plotId}; new players claim a free land ('WORLD_FULL')
+  getPlayerByToken(token)
+  setOnline(playerId, online)     // WebSocket presence
+  touch(playerId)                 // MCP activity (counts as online for 5 min)
+  tick(dt)
+  // reads
+  staticState()                   // { worldSize, plots: [plot], nodes: [node] }
+  dynamicState()                  // { units: [unit], shots: [shot], loot: [loot] }
+  landState(playerId)             // private `land` object
+  getPlot(plotId)
+  // land editing: all take playerId, act only on THAT player's land, validate everything,
+  // throw Error with a clear English message
+  placeParts(playerId, parts, { dryRun = false } = {})   // → { placed, cost: bag, missing: bag, ids }
+  removeParts(playerId, { ids, box })                    // → { removed, collapsed, refund: bag }
+  buildStation(playerId, { type, x, z, rot = 0, text })  // → station
+  removeStation(playerId, stationId)
+  craft(playerId, recipe, times = 1)                     // → { made: bag }
+  recruit(playerId, kind, { x, z } = {})                 // → unit
+  dismissUnit(playerId, unitId)
+  equipUnit(playerId, unitId, weapon)                    // weapon: 'bow'|'crossbow'|null (swaps with stock)
+  orderUnits(playerId, unitIds, order)                   // → { ordered }
+  plantTree(playerId, { x, z })                          // → node
+  removeNode(playerId, nodeId)
+  setLandInfo(playerId, { name, description, color, stockpile })
+  saveBlueprint(playerId, name, partIds = null)          // null = whole land; delegates to market
+  placeBlueprint(playerId, blueprintId, { x, z, rot = 0, dryRun = false })   // rot multiple of 90
 }
 ```
+Events: `'plot'(plot)` (debounced ~100 ms per plot), `'nodes'([node | {id, removed:true}])`,
+`'land'(playerId)` (that land's private state changed), `'market'()`,
+`'event'(evt)` with `kind`: `'kill'` {unitId, unitName, plotId, byPlotId}, `'hit'` {x, z,
+amount}, `'raid'` {fromPlotId, toPlotId, items}, `'destroyed'` {plotId, what:'part'|'station'},
+`'notice'` {playerId, text} (Portuguese, only for that player: e.g. "Sua terra está sendo
+atacada", "Estoque cheio"), `'join'|'leave'` {playerId, name}, `'truce'` {plotId, on}.
 
-Eventos emitidos (o `index.js` repassa aos clientes):
-- `'plot'` `(plot)` — terreno mudou (com debounce interno de ~100 ms por terreno; envia o terreno inteiro).
-- `'event'` `(evt)` — `{kind:'kill', killerId, killerName, victimId, victimName}`,
-  `{kind:'hit', targetType:'player'|'npc', targetId, x, z, amount}`,
-  `{kind:'message', playerId, text}` (só para aquele jogador: gatilho ou fala de NPC),
-  `{kind:'join'|'leave', playerId, name}`.
+## WebSocket protocol (`/ws`, JSON)
 
-Persistência: salva terrenos e jogadores (inclusive token, kills, score, aparência); não
-salva tiros nem estado momentâneo. `index.js` chama `save()` a cada 10 s e no SIGINT/SIGTERM.
+Client → server: `{t:'join', name, token?}` then any of
+`{t:'order', unitIds, order}`, `{t:'craft', recipe, times}`, `{t:'recruit', kind}`,
+`{t:'equip', unitId, weapon}`, `{t:'station', type, x, z, rot, text?}`,
+`{t:'removeStation', id}`, `{t:'dismiss', unitId}`,
+`{t:'market', op:'offer'|'accept'|'cancel', ...}`, `{t:'chat', text}`.
+A failed command answers `{t:'error', message}` (Portuguese where the player can fix it).
 
-## Protocolo WebSocket (`/ws`, JSON)
+Server → client: `{t:'welcome', you:{id, token, plotId}, rules: RULES, world: staticState(), land, offers}`,
+`{t:'state', ...dynamicState()}` at `TICK_HZ`, `{t:'plot', plot}`, `{t:'nodes', nodes}`,
+`{t:'land', land}` (owner only), `{t:'market', offers}`, `{t:'event', ...evt}`,
+`{t:'error', message}`.
 
-Cliente → servidor:
-- `{t:'join', name, token?}` — primeira mensagem. Token vem do `localStorage`.
-- `{t:'input', mx, mz, angle, fire}` — a cada mudança, no máximo 30/s.
-- `{t:'chat', text}` — ≤200 chars.
+## HTTP (`server/index.js`)
 
-Servidor → cliente:
-- `{t:'welcome', you:{id, token, plotId}, world: staticState()}`
-- `{t:'state', ...dynamicState()}` — 20 Hz.
-- `{t:'plot', plot}` — terreno alterado.
-- `{t:'event', ...evt}` — `message` só vai ao jogador alvo; também `{kind:'chat', name, text}`.
-- `{t:'error', message}`
+Static `client/`; `/vendor/three/*` → `node_modules/three/build/`; `/vendor/three-addons/*`
+→ `node_modules/three/examples/jsm/`; `POST /mcp` (token checked before the body is parsed)
+→ `handleMcpRequest`; `GET /api/health` → `{ok, players, landsFree}`. Export
+`startServer({port, dataFile})` → `{server, world, close()}`; auto-start only as entry point.
+Save every 10 s and on SIGINT/SIGTERM.
 
-## Servidor HTTP (`server/index.js`)
+## MCP (`server/mcp.js`)
 
-- `GET /` e estáticos de `client/`.
-- `GET /vendor/three/*` → `node_modules/three/build/` (o cliente usa importmap
-  `"three": "/vendor/three/three.module.js"`); `GET /vendor/three-addons/*` →
-  `node_modules/three/examples/jsm/`.
-- `POST /mcp` → `handleMcpRequest(world, req, res)` (com `express.json({limit:'2mb'})`).
-  `GET`/`DELETE /mcp` → 405.
-- `GET /api/health` → `{ok:true, players, plotsFree}`.
-- Exporte `startServer({port, dataFile})` → `{ server, world, close() }` e só inicie
-  automaticamente quando o arquivo for o ponto de entrada (para os testes poderem importar).
+Stateless Streamable HTTP as in v1; `Authorization: Bearer <token>` or `?token=`; every call
+does `world.touch(playerId)`. World errors become `isError` results. The `instructions`
+teach the AI the game: it manages one land for its human; coordinates; it must call
+`get_land` and `get_rules` first; parts cost materials by volume so build thin walls and
+hollow structures; support and height rules; use `dry_run` to price a design before
+committing; leave gates for the land's own units; if materials are missing, tell the human
+what to gather or order settlers to gather it; never wall in the stockpile without a gate.
 
-## Servidor MCP (`server/mcp.js`)
-
-Sem estado: a cada POST cria `McpServer` + `NodeStreamableHTTPServerTransport({sessionIdGenerator: undefined})`,
-`await server.connect(transport)`, `await transport.handleRequest(req, res, req.body)`.
-Autenticação: `Authorization: Bearer <token do jogador>` (ou `?token=`). Sem token válido → HTTP 401 JSON.
-Imports: `McpServer` de `@modelcontextprotocol/server`, transporte de `@modelcontextprotocol/node`, `import * as z from 'zod/v4'`.
-O `instructions` do servidor explica à IA, em inglês: o que é o jogo, coordenadas locais,
-limites, que deve chamar `get_plot` antes de construir e construir em lotes grandes.
-
-Ferramentas (`registerTool`, todas escopadas ao terreno do dono do token; erro do `World`
-vira resultado `isError: true` com a mensagem):
-
-| Ferramenta | Entrada | Faz |
+| Tool | Input | Does |
 |---|---|---|
-| `get_plot` | `{include_blocks?: boolean}` | Limites, tipos de bloco, contagens/limites, NPCs, gatilhos, info; blocos só se pedido. |
-| `place_blocks` | `{blocks:[{x,y,z,kind}]}` (≤2000) | Coloca/substitui blocos. |
-| `fill_box` | `{x1,y1,z1,x2,y2,z2,kind,hollow?}` | Preenche caixa (paredes, pisos, torres). |
-| `remove_box` | `{x1,y1,z1,x2,y2,z2}` | Remove blocos na caixa. |
-| `clear_plot` | `{blocks?,npcs?,triggers?}` | Limpa o terreno. |
-| `spawn_npc` | campos de `npcDef` sem `id` | Cria NPC. |
-| `update_npc` | `{id, ...patch}` | Altera NPC. |
-| `remove_npc` | `{id}` | Remove NPC. |
-| `create_trigger` | campos de `trigger` sem `id` | Cria zona com efeitos (objetivos, armadilhas, cura, teleporte). |
-| `remove_trigger` | `{id}` | Remove gatilho. |
-| `set_plot_info` | `{title?, description?, spawn?}` | Nome/descrição do terreno e ponto de nascimento. |
-| `set_appearance` | `{color?, shape?, hat?, scale?}` | Personagem do jogador. |
-| `get_world` | `{}` | Visão geral: terrenos (dono, título), placar. Só leitura. |
+| `get_land` | `{include_parts?}` | Land, stock and cap, tool tier, housing, units and orders, stations, nodes on the land, part count; what can be crafted now and what is missing for the rest. |
+| `get_rules` | `{}` | `RULES` plus short explanations. |
+| `get_world` | `{}` | All lands (owner, name, era, truce), wild and crater nodes with world coords, open offers. |
+| `place_parts` | `{parts:[...], dry_run?}` | Atomic placement; returns cost and what is missing. |
+| `remove_parts` | `{ids?, box?}` | Removes parts (refund). |
+| `build_station` / `remove_station` | | |
+| `craft` | `{recipe, times?}` | |
+| `recruit` / `dismiss_unit` / `equip_unit` | | |
+| `order_units` | `{unit_ids, order}` | Same orders as the UI. |
+| `plant_tree` / `remove_node` | | |
+| `set_land_info` | `{name?, description?, color?, stockpile?}` | |
+| `save_blueprint` / `list_blueprints` / `place_blueprint` | | |
+| `market_list` / `market_offer` / `market_accept` / `market_cancel` | | Trade for the land. |
 
-## Cliente (`client/`)
+## Client (`client/`)
 
-- Three.js por importmap, sem bundler. Câmera em perspectiva, **vista de cima inclinada**
-  (≈60° de elevação), seguindo o jogador com suavização; zoom na roda do mouse.
-- Qualidade visual: luz direcional com sombras suaves, luz ambiente/hemisfério, névoa leve,
-  chão com ruas e terrenos distintos, borda e placa (nome do dono/título) por terreno,
-  blocos em `InstancedMesh` com cor por instância, `lava`/`neon` emissivos, `water`/`glass`
-  translúcidos. Personagens e NPCs feitos de primitivas conforme `shape`/`kind`/`hat`, com
-  nome e barra de vida. Tiros brilhantes, efeito de acerto, interpolação entre snapshots.
-- Controles: WASD/setas movem, mouse mira (raycast no chão), botão esquerdo atira, Enter abre chat.
-- Interface (português): tela de entrada (nome), vida, placar (kills/pontos), feed de
-  abates, mensagens de gatilho/NPC, minimapa, chat e painel **"Conectar minha IA"** com o
-  token e comandos prontos para copiar (Claude Code:
-  `claude mcp add --transport http mundo-ia <origin>/mcp --header "Authorization: Bearer <token>"`;
-  Codex e JSON genérico `mcpServers`), mais exemplos de pedidos ("construa um castelo com
-  torres e dois guardas").
-- Token e nome ficam no `localStorage`; reconexão automática.
+Three.js by importmap, no bundler. A polished top-down 3D strategy view:
+- Free camera: WASD/arrows and screen-edge pan, middle-drag pan, wheel zoom, `H` jumps home.
+  Tilted perspective (~55°), soft shadows, hemisphere + directional light, light fog.
+- World: lands with a border in the owner's colour and a name sign, wild strips with a
+  rougher ground, the crater. Nodes as small models (trees with trunk and crown, rocks,
+  bushes, reeds, clay/sand patches, ore veins, crystals) that visibly shrink as they deplete.
+- Parts: real geometry per shape (box, cylinder, cone, sphere, wedge, pyramid) with a
+  material look per material (colour, roughness, metalness, translucency for glass,
+  emissive hint for crystal/gold), instanced per shape+material. Gates look like doors.
+  Damaged parts darken. Stations, stockpile pile, loot bags, units (settler with tool or
+  weapon in the land's colour, dog, ballista) built from primitives; health bars; carried
+  goods visible; shots; hit flashes.
+- Selection and orders: click or drag-box to select own units; right-click a node = gather,
+  ground = move, enemy unit/part/station = attack, another land's stockpile = raid, own
+  stockpile = go home; buttons for guard/idle/equip/dismiss. Order feedback markers.
+- Panels (Portuguese): stock with capacity and era; **Fabricar** (recipes: can make / what is
+  missing); **Recrutar**; **Estações** (place with a ghost preview); **Mercado** (offers, make
+  an offer, accept, cancel, blueprints owned); **Próximos passos** (derived from the rules:
+  what the land can make now and the nearest things it cannot, with what is missing);
+  **Conectar minha IA** (token masked, copy-ready commands as in v1, example requests);
+  event feed, notices, minimap, chat.
+- Token and name in `localStorage`; auto-reconnect.
