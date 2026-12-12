@@ -3,12 +3,12 @@
 // support on pointed tops).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, PLANT_SPACING, LAND_COLORS, TICK_DT } from '../server/world.js';
-import { plotOrigin, plotAt, CONFIG } from '../server/config.js';
-import { UNITS, STORAGE, NODES, STRENGTH, PART, partCost, partMaxHp, bagTotal } from '../server/rules.js';
+import { World, PLANT_SPACING, LAND_COLORS, TICK_DT } from '../sim/world.js';
+import { plotOrigin, plotAt, CONFIG } from '../sim/config.js';
+import { UNITS, STORAGE, NODES, STRENGTH, PART, partCost, partMaxHp, bagTotal } from '../sim/rules.js';
 import { worldOverview } from '../server/mcp.js';
 import { makeIpLimiter, playerMessage } from '../server/index.js';
-import { StateEncoder, applyState } from '../server/state-delta.js';
+import { StateEncoder, applyState } from '../sim/state-delta.js';
 
 const DT = TICK_DT;   // the fixed tick (1/CONFIG.TICK_HZ s)
 function run(w, seconds) { w.tick(Math.round(seconds / DT)); }
@@ -52,7 +52,7 @@ test('reclaimIdlePlots frees empty lands of players offline for too long', () =>
   const freed = w.reclaimIdlePlots(60000);
   assert.deepEqual(freed, [plotId]);
   assert.equal(w.players.has(a.id), false);
-  assert.equal(w.getPlayerByToken(pa.token), null);
+  assert.equal(w.getPlayerBySecret(pa.aiSecret), null);
   assert.equal(w.getPlot(plotId).ownerId, null);
   assert.equal([...w.units.values()].filter((u) => u.plotId === plotId).length, 0);
   assert.equal([...w.nodes.values()].filter((n) => n.plotId === plotId).length, 0);

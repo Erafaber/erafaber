@@ -5,8 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
 import { startServer } from '../server/index.js';
-import { RULES, START } from '../server/rules.js';
-import { plotOrigin } from '../server/config.js';
+import { RULES, START } from '../sim/rules.js';
+import { plotOrigin } from '../sim/config.js';
+import { toHex, joinText } from '../sim/auth.js';
+import { World } from '../sim/world.js';
 
 const PORT = 3221;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-e2e-'));
@@ -48,6 +50,27 @@ function wsMessages(ws) {
   };
 }
 
+/** An Ed25519 identity like client/identity.js makes. */
+async function newIdentity() {
+  const subtle = globalThis.crypto.subtle;
+  const pair = await subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+  const pub = toHex(new Uint8Array(await subtle.exportKey('raw', pair.publicKey)));
+  return { pub, sign: async (text) => toHex(new Uint8Array(await subtle.sign({ name: 'Ed25519' }, pair.privateKey, new TextEncoder().encode(text)))) };
+}
+
+/** Opens a socket, waits for {t:'hello'} and answers with a join signed by `id`. */
+async function joinAs(name, id, { badSig = false, host = `localhost:${PORT}` } = {}) {
+  const ws = new WebSocket(`ws://localhost:${PORT}/ws`);
+  const box = wsMessages(ws);
+  await new Promise((r, j) => { ws.once('open', r); ws.once('error', j); });
+  const hello = await box.waitFor((m) => m.t === 'hello');
+  assert.match(hello.nonce, /^[0-9a-f]{32}$/);
+  const sig = await id.sign(joinText(host, badSig ? 'f'.repeat(32) : hello.nonce));
+  ws.send(JSON.stringify({ t: 'join', name, pub: id.pub, sig, host }));
+  return { ws, box };
+}
+const closedWith = (ws) => new Promise((r) => ws.once('close', (code) => r(code)));
+
 let nextRpc = 1;
 async function mcp(token, method, params) {
   const res = await fetch(`http://localhost:${PORT}/mcp`, {
@@ -88,13 +111,28 @@ test('e2e: WebSocket join, order, MCP calls and live updates', async () => {
   assert.equal(health.players, 0);
   assert.equal(health.landsFree, 24);
 
-  // ---- WebSocket join ----
-  const ws = new WebSocket(`ws://localhost:${PORT}/ws`);
-  const box = wsMessages(ws);
-  await new Promise((r, j) => { ws.once('open', r); ws.once('error', j); });
-  ws.send(JSON.stringify({ t: 'join', name: 'Tester' }));
+  // ---- WebSocket join (signed) ----
+  const me = await newIdentity();
+  // a signature over another nonce is refused and closes the socket (1008)
+  const forged = await joinAs('Tester', me, { badSig: true });
+  const forgedClose = closedWith(forged.ws);
+  assert.match((await forged.box.waitFor((m) => m.t === 'error')).message, /identity/);
+  assert.equal(await forgedClose, 1008);
+  assert.ok(!forged.box.msgs.some((m) => m.t === 'welcome'));
+  // an old-style join (token, no signature) is refused too
+  const legacy = new WebSocket(`ws://localhost:${PORT}/ws`);
+  const legacyBox = wsMessages(legacy);
+  await new Promise((r, j) => { legacy.once('open', r); legacy.once('error', j); });
+  const legacyClose = closedWith(legacy);
+  legacy.send(JSON.stringify({ t: 'join', name: 'Tester', token: 'whatever' }));
+  assert.equal(await legacyClose, 1008);
+  assert.ok(!legacyBox.msgs.some((m) => m.t === 'welcome'));
+  assert.equal((await (await fetch(`http://localhost:${PORT}/api/health`)).json()).players, 0, 'refused joins create nobody');
+
+  const { ws, box } = await joinAs('Tester', me);
   const welcome = await box.waitFor((m) => m.t === 'welcome');
-  assert.ok(welcome.you.token);
+  assert.ok(welcome.you.aiSecret);
+  assert.equal(welcome.you.token, undefined, 'there is no token any more');
   assert.equal(typeof welcome.you.plotId, 'number');
   assert.deepEqual(welcome.rules.START, RULES.START);
   assert.deepEqual(Object.keys(welcome.rules.RECIPES), Object.keys(RULES.RECIPES));
@@ -103,7 +141,8 @@ test('e2e: WebSocket join, order, MCP calls and live updates', async () => {
   assert.ok(welcome.world.nodes.length > 0);
   assert.deepEqual(welcome.land.stock, START.STOCK);
   assert.ok(Array.isArray(welcome.offers));
-  const { token, plotId, id: playerId } = welcome.you;
+  const { aiSecret: token, plotId, id: playerId } = welcome.you;
+  assert.equal(srv.world.players.get(playerId).pub, me.pub, 'the world stores the public key');
   assert.equal(welcome.world.plots[plotId].ownerId, playerId);
   assert.equal((await (await fetch(`http://localhost:${PORT}/api/health`)).json()).players, 1);
 
@@ -222,7 +261,93 @@ test('e2e: WebSocket join, order, MCP calls and live updates', async () => {
   assert.equal(listed.isError, false);
   assert.equal(JSON.stringify(listed.data).includes('Tester'), true);
 
-  ws.close();
+  // ---- a tool call through the socket (how a helper-linked AI acts through a tab) ----
+  ws.send(JSON.stringify({ t: 'tool', id: 't1', name: 'get_land', args: {} }));
+  const tr = await box.waitFor((m) => m.t === 'toolResult' && m.id === 't1');
+  assert.equal(tr.ok, true);
+  assert.equal(tr.result.land.id, plotId);
+  ws.send(JSON.stringify({ t: 'tool', id: 't2', name: 'craft', args: { recipe: 'plank' } }));
+  const tr2 = await box.waitFor((m) => m.t === 'toolResult' && m.id === 't2');
+  assert.equal(tr2.ok, false);
+  assert.match(tr2.error, /workbench/);
+
+  // ---- the same key from another tab: same player, the old connection is closed (4000) ----
+  const oldClose = closedWith(ws);
+  const again = await joinAs('Tester', me);
+  const welcome2 = await again.box.waitFor((m) => m.t === 'welcome');
+  assert.equal(welcome2.you.id, playerId);
+  assert.equal(welcome2.you.aiSecret, token);
+  assert.equal(await oldClose, 4000);
+  assert.match(box.msgs.filter((m) => m.t === 'error').at(-1).message, /another tab/);
+  assert.equal(srv.world.players.get(playerId).online, true, 'still online through the new connection');
+  // a different key is a different player
+  const other = await joinAs('Tester', await newIdentity());
+  const welcome3 = await other.box.waitFor((m) => m.t === 'welcome');
+  assert.notEqual(welcome3.you.id, playerId);
+  assert.notEqual(welcome3.you.aiSecret, token);
+
+  other.ws.close();
+  const gone = closedWith(again.ws);
+  again.ws.close();
+  await gone;
+  for (let i = 0; i < 50 && srv.world.players.get(playerId).online; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(srv.world.players.get(playerId).online, false, 'closing the socket takes the player offline');
+});
+
+test('e2e: joins sign the host name; an old save\'s land is claimed with its token, not its name', async () => {
+  // a save from before public keys, with one player and its token
+  const file = path.join(tmp, 'legacy.json');
+  const w0 = new World({ seed: 5 });
+  const ana = w0.join('Ana');
+  const snap = JSON.parse(JSON.stringify(w0.snapshot()));
+  for (const p of snap.players) { delete p.pub; delete p.legacyToken; p.token = 'legacy-token-of-ana-42'; }
+  fs.writeFileSync(file, JSON.stringify(snap));
+  const s2 = startServer({ port: 0, dataFile: file, publicHosts: 'Game.Example' });
+  try {
+    await new Promise((r) => (s2.server.listening ? r() : s2.server.once('listening', r)));
+    const port = s2.server.address().port;
+    const tryJoin = async (url, signFor, extra = {}) => {
+      const id = await newIdentity();
+      const ws = new WebSocket(url);
+      const box = wsMessages(ws);
+      await new Promise((r, j) => { ws.once('open', r); ws.once('error', j); });
+      const hello = await box.waitFor((m) => m.t === 'hello');
+      const closed = closedWith(ws);
+      ws.send(JSON.stringify({ t: 'join', name: 'Ana', pub: id.pub, sig: await id.sign(joinText(signFor, hello.nonce)), host: signFor, ...extra }));
+      const first = await box.waitFor((m) => m.t === 'welcome' || m.t === 'error');
+      if (first.t === 'error') return { error: first.message, code: await closed };
+      ws.close();
+      await closed;
+      return { welcome: first };
+    };
+    const local = `ws://127.0.0.1:${port}/ws`;
+    // signed for another host: refused, also when the message claims one of our names
+    assert.equal((await tryJoin(local, 'evil.example')).code, 1008);
+    const relayed = await (async () => {
+      const id = await newIdentity();
+      const ws = new WebSocket(local);
+      const box = wsMessages(ws);
+      await new Promise((r, j) => { ws.once('open', r); ws.once('error', j); });
+      const hello = await box.waitFor((m) => m.t === 'hello');
+      const closed = closedWith(ws);
+      ws.send(JSON.stringify({ t: 'join', name: 'Eve', pub: id.pub, sig: await id.sign(joinText('evil.example', hello.nonce)), host: `127.0.0.1:${port}` }));
+      return closed;
+    })();
+    assert.equal(await relayed, 1008);
+    assert.equal(s2.world.players.size, 1, 'refused joins create nobody');
+    // the old owner's name alone: a new player, Ana's land stays hers
+    const byName = await tryJoin(local, `127.0.0.1:${port}`);
+    assert.ok(byName.welcome);
+    assert.notEqual(byName.welcome.you.id, ana.id);
+    assert.equal(s2.world.players.get(ana.id).pub, null);
+    // through a configured public name (a reverse proxy), with the old token: Ana's land
+    const owner = await tryJoin(local, 'game.example', { legacyToken: 'legacy-token-of-ana-42' });
+    assert.ok(owner.welcome, owner.error);
+    assert.equal(owner.welcome.you.id, ana.id);
+    assert.equal(s2.world.players.get(ana.id).legacyToken, null);
+  } finally {
+    await s2.close();
+  }
 });
 
 after(async () => {

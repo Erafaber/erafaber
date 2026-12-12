@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Market, MARKET } from '../server/market.js';
-import { partCost, bagTotal } from '../server/rules.js';
+import { Market, MARKET } from '../sim/market.js';
+import { partCost, bagTotal } from '../sim/rules.js';
 
 function setup() {
   const players = { a: { name: 'Ana', stock: { wood: 50, stone: 10 }, cap: 150 },

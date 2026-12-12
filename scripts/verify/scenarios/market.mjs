@@ -2,7 +2,7 @@
 // escrow; a blueprint sale gives the buyer a working copy and the seller keeps the original.
 import { Report } from '../lib/check.mjs';
 import { newWorld, stockOf, clearNodes, box } from '../lib/sim.mjs';
-import { partCost } from '../../../server/rules.js';
+import { partCost } from '../../../sim/rules.js';
 
 export const name = 'market';
 export const description = 'offer and accept move goods, escrow refund on cancel, blueprint sale';

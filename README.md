@@ -53,7 +53,8 @@ Settings (environment variables):
 | `NEW_PLAYERS_PER_MINUTE` | `3` | New players one address may create per minute. |
 | `IDLE_PLOT_MINUTES` | `30` | Minutes offline after which an empty land (no parts, no stations) may be freed. Stored in the world (applied at startup). |
 | `IDLE_BUILT_PLOT_DAYS` | `7` | Days offline (real time, kept across restarts) after which a land with parts or stations is freed too. |
-| `JOINS_PER_MINUTE_TOKEN` | `5` | Joins (reconnects included) per player token per minute; each join sends the whole world. |
+| `JOINS_PER_MINUTE_TOKEN` | `5` | Joins (reconnects included) per player key per minute; each join sends the whole world. |
+| `PUBLIC_HOSTS` | (none) | Comma-separated names browsers use to reach the server (`example.com`, `192.168.1.5:3000`). A join signs the address the browser opened, and the server accepts only these plus `localhost`, `127.0.0.1` and `[::1]` at its port. Set it whenever players connect by any other address. |
 | `JOINS_PER_MINUTE_IP` | `20` | Joins per address per minute. |
 | `MAX_CONNECTIONS_PER_IP` | `20` | Open WebSockets per address. |
 | `TRUST_PROXY` | off | Set to `1` behind a reverse proxy or tunnel, so limits use the first `X-Forwarded-For` address. Only enable it when the server is not exposed directly. |
@@ -137,7 +138,7 @@ If a client cannot send headers, use the URL with the token as a query parameter
 
 ## Production chain
 
-All numbers come from `server/rules.js` and `server/config.js`.
+All numbers come from `sim/rules.js` and `sim/config.js`.
 
 **Materials from nodes.** Each node gives one material, and a depleted node regrows after its regrow time.
 
@@ -207,7 +208,7 @@ the land is in truce.
 **Parts:** cost is the bounding-box volume times the shape's fill factor times 2 units of material
 (at least 1). Height limits (`MAX_TOP`): fiber 3, clay 4, wood and plank 6, crystal 6, glass 8, stone,
 brick and gold 10, iron 16. A part may be 0.1 to 12 units per side; one call places up to 200 parts
-(600 per land). Hit points come from `partMaxHp` in `server/rules.js`.
+(600 per land). Hit points come from `partMaxHp` in `sim/rules.js`.
 
 **Storage:** the stockpile holds 190 units, plus 250 for each crate.
 
@@ -248,7 +249,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how the suites fit the development pr
 ## Project layout
 
 ```
-server/
+sim/              the simulation: runs unchanged in Node and in a browser (no Node imports, no DOM)
   config.js       world constants: grid, plot size, wild strips, tick rate, player limit
   rules.js        game rules as data and pure helpers (costs, recipes, shapes, nodes, units, needs)
   nav.js          obstacle grid and A* pathfinding
@@ -258,7 +259,10 @@ server/
   needs.js        hunger, thirst and tiredness (mixed into World)
   world-geom.js   geometry helpers shared by world and units
   state-delta.js  compact state messages for the WebSocket
+  dmath.js, emitter.js, storage.js   deterministic math, event emitter, memoryStorage
+server/           Node development host
   mcp.js          MCP server (tools and instructions for the AI)
+  storage.js      fileStorage (node:fs); re-exports memoryStorage
   index.js        Express, WebSocket and tick loop
 client/           Three.js client (no bundler; HTML, CSS and ES modules)
 test/             node:test suites (npm test)
@@ -275,3 +279,10 @@ ROADMAP.md        what comes next, in order
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Known minor problems that are good first tasks are in
 [BACKLOG.md](BACKLOG.md). The project is released under the [MIT License](LICENSE).
+
+## Static site
+
+`npm run build:site` writes `dist/` (the client, `sim/`, the Three.js files under `vendor/` and a
+Cloudflare Pages `_headers` file with the Content-Security-Policy). `npm run serve:site` serves it
+at http://127.0.0.1:4173 (`--port N` to change, `--host 0.0.0.0` to show it to the LAN) with the same headers. No bundler, no extra
+dependency. `dist/` is not committed.

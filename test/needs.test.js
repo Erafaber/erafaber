@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { World, TICK_DT } from '../server/world.js';
+import { World, TICK_DT } from '../sim/world.js';
 import { fileStorage, memoryStorage } from '../server/storage.js';
-import { CONFIG, CRATER_PLOT, plotOrigin, plotAt } from '../server/config.js';
-import { NEEDS, NEED_KINDS, NODES, START, STATIONS, STORAGE, TRUCE, UNITS, RAID } from '../server/rules.js';
-import { StateEncoder, applyState } from '../server/state-delta.js';
+import { CONFIG, CRATER_PLOT, plotOrigin, plotAt } from '../sim/config.js';
+import { NEEDS, NEED_KINDS, NODES, START, STATIONS, STORAGE, TRUCE, UNITS, RAID } from '../sim/rules.js';
+import { StateEncoder, applyState } from '../sim/state-delta.js';
 import { needsReport } from '../server/mcp.js';
 
 const DT = TICK_DT;   // the fixed tick (1/CONFIG.TICK_HZ s)

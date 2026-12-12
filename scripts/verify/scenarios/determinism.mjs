@@ -5,7 +5,7 @@
 //   2. Save/load: saves at three ticks (early, with shots in flight, late) are loaded into a new
 //      World with memoryStorage and continued to the end: every later checkpoint equals the
 //      uninterrupted run.
-//   3. Cross-engine: the server/ simulation modules are served raw from a local HTTP server and
+//   3. Cross-engine: the sim/ simulation modules are served raw from a local HTTP server and
 //      imported by a page in every cached Playwright engine (Chromium always; Firefox and WebKit
 //      when a build is cached); the page runs the SAME det-script.mjs and its checkpoint hashes
 //      must equal Node's. A save written in the browser must load in Node and continue identically.
@@ -19,17 +19,17 @@ import { fileURLToPath } from 'node:url';
 import { Report } from '../lib/check.mjs';
 import { play, MINUTES, OFFLINE_S, SEED } from '../lib/det-script.mjs';
 import { diffStates, describeDiff } from '../lib/state-diff.mjs';
-import { World, canonicalJson, hashHex } from '../../../server/world.js';
-import { plotOrigin, CONFIG } from '../../../server/config.js';
-import { TRUCE } from '../../../server/rules.js';
-import { memoryStorage } from '../../../server/storage.js';
+import { World, canonicalJson, hashHex } from '../../../sim/world.js';
+import { plotOrigin, CONFIG } from '../../../sim/config.js';
+import { TRUCE } from '../../../sim/rules.js';
+import { memoryStorage } from '../../../sim/storage.js';
 
 export const name = 'determinism';
 export const description = 'Same seed + inputs: equal state hashes Node vs Node, after save/load, and in Chromium (and Firefox/WebKit if cached)';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
-const SERVER = path.join(ROOT, 'server');
+const SERVER = path.join(ROOT, 'sim');
 const LIB = path.join(ROOT, 'scripts', 'verify', 'lib');
 const TICKS = MINUTES * 60 * CONFIG.TICK_HZ;
 const EVERY = 100;
@@ -85,7 +85,7 @@ function simulationModules() {
   return seen;
 }
 
-/** Tiny static server: /server/*.js and the two engine-neutral verify libs, nothing else. */
+/** Tiny static server: /sim/*.js and the two engine-neutral verify libs, nothing else. */
 function staticServer() {
   const misses = [];
   const srv = http.createServer((req, res) => {
@@ -97,7 +97,7 @@ function staticServer() {
       return;
     }
     let m;
-    if ((m = /^\/server\/([\w-]+\.js)$/.exec(url))) file = path.join(SERVER, m[1]);
+    if ((m = /^\/sim\/([\w-]+\.js)$/.exec(url))) file = path.join(SERVER, m[1]);
     else if ((m = /^\/scripts\/verify\/lib\/(det-script|state-diff)\.mjs$/.exec(url))) file = path.join(LIB, `${m[1]}.mjs`);
     if (!file || !fs.existsSync(file)) {
       if (url !== '/favicon.ico') misses.push(url);
@@ -141,7 +141,7 @@ async function importErrors(page, modules) {
   return page.evaluate(async (mods) => {
     const bad = [];
     for (const m of mods) {
-      try { await import(`/server/${m}`); } catch (e) { bad.push({ module: m, error: `${e?.name}: ${e?.message}` }); }
+      try { await import(`/sim/${m}`); } catch (e) { bad.push({ module: m, error: `${e?.name}: ${e?.message}` }); }
     }
     return bad;
   }, modules);
@@ -149,8 +149,8 @@ async function importErrors(page, modules) {
 
 /** play() inside the page, on the modules served raw. */
 const pageRun = (page) => (opts) => page.evaluate(async (o) => {
-  const W = await import('/server/world.js');
-  const C = await import('/server/config.js');
+  const W = await import('/sim/world.js');
+  const C = await import('/sim/config.js');
   const S = await import('/scripts/verify/lib/det-script.mjs');
   return S.play({ World: W.World, canonicalJson: W.canonicalJson, hashHex: W.hashHex, plotOrigin: C.plotOrigin, TICK_HZ: C.CONFIG.TICK_HZ }, o);
 }, opts);
@@ -266,8 +266,8 @@ export async function run(ctx) {
         const bad = await importErrors(page, modules);
         if (!r.ok(`${engine}: every simulation module imports unchanged (${modules.length})`, bad.length === 0,
           bad.map((x) => `${x.module}: ${x.error}`).join('; ') + (misses.length ? `; 404: ${misses.join(', ')}` : ''))) continue;
-        const storageImport = await page.evaluate(async () => { try { await import('/server/storage.js'); return 'imports'; } catch (e) { return `${e.name}: ${e.message}`; } });
-        r.metric(`${engine}StorageJs`, storageImport);   // informative: storage.js is not a simulation module (imports node:fs)
+        const storageImport = await page.evaluate(async () => { try { await import('/sim/storage.js'); return 'imports'; } catch (e) { return `${e.name}: ${e.message}`; } });
+        r.metric(`${engine}StorageJs`, storageImport);   // informative: storage.js is portable (memoryStorage only)
 
         const t1 = performance.now();
         const run = pageRun(page);

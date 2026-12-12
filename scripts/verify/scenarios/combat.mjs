@@ -3,7 +3,7 @@
 // its owner through; a land in truce cannot be raided or attacked.
 import { Report } from '../lib/check.mjs';
 import { newWorld, advance, unitsOf, stockOf, give, clearNodes, box, fillNeeds, origin, dist } from '../lib/sim.mjs';
-import { UNITS, bagTotal } from '../../../server/rules.js';
+import { UNITS, bagTotal } from '../../../sim/rules.js';
 
 export const name = 'combat';
 export const description = 'soldier kill and loot, open raid, walled stockpile blocks until a wall breaks, gate, truce';

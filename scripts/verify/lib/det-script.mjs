@@ -82,11 +82,11 @@ export function inputs(w, t, { A, B, C }, log, plotOrigin, hz) {
       break;
     }
     case 150:
-      for (const k of Object.keys(EXTRA_NAMES)) tryDo(`${k} joins as ${JSON.stringify(EXTRA_NAMES[k])}`, () => log.push(`${t} ${k} is ${JSON.stringify(w.join(EXTRA_NAMES[k]).name)}`));
+      for (const k of Object.keys(EXTRA_NAMES)) tryDo(`${k} joins as ${JSON.stringify(EXTRA_NAMES[k])}`, () => log.push(`${t} ${k} is ${JSON.stringify(w.join(EXTRA_NAMES[k], `pub-${k}`).name)}`));
       break;
     case 160: {
       const d = byPrefix(w, 'aaaaaaaaaaaaaaaa');
-      if (d) tryDo('D renames', () => log.push(`${t} D is ${JSON.stringify(w.join(RENAME_D, d.token).name)}`));
+      if (d) tryDo('D renames', () => log.push(`${t} D is ${JSON.stringify(w.join(RENAME_D, d.pub).name)}`));
       break;
     }
     case 200:

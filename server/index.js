@@ -1,27 +1,27 @@
-// The Node host of the simulation: HTTP, WebSocket, MCP, the save file, tokens and the real-time
-// tick loop. The simulation modules (world.js and what it imports) stay free of Node: this file
-// injects storage (storage.js) and token generation (node:crypto) and decides how many fixed
-// ticks are due; it never passes wall-clock time into the world.
+// The Node development host: HTTP (static client and sim/, /api/health, the MCP endpoint),
+// WebSocket connections handed to a GameHost (sim/host.js, which does everything between a
+// client and the World), file storage, per-IP limits, the real-time loop and signals. The
+// simulation modules stay free of Node: this file injects storage (storage.js) and AI-secret
+// generation (node:crypto) and decides how many fixed ticks are due; it never passes wall-clock
+// time into the world.
 import express from 'express';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
-import { CONFIG } from './config.js';
-import { RULES } from './rules.js';
-import { World } from './world.js';
+import { CONFIG } from '../sim/config.js';
+import { World } from '../sim/world.js';
+import { GameHost, playerMessage } from '../sim/host.js';
+import { createAuth } from '../sim/auth.js';
 import { fileStorage } from './storage.js';
 import { handleMcpRequest, requireMcpToken } from './mcp.js';
-import { StateEncoder } from './state-delta.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
 const TICK_MS = 1000 / CONFIG.TICK_HZ;
 const MAX_CATCH_UP = 5;       // ticks run at most per timer callback; a longer stall slows the world down
-const MSG_LIMIT_PER_S = 60;   // above this, messages are dropped (except the newest input)
-const MSG_FLOOD_PER_S = 200;  // above this, the connection is closed (1008)
 
 // Client address for the per-IP limits. With TRUST_PROXY=1 it uses the first address of
 // X-Forwarded-For (server behind nginx, a tunnel, etc.). IPv6 is grouped by /64, because a
@@ -52,7 +52,7 @@ export function normalizeIp(ip) {
 }
 
 /** Error message for the browser: world and market errors are already written for players, so they pass through as they are. */
-export const playerMessage = (e) => String(e?.message || 'Something went wrong.');
+export { playerMessage };
 
 /**
  * Per-IP limits on player creation. Keeps only what still matters: IPs with no living players
@@ -76,7 +76,7 @@ export function makeIpLimiter({ maxPlayersPerIp, newPlayersPerMinute, hasPlayer 
     /** → error message or null */
     check(ip, now) {
       const { set, recent } = tidy(ip, now);
-      if ((set?.size ?? 0) >= maxPlayersPerIp) return 'New player limit reached for this address. Use your saved token (same browser) to return to your land.';
+      if ((set?.size ?? 0) >= maxPlayersPerIp) return 'New player limit reached for this address. Use the same browser (or your identity file) to return to your land.';
       if (recent.length >= newPlayersPerMinute) return 'Too many new players from this address. Try again in a minute.';
       return null;
     },
@@ -92,9 +92,9 @@ export function makeIpLimiter({ maxPlayersPerIp, newPlayersPerMinute, hasPlayer 
 }
 
 /**
- * Limits joins of any kind (reconnects with a saved token included): every join builds and sends
- * the whole static world (up to a few MB), so a client must not be able to force it in a loop.
- * Sliding window of one minute per key (token and IP). → { allow(key, now) → bool, sweep(now) }
+ * Limits joins of any kind (reconnects included): every join builds and sends the whole static
+ * world (up to a few MB), so a client must not be able to force it in a loop. Sliding window of
+ * one minute per key (here: per IP; per public key the GameHost has its own, in game time). → { allow(key, now) → bool, sweep(now) }
  */
 export function makeRateWindow(maxPerMinute) {
   const hits = new Map();   // key -> [timestamps in the last minute]
@@ -125,13 +125,25 @@ export function startServer({
   newPlayersPerMinute = envNum('NEW_PLAYERS_PER_MINUTE', 3), // creations per IP per minute
   idlePlotMinutes = envNum('IDLE_PLOT_MINUTES', 30),          // frees the empty plot of someone who is offline
   idleBuiltPlotDays = envNum('IDLE_BUILT_PLOT_DAYS', 7),      // frees a built plot after this much offline time (real time)
-  joinsPerMinuteToken = envNum('JOINS_PER_MINUTE_TOKEN', 5),   // joins (reconnections included) per token per minute
+  joinsPerMinuteToken = envNum('JOINS_PER_MINUTE_TOKEN', 5),   // joins (reconnections included) per player key per minute
   joinsPerMinuteIp = envNum('JOINS_PER_MINUTE_IP', 20),        // joins per IP per minute
   maxConnectionsPerIp = envNum('MAX_CONNECTIONS_PER_IP', 20),  // simultaneously open WebSockets per IP
   trustProxy = process.env.TRUST_PROXY === '1',                // uses the first X-Forwarded-For address
+  // Names browsers reach this server under (location.host: "example.com", "192.168.1.5:3000"),
+  // comma separated. A join signs the name the browser connected to (sim/auth.js), and only
+  // these names plus localhost/127.0.0.1/[::1] at the listening port are accepted.
+  publicHosts = process.env.PUBLIC_HOSTS || '',
 } = {}) {
+  const extraHosts = (Array.isArray(publicHosts) ? publicHosts : String(publicHosts).split(',')).map((h) => String(h).trim().toLowerCase()).filter(Boolean);
+  let server = null;
+  const hostIds = () => {
+    const port = server?.address()?.port;
+    if (!port) return extraHosts;
+    const loop = ['localhost', '127.0.0.1', '[::1]'];
+    return [...extraHosts, ...loop.map((h) => `${h}:${port}`), ...(port === 80 || port === 443 ? loop : [])];
+  };
   const reclaim = { emptyMs: idlePlotMinutes * 60000, builtMs: idleBuiltPlotDays * 24 * 3600000 };
-  const world = new World({ storage: dataFile ? fileStorage(dataFile) : null, newToken: () => crypto.randomUUID(), reclaim });
+  const world = new World({ storage: dataFile ? fileStorage(dataFile) : null, newSecret: () => crypto.randomUUID(), reclaim });
   world.load();
   // the reclaim thresholds are world state; a changed environment is applied as an input at this tick
   world.setReclaimRules(reclaim);
@@ -139,11 +151,37 @@ export function startServer({
   // (their absence and truce countdown start at this tick)
   for (const p of [...world.players.values()]) if (p.online) world.setOnline(p.id, false);
 
+  // Per-IP limits (they need the socket's address): player creation and joins of any kind.
+  const ipLimit = makeIpLimiter({ maxPlayersPerIp, newPlayersPerMinute, hasPlayer: (id) => world.players.has(id) });
+  const ipJoinsAll = makeRateWindow(joinsPerMinuteIp);
+  const host = new GameHost({
+    world,
+    auth: createAuth(),
+    hostIds,
+    random: (buf) => crypto.getRandomValues(buf),
+    limits: { joinsPerMinutePerKey: joinsPerMinuteToken },
+    gate: {
+      check({ remote, isNew }) {
+        const now = Date.now();
+        // 1013 (try again later): the client retries with backoff, it does not give up
+        if (!ipJoinsAll.allow(remote, now)) return { message: 'Too many connections in a row. Retrying shortly...', code: 1013, reason: 'too many joins' };
+        if (isNew) {
+          const err = ipLimit.check(remote, now);
+          if (err) return { message: err, code: 1008, reason: 'too many players' };
+        }
+        return null;
+      },
+      joined({ remote, playerId, isNew }) { if (isNew) ipLimit.note(remote, playerId, Date.now()); },
+    },
+  });
+
   const app = express();
   app.disable('x-powered-by');
   app.use('/vendor/three', express.static(path.join(ROOT, 'node_modules/three/build')));
   app.use('/vendor/three-addons', express.static(path.join(ROOT, 'node_modules/three/examples/jsm')));
-  // token checked before express.json: a client without a token cannot make the server parse 2 MB
+  // the browser imports the portable modules (sim/auth.js through client/identity.js, later the whole simulation)
+  app.use('/sim', express.static(path.join(ROOT, 'sim')));
+  // AI secret checked before express.json: a client without one cannot make the server parse 2 MB
   app.post('/mcp', requireMcpToken(world), express.json({ limit: '2mb' }), (req, res) => {
     Promise.resolve(handleMcpRequest(world, req, res)).catch((err) => {
       console.error('MCP error:', err);
@@ -167,68 +205,18 @@ export function startServer({
     res.status(err.status || 500).json({ error: err.message || 'error' });
   });
 
-  const server = http.createServer(app);
+  server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8192 });
   const ipConns = new Map();   // ip -> number of open WebSockets
-  const sockets = new Map(); // playerId -> ws
-  // Limits player creation (and therefore plots) per IP.
-  const ipLimit = makeIpLimiter({ maxPlayersPerIp, newPlayersPerMinute, hasPlayer: (id) => world.players.has(id) });
-  // Each join sends the whole static world: limit joins per token and per IP.
-  const tokenJoins = makeRateWindow(joinsPerMinuteToken);
-  const ipJoinsAll = makeRateWindow(joinsPerMinuteIp);
-
-  const str = (v, max = 64) => (typeof v === 'string' && v.length <= max ? v : null);
-  const need = (v, what) => { if (v == null) throw new Error(`Invalid field: ${what}.`); return v; };
-  const COMMANDS = {
-    order: (p, m) => {
-      if (!Array.isArray(m.unitIds) || m.unitIds.length > 100 || !m.unitIds.every((x) => typeof x === 'string' || typeof x === 'number')) throw new Error('Invalid field: unitIds.');
-      if (!m.order || typeof m.order !== 'object' || Array.isArray(m.order)) throw new Error('Invalid field: order.');
-      world.orderUnits(p.id, m.unitIds, m.order);
-    },
-    craft: (p, m) => {
-      const times = m.times === undefined ? 1 : m.times;
-      if (!Number.isInteger(times) || times < 1 || times > 1000) throw new Error('Invalid quantity.');
-      world.craft(p.id, need(str(m.recipe), 'recipe'), times);
-    },
-    recruit: (p, m) => { world.recruit(p.id, need(str(m.kind), 'kind')); },
-    equip: (p, m) => {
-      if (m.weapon !== null && str(m.weapon) === null) throw new Error('Invalid field: weapon.');
-      world.equipUnit(p.id, need(m.unitId, 'unitId'), m.weapon);
-    },
-    station: (p, m) => {
-      if (!Number.isFinite(m.x) || !Number.isFinite(m.z)) throw new Error('Invalid position.');
-      const o = { type: need(str(m.type), 'type'), x: m.x, z: m.z, rot: Number.isFinite(m.rot) ? m.rot : 0 };
-      if (typeof m.text === 'string') o.text = m.text.slice(0, 200);
-      world.buildStation(p.id, o);
-    },
-    removeStation: (p, m) => { world.removeStation(p.id, need(m.id, 'id')); },
-    dismiss: (p, m) => { world.dismissUnit(p.id, need(m.unitId, 'unitId')); },
-    market: (p, m) => {
-      if (m.op === 'offer') {
-        const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
-        if (!isObj(m.give) && !isObj(m.want)) throw new Error('The offer is empty.');
-        const o = { give: isObj(m.give) ? m.give : {}, want: isObj(m.want) ? m.want : {} };
-        if (typeof m.to === 'string' && m.to) o.to = m.to.slice(0, 40);
-        world.market.createOffer(p.id, o);
-      } else if (m.op === 'accept') world.market.acceptOffer(p.id, need(str(m.offerId ?? m.id), 'offerId'));
-      else if (m.op === 'cancel') world.market.cancelOffer(p.id, need(str(m.offerId ?? m.id), 'offerId'));
-      else throw new Error('Invalid market operation.');
-    },
-  };
-
-  const send = (ws, obj) => {
-    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
-  };
-  const broadcast = (obj) => {
-    const data = JSON.stringify(obj);
-    for (const ws of sockets.values()) if (ws.readyState === WebSocket.OPEN) ws.send(data);
+  // a broadcast hands the same object to every connection: serialize it once
+  const wire = new WeakMap();
+  const encode = (msg) => {
+    let data = wire.get(msg);
+    if (data === undefined) { data = JSON.stringify(msg); wire.set(msg, data); }
+    return data;
   };
 
   wss.on('connection', (ws, req) => {
-    let player = null;
-    let winStart = 0, winCount = 0; // fixed 1 s window: O(1) cost per message
-    let flooded = false;
-    let lastChat = 0;
     const ip = clientIp(req, trustProxy);
     const conns = (ipConns.get(ip) || 0) + 1;
     ipConns.set(ip, conns);
@@ -244,110 +232,25 @@ export function startServer({
       ws.close(1008, 'too many connections');
       return;
     }
-    const joinTimer = setTimeout(() => { if (!player) ws.close(1008, 'join timeout'); }, 10000);
-
+    const connId = host.open({
+      remote: ip,
+      send: (msg) => { if (ws.readyState === WebSocket.OPEN) ws.send(encode(msg)); },
+      close: (code, reason) => {
+        ws.close(code, reason);
+        // a flooding client may not finish the closing handshake
+        if (code === 1008 || code === 1009) setTimeout(() => ws.terminate(), 1000).unref?.();
+      },
+    });
     ws.on('message', (raw) => {
-      if (flooded) return;
-      const now = Date.now();
-      if (now - winStart >= 1000) { winStart = now; winCount = 0; }
-      winCount++;
-      if (winCount > MSG_FLOOD_PER_S) {
-        // far above the limit: close the connection without processing anything else
-        flooded = true;
-        ws.close(1008, 'too many messages');
-        setTimeout(() => ws.terminate(), 1000).unref?.();
-        return;
-      }
-      const over = winCount > MSG_LIMIT_PER_S; // global limit per socket
-      if (over) return; // above the limit: drop
-      let msg;
-      try { msg = JSON.parse(raw.toString()); } catch { return over ? undefined : send(ws, { t: 'error', message: 'Invalid message.' }); }
-      if (!msg || typeof msg !== 'object') return;
       try {
-        if (msg.t === 'join') {
-          if (player) return;
-          const rawName = typeof msg.name === 'string' ? msg.name : '';
-          const name = rawName.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 20) || 'Player';
-          const token = typeof msg.token === 'string' && msg.token.length <= 100 ? msg.token : null;
-          const isNew = !world.getPlayerByToken(token);
-          if (!ipJoinsAll.allow(ip, now) || (!isNew && !tokenJoins.allow(token, now))) {
-            // 1013 (try again later): the client retries with backoff, it does not give up
-            send(ws, { t: 'error', message: 'Too many connections in a row. Retrying shortly...' });
-            return ws.close(1013, 'too many joins');
-          }
-          if (isNew) {
-            const err = ipLimit.check(ip, now);
-            if (err) {
-              send(ws, { t: 'error', message: err });
-              return ws.close(1008, 'too many players');
-            }
-          }
-          let p;
-          try { p = world.join(name, token); } catch (e) {
-            send(ws, { t: 'error', message: e.message === 'WORLD_FULL' ? 'The world is full: there are no free plots.' : 'Could not join.' });
-            return ws.close(1008, 'join failed');
-          }
-          const old = sockets.get(p.id);
-          if (old && old !== ws) {
-            old.replaced = true;
-            send(old, { t: 'error', message: 'You joined from another tab; this connection was closed.' });
-            old.close(4000, 'replaced');
-          }
-          if (isNew) ipLimit.note(ip, p.id, now);
-          player = p;
-          sockets.set(p.id, ws);
-          ws.playerId = p.id;
-          clearTimeout(joinTimer);
-          world.setOnline(p.id, true);
-          send(ws, { t: 'welcome', you: { id: p.id, token: p.token, plotId: p.plotId }, rules: RULES, world: world.staticState(), land: world.landState(p.id), offers: world.market.listOffers() });
-          send(ws, encoder.full(world.dynamicState()));   // the next 'state' messages are only differences
-        } else if (!player) {
-          send(ws, { t: 'error', message: 'Send join first.' });
-        } else if (typeof msg.t === 'string' && Object.hasOwn(COMMANDS, msg.t)) {   // never inherited names (constructor, __proto__...)
-          try { COMMANDS[msg.t](player, msg); } catch (e) { send(ws, { t: 'error', message: playerMessage(e) }); }
-        } else if (msg.t === 'chat') {
-          if (typeof msg.text !== 'string') return;
-          const text = msg.text.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 200);
-          if (!text) return;
-          if (now - lastChat < 700) return send(ws, { t: 'error', message: 'Slow down with the chat.' });
-          lastChat = now;
-          broadcast({ t: 'event', kind: 'chat', name: player.name, text });
-        }
-      } catch (err) {
-        console.error('Error handling message:', err);
-        send(ws, { t: 'error', message: 'Internal error.' });
-      }
+        const p = host.receive(connId, raw.toString());
+        if (p) p.catch((err) => console.error('Join error:', err));
+      } catch (err) { console.error('Error handling message:', err); }
     });
-
-    ws.on('close', () => {
-      clearTimeout(joinTimer);
-      release();
-      if (player && sockets.get(player.id) === ws) {
-        sockets.delete(player.id);
-        try { world.setOnline(player.id, false); } catch {}
-      }
-    });
+    ws.on('close', () => { release(); host.closed(connId); });
     ws.on('error', () => {});
   });
 
-  world.on('plot', (plot) => broadcast({ t: 'plot', plot }));
-  // a hit that only lowers HP: [[plotId, partOrStationId, hp], ...] once per tick instead of the whole plot
-  world.on('hp', (hp) => broadcast({ t: 'hp', hp }));
-  world.on('nodes', (nodes) => broadcast({ t: 'nodes', nodes }));
-  world.on('land', (playerId) => {
-    const ws = sockets.get(playerId);
-    if (ws) { try { send(ws, { t: 'land', land: world.landState(playerId) }); } catch (e) { console.error('Land error:', e); } }
-  });
-  world.on('market', () => broadcast({ t: 'market', offers: world.market.listOffers() }));
-  world.on('event', (evt) => {
-    if (evt.kind === 'notice') {
-      const ws = sockets.get(evt.playerId);
-      if (ws) send(ws, { t: 'event', ...evt });
-    } else broadcast({ t: 'event', ...evt });
-  });
-
-  // Dynamic state as differences (see state-delta.js): a full frame every 10 s.
-  const encoder = new StateEncoder({ keyframeTicks: CONFIG.TICK_HZ * 10 });
   // Fixed-step loop: real time only decides how many whole ticks are due (accumulator with a
   // bounded catch-up); the world itself only ever advances by exactly 1/TICK_HZ per tick.
   let last = performance.now(), behind = 0;
@@ -359,20 +262,13 @@ export function startServer({
     if (due > MAX_CATCH_UP) { behind = due = MAX_CATCH_UP; }   // after a long stall: drop the backlog
     behind -= due;
     if (due <= 0) return;
-    try {
-      for (let i = 0; i < due; i++) {
-        world.tick();   // the idle-land reclaim runs inside tick() (world.reclaimRules)
-      }
-      if (sockets.size) broadcast(encoder.next(world.dynamicState()));
-      else encoder.last.clear();   // nobody listening: the next one to join gets the full frame
-    } catch (err) { console.error('Tick error:', err); }
+    try { host.advance(due); } catch (err) { console.error('Tick error:', err); }
   }, TICK_MS);
-  const reclaimTimer = setInterval(() => {
+  const sweepTimer = setInterval(() => {
     ipLimit.sweep(Date.now());
-    tokenJoins.sweep(Date.now());
     ipJoinsAll.sweep(Date.now());
   }, 60000);
-  reclaimTimer.unref?.();
+  sweepTimer.unref?.();
   const saveTimer = setInterval(() => { try { world.save(); } catch (e) { console.error('Error saving:', e); } }, 10000);
 
   let closed = false;
@@ -381,17 +277,17 @@ export function startServer({
     closed = true;
     clearInterval(tickTimer);
     clearInterval(saveTimer);
-    clearInterval(reclaimTimer);
+    clearInterval(sweepTimer);
     try { world.save(); } catch (e) { console.error('Error saving:', e); }
     return new Promise((resolve) => {
       for (const ws of wss.clients) ws.terminate();
-      wss.close(() => server.close(() => resolve()));
+      wss.close(() => server.close(() => { host.dispose(); resolve(); }));
       server.closeAllConnections?.();
     });
   };
 
   server.listen(Number(port));
-  return { server, world, close };
+  return { server, world, host, close };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

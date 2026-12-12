@@ -6,10 +6,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { World, LAND_COLORS, landColor, STOCKPILE_MOVE, RECLAIM, TICK_DT } from '../server/world.js';
+import { World, LAND_COLORS, landColor, STOCKPILE_MOVE, RECLAIM, TICK_DT } from '../sim/world.js';
 import { fileStorage, memoryStorage } from '../server/storage.js';
-import { plotOrigin, CONFIG, CRATER_PLOT } from '../server/config.js';
-import { UNITS, STRENGTH, WEAPONS, PART, partMaxHp } from '../server/rules.js';
+import { plotOrigin, CONFIG, CRATER_PLOT } from '../sim/config.js';
+import { UNITS, STRENGTH, WEAPONS, PART, partMaxHp } from '../sim/rules.js';
 import { makeRateWindow } from '../server/index.js';
 
 const DT = TICK_DT;   // the fixed tick (1/CONFIG.TICK_HZ s)

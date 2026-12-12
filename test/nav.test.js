@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NavGrid } from '../server/nav.js';
+import { NavGrid } from '../sim/nav.js';
 
 const SIZE = 192;
 const mk = () => new NavGrid({ size: SIZE, cell: 0.5 });

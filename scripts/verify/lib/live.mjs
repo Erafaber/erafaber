@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
 import { startServer } from '../../../server/index.js';
+import { toHex, joinText } from '../../../sim/auth.js';
 
 let live = null;
 
@@ -36,9 +37,22 @@ export async function stopLiveServer() {
   fs.rmSync(l.dir, { recursive: true, force: true });
 }
 
-/** A WebSocket game client. `state` keeps the latest full unit list (deltas applied loosely). */
-export function wsClient(base, name, token = null) {
-  const ws = new WebSocket(base.replace(/^http/, 'ws') + '/ws');
+/** A player identity like client/identity.js makes: an Ed25519 key pair (WebCrypto). → { pub, sign(text) → hex } */
+export async function newIdentity() {
+  const subtle = globalThis.crypto.subtle;
+  const pair = await subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+  const pub = toHex(new Uint8Array(await subtle.exportKey('raw', pair.publicKey)));
+  return { pub, sign: async (text) => toHex(new Uint8Array(await subtle.sign({ name: 'Ed25519' }, pair.privateKey, new TextEncoder().encode(text)))) };
+}
+
+/**
+ * A WebSocket game client. `state` keeps the latest full unit list (deltas applied loosely).
+ * join() answers the host's {t:'hello', nonce} with a signed join; `identity` (newIdentity())
+ * defaults to a fresh one, kept in c.identity so another client can join as the same player.
+ */
+export function wsClient(base, name, identity = null) {
+  const url = new URL(base.replace(/^http/, 'ws') + '/ws');
+  const ws = new WebSocket(url);
   const c = { ws, msgs: [], errors: [], welcome: null, land: null, units: new Map() };
   const waiters = [];
   ws.on('message', (raw) => {
@@ -62,7 +76,15 @@ export function wsClient(base, name, token = null) {
     wt.timer = setTimeout(() => { waiters.splice(waiters.indexOf(wt), 1); reject(new Error(`timeout waiting for a WebSocket message (${ms} ms)`)); }, ms);
     waiters.push(wt);
   });
-  c.join = async () => { await c.opened; const p = c.next((m) => m.t === 'welcome'); c.send({ t: 'join', name, token }); return p; };
+  c.join = async () => {
+    c.identity = identity || c.identity || await newIdentity();
+    await c.opened;
+    const hello = c.msgs.find((m) => m.t === 'hello') || await c.next((m) => m.t === 'hello');
+    const p = c.next((m) => m.t === 'welcome');
+    // signs the host it opened, like client/net.js
+    c.send({ t: 'join', name, pub: c.identity.pub, host: url.host, sig: await c.identity.sign(joinText(url.host, hello.nonce)) });
+    return p;
+  };
   c.close = () => { try { ws.close(); } catch {} };
   return c;
 }

@@ -1,4 +1,4 @@
-// Market: offers with escrow and saved blueprints (contract: SPEC.md, "server/market.js").
+// Market: offers with escrow and saved blueprints (contract: SPEC.md, "sim/market.js").
 // Pure game logic; the host (World) provides stock, caps, names and the game time.
 // Simulation module: no Node imports, no wall clock (see NOTES.md "Determinism").
 import { Emitter } from './emitter.js';

@@ -150,8 +150,8 @@ function goHome(instant = false) {
 setWorldGeometry(192, 25);
 w3d.buildGround();
 for (let i = 0; i < 25; i++) lands.build({ id: i, ownerId: null, parts: [], stations: [] });
-hud.showLogin(storage.name, !!storage.token, (name) => { storage.name = name; net.connect(name); });
-if (storage.name && storage.token) { hud.loginError('Connecting…'); net.connect(storage.name); }
+hud.showLogin(storage.name, storage.joined, (name) => { storage.name = name; net.connect(name); });
+if (storage.name && storage.joined) { hud.loginError('Connecting…'); net.connect(storage.name); }
 
 // ---------- helpers ----------
 function myUnits() {

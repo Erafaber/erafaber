@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { partCost, partMaxHp, PART } from '../server/rules.js';
+import { partCost, partMaxHp, PART } from '../sim/rules.js';
 
 // A gate must never be a stronger wall for the same material: HP per unit spent is equal.
 test('a gate is not stronger per material spent than a plain wall', () => {

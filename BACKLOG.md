@@ -6,36 +6,36 @@ found while verifying go here too (see CONTRIBUTING.md).
 
 ## Simulation
 
-- **Needs (`server/needs.js`).** `_orderInterruptsCare` ends a care even when hunger or thirst is at 0, so an
+- **Needs (`sim/needs.js`).** `_orderInterruptsCare` ends a care even when hunger or thirst is at 0, so an
   AI that re-sends an order every 2 s interrupts drinking before `drinkS` (3 s) finishes and the
   settlers die of thirst next to a pond. Fix: do not end a care whose need is at 0, or at least
   not once it is eating or drinking; or keep the care progress when the same care is planned again.
-- **Gathering (`server/units.js`).** A settler waiting on a regrowing fruit bush never stops picking, so food
+- **Gathering (`sim/units.js`).** A settler waiting on a regrowing fruit bush never stops picking, so food
   fills the stockpile (the "stockpile full" notice repeats) and nothing tells the player. Fix: let
   a food gatherer wait while food in stock is high (for example above 60), or say in the notice
   that food is filling the stockpile.
-- **Recruiting (`server/units.js`).** Recruiting with an explicit x, z only checks the centre point, so a ballista
+- **Recruiting (`sim/units.js`).** Recruiting with an explicit x, z only checks the centre point, so a ballista
   (radius 0.6) can spawn half inside a rock. Fix: check a circle of the unit radius against nodes,
   parts and stations, or snap to `nav.nearestFree`.
-- **Pathfinding (`server/units.js`).** A search to an unreachable goal can use the whole 8 ms path budget of a tick, and
+- **Pathfinding (`sim/units.js`).** A search to an unreachable goal can use the whole 8 ms path budget of a tick, and
   the path queue is first in, first out. A client sending many move orders into a closed ring can make
   other players' units wait seconds for a path. Fix: serve the queue round robin per land, cache the
   "unreachable" result per goal cell for a few seconds, or lower `maxExpand` for goals inside a blocked region.
-- **Combat (`server/units.js`).** `WEAPONS[].vsParts` is applied to parts only; melee hits and shots still do full
+- **Combat (`sim/units.js`).** `WEAPONS[].vsParts` is applied to parts only; melee hits and shots still do full
   damage to stations, so a crossbow breaks a crate (80 hp) in four bolts although solid stations
   block movement like walls. Fix: apply the same multiplier to stations, or document the difference in `get_rules`.
-- **Stockpile move (`server/world.js`).** `_checkStockpileMove` counts any foreign unit within `STOCKPILE_MOVE.FOREIGN_NEAR` (12), which
+- **Stockpile move (`sim/world.js`).** `_checkStockpileMove` counts any foreign unit within `STOCKPILE_MOVE.FOREIGN_NEAR` (12), which
   covers the whole adjacent wild strip, so one idle foreign settler parked there blocks the move
   forever. Fix: count only foreign units on the land, or units with a raid or attack order against it, or use a shorter distance.
-- **Truce (`server/world.js`).** Truce starts `TRUCE.OFFLINE_S` after the owner disconnects even during a siege, so
+- **Truce (`sim/world.js`).** Truce starts `TRUCE.OFFLINE_S` after the owner disconnects even during a siege, so
   closing the tab ends an attack, and an offline second account can hold goods safe from raids.
   Fix: no truce while `player.attackedAt` is recent, and keep goods received by gift or trade raidable for a while.
-- **Land reclaim (`server/world.js`).** `reclaimIdlePlots` treats a land with no parts and no stations as empty and frees it
+- **Land reclaim (`sim/world.js`).** `reclaimIdlePlots` treats a land with no parts and no stations as empty and frees it
   after `IDLE_PLOT_MINUTES` even when it holds a large stock, tools, extra units or blueprints.
   Fix: count those as built for the long threshold, or at least document it.
-- **Node placement (`server/world.js`).** `_scatter` can put a tree 1.75 to 2.0 from a pond's centre, so the canopy hides most of
+- **Node placement (`sim/world.js`).** `_scatter` can put a tree 1.75 to 2.0 from a pond's centre, so the canopy hides most of
   the pond at normal zoom. Fix: keep trees about 2.5 or more from a pond.
-- **Balance (`server/world.js`).** With three settlers on a fresh land every nearby tree is cut within about a
+- **Balance (`sim/world.js`).** With three settlers on a fresh land every nearby tree is cut within about a
   minute (wood 10 to 66), then all settlers go idle and no notice or feed entry appears in that minute.
   Fix: more or regrowing trees near the start, or a notice that points to farther trees when the near ones run out.
 
@@ -44,7 +44,7 @@ found while verifying go here too (see CONTRIBUTING.md).
 - **Market broadcast (`server/index.js`).** Every market change sends the full offer list to every socket with no debounce; with 24
   players and 20 offers each that is about 213 KB per message, and a client cycling offer and cancel
   multiplies it. Fix: debounce the broadcast (about 200 ms), send deltas, and/or rate-limit market operations per player.
-- **Saving (`server/index.js`, `server/world.js`).** `world.save()` writes synchronously every 10 s; a full world is about 9 MB and takes
+- **Saving (`server/index.js`, `sim/world.js`).** `world.save()` writes synchronously every 10 s; a full world is about 9 MB and takes
   more than one tick to write. Fix: write asynchronously (`fs.promises.writeFile` of the serialised
   string), or save blueprints only when they change.
 - **Join rate limit (`server/index.js`).** When the new-player rate limit holds a join, the login screen shows no
@@ -67,31 +67,60 @@ found while verifying go here too (see CONTRIBUTING.md).
 
 ## Determinism
 
-- **Storage adapter (`server/storage.js`).** `memoryStorage` is documented "for tests and browsers" but cannot
-  be imported in a page, because storage.js imports `node:fs` and `node:path` at the top (Chromium:
-  "Failed to fetch dynamically imported module .../server/storage.js", `chromiumStorageJs` metric). The
-  simulation never imports it, so determinism is not affected. Fix: move `memoryStorage` to a module with no
-  imports and re-export it from storage.js.
 - **Engines (`scripts/verify/scenarios/determinism.mjs`).** The cross-engine check has run only on V8 (Node and
   Chromium); Firefox and WebKit builds are not cached, so SpiderMonkey and JavaScriptCore have never run dmath or
   the scripted game, although DESIGN.md lists Firefox as a full node. Fix: install a Playwright Firefox (and
   WebKit) build where verify runs, or fail when Firefox is missing.
-- **Hashing numbers (`server/world.js`).** `canonicalJson` and the save write numbers with `JSON.stringify`
+- **Hashing numbers (`sim/world.js`).** `canonicalJson` and the save write numbers with `JSON.stringify`
   (Number::toString). The spec only recommends (NOTE 2) which last digit to choose when several round-trip, so
   two engines could print the same double differently; V8, SpiderMonkey and JavaScriptCore all pick the closest
   today. -0 and +0 also hash alike (no behaviour-relevant -0 is reachable). Fix, if wanted: hash numbers as
   little-endian float64 bytes through a DataView instead of decimal text.
-- **Pending notifications (`server/world.js`).** `_plotDirty`, `_landDirty`, `_nodesDirty` and `_hpDirty` are not
+- **Pending notifications (`sim/world.js`).** `_plotDirty`, `_landDirty`, `_nodesDirty` and `_hpDirty` are not
   saved; index.js saves every 10 s of wall time, so a save right after a command and before the next tick loses
   that tick's 'plot'/'land'/'nodes'/'hp' events after a restart. State hashes stay equal, event streams differ;
   clients are unaffected (full state on join). Fix: save the pending sets (they are ids) or flush them at save time.
-- **Default tokens (`server/world.js`).** The default `newToken` counter lives in a constructor closure keyed on
-  the constructor seed; after a save, a reclaim and a reload it restarts at 0, so `_freshToken` can hand a
-  dropped player's old token (`token-<seed>-1`) to a new player. index.js injects `crypto.randomUUID`, so only
-  tests and future browser hosts are affected; seed-derived tokens are not secrets anyway. Fix: stage 2 needs
-  keys generated outside the simulation; until then, derive the default from `nextId` or save the counter.
-- **Presence as input (`server/world.js`).** `online`, `offlineAt`, `lastSeen` and `lastTouch` are hashed
+- **Presence as input (`sim/world.js`).** `online`, `offlineAt`, `lastSeen` and `lastTouch` are hashed
   (correctly: they drive truce and reclaim), but `setOnline`/`touch` come from each host's own WebSocket and MCP
   connections. Nodes agree only if presence changes reach every node as tick-stamped inputs. Fix: write this
   into the stage 2 input contract (presence, the startup "everyone offline" step and `setReclaimRules` are
   logged commands).
+
+## Identity and host
+
+- **AI secret default (`sim/world.js`).** `newSecret` defaults to a predictable counter (`secret-<seed>-<n>`), which
+  also restarts after a save, a reclaim and a reload. Any host that builds a World without `newSecret` (a worker
+  host, a future Node entry point) hands out guessable AI secrets, and on the Node server the AI secret is the
+  bearer token of the HTTP MCP endpoint. Fix: make the default `globalThis.crypto.randomUUID()` when it exists (the
+  secret is not hashed, so determinism is unaffected; the portability test must then allow that one use), and keep
+  the counter only when a test passes it explicitly.
+- **Open by default (`sim/host.js`).** `auth` defaults to null, which accepts any join and takes `pub` from the
+  message as given. A worker or peer host that forgets `auth: createAuth()` silently lets anyone take any player
+  by sending its public key. Fix: default to `createAuth()` and require an explicit `auth: 'insecure'` in tests,
+  or at least log a warning when auth is null.
+- **Message size (`sim/host.js`, `sim/tools.js`).** The 8192-character limit applies only when `receive()` gets a raw
+  string; objects from a worker `postMessage` or a future peer link skip it. `place_parts` runs
+  `parts.map(cleanPart)` on an arbitrarily large array before `World.placeParts` checks `PART.MAX_PER_CALL`, and
+  `remove_parts` ids are similar. Fix: have every transport pass raw strings to `receive()` (write it into the
+  GameHost contract), or bound object messages cheaply; and check `PART.MAX_PER_CALL` before the map.
+- **Tool rate (`sim/host.js`, `server/mcp.js`).** Tool calls over the WebSocket (`tool` message) and over the HTTP MCP
+  endpoint have separate per-player buckets (20 burst, 10/s each), so one player gets twice the documented rate by
+  using both. Fix: one bucket per player (the host exposes `takeTool(playerId)` and `mcp.js` uses it), or document
+  the combined limit.
+- **Key creation race (`client/identity.js`).** `loadOrCreate` is not safe against concurrent calls: two tabs opened
+  for the first time (or a reconnect hello while the first `generateKey` is pending) each make a pair and
+  `storePair` keeps the last one, so the land bound to the first key is lost after a reload. Fix: keep the
+  in-flight Promise in a module variable, write with `store.add` (fails if 'pair' exists) and re-read the stored
+  pair on failure, and use a Web Lock (`navigator.locks`) across tabs.
+- **Extractable private key (`client/identity.js`).** The private key is stored as an extractable CryptoKey, while the
+  contract asks for a pair that is non-extractable by default: script running in the origin (XSS, a compromised
+  vendor file) can `exportKey('pkcs8')` and keep the identity for good. Fix: generate extractable, offer
+  `exportToFile` at creation (the contract already insists on an export when a land is first claimed), then
+  re-import non-extractable before storing; imports are stored non-extractable too. Or record it in NOTES.md as an
+  accepted risk.
+- **Inline styles (`client/hud.js`, `scripts/build-site.mjs`).** The CSP needs `style-src 'unsafe-inline'` because the
+  HUD builds `style="..."` attributes in innerHTML (about 14 places). Fix: move them to classes in style.css (or
+  set `element.style` from script, which the CSP allows) and drop `'unsafe-inline'`.
+- **Signalling relays (`scripts/build-site.mjs`).** `connect-src` allows `wss:` to any host (the contract asks for it
+  for signalling), which is a wide exfiltration channel. Fix: once the trystero relay hosts are chosen, list
+  them explicitly instead of `wss:`.

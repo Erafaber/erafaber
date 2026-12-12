@@ -1,10 +1,10 @@
 // (6) The real server over the network on a free port: WebSocket join and welcome, an order
-// moves a unit, MCP initialize / tools/list / get_land / place_parts / craft with a token, 401
-// without one, and no land can edit another.
+// moves a unit, MCP initialize / tools/list / get_land / place_parts / craft with the player's AI
+// secret as bearer token, 401 without one, and no land can edit another.
 import { Report, sleep } from '../lib/check.mjs';
 import { liveServer, wsClient, mcpCall, mcpTool } from '../lib/live.mjs';
-import { START } from '../../../server/rules.js';
-import { plotOrigin } from '../../../server/config.js';
+import { START } from '../../../sim/rules.js';
+import { plotOrigin } from '../../../sim/config.js';
 
 export const name = 'live';
 export const description = 'server on a free port: WebSocket join/order, MCP with token, 401 without, no cross-land edits';
@@ -38,10 +38,10 @@ export async function run() {
   try {
     const wa = await A.join();
     const wb = await B.join();
-    r.ok('welcome carries token, plot, rules, world and land', !!(wa.you?.token && Number.isInteger(wa.you?.plotId) && wa.rules && wa.world?.plots?.length && wa.land));
+    r.ok('welcome carries AI secret, plot, rules, world and land', !!(wa.you?.aiSecret && Number.isInteger(wa.you?.plotId) && wa.rules && wa.world?.plots?.length && wa.land));
     r.equal('fresh land starts with START.STOCK', wa.land?.stock, START.STOCK);
     r.ok('the two players got different lands', wa.you.plotId !== wb.you.plotId);
-    const TA = wa.you.token, TB = wb.you.token;
+    const TA = wa.you.aiSecret, TB = wb.you.aiSecret;
     const oa = plotOrigin(wa.you.plotId);
 
     // an order moves a unit

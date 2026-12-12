@@ -8,13 +8,13 @@ import { storage } from './net.js';
 
 const TABS = { steps: 'Next steps', craft: 'Craft', recruit: 'Recruit', stations: 'Stations', market: 'Market' };
 const KIND_ICON = { settler: 'C', animal: 'G', ballista: 'B' };
-// Same limit as MARKET.MAX_BLUEPRINTS_PER_OFFER in server/market.js (the server checks it too).
+// Same limit as MARKET.MAX_BLUEPRINTS_PER_OFFER in sim/market.js (the server checks it too).
 const MAX_BLUEPRINTS_PER_OFFER = 3;
 
 export class Hud {
   constructor(actions) {
     this.a = actions;
-    this.me = { id: null, plotId: null, token: null, name: '' };
+    this.me = { id: null, plotId: null, aiSecret: null, name: '' };
     this.plots = new Map();
     this.land = null;
     this.offers = [];
@@ -65,7 +65,7 @@ export class Hud {
 
   // ---------- data ----------
   setSession(msg) {
-    this.me = { id: msg.you.id, plotId: msg.you.plotId, token: msg.you.token, name: storage.name };
+    this.me = { id: msg.you.id, plotId: msg.you.plotId, aiSecret: msg.you.aiSecret, name: storage.name };
     this.plots.clear();
     this.plotImgs.clear();
     for (const p of msg.world.plots || []) this.setPlot(p, false);
@@ -707,7 +707,7 @@ export class Hud {
   }
   _fillAiPanel() {
     const url = `${window.location.origin}/mcp`;
-    const real = this.me.token || '';
+    const real = this.me.aiSecret || '';
     // the token stays masked in every block until "Show"; Copy always copies the real value
     const build = (token) => ({
       token,

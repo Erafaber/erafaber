@@ -1,11 +1,11 @@
-// Authoritative world state (contract: SPEC.md, "server/world.js"): players and their lands,
+// Authoritative world state (contract: SPEC.md, "sim/world.js"): players and their lands,
 // parts, stations, stock, nodes, persistence. Unit simulation (orders, combat, shots, loot)
 // lives in units.js and is mixed into World.prototype.
 //
 // Simulation module: deterministic and portable (NOTES.md "Determinism"). It imports nothing
 // from Node, never reads the wall clock and draws randomness only from the seeded Rng. The
-// world advances in whole ticks of 1/CONFIG.TICK_HZ s; storage and token generation are
-// injected by the host (server/index.js, tests, later the browser).
+// world advances in whole ticks of 1/CONFIG.TICK_HZ s; storage and AI-secret generation are
+// injected by the host (server/index.js, tests, the browser).
 import { Emitter } from './emitter.js';
 import { CONFIG, CRATER_PLOT, WORLD_SIZE, plotOrigin, plotAt } from './config.js';
 import {
@@ -84,6 +84,10 @@ const WEDGE_RIDGE = 0.3;
 function fail(msg) { throw new Error(msg); }
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const given = (v) => v !== undefined && v !== null;
+// a player's public key as the host passes it (sim/auth.js: 64 hex chars; tests use short names)
+const validPub = (v) => typeof v === 'string' && /^[\x21-\x7e]{1,200}$/.test(v);
+// the token of a save made before public keys: proof of ownership until the player is claimed
+const validLegacyToken = (v) => typeof v === 'string' && /^[\x21-\x7e]{8,200}$/.test(v);
 function num(v, min, max, label) {
   if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) fail(`${label} must be a number from ${min} to ${max} (got ${JSON.stringify(v)})`);
   return v;
@@ -126,20 +130,23 @@ function costOfParts(parts) {
 // ---------- World ----------
 
 export class World extends Emitter {
-  // storage: { read() → string|null, write(text), backup(suffix) } (storage.js), null = no persistence.
-  // newToken: () → fresh secret string for a new player (index.js uses node:crypto). The default
-  // is a deterministic counter, fine for tests and never for a public server.
+  // storage: { read() → string|null, write(text), backup(suffix) } (sim/storage.js), null = no persistence.
+  // newSecret: () → fresh secret string for a new player's aiSecret (the bearer token of the
+  // Node server's HTTP MCP endpoint; index.js uses node:crypto). The default is a deterministic
+  // counter, fine for tests and never for a public server. A player is identified by its public
+  // key (player.pub, checked by the host through sim/auth.js), which is not a secret.
   // reclaim: { emptyMs, builtMs } thresholds of the periodic land reclaim for a new world (a
   // loaded save keeps its own; see setReclaimRules).
-  constructor({ storage = null, seed = 1, newToken = null, reclaim = null, ...rest } = {}) {
+  constructor({ storage = null, seed = 1, newSecret = null, reclaim = null, ...rest } = {}) {
     super();
     if ('dataFile' in rest) throw new Error('World: dataFile was replaced by storage (fileStorage(path) from server/storage.js)');
     if ('now' in rest) throw new Error('World: the wall clock was removed; presence and reclaim use game time');
+    if ('newToken' in rest) throw new Error('World: tokens were replaced by public keys (join(name, pub)) and newSecret (the AI secret)');
     this.storage = storage;
     this.seed = seed;
     this._reclaimDefaults = validReclaimRules(reclaim ?? {}, { emptyMs: RECLAIM.EMPTY_MS, builtMs: RECLAIM.BUILT_MS });
-    let tokenN = 0;
-    this._newToken = typeof newToken === 'function' ? newToken : () => `token-${seed}-${++tokenN}`;
+    let secretN = 0;
+    this._newSecret = typeof newSecret === 'function' ? newSecret : () => `secret-${seed}-${++secretN}`;
     this.origins = Array.from({ length: PLOT_COUNT }, (_, i) => plotOrigin(i));
     this.nav = new NavGrid({ size: WORLD_SIZE, cell: CONFIG.NAV_CELL });
     this.market = new Market({
@@ -165,7 +172,9 @@ export class World extends Emitter {
     this.nextId = 1;
     this.rng = new Rng(this.seed);
     this.players = new Map();        // id -> player
-    this.byToken = new Map();
+    this.byPub = new Map();          // public key -> player
+    this.bySecret = new Map();       // aiSecret -> player
+    this.byLegacyToken = new Map();  // old save's token -> keyless player still to be claimed
     this.plots = Array.from({ length: PLOT_COUNT }, (_, i) => this._emptyPlot(i));
     this.nodes = new Map();          // id -> node (public object)
     this.regrow = new Map();         // nodeId -> seconds left
@@ -336,11 +345,18 @@ export class World extends Emitter {
     for (const s of Array.isArray(data.players) ? data.players : []) {
       if (!isObj(s) || typeof s.id !== 'string') continue;
       if (!Number.isInteger(s.plotId) || s.plotId < 0 || s.plotId >= PLOT_COUNT || this.plots[s.plotId].ownerId !== s.id) continue;
-      // a snapshot without secrets (stateHash input) gets fresh tokens
-      const token = typeof s.token === 'string' && !this.byToken.has(s.token) ? s.token : this._freshToken();
+      // a snapshot without secrets (stateHash input) gets fresh AI secrets. A save from before
+      // public keys (it has `token`, no `pub`) loads with pub null and keeps that token as
+      // `legacyToken` (a secret, saved until used): the next join with a key that also proves the
+      // old token claims the player once (see join). Never by name alone.
+      const pub = validPub(s.pub) && !this.byPub.has(s.pub) ? s.pub : null;
+      const oldToken = s.legacyToken ?? s.token;
+      const legacyToken = !pub && validLegacyToken(oldToken) && !this.byLegacyToken.has(oldToken) ? oldToken : null;
+      const secret = typeof s.aiSecret === 'string' && s.aiSecret && !this.bySecret.has(s.aiSecret) ? s.aiSecret : this._freshSecret();
       // a canonical saved name is kept verbatim (it was made by cleanName/_uniqueName)
       const name = typeof s.name === 'string' && s.name && cleanName(s.name) === s.name ? s.name : cleanName(s.name) || 'Player';
-      const player = this._newPlayer(s.id, token, name, s.plotId);
+      const player = this._newPlayer(s.id, pub, secret, name, s.plotId);
+      player.legacyToken = legacyToken;
       for (const [k, v] of Object.entries(isObj(s.stock) ? s.stock : {})) if (Object.hasOwn(MATERIALS, k) && Number.isInteger(v) && v > 0) player.stock[k] = v;
       if (isObj(s.stats)) for (const k of Object.keys(player.stats)) player.stats[k] = finite(s.stats[k]);
       player.lastTouch = stamp(s.lastTouch);
@@ -352,7 +368,9 @@ export class World extends Emitter {
       player.stockpileMovedAt = stamp(s.stockpileMovedAt);
       player.attackedAt = stamp(s.attackedAt);
       this.players.set(player.id, player);
-      this.byToken.set(player.token, player);
+      if (player.pub) this.byPub.set(player.pub, player);
+      this.bySecret.set(player.aiSecret, player);
+      if (player.legacyToken) this.byLegacyToken.set(player.legacyToken, player);
       this.plots[s.plotId].ownerName = player.name;
       seeId(player.id);
     }
@@ -470,7 +488,8 @@ export class World extends Emitter {
    * The full simulation state as plain JSON data: everything that influences later ticks
    * (unit internals, shots, path queue, Rng, id counter, timers, notice cooldowns, market).
    * A world built with loadState(snapshot()) continues exactly like this one.
-   * `secrets: false` leaves out player tokens (the stateHash input).
+   * `secrets: false` leaves out the players' AI secrets (the stateHash input). Public keys are
+   * not secrets and are part of the state.
    */
   snapshot({ secrets = true } = {}) {
     const stamp = (v) => (Number.isFinite(v) ? v : null);
@@ -484,7 +503,7 @@ export class World extends Emitter {
       rng: this.rng.state,
       reclaim: { ...this.reclaimRules },
       players: [...this.players.values()].map((p) => ({
-        id: p.id, ...(secrets ? { token: p.token } : {}), name: p.name, plotId: p.plotId, stock: p.stock, stats: p.stats,
+        id: p.id, pub: p.pub, ...(secrets ? { aiSecret: p.aiSecret, legacyToken: p.legacyToken } : {}), name: p.name, plotId: p.plotId, stock: p.stock, stats: p.stats,
         online: p.online, offlineAt: p.offlineAt, lastTouch: stamp(p.lastTouch), lastSeen: p.lastSeen,
         stockpileMovedAt: stamp(p.stockpileMovedAt), attackedAt: stamp(p.attackedAt),
       })),
@@ -515,19 +534,19 @@ export class World extends Emitter {
 
   // Presence stamps are game time in seconds: lastSeen (connect/disconnect), lastTouch (MCP call),
   // offlineAt (when the land stopped being online; truce after TRUCE.OFFLINE_S).
-  _newPlayer(id, token, name, plotId) {
-    return { id, token, name, plotId, stock: {}, stats: { kills: 0, losses: 0, raided: 0, stolen: 0 },
+  _newPlayer(id, pub, aiSecret, name, plotId) {
+    return { id, pub, aiSecret, legacyToken: null, name, plotId, stock: {}, stats: { kills: 0, losses: 0, raided: 0, stolen: 0 },
       online: false, lastTouch: -Infinity, lastSeen: this.time, offlineAt: null,
       stockpileMovedAt: -Infinity, attackedAt: -Infinity };
   }
 
-  /** A token no player has (the injected generator should never repeat; this makes sure). */
-  _freshToken() {
+  /** An AI secret no player has (the injected generator should never repeat; this makes sure). */
+  _freshSecret() {
     for (let i = 0; i < 1000; i++) {
-      const t = this._newToken();
-      if (typeof t === 'string' && t && !this.byToken.has(t)) return t;
+      const t = this._newSecret();
+      if (typeof t === 'string' && t && !this.bySecret.has(t)) return t;
     }
-    throw new Error('newToken() keeps returning tokens that are taken');
+    throw new Error('newSecret() keeps returning secrets that are taken');
   }
 
   findPlayerByName(name) {
@@ -561,9 +580,39 @@ export class World extends Emitter {
     return best;
   }
 
-  join(name, token = null) {
+  /**
+   * The keyless player from a save made before public keys whose old token this is (the token
+   * the old client kept in localStorage), or null. Names never claim a player: they are public.
+   */
+  findClaimable(legacyToken) {
+    if (!validLegacyToken(legacyToken)) return null;
+    const p = this.byLegacyToken.get(legacyToken);
+    return p && p.pub === null ? p : null;
+  }
+
+  /**
+   * Joins with a public key (pub, checked by the host; null = a new player every time, for tests
+   * and scripts). The same key returns the same player (and renames it); an unknown key that
+   * also brings the old token of a keyless player from an old save (opts.legacyToken, see
+   * findClaimable) claims that player once; otherwise it claims a free land.
+   */
+  join(name, pub = null, { legacyToken = null } = {}) {
     const clean = cleanName(name);
-    let player = token ? this.byToken.get(token) : null;
+    if (pub !== null && !validPub(pub)) throw new Error('Invalid public key');
+    let player = pub ? this.byPub.get(pub) : null;
+    if (!player && pub && legacyToken !== null) {
+      player = this.findClaimable(legacyToken);
+      if (player) {
+        player.pub = pub;
+        this.byPub.set(pub, player);
+        this.byLegacyToken.delete(player.legacyToken);
+        player.legacyToken = null;   // used up: the key is the proof from now on
+        // whatever AI secret the old player had stays with the old identity: a new one
+        this.bySecret.delete(player.aiSecret);
+        player.aiSecret = this._freshSecret();
+        this.bySecret.set(player.aiSecret, player);
+      }
+    }
     if (player) {
       if (clean && clean !== player.name) {
         player.name = this._uniqueName(clean, player.id);
@@ -575,9 +624,10 @@ export class World extends Emitter {
       if (plotId < 0 && this._reclaimLongestAbsent()) plotId = this._freePlotId();
       if (plotId < 0) throw new Error('WORLD_FULL');
       const id = this._id('p');
-      player = this._newPlayer(id, this._freshToken(), this._uniqueName(clean || `Player ${id.slice(1)}`), plotId);
+      player = this._newPlayer(id, pub, this._freshSecret(), this._uniqueName(clean || `Player ${id.slice(1)}`), plotId);
       this.players.set(id, player);
-      this.byToken.set(player.token, player);
+      if (pub) this.byPub.set(pub, player);
+      this.bySecret.set(player.aiSecret, player);
       this._claim(plotId, player);
     }
     this.setOnline(player.id, true);
@@ -606,9 +656,15 @@ export class World extends Emitter {
     this._landChanged(player.id);
   }
 
-  getPlayerByToken(token) {
-    if (typeof token !== 'string') return null;
-    return this.byToken.get(token) || null;
+  getPlayerByPub(pub) {
+    if (typeof pub !== 'string') return null;
+    return this.byPub.get(pub) || null;
+  }
+
+  /** The player whose aiSecret this is (the HTTP MCP endpoint's bearer token). */
+  getPlayerBySecret(secret) {
+    if (typeof secret !== 'string' || !secret) return null;
+    return this.bySecret.get(secret) || null;
   }
 
   setOnline(playerId, online) {
@@ -652,7 +708,7 @@ export class World extends Emitter {
    * - an empty land (no parts, no stations) after `ms`;
    * - a built land after `builtMs` (RECLAIM.BUILT_MS by default; 0 = never), so a workbench or a
    *   single cube does not hold a land forever.
-   * The player, its token, units, nodes, offers (escrow is lost) and blueprints are deleted and
+   * The player, its keys, units, nodes, offers (escrow is lost) and blueprints are deleted and
    * the land goes back to the pool. → [freed plot ids]
    */
   reclaimIdlePlots(ms, { builtMs = RECLAIM.BUILT_MS } = {}) {
@@ -712,7 +768,9 @@ export class World extends Emitter {
   _dropPlayer(p) {
     const plotId = p.plotId;
     this.players.delete(p.id);
-    this.byToken.delete(p.token);
+    if (p.pub) this.byPub.delete(p.pub);
+    this.bySecret.delete(p.aiSecret);
+    if (p.legacyToken) this.byLegacyToken.delete(p.legacyToken);
     this._landDirty.delete(p.id);
     for (const k of [...this._noticeAt.keys()]) if (k.startsWith(`${p.id}:`)) this._noticeAt.delete(k);
     for (const u of [...this.units.values()]) if (u.plotId === plotId) this.units.delete(u.id);

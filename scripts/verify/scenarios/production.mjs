@@ -2,7 +2,7 @@
 // -> furnace -> iron. Each step must need what the one before made, and the era must follow.
 import { Report, stable } from '../lib/check.mjs';
 import { newWorld, advance, unitsOf, stockOf, give, clearNodes, dist } from '../lib/sim.mjs';
-import { RECIPES, STATIONS, eraOf } from '../../../server/rules.js';
+import { RECIPES, STATIONS, eraOf } from '../../../sim/rules.js';
 
 export const name = 'production';
 export const description = 'stone tools, workbench, planks, kiln, bricks, furnace, iron (direct World calls)';

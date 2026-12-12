@@ -3,10 +3,10 @@
 // idle-land reclaim is a rule run inside tick() with thresholds that are part of the state.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, RECLAIM } from '../server/world.js';
-import { Rng, trimWs, trimEndWs, collapseWs, asciiLower } from '../server/world-geom.js';
-import { memoryStorage } from '../server/storage.js';
-import { CONFIG } from '../server/config.js';
+import { World, RECLAIM } from '../sim/world.js';
+import { Rng, trimWs, trimEndWs, collapseWs, asciiLower } from '../sim/world-geom.js';
+import { memoryStorage } from '../sim/storage.js';
+import { CONFIG } from '../sim/config.js';
 
 const box = (x, y, z, sx, sy, sz, extra = {}) => ({ shape: 'box', material: 'wood', x, y, z, sx, sy, sz, ...extra });
 function clearNodes(w, p) {
@@ -42,11 +42,11 @@ test('property: names stay canonical and loadState(snapshot()) keeps names and t
     for (let i = 0; i < 2 + rng.int(5); i++) {
       // duplicates on purpose: the same random base twice gives a numbered name
       const base = randomName(rng);
-      players.push(w.join(base));
-      if (rng.int(2)) players.push(w.join(base));
+      players.push(w.join(base, `key-${players.length}`));
+      if (rng.int(2)) players.push(w.join(base, `key-${players.length}`));
     }
-    // renames through the token
-    for (const p of players) if (rng.int(3) === 0) w.join(randomName(rng), p.token);
+    // renames through the public key
+    for (const p of players) if (rng.int(3) === 0) w.join(randomName(rng), p.pub);
     for (const p of w.players.values()) {
       assert.ok(isCanonical(p.name), `canonical name ${JSON.stringify(p.name)} (trial ${trial})`);
       assert.equal(w.plots[p.plotId].ownerName, p.name);

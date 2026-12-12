@@ -1,6 +1,6 @@
 # Erafaber — design decisions
 
-This file records what has been decided and why. `SPEC.md` and `server/rules.js` describe
+This file records what has been decided and why. `SPEC.md` and `sim/rules.js` describe
 what the code does today; this file describes where the game is going. When the two
 disagree, the code is the present and this file is the plan. `ROADMAP.md` gives the order.
 

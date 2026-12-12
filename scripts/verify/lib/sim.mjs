@@ -1,6 +1,6 @@
 // In-process helpers: a World without persistence, advanced one fixed tick (1/TICK_HZ s) at a time.
-import { World } from '../../../server/world.js';
-import { CONFIG, plotOrigin } from '../../../server/config.js';
+import { World } from '../../../sim/world.js';
+import { CONFIG, plotOrigin } from '../../../sim/config.js';
 
 /** Game seconds per tick. world.tick() takes no dt: it always advances whole ticks of this length. */
 export const DT = 1 / CONFIG.TICK_HZ;

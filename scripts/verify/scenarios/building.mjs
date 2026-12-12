@@ -2,7 +2,7 @@
 // and cost rejections; removing a pillar collapses what rests on it.
 import { Report, stable } from '../lib/check.mjs';
 import { newWorld, stockOf, give, clearNodes, box } from '../lib/sim.mjs';
-import { partCost, partMaxHp, bagTotal, PART } from '../../../server/rules.js';
+import { partCost, partMaxHp, bagTotal, PART } from '../../../sim/rules.js';
 
 export const name = 'building';
 export const description = 'hut with gate via placeParts (dry run then real), support/height/cost rejections, collapse';

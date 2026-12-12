@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { World, TICK_DT } from '../server/world.js';
+import { World, TICK_DT } from '../sim/world.js';
 import { fileStorage, memoryStorage } from '../server/storage.js';
-import { CONFIG, CRATER_PLOT, plotOrigin, plotAt } from '../server/config.js';
-import { START, WILD, UNITS, STATIONS, STORAGE, PART, partCost, bagTotal, storageCap, STRENGTH } from '../server/rules.js';
+import { CONFIG, CRATER_PLOT, plotOrigin, plotAt } from '../sim/config.js';
+import { START, WILD, UNITS, STATIONS, STORAGE, PART, partCost, bagTotal, storageCap, STRENGTH } from '../sim/rules.js';
 
 const DT = TICK_DT;   // the fixed tick (1/CONFIG.TICK_HZ s)
 function run(w, seconds) { w.tick(Math.round(seconds / DT)); }
@@ -65,12 +65,72 @@ test('wild strips and the crater get their nodes; the crater cannot be claimed',
   assert.throws(() => w2.join('Extra'), /WORLD_FULL/);
 });
 
-test('join with a token returns the same player', () => {
-  const { w, a } = setup();
-  const again = w.join('Ana', a.token);
-  assert.equal(again.id, a.id);
-  assert.equal(w.getPlayerByToken(a.token).id, a.id);
-  assert.equal(w.getPlayerByToken('nope'), null);
+test('join with a public key returns the same player; a keyless player is never claimed by name', () => {
+  const w = new World({ seed: 7 });
+  const k = w.join('Kai', 'key-kai');
+  assert.equal(k.pub, 'key-kai');
+  const again = w.join('Kai', 'key-kai');
+  assert.equal(again.id, k.id);
+  assert.equal(w.getPlayerByPub('key-kai').id, k.id);
+  assert.equal(w.getPlayerByPub('nope'), null);
+  assert.equal(w.getPlayerBySecret(k.aiSecret).id, k.id);
+  assert.equal(w.getPlayerBySecret('nope'), null);
+  assert.throws(() => w.join('Bad', 'has space'), /public key/);
+  // a keyless player (tests, scripts) is not claimable: names are public
+  const old = w.join('Ana');
+  assert.equal(old.pub, null);
+  const other = w.join(' ana ', 'key-ana');
+  assert.notEqual(other.id, old.id);
+  assert.notEqual(other.name, 'Ana');
+  assert.equal(w.players.get(old.id).pub, null);
+});
+
+test('an old save\'s players keep their token as proof until claimed; only the token claims', () => {
+  // a save from before public keys: players carry `token`, no `pub`
+  const w0 = new World({ seed: 7 });
+  const ana = w0.join('Ana'), beto = w0.join('Beto');
+  w0.tick(20);
+  const snap = JSON.parse(JSON.stringify(w0.snapshot()));
+  const tokens = { [ana.id]: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', [beto.id]: 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb' };
+  for (const p of snap.players) { delete p.pub; delete p.legacyToken; delete p.aiSecret; p.token = tokens[p.id]; }
+  const storage = memoryStorage(JSON.stringify(snap));
+  const w = new World({ seed: 7, storage });
+  w.load();
+  assert.equal(w.players.get(ana.id).pub, null);
+  // the token survives a save while unclaimed (in the save, never in the hashed state)
+  const hashed = w.snapshot({ secrets: false }).players.find((p) => p.id === ana.id);
+  assert.ok(!('legacyToken' in hashed) && !('token' in hashed));
+  w.save();
+  const w2 = new World({ seed: 7, storage });
+  w2.load();
+  assert.equal(w2.stateHash(), w.stateHash());
+  assert.equal(w2.findClaimable(tokens[ana.id])?.id, ana.id);
+  assert.equal(w2.findClaimable('Ana'), null, 'a name is not a token');
+  // the name alone (an attacker who read the land's owner name) gets a new player
+  const thief = w2.join('Ana', 'key-thief');
+  assert.notEqual(thief.id, ana.id);
+  assert.equal(w2.join('Ana', 'key-thief-2', { legacyToken: tokens[beto.id].replace('b', 'c') }).id === ana.id, false);
+  // a keyless join cannot use a token either
+  assert.notEqual(w2.join('Ana', null, { legacyToken: tokens[ana.id] }).id, ana.id);
+  // the owner: key + token, under any name
+  const oldSecret = w2.players.get(ana.id).aiSecret;
+  const claimed = w2.join('Ana again', 'key-ana', { legacyToken: tokens[ana.id] });
+  assert.equal(claimed.id, ana.id);
+  assert.equal(claimed.pub, 'key-ana');
+  assert.equal(claimed.legacyToken, null);
+  assert.notEqual(claimed.aiSecret, oldSecret, 'a claimed player gets a fresh AI secret');
+  assert.equal(w2.getPlayerBySecret(oldSecret), null);
+  // used up: the token claims nothing any more, also after a save and load
+  assert.equal(w2.findClaimable(tokens[ana.id]), null);
+  assert.notEqual(w2.join('Ana', 'key-other', { legacyToken: tokens[ana.id] }).id, ana.id);
+  w2.save();
+  const saved = JSON.parse(storage.read()).players;
+  assert.equal(saved.find((p) => p.id === ana.id).legacyToken, null);
+  assert.equal(saved.find((p) => p.id === beto.id).legacyToken, tokens[beto.id], 'an unclaimed token is kept');
+  const w3 = new World({ seed: 7, storage });
+  w3.load();
+  assert.equal(w3.getPlayerByPub('key-ana').id, ana.id);
+  assert.equal(w3.findClaimable(tokens[beto.id])?.id, beto.id);
 });
 
 test('gather order raises the stock', () => {
@@ -474,7 +534,7 @@ test('persistence: save and load restore the world', () => {
     w.save();
     const w2 = new World({ storage: fileStorage(file), seed: 99 });
     assert.equal(w2.load(), true);
-    const a2 = w2.getPlayerByToken(a.token);
+    const a2 = w2.getPlayerBySecret(a.aiSecret);
     assert.equal(a2.id, a.id);
     assert.deepEqual(w2.landState(a.id), w.landState(a.id));
     assert.deepEqual(w2.getPlot(a.plotId).parts, w.getPlot(a.plotId).parts);

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dsin, dcos, datan2, dhypot, TAU, PI } from '../server/dmath.js';
+import { dsin, dcos, datan2, dhypot, TAU, PI } from '../sim/dmath.js';
 
 const TOL = 1e-9;
 const dv = new DataView(new ArrayBuffer(8));

@@ -8,10 +8,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { World, TICK_DT, canonicalJson, hashHex } from '../server/world.js';
-import { memoryStorage } from '../server/storage.js';
-import { plotOrigin, CONFIG } from '../server/config.js';
-import { TRUCE } from '../server/rules.js';
+import { World, TICK_DT, canonicalJson, hashHex } from '../sim/world.js';
+import { memoryStorage } from '../sim/storage.js';
+import { plotOrigin, CONFIG } from '../sim/config.js';
+import { TRUCE } from '../sim/rules.js';
 
 const MINUTES = 20;
 const TICKS = MINUTES * 60 * CONFIG.TICK_HZ;    // 12000
@@ -25,7 +25,7 @@ const box = (x, y, z, sx, sy, sz, extra = {}) => ({ shape: 'box', material: 'woo
 /** Three lands. The inputs depend only on the tick number and the world state, never on the run. */
 function newScenario(seed = 11) {
   const w = new World({ seed });
-  const [A, B, C] = ['Ana', 'Beto', 'Caio'].map((n) => w.join(n));
+  const [A, B, C] = ['Ana', 'Beto', 'Caio'].map((n) => w.join(n, `pub-${n}`));
   return { w, A, B, C };
 }
 
@@ -155,16 +155,19 @@ test('tick takes a whole number of ticks; the constructor refuses the removed op
   assert.throws(() => new World({ now: () => 0 }), /clock/);
 });
 
-test('stateHash: canonical (key order does not matter), excludes tokens, sees every change', () => {
+test('stateHash: canonical (key order does not matter), excludes AI secrets, sees every change', () => {
   assert.equal(canonicalJson({ b: 1, a: [1, { d: 2, c: -0 }], u: undefined }), '{"a":[1,{"c":0,"d":2}],"b":1}');
   assert.match(hashHex('abc'), /^[0-9a-f]{32}$/);
   assert.notEqual(hashHex('abc'), hashHex('abd'));
   let n = 0;
-  const w1 = new World({ seed: 4, newToken: () => `secret-a-${++n}` });
-  const w2 = new World({ seed: 4, newToken: () => `secret-b-${++n}` });
-  for (const w of [w1, w2]) { w.join('Ana'); w.join('Beto'); w.tick(20); }
-  assert.notEqual([...w1.players.values()][0].token, [...w2.players.values()][0].token);
-  assert.equal(w1.stateHash(), w2.stateHash(), 'tokens are not part of the hash');
+  const w1 = new World({ seed: 4, newSecret: () => `secret-a-${++n}` });
+  const w2 = new World({ seed: 4, newSecret: () => `secret-b-${++n}` });
+  for (const w of [w1, w2]) { w.join('Ana', 'pub-ana'); w.join('Beto'); w.tick(20); }
+  assert.notEqual([...w1.players.values()][0].aiSecret, [...w2.players.values()][0].aiSecret);
+  assert.equal(w1.stateHash(), w2.stateHash(), 'AI secrets are not part of the hash');
+  const w3 = new World({ seed: 4 });
+  w3.join('Ana', 'pub-other'); w3.join('Beto'); w3.tick(20);
+  assert.notEqual(w3.stateHash(), w1.stateHash(), 'public keys are part of the hash');
   const before = w1.stateHash();
   [...w1.units.values()][0].needs.hunger -= 1e-9;
   assert.notEqual(w1.stateHash(), before, 'a tiny change in a need changes the hash');
@@ -239,7 +242,7 @@ test('a world saved at an arbitrary tick and loaded continues exactly like the o
 // derived from what is saved. A new field fails here until it is classified.
 const WORLD_SAVED = ['seed', 'tickCount', 'reclaimRules', 'nextId', 'rng', 'players', 'plots', 'nodes', 'regrow', 'units', 'shots', 'loot',
   '_wanderT', '_pathQueue', '_noticeAt', '_noticePruneT', 'market'];
-const WORLD_DERIVED = ['storage', '_newToken', '_reclaimDefaults', 'origins', 'nav', 'byToken', '_solidGrid', '_partById', '_stationById', '_events',
+const WORLD_DERIVED = ['storage', '_newSecret', '_reclaimDefaults', 'origins', 'nav', 'byPub', 'bySecret', 'byLegacyToken', '_solidGrid', '_partById', '_stationById', '_events',
   '_plotDirty', '_landDirty', '_nodesDirty', '_hpDirty'];
 
 test('every piece of world, unit, shot and player state is saved or derived', () => {
@@ -269,19 +272,20 @@ test('every piece of world, unit, shot and player state is saved or derived', ()
   assert.deepEqual(unknown, [], 'new World fields must be saved in snapshot() or listed as derived');
 });
 
-test('a snapshot without secrets loads into a world with the same hash and fresh tokens', () => {
+test('a snapshot without secrets loads into a world with the same hash and fresh AI secrets', () => {
   const sc = newScenario(5);
   sc.w.tick(321);
   const snap = JSON.parse(JSON.stringify(sc.w.snapshot({ secrets: false })));
   const w2 = new World({ seed: 1 });
   w2.loadState(snap);
   assert.equal(w2.stateHash(), sc.w.stateHash());
-  for (const p of w2.players.values()) assert.ok(p.token && w2.getPlayerByToken(p.token) === p);
+  for (const p of w2.players.values()) assert.ok(p.aiSecret && w2.getPlayerBySecret(p.aiSecret) === p);
+  for (const p of sc.w.players.values()) if (p.pub) assert.equal(w2.getPlayerByPub(p.pub)?.id, p.id, 'public keys survive');
 });
 
 // ---------- portability: what the simulation modules may use ----------
 
-const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../server');
+const SERVER = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../sim');
 
 /** Relative imports of a module, transitively, starting from world.js. → [file names] */
 function simulationGraph(entry = 'world.js') {
@@ -311,7 +315,7 @@ const FORBIDDEN = [
   [/\bDate\.now\b|\bnew Date\b|\bDate\(\)/, 'the wall clock'],
   [/\bperformance\b/, 'performance (wall clock)'],
   [/\bMath\.random\b/, 'Math.random (use the seeded Rng)'],
-  [/\bcrypto\b/, 'crypto (tokens come from newToken)'],
+  [/\bcrypto\b/, 'crypto (AI secrets come from newSecret)'],
   [/\bprocess\b/, 'process'],
   [/\b(setTimeout|setInterval|setImmediate|queueMicrotask|requestAnimationFrame)\b/, 'timers'],
   [/\brequire\s*\(/, 'require'],
@@ -322,7 +326,7 @@ const FORBIDDEN = [
 
 test('the simulation imports nothing from Node and stays out of storage.js', () => {
   const { files, bad } = simulationGraph();
-  assert.deepEqual(bad, [], 'only relative imports inside server/');
+  assert.deepEqual(bad, [], 'only relative imports inside sim/');
   for (const f of ['world.js', 'units.js', 'needs.js', 'market.js', 'nav.js', 'world-geom.js', 'rules.js', 'config.js', 'dmath.js', 'emitter.js']) {
     assert.ok(files.includes(f), `${f} is part of the simulation graph`);
   }
@@ -331,7 +335,7 @@ test('the simulation imports nothing from Node and stays out of storage.js', () 
 });
 
 test('simulation modules use no wall clock, no Math.random, no timers and no engine-dependent math', () => {
-  const files = [...new Set([...simulationGraph().files, 'state-delta.js'])];
+  const files = [...new Set([...simulationGraph().files, 'state-delta.js', 'storage.js'])];
   const problems = [];
   for (const f of files) {
     const src = code(f);

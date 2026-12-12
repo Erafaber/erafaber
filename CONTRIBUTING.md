@@ -16,7 +16,7 @@ npm test           # node --test test/ : unit and integration suites
 npm run verify     # node scripts/verify/run.mjs : end-to-end verification suite
 ```
 
-Syntax check for a single file: `node --check server/world.js`.
+Syntax check for a single file: `node --check sim/world.js`.
 
 Do not commit `node_modules/` or `data/world.json` (both are in `.gitignore`). Point `DATA_FILE`
 at a scratch file and use your own `PORT` when you run the server for experiments.
@@ -44,9 +44,9 @@ Three files define how the modules talk to each other. Change them deliberately:
 
 - `SPEC.md`: the design pillars, the data model, the simulation rules, the module APIs, the
   WebSocket protocol, the HTTP routes and the MCP tools.
-- `server/rules.js`: all game numbers and rules as data, plus pure helpers (`partCost`,
+- `sim/rules.js`: all game numbers and rules as data, plus pure helpers (`partCost`,
   `storageCap`, `eraOf`, item-bag helpers). Other modules import numbers from here instead of copying them.
-- `server/config.js`: world constants (grid, plot size, wild strips, tick rate, player limit) and
+- `sim/config.js`: world constants (grid, plot size, wild strips, tick rate, player limit) and
   the plot geometry helpers.
 
 Rules for these files:
@@ -63,7 +63,7 @@ Rules for these files:
    the reason, in terms of the design pillars in the README and `docs/DESIGN.md`.
 2. Check the pillars. A change that adds levels, XP, artificial unlocks, blocks, or lets the AI send
    executable code will not be accepted.
-3. Change the number or rule in `server/rules.js`, and update `SPEC.md` when the contract changes.
+3. Change the number or rule in `sim/rules.js`, and update `SPEC.md` when the contract changes.
 4. Record the decision in `NOTES.md`, one line per decision.
 5. Run `npm test` and `npm run verify`, and play a short session to see the effect (craft, build, fight).
 
@@ -76,7 +76,7 @@ Rules for these files:
 - Errors are `Error` objects with a clear English message. Messages shown to players, messages
   returned to the AI, UI labels, comments and test names are all in English.
 - Comments are short and say why, not what.
-- Typed arrays and binary heaps for hot paths (see `server/nav.js`); avoid per-tick allocations in the simulation.
+- Typed arrays and binary heaps for hot paths (see `sim/nav.js`); avoid per-tick allocations in the simulation.
 - Validate all input from the AI or the browser at the boundary (`bagValidate`, zod schemas in `server/mcp.js`). The AI never sends code.
 - Never hardcode the project folder path.
 
@@ -84,5 +84,5 @@ Keep each change small and focused. Match the existing file's style rather than 
 
 ## Documentation
 
-Every number in the docs must match `server/rules.js` and `server/config.js`. When you change a
+Every number in the docs must match `sim/rules.js` and `sim/config.js`. When you change a
 rule, check the production chain and MCP tools sections of `README.md`, and `SPEC.md`.

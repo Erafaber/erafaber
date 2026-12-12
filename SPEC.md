@@ -19,7 +19,7 @@ Design pillars — every decision must respect them:
 5. **Anything can be traded**: materials, tools, weapons, coins and blueprints (AI-made designs).
 6. **The AI never sends executable code.** Everything is declarative, validated and limited.
 
-This file plus `server/rules.js` and `server/config.js` (read them, import from them, do not
+This file plus `sim/rules.js` and `sim/config.js` (read them, import from them, do not
 duplicate their numbers) are the contract. Modules may be written by different agents in
 parallel: follow names, formats and signatures exactly. If something is ambiguous choose the
 simplest option and append one line to `NOTES.md`.
@@ -45,25 +45,25 @@ are in `NOTES.md` ("Determinism"); `test/determinism.test.js` enforces them. In 
 - It advances in whole ticks of exactly `1/CONFIG.TICK_HZ` s (`world.tick(count = 1)`, no dt);
   game time is `tickCount / TICK_HZ`. Every timer and timestamp inside is game time.
 - No wall clock, no `Math.random` (only the seeded `world.rng`), no timers, no Node imports:
-  storage and player-token generation are injected; events go through `Emitter`.
+  storage and AI-secret generation are injected; events go through `Emitter`.
 - Trigonometry and lengths come from `dmath.js` (`dsin`, `dcos`, `datan2`, `dhypot`); `**` and
   inexact `Math` functions are not used. Every sort has a total order (final tie-break by id).
 - The A* budget per tick is a count of searches and expanded cells, never milliseconds.
 - `world.snapshot()` holds the full state (unit internals, shots, path queue, Rng, timers, ...);
   a world saved at tick N and loaded continues exactly like the original. `world.stateHash()`
-  is a 128-bit hex hash of that state (canonical JSON, tokens excluded).
+  is a 128-bit hex hash of that state (canonical JSON, AI secrets excluded; public keys included).
 
 ## Files and owners
 
 | File | Content |
 |---|---|
-| `server/rules.js`, `server/config.js` | Written. Rules data + pure helpers; world constants. |
-| `server/nav.js` | `NavGrid`: obstacle grid + A* pathfinding. Pure, no game knowledge. |
-| `server/dmath.js` | Deterministic `dsin`, `dcos`, `datan2`, `dhypot`, `PI`, `TAU` (only exactly specified operations). |
-| `server/emitter.js` | `Emitter`: the subset of `node:events` the simulation uses (`on`, `off`, `once`, `emit`). |
-| `server/storage.js` | `fileStorage(path)` (node:fs, atomic write) and `memoryStorage()`: `{read, write, backup}`. Only index.js and tests import it. |
-| `server/market.js` | `Market`: offers with escrow, blueprints. |
-| `server/world.js` (+ `server/units.js` if split) | `World`: state, simulation, land editing, persistence. |
+| `sim/rules.js`, `sim/config.js` | Written. Rules data + pure helpers; world constants. |
+| `sim/nav.js` | `NavGrid`: obstacle grid + A* pathfinding. Pure, no game knowledge. |
+| `sim/dmath.js` | Deterministic `dsin`, `dcos`, `datan2`, `dhypot`, `PI`, `TAU` (only exactly specified operations). |
+| `sim/emitter.js` | `Emitter`: the subset of `node:events` the simulation uses (`on`, `off`, `once`, `emit`). |
+| `sim/storage.js`, `server/storage.js` | `memoryStorage()` (portable, in `sim/`) and `fileStorage(path)` (node:fs, atomic write, in `server/`, re-exports `memoryStorage`): `{read, write, backup}`. Only index.js and tests import fileStorage. |
+| `sim/market.js` | `Market`: offers with escrow, blueprints. |
+| `sim/world.js` (+ `sim/units.js` if split) | `World`: state, simulation, land editing, persistence. |
 | `server/mcp.js` | `handleMcpRequest(world, req, res)`. |
 | `server/index.js` | Express + WebSocket + tick loop. |
 | `client/*` | Three.js client. |
@@ -210,7 +210,7 @@ abroad are vulnerable until they get home.
 is a saved design (parts relative to their bounding corner); selling one gives the buyer a
 copy and the seller keeps theirs. Placing a blueprint costs its materials like any parts.
 
-## `server/nav.js`
+## `sim/nav.js`
 
 ```js
 export class NavGrid {
@@ -231,7 +231,7 @@ export class NavGrid {
 Must be fast: typed arrays, a binary heap, no per-call allocation proportional to the grid
 (384×384 cells). `setGroup` only re-rasterizes the cells of that group.
 
-## `server/market.js`
+## `sim/market.js`
 
 ```js
 import { Emitter } from './emitter.js';
@@ -254,15 +254,15 @@ export class Market extends Emitter {             // emits 'change' after any mu
 `give` and `want` cannot both be empty (a gift needs `to`). Max 20 open offers per player.
 Errors are `Error` with a clear English message.
 
-## `server/world.js`
+## `sim/world.js`
 
 ```js
 export const TICK_DT                                  // 1 / CONFIG.TICK_HZ seconds
 export class World extends Emitter {
-  // storage: {read() → string|null, write(text), backup(suffix)} (storage.js), null = no persistence.
-  // newToken: () → fresh secret string for a new player (index.js: crypto.randomUUID); default: a
-  // deterministic counter (tests only). Passing the removed `dataFile` or `now` options throws.
-  constructor({ storage = null, seed = 1, newToken = null } = {})
+  // storage: {read() → string|null, write(text), backup(suffix)} (sim/storage.js), null = no persistence.
+  // newSecret: () → fresh aiSecret for a new player (index.js: crypto.randomUUID); default: a
+  // deterministic counter (tests only). Passing the removed `dataFile`, `now` or `newToken` options throws.
+  constructor({ storage = null, seed = 1, newSecret = null } = {})
   load()  save()                  // load → bool (false: nothing stored, or moved aside as .v1.bak / .corrupt)
   snapshot({ secrets = true })    // full simulation state as JSON data (what save() writes)
   loadState(snapshot)             // replaces the state; continues exactly like the world it came from
@@ -270,8 +270,10 @@ export class World extends Emitter {
   tickCount                       // ticks run so far;  time (getter) = tickCount / TICK_HZ seconds
   market                                              // Market instance
   nav                                                 // NavGrid instance
-  join(name, token = null)        // → player {id, token, name, plotId}; new players claim a free land ('WORLD_FULL')
-  getPlayerByToken(token)
+  join(name, pub = null, { legacyToken } = {})  // → player {id, pub, aiSecret, name, plotId}; same pub → same player;
+                                  // an unknown pub with the old token of a keyless player from an old save claims it once
+                                  // (never by name), else a free land ('WORLD_FULL')
+  getPlayerByPub(pub)  getPlayerBySecret(aiSecret)  findClaimable(legacyToken)
   setOnline(playerId, online)     // WebSocket presence (applied at the current tick's game time)
   touch(playerId)                 // MCP activity (counts as online for 5 min of game time)
   reclaimIdlePlots(ms, { builtMs })   // frees lands of players away longer than ms (empty) / builtMs (built), game time
@@ -310,32 +312,37 @@ attack", "Stockpile full"), `'join'|'leave'` {playerId, name}, `'truce'` {plotId
 
 ## WebSocket protocol (`/ws`, JSON)
 
-Client → server: `{t:'join', name, token?}` then any of
+Spoken by `GameHost` (`sim/host.js`) to any connection. Server → client first: `{t:'hello', nonce}`.
+Client → server: `{t:'join', name, pub, sig, host, legacyToken?}` (Ed25519, `sig` signs
+`"erafaber-join:" + host + ":" + nonce`, `host` = the host of the URL the client opened, which
+must be one of the server's names; `legacyToken` = a stage 1 browser's old token, claims its land
+from an old save once; see `sim/auth.js`) then any of
 `{t:'order', unitIds, order}`, `{t:'craft', recipe, times}`, `{t:'recruit', kind}`,
 `{t:'equip', unitId, weapon}`, `{t:'station', type, x, z, rot, text?}`,
 `{t:'removeStation', id}`, `{t:'dismiss', unitId}`,
-`{t:'market', op:'offer'|'accept'|'cancel', ...}`, `{t:'chat', text}`.
+`{t:'market', op:'offer'|'accept'|'cancel', ...}`, `{t:'chat', text}`,
+`{t:'tool', id, name, args}` (one MCP tool for this player, `sim/tools.js`) → `{t:'toolResult', id, ok, result | error}`.
 A failed command answers `{t:'error', message}` (English).
 
-Server → client: `{t:'welcome', you:{id, token, plotId}, rules: RULES, world: staticState(), land, offers}`,
-`{t:'state', ...}` at `TICK_HZ` (a delta, see `server/state-delta.js`: `units` new or changed in full, `moves` `[id,x,z,angle,hp,state,needs?]`, `gone`, `shots`, `loot`; `full:true` replaces the set), `{t:'plot', plot}`, `{t:'nodes', nodes}`,
+Server → client: `{t:'welcome', you:{id, plotId, aiSecret}, rules: RULES, world: staticState(), land, offers}`,
+`{t:'state', ...}` at `TICK_HZ` (a delta, see `sim/state-delta.js`: `units` new or changed in full, `moves` `[id,x,z,angle,hp,state,needs?]`, `gone`, `shots`, `loot`; `full:true` replaces the set), `{t:'plot', plot}`, `{t:'nodes', nodes}`,
 `{t:'land', land}` (owner only), `{t:'market', offers}`, `{t:'event', ...evt}`,
 `{t:'error', message}`.
 
 ## HTTP (`server/index.js`)
 
 Static `client/`; `/vendor/three/*` → `node_modules/three/build/`; `/vendor/three-addons/*`
-→ `node_modules/three/examples/jsm/`; `POST /mcp` (token checked before the body is parsed)
+→ `node_modules/three/examples/jsm/`; `/sim/*` → `sim/`; `POST /mcp` (AI secret checked before the body is parsed)
 → `handleMcpRequest`; `GET /api/health` → `{ok, players, landsFree}`. Export
 `startServer({port, dataFile})` → `{server, world, close()}`; auto-start only as entry point.
-It builds the world with `fileStorage(dataFile)` and `crypto.randomUUID` tokens, marks players
+It builds the world with `fileStorage(dataFile)` and `crypto.randomUUID` AI secrets, hands every WebSocket to a `GameHost` (with `createAuth()`), marks players
 saved as online offline after loading, and runs a fixed-step loop: real time decides how many
 whole ticks are due (at most 5 per timer callback), idle-land reclaim runs at a tick boundary
 once per game minute. Save every 10 s and on SIGINT/SIGTERM.
 
 ## MCP (`server/mcp.js`)
 
-Stateless Streamable HTTP; `Authorization: Bearer <token>` or `?token=`; every call
+Stateless Streamable HTTP built from `sim/tools.js` and `server/tool-schemas.js`; `Authorization: Bearer <aiSecret>` or `?token=<aiSecret>`; every call
 does `world.touch(playerId)`. World errors become `isError` results. The `instructions`
 teach the AI the game: it manages one land for its human; coordinates; it must call
 `get_land` and `get_rules` first; parts cost materials by volume so build thin walls and

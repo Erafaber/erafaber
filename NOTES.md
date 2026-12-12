@@ -36,7 +36,7 @@ One line per decision the spec leaves open. Newest areas last.
 - pass 3 protocol: a hit that does not destroy a part/station no longer sends the whole plot: world emits 'hp' ([[plotId, id, hp], ...], batched per tick) and index.js broadcasts {t:'hp', hp}; the client updates the part colour/station in place. A destroyed part/station still sends {t:'plot'}. Joins are limited per token (JOINS_PER_MINUTE_TOKEN, 5) and per IP (JOINS_PER_MINUTE_IP, 20); a refused join closes with 1013 and the client retries with backoff (retry resets only on welcome).
 - pass 3 colours: LAND_COLORS are 24 hues 15 degrees apart, listed in land order (plot ids without the crater; landColor(plotId)); touching lands (diagonals too) are >= 60 degrees apart. Saved lands keep their colour.
 - pass 3 client: the Market form accepts at most 3 blueprints per offer (same as MARKET.MAX_BLUEPRINTS_PER_OFFER); the server message is shown as is.
-- needs (server): code in server/needs.js (mixed into World). Ballistas have `needs: {}`. Self-care is an overlay (`u._care`) that runs instead of the order and never touches `u.order`/raid phase, so the same order resumes; a new order given during care is what resumes. Auto-defence/retaliation still runs before care unless the need being looked after is at 0; "fighting" for the seekAt rule = an `attack` order. Priority when several are low: thirst, hunger, energy.
+- needs (sim): code in sim/needs.js (mixed into World). Ballistas have `needs: {}`. Self-care is an overlay (`u._care`) that runs instead of the order and never touches `u.order`/raid phase, so the same order resumes; a new order given during care is what resumes. Auto-defence/retaliation still runs before care unless the need being looked after is at 0; "fighting" for the seekAt rule = an `attack` order. Priority when several are low: thirst, hunger, energy.
 - needs: no HOME_REGEN/campfire healing while hunger or thirst is 0 (otherwise regen 1 hp/s would cancel starvation 0.5 hp/s at home and nobody could starve). In truce nothing decays, no care starts and care in progress is dropped (a collapsed unit wakes).
 - needs: hunger with no food in stock: the unit does not walk to the pile (retries after 15 s); a "no food in stock" notice at most every 60 s. Eating starts at the pile, delivers what the unit carries, then takes 1 food every eatS (the first after eatS). Collapse recovers at groundRecoverPerS during zeroSleepS.
 - needs: water = own ponds and wells plus wild and crater ponds (plotId null or CRATER_PLOT), nearest by straight line; dogs use only their land's water. Pond reach is from its centre, well/bed reach from the footprint edge (bed 1.2); ground sleep is within RAID.REACH+1 of the stockpile; a bed is claimed by the unit heading to it. A care trip is given up after 120 s, or 10 s blocked, and that need waits 20 s.
@@ -65,7 +65,7 @@ them):
   the world instead of spiralling).
 - **No wall clock, no outside randomness.** No `Date`, `performance`, `Math.random`, `crypto`,
   `process`, timers or microtasks in simulation modules. Randomness comes from `world.rng`
-  (mulberry32, its state is saved). Player tokens come from the injected `newToken()`
+  (mulberry32, its state is saved). Player AI secrets come from the injected `newSecret()`
   (index.js: `crypto.randomUUID`; the default is a deterministic counter for tests) and are not
   part of the state hash.
 - **Inputs at tick boundaries.** Commands (orders, building, market, `setOnline`, `touch`,
@@ -93,15 +93,15 @@ them):
   on the world, a unit, a shot or a player must be added to `snapshot()`/`_unitSave` (and
   `loadState`/`_loadUnitSim`) or listed as derived in `test/determinism.test.js`; that test
   fails until it is classified. Derived indices (`nav`, `_solidGrid`, `_partById`,
-  `_stationById`, `byToken`) are rebuilt on load.
+  `_stationById`, `byPub`, `bySecret`) are rebuilt on load.
 - **State hash.** `world.stateHash()` = cyrb128 (four 32-bit `Math.imul` lanes, 32 hex chars,
   synchronous) of `canonicalJson(snapshot({ secrets: false }))`: object keys sorted, numbers in
-  JSON's exact shortest form (non-finite → null), tokens left out. Presence (`online`,
+  JSON's exact shortest form (non-finite → null), AI secrets left out (public keys are in). Presence (`online`,
   `offlineAt`, `lastSeen`, `lastTouch`) is included because it drives truce.
-- **Portability.** Simulation modules import only each other (relative `./` imports) and never
-  `storage.js` or anything from Node. The world talks to the outside through `Emitter` events,
+- **Portability.** Simulation modules import only each other (relative `./` imports, all inside sim/) and never
+  `fileStorage` (server/storage.js) or anything from Node. The world talks to the outside through `Emitter` events,
   the injected `storage` ({read, write, backup}: `fileStorage(path)` in index.js and tests,
-  `memoryStorage()` in tests and browsers) and `newToken`. `console.error` is the only host
+  `memoryStorage()` in tests and browsers) and `newSecret`. `console.error` is the only host
   service used (it exists everywhere).
 - **Saves.** Features `['needs', 'tick']`. A version-2 save without `tick` loads as before:
   `tick = round(time * TICK_HZ)`, units get default internals, offers get `createdAt` 0 (their
@@ -125,3 +125,61 @@ them):
   whose Unicode tables differ between engine versions (Unicode 16 lowercases U+A7CB to U+0264).
 - **Rotations** are rounded to 0.001 and then wrapped into [0, 360), so a rot that rounds to 360
   is stored as 0 and reloads unchanged.
+
+## Stage 2: GameHost, tools, identity (host)
+
+- **GameHost** (`sim/host.js`) holds what `server/index.js` did between a socket and the World:
+  join, per-connection validation and limits, the WebSocket commands, chat, state deltas
+  (`StateEncoder`, keyframe every 10 s), forwarding of plot/hp/nodes/market/event to joined
+  connections and of `land` and `notice` events to their player only, one connection per player
+  (a second join with the same key closes the first with 4000 'replaced'; the player stays
+  online). `index.js` is the Node shell: HTTP, static files (now also `/sim/*`, which
+  `client/identity.js` imports), WebSocket → `open/receive/closed`, the real-time loop calling
+  `advance(due)`, file storage, per-IP limits, signals.
+- GameHost has no clock: every time limit is game time (`world.time`), advanced by the caller.
+  `DEFAULT_LIMITS`: 60 messages per game second (more are dropped), 200 closes with 1008, a raw
+  string over 8192 chars closes with 1009, chat every 0.7 s, join timeout 10 s (checked in
+  `advance`), 5 joins per minute per public key (`startServer({joinsPerMinuteToken})` /
+  `JOINS_PER_MINUTE_TOKEN` still set it), tool calls 20 burst + 10/s per player.
+  `receive(connId, msg)` takes an object or a raw JSON string (so malformed input still counts
+  against the rate limit) and returns a Promise only for `join`.
+- Per-address limits stay in `index.js` through GameHost's optional `gate` option:
+  `gate.check({remote, pub, isNew})` → null or `{message, code, reason}` refuses a join (1013 for
+  the per-IP join window, 1008 for players per IP), `gate.joined({remote, playerId, isNew})`
+  records a new player. `isNew` = no player has this key and the join's `legacyToken` does not
+  claim an old save's player (a failed claim is an ordinary new player).
+- **Joins sign the host** (`sim/auth.js` `joinText(host, nonce)` = `"erafaber-join:<host>:<nonce>"`;
+  the join carries `host`). GameHost needs `hostIds` with `auth` and refuses a `host` not in it
+  (1008 'wrong host'), then verifies the signature against that name. `server/index.js` answers
+  to `localhost`, `127.0.0.1` and `[::1]` at its listening port (also bare on 80/443) plus
+  `PUBLIC_HOSTS` (comma list, lowercased: what browsers see as `location.host`). The Host
+  header is never trusted for this (a relaying host sets it to anything).
+- Join nonces: `auth.newNonce(random)`; `random` is a GameHost option (default
+  `globalThis.crypto.getRandomValues`; index.js passes node:crypto's). Without `auth` (tests) the
+  nonce is a counter and any join is accepted (`pub`, if given, is taken as is). A nonce is used
+  for one join attempt; a failed proof answers an error and closes with 1008.
+- `welcome.you` = `{id, plotId, aiSecret}` (no token). `{t:'tool', id, name, args}` →
+  `{t:'toolResult', id, ok, result | error}`; `id` is echoed when it is a string (<= 64) or a
+  number, else null. The HUD reads `you.aiSecret` (labelled "AI secret").
+- **Tools** (`sim/tools.js`): `TOOLS`, `INSTRUCTIONS`, `callTool` (which does `world.touch`,
+  refuses unknown names, non-object args and unknown players). Distances in `get_world` /
+  `get_land` use `dhypot` (same results in every engine). `server/tool-schemas.js` exports
+  `TOOL_SCHEMAS` (zod raw shapes) and `inputSchema(name)`; `server/mcp.js` re-exports
+  `analyze`, `worldOverview`, `needsReport`, `INSTRUCTIONS` for older imports. The HTTP MCP
+  endpoint's bearer token (or `?token=`) is the player's `aiSecret`.
+- **World identity**: `player.pub` (hashed state) replaces `player.token`; `player.aiSecret` and
+  `player.legacyToken` are the secrets (`snapshot({secrets:false})` leaves them out; constructor
+  option `newSecret`, `newToken` now throws). `join(name, pub = null, {legacyToken})`: same key
+  → same player (renamed); `pub` null → always a new player (tests, scripts). `getPlayerByPub`,
+  `getPlayerBySecret`, `findClaimable(legacyToken)`.
+- **Old saves with tokens: claimed once with the old token, never by name** (names are public:
+  `plot.ownerName`). A saved player without `pub` loads with `pub: null`, a fresh AI secret and
+  its old `token` kept as `player.legacyToken` (printable ASCII, 8-200 chars; index
+  `byLegacyToken`, derived). Like `aiSecret` it is written by `snapshot()`/`save()` and left out
+  of `snapshot({secrets:false})` and the hash, so it survives saves until used. A join with a key
+  and `legacyToken` equal to it takes the player over (key stored, token set to null, new AI
+  secret); a wrong or missing token is an ordinary new player. Keyless players made by
+  `join(name)` have no token and can never be claimed.
+- client: `client/net.js` sends `localStorage` `erafaber.token` (a stage 1 browser's token) as
+  `legacyToken` in its join to the page's own server, the only one that issued it, and removes it
+  after a welcome; `erafaber.joined` = '1' after a welcome makes the login screen auto-connect.

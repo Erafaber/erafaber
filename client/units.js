@@ -213,7 +213,7 @@ class UnitView {
   }
 }
 
-/** Previous Map(id → unit) + state message → new Map (same rules as server/state-delta.js applyState). */
+/** Previous Map(id → unit) + state message → new Map (same rules as sim/state-delta.js applyState). */
 function mergeUnits(prev, msg) {
   const out = msg.full ? new Map() : new Map(prev);
   for (const id of msg.gone || []) out.delete(id);
@@ -274,7 +274,7 @@ export class UnitLayer {
     this.selected.clear();
   }
 
-  // `msg` is a delta (see server/state-delta.js): full unit objects for new/changed units,
+  // `msg` is a delta (see sim/state-delta.js): full unit objects for new/changed units,
   // [id, x, z, angle, hp, state, needs?] tuples for units that only moved, ids of units that are gone;
   // `full: true` replaces everything.
   push(msg) {
