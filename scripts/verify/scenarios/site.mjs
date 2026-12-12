@@ -40,11 +40,11 @@ const TAKEOVER_MS = 10000;      // the second tab hosts the world within this af
 const visible = (page, id) => page.getByTestId(id).filter({ visible: true });
 const isVisible = (page, id, timeout = 8000) => visible(page, id).first().waitFor({ state: 'visible', timeout }).then(() => true, () => false);
 
-function buildSite(dir) {
+export function buildSite(dir) {
   execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-site.mjs'), '--out', dir], { cwd: ROOT, stdio: 'pipe' });
 }
 
-function serveSite(dir) {
+export function serveSite(dir) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [path.join(ROOT, 'scripts/serve-site.mjs'), '--port', '0', '--dir', dir], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';

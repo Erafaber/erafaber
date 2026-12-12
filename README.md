@@ -126,6 +126,48 @@ codex mcp add erafaber --url http://localhost:3000/mcp --bearer-token-env-var ER
 If a client cannot send headers, use the URL with the token as a query parameter:
 `http://localhost:3000/mcp?token=<token>`.
 
+### Connect your AI to the static site (the world runs in your tab)
+
+On the static site (`npm run build:site`, then `npm run serve:site`, or the published site) the
+world runs inside your browser tab, so there is no web address an AI can call. Your AI client
+starts a small **helper** on your computer instead, and the tab links to it after you give your
+AI a one-time pairing code. The helper only forwards game tool calls: your key never leaves the
+browser.
+
+1. **Add the helper to your AI client** (once). Today it runs from a copy of this repository
+   (Node.js required); an `npx` form comes when the helper is published.
+
+   ```bash
+   git clone https://github.com/gmvale/erafaber.git
+   cd erafaber
+   npm install
+   claude mcp add erafaber -- node "$PWD/helper/index.js"     # Claude Code
+   codex mcp add erafaber -- node "$PWD/helper/index.js"      # Codex CLI
+   ```
+
+   Other MCP clients (JSON `mcpServers` configuration, with your own path):
+
+   ```json
+   { "mcpServers": { "erafaber": { "command": "node", "args": ["/path/to/erafaber/helper/index.js"] } } }
+   ```
+
+2. **Start your AI client** (it starts the helper), open the game, click **Connect my AI**, then
+   **Link my AI**. Your browser may ask whether the site may reach **apps on this device** (local
+   network access, Chrome 147+ and Firefox 153+): allow it, it is how the page finds the helper.
+3. The game shows a pairing code such as `K7MQ-2PXA`. Tell your AI: "Pair with Erafaber using code
+   K7MQ-2PXA." The code works once and changes every 5 minutes. The panel then says your AI is
+   linked; **Unlink** (or closing the tab) cuts it off, and you can link again with a new code.
+
+The helper listens on 127.0.0.1 only, on port 47800 or the next free one up to 47809 (several
+helpers on one computer each take their own port; the page tries them all). Options:
+`--port N` (exactly N: enter N in the panel under "The helper runs on another port"),
+`--origin URL` (repeatable) or `ERAFABER_ORIGINS` (comma list) to accept the game from another
+address, `--no-dev-origins` to refuse pages served from localhost. It accepts only the game's own
+pages (by their `Origin`), one linked tab at a time, and only the game's tools with valid arguments.
+The pairing code never travels between the page and the helper: each proves to the other that it
+knows it, and everything after that is encrypted, so another program on your computer that listens
+on those ports cannot take over the link.
+
 ## Example requests for your AI
 
 - "Read my land and tell me what I can build with what I have."

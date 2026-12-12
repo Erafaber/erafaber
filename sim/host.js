@@ -17,7 +17,9 @@ import { isHostId } from './auth.js';
 export const DEFAULT_LIMITS = {
   maxMsgPerSecond: 60,       // above this, a connection's messages are dropped
   floodPerSecond: 200,       // above this, the connection is closed (1008)
-  maxMessageChars: 8192,     // a longer raw message closes the connection (1009)
+  maxMessageChars: 8192,     // a longer raw message closes the connection (1009) ...
+  maxToolMessageChars: 131072, // ... except a {t:'tool'} call, up to this: the largest valid tool
+                             // arguments (place_parts with 200 parts, remove_parts with 600 ids) fit
   chatGapS: 0.7,             // at most one chat line per this many seconds
   joinTimeoutS: 10,          // a connection that has not joined by then is closed (1008)
   joinsPerMinutePerKey: 5,   // joins (reconnects included) per public key per minute: each sends the whole world
@@ -194,11 +196,18 @@ export class GameHost {
       return undefined;
     }
     if (c.winCount > L.maxMsgPerSecond) return undefined;   // above the limit: dropped
+    let long = false;
     if (typeof msg === 'string') {
-      if (msg.length > L.maxMessageChars) { this._close(c, 1009, 'message too big'); return undefined; }
+      if (msg.length > L.maxMessageChars) {
+        // only a tool call may be longer (an AI's place_parts through the page, client/ai-link.js);
+        // the prefix test keeps other long text from being parsed at all
+        if (msg.length > L.maxToolMessageChars || !msg.startsWith('{"t":"tool"')) { this._close(c, 1009, 'message too big'); return undefined; }
+        long = true;
+      }
       try { msg = JSON.parse(msg); } catch { this._send(c, { t: 'error', message: 'Invalid message.' }); return undefined; }
     }
     if (!isObj(msg)) return undefined;
+    if (long && msg.t !== 'tool') { this._close(c, 1009, 'message too big'); return undefined; }
     try {
       if (msg.t === 'join') return this._join(c, msg);
       if (!c.player) {

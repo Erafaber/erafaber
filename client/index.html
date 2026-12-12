@@ -149,12 +149,49 @@
       <button class="close" id="ai-close" aria-label="Close">×</button>
       <h2>Connect my AI</h2>
       <div id="ai-local" class="hidden" data-testid="ai-local">
-        <p class="muted">Your AI can run <b>your land</b>: design and build houses, walls and towers from free-form parts, craft, give orders to settlers and trade.</p>
-        <div class="soon">
-          <div class="soon-title">Coming with the next update: the Erafaber helper</div>
-          <p>This world runs inside this tab, so there is no web address an AI can call. The helper is a small program your AI client (Claude Code, Codex, any MCP client) starts on your computer: it links the AI to this open tab after you type a one-time pairing code. Your key never leaves the browser.</p>
-          <p class="muted">Until then you can play by hand, or run the development server (<code>npm start</code>), whose worlds already accept an AI over HTTP.</p>
-        </div>
+        <p class="muted">Your AI can run <b>your land</b>: design and build houses, walls and towers from free-form parts, craft, give orders to settlers and trade. This world runs inside this tab, so your AI reaches it through the <b>Erafaber helper</b>, a small program your AI client starts on your computer. The helper only passes game commands: your key never leaves this browser.</p>
+
+        <div class="ai-step"><span class="ai-step-n">1</span><details id="ai-setup" open>
+          <summary class="ai-step-title">Add the helper to your AI client (once)</summary>
+          <p class="hint">Today the helper runs from a copy of the game's code (it needs <a href="https://nodejs.org" target="_blank" rel="noopener noreferrer">Node.js</a>). In a terminal:</p>
+          <div class="field">
+            <div class="field-head"><span>Get the code</span><button class="btn btn-small" data-copy="clone">Copy</button></div>
+            <pre id="cmd-local-clone" class="code"></pre>
+          </div>
+          <div class="field">
+            <div class="field-head"><span>Claude Code (run inside the <code>erafaber</code> folder)</span><button class="btn btn-small" data-copy="claude">Copy</button></div>
+            <pre id="cmd-local-claude" class="code"></pre>
+          </div>
+          <div class="field">
+            <div class="field-head"><span>Codex CLI (run inside the <code>erafaber</code> folder)</span><button class="btn btn-small" data-copy="codex">Copy</button></div>
+            <pre id="cmd-local-codex" class="code"></pre>
+          </div>
+          <div class="field">
+            <div class="field-head"><span>Other MCP clients (<code>mcpServers</code> JSON)</span><button class="btn btn-small" data-copy="json">Copy</button></div>
+            <pre id="cmd-local-json" class="code"></pre>
+            <div class="hint">Replace <code>/path/to/erafaber</code> with the folder you cloned. A shorter <code>npx</code> command comes when the helper is published.</div>
+          </div>
+        </details></div>
+
+        <div class="ai-step"><span class="ai-step-n">2</span><div>
+          <div class="ai-step-title">Start your AI client, then link this tab</div>
+          <p class="hint">Your browser may ask whether this site may reach <b>apps on this device</b> (local network access): allow it, it is how the page finds the helper.</p>
+          <div class="ai-link-row">
+            <button type="button" class="btn btn-accent" id="ai-link-start" data-testid="ai-link-start">Link my AI</button>
+            <button type="button" class="btn hidden" id="ai-unlink" data-testid="ai-unlink">Unlink</button>
+          </div>
+          <div id="ai-link-state" class="ai-link-state" data-testid="ai-link-state" data-state="off" role="status" aria-live="polite"></div>
+          <div id="ai-pair-box" class="ai-pair hidden">
+            <div class="ai-pair-label">Pairing code</div>
+            <div id="ai-pair-code" class="ai-pair-code" data-testid="ai-pair-code"></div>
+            <div class="hint">Tell your AI: <q>Pair with Erafaber using code <span id="ai-pair-code-inline"></span>.</q> The code works once and changes after 5 minutes.</div>
+          </div>
+          <details class="ai-port">
+            <summary>The helper runs on another port</summary>
+            <div class="hint">The page looks on ports 47800 to 47809. If you started the helper with <code>--port N</code>, enter N:</div>
+            <input id="ai-port" data-testid="ai-port" type="number" min="1" max="65535" placeholder="port" aria-label="Helper port" />
+          </details>
+        </div></div>
       </div>
       <div id="ai-server">
       <p class="muted">Your AI runs <b>your land</b> through the game's MCP server: it designs and builds houses, walls and towers from free-form parts, crafts, gives orders to settlers and trades. Use the AI secret below: it lets an AI act for your land, so do not share it. (Your identity is the key saved in this browser: keep its export file safe.)</p>

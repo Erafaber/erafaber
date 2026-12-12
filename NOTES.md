@@ -240,8 +240,8 @@ them):
   (confirmed, with a stronger text if the key was never exported) clears `erafaber.joined`, sets
   `erafaber.keyless` (the join screen then says to import the key file) and reloads.
   `identity.storedPublicKey()` reads the key without creating one.
-- **Connect my AI** in a local world shows `ai-local` (the helper is the next delivery) instead of
-  the HTTP commands; on the Node host it shows the commands with `welcome.you.aiSecret` (the
+- **Connect my AI** in a local world shows `ai-local`: the helper steps and the link (see "AI
+  helper" below); on the Node host it shows the HTTP commands with `welcome.you.aiSecret` (the
   `you.token` stopgap was already gone in stage 2a).
 - **Tests and hooks**: `window.__game` has `mode`, `net`, `account`, `local`; `local.stats()`
   (tick, behind, dropped, maxSliceMs, catchUpTicks, saves, lastSaveMs, players) and
@@ -249,3 +249,128 @@ them):
   Headless Chromium and Firefox never hide a tab (another page in front, a minimized window: still
   'visible'), so hidden-tab behaviour was checked with a blocked worker and a simulated
   `visibilitychange`.
+
+## Stage 2: AI helper (`helper/`, `client/ai-link.js`)
+
+- **Shape.** `helper/index.js` (CLI, `npm run helper`, `bin` `erafaber-helper`) = `helper/args.js`
+  (options) + `helper/link.js` (`TabLink`: the WebSocket server, pairing, forwarding) +
+  `helper/mcp.js` (`buildHelperServer`: an `McpServer` on stdio, `StdioServerTransport`). The tools
+  are `pair` plus every entry of `sim/tools.js` `TOOLS`, registered with `t.description` and
+  `inputSchema(t.name)` from `server/tool-schemas.js` exactly like `server/mcp.js`: nothing is listed
+  by hand. The MCP instructions are a short "pair first" paragraph followed by `INSTRUCTIONS`.
+  Server name `erafaber` (same as the HTTP endpoint), version `HELPER_VERSION` 1.0.0. Closing stdin
+  (the AI client quits) stops the helper; logs go to stderr only.
+- **Port.** 127.0.0.1 only (never 0.0.0.0, never `localhost`, which may resolve to ::1). Default
+  47800, fallback 47801-47809 (the first free one; `PORT_COUNT` 10): two or more helpers on one
+  machine each take the next port. `--port N` listens on N only (the player types N under "The
+  helper runs on another port" in the panel; kept in `localStorage` `erafaber.aiPort` and scanned
+  first); `--ports A-B` changes the range (tests); `--port 0` any free port. All ports taken: exit 1
+  with a message naming the range.
+- **Origin.** The WebSocket upgrade is refused (HTTP 403) unless `Origin` is one of the allowed
+  origins: `DEFAULT_ORIGINS` = `https://erafaber.pages.dev` (the expected Cloudflare Pages name; the
+  `deploy` delivery must confirm it or change it here), `--origin URL` (repeatable) and
+  `ERAFABER_ORIGINS` (comma list), plus, unless `--no-dev-origins`, `http(s)://localhost`,
+  `127.0.0.1` and `[::1]` on any port (development: `serve:site`, `npm start`). A missing Origin, the
+  string `null`, an origin with a path, and look-alike hosts are refused. The `Host` header must be
+  a loopback name too (DNS rebinding). Browsers set Origin themselves, so a web page of another
+  site can neither pair nor drive the helper. A program outside a browser can forge both headers,
+  and any program on the machine (another OS account, a sandboxed app, a container on the host
+  network) can listen on a free port of the range: pairing therefore does not rest on Origin, it
+  rests on the code, which never crosses the link (next items).
+- **Who makes the code.** The tab: one code per "Link my AI". It offers a pairing to every helper
+  that greets it (`{t:'offer', salt}`: a fresh random salt per helper and per code, never the code),
+  so the player sees one code whichever port their AI's helper took. The code never travels from
+  the helper to the AI either: the player reads it to the AI, which is the point (it binds this tab
+  to this AI).
+- **Pairing is a mutual proof of the code** (`client/link-crypto.js`, shared by both sides,
+  WebCrypto only). Protocol v2 (v1 sent the code in clear to every listener on the range and
+  accepted an unproven `paired`: a local program on a free port of the range could learn the code,
+  pair itself with the real helper through a forged Origin, and then feed the AI arbitrary tool
+  results and send tool calls to the land). Now: `base = PBKDF2-SHA256(code, "erafaber-link-v2" |
+  helperNonce | tabSalt, 100 000)`, the nonce from the helper's hello, the salt from the tab's
+  offer, so nothing can be computed ahead of time. When the AI calls `pair`, the helper sends each
+  waiting tab `{t:'prove', mac: HMAC(base, "helper proves")}`; the tab that holds the code checks it
+  and answers `{t:'proof', mac: HMAC(base, "tab proves")}` (else `{t:'nack'}`); the helper checks
+  that and pairs. The helper proves first and only once the AI gave it the code, so a listener on
+  the range learns nothing it could test a guess against; a fake tab at the helper gets a mac only
+  when the AI pairs, and the real tab answers within milliseconds (a guess at 30^8 codes x 100 000
+  PBKDF2 rounds does not fit in the 5 s the helper waits). After pairing every frame both ways is
+  `{t:'s', n, d}`: AES-256-GCM, one key per direction (HMAC of `base`), the frame counter as nonce,
+  accepted only in order. A relay between tab and helper can drop frames but not read, change,
+  replay or inject them. The tab counts wrong proofs (10 per code, then a new code) and accepts a
+  helper's `paired` only sealed, after its own proof; a helper that took the proof but does not
+  confirm within 6 s is closed and the code is replaced.
+- **Code format and lifetime.** 8 characters of `ABCDEFGHJKMNPQRSTVWXYZ23456789` (30 symbols, no
+  I L O U 0 1; 30^8 = 6.6e11), uniform (rejection sampling over `crypto.getRandomValues`), shown as
+  `ABCD-EFGH`; `pair` ignores case, spaces and dashes. An offer lives `CODE_TTL_MS` (5 min) from
+  when the helper received it (the helper's clock: `sweep()` every second and before each `pair`),
+  then the helper sends `{t:'codeRevoked', reason:'expired'}` and the tab offers a new code; `pair`
+  then answers "The pairing code expired". Single use: the offer is cleared on success; `pair`
+  while paired answers "Already paired", and a second `pair` while one waits for the tabs answers
+  "already running". Guessing: `MAX_WRONG` (5) wrong codes in a row revoke every offer
+  (`reason:'guesses'`, the tab shows a new code and says why) and lock `pair` for `LOCK_MS` (60 s),
+  even for the right code: at most 5 guesses a minute. Macs are compared in constant time. Neither
+  the code nor a guess is ever logged or echoed in a tool result (log lines say "wrong code (n/5)").
+- **What crosses the link.** Tab → helper: `{t:'offer', salt}`, `{t:'proof', mac}`, `{t:'nack'}`
+  (pairing steps, only while not paired) and, sealed, `{t:'result', id, ok, result | error}` (only
+  for an id the helper is waiting for; a late answer is ignored). Helper → tab: `{t:'hello', v:2,
+  app:'erafaber-helper', version, nonce}`, `{t:'prove', mac}`, `{t:'codeRevoked', reason}` and,
+  sealed, `{t:'paired', client}` (the MCP `clientInfo.name`, shown as "Claude Code is linked") and
+  `{t:'tool', id, name, args}`. Anything else closes the socket with 4400 on either side (binary
+  frames, unsealed frames after pairing, a sealed frame out of order or that fails to open). A
+  helper of another protocol version is closed (4426) and the panel says to update it. Never the
+  code, the key, the AI secret or the land's state beyond what a tool returns; the page sends its
+  host only `{t:'tool', id:'ai:<n>', name, args}`, through the page's existing game connection
+  (`Net.send`, so the call acts for the tab's own player, in whatever world the transport is
+  connected to: the helper knows nothing of worlds).
+- **Validation and limits (helper).** The MCP SDK validates `args` against the strict zod schema
+  before the handler runs, and `TabLink.callTool` checks the tool name and `safeParse`s again
+  (defence in depth). WebSocket `maxPayload` 4 MiB (1009 above), 50 messages per second per tab
+  connection (4429), at most 4 unpaired tabs, one paired tab (a new tab while paired: 4409), tool
+  calls 20 burst + 10/s (as GameHost's per-player bucket), 8 calls in flight, 60 s per call.
+- **Message size.** GameHost closes a connection on a raw message longer than `maxMessageChars`
+  (8192), except a `{t:'tool'}` call, which may be up to `maxToolMessageChars` (131072; checked by
+  a prefix test before parsing and by `msg.t === 'tool'` after). The largest arguments the schemas
+  allow fit (`place_parts` with 200 parts of the longest numbers is about 50 000 characters,
+  `remove_parts` with 600 ids of 64 characters about 41 000), so every call the tool description
+  allows reaches the game, as on the Node host. The helper and the page still refuse a call over
+  that limit (only a future schema could produce one) instead of letting the host drop the
+  player's game connection. Results up to about 3 MiB (sealed: 4 MiB frames).
+- **Unlink and loss.** "Unlink" closes the socket with 4100: the helper's later calls answer "The
+  player unlinked the AI in the game ..."; a closed tab or a lost socket (any other code) answers
+  "The game tab that was linked ... closed ..."; calls in flight get the same text at once. The tab
+  can link again (new code). A reload loses the link (the page does not reconnect by itself: a
+  new code is needed anyway).
+- **Page side** (`client/ai-link.js`, no DOM; `hud.renderAiLink(view)` draws it). States `off`,
+  `searching`, `waiting` (code shown), `linked`, `notfound`, `lost`. Scanning starts only on the
+  player's click (each closed port is a console error in both engines, and Chromium asks not to
+  touch local addresses at page load): all ports at once; no helper → scan again after 2, 4, 8,
+  10, 10... s for 2 minutes, then `notfound`; once a helper answered, no more scans. The 3 s hello
+  timeout starts at `onopen`, not at `new WebSocket`: while the browser's permission prompt is open
+  the connection stays pending (Firefox waits up to 5 minutes). A pending tool call is registered
+  before `Net.send` (a host may answer synchronously). Answers over ~3 MiB become an error.
+  `localStorage` `erafaber.aiLinkedOnce` folds the setup step once an AI has linked.
+- **https page → ws://127.0.0.1** (checked 2026-12-12). Mixed content: an explicit loopback IP is
+  exempt in Chromium (Chrome LNA guide: "`ws://` connections initiated from an `https://` page are
+  exempted from Mixed Content blocking" for local/loopback addresses; a hostname is not, hence
+  127.0.0.1 and not `localhost`) and in Firefox (bug 1376309, "Allow localhost ws:// connections
+  from secure origins"). Local Network Access: Chromium gates WebSockets since M147 (blink-dev
+  "Intent to Ship: Local network access restrictions for WebSockets") and Firefox enables LNA by
+  default on desktop since 153 (meta bug 1481298; `network.lna.websocket.enabled`): a public page
+  needs the player's "loopback-network" permission ("apps on this device") and the browser asks
+  at the first attempt. Measured with the built site served over https (self-signed, Playwright
+  `ignoreHTTPSErrors`) and marked public (Chromium `--ip-address-space-overrides=127.0.0.1:P=public`,
+  Firefox `network.lna.address_space.public.override`), Chromium 153.0.8010.12 and Firefox 155.0:
+  without the permission Chromium fails at once with `net::ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS`
+  (headless cannot answer the prompt) and Firefox leaves the socket pending (its prompt); with
+  `grantPermissions(['local-network-access'])` the whole flow (code, pair, `get_land`,
+  `place_parts`, unlink, link again, tab closed) passes in both, as it does from
+  http://127.0.0.1 (a local page, no prompt). Neither browser refuses outright, so the panel says
+  the browser may ask about "apps on this device" and that it must be allowed; when
+  `navigator.permissions.query({name:'loopback-network'})` says `denied` it says how to allow it in
+  the site settings (never query `local-network-access`: it crashes older Chrome renderers). Not
+  checked: Safari (best effort), a real prompt in a headed browser.
+- **Tests**: `test/helper.test.js` runs the helper in-process (MCP over `InMemoryTransport`) and as
+  real processes over stdio, with the page's `AiLink` (WebSocket from the `ws` package carrying the
+  page's Origin) in front of a `GameHost` + `World`, as the tab runs them.
+

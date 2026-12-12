@@ -6,7 +6,7 @@ stated thresholds.
 
 ```
 npm run verify                         # every scenario
-npm run verify -- --no-browser         # skip the Playwright scenarios (browser, site)
+npm run verify -- --no-browser         # skip the Playwright scenarios (browser, site, helper)
 npm run verify -- --only combat,market # some scenarios
 npm run verify -- --out ./verify-out   # where screenshots and summary.json go
 npm run verify -- --list               # names and one-line descriptions
@@ -32,14 +32,15 @@ environment variable `ERAFABER_VERIFY_OUT` changes it. Its path is printed at th
 | `live` | Starts the real server (`startServer`) on a free port with a temporary data file. WebSocket join gets `welcome`; a `move` order moves a unit in the state stream; an order on a foreign unit answers an error. MCP: 401 without or with a wrong token; `initialize` (server name `erafaber`), `tools/list` (every SPEC tool), `get_land`, `place_parts` dry run and real, `craft`. A player cannot remove, order, dismiss or delete another land's parts, units or nodes, nor pass `plot_id`. | All exact. |
 | `browser` | Playwright with a Chromium already on disk, against the same live server: join, click a settler (selection panel), right-click one of the land's trees (the server must receive a `gather` order on that tree for that settler), open and close every panel, count console errors and page errors. | Zero console errors; every panel opens and closes. |
 | `site` | The static site with no server (stages 2 `solo-in-browser` and `identity`). Builds it with `scripts/build-site.mjs --out <temp dir>`, serves it with `scripts/serve-site.mjs --port 0` (its `_headers` CSP), and in Chromium (required) and Firefox (when cached), in a fresh context each: `start-local-world` (no `join-button`); `key-warning` shown, `key-later` hides it; `btn-connect-ai` shows `ai-local`; a settler is clicked and a tree right-clicked on the canvas, the order is read from the page; wood rises; `local.stats().tick` against wall time and the settlers' needs over 10 s or more; `local.stall(8000)` then catch-up while a 16 ms page timer measures the main thread; a reload resumes by itself; a second tab shows `single-host` and takes over when the first closes (`runBeforeUnload`); `btn-account` → `export-key` (download), Escape, `forget-key` → `confirm-ok` (page reloads keyless), `import-key` with the downloaded file on the join screen, `start-local-world`; then `checkIdentity` (lib/identity-browser.mjs). | `/api/health` 404 and a CSP header; gather order on the clicked tree; wood rises within 30 s; ticks per second within ±10% of `TICK_HZ`; needs of at least one settler change; back on time within 2 s of the stall, ticks within 10% of wall time, none dropped, bulk catch-up ticks, worker slice ≤ 50 ms, page gap ≤ 250 ms; reload and takeover (≤ 10 s): same player, plot and key, wood not lower, same unit count, tick not lower; key file = this land's public key; after forget no stored key and not in game; after import same player, plot and key, wood not lower, no `key-warning`; zero console errors (page and worker), page errors, failed requests, HTTP ≥ 400 and CSP violations (`securitypolicyviolation` events and CSP console messages). |
+| `helper` | The AI helper (stage 2 `ai-helper`). Builds and serves the static site, spawns two real helpers (`node helper/index.js --ports 47800-47809`, MCP as newline-delimited JSON-RPC on stdio) and fills the rest of 47800-47809 with WebSocket servers that greet as another app (a port another program holds is left alone and only its WebSocket console error is not counted, `metrics.foreignPorts`; the scenario first waits up to 10 s for the range to be free). Not reachable on a LAN address. Node host reference: `tools/list` of the live server's `/mcp`. In Chromium (required) and Firefox (when cached), fresh context each: before pairing `initialize`, `tools/list` and a game tool ("pair first"); `start-local-world`, `btn-connect-ai`, `ai-link-start` → `ai-link-state` `waiting` and `ai-pair-code`; the page's frames show the code offered to both helpers and to no impostor; after the scan settles (`aiLink.socks`), a wrong code, the right code (lower case), `linked` with the client's name, the same code again on both helpers; `get_land` against the page (`__game.me`, `land.stock`, `units.latest`); `craft stone_tools` and `order_units` gather seen in the page; `place_parts` dry run with 200 parts (the schema maximum, about 21 000 characters); `craft` with a number and with an extra `plot_id`; an unknown tool; foreign Origin, look-alike Origin, no Origin, non-loopback Host (Node sockets), a second tab while paired, a page served on `http://127.0.0.2` opening both helpers' sockets; `ai-unlink` → `off`, the next call; `ai-link-start` again, the old code, the new code; frames to helpers and helpers' stderr; the tab closed, the next call; stdin closed, the helpers exit. | Code shown within 15 s; `linked` within 5 s of pairing; effects in the page within 5 s. `tools/list` = the Node host's tools (name, description, input schema each) plus `pair` only; pre-pair and post-unlink/post-close calls are errors that say to pair / unlinked / closed; wrong and reused codes refused, codes never in tool results or stderr; `get_land` plot, units and every stock item equal to the page (within the page's values just before and after); stone_tools +1 and the gather order in the page; the 200-part call reaches the game (no size or validation refusal: the game itself judges it); bad arguments refused naming the problem and nothing changes; every foreign socket `HTTP 403` (and logged by both helpers for the 127.0.0.2 page), the second tab closed 4409, the link still works after; the page sends only pairing steps (`offer`, `proof`, `nack`) and sealed `s` frames, never a pairing code, the private key or the AI secret; helpers write only JSON-RPC on stdout and exit 0 when stdin closes; zero console errors (page and worker), page errors, failed requests, HTTP ≥ 400 and CSP violations. |
 
 In-process scenarios advance the world with `world.tick()` (one fixed tick of 1/`TICK_HZ` s; there is no dt
 argument): `economy` to `market` take a few seconds together, `determinism` about 4 s with Chromium.
 `--no-browser` also skips the cross-engine part of `determinism` (recorded as `metrics.engines`).
 The browser scenario takes about 40 s (software WebGL).
 `site` takes about 80 s in Chromium and 45 s in Firefox (about 2 min with the build); its timeout
-is 240 s. `--no-browser` skips `browser` and `site`. Its screenshots and the downloaded key file go to
-`<output>/site-<engine>/`.
+is 240 s. `helper` takes about 35 to 60 s for both engines with the build; its timeout is 180 s. `--no-browser` skips `browser`, `site` and `helper`. The screenshots and the downloaded key file of `site` go to
+`<output>/site-<engine>/`, those of `helper` to `<output>/helper-<engine>/`.
 
 ## The browser contract
 
@@ -63,8 +64,24 @@ The player's key and the world hosted in the tab (static site):
   account panel, `import-key` on the join screen or in the account panel); address them with
   `getByTestId(id).filter({ visible: true })`. `import-key` opens a file chooser.
 - `forget-key` (account panel), `confirm-ok` / `confirm-cancel` (the confirmation dialog).
-- `ai-local`: the "Connect my AI" placeholder shown instead of the MCP commands when the world runs
-  in the tab.
+- `ai-local`: the "Connect my AI" block shown instead of the MCP commands when the world runs in
+  the tab (stage 2 `ai-helper`): the helper commands, the link and the pairing code.
+- `ai-link-start`: "Link my AI" (also "Link again"): the page looks for helpers on
+  ws://127.0.0.1:47800-47809 (each closed port logs a WebSocket console error in both engines, so a
+  scenario that clicks it without a helper must expect those). Hidden while searching or linked.
+- `ai-link-state`: the link state; its `data-state` is `off`, `searching`, `waiting` (a code is
+  shown), `linked`, `notfound` or `lost`; the text names the AI client once linked.
+- `ai-pair-code`: the pairing code (`ABCD-EFGH`), visible only in `waiting`.
+- `ai-unlink`: "Unlink" while linked, "Cancel" while searching or waiting.
+- `ai-port`: the port of a helper started with `--port N` (scanned first; kept in the browser).
+
+The page's link object is `window.__game.aiLink` (`state`, `view()`, `port`, `client`, and `socks`, the
+scan's open sockets, each with `helper` true once it greeted as a helper: the `helper` scenario waits
+for every one to be a helper before pairing, since Firefox logs a console error for a socket the page
+closes while it is still connecting); the helper
+runs as `node helper/index.js --ports A-B` with MCP on stdin/stdout and its port in the stderr line
+`erafaber-helper: listening for the game tab on 127.0.0.1:<port>` (it accepts pages from
+`http://127.0.0.1:*`, so the `site` scenario's server works).
 
 Every `btn-*` must open something marked `panel`, and `Escape` (or the same button again) must
 close it. Outside the DOM the scenario uses two things: the server's `World` (same process) for
@@ -102,6 +119,6 @@ Create `scenarios/<name>.mjs` exporting `name`, `description` and `async run(ctx
 to `ORDER` in `run.mjs`. `run` returns `{ metrics, checks }`; build it with `Report` from
 `lib/check.mjs` (`ok`, `equal`, `atLeast`, `below`, `throws`, `succeeds`, `metric`). A scenario
 passes when it recorded at least one check and all passed; an exception or a timeout (90 s, 120 s
-for the browser, 240 s for `site`) fails it. `ctx.outDir` is the output folder. `lib/sim.mjs` has in-process helpers
+for the browser, 240 s for `site`, 180 s for `helper`) fails it. `ctx.outDir` is the output folder. `lib/sim.mjs` has in-process helpers
 (`newWorld`, `advance`, `unitsOf`, `give`, `clearNodes`...); `lib/live.mjs` starts the shared live
 server and has WebSocket and MCP clients.

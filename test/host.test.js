@@ -194,6 +194,34 @@ test('rate limits: drop above maxMsgPerSecond, close above floodPerSecond, chat 
   assert.equal(c.closedWith.code, 1009);
 });
 
+test('a tool call may be longer than other messages: place_parts with 200 parts goes through as text; nothing else does', async () => {
+  const { host } = setup();
+  const a = await joined(host, 'Ana');
+  // the longest values the schema allows, 200 parts (the most place_parts takes)
+  const part = { shape: 'cylinder', material: 'stone', x: 12.345678901234567, y: 29.99999999999999, z: 12.345678901234567, sx: 1.2345678901234567, sy: 1.2345678901234567, sz: 1.2345678901234567, rot: -359.99999999999994, gate: false, color: '#abcdef' };
+  const call = { t: 'tool', id: 'ai:1', name: 'place_parts', args: { parts: Array.from({ length: 200 }, () => part), dry_run: true } };
+  const text = JSON.stringify(call);
+  assert.ok(text.length > DEFAULT_LIMITS.maxMessageChars && text.length <= DEFAULT_LIMITS.maxToolMessageChars, String(text.length));
+  // remove_parts with the most ids of the longest form also fits
+  const ids = JSON.stringify({ t: 'tool', id: 'ai:2', name: 'remove_parts', args: { ids: Array.from({ length: 600 }, () => 'p'.repeat(64)) } });
+  assert.ok(ids.length <= DEFAULT_LIMITS.maxToolMessageChars, String(ids.length));
+  a.send(text);
+  assert.equal(a.closedWith, null, 'not closed');
+  const r = a.last('toolResult');
+  assert.equal(r.id, 'ai:1');
+  assert.ok(r.ok || !/too/i.test(r.error), r.error);
+  // a long message that is not a tool call still closes, even if it starts like one
+  const b = await joined(host, 'Bia');
+  b.send(`{"t":"tool","x":"${'y'.repeat(DEFAULT_LIMITS.maxMessageChars)}","t":"chat","text":"hi"}`);
+  assert.equal(b.closedWith.code, 1009);
+  const c = await joined(host, 'Cid');
+  c.send(JSON.stringify({ t: 'chat', text: 'z'.repeat(DEFAULT_LIMITS.maxMessageChars) }));
+  assert.equal(c.closedWith.code, 1009);
+  const d = await joined(host, 'Dan');
+  d.send(JSON.stringify({ ...call, pad: 'q'.repeat(DEFAULT_LIMITS.maxToolMessageChars) }));
+  assert.equal(d.closedWith.code, 1009);
+});
+
 test('join limits: per key in game time, the gate refuses per address, join timeout', async () => {
   const seen = [];
   const { world, host } = setup({

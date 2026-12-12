@@ -8,7 +8,7 @@
     { "id": "site-build", "title": "Static site build with Cloudflare Pages headers and a local static server", "dependsOn": ["restructure"], "passes": true },
     { "id": "solo-in-browser", "title": "A whole solo game runs in the tab and survives a reload", "dependsOn": ["host", "identity", "site-build"], "passes": true },
     { "id": "peer-play", "title": "A tab hosts a world and other tabs join by invite link", "dependsOn": ["solo-in-browser"], "passes": false },
-    { "id": "ai-helper", "title": "An AI client reaches an open tab through the stdio helper, paired by code", "dependsOn": ["solo-in-browser"], "passes": false },
+    { "id": "ai-helper", "title": "An AI client reaches an open tab through the stdio helper, paired by code", "dependsOn": ["solo-in-browser"], "passes": true },
     { "id": "cross-engine", "title": "Determinism scenario also passes in Firefox", "dependsOn": [], "passes": true },
     { "id": "deploy", "title": "The site is published on Cloudflare Pages", "dependsOn": ["peer-play", "ai-helper"], "passes": false }
   ]

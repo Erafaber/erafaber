@@ -1,0 +1,415 @@
+// The tab side of the helper (docs/plan/stage2.md "The AI helper"): a WebSocket server on
+// 127.0.0.1 that one open game tab links to, paired by a one-time code.
+//
+//   const link = new TabLink({ origins, ... });  await link.listen();  → port
+//   link.pair(code)            → { ok, message }   (the `pair` MCP tool)
+//   await link.callTool(name, args) → { ok, result } | { ok: false, error }   (every game tool)
+//   link.close()
+//
+// Wire protocol v2 (JSON text frames, NOTES.md "AI helper", client/link-crypto.js):
+//   helper → tab: {t:'hello', v:2, app:'erafaber-helper', version, nonce}   on connect
+//                 {t:'prove', mac}           the AI called pair: proof that it knows the code
+//                 {t:'codeRevoked', reason}  'expired' | 'guesses': show a new code
+//   tab → helper: {t:'offer', salt}          a pairing step: the tab has a code (fresh salt per code)
+//                 {t:'proof', mac} | {t:'nack'}   the answer to a prove (only to a prove)
+//   after pairing, both ways only sealed frames {t:'s', n, d} (AES-GCM), which carry
+//     helper → tab: {t:'paired', client}  {t:'tool', id, name, args}
+//     tab → helper: {t:'result', id, ok, result | error}
+// Anything else closes the connection (4400). The pairing code itself never crosses the link: a
+// program that listens on a port of the range, or connects with a forged Origin, can neither learn
+// it nor pair (see client/link-crypto.js). The tab never sends its key, its land's AI secret or
+// anything else: only pairing steps and tool results.
+//
+// The pairing code is made by the tab (8 characters of CODE_ALPHABET) and shown only there; the
+// player tells it to their AI, which calls `pair`. An offer lives CODE_TTL_MS from the moment the
+// helper receives it, a code works once, and MAX_WRONG wrong codes in a row revoke every code and
+// lock pairing for LOCK_MS. The code never appears in a tool result or a log line.
+import { WebSocketServer } from 'ws';
+import { TOOLS } from '../sim/tools.js';
+import { DEFAULT_LIMITS } from '../sim/host.js';
+import { inputSchema } from '../server/tool-schemas.js';
+import { LINK_PROTOCOL, randomB64, isNonce, deriveLink, macEquals, queue } from '../client/link-crypto.js';
+
+export const HELPER_VERSION = '1.0.0';
+export const PROTOCOL = LINK_PROTOCOL;
+/** The ports a helper tries, in order, and the tab scans (client/ai-link.js has the same numbers). */
+export const DEFAULT_PORT = 47800;
+export const PORT_COUNT = 10;            // 47800..47809
+export const DEFAULT_PORTS = Array.from({ length: PORT_COUNT }, (_, i) => DEFAULT_PORT + i);
+/** The published site (the deploy delivery confirms it) — more with --origin / ERAFABER_ORIGINS. */
+export const DEFAULT_ORIGINS = ['https://erafaber.pages.dev'];
+
+export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';   // no I L O U 0 1: easy to read aloud
+export const CODE_LENGTH = 8;
+export const CODE_TTL_MS = 5 * 60_000;
+export const MAX_WRONG = 5;              // wrong codes in a row, then every code is revoked ...
+export const LOCK_MS = 60_000;           // ... and pair refuses for this long
+export const MAX_TABS = 4;               // unpaired tab connections at once
+export const MAX_FRAME_BYTES = 4 * 1024 * 1024;   // a tool result (get_land with every part) fits
+export const MAX_TAB_MSGS_PER_S = 50;
+export const CALLS_BURST = 20;           // tool calls: bucket size and refill per second, as the
+export const CALLS_PER_S = 10;           // game host's own per-player limit (sim/host.js)
+export const MAX_PENDING = 8;            // tool calls waiting for the tab
+export const PROVE_TIMEOUT_MS = 5000;    // the tabs answer a prove within this (one PBKDF2 each)
+export const CALL_TIMEOUT_MS = 60_000;
+/** The game host closes a connection on a longer tool call (sim/host.js maxToolMessageChars). */
+export const HOST_MAX_CHARS = DEFAULT_LIMITS.maxToolMessageChars;
+
+const TOOL_NAMES = new Set(TOOLS.map((t) => t.name));
+const CODE_RE = new RegExp(`^[${CODE_ALPHABET}]{${CODE_LENGTH}}$`);
+
+/** 'abcd-efgh', ' ABCD EFGH ' → 'ABCDEFGH' (the form the tab shows is 'ABCD-EFGH'). */
+export function normalizeCode(text) {
+  return typeof text === 'string' ? text.toUpperCase().replace(/[\s-]/g, '') : '';
+}
+
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isLoopbackHost = (h) => /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(h || '');
+
+/**
+ * Whether a WebSocket Origin may link: one of `origins` exactly, or (dev) http(s)://localhost,
+ * 127.0.0.1 or [::1] on any port. No Origin (not a browser page) is refused.
+ */
+export function originAllowed(origin, { origins = DEFAULT_ORIGINS, dev = true } = {}) {
+  if (typeof origin !== 'string' || !origin || origin === 'null') return false;
+  let u;
+  try { u = new URL(origin); } catch { return false; }
+  if (u.origin !== origin.replace(/\/$/, '')) return false;   // an origin has no path, query or credentials
+  if (origins.some((o) => o.replace(/\/$/, '') === u.origin)) return true;
+  return dev && (u.protocol === 'http:' || u.protocol === 'https:') && isLoopbackHost(u.host);
+}
+
+export const MESSAGES = {
+  notPaired: 'This helper is not paired with a game tab yet. Ask the player to open the game, click "Connect my AI", then "Link my AI", and to tell you the pairing code the game shows. Then call the pair tool with that code.',
+  tabClosed: 'The game tab that was linked to this helper closed or lost its link. Ask the player to open the game again, click "Connect my AI" → "Link my AI" and tell you the new pairing code, then call pair with it.',
+  unlinked: 'The player unlinked the AI in the game. If they want you to play again, they will click "Link my AI" and tell you a new pairing code; call pair with it.',
+  noTab: 'No game tab is waiting to pair with this helper. Ask the player to open the game, click "Connect my AI", then "Link my AI" (the browser may ask to allow access to apps on this device: they must allow it), and to tell you the code it shows.',
+  already: 'Already paired with a game tab: the game tools work now. To link another tab, the player first clicks "Unlink" in the game.',
+  expired: 'The pairing code expired. The game now shows a new one: ask the player for it, then call pair with it.',
+  busy: 'A pairing attempt is already running: wait for its answer, then try again.',
+  wrong: (left) => `Wrong or expired pairing code. Ask the player to read the code shown under "Connect my AI" again (${left} more wrong code${left === 1 ? '' : 's'} and pairing locks for ${LOCK_MS / 1000} s).`,
+  locked: (s) => `Too many wrong pairing codes: pairing is locked for ${s} more second${s === 1 ? '' : 's'}. The game now shows a new code; ask the player for it, then call pair again after the wait.`,
+  paired: 'Paired with the game tab. The game tools now act on the player\'s land. Start with get_rules, then get_land.',
+};
+
+export class TabLink {
+  /**
+   * ports: ports to try in order (default DEFAULT_PORTS; [0] = any free port). origins: allowed
+   * site origins; dev: also allow localhost / 127.0.0.1 pages. log(text): one line to stderr (the
+   * stdio transport owns stdout). Timings and the clock are options for the tests.
+   */
+  constructor({
+    ports = DEFAULT_PORTS, origins = DEFAULT_ORIGINS, dev = true, log = () => {},
+    codeTtlMs = CODE_TTL_MS, lockMs = LOCK_MS, callTimeoutMs = CALL_TIMEOUT_MS, proveTimeoutMs = PROVE_TIMEOUT_MS,
+    now = () => Date.now(),
+  } = {}) {
+    this.ports = ports;
+    this.origins = origins;
+    this.dev = dev;
+    this.log = log;
+    this.codeTtlMs = codeTtlMs;
+    this.lockMs = lockMs;
+    this.callTimeoutMs = callTimeoutMs;
+    this.proveTimeoutMs = proveTimeoutMs;
+    this.now = now;
+    this.port = null;
+    this.wss = null;
+    this.tabs = new Set();       // open tab connections (paired one included)
+    this.paired = null;          // the paired tab connection, or null
+    this.unpairedWhy = MESSAGES.notPaired;
+    this.clientName = null;      // the AI client's name (MCP clientInfo), shown in the tab
+    this.wrong = 0;
+    this.lockedUntil = 0;
+    this.pairing = false;        // a pair call is waiting for the tabs' answers
+    this.pending = new Map();    // call id -> { resolve, timer }
+    this._n = 0;
+    this._bucket = { tokens: CALLS_BURST, at: now() };
+    this._sweeper = null;
+  }
+
+  /** Listens on 127.0.0.1 on the first free port of `ports`. → the port */
+  async listen() {
+    let lastErr = null;
+    for (const p of this.ports) {
+      try {
+        await this._listenOn(p);
+        this._sweeper = setInterval(() => this.sweep(), 1000);
+        this._sweeper.unref?.();
+        return this.port;
+      } catch (err) {
+        lastErr = err;
+        if (err.code !== 'EADDRINUSE' && err.code !== 'EACCES') throw err;
+      }
+    }
+    const list = this.ports.length > 1 ? `${this.ports[0]}-${this.ports.at(-1)}` : String(this.ports[0]);
+    throw new Error(`No free port for the helper (tried 127.0.0.1:${list}: ${lastErr?.code || lastErr}). Close another helper or start this one with --port N.`);
+  }
+
+  _listenOn(port) {
+    return new Promise((resolve, reject) => {
+      const wss = new WebSocketServer({
+        host: '127.0.0.1',           // loopback only, never 0.0.0.0
+        port,
+        maxPayload: MAX_FRAME_BYTES,
+        perMessageDeflate: false,
+        verifyClient: (info, cb) => this._verify(info, cb),
+      });
+      const onError = (err) => { wss.close(); reject(err); };
+      wss.once('error', onError);
+      wss.once('listening', () => {
+        wss.off('error', onError);
+        wss.on('error', (err) => this.log(`server error: ${err.message}`));
+        this.wss = wss;
+        this.port = wss.address().port;
+        wss.on('connection', (ws, req) => this._connected(ws, req));
+        resolve();
+      });
+    });
+  }
+
+  _verify(info, cb) {
+    const origin = info.req.headers.origin;
+    // the Host check stops a DNS-rebinding page (its Origin check alone would too; both are cheap).
+    // A program outside a browser can forge both: pairing does not rely on them (client/link-crypto.js).
+    if (!isLoopbackHost(info.req.headers.host)) { this.log('refused a connection: Host is not loopback'); return cb(false, 403, 'Forbidden'); }
+    if (!originAllowed(origin, { origins: this.origins, dev: this.dev })) {
+      this.log(`refused a connection from origin ${JSON.stringify(String(origin ?? '(none)').slice(0, 100))}`);
+      return cb(false, 403, 'Origin not allowed');
+    }
+    cb(true);
+  }
+
+  _connected(ws, req) {
+    const origin = String(req.headers.origin);
+    if (this.paired) { ws.close(4409, 'this helper is linked to another tab'); return; }
+    if (this.tabs.size >= MAX_TABS) { ws.close(4429, 'too many tabs'); return; }
+    const tab = {
+      ws, origin, nonce: randomB64(), salt: null, offerAt: 0, expired: false,
+      attempt: null,            // { keys, done(result) } while a pair call waits for this tab
+      chan: null, q: queue(),   // after pairing: the sealed channel, in order
+      winStart: 0, winCount: 0,
+    };
+    this.tabs.add(tab);
+    this.log(`tab connected from ${origin}`);
+    this._send(tab, { t: 'hello', v: PROTOCOL, app: 'erafaber-helper', version: HELPER_VERSION, nonce: tab.nonce });
+    ws.on('message', (data, isBinary) => this._message(tab, data, isBinary));
+    ws.on('close', (code) => this._gone(tab, code));
+    ws.on('error', () => {});
+  }
+
+  _send(tab, msg) {
+    if (tab.ws.readyState !== tab.ws.OPEN) return false;
+    tab.ws.send(JSON.stringify(msg));
+    return true;
+  }
+
+  /** A sealed frame to the paired tab, in order. → Promise<bool> sent */
+  _sendSealed(tab, msg) {
+    return tab.q(async () => {
+      const text = await tab.chan.seal(msg);
+      if (tab.ws.readyState !== tab.ws.OPEN) return false;
+      tab.ws.send(text);
+      return true;
+    }).catch(() => false);
+  }
+
+  _drop(tab, code, reason) {
+    try { tab.ws.close(code, reason); } catch { /* already closing */ }
+    this._gone(tab, code);
+  }
+
+  _message(tab, data, isBinary) {
+    if (!this.tabs.has(tab)) return undefined;
+    const now = this.now();
+    if (now - tab.winStart >= 1000) { tab.winStart = now; tab.winCount = 0; }
+    if (++tab.winCount > MAX_TAB_MSGS_PER_S) return this._drop(tab, 4429, 'too many messages');
+    if (isBinary) return this._drop(tab, 4400, 'text frames only');
+    let msg;
+    try { msg = JSON.parse(String(data)); } catch { return this._drop(tab, 4400, 'invalid JSON'); }
+    if (!isObj(msg)) return this._drop(tab, 4400, 'unknown message');
+    if (tab === this.paired) {
+      if (msg.t !== 's') return this._drop(tab, 4400, 'unsealed message');
+      tab.q(async () => {
+        let inner;
+        try { inner = await tab.chan.open(msg, MAX_FRAME_BYTES); } catch { inner = null; }
+        if (!this.tabs.has(tab)) return;
+        if (!isObj(inner) || inner.t !== 'result') { this._drop(tab, 4400, 'bad sealed frame'); return; }
+        this._result(tab, inner);
+      });
+      return undefined;
+    }
+    if (msg.t === 'offer') {
+      if (!isNonce(msg.salt)) return this._drop(tab, 4400, 'bad offer');
+      tab.salt = msg.salt;
+      tab.offerAt = now;
+      tab.expired = false;
+      tab.attempt?.done('nack');   // a new code: the one being proven is gone
+      return undefined;
+    }
+    if (msg.t === 'proof' || msg.t === 'nack') {
+      const a = tab.attempt;
+      if (!a) return undefined;    // a late answer to a prove that timed out: nothing waits for it
+      if (msg.t === 'proof' && typeof msg.mac === 'string' && macEquals(msg.mac, a.keys.tabMac)) a.done('match');
+      else a.done('nack');
+      return undefined;
+    }
+    return this._drop(tab, 4400, 'unknown message');
+  }
+
+  _result(tab, msg) {
+    const p = this.pending.get(msg.id);
+    if (!p) return;                   // answered after its timeout: nothing waits for it
+    if (typeof msg.ok !== 'boolean') { this._drop(tab, 4400, 'bad result'); return; }
+    this.pending.delete(msg.id);
+    clearTimeout(p.timer);
+    p.resolve(msg.ok ? { ok: true, result: msg.result ?? null } : { ok: false, error: String(msg.error || 'The game refused the call.').slice(0, 2000) });
+  }
+
+  /** Revokes offers older than the code lifetime (every second, and before each pair). */
+  sweep() {
+    const now = this.now();
+    for (const t of this.tabs) {
+      if (!t.salt || now - t.offerAt < this.codeTtlMs) continue;
+      t.salt = null;
+      t.expired = true;
+      t.attempt?.done('nack');
+      this._send(t, { t: 'codeRevoked', reason: 'expired' });
+    }
+  }
+
+  _gone(tab, code) {
+    if (!this.tabs.delete(tab)) return;
+    tab.salt = null;
+    tab.attempt?.done('gone');
+    if (tab === this.paired) {
+      this.paired = null;
+      this.unpairedWhy = code === 4100 ? MESSAGES.unlinked : MESSAGES.tabClosed;
+      this.log(code === 4100 ? 'the player unlinked the tab' : 'the linked tab went away');
+      for (const [id, p] of this.pending) { clearTimeout(p.timer); p.resolve({ ok: false, error: this.unpairedWhy }); this.pending.delete(id); }
+    }
+  }
+
+  /**
+   * The pair tool. Each waiting tab gets a proof that this helper knows the code; the tab that
+   * holds that code answers with its own proof. Never echoes or logs the code.
+   * → Promise<{ ok, message }>
+   */
+  async pair(text) {
+    if (this.paired) return { ok: false, message: MESSAGES.already };
+    if (this.pairing) return { ok: false, message: MESSAGES.busy };
+    this.sweep();
+    const now = this.now();
+    if (now < this.lockedUntil) return { ok: false, message: MESSAGES.locked(Math.ceil((this.lockedUntil - now) / 1000)) };
+    const waiting = [...this.tabs].filter((t) => t.salt);
+    if (!waiting.length) return { ok: false, message: [...this.tabs].some((t) => t.expired) ? MESSAGES.expired : MESSAGES.noTab };
+    const code = normalizeCode(text);
+    this.pairing = true;
+    let match = null;
+    try {
+      if (CODE_RE.test(code)) match = await this._prove(code, waiting);
+    } finally { this.pairing = false; }
+    if (this.paired) return { ok: false, message: MESSAGES.already };
+    if (!match) return this._wrongCode();
+    this.wrong = 0;
+    match.salt = null;              // single use
+    this.paired = match;
+    this.unpairedWhy = MESSAGES.tabClosed;
+    for (const t of [...this.tabs]) if (t !== match) this._drop(t, 4001, 'another tab paired');
+    this._sendSealed(match, { t: 'paired', client: this.clientName });
+    this.log(`paired with a tab from ${match.origin}`);
+    return { ok: true, message: MESSAGES.paired };
+  }
+
+  /** Sends a prove to every waiting tab. → the tab that proved it holds the code, or null */
+  async _prove(code, waiting) {
+    const attempts = await Promise.all(waiting.map(async (t) => {
+      const salt = t.salt;
+      const keys = await deriveLink(code, t.nonce, salt);
+      if (!this.tabs.has(t) || t.salt !== salt || t.attempt) return null;   // changed meanwhile
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => done('timeout'), this.proveTimeoutMs);
+        timer.unref?.();
+        const done = (how) => {
+          if (t.attempt !== attempt) return;
+          clearTimeout(timer);
+          t.attempt = null;
+          if (how === 'match') t.chan = keys.channel('helper');
+          resolve(how === 'match' ? t : null);
+        };
+        const attempt = { keys, done };
+        t.attempt = attempt;
+        if (!this._send(t, { t: 'prove', mac: keys.helperMac })) done('gone');
+      });
+    }));
+    return attempts.find((t) => t && this.tabs.has(t)) || null;
+  }
+
+  _wrongCode() {
+    this.wrong++;
+    this.log(`pair: wrong code (${this.wrong}/${MAX_WRONG})`);
+    if (this.wrong < MAX_WRONG) return { ok: false, message: MESSAGES.wrong(MAX_WRONG - this.wrong) };
+    this.wrong = 0;
+    this.lockedUntil = this.now() + this.lockMs;
+    for (const t of this.tabs) {
+      if (!t.salt) continue;
+      t.salt = null;
+      this._send(t, { t: 'codeRevoked', reason: 'guesses' });
+    }
+    this.log(`pair: ${MAX_WRONG} wrong codes, every code revoked, pairing locked for ${this.lockMs / 1000} s`);
+    return { ok: false, message: MESSAGES.locked(Math.ceil(this.lockMs / 1000)) };
+  }
+
+  _takeCall(now) {
+    const b = this._bucket;
+    b.tokens = Math.min(CALLS_BURST, b.tokens + ((now - b.at) / 1000) * CALLS_PER_S);
+    b.at = now;
+    if (b.tokens < 1) return false;
+    b.tokens -= 1;
+    return true;
+  }
+
+  /**
+   * One game tool, forwarded to the paired tab. Arguments are checked against the tool's zod
+   * schema here too (the MCP server already did), so nothing malformed ever reaches the tab.
+   * → { ok: true, result } | { ok: false, error }
+   */
+  callTool(name, args = {}) {
+    if (typeof name !== 'string' || !TOOL_NAMES.has(name)) return Promise.resolve({ ok: false, error: `Unknown tool ${JSON.stringify(String(name).slice(0, 40))}` });
+    const parsed = inputSchema(name).safeParse(args ?? {});
+    if (!parsed.success) return Promise.resolve({ ok: false, error: `Invalid arguments for ${name}: ${parsed.error.message}` });
+    const tab = this.paired;
+    if (!tab) return Promise.resolve({ ok: false, error: this.unpairedWhy });
+    if (this.pending.size >= MAX_PENDING) return Promise.resolve({ ok: false, error: `Too many calls at once (at most ${MAX_PENDING}): wait for the answers first.` });
+    if (!this._takeCall(this.now())) return Promise.resolve({ ok: false, error: `Rate limit: at most ${CALLS_PER_S} tool calls per second. Wait a moment, then use fewer, larger calls.` });
+    const id = `h${++this._n}`;
+    const msg = { t: 'tool', id, name, args: parsed.data };
+    // the tab sends {t:'tool', id:'ai:<n>', name, args} to its host, which closes the whole game
+    // connection on a tool call over HOST_MAX_CHARS. Valid arguments always fit (sim/host.js);
+    // this only guards against a schema that grows past the limit.
+    const size = JSON.stringify(msg).length;
+    if (size + 16 > HOST_MAX_CHARS) {
+      return Promise.resolve({ ok: false, error: `This call is too large for the game's connection (${size} characters, at most about ${HOST_MAX_CHARS - 64}). Split it into smaller calls.` });
+    }
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        if (!this.pending.delete(id)) return;
+        resolve({ ok: false, error: 'The game tab did not answer in time (it may be busy or hidden). Try again.' });
+      }, this.callTimeoutMs);
+      timer.unref?.();
+      this.pending.set(id, { resolve, timer });
+      this._sendSealed(tab, msg).then((sent) => {
+        if (sent || !this.pending.delete(id)) return;
+        clearTimeout(timer);
+        resolve({ ok: false, error: this.tabs.has(tab) ? MESSAGES.tabClosed : this.unpairedWhy });
+      });
+    });
+  }
+
+  close() {
+    clearInterval(this._sweeper);
+    for (const t of [...this.tabs]) this._drop(t, 1001, 'helper stopped');
+    for (const [, p] of this.pending) { clearTimeout(p.timer); p.resolve({ ok: false, error: 'The helper is stopping.' }); }
+    this.pending.clear();
+    return new Promise((resolve) => (this.wss ? this.wss.close(() => resolve()) : resolve()));
+  }
+}

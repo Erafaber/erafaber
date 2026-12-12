@@ -9,9 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { stopLiveServer } from './lib/live.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const ORDER = ['economy', 'production', 'building', 'combat', 'market', 'determinism', 'live', 'browser', 'site'];
-const TIMEOUT_S = { browser: 120, live: 90, site: 240 };   // per scenario; everything else gets 90 s
-const BROWSER_ONLY = ['browser', 'site'];   // skipped by --no-browser
+const ORDER = ['economy', 'production', 'building', 'combat', 'market', 'determinism', 'live', 'browser', 'site', 'helper'];
+const TIMEOUT_S = { browser: 120, live: 90, site: 240, helper: 180 };   // per scenario; everything else gets 90 s
+const BROWSER_ONLY = ['browser', 'site', 'helper'];   // skipped by --no-browser
 
 function parseArgs(argv) {
   const o = { only: null, browser: true, out: null, list: false };

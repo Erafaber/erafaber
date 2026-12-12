@@ -739,14 +739,79 @@ export class Hud {
       };
     }
   }
-  /** 'server': the HTTP MCP endpoint of the Node host; 'local': the world runs in this tab (no endpoint yet). */
+  /** 'server': the HTTP MCP endpoint of the Node host; 'local': the world runs in this tab (the stdio helper). */
   setAiMode(mode) {
     this.aiMode = mode;
     $('ai-local').classList.toggle('hidden', mode !== 'local');
     $('ai-server').classList.toggle('hidden', mode === 'local');
+    this._fillAiPanel();
   }
+  /** Wires the "Link my AI" block (client/ai-link.js): actions { start(), unlink(), setPort(n | null), port }. */
+  bindAiLink(actions) {
+    this.aiLinkActions = actions;
+    $('ai-link-start').onclick = () => actions.start();
+    $('ai-unlink').onclick = () => actions.unlink();
+    const input = $('ai-port');
+    if (actions.port) input.value = String(actions.port);
+    input.onchange = () => {
+      const n = Number(input.value);
+      actions.setPort(Number.isInteger(n) && n > 0 && n < 65536 ? n : null);
+    };
+  }
+  /** Draws the link state: view = AiLink.view() { state, note, code, client, port }. */
+  renderAiLink(view) {
+    const prev = this.aiLinkState;
+    this.aiLinkState = view.state;
+    this._aiView = view;
+    const who = view.client ? esc(view.client) : 'Your AI';
+    const TEXT = {
+      off: 'Not linked.',
+      searching: 'Looking for the helper on this computer… Start your AI client if it is not running (it starts the helper). If the browser asks whether this site may reach apps on this device, allow it.',
+      waiting: 'Helper found. Give your AI the pairing code below.',
+      linked: `<b>${who} is linked</b> to this tab (helper on port ${esc(view.port)}). It can now run your land.`,
+      notfound: 'No helper answered. Check that your AI client is running with the helper added (step 1), and that the browser may reach apps on this device, then try again.',
+      lost: 'The link to your AI was lost.',
+    };
+    const el = $('ai-link-state');
+    el.dataset.state = view.state;
+    el.innerHTML = `${TEXT[view.state] || esc(view.state)}${view.note ? `<div class="hint">${esc(view.note)}</div>` : ''}${this.aiBlocked && view.state !== 'linked' ? `<div class="hint warn">${esc(this.aiBlocked)}</div>` : ''}`;
+    $('ai-pair-box').classList.toggle('hidden', view.state !== 'waiting');
+    $('ai-pair-code').textContent = view.code || '';
+    $('ai-pair-code-inline').textContent = view.code || '';
+    const busy = view.state === 'searching' || view.state === 'waiting';
+    $('ai-link-start').classList.toggle('hidden', view.state === 'linked' || busy);
+    $('ai-link-start').textContent = view.state === 'off' ? 'Link my AI' : 'Link again';
+    $('ai-unlink').classList.toggle('hidden', !(view.state === 'linked' || busy));
+    $('ai-unlink').textContent = view.state === 'linked' ? 'Unlink' : 'Cancel';
+    const btn = $('btn-ai');
+    btn.classList.toggle('linked', view.state === 'linked');
+    btn.textContent = view.state === 'linked' ? '✦ AI linked' : '✦ Connect my AI';
+    if (prev && prev !== view.state) {
+      if (view.state === 'linked') {
+        storage.flag('aiLinkedOnce', true);
+        this.toast(`${view.client || 'Your AI'} is linked: it can now run your land.`);
+      }
+      else if (prev === 'linked' && view.state === 'lost') this.toast('Your AI is no longer linked: its helper stopped.', 'warn');
+    }
+  }
+  /** A line about the browser's permission to reach the helper (null = none). */
+  setAiBlocked(text) { this.aiBlocked = text; if (this._aiView) this.renderAiLink(this._aiView); }
   _fillAiPanel() {
-    if (this.aiMode === 'local') { this.copyTexts = {}; return; }
+    if (this.aiMode === 'local') {
+      // the helper runs from a clone of the repository until it is published (then: npx)
+      const helper = '"$PWD/helper/index.js"';
+      this.copyTexts = {
+        clone: 'git clone https://github.com/gmvale/erafaber.git\ncd erafaber\nnpm install',
+        claude: `claude mcp add erafaber -- node ${helper}`,
+        codex: `codex mcp add erafaber -- node ${helper}`,
+        json: JSON.stringify({ mcpServers: { erafaber: { command: 'node', args: ['/path/to/erafaber/helper/index.js'] } } }, null, 2),
+      };
+      $('cmd-local-clone').textContent = this.copyTexts.clone;
+      $('cmd-local-claude').textContent = this.copyTexts.claude;
+      $('cmd-local-codex').textContent = this.copyTexts.codex;
+      $('cmd-local-json').textContent = this.copyTexts.json;
+      return;
+    }
     const url = `${window.location.origin}/mcp`;
     const real = this.me.aiSecret || '';
     // the token stays masked in every block until "Show"; Copy always copies the real value
@@ -766,7 +831,12 @@ export class Hud {
     $('url-token').textContent = shown.urlToken;
     $('token-toggle').textContent = this.tokenRevealed ? 'Hide' : 'Show';
   }
-  toggleAi(show) { $('ai-panel').classList.toggle('hidden', !show); markPanel(document.querySelector('#ai-panel .ai-card'), show); }
+  toggleAi(show) {
+    // once an AI has been linked from this browser, the one-time setup step starts folded
+    if (show && this.aiMode === 'local') $('ai-setup').open = !storage.flag('aiLinkedOnce');
+    $('ai-panel').classList.toggle('hidden', !show);
+    markPanel(document.querySelector('#ai-panel .ai-card'), show);
+  }
   get aiOpen() { return !$('ai-panel').classList.contains('hidden'); }
 }
 

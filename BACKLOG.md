@@ -168,11 +168,49 @@ found while verifying go here too (see CONTRIBUTING.md).
   frozen for hours would queue about 36,000 per hour. Whether real Chrome freezes the worker too is not
   established. Fix: have the page acknowledge frames and let the worker skip state frames while more than a few
   are unacknowledged, sending a full frame on resume; or stop state frames while the page reports itself hidden.
-- **Tool message size in the tab (`client/transport.js`, `sim/host.js`).** `LocalTransport.send` stringifies and
-  `GameHost.receive` applies the 8192-character limit, so a `place_parts` tool call with 200 parts (the documented
-  maximum, 17,584 characters) closes the connection with 1009 and the call is lost after `Net` reconnects. Fix
-  before `ai-helper`: a larger limit for `tool` messages, or pass objects to the host for the in-tab transport,
-  and answer an oversized message with an error instead of closing.
+- **Oversized message closes the game connection (`sim/host.js`).** A `tool` message may now be 128 KiB (enough
+  for every call the schemas allow), but a longer message, or any other message over 8192 characters, still
+  closes the player's connection with 1009 instead of answering an error. Fix: answer `{t:'error'}` (or a
+  `toolResult` error with the id when the prefix is a tool call) and keep the connection, counting it against
+  the flood limit.
+
+## AI helper
+
+- **First-time panel (`client/index.html`).** On first open step 1 (clone, Claude, Codex and JSON commands) is
+  unfolded and "Link my AI" and the pairing code are below the fold at 1400x860; step 2 does not say that a newly
+  added MCP server needs a new AI session or a restart before the helper runs. Fix: fold step 1 by default or
+  scroll step 2 into view; add "Restart your AI client (or open a new session) so it starts the helper."
+- **Scan console errors (`client/ai-link.js`).** With no helper running the page scans ten ports at 2, 4, 8, then
+  every 10 s for 2 minutes; each closed port logs a WebSocket console error (about 100 over a full search). Fix:
+  stop after a first full scan and show a Retry button (`notfound`), or back off further.
+- **Message after a closed tab (`helper/link.js`).** After an unlink, a new search and then the tab closing,
+  calls answer "The player unlinked the AI in the game" although the tab closed. Fix: when a waiting (unpaired)
+  tab disconnects and no tab remains, set `unpairedWhy` to `MESSAGES.tabClosed`.
+- **Late helper never offered (`client/ai-link.js`).** Once one helper answered (`waiting`) the page stops scanning,
+  so a helper started afterwards (a second AI client) gets "No game tab is waiting" while the panel shows the
+  code. Fix: while `waiting`, rescan the ports without a socket every `RESCAN_MAX_MS` and offer the current code
+  to new helpers; stop on `linked`, `off` or the end of the search window.
+- **Game connection ended for good (`client/main.js`).** On close 4000 (joined from another tab), a refused join
+  or a stopped world, `closed()` only calls `aiLink.hostDown()`: the link stays `linked` and every later call
+  tells the AI to retry. Fix: end the link (close the helper socket with a dedicated code, e.g. 4101, state
+  `lost`) and give the helper a message for that code ("the game tab stopped: ask the player to reload and give
+  you a new code").
+- **Version handshake (`client/ai-link.js`, `helper/link.js`).** The page now names a helper of another protocol
+  version in its note (close 4426), but the tab never tells the helper its own version, so the AI gets no
+  "update the helper" hint. Fix: send `v` in `offer`; the helper answers a mismatch with a clear close reason and
+  a matching `pair` message.
+- **Idle slots and refusal logs (`helper/link.js`).** Unpaired connections never time out (4 allowed), so four idle
+  sockets from a localhost page or a local program keep the real tab out with 4429 ("No helper answered"); every
+  refused upgrade writes a stderr line with no rate limit. Fix: close an unpaired connection that has not
+  offered within about 10 s (and one older than the search window), show a note for 4429, rate-limit refusal
+  lines per origin, and consider development origins off by default in the published (npx) form.
+- **Exit delay (`helper/index.js`).** When the AI client exits and the linked tab does not answer the close frame
+  (frozen tab), the process lingers up to 30 s (`ws` close timeout); the port is freed at once. Fix:
+  `ws.terminate()` each socket about 500 ms after `close()`, or race `link.close()` against a 1 s timer.
+- **Pending connects on closed ports (`client/ai-link.js`).** The scan assumes a closed loopback port refuses at once;
+  where a connect stays pending (WSL2 `networkingMode=Mirrored`) the scan never settles and a helper started later
+  is found only by luck. Fix: give each attempt its own 3 s connect timeout when no permission prompt can be
+  pending (`loopbackPermission()` `granted` or null), or run the rescan timers independently of settled sockets.
 
 ## Tooling
 

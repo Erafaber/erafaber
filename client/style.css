@@ -343,8 +343,23 @@ kbd { font: 600 11px var(--mono); padding: 1px 5px; border-radius: 4px; backgrou
 #login-resume.notice { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.45; color: #ffe6c4; background: rgba(255,179,71,.1); border: 1px solid rgba(255,179,71,.4); }
 
 /* "Connect my AI" on a world in this tab: the helper is not there yet */
-.soon { margin-top: 6px; padding: 14px 16px; border-radius: 12px; background: rgba(123,108,255,.1); border: 1px solid rgba(123,108,255,.35); }
-.soon-title { font-weight: 800; font-size: 14.5px; margin-bottom: 6px; color: #e4e0ff; }
-.soon p { font-size: 13.5px; margin: 0 0 8px; }
-.soon p:last-child { margin-bottom: 0; }
-.soon code { font-family: var(--mono); font-size: 12px; color: #c9f7ec; }
+/* "Connect my AI" on the static site: the helper steps, the link state and the pairing code */
+.ai-step { display: flex; gap: 12px; margin-top: 16px; }
+.ai-step > div, .ai-step > details { flex: 1; min-width: 0; }
+.ai-step summary.ai-step-title { cursor: pointer; }
+.ai-step-n { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 13px; background: rgba(57,240,200,.15); color: var(--accent); border: 1px solid rgba(57,240,200,.4); }
+.ai-step-title { font-weight: 800; font-size: 14.5px; margin: 2px 0 4px; }
+.ai-step a { color: var(--accent); }
+.ai-link-row { display: flex; gap: 8px; margin-top: 10px; }
+.ai-link-state { margin-top: 10px; font-size: 13.5px; line-height: 1.5; }
+.ai-link-state[data-state="linked"] { color: var(--ok); }
+.ai-link-state[data-state="notfound"], .ai-link-state[data-state="lost"] { color: var(--warn); }
+.ai-link-state .hint { color: var(--muted); }
+.ai-link-state .hint.warn { color: var(--warn); }
+.ai-pair { margin-top: 10px; padding: 12px 14px; border-radius: 12px; background: rgba(123,108,255,.1); border: 1px solid rgba(123,108,255,.35); }
+.ai-pair-label { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.ai-pair-code { font: 800 30px/1.2 var(--mono); letter-spacing: .12em; color: #e4e0ff; margin: 4px 0 2px; user-select: all; }
+.ai-port { margin-top: 12px; font-size: 12.5px; color: var(--muted); }
+.ai-port summary { cursor: pointer; }
+.ai-port input { margin-top: 6px; width: 110px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--panel-border); background: rgba(0,0,0,.35); color: var(--text); font: 13px var(--mono); }
+#btn-ai.linked { background: linear-gradient(135deg, var(--ok), #2bb3f0); }

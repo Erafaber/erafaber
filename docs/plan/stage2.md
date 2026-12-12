@@ -129,6 +129,33 @@ helper's `pair` tool; from then on every game tool call is forwarded to the tab 
 `tool` message and the result returned. The helper checks the `Origin` of the tab, never
 sees the player's key, and refuses anything that is not a known tool.
 
+- Ports: 47800, else the next free one up to 47809 (the page scans that range); `--port N` for
+  exactly N (the player enters N in the panel), `--ports A-B` for another range.
+- Origins: the published site (`https://erafaber.pages.dev` until `deploy` confirms it),
+  `--origin URL` / `ERAFABER_ORIGINS`, and loopback development pages unless `--no-dev-origins`.
+- Link protocol v2 (JSON text frames, `client/link-crypto.js`): helper → tab `{t:'hello', v:2,
+  app:'erafaber-helper', version, nonce}`, `{t:'prove', mac}`, `{t:'codeRevoked', reason}`; tab →
+  helper `{t:'offer', salt}`, `{t:'proof', mac}` | `{t:'nack'}`; after pairing only sealed frames
+  `{t:'s', n, d}` (AES-GCM) carrying `{t:'paired', client}`, `{t:'tool', id, name, args}` and
+  `{t:'result', id, ok, result | error}`. Anything else closes the link (4400). The tab closes with
+  4100 when the player unlinks. The page makes the code and offers a pairing to every helper it
+  finds; the code itself never crosses the link: the helper whose AI called `pair` proves it knows
+  the code (HMAC of a PBKDF2 key), the tab proves back, and the frames are sealed with keys derived
+  from it. A program that listens on a port of the range, or forges an Origin, can neither learn
+  the code nor pair, inject or read.
+- Code: 8 characters of `ABCDEFGHJKMNPQRSTVWXYZ23456789`, 5 minutes from when the helper got the
+  offer, single use; 5 wrong codes in a row revoke every code and lock pairing for 60 s.
+- Tools: `pair` plus `sim/tools.js` `TOOLS` with the descriptions and `server/tool-schemas.js`
+  schemas, validated before forwarding. The tab sends `{t:'tool', id:'ai:<n>', name, args}` to its
+  host over its existing game connection, so the call acts for the tab's player.
+- Message size: GameHost accepts a `{t:'tool'}` message up to `maxToolMessageChars` (128 KiB;
+  other messages stay at 8192), so every call the schemas allow (`place_parts` with 200 parts)
+  is forwarded whole, as on the Node host.
+- Browsers: an https page may open `ws://127.0.0.1` (mixed-content exemption for loopback IPs in
+  Chromium and Firefox); Local Network Access (Chromium 147+, Firefox 153+) makes the browser ask
+  the player for the "apps on this device" permission first. The panel says so, and says how to
+  allow it when the permission is denied. Details and sources: `NOTES.md` "AI helper".
+
 ## Site build
 
 `node scripts/build-site.mjs` writes `dist/`: `client/`, `sim/`, the Three.js build and

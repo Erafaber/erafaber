@@ -9,6 +9,7 @@ import { Hud } from './hud.js';
 import { Net, storage } from './net.js';
 import { WebSocketTransport, LocalHost, LocalTransport, newLocalWorldId } from './transport.js';
 import { detectMode } from './site.js';
+import { AiLink, savedPort, loopbackPermission } from './ai-link.js';
 import { Account } from './account.js';
 import { buildStation } from './models.js';
 import { GEO, GAME_NAME, setWorldGeometry, setRules, rules, plotOrigin, yawFromRot, bagTotal, bagHas,
@@ -116,6 +117,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('beforeunload', () => { saveLocal(); });
 window.addEventListener('pagehide', () => { saveLocal(); });
 
+let aiLink = null;   // the link to the player's AI through the stdio helper (static site)
+
 const net = new Net({
   welcome(msg) {
     setRules(msg.rules);
@@ -171,13 +174,45 @@ const net = new Net({
     if (!joined) { hud.lastLoginError = text; hud.loginError(text); }
     else hud.toast(text, 'err');
   },
-  status(ok) { if (joined) hud.setConnected(ok); },
+  status(ok) {
+    if (joined) hud.setConnected(ok);
+    if (!ok) aiLink?.hostDown();
+  },
+  toolResult(msg) { aiLink?.onToolResult(msg); },
   closed(code) {
+    aiLink?.hostDown();
     if (code === 4000) hud.showBanner('Connection closed: you joined from another tab. Reload the page to play here.');
     else if (!joined) hud.loginError(hud.lastLoginError || 'Could not join.');
     else hud.showBanner(MODE === 'server' ? 'Connection refused by the server. Reload the page.' : 'The world stopped. Reload the page.');
   },
 }, makeTransport, { useLegacyToken: MODE === 'server' });
+
+// ---------- the player's AI (static site: the stdio helper, client/ai-link.js) ----------
+// On the Node host the panel shows the HTTP MCP commands instead.
+if (MODE !== 'server') {
+  aiLink = new AiLink({ send: (m) => net.send(m), onChange: () => {
+    hud.renderAiLink(aiLink.view());
+    if (aiLink.state === 'notfound') checkLoopback();
+  } });
+  // Local Network Access (Chromium 147+, Firefox 153+): a public https page needs the player's
+  // permission to reach 127.0.0.1. Refused, every attempt fails like a closed port: say so.
+  const checkLoopback = async () => {
+    const perm = await loopbackPermission();
+    hud.setAiBlocked(perm === 'denied'
+      ? 'This browser blocks the site from reaching apps on this device, so it cannot find the helper. Allow "Apps on this device" (local network access) in the site settings (the icon left of the address bar), then click Link again.'
+      : null);
+  };
+  hud.bindAiLink({
+    async start() {
+      await checkLoopback();
+      aiLink.start();
+    },
+    unlink: () => aiLink.unlink(),
+    setPort: (n) => savedPort.set(n),
+    port: savedPort.get(),
+  });
+  hud.renderAiLink(aiLink.view());
+}
 
 // ---------- the player's key ----------
 const account = new Account({
@@ -756,5 +791,5 @@ requestAnimationFrame(frame);
 
 document.title = GAME_NAME;
 // debug/test hook (read-only views)
-window.__game = { w3d, lands, nodes, units, hud, me, select, resolveTarget, placementCheck, mode: MODE, net, account,
+window.__game = { w3d, lands, nodes, units, hud, me, select, resolveTarget, placementCheck, mode: MODE, net, account, get aiLink() { return aiLink; },
   get land() { return land; }, get local() { return local; } };
