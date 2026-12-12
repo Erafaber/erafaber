@@ -90,18 +90,35 @@ The handlers are today's `mcp.js` tool bodies (including `analyze`, `worldOvervi
 
 ```js
 // What client/net.js talks to. Three implementations.
-transport = { open(): Promise<void>, send(msg), close(), onMessage: fn, onClose: fn }
+transport = { hostId, open(): Promise<void>, send(msg) → bool, close(), onMessage(msg), onClose(code, reason) }
 ```
-- `WebSocketTransport(url)`: the Node development host.
-- `LocalTransport()`: a `GameHost` in a Web Worker in this tab (`client/host-worker.js`),
-  persisting to IndexedDB (`client/idb-storage.js`, same interface as `memoryStorage`).
+- `hostId`: the name the join signs (see Identity), known by the client on its own.
+  `onMessage` gets parsed message objects. `onClose` fires once when the transport ends for any
+  reason other than `close()` (a failed `open()` included). `Net` makes a fresh transport per
+  connection attempt (`new Net(handlers, makeTransport)`).
+- `WebSocketTransport(url)`: the Node development host. `hostId` = the URL's host.
+- `LocalTransport(localHost)`: a connection to the `GameHost` in a Web Worker of this tab
+  (`client/host-worker.js`). `LocalHost(worldId)` owns the worker (one per page, shared by its
+  connections): `start()`, `ready`, `onStatus(status, detail)` ('starting', 'busy', 'ready',
+  'error'), `save()`, `stats()`. `hostId` = `local:<worldId>`; the worker's `GameHost` has real
+  auth and answers to that name only. Messages cross the worker boundary as JSON text, like a
+  WebSocket. The world is saved through `client/idb-storage.js`: `await openIdbStorage(key)`
+  loads the save into memory, then `read()` / `write(text)` / `backup(suffix)` behave like
+  `memoryStorage` (synchronous for `World`), with atomic single-writer writes to IndexedDB in
+  the background and `flush()`.
 - `PeerTransport(invite)`: a `GameHost` in another player's tab, over a peer link.
   The peer link itself is behind a small interface with two providers: `trystero`
   (WebRTC, public signalling relays) and `broadcast` (BroadcastChannel between tabs of the
   same browser: for tests and local demos, no network).
 
 The worker drives ticks from its own timer with bounded catch-up; a hidden or throttled
-tab simply falls behind and catches up (the simulation is deterministic and fast).
+tab simply falls behind and catches up (the simulation is deterministic and fast). One tab
+hosts a given world at a time (Web Lock `erafaber:world:<worldId>`; a second tab says so and
+takes over when the first closes).
+
+The page knows how it is served from `site-config.js` (`client/site-config.js` says `mode: null`
+and the page asks `/api/health`; the site build writes `mode: 'static'`): on the Node host it
+joins the server, on the static site it hosts its world in the tab.
 
 ## The AI helper (`helper/`)
 
@@ -118,5 +135,8 @@ sees the player's key, and refuses anything that is not a known tool.
 other browser dependencies under `vendor/`, and a `_headers` file for Cloudflare Pages
 with a Content-Security-Policy (`script-src 'self'`, `connect-src` allowing `wss:` for
 signalling and `ws://127.0.0.1:*` / `ws://localhost:*` for the helper, `object-src 'none'`,
-`base-uri 'none'`, `frame-ancestors 'none'`). `node scripts/serve-site.mjs` serves `dist/`
+`base-uri 'none'`, `frame-ancestors 'none'`, `worker-src 'self'`). It also writes
+`site-config.js` (`mode: 'static'`) and walks the module graph of the page and of every module
+worker it starts (`new Worker(new URL('./x.js', import.meta.url))`; a worker sees no import
+map, so a bare import there fails the build). `node scripts/serve-site.mjs` serves `dist/`
 locally with the same headers. No bundler.

@@ -9,8 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { stopLiveServer } from './lib/live.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const ORDER = ['economy', 'production', 'building', 'combat', 'market', 'determinism', 'live', 'browser'];
-const TIMEOUT_S = { browser: 120, live: 90 };   // per scenario; everything else gets 90 s
+const ORDER = ['economy', 'production', 'building', 'combat', 'market', 'determinism', 'live', 'browser', 'site'];
+const TIMEOUT_S = { browser: 120, live: 90, site: 240 };   // per scenario; everything else gets 90 s
+const BROWSER_ONLY = ['browser', 'site'];   // skipped by --no-browser
 
 function parseArgs(argv) {
   const o = { only: null, browser: true, out: null, list: false };
@@ -49,7 +50,7 @@ async function main() {
   let names = args.only || ORDER;
   const unknown = names.filter((n) => !ORDER.includes(n));
   if (unknown.length) { console.error(`unknown scenario(s): ${unknown.join(', ')}. Known: ${ORDER.join(', ')}`); process.exit(2); }
-  if (!args.browser) names = names.filter((n) => n !== 'browser');
+  if (!args.browser) names = names.filter((n) => !BROWSER_ONLY.includes(n));
   if (!names.length) { console.error('nothing to run'); process.exit(2); }
 
   const outDir = path.resolve(args.out || process.env.ERAFABER_VERIFY_OUT

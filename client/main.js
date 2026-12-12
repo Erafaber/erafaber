@@ -7,6 +7,9 @@ import { NodeLayer } from './nodes.js';
 import { UnitLayer, ORDER_COLORS } from './units.js';
 import { Hud } from './hud.js';
 import { Net, storage } from './net.js';
+import { WebSocketTransport, LocalHost, LocalTransport, newLocalWorldId } from './transport.js';
+import { detectMode } from './site.js';
+import { Account } from './account.js';
 import { buildStation } from './models.js';
 import { GEO, GAME_NAME, setWorldGeometry, setRules, rules, plotOrigin, yawFromRot, bagTotal, bagHas,
   itemName, nodeName, stationName, unitKindName, stateLabel, esc, bagPlain } from './util.js';
@@ -70,10 +73,49 @@ const hud = new Hud({
 hud.setupChat((text) => net.sendChat(text));
 
 function send(obj) {
-  if (!net.send(obj)) hud.toast('No connection to the server.', 'err');
+  if (!net.send(obj)) hud.toast(MODE === 'server' ? 'No connection to the server.' : 'The world is not running.', 'err');
 }
 
 // ---------- network ----------
+// 'server': the page comes from the Node development host, joined over a WebSocket.
+// 'static': the static site; the world runs in this tab (client/host-worker.js).
+const MODE = await detectMode();
+let local = null;   // the LocalHost of this tab (static mode)
+hud.setAiMode(MODE === 'server' ? 'server' : 'local');
+
+function makeTransport() {
+  if (MODE === 'server') {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return new WebSocketTransport(`${proto}//${location.host}/ws`);
+  }
+  return new LocalTransport(local);
+}
+
+/** Starts (or resumes) the world hosted in this browser. */
+function startLocal() {
+  if (local) return local;
+  if (!storage.localWorld) storage.localWorld = newLocalWorldId();
+  local = new LocalHost(storage.localWorld);
+  local.onStatus = (status, detail) => {
+    hud.loginBusy(status === 'busy');
+    if (status === 'error') {
+      if (!joined) hud.loginError(detail);
+      else hud.showBanner(detail);
+    }
+  };
+  local.onSaveError = (message) => hud.toast(`Could not save the world in this browser: ${message}`, 'err');
+  local.start();
+  return local;
+}
+
+/** Saves the world of this tab (if any) before the page goes away. */
+const saveLocal = () => (local && local.status === 'ready' ? local.save() : Promise.resolve(true));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveLocal(); });
+// beforeunload comes first on a reload or a closed tab: the worker (another thread) saves while the
+// page unloads; pagehide is the last chance (it may come too late for the worker to finish)
+window.addEventListener('beforeunload', () => { saveLocal(); });
+window.addEventListener('pagehide', () => { saveLocal(); });
+
 const net = new Net({
   welcome(msg) {
     setRules(msg.rules);
@@ -98,6 +140,8 @@ const net = new Net({
       goHome(true);
       hud.toast(`Welcome! This is your land. Select your settlers and right-click a tree to gather.`);
     }
+    storage.flag('keyless', false);
+    account.landClaimed();
   },
   state(msg) { units.push(msg); },
   plot(plot) {
@@ -131,9 +175,36 @@ const net = new Net({
   closed(code) {
     if (code === 4000) hud.showBanner('Connection closed: you joined from another tab. Reload the page to play here.');
     else if (!joined) hud.loginError(hud.lastLoginError || 'Could not join.');
-    else hud.showBanner('Connection refused by the server. Reload the page.');
+    else hud.showBanner(MODE === 'server' ? 'Connection refused by the server. Reload the page.' : 'The world stopped. Reload the page.');
+  },
+}, makeTransport, { useLegacyToken: MODE === 'server' });
+
+// ---------- the player's key ----------
+const account = new Account({
+  hud,
+  joinMessage: (text, kind) => hud.loginError(text, kind === 'err' ? '' : 'info'),
+  async onImported(pub, { inGame }) {
+    storage.flag('keyless', false);
+    if (inGame) {
+      // play the imported key's land: save this tab's world, then come back joined with the new key
+      net.disconnect();
+      await saveLocal();
+      storage.joined = true;
+      location.reload();
+      return;
+    }
+    hud.showLogin(storage.name, false, onJoin, { ...loginOpts(), keyless: false });
+    hud.loginError(`Key imported (${pub.slice(0, 8)}…). ${MODE === 'server' ? 'Enter the world' : 'Open the world'} to play its land.`, 'info');
+  },
+  async onForgotten() {
+    net.disconnect();
+    await saveLocal();
+    storage.joined = false;
+    storage.flag('keyless', true);
+    location.reload();
   },
 });
+account.refresh();
 
 function updatePile() {
   if (!land || me.plotId == null) return;
@@ -150,8 +221,18 @@ function goHome(instant = false) {
 setWorldGeometry(192, 25);
 w3d.buildGround();
 for (let i = 0; i < 25; i++) lands.build({ id: i, ownerId: null, parts: [], stations: [] });
-hud.showLogin(storage.name, storage.joined, (name) => { storage.name = name; net.connect(name); });
-if (storage.name && storage.joined) { hud.loginError('Connecting…'); net.connect(storage.name); }
+function onJoin(name) {
+  storage.name = name;
+  if (MODE === 'static') startLocal();
+  net.connect(name);
+}
+const loginOpts = () => ({ mode: MODE, hasLocalWorld: !!storage.localWorld, keyless: storage.flag('keyless') });
+hud.showLogin(storage.name, storage.joined, onJoin, loginOpts());
+// back to a world this browser already plays: resume it at once
+if (storage.name && storage.joined && (MODE === 'server' || storage.localWorld)) {
+  hud.loginError(MODE === 'server' ? 'Connecting…' : 'Opening your world…', 'busy');
+  onJoin(storage.name);
+}
 
 // ---------- helpers ----------
 function myUnits() {
@@ -429,6 +510,7 @@ const typing = () => hud.chatOpen || hud.loginVisible || /INPUT|SELECT|TEXTAREA/
 window.addEventListener('keydown', (e) => {
   if (hud.loginVisible) return;
   if (e.key === 'Escape') {
+    if (account.open) { account.toggle(false); return; }
     if (hud.aiOpen) { hud.toggleAi(false); return; }
     if (hud.helpOpen) { storage.flag('helpSeen', true); hud.toggleHelp(false); return; }
     if (mode) { setMode(null); return; }
@@ -437,7 +519,7 @@ window.addEventListener('keydown', (e) => {
     units.selected.clear(); inspect = null;
     return;
   }
-  if (typing() || hud.aiOpen) return;
+  if (typing() || hud.aiOpen || account.open) return;
   if (e.key === 'Enter') { e.preventDefault(); keys.clear(); hud.openChat(); return; }
   if ((e.ctrlKey || e.metaKey) && e.code === 'KeyA') { e.preventDefault(); select(myUnits().map((u) => u.id)); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -674,4 +756,5 @@ requestAnimationFrame(frame);
 
 document.title = GAME_NAME;
 // debug/test hook (read-only views)
-window.__game = { w3d, lands, nodes, units, hud, me, select, resolveTarget, placementCheck, get land() { return land; } };
+window.__game = { w3d, lands, nodes, units, hud, me, select, resolveTarget, placementCheck, mode: MODE, net, account,
+  get land() { return land; }, get local() { return local; } };

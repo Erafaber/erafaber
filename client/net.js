@@ -1,13 +1,16 @@
-// WebSocket connection with automatic reconnection. Protocol: SPEC.md "WebSocket protocol".
-// Join handshake: the host sends {t:'hello', nonce}; we answer {t:'join', name, pub, sig, host}
-// with the player's key pair (client/identity.js), sig signing "erafaber-join:" + host + ":" +
-// nonce, where host is the host part of the URL we opened ourselves (never a name the host sent:
-// see sim/auth.js).
+// Connection to a game host through a transport (client/transport.js: the Node development
+// host over a WebSocket, or the in-tab host worker), with automatic reconnection. Protocol:
+// SPEC.md "WebSocket protocol". Join handshake: the host sends {t:'hello', nonce}; we answer
+// {t:'join', name, pub, sig, host} with the player's key pair (client/identity.js), sig signing
+// "erafaber-join:" + host + ":" + nonce, where host is the transport's hostId: a name we know on
+// our own (the host part of the URL we opened, or our local world's id), never a name the host
+// sent (see sim/auth.js).
 import * as identity from './identity.js';
 import { joinText } from '../sim/auth.js';
 
 const NAME_KEY = 'erafaber.name';
 const JOINED_KEY = 'erafaber.joined';
+const LOCAL_WORLD_KEY = 'erafaber.localWorld';
 // The token a stage 1 server gave this browser. It proves ownership of a land from an old save:
 // sent once in the join to the page's own server (the only server that issued it), dropped after
 // the welcome.
@@ -19,6 +22,9 @@ export const storage = {
   set joined(v) { try { v ? localStorage.setItem(JOINED_KEY, '1') : localStorage.removeItem(JOINED_KEY); } catch {} },
   get name() { try { return localStorage.getItem(NAME_KEY) || ''; } catch { return ''; } },
   set name(v) { try { localStorage.setItem(NAME_KEY, v); } catch {} },
+  /** Id of the world hosted in this browser (static site), or ''. */
+  get localWorld() { try { return localStorage.getItem(LOCAL_WORLD_KEY) || ''; } catch { return ''; } },
+  set localWorld(v) { try { v ? localStorage.setItem(LOCAL_WORLD_KEY, v) : localStorage.removeItem(LOCAL_WORLD_KEY); } catch {} },
   flag(key, v) {
     try {
       if (v === undefined) return localStorage.getItem('erafaber.' + key) === '1';
@@ -29,10 +35,17 @@ export const storage = {
 };
 
 export class Net {
-  constructor(handlers) {
-    // handlers: { welcome, state, plot, hp, nodes, land, market, event, error(message), status(connected), closed(code) }
+  /**
+   * handlers: { welcome, state, plot, hp, nodes, land, market, event, toolResult, error(message),
+   *   status(connected), closed(code) }
+   * makeTransport(): a fresh transport for each connection attempt; useLegacyToken: send the
+   * stage 1 token (only to the page's own server, which issued it).
+   */
+  constructor(handlers, makeTransport, { useLegacyToken = false } = {}) {
     this.h = handlers;
-    this.ws = null;
+    this.makeTransport = makeTransport;
+    this.useLegacyToken = useLegacyToken;
+    this.t = null;
     this.name = '';
     this.wanted = false;
     this.retry = 0;
@@ -42,28 +55,31 @@ export class Net {
   connect(name) {
     this.name = name;
     this.wanted = true;
-    if (this.ws) { const old = this.ws; this.ws = null; try { old.close(); } catch {} }
+    if (this.t) { const old = this.t; this.t = null; old.close(); }
     this._open();
   }
 
+  /** Stops for good (no reconnection). */
+  disconnect() {
+    this.wanted = false;
+    this.joined = false;
+    if (this.t) { const old = this.t; this.t = null; old.close(); }
+  }
+
   _open() {
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = new URL(`${proto}//${location.host}/ws`);
-    const ws = new WebSocket(url);
-    ws.hostId = url.host;   // what the join signature names: the server we opened, by our own account
-    this.ws = ws;
+    const t = this.makeTransport();
+    this.t = t;
     // retry is reset only by a welcome: a join refused for rate (close 1013) keeps backing off
-    ws.onmessage = (ev) => {
-      let msg;
-      try { msg = JSON.parse(ev.data); } catch { return; }
+    t.onMessage = (msg) => {
+      if (this.t !== t || !msg || typeof msg !== 'object') return;
       try {
         switch (msg.t) {
-          case 'hello': this._answerHello(ws, msg.nonce); break;
+          case 'hello': this._answerHello(t, msg.nonce); break;
           case 'welcome':
             this.joined = true;
             this.retry = 0;
             storage.joined = true;
-            try { localStorage.removeItem(LEGACY_TOKEN_KEY); } catch {}
+            if (this.useLegacyToken) { try { localStorage.removeItem(LEGACY_TOKEN_KEY); } catch {} }
             this.h.status?.(true);
             this.h.welcome?.(msg);
             break;
@@ -74,58 +90,58 @@ export class Net {
           case 'land': this.h.land?.(msg.land); break;
           case 'market': this.h.market?.(msg.offers); break;
           case 'event': this.h.event?.(msg); break;
+          case 'toolResult': this.h.toolResult?.(msg); break;
           case 'error': this.h.error?.(msg.message || 'Unknown error'); break;
         }
       } catch (err) {
         console.error('handler failed for', msg.t, err);
       }
     };
-    ws.onclose = (ev) => {
-      if (this.ws !== ws) return;
+    t.onClose = (code, reason) => {
+      if (this.t !== t) return;
+      this.t = null;
       const wasJoined = this.joined;
       this.joined = false;
-      // 4000: session opened in another tab; 1008: join refused (e.g. world full). Do not retry.
-      if (ev.code === 4000 || ev.code === 1008) {
+      // 4000: session opened in another tab; 1008: join refused (e.g. world full). Do not retry,
+      // except a join timeout (a page too busy to answer the hello in time, e.g. still loading).
+      if (code === 4000 || (code === 1008 && reason !== 'join timeout')) {
         this.wanted = false;
-        this.h.closed?.(ev.code, wasJoined);
+        this.h.closed?.(code, wasJoined);
         return;
       }
       if (wasJoined) this.h.status?.(false);
       if (!this.wanted) return;
       const delay = Math.min(5000, 500 * 2 ** this.retry++);
-      setTimeout(() => { if (this.wanted && this.ws === ws) this._open(); }, delay);
+      setTimeout(() => { if (this.wanted && !this.t) this._open(); }, delay);
     };
-    ws.onerror = () => { /* onclose handles reconnection */ };
+    t.open().catch(() => { /* onClose handles it */ });
   }
 
   /** Proves the identity: signs the host's nonce with the player's key. */
-  async _answerHello(ws, nonce) {
+  async _answerHello(t, nonce) {
     if (typeof nonce !== 'string') return;
     let pub, sig;
     try {
       pub = await identity.loadOrCreate();
-      sig = await identity.sign(joinText(ws.hostId, nonce));
+      sig = await identity.sign(joinText(t.hostId, nonce));
     } catch (err) {
       console.error('identity failed', err);
-      if (this.ws !== ws) return;
+      if (this.t !== t) return;
       this.wanted = false;
+      this.t = null;
+      t.close();
       this.h.error?.('This browser could not create or read your player identity (it needs WebCrypto Ed25519 and IndexedDB).');
       this.h.closed?.(1008, false);
-      try { ws.close(); } catch {}
       return;
     }
     let legacyToken = null;
-    try { legacyToken = localStorage.getItem(LEGACY_TOKEN_KEY); } catch {}
-    const join = { t: 'join', name: this.name, pub, sig, host: ws.hostId, ...(legacyToken ? { legacyToken } : {}) };
-    if (this.ws === ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(join));
+    if (this.useLegacyToken) { try { legacyToken = localStorage.getItem(LEGACY_TOKEN_KEY); } catch {} }
+    const join = { t: 'join', name: this.name, pub, sig, host: t.hostId, ...(legacyToken ? { legacyToken } : {}) };
+    if (this.t === t) t.send(join);
   }
 
   send(obj) {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN && this.joined) {
-      this.ws.send(JSON.stringify(obj));
-      return true;
-    }
-    return false;
+    return !!(this.t && this.joined && this.t.send(obj));
   }
 
   sendChat(text) {

@@ -4,9 +4,9 @@
   "features": [
     { "id": "restructure", "title": "Simulation modules live in sim/, free of Node and DOM", "dependsOn": [], "passes": true },
     { "id": "host", "title": "GameHost and portable tools extracted; the Node server runs on them", "dependsOn": ["restructure"], "passes": true },
-    { "id": "identity", "title": "Player identity is a key pair generated in the browser, with export and import", "dependsOn": ["restructure"], "passes": false },
+    { "id": "identity", "title": "Player identity is a key pair generated in the browser, with export and import", "dependsOn": ["restructure"], "passes": true },
     { "id": "site-build", "title": "Static site build with Cloudflare Pages headers and a local static server", "dependsOn": ["restructure"], "passes": true },
-    { "id": "solo-in-browser", "title": "A whole solo game runs in the tab and survives a reload", "dependsOn": ["host", "identity", "site-build"], "passes": false },
+    { "id": "solo-in-browser", "title": "A whole solo game runs in the tab and survives a reload", "dependsOn": ["host", "identity", "site-build"], "passes": true },
     { "id": "peer-play", "title": "A tab hosts a world and other tabs join by invite link", "dependsOn": ["solo-in-browser"], "passes": false },
     { "id": "ai-helper", "title": "An AI client reaches an open tab through the stdio helper, paired by code", "dependsOn": ["solo-in-browser"], "passes": false },
     { "id": "cross-engine", "title": "Determinism scenario also passes in Firefox", "dependsOn": [], "passes": true },

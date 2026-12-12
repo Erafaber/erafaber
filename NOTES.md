@@ -183,3 +183,69 @@ them):
 - client: `client/net.js` sends `localStorage` `erafaber.token` (a stage 1 browser's token) as
   `legacyToken` in its join to the page's own server, the only one that issued it, and removes it
   after a welcome; `erafaber.joined` = '1' after a welcome makes the login screen auto-connect.
+
+## Stage 2: solo in the browser, identity UI (client)
+
+- **Mode.** `client/site.js` `detectMode()`: `client/site-config.js` exports `SITE = {mode: null}`;
+  `scripts/build-site.mjs` writes `dist/site-config.js` with `mode: 'static'`. With `null` the page
+  asks `/api/health` and plays against the server only if the answer is JSON `{ok: true}` (a
+  static host's 404 or SPA fallback page means static). Never the hostname. 'server': WebSocket to
+  `location.host` as before (stage 1 token sent as `legacyToken` only there). 'static': the world
+  runs in this tab.
+- **Transports** (`client/transport.js`): `{hostId, open, send, close, onMessage, onClose}`;
+  `Net(handlers, makeTransport, {useLegacyToken})` makes one per attempt and keeps the reconnect
+  rules (no retry on 4000 or 1008, except 1008 'join timeout': a page too busy to answer the hello
+  within 10 game seconds retries). `LocalHost(worldId)` owns the worker; `LocalTransport(local)` is
+  one connection to it. The local world's join signs `local:<worldId>` (the worker's only host id),
+  so a local signature is useless to any other host.
+- **Local world id**: 16 hex chars, made on "Start a world in this browser", kept in
+  `localStorage` `erafaber.localWorld`. With `erafaber.joined` = '1' the page resumes it at once.
+  The world uses the default seed (1) and default reclaim rules, like the Node host.
+- **Worker** (`client/host-worker.js`, module worker): Web Lock `erafaber:world:<id>` held for its
+  whole life; when taken it posts 'busy' and queues for the lock, so a second tab shows
+  `single-host` and takes over by itself when the first tab closes (BroadcastChannel who/here
+  handshake when `navigator.locks` is missing). Then `openIdbStorage`, `new World({storage,
+  newSecret})`, `load()`, every saved-online player set offline (as index.js does), `GameHost` with
+  `createAuth()` and `hostIds: ['local:<id>']`; a new world is saved at once. Messages to the page
+  are JSON text (RULES holds functions, which a structured clone refuses), encoded once per
+  broadcast.
+- **Clock**: `performance.now()` decides how many ticks are due; the world only sees
+  `host.advance(n)`. On time: one tick per advance. Behind: chunks of `TICK_HZ` ticks (one state
+  frame per game second) until 12 ms of work, then yield through a MessageChannel (setTimeout(0)
+  is clamped) so page messages run in between; otherwise a timer for the next tick. The backlog is
+  capped at 10 game minutes (`MAX_BACKLOG_TICKS`): a longer stop (sleeping laptop) counts as a pause,
+  like a closed tab (the world does not run while no tab hosts it). Measured: 60 s of blocked worker
+  caught up in about 0.26 s, slices at most 12 ms, the page's longest main-thread gap 16 ms
+  (Chromium) and 29 ms (Firefox). A frozen page (CDP lifecycle 'frozen') does not freeze its
+  dedicated worker in Chromium: the world kept time by itself.
+- **Saves** (`client/idb-storage.js`, database `erafaber-worlds`, store `saves`, key
+  `world:<id>`, value `{v: 1, text}`; separate from the identity database so neither owns the
+  other's version). `World.save()` is synchronous: `write(text)` updates the in-memory copy (what
+  `read()` returns) and queues an IndexedDB write. One writer per storage: operations run one at a
+  time and queued writes collapse into the latest text. Each write is one `put` in its own
+  transaction; IndexedDB transactions are atomic, so a crash or a killed worker leaves the previous
+  save or the new one, never a mix. A failed write keeps the text and the next save retries (the
+  page shows a toast). `backup(suffix)` (a corrupt save) moves the text to `<key><suffix>`.
+  The worker saves every 5 s and when the page asks: `visibilitychange` to hidden, `beforeunload`
+  and `pagehide`. `beforeunload` matters: on a reload Firefox killed the worker before a save asked
+  at `pagehide` was written; asked at `beforeunload` it lands (resumed tick >= tick at reload in
+  both engines). A closed tab without those events loses at most 5 s.
+- **Key UI** (`client/account.js`): `key-warning` once a land is claimed while
+  `identity.hasExported()` is false (after the first-visit help card is closed; "Remind me later"
+  hides it for 10 minutes; a "Key not saved yet" badge in the land card and a dot on the key
+  button stay). Account panel (key button in the land card): public key, saved status, export,
+  import (also on the join screen), forget. Import checks the file (`previewImport`); replacing a
+  key that was never exported needs a confirmation that says its land will be lost; in game the
+  page then reloads and joins with the imported key (the local world is saved first). Forget
+  (confirmed, with a stronger text if the key was never exported) clears `erafaber.joined`, sets
+  `erafaber.keyless` (the join screen then says to import the key file) and reloads.
+  `identity.storedPublicKey()` reads the key without creating one.
+- **Connect my AI** in a local world shows `ai-local` (the helper is the next delivery) instead of
+  the HTTP commands; on the Node host it shows the commands with `welcome.you.aiSecret` (the
+  `you.token` stopgap was already gone in stage 2a).
+- **Tests and hooks**: `window.__game` has `mode`, `net`, `account`, `local`; `local.stats()`
+  (tick, behind, dropped, maxSliceMs, catchUpTicks, saves, lastSaveMs, players) and
+  `local.stall(ms)` (blocks the worker like a frozen tab, at most 2 min) are for tests.
+  Headless Chromium and Firefox never hide a tab (another page in front, a minimized window: still
+  'visible'), so hidden-tab behaviour was checked with a blocked worker and a simulated
+  `visibilitychange`.

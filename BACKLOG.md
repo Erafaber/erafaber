@@ -64,6 +64,22 @@ found while verifying go here too (see CONTRIBUTING.md).
 - **Hover tooltip (`client/units.js`).** A hover tooltip over a tree that becomes a stump stays on screen with
   "Tree · 0/8 Wood / Right-click: Gather Wood" until the mouse moves. Fix: refresh the tooltip when the
   hovered node changes, and drop the gather hint for depleted nodes.
+- **Local world notice (`client/hud.js`).** In a local (static) world only the Connect my AI panel and the join
+  screen say that no server is involved; the help card, land card and account panel do not say the world lives
+  in this tab and this browser's storage. Fix: add a one-line "this world is saved only in this browser" note to
+  the account panel.
+- **Start error lost (`client/main.js`, `client/transport.js`).** When a local world fails to start, `onStatus('error')`
+  writes the detail, then `LocalTransport.open()` ends with 1008 and `closed()` overwrites it with "Could not join."
+  (reproduced by making `openIdbStorage` throw; the IndexedDB-missing text from host-worker.js is lost the same
+  way). Clicking Start again reuses the failed `LocalHost`, so only a reload retries. With localStorage blocked,
+  `storage.localWorld` stays '' and `new LocalHost('')` throws in the submit handler, leaving "Starting the
+  world..." forever. Fix: keep the host's error in `closed()` (set `hud.lastLoginError = detail` in `onStatus`),
+  drop a `LocalHost` in status 'error' so the next click starts a new one, and catch the constructor error.
+- **View lag after catch-up (`client/units.js`).** `push()` stamps each frame at `max(now, last.time + 20)`, so a burst
+  of catch-up frames is queued into the future and replayed: a 60 s stall left the view 1.17 s behind; at the
+  10-minute backlog cap that is about 12 s of stale positions (for example after a laptop wakes). Fix: when a
+  frame arrives while the last snapshot is more than about 300 ms ahead of `now`, drop the queued snapshots and
+  restart from the new one.
 
 ## Determinism
 
@@ -124,9 +140,50 @@ found while verifying go here too (see CONTRIBUTING.md).
 - **Signalling relays (`scripts/build-site.mjs`).** `connect-src` allows `wss:` to any host (the contract asks for it
   for signalling), which is a wide exfiltration channel. Fix: once the trystero relay hosts are chosen, list
   them explicitly instead of `wss:`.
+- **Unreadable save replaced (`client/host-worker.js`, `sim/world.js`).** A save that exists but cannot be loaded (for
+  example `version: 3`, as a tab with newer code would leave it) is silently replaced by a fresh world with the
+  normal "Welcome!" toast; the old save goes to the single slot `world:<id>.v1.bak`, which has no restore UI and
+  is overwritten on a second occurrence. This bites at the first SAVE_VERSION bump, when an old tab takes over a
+  newer save. Fix: when `storage.read()` is non-null and `world.load()` returns false, fail the start with a clear
+  message; refuse a newer version without moving it; offer "start a new world" as an explicit choice and keep
+  backups under distinct keys.
+- **Best-effort storage (`client/idb-storage.js`, `client/identity.js`).** Nothing calls `navigator.storage.persist()`
+  (`persisted()` is false after starting a world), so the browser may evict the world save and the key under disk
+  pressure, silently; the world has no export. Fix: call `navigator.storage.persist()` when the world is first
+  created or the land claimed, show the result in the account panel, say in NOTES.md what is not covered, and add
+  a world export file.
+- **Key counted as saved on click (`client/account.js`, `client/identity.js`).** The key counts as saved as soon as
+  `a.click()` runs; if the player cancels the save dialog or the download is blocked, "Key file saved" still
+  shows, `key-warning` and the badge go away for good, and "Forget this key" shows the mild text. Not reproduced
+  in a browser; follows from the code. Fix: use `showSaveFilePicker` where it exists (it reports a cancel);
+  elsewhere say "download started" and mark the key saved only after the player confirms or re-selects the file
+  through `previewImport`.
+- **Fallback host election (`client/host-worker.js`).** Without `navigator.locks`, the BroadcastChannel fallback sets
+  `hosting` only after the 300 ms wait, so two workers asking 'who' within 300 ms (session restore) both host and
+  overwrite each other's save; a host blocked for more than 300 ms also fails to answer. Only matters where Web
+  Locks is absent (old Safari). Fix: refuse to host without Web Locks with a clear message, or run a real
+  election (random id announced on asking, lowest id wins, re-checked after the wait).
+- **No backpressure on state frames (`client/host-worker.js`).** The worker posts state frames without backpressure: with
+  the page frozen for 20 s (CDP lifecycle 'frozen', Chromium) 200 messages queued and arrived in one burst; a tab
+  frozen for hours would queue about 36,000 per hour. Whether real Chrome freezes the worker too is not
+  established. Fix: have the page acknowledge frames and let the worker skip state frames while more than a few
+  are unacknowledged, sending a full frame on resume; or stop state frames while the page reports itself hidden.
+- **Tool message size in the tab (`client/transport.js`, `sim/host.js`).** `LocalTransport.send` stringifies and
+  `GameHost.receive` applies the 8192-character limit, so a `place_parts` tool call with 200 parts (the documented
+  maximum, 17,584 characters) closes the connection with 1009 and the call is lost after `Net` reconnects. Fix
+  before `ai-helper`: a larger limit for `tool` messages, or pass objects to the host for the in-tab transport,
+  and answer an oversized message with an error instead of closing.
 
 ## Tooling
 
 - **Site build (`scripts/build-site.mjs`).** `--out DIR` removes DIR recursively before building, whatever it
   is, so a wrong path deletes a folder. Fix: refuse a DIR that is the repository root, outside
   the repository and the OS temp dir, or not empty without a marker file written by an earlier build.
+- **Site scenario gaps (`scripts/verify/scenarios/site.mjs`).** (a) Every close and reload runs `beforeunload`; no check
+  covers a hard close (notes say at most 5 s lost; 2.1 s measured by hand in Firefox). (b) No check covers a failed
+  save (toast, `stats().saveErrors`) or an unreadable save. (c) "reload: tick not lower" depends on the
+  `beforeunload` save landing before the worker dies, a race by construction (held 8/8 per engine). (d) Mode
+  detection (`client/site.js`) is only tested with `mode: 'static'`; on the Node host a failed or slow
+  `/api/health` (4 s timeout) silently turns the page into a static site. Fix: add a hard-close check with a
+  tick-loss bound of 5 s plus margin and a forced save-failure check; have server/index.js serve
+  `/site-config.js` with `mode: 'server'` so the dev host does not depend on a probe.

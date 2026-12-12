@@ -72,6 +72,13 @@ export async function loadOrCreate() {
   return pub;
 }
 
+/** The stored public key (hex), or null when this browser has none yet. Never creates one. */
+export async function storedPublicKey() {
+  if (cache) return cache.pub;
+  const stored = await get('pair');
+  return stored && stored.priv && isPublicKeyHex(stored.pub) ? stored.pub : null;
+}
+
 /** The public key as 64 hex characters. */
 export async function publicKeyHex() { return loadOrCreate(); }
 

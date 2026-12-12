@@ -30,8 +30,10 @@
           <div id="land-name">—</div>
           <div id="land-era" class="muted"></div>
         </div>
+        <button id="btn-account" class="btn btn-icon" data-testid="btn-account" title="Your key (export, import, forget)" aria-label="Your key"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M7 14a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm5.65-4A6 6 0 1 0 12.65 14H15v3h3v-3h2v-4h-7.35z"/></svg></button>
         <button id="btn-home" class="btn btn-icon" title="Go to my land (H)">⌂</button>
       </div>
+      <button id="key-badge" class="key-badge hidden" data-key-action="open" title="Your key is not saved to a file yet">Key not saved yet: save it</button>
       <div class="cap-row">
         <span class="muted">Stockpile</span>
         <div class="cap-bar"><div id="cap-fill"></div></div>
@@ -58,6 +60,20 @@
       <button id="btn-help" class="tb" data-testid="btn-help" title="How to play">?</button>
     </div>
     <div id="mode-hint" class="hidden"></div>
+
+    <!-- Insists on a key export once a land is claimed (client/account.js) -->
+    <div id="key-warning" class="panel hidden" data-testid="key-warning" role="alert">
+      <div class="kw-icon"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M7 14a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm5.65-4A6 6 0 1 0 12.65 14H15v3h3v-3h2v-4h-7.35z"/></svg></div>
+      <div class="kw-body">
+        <div class="kw-title">Save your key: it is your land</div>
+        <p>There is no account and no password. A secret key in this browser is what makes this land yours. If this browser's data is cleared or the device is lost, <b>nobody can give the land back</b>. Save the key file and keep it private.</p>
+        <div class="kw-acts">
+          <button class="btn btn-accent" data-testid="export-key" data-key-action="export">Save key file</button>
+          <button class="btn" data-testid="key-later" data-key-action="later">Remind me later</button>
+          <button class="btn btn-link" data-key-action="open">More about the key</button>
+        </div>
+      </div>
+    </div>
 
     <!-- Side panel (tabs) -->
     <div id="drawer" class="panel hidden">
@@ -110,10 +126,20 @@
       <form id="login-form">
         <label for="name-input">Your name</label>
         <input id="name-input" data-testid="join-name" maxlength="20" placeholder="e.g. Ana" autocomplete="off" required>
-        <button class="btn btn-accent btn-big" type="submit" data-testid="join-button">Enter the world</button>
+        <button id="join-button" class="btn btn-accent btn-big" type="submit" data-testid="join-button">Enter the world</button>
+        <button id="start-local" class="btn btn-accent btn-big hidden" type="submit" data-testid="start-local-world">Start a world in this browser</button>
       </form>
-      <div id="login-error" class="error"></div>
+      <p id="local-explain" class="login-note hidden">The whole world runs in this tab and is saved in this browser. Playing with other people arrives soon.</p>
+      <div id="login-error" class="error" role="status"></div>
+      <div id="login-busy" class="login-busy hidden" data-testid="single-host" role="alert">
+        <b>This world is open in another tab.</b>
+        <span>One tab at a time can run a world. Switch to that tab, or close it: this tab takes over as soon as it is closed.</span>
+      </div>
       <div id="login-resume" class="muted"></div>
+      <div class="login-foot">
+        <button type="button" class="btn btn-link" data-testid="import-key" data-key-action="import">Import a key file</button>
+        <span class="muted">to play your land from another device</span>
+      </div>
     </div>
   </div>
 
@@ -122,6 +148,15 @@
     <div class="ai-card">
       <button class="close" id="ai-close" aria-label="Close">×</button>
       <h2>Connect my AI</h2>
+      <div id="ai-local" class="hidden" data-testid="ai-local">
+        <p class="muted">Your AI can run <b>your land</b>: design and build houses, walls and towers from free-form parts, craft, give orders to settlers and trade.</p>
+        <div class="soon">
+          <div class="soon-title">Coming with the next update: the Erafaber helper</div>
+          <p>This world runs inside this tab, so there is no web address an AI can call. The helper is a small program your AI client (Claude Code, Codex, any MCP client) starts on your computer: it links the AI to this open tab after you type a one-time pairing code. Your key never leaves the browser.</p>
+          <p class="muted">Until then you can play by hand, or run the development server (<code>npm start</code>), whose worlds already accept an AI over HTTP.</p>
+        </div>
+      </div>
+      <div id="ai-server">
       <p class="muted">Your AI runs <b>your land</b> through the game's MCP server: it designs and builds houses, walls and towers from free-form parts, crafts, gives orders to settlers and trades. Use the AI secret below: it lets an AI act for your land, so do not share it. (Your identity is the key saved in this browser: keep its export file safe.)</p>
 
       <div class="field">
@@ -147,6 +182,7 @@
         <pre id="cmd-json" class="code"></pre>
         <div class="hint">If your client does not accept headers, use the URL with the token: <code id="url-token"></code></div>
       </div>
+      </div>
 
       <div class="field">
         <div class="field-head"><span>Ideas to ask your AI</span></div>
@@ -160,6 +196,48 @@
       </div>
     </div>
   </div>
+
+  <!-- Account panel: the player's key (client/account.js) -->
+  <div id="account-panel" class="overlay hidden" data-testid="account-panel">
+    <div class="ai-card account-card">
+      <button class="close" id="account-close" aria-label="Close">×</button>
+      <h2>Your key</h2>
+      <p class="muted">Your land belongs to a secret key kept in this browser, not to a name or an account. The key file lets you play the same land on another device or browser, and get it back if this browser's data is lost. <b>A lost key cannot be recovered or reset</b>, and anyone who has the file can play your land: keep it private.</p>
+      <div class="field">
+        <div class="field-head"><span>Public key <span class="muted">(safe to show)</span></span><span id="acct-status" class="badge"></span></div>
+        <code id="acct-pub" class="code"></code>
+      </div>
+      <div class="acct-rows">
+        <div class="acct-row">
+          <button id="acct-export" class="btn btn-accent" data-testid="export-key" data-key-action="export">Save key file</button>
+          <span class="hint">Downloads <code>erafaber-identity.json</code>. Store it like a password.</span>
+        </div>
+        <div class="acct-row">
+          <button class="btn" data-testid="import-key" data-key-action="import">Import a key file</button>
+          <span class="hint">Replaces the key in this browser with the one in the file, then reloads.</span>
+        </div>
+        <div class="acct-row">
+          <button id="acct-forget" class="btn btn-danger" data-testid="forget-key" data-key-action="forget">Forget this key</button>
+          <span class="hint">Removes the key from this browser, for a shared computer. Save it first.</span>
+        </div>
+      </div>
+      <div id="acct-msg" class="hint" role="status"></div>
+    </div>
+  </div>
+
+  <!-- Confirmation dialog -->
+  <div id="confirm" class="overlay hidden">
+    <div class="ai-card confirm-card" role="alertdialog" aria-labelledby="confirm-title">
+      <h3 id="confirm-title"></h3>
+      <p id="confirm-text"></p>
+      <div class="confirm-acts">
+        <button id="confirm-cancel" class="btn" data-testid="confirm-cancel">Cancel</button>
+        <button id="confirm-ok" class="btn btn-accent" data-testid="confirm-ok">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <input id="key-file" type="file" accept=".json,application/json" class="hidden">
 
   <script type="module" src="/main.js"></script>
 </body>

@@ -1,6 +1,8 @@
 // Builds the static site into dist/: client/ (at the root), sim/, the browser dependencies
-// under vendor/, and _headers for Cloudflare Pages. No bundler. Deterministic: same inputs,
-// same bytes. Fails (exit 1) if a module the page loads is missing from dist/.
+// under vendor/, site-config.js (mode 'static': the page hosts its world in a worker instead of
+// looking for a game server, see client/site.js) and _headers for Cloudflare Pages. No bundler.
+// Deterministic: same inputs, same bytes. Fails (exit 1) if a module the page or one of its
+// workers loads is missing from dist/.
 //   node scripts/build-site.mjs [--out dir]
 import fs from 'node:fs';
 import path from 'node:path';
@@ -38,6 +40,12 @@ function specifiers(code) {
   for (let m; (m = re.exec(code));) out.add(m[1] || m[2]);
   return [...out];
 }
+// Module workers a module starts: new Worker(new URL('./x.js', import.meta.url), ...). Workers do
+// not see the page's import map, so their graph may only use relative or absolute paths.
+function workerEntries(code) {
+  const re = /new\s+(?:Shared)?Worker\s*\(\s*new\s+URL\s*\(\s*['"]([^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g;
+  return [...code.matchAll(re)].map((m) => m[1]);
+}
 
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
@@ -50,6 +58,10 @@ for (const d of ['client', 'sim']) {
     copy(f, path.join(OUT, d === 'client' ? sub : path.join(d, sub)));
   }
 }
+// the static site has no game server: say so to the page (client/site.js)
+fs.writeFileSync(path.join(OUT, 'site-config.js'), `// written by scripts/build-site.mjs: this is the static site (no game server)
+export const SITE = { mode: 'static' };
+`);
 const indexPath = path.join(OUT, 'index.html');
 if (!fs.existsSync(indexPath)) fail('client/index.html is missing');
 const html = fs.readFileSync(indexPath, 'utf8');
@@ -64,10 +76,12 @@ function vendorSource(url) {
   const v = VENDOR.find((x) => url.startsWith(x.url));
   return v ? path.join(ROOT, v.dir, url.slice(v.url.length)) : null;
 }
+const inWorker = new Set();   // module URLs reached from a worker entry
 function resolveSpec(spec, fromUrl) {
   if (/^[a-z]+:/i.test(spec)) fail(`${fromUrl} imports an absolute URL (${spec}); the CSP only allows self`);
   if (spec.startsWith('/')) return spec;
   if (spec.startsWith('./') || spec.startsWith('../')) return new URL(spec, `http://x${fromUrl}`).pathname;
+  if (inWorker.has(fromUrl)) fail(`${fromUrl} runs in a worker and imports "${spec}": workers do not see the import map, use a relative path`);
   if (importMap[spec]) return importMap[spec];
   const prefix = Object.keys(importMap).filter((k) => k.endsWith('/') && spec.startsWith(k)).sort((a, b) => b.length - a.length)[0];
   if (prefix) return importMap[prefix] + spec.slice(prefix.length);
@@ -89,7 +103,18 @@ while (queue.length) {
   }
   if (!fs.existsSync(dst)) fail(`${url} is imported but missing from dist/`);
   if (!/\.m?js$/.test(url)) continue;
-  for (const spec of specifiers(fs.readFileSync(dst, 'utf8'))) queue.push(resolveSpec(spec, url));
+  const code = fs.readFileSync(dst, 'utf8');
+  for (const spec of specifiers(code)) {
+    const dep = resolveSpec(spec, url);
+    if (inWorker.has(url)) inWorker.add(dep);
+    queue.push(dep);
+  }
+  for (const spec of workerEntries(code)) {
+    if (!spec.startsWith('./') && !spec.startsWith('../')) fail(`${url} starts a worker from "${spec}"; use a relative path`);
+    const entry = new URL(spec, `http://x${url}`).pathname;
+    inWorker.add(entry);
+    queue.push(entry);
+  }
 }
 
 // 4. _headers (Cloudflare Pages): later matching rules add to earlier ones; duplicates are joined.

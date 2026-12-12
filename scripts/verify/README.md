@@ -6,7 +6,7 @@ stated thresholds.
 
 ```
 npm run verify                         # every scenario
-npm run verify -- --no-browser         # skip the Playwright scenario
+npm run verify -- --no-browser         # skip the Playwright scenarios (browser, site)
 npm run verify -- --only combat,market # some scenarios
 npm run verify -- --out ./verify-out   # where screenshots and summary.json go
 npm run verify -- --list               # names and one-line descriptions
@@ -31,11 +31,15 @@ environment variable `ERAFABER_VERIFY_OUT` changes it. Its path is printed at th
 | `determinism` | The scripted game in `lib/det-script.mjs` (3 lands plus 4 with adversarial names joined at tick 150, two of them freed by the reclaim inside `tick()`; seed 11, 20 game minutes = 12000 ticks: names with a space at the 20-char cut, a double space before a collision number and a non-ASCII case pair, part rotations that round to 360, gathering, crafting by hand and at a workbench, a wall and stations, a bed and a recruited settler and dog, bows and crossbows, raids, a siege, truce, needs, market trades and a gift). (1) Two fresh Node worlds. (2) Saves at three ticks (1234, the first tick after 4000 with shots in flight, 8888) loaded with `memoryStorage` and continued to the end. (3) `server/` modules served raw by a local HTTP server and imported by a page in every cached Playwright engine (Chromium; Firefox and WebKit when cached, `metrics.engines` says which ran), which runs the same script; its save at tick 5000 is loaded in Node and continued. A planted 1e-9 change checks the diff tools. | `stateHash()` and the event stream equal at all 120 checkpoints (every 100 ticks) in every comparison; hash right after loading equals the saved world's; the browser's save is byte-identical to Node's; every simulation module imports in the browser; the script did each activity (gathering, crafting, building, recruiting, ≥10 hits, a kill, a raid, truce on/off, eat/drink/sleep trips, accepted trades). |
 | `live` | Starts the real server (`startServer`) on a free port with a temporary data file. WebSocket join gets `welcome`; a `move` order moves a unit in the state stream; an order on a foreign unit answers an error. MCP: 401 without or with a wrong token; `initialize` (server name `erafaber`), `tools/list` (every SPEC tool), `get_land`, `place_parts` dry run and real, `craft`. A player cannot remove, order, dismiss or delete another land's parts, units or nodes, nor pass `plot_id`. | All exact. |
 | `browser` | Playwright with a Chromium already on disk, against the same live server: join, click a settler (selection panel), right-click one of the land's trees (the server must receive a `gather` order on that tree for that settler), open and close every panel, count console errors and page errors. | Zero console errors; every panel opens and closes. |
+| `site` | The static site with no server (stages 2 `solo-in-browser` and `identity`). Builds it with `scripts/build-site.mjs --out <temp dir>`, serves it with `scripts/serve-site.mjs --port 0` (its `_headers` CSP), and in Chromium (required) and Firefox (when cached), in a fresh context each: `start-local-world` (no `join-button`); `key-warning` shown, `key-later` hides it; `btn-connect-ai` shows `ai-local`; a settler is clicked and a tree right-clicked on the canvas, the order is read from the page; wood rises; `local.stats().tick` against wall time and the settlers' needs over 10 s or more; `local.stall(8000)` then catch-up while a 16 ms page timer measures the main thread; a reload resumes by itself; a second tab shows `single-host` and takes over when the first closes (`runBeforeUnload`); `btn-account` → `export-key` (download), Escape, `forget-key` → `confirm-ok` (page reloads keyless), `import-key` with the downloaded file on the join screen, `start-local-world`; then `checkIdentity` (lib/identity-browser.mjs). | `/api/health` 404 and a CSP header; gather order on the clicked tree; wood rises within 30 s; ticks per second within ±10% of `TICK_HZ`; needs of at least one settler change; back on time within 2 s of the stall, ticks within 10% of wall time, none dropped, bulk catch-up ticks, worker slice ≤ 50 ms, page gap ≤ 250 ms; reload and takeover (≤ 10 s): same player, plot and key, wood not lower, same unit count, tick not lower; key file = this land's public key; after forget no stored key and not in game; after import same player, plot and key, wood not lower, no `key-warning`; zero console errors (page and worker), page errors, failed requests, HTTP ≥ 400 and CSP violations (`securitypolicyviolation` events and CSP console messages). |
 
 In-process scenarios advance the world with `world.tick()` (one fixed tick of 1/`TICK_HZ` s; there is no dt
 argument): `economy` to `market` take a few seconds together, `determinism` about 4 s with Chromium.
 `--no-browser` also skips the cross-engine part of `determinism` (recorded as `metrics.engines`).
 The browser scenario takes about 40 s (software WebGL).
+`site` takes about 80 s in Chromium and 45 s in Firefox (about 2 min with the build); its timeout
+is 240 s. `--no-browser` skips `browser` and `site`. Its screenshots and the downloaded key file go to
+`<output>/site-<engine>/`.
 
 ## The browser contract
 
@@ -46,10 +50,28 @@ The interface text is translated and will keep changing, so `browser` finds elem
 `btn-recruit`, `btn-stations`, `btn-market`, `btn-connect-ai`, `btn-help`, `panel` (only the panel
 that is open carries it), `selection-panel`, `minimap`, `event-feed`.
 
+The player's key and the world hosted in the tab (static site):
+
+- `start-local-world`: the join screen's button on the static site ("Start a world in this
+  browser", or "Open my world" once one exists); `join-button` is shown only when the page comes
+  from the Node host, `start-local-world` only on the static site.
+- `single-host`: the join screen's notice that the world is open in another tab of this browser.
+- `key-warning`: the card that asks for a key export once a land is claimed (not shown while the
+  help card or the account panel is open); `key-later` snoozes it.
+- `btn-account`: opens `account-panel` (the overlay; its card carries `panel` while open).
+- `export-key`, `import-key`: one visible at a time (`export-key` in the key warning or the
+  account panel, `import-key` on the join screen or in the account panel); address them with
+  `getByTestId(id).filter({ visible: true })`. `import-key` opens a file chooser.
+- `forget-key` (account panel), `confirm-ok` / `confirm-cancel` (the confirmation dialog).
+- `ai-local`: the "Connect my AI" placeholder shown instead of the MCP commands when the world runs
+  in the tab.
+
 Every `btn-*` must open something marked `panel`, and `Escape` (or the same button again) must
 close it. Outside the DOM the scenario uses two things: the server's `World` (same process) for
 where units and trees are and whether an order arrived, and `window.__game.w3d.toScreen(x, y, z)`
-to turn a world point into a screen point. A click is only made where `elementFromPoint` is the
+to turn a world point into a screen point. `site` has no server `World`: it reads units, orders, nodes, stock
+and the key from the page (`window.__game.units.latest`, `nodes`, `me`, `land`, `account.pub`) and the
+worker's clock from `window.__game.local.stats()`; `local.stall(ms)` blocks the worker. A click is only made where `elementFromPoint` is the
 game canvas, so HUD panels never receive it.
 
 ## Browser
@@ -80,6 +102,6 @@ Create `scenarios/<name>.mjs` exporting `name`, `description` and `async run(ctx
 to `ORDER` in `run.mjs`. `run` returns `{ metrics, checks }`; build it with `Report` from
 `lib/check.mjs` (`ok`, `equal`, `atLeast`, `below`, `throws`, `succeeds`, `metric`). A scenario
 passes when it recorded at least one check and all passed; an exception or a timeout (90 s, 120 s
-for the browser) fails it. `ctx.outDir` is the output folder. `lib/sim.mjs` has in-process helpers
+for the browser, 240 s for `site`) fails it. `ctx.outDir` is the output folder. `lib/sim.mjs` has in-process helpers
 (`newWorld`, `advance`, `unitsOf`, `give`, `clearNodes`...); `lib/live.mjs` starts the shared live
 server and has WebSocket and MCP clients.

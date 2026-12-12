@@ -24,7 +24,7 @@ const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-s
  * Playwright's full Chromium in new headless mode (much faster screenshots of a WebGL page than
  * the headless shell), else the headless shell, else any cached headless shell.
  */
-async function launch(chromium) {
+export async function launch(chromium) {
   const tries = [];
   if (process.env.ERAFABER_CHROMIUM) tries.push({ executablePath: process.env.ERAFABER_CHROMIUM });
   tries.push({ channel: 'chromium' }, {});

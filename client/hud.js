@@ -35,27 +35,57 @@ export class Hud {
   }
 
   // ---------- login ----------
-  showLogin(defaultName, hasToken, onSubmit) {
+  /**
+   * opts.mode: 'server' (join the page's own server: "Enter the world") or 'static' (start or
+   * open the world hosted in this browser: "Start a world in this browser").
+   * opts.hasLocalWorld: this browser already has a world. opts.keyless: the key was forgotten
+   * here, so entering makes a new land unless a key file is imported first.
+   */
+  showLogin(defaultName, hasLand, onSubmit, opts = {}) {
     const input = $('name-input');
+    const local = opts.mode === 'static';
     input.value = defaultName || '';
-    $('login-resume').textContent = hasToken ? 'You already have a land saved in this browser: join to pick up where you left off.' : '';
+    $('join-button').classList.toggle('hidden', local);
+    $('start-local').classList.toggle('hidden', !local);
+    $('start-local').textContent = local && opts.hasLocalWorld ? 'Open my world' : 'Start a world in this browser';
+    $('local-explain').classList.toggle('hidden', !local);
+    $('local-explain').textContent = opts.hasLocalWorld
+      ? 'Your world is saved in this browser and runs in this tab. Playing with other people arrives soon.'
+      : 'The whole world runs in this tab and is saved in this browser. Playing with other people arrives soon.';
+    $('login-resume').classList.toggle('notice', !!opts.keyless);
+    $('login-resume').textContent = opts.keyless
+      ? 'This browser has no key now. Import your key file to get your land back; entering without it gives you a new land.'
+      : hasLand ? (local ? 'Your land is waiting: open the world to pick up where you left off.' : 'You already have a land saved in this browser: join to pick up where you left off.') : '';
     $('login').classList.remove('hidden');
     setTimeout(() => input.focus(), 50);
     $('login-form').onsubmit = (e) => {
       e.preventDefault();
       const name = input.value.trim().slice(0, 20);
-      if (!name) { $('login-error').textContent = 'Enter a name.'; return; }
-      $('login-error').textContent = 'Connecting…';
+      if (!name) { this.loginError('Enter a name.'); return; }
+      this.loginError(local ? 'Starting the world…' : 'Connecting…', 'busy');
       if (this.submitted && name === this.submittedName) return;
       this.submitted = true;
       this.submittedName = name;
       onSubmit(name);
     };
   }
-  loginError(msg) { $('login-error').textContent = msg; if (msg !== 'Connecting…') this.submitted = false; }
+  /** A line under the join form. kind: '' (error), 'busy' (in progress), 'info'. */
+  loginError(msg, kind = '') {
+    const el = $('login-error');
+    el.textContent = msg;
+    el.classList.toggle('info', kind === 'info' || kind === 'busy');
+    if (kind !== 'busy') this.submitted = false;
+  }
+  /** The world is hosted by another tab of this browser: say so (and that this tab will take over). */
+  loginBusy(on) {
+    $('login-busy').classList.toggle('hidden', !on);
+    $('login-resume').classList.toggle('hidden', on);
+    if (on) $('login-error').textContent = '';
+  }
   hideLogin() {
     $('login').classList.add('hidden');
     $('login-error').textContent = '';
+    this.loginBusy(false);
     $('hud').classList.remove('hidden');
     if (!storage.flag('helpSeen')) this.toggleHelp(true);
   }
@@ -598,7 +628,11 @@ export class Hud {
     $('help-ok').onclick = close;
     $('btn-help').onclick = () => this.toggleHelp($('help-card').classList.contains('hidden'));
   }
-  toggleHelp(show) { $('help-card').classList.toggle('hidden', !show); markPanel($('help-card'), show); }
+  toggleHelp(show) {
+    $('help-card').classList.toggle('hidden', !show);
+    markPanel($('help-card'), show);
+    this.onHelpChange?.(show);
+  }
   get helpOpen() { return !$('help-card').classList.contains('hidden'); }
 
   // ---------- minimap ----------
@@ -705,7 +739,14 @@ export class Hud {
       };
     }
   }
+  /** 'server': the HTTP MCP endpoint of the Node host; 'local': the world runs in this tab (no endpoint yet). */
+  setAiMode(mode) {
+    this.aiMode = mode;
+    $('ai-local').classList.toggle('hidden', mode !== 'local');
+    $('ai-server').classList.toggle('hidden', mode === 'local');
+  }
   _fillAiPanel() {
+    if (this.aiMode === 'local') { this.copyTexts = {}; return; }
     const url = `${window.location.origin}/mcp`;
     const real = this.me.aiSecret || '';
     // the token stays masked in every block until "Show"; Copy always copies the real value
