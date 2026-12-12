@@ -93,8 +93,33 @@ export const STATE_PT = {
   hauling: 'levando ao estoque', delivering: 'entregando', fighting: 'lutando', attacking: 'atacando',
   raiding: 'saqueando', blocked: 'caminho bloqueado', full: 'estoque cheio', guarding: 'vigiando',
   returning: 'voltando', home: 'voltando para casa', fleeing: 'fugindo', dead: 'morto', waiting: 'esperando',
+  eating: 'comendo', drinking: 'bebendo', sleeping: 'dormindo',
 };
 export const statePt = (s) => STATE_PT[s] || s || 'parado';
+
+// ---------- needs (hunger, thirst, tiredness; numbers in RULES.NEEDS) ----------
+/** Need kinds a unit has, in display order ([] for ballistas, or when the server has no needs). */
+export function needKinds(u) {
+  if (!R?.NEEDS || !u?.needs) return [];
+  const kinds = R.NEED_KINDS?.[u.kind] || Object.keys(u.needs);
+  return kinds.filter((k) => typeof u.needs[k] === 'number');
+}
+/** 'ok' | 'seek' (the unit will go and satisfy it) | 'low' (below LOW_AT: slowed) | 'zero'. */
+export function needLevel(kind, v) {
+  const N = R?.NEEDS;
+  if (!N || typeof v !== 'number') return 'ok';
+  if (v <= 0) return 'zero';
+  if (v < N.LOW_AT) return 'low';
+  if (v <= (N[kind]?.seekAt ?? 0)) return 'seek';
+  return 'ok';
+}
+export const NEED_COLOR = { ok: '#5fe08a', seek: '#f2c23a', low: '#ff7a45', zero: '#ff3b3b' };
+// Small inline icons (no emoji: they render differently on every system).
+export const NEED_ICON = {
+  hunger: '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 4.2c1.4-1.3 4.6-1.4 5.3 1.8.6 2.9-1.6 7.2-3.6 7.6-.8.2-1.1-.3-1.7-.3s-.9.5-1.7.3C4.3 13.2 2.1 8.9 2.7 6 3.4 2.8 6.6 2.9 8 4.2z" fill="#ff6a4d"/><ellipse cx="5.4" cy="7.2" rx="1" ry="1.7" fill="#ffd2c4" transform="rotate(20 5.4 7.2)"/><path d="M8 4.3C8 3 8.6 1.9 9.7 1.4" stroke="#6b4a2e" stroke-width="1.3" fill="none" stroke-linecap="round"/><path d="M8.4 3.2c1-1.3 2.6-1.4 3.3-1-.5 1.2-1.9 1.7-3.3 1z" fill="#5fc25a"/></svg>',
+  thirst: '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 1.5C9.8 4.4 12.6 7.3 12.6 10a4.6 4.6 0 0 1-9.2 0C3.4 7.3 6.2 4.4 8 1.5z" fill="#4db3ff"/><path d="M5.8 10.4a2.3 2.3 0 0 0 1.6 2.2" stroke="#d8f0ff" stroke-width="1.2" fill="none" stroke-linecap="round"/></svg>',
+  energy: '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M10.6 2.2a6 6 0 1 0 3.3 8.6A5.2 5.2 0 0 1 10.6 2.2z" fill="#c9b6ff"/></svg>',
+};
 
 export const ORDER_PT = {
   idle: 'Parado', move: 'Mover', gather: 'Coletar', guard: 'Vigiar', attack: 'Atacar', raid: 'Saquear', home: 'Voltar para casa',

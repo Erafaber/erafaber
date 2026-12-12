@@ -2,8 +2,8 @@
 // Recrutar, Estações, Mercado), selection/inspection card, event feed + chat, minimap,
 // help card and the "Conectar minha IA" panel.
 import { $, esc, bagChips, bagPlain, bagTotal, bagTimes, itemName, itemColor, stationName, nodeName, unitKindName,
-  statePt, ORDER_PT, GEO, plotOrigin, rules, GAME_NAME } from './util.js';
-import { landInfo, nextSteps, catalog, howToGet, stationWhy, kindLabel } from './advisor.js';
+  statePt, ORDER_PT, GEO, plotOrigin, rules, GAME_NAME, needKinds, needLevel, NEED_COLOR, NEED_ICON } from './util.js';
+import { landInfo, nextSteps, needTips, catalog, howToGet, stationWhy, kindLabel } from './advisor.js';
 import { storage } from './net.js';
 
 const TABS = { passos: 'Próximos passos', fabricar: 'Fabricar', recrutar: 'Recrutar', estacoes: 'Estações', mercado: 'Mercado' };
@@ -87,7 +87,7 @@ export class Hud {
     if (key !== this._unitsKey) { this._unitsKey = key; this.refresh(); }
   }
   get myPlot() { return this.plots.get(this.me.plotId); }
-  info() { return landInfo(rules(), this.land, this.myPlot, this.myUnits); }
+  info() { return landInfo(rules(), this.land, this.myPlot, this.myUnits, { ponds: this.a.pondCount?.() ?? null }); }
 
   landName(plotId) {
     if (plotId === this.me.plotId) return 'sua terra';
@@ -132,15 +132,18 @@ export class Hud {
     $('st-units').innerHTML = `Unidades: <b>${info.units}/${R.UNITS.MAX_PER_LAND}</b>`;
     // single most useful next step
     const ns = nextSteps(R, info, this.myUnits);
+    const warns = needTips(R, info, this.myUnits);
     let goal = '';
-    if (ns.tips[0]) goal = esc(ns.tips[0].text);
+    if (warns.length) goal = warns.map((w) => `<div class="need-warn">${NEED_ICON[w.need] || ''}<span>${esc(w.text)}</span></div>`).join('');
+    else if (ns.tips[0]) goal = esc(ns.tips[0].text);
     else if (ns.later[0]) {
       const c = ns.later[0];
       const miss = c.reasons[0]?.text || (c.missingList[0] ? `faltam ${c.missingList[0].amount} ${itemName(c.missingList[0].item)} (${c.missingList[0].how.text})` : '');
       goal = `${kindLabel(c)} <b>${esc(c.name)}</b>: ${esc(miss)}`;
     }
-    const gh = goal ? `<div class="lbl">Próximo passo</div>${goal}` : '';
+    const gh = goal ? `<div class="lbl">${warns.length ? 'Atenção' : 'Próximo passo'}</div>${goal}` : '';
     if (gh !== this._goalKey) { $('next-goal').innerHTML = gh; this._goalKey = gh; }
+    $('next-goal').classList.toggle('warn', warns.length > 0);
   }
 
   // ---------- toolbar / drawer ----------
@@ -246,7 +249,7 @@ export class Hud {
     let h = '';
     if (ns.tips.length) {
       h += '<div class="sec">Agora</div>';
-      h += ns.tips.map((t) => `<div class="tip${t.warn ? ' warn' : ''}">${esc(t.text)}${t.action === 'selectIdle' ? '<br><button class="btn btn-small" data-act="selectIdle">Selecionar parados</button>' : ''}</div>`).join('');
+      h += ns.tips.map((t) => `<div class="tip${t.warn ? ' warn' : ''}${t.need ? ' need-tip' : ''}">${t.need ? NEED_ICON[t.need] || '' : ''}${esc(t.text)}${t.action === 'selectIdle' ? '<br><button class="btn btn-small" data-act="selectIdle">Selecionar parados</button>' : ''}${t.action === 'tab' ? `<br><button class="btn btn-small" data-act="tab" data-id="${esc(t.tab)}">Ver estações</button>` : ''}${t.node && R.START.NODES[t.node] ? `<br><button class="btn btn-small" data-act="gatherHint" data-node="${esc(t.node)}">mostrar ${esc(nodeName(t.node))}</button>` : ''}</div>`).join('');
     }
     h += '<div class="sec">Dá para fazer agora</div>';
     h += ns.now.length ? ns.now.map((c) => this._card(c, info)).join('') : '<div class="muted" style="font-size:12.5px;margin-bottom:8px">Nada ainda — colete mais materiais.</div>';
@@ -285,7 +288,8 @@ export class Hud {
   _tab_estacoes() {
     const R = rules(), info = this.info();
     const list = catalog(R, info).filter((c) => c.kind === 'station');
-    const intro = '<div class="tip">Escolha uma estação e clique na sua terra para posicioná-la (<kbd>R</kbd> gira, <kbd>Esc</kbd> cancela). Para remover, clique nela e use Remover.</div>';
+    let intro = '<div class="tip">Escolha uma estação e clique na sua terra para posicioná-la (<kbd>R</kbd> gira, <kbd>Esc</kbd> cancela). Para remover, clique nela e use Remover.</div>';
+    for (const w of needTips(R, info, this.myUnits)) if (w.need !== 'hunger') intro += `<div class="tip warn need-tip">${NEED_ICON[w.need] || ''}${esc(w.text)}</div>`;
     return intro + list.map((c) => {
       let h = this._card(c, info);
       const size = R.STATIONS[c.id].size;
@@ -416,7 +420,7 @@ export class Hud {
         <div class="ico" style="background:${esc(this.plotColor(u.plotId))}">${KIND_ICON[u.kind] || '?'}</div>
         <div class="info"><div class="nm">${esc(u.name || unitKindName(u.kind))}${extra}</div>
         <div class="st${st ? ' bad' : ''}">${u.order?.type && u.order.type !== 'idle' ? `${esc(ORDER_PT[u.order.type] || u.order.type)} · ` : ''}${esc(statePt(u.state))}${carry ? ` · leva ${carry}` : ''}</div>
-        <div class="hp"><div style="width:${(f * 100).toFixed(0)}%;background:${f < 0.3 ? '#ff5a4a' : f < 0.6 ? '#f2c23a' : '#5fe08a'}"></div></div></div></div>`;
+        <div class="hp"><div style="width:${(f * 100).toFixed(0)}%;background:${f < 0.3 ? '#ff5a4a' : f < 0.6 ? '#f2c23a' : '#5fe08a'}"></div></div>${needBars(u)}</div></div>`;
     }).join('');
     const more = units.length > 12 ? `<span class="muted">+${units.length - 12}</span>` : '';
     const acts = [
@@ -445,6 +449,12 @@ export class Hud {
     const R = rules();
     if (!t) return '';
     const row = (k, v) => `<div class="inspect-row"><span class="muted">${k}</span>${v}</div>`;
+    if (t.kind === 'node' && R.NODES[t.node.type]?.water) {
+      const n = t.node;
+      return `<div class="sel-head"><span class="t">${esc(nodeName(n.type))}</span><span class="muted">água</span></div>
+        ${row('Água:', 'nunca seca')}${row('Onde:', esc(n.plotId == null ? 'terra selvagem' : this.landName(n.plotId)))}
+        <div class="sel-hint">Colonos e cães vêm beber aqui sozinhos quando têm sede${n.plotId != null && n.plotId !== this.me.plotId ? ' (só os desta terra)' : ''}.</div>`;
+    }
     if (t.kind === 'node') {
       const n = t.node, def = R.NODES[n.type] || {};
       const need = def.tool > (this.land?.toolTier ?? 0);
@@ -483,6 +493,7 @@ export class Hud {
       const u = t.unit;
       return `<div class="sel-head"><span class="t">${esc(u.name || unitKindName(u.kind))}</span><span class="muted">${esc(unitKindName(u.kind))} · ${esc(this.landName(u.plotId))}</span></div>
         ${row('Vida:', `${Math.round(u.hp)}/${u.maxHp}`)}${row('Fazendo:', esc(statePt(u.state)))}${u.weapon ? row('Arma:', esc(itemName(u.weapon))) : ''}
+        ${needKinds(u).length ? `<div class="inspect-needs">${needBars(u)}</div>` : ''}
         ${bagTotal(u.carry || {}) ? row('Carrega:', bagChips(u.carry)) : ''}
         <div class="sel-hint">Com unidades selecionadas, clique direito para <span class="ord attack">atacar</span>.</div>`;
     }
@@ -535,6 +546,12 @@ export class Hud {
     switch (evt.kind) {
       case 'kill': {
         const mineDied = evt.plotId === me, mineKilled = evt.byPlotId === me;
+        const cause = CAUSE_PT[evt.cause];
+        if (cause) {
+          this.feed(`${sw(evt.plotId)}<b style="color:#fff">${esc(evt.unitName || 'Unidade')}</b> (${esc(this.landName(evt.plotId))}) morreu ${cause}`, `evt ${mineDied ? 'bad' : ''}`);
+          // no toast here: the server's death notice (with the advice) is already shown as one
+          break;
+        }
         this.feed(`${sw(evt.plotId)}<b style="color:#fff">${esc(evt.unitName || 'Unidade')}</b> (${esc(this.landName(evt.plotId))}) caiu${evt.byPlotId != null ? ` em combate com ${esc(this.landName(evt.byPlotId))}` : ''}`, `evt ${mineDied ? 'bad' : mineKilled ? 'good' : ''}`);
         if (mineDied) this.toast(`${evt.unitName || 'Uma unidade'} morreu.`, 'err');
         break;
@@ -646,6 +663,7 @@ export class Hud {
     for (const n of nodes.values()) {
       g.fillStyle = n.amount > 0 ? (R?.MATERIALS?.[R.NODES[n.type]?.gives]?.color || '#fff') : 'rgba(0,0,0,.25)';
       if (n.type === 'tree' && n.amount > 0) g.fillStyle = '#2f6a2c';
+      if (R?.NODES?.[n.type]?.water) { g.fillStyle = '#3f9be0'; g.beginPath(); g.arc(n.x * k, n.z * k, Math.max(2.5, (R.NODES[n.type].size || 1.6) * 0.5 * k), 0, 7); g.fill(); continue; }
       g.fillRect(n.x * k - 1.5, n.z * k - 1.5, 3, 3);
     }
     for (const u of units) {
@@ -710,4 +728,19 @@ export class Hud {
 }
 
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const CAUSE_PT = { hunger: 'de fome', thirst: 'de sede' };
+
+/** Three small bars (Fome, Sede, Cansaço), coloured by severity; '' for units without needs. */
+function needBars(u) {
+  const R = rules();
+  const kinds = needKinds(u);
+  if (!kinds.length) return '';
+  return `<div class="needs">${kinds.map((k) => {
+    const v = Math.max(0, Math.min(100, u.needs[k]));
+    const lvl = needLevel(k, v);
+    const name = R.NEEDS[k]?.name || k;
+    const tip = `${name}: ${Math.round(v)}/100${lvl === 'zero' ? (k === 'energy' ? ' (desmaiou)' : ' (perdendo vida)') : lvl === 'low' ? ' (lento)' : lvl === 'seek' ? ' (vai resolver)' : ''}`;
+    return `<div class="need ${lvl}" title="${esc(tip)}"><span>${esc(name)}</span><div class="nb"><div style="width:${v.toFixed(0)}%;background:${NEED_COLOR[lvl]}"></div></div></div>`;
+  }).join('')}</div>`;
+}
 export { GAME_NAME };

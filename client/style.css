@@ -164,8 +164,8 @@ kbd { font: 600 11px var(--mono); padding: 1px 5px; border-radius: 4px; backgrou
 .sel-head { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
 .sel-head .t { font-weight: 800; font-size: 14px; }
 .sel-head .muted { font-size: 12px; }
-.sel-units { display: flex; flex-wrap: wrap; gap: 5px; max-height: 128px; overflow: auto; }
-.su { display: flex; align-items: center; gap: 7px; padding: 4px 8px 4px 5px; border-radius: 8px; background: rgba(255,255,255,.06); font-size: 12px; cursor: pointer; min-width: 168px; }
+.sel-units { display: flex; flex-wrap: wrap; gap: 5px; max-height: 190px; overflow: auto; }
+.su { display: flex; align-items: center; gap: 7px; padding: 4px 8px 4px 5px; border-radius: 8px; background: rgba(255,255,255,.06); font-size: 12px; cursor: pointer; min-width: 186px; }
 .su:hover { background: rgba(255,255,255,.12); }
 .su .ico { width: 24px; height: 24px; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 12px; color: #0b0f16; flex: none; }
 .su .info { flex: 1; min-width: 0; }
@@ -260,3 +260,34 @@ kbd { font: 600 11px var(--mono); padding: 1px 5px; border-radius: 4px; backgrou
   #minimap { width: 130px; height: 130px; }
   #drawer { width: 320px; }
 }
+
+/* ---------- needs (hunger, thirst, tiredness) ---------- */
+.next-goal.warn { background: rgba(255,140,60,.12); border-color: rgba(255,150,70,.45); }
+.next-goal.warn .lbl { color: #ffb067; }
+.need-warn { display: flex; gap: 6px; align-items: flex-start; margin-top: 3px; }
+.need-warn svg, .need-tip svg { flex: none; margin-top: 1px; }
+.need-tip svg { vertical-align: -2px; margin-right: 5px; }
+.needs { display: flex; gap: 5px; margin-top: 3px; }
+.need { flex: 1; min-width: 0; }
+.need span { display: block; font-size: 9px; line-height: 1.15; color: var(--muted); white-space: nowrap; }
+.need.low span, .need.zero span { color: #ffb0a0; font-weight: 700; }
+.need .nb { height: 4px; border-radius: 2px; background: rgba(0,0,0,.5); overflow: hidden; }
+.need .nb div { height: 100%; }
+.need.zero .nb { animation: needpulse 0.9s ease-in-out infinite; }
+@keyframes needpulse { 50% { box-shadow: 0 0 0 1px #ff3b3b; } }
+.inspect-needs { margin: 4px 0 2px; max-width: 240px; }
+.inspect-needs .need span { font-size: 10.5px; }
+/* icons over units: needs below LOW_AT and the sleeping "z" */
+.tag-needs { display: flex; gap: 2px; align-items: center; }
+.tag-needs:empty { display: none; }
+.tag-needs .ni { width: 22px; height: 22px; border-radius: 50%; background: rgba(10,14,22,.78); display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 1.5px rgba(255,120,80,.85); animation: nibob 1.6s ease-in-out infinite; }
+.tag-needs .ni.zero { box-shadow: 0 0 0 1.5px #ff3b3b, 0 0 6px #ff3b3b; }
+.tag-needs .ni svg { width: 17px; height: 17px; }
+/* the red apple on a light disc, so it does not read as a plain red dot */
+.tag-needs .ni.ni-hunger { background: rgba(255,246,236,.95); }
+@keyframes nibob { 50% { transform: translateY(-2px); } }
+.tag-z { position: relative; width: 30px; height: 24px; font: 900 17px var(--font); color: #fff; text-shadow: 0 0 2px #2a1d6b, 0 0 5px rgba(90,60,200,.9), 0 1px 2px #000; }
+.tag-z i { position: absolute; left: 4px; bottom: 0; font-style: normal; opacity: 0; animation: zfloat 2.4s linear infinite; }
+.tag-z i:nth-child(2) { animation-delay: .8s; font-size: 14px; }
+.tag-z i:nth-child(3) { animation-delay: 1.6s; font-size: 12px; }
+@keyframes zfloat { 0% { transform: translate(0, 0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate(14px, -16px); opacity: 0; } }

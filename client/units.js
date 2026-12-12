@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { buildUnit, buildLoot, buildArrow, disposeUnitModel } from './models.js';
 import { glowTexture } from './textures.js';
-import { yawFromAngle, itemColor, bagTotal, rules } from './util.js';
+import { yawFromAngle, itemColor, bagTotal, rules, needKinds, needLevel, NEED_ICON } from './util.js';
 
 const INTERP_DELAY = 150;   // ms behind the newest snapshot (10 Hz → one and a half intervals)
 const TELEPORT = 4;
@@ -115,9 +115,24 @@ class Label {
     this.hpWrap.className = 'tag-hp';
     this.hp = document.createElement('div');
     this.hpWrap.appendChild(this.hp);
-    this.el.append(this.badge, this.name, this.hpWrap);
+    this.needs = document.createElement('div');
+    this.needs.className = 'tag-needs';
+    this.z = document.createElement('div');
+    this.z.className = 'tag-z';
+    this.z.innerHTML = '<i>z</i><i>z</i><i>z</i>';
+    this.z.style.display = 'none';
+    this.el.append(this.z, this.needs, this.badge, this.name, this.hpWrap);
     root.appendChild(this.el);
-    this._t = null; this._f = -1; this._vis = null; this._b = null; this._show = '';
+    this._t = null; this._f = -1; this._vis = null; this._b = null; this._show = null; this._n = ''; this._z = false;
+  }
+  /** Need icons (list of [kind, level]) and the sleeping "z". */
+  setNeeds(icons, sleeping) {
+    const key = icons.map((i) => i.join(':')).join(',');
+    if (key !== this._n) {
+      this._n = key;
+      this.needs.innerHTML = icons.map(([k, lvl]) => `<span class="ni ${lvl} ni-${k}" title="${k}">${NEED_ICON[k] || ''}</span>`).join('');
+    }
+    if (sleeping !== this._z) { this._z = sleeping; this.z.style.display = sleeping ? '' : 'none'; }
   }
   set(text, frac, badge, show) {
     if (text !== this._t) { this.name.textContent = text; this._t = text; }
@@ -203,9 +218,11 @@ function mergeUnits(prev, msg) {
   const out = msg.full ? new Map() : new Map(prev);
   for (const id of msg.gone || []) out.delete(id);
   for (const u of msg.units || []) out.set(u.id, u);
-  for (const [id, x, z, angle, hp, state] of msg.moves || []) {
+  // a 7th element is sent by servers with hunger/thirst/tiredness when needs changed: only the
+  // needs that changed, merged into the unit's needs
+  for (const [id, x, z, angle, hp, state, needs] of msg.moves || []) {
     const u = out.get(id);
-    if (u) out.set(id, { ...u, x, z, angle, hp, state });
+    if (u) out.set(id, needs ? { ...u, x, z, angle, hp, state, needs: { ...u.needs, ...needs } } : { ...u, x, z, angle, hp, state });
   }
   return out;
 }
@@ -258,7 +275,7 @@ export class UnitLayer {
   }
 
   // `msg` is a delta (see server/state-delta.js): full unit objects for new/changed units,
-  // [id, x, z, angle, hp, state] tuples for units that only moved, ids of units that are gone;
+  // [id, x, z, angle, hp, state, needs?] tuples for units that only moved, ids of units that are gone;
   // `full: true` replaces everything.
   push(msg) {
     const now = performance.now();
@@ -411,11 +428,16 @@ export class UnitLayer {
 
   _animate(v, dt, t, speed) {
     const u = v.data, m = v.model;
-    m.root.position.set(v.x, 0, v.z);
-    m.root.rotation.y = yawFromAngle(v.angle);
-    v.disc.position.set(v.x, 0.02, v.z);
-    v.ring.position.set(v.x, 0.03, v.z);
-    v.sel.position.set(v.x, 0.035, v.z);
+    // a settler asleep on a bed lies on the mattress, head on the pillow
+    const bed = u.state === 'sleeping' && m.kind === 'settler' ? this.ctx.bedAt?.(u.plotId, v.x, v.z) : null;
+    v.bed = bed;
+    const by = bed ? bed.y : 0;
+    m.root.position.set(bed ? bed.x : v.x, 0, bed ? bed.z : v.z);
+    m.root.rotation.y = bed ? bed.yaw : yawFromAngle(v.angle);
+    v.disc.position.set(v.x, 0.02 + by, v.z);
+    v.ring.position.set(v.x, 0.03 + by, v.z);
+    v.sel.position.set(v.x, 0.035 + by, v.z);
+    v.disc.visible = !bed;
     const selected = this.selected.has(v.id);
     v.sel.visible = selected;
     v.ringMat.opacity = selected ? 1 : this.hoverId === v.id ? 0.95 : 0.7;
@@ -426,8 +448,20 @@ export class UnitLayer {
     const working = !walking && (st === 'harvesting' || st === 'gathering');
     const fighting = st === 'fighting' || st === 'attacking';
     v.work += dt;
-    if (m.kind === 'settler') {
+    const sleeping = st === 'sleeping', eating = st === 'eating', drinking = st === 'drinking';
+    if (m.kind === 'settler' && sleeping) {
+      // lying on its back, head toward -z, centred on the spot; slow breathing
       const P = m.parts;
+      m.body.rotation.x = -Math.PI / 2;
+      m.body.position.set(0, (bed ? bed.y + 0.2 : 0.22) + Math.sin(t * 1.8 + v.x) * 0.006, bed ? 0.25 : 0.45);
+      P.legL.rotation.x = P.legR.rotation.x = 0;
+      P.armL.rotation.x = P.armR.rotation.x = 0;
+      if (m.tool !== null) m.setTool(null);
+      m.setCarry(null, 0);
+    } else if (m.kind === 'settler') {
+      const P = m.parts;
+      m.body.rotation.x = drinking ? 0.42 : 0;
+      m.body.position.z = 0;
       P.legL.rotation.x = sw; P.legR.rotation.x = -sw;
       // tool: weapon if armed, else the tool for the node being harvested
       let tool = u.weapon || null;
@@ -443,6 +477,10 @@ export class UnitLayer {
         P.armL.rotation.x = -1.5; P.armR.rotation.x = -1.4 + Math.sin(v.work * 5) * 0.15;
       } else if (fighting) {
         P.armR.rotation.x = -1.2 - Math.max(0, Math.sin(v.work * 9)) * 1.0; P.armL.rotation.x = -0.6;
+      } else if (eating && !walking) {
+        P.armR.rotation.x = -2.5 + Math.max(0, Math.sin(v.work * 6)) * 0.35; P.armL.rotation.x = -0.5;   // hand to mouth
+      } else if (drinking && !walking) {
+        P.armL.rotation.x = P.armR.rotation.x = -0.9 + Math.sin(v.work * 3) * 0.08;   // cupped hands to the water
       } else {
         P.armL.rotation.x = -sw * 0.8; P.armR.rotation.x = sw * 0.8;
       }
@@ -454,10 +492,19 @@ export class UnitLayer {
       m.setCarry(top ? itemColor(top) : null, total / (rules()?.UNITS?.settler?.carry || 10));
     } else if (m.kind === 'animal') {
       const L = m.parts.legs;
-      L[0].rotation.x = sw; L[3].rotation.x = sw; L[1].rotation.x = -sw; L[2].rotation.x = -sw;
-      m.parts.tail.rotation.y = Math.sin(t * (walking ? 14 : 5)) * 0.5;
-      m.body.position.y = walking ? Math.abs(Math.sin(v.walk)) * 0.06 : 0;
-      if (fighting) m.parts.head.rotation.x = Math.sin(v.work * 12) * 0.2;
+      if (sleeping) {
+        // curled up on the ground: legs folded, head down, tail still
+        L[0].rotation.x = L[1].rotation.x = -1.35; L[2].rotation.x = L[3].rotation.x = 1.35;
+        m.body.position.y = -0.24; m.body.rotation.x = 0;
+        m.parts.head.rotation.x = 0.35; m.parts.tail.rotation.y = 0.9;
+      } else {
+        L[0].rotation.x = sw; L[3].rotation.x = sw; L[1].rotation.x = -sw; L[2].rotation.x = -sw;
+        m.parts.tail.rotation.y = Math.sin(t * (walking ? 14 : 5)) * 0.5;
+        m.body.position.y = walking ? Math.abs(Math.sin(v.walk)) * 0.06 : 0;
+        m.body.rotation.x = drinking && !walking ? 0.3 : 0;
+        m.parts.head.rotation.x = fighting ? Math.sin(v.work * 12) * 0.2
+          : (drinking || eating) && !walking ? 0.55 + Math.sin(v.work * (drinking ? 9 : 5)) * 0.1 : 0;
+      }
     }
     // hit flash: a quick squash
     if (v.flash > 0) {
@@ -543,18 +590,27 @@ export class UnitLayer {
       let show = '';
       if (sel || hov) show += 'n';
       if (sel || hov || hurt) show += 'h';
+      // needs: an icon for each need below LOW_AT (own units only) and "z" over sleeping units
+      const sleeping = u.state === 'sleeping';
+      const icons = [];
+      const N = rules()?.NEEDS;
+      if (mine && N) for (const k of needKinds(u)) {
+        if (u.needs[k] < N.LOW_AT && !(k === 'energy' && sleeping)) icons.push([k, needLevel(k, u.needs[k])]);
+      }
+      v.label.setNeeds(icons, sleeping);
       let badge = '';
       if (mine) {
         if (u.state === 'blocked') badge = '! bloqueado';
         else if (u.state === 'full') badge = 'estoque cheio';
       } else if (u.state === 'raiding') badge = 'saqueador';
-      if (!show && !badge) { v.label.place(0, 0, false); continue; }
-      const p = w3d.toScreen(v.x, v.model.headY + 0.15, v.z, this.v);
+      if (!show && !badge && !icons.length && !sleeping) { v.label.place(0, 0, false); continue; }
+      const lying = sleeping && (v.model.kind === 'settler' || v.model.kind === 'animal');
+      const p = w3d.toScreen(v.x, (lying ? 0.8 + (v.bed?.y || 0) : v.model.headY) + 0.15, v.z, this.v);
       if (!p.front || p.x < -40 || p.x > W + 40 || p.y < -40 || p.y > H + 40) { v.label.place(0, 0, false); continue; }
       v.label.set(u.name || '', u.maxHp ? u.hp / u.maxHp : 1, badge, show);
       v.label.el.classList.toggle('foe', !mine);
-      const lh = (show.includes('n') ? 16 : 0) + (show.includes('h') ? 7 : 0) + (badge ? 14 : 0);
-      const lw = Math.max(40, (show.includes('n') ? (u.name || '').length * 6.5 + 14 : 0), badge.length * 6 + 10);
+      const lh = (show.includes('n') ? 16 : 0) + (show.includes('h') ? 7 : 0) + (badge ? 14 : 0) + (icons.length ? 19 : 0) + (sleeping ? 24 : 0);
+      const lw = Math.max(icons.length ? icons.length * 19 : 26, (show.includes('n') ? (u.name || '').length * 6.5 + 14 : 0), badge ? badge.length * 6 + 10 : 0, show ? 40 : 0);
       items.push({ v, x: p.x, y: p.y, lw, lh, prio: sel ? 0 : hov ? 1 : 2 });
     }
     // stack overlapping labels upward instead of drawing them on top of each other

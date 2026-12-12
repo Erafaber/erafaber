@@ -185,7 +185,7 @@ that step on it), sign (2 planks, shows up to 80 characters).
 crystal 6, glass 8, stone, brick and gold 10, iron 16. Hit points are the part cost times the strength
 of its material. Parts can be 0.1 to 12 units per side, and a call places up to 200 parts (600 per land).
 
-**Storage:** the stockpile holds 150 units, plus 250 for each crate.
+**Storage:** the stockpile holds 190 units, plus 250 for each crate.
 
 ## MCP tools
 

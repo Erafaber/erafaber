@@ -32,6 +32,7 @@ const RULES_PT = [
   [/^Harvesting (\w+) needs tool tier (\d+); your land has (\d+)\. Craft (\w+) first/, (m) => `Para coletar ${node(m[1])} sua terra precisa de ${tool(m[4])}. Fabrique ${tool(m[4])} primeiro.`],
   [/^That land is in truce: its nodes/, () => 'Essa terra está em trégua (dono ausente): seus recursos não podem ser coletados agora.'],
   [/^Node "(.*)" not found/, () => 'Esse recurso não existe mais.'],
+  [/^Node "(.*)" is a (\w+) \(water\): it cannot be gathered/, () => 'Água não se coleta: as unidades bebem sozinhas na lagoa ou no poço quando têm sede.'],
   [/^Target (\w+) "(.*)" not found/, (m) => `Alvo não encontrado (${kind(m[1])} já destruída ou fora de alcance).`],
   [/^You cannot attack your own land or units/, () => 'Você não pode atacar a sua própria terra nem as suas unidades.'],
   [/^That target is protected by truce/, () => 'O alvo está em trégua (dono ausente) e não pode ser atacado agora.'],
@@ -69,7 +70,11 @@ const RULES_PT = [
   // trees and nodes
   [/^Too close to node \S+ \((\w+)\)/, (m) => `Perto demais de ${node(m[1])}; plante mais longe.`],
   [/^Not enough materials to plant a tree: missing (.+?) \(cost (.+)\)$/, (m) => `Faltam materiais para plantar uma árvore: ${bag(m[1])} (custa ${bag(m[2])}).`],
-  [/^The tree (.*)/, () => 'Não dá para plantar aqui: o lugar está ocupado.'],
+  [/^Not enough materials to plant a bush: missing (.+?) \(cost (.+)\)$/, (m) => `Faltam materiais para plantar um arbusto de frutas: ${bag(m[1])} (custa ${bag(m[2])}).`],
+  [/^The (tree|bush) (.*)/, () => 'Não dá para plantar aqui: o lugar está ocupado.'],
+  [/^Your land needs a water source: build another well first/, () => `Sua terra precisa de uma fonte de água e não tem lagoa: construa outro poço (${bag(Object.entries(STATIONS.well.cost).map(([k, n]) => `${n} ${k}`).join(', '))}) antes de remover este.`],
+  [/^Your land needs a water source: build a well/, () => `Sua terra precisa de uma fonte de água: construa um poço (${bag(Object.entries(STATIONS.well.cost).map(([k, n]) => `${n} ${k}`).join(', '))}) antes de remover a lagoa.`],
+  [/^Node "(.*)" is not on your land/, () => 'Esse recurso não está na sua terra.'],
   // market
   [/^An offer needs something in give or in want/, () => 'A oferta precisa ter algo para dar ou para receber.'],
   [/^A gift \(empty want\) must be directed/, () => 'Um presente (sem pedir nada) precisa de um destinatário.'],

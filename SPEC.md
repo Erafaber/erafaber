@@ -151,6 +151,32 @@ other. Animals never leave their land; ballistas never move.
 - Own units regenerate `HOME_REGEN` hp/s on their land; campfires add their heal.
 - Spike traps hurt foreign units stepping on them.
 
+**Needs (hunger, thirst, tiredness).** Numbers in `NEEDS` / `NEED_KINDS` (rules.js). Every
+settler has `needs: {hunger, thirst, energy}` and every guard dog `{hunger, thirst}`, each
+100 (satisfied) to 0, decaying over time and `WORK_MULT` faster while harvesting, hauling or
+fighting. Units look after themselves, no order needed:
+- When a need reaches `seekAt` and the unit is on its own land, it interrupts its order,
+  satisfies the need and then **resumes the same order**. Off its land it only turns back
+  when a need reaches `abroadAt` (thirst may instead be satisfied at a pond in the wild if
+  one is nearer than home). A unit that is fighting finishes the fight first unless a need is at 0.
+- Hunger: walk to the land's stockpile and eat food from the stock, one unit per `eatS`,
+  until >= 90. No food in stock: the unit goes back to work hungry and the owner gets a
+  notice (rate-limited).
+- Thirst: walk to the nearest water (a `pond` node or a `well` station on its own land, or a
+  wild pond) and drink for `drinkS`. Every land starts with one pond; a land may remove its
+  pond only if it has a well. Foreign lands' water is not used.
+- Tiredness: sleep in a free bed on its land (one unit per bed) or, with none free, on the
+  ground by the stockpile, until `wakeAt`. At 0 the unit collapses and sleeps where it
+  stands for `zeroSleepS` (it can be attacked).
+- Below `LOW_AT` a need slows the unit (`LOW_SPEED`) and its work (`LOW_WORK`). At 0, hunger
+  and thirst drain health (`zeroDamagePerS`); a unit can die of them (event `kill` with
+  `cause: 'hunger'|'thirst'`).
+- Needs are frozen while the unit's land is in truce. New units start at `NEEDS.START`.
+- Unit `state` gains `'eating'`, `'drinking'`, `'sleeping'`; `unit.needs` is part of the
+  dynamic state. Owners may plant fruit bushes (`START.PLANT_BUSH_COST`) like trees.
+- A save from before this feature gets needs at `START` for every unit and one pond for
+  every claimed land that has no water.
+
 **Truce.** A land is *online* while its owner has an open WebSocket or made an MCP call in
 the last 5 minutes. `TRUCE.OFFLINE_S` after going offline the land enters truce: its parts,
 stations, stock and units standing on it cannot be damaged or raided, foreign units cannot

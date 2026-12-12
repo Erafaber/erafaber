@@ -21,7 +21,10 @@ function setup() {
   w.on('event', (e) => log.push(e));
   return { w, a, b, log, oa: plotOrigin(a.plotId), ob: plotOrigin(b.plotId) };
 }
-function clearNodes(w, p) { for (const n of [...w.nodes.values()]) if (n.plotId === p.plotId) w.removeNode(p.id, n.id); }
+// The pond may only be removed with a well on the land (needs rules): tests that want bare ground drop it directly.
+function clearNodes(w, p) {
+  for (const n of [...w.nodes.values()]) if (n.plotId === p.plotId) { if (n.type === 'pond') w.nodes.delete(n.id); else w.removeNode(p.id, n.id); }
+}
 const unitsOf = (w, p, kind = 'settler') => [...w.units.values()].filter((u) => u.plotId === p.plotId && u.kind === kind);
 const box = (x, y, z, sx, sy, sz, extra = {}) => ({ shape: 'box', material: 'wood', x, y, z, sx, sy, sz, ...extra });
 const flush = () => new Promise((r) => setTimeout(r, 150));

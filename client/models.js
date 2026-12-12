@@ -136,6 +136,34 @@ function signModel(root, text) {
   root.userData.ownTextures = [tex];
 }
 
+function well(root) {
+  // stone ring (a thick-walled tube) with dark water inside
+  const ring = geo('wellRing', () => new THREE.LatheGeometry([
+    new THREE.Vector2(0.47, 0), new THREE.Vector2(0.66, 0), new THREE.Vector2(0.66, 0.62), new THREE.Vector2(0.62, 0.7),
+    new THREE.Vector2(0.5, 0.7), new THREE.Vector2(0.47, 0.64), new THREE.Vector2(0.47, 0),
+  ], 18));
+  add(root, ring, texMat('stone', 1.2, { side: THREE.DoubleSide }), 0, 0, 0);
+  for (let i = 0; i < 9; i++) {   // a few rim stones break the smooth silhouette
+    const a = (i / 9) * Math.PI * 2 + 0.2;
+    add(root, dodeca(0.09), mat(i % 2 ? C.stone : C.stoneDark), Math.cos(a) * 0.57, 0.72, Math.sin(a) * 0.57, { ry: a, rx: 0.4 * i });
+  }
+  add(root, cyl(0.47, 0.47, 0.02, 18), mat('#1b3a4e', { roughness: 0.1, metalness: 0.2 }), 0, 0.42, 0, { shadow: false });
+  // posts, gable roof, crank axle with the rope and a bucket
+  const post = mat(C.woodDark);
+  for (const s of [-1, 1]) add(root, box(0.1, 1.1, 0.1), post, s * 0.6, 1.0, 0);
+  add(root, box(1.36, 0.08, 0.08), post, 0, 1.56, 0);
+  const roof = texMat('plank', 0.6);
+  for (const s of [-1, 1]) add(root, box(1.4, 0.05, 0.52), roof, 0, 1.7, s * 0.19, { rx: s * 0.78 });
+  add(root, box(1.46, 0.06, 0.06), mat(C.wood), 0, 1.88, 0);
+  add(root, cyl(0.04, 0.04, 1.3, 8), mat(C.wood), 0, 1.12, 0, { rz: Math.PI / 2 });
+  add(root, cyl(0.075, 0.075, 0.36, 10), mat('#c8b07a', { roughness: 1 }), 0, 1.12, 0, { rz: Math.PI / 2 });   // rope coil
+  add(root, box(0.04, 0.26, 0.04), mat(C.wood), 0.7, 1.0, 0);                                                   // crank
+  add(root, cyl(0.02, 0.02, 0.14, 6), mat(C.wood), 0.76, 0.88, 0, { rz: Math.PI / 2 });
+  add(root, cyl(0.012, 0.012, 0.3, 4), mat('#c8b07a'), 0, 0.94, 0, { shadow: false });                           // rope
+  add(root, cyl(0.12, 0.095, 0.17, 10), texMat('plank', 0.3), 0, 0.72, 0);                                      // bucket
+  add(root, cyl(0.125, 0.125, 0.02, 10), mat(C.iron, { metalness: 0.6 }), 0, 0.78, 0, { shadow: false });
+}
+
 export function buildStation(type, { color = '#cccccc', text = '' } = {}) {
   const root = new THREE.Group();
   switch (type) {
@@ -147,6 +175,7 @@ export function buildStation(type, { color = '#cccccc', text = '' } = {}) {
     case 'campfire': campfire(root); break;
     case 'spike_trap': spikeTrap(root); break;
     case 'sign': signModel(root, text); break;
+    case 'well': well(root); break;
     default: add(root, box(1, 1, 1), mat('#888')); break;
   }
   return root;

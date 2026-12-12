@@ -3,10 +3,11 @@ import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import * as z from 'zod/v4';
 import { CONFIG, plotOrigin, plotAt } from './config.js';
 import {
-  RULES, MATERIALS, PART_MATERIALS, SHAPES, PART, MAX_TOP, NODES, STATIONS, RECIPES, UNITS, START, WEAPONS,
+  RULES, MATERIALS, PART_MATERIALS, SHAPES, PART, MAX_TOP, NODES, STATIONS, RECIPES, UNITS, START, WEAPONS, NEEDS, NEED_KINDS,
   bagMissing, bagText, bagTotal, toolTier, storageCap,
 } from './rules.js';
 import { isSolidPart, STOCKPILE_MOVE } from './world.js';
+import { isWaterNode, isPublicWater, ORDER_HOLD_S } from './needs.js';
 
 const GAME = 'Mundo IA';   // working title, kept in one constant
 const S = CONFIG.PLOT_SIZE;
@@ -17,6 +18,8 @@ const SHAPE_IDS = Object.keys(SHAPES);
 const STATION_IDS = Object.keys(STATIONS);
 const RECIPE_IDS = Object.keys(RECIPES);
 const NODE_IDS = Object.keys(NODES);
+
+const BED_SPEEDUP = Math.round((NEEDS.energy.bedRecoverPerS / NEEDS.energy.groundRecoverPerS) * 10) / 10;
 
 const INSTRUCTIONS = `You are the land manager AI of one human player in "${GAME}", a browser top-down strategy game. The player controls a LAND (a fixed ${S}x${S} plot), not a character. You are the player's builder, quartermaster and trader: you design and build structures out of free-form parts, run the economy, command settlers and trade, while the human watches and decides what they want. Other players' AIs do the same on their own lands. You can only act on YOUR land (plus reading the public world and the market).
 
@@ -30,6 +33,7 @@ SUPPORT AND HEIGHT: a part must lie fully inside the land, rest on the ground (y
 GATES: a part with gate=true is a door: your own units walk through it, everyone else is blocked. Every enclosed area that your settlers must use needs a gate (make it a thin part at least 1.5 wide and 1.8 tall). NEVER wall in the stockpile (default 12,12) or your own settlers without a gate: they could not deliver goods or leave. Keep trees, rocks and stations in mind: they also block movement and compete for the same small ground.
 
 ECONOMY AND PROGRESSION: there are no levels. What the land can do depends only on what exists on it. Settlers gather from nodes (trees, rocks, bushes, reeds, clay, sand; coal and iron veins need tools; gold and crystal need iron tools and live in the central crater and wild strips). Order them with order_units {type:'gather', node_id}. Chain: hand-made stone tools -> workbench (planks, rope, bow) -> kiln (bricks, charcoal) -> furnace (glass, iron, coins) -> iron tools. Tools and weapons are items in the stockpile: all settlers use the best tool in stock. The stockpile has a total capacity (crates raise it); deliveries that do not fit stay in the settlers' hands. get_land lists exactly what you can craft now and what is missing for the rest. If materials are missing, do not guess: tell the human what is missing and order settlers to gather it (or trade for it on the market). Plant trees (plant_tree) if wood runs short; remove_node frees ground.
+NEEDS (hunger, thirst, tiredness): settlers get hungry, thirsty and tired; guard dogs get hungry and thirsty; ballistas need nothing. Needs drop faster while units work. Units look after themselves (no order needed): when a need gets low they stop, eat food from the stockpile, drink at a pond or well, or sleep (in a free bed, ${BED_SPEEDUP}x faster than on the ground by the stockpile), then resume the same order. Low needs make units slow; at 0 hunger or thirst they lose health and DIE; at 0 energy they collapse asleep wherever they are. So, as the land manager: 1) keep food in stock: gather from fruit bushes and plant more with plant_bush (cost ${bagText(START.PLANT_BUSH_COST)}); recruiting costs food too; 2) keep a water source on the land: it starts with a pond, which can only be removed once the land has a well; 3) build beds (one settler per bed) so settlers rest faster; 4) do not send thirsty, hungry or tired units on long expeditions or raids: away from the land they only turn back when a need is very low, and foreign lands' water is never used (wild and crater ponds are). get_land shows every unit's needs and a "problems" list: act on it and tell the human.
 UNITS: settlers need housing (a free bed or the base housing) and food to recruit. Equip a settler with a bow or crossbow from stock to make it a soldier; dogs guard the land; ballistas never move. Orders: idle, move, gather, guard, attack, raid, home. Armed idle settlers, dogs and ballistas defend your land automatically. Death is permanent.
 LANDS AT WAR: a raid walks to another land's stockpile and steals up to what the unit carries (goods escrowed in that land's market offers included); walls block it (attack a part to break through). get_world lists, for every other land, its stockpile in world coordinates and the solid parts and stations around it (ids, positions, hp) to use as attack targets, plus the foreign units on or near your land. A land whose owner has been offline for a minute is in truce (cannot be hurt or raided). Do not start wars the human did not ask for.
 TRADE: anything can be traded (materials, tools, weapons, coins, blueprints). market_offer escrows what you give; market_accept swaps atomically. save_blueprint stores a design (parts relative to their bounding corner) and place_blueprint reuses it (costs materials like any parts); list_blueprints shows yours.
@@ -69,7 +73,7 @@ const orderSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('home') }).describe('go home and idle'),
   z.strictObject({ type: z.literal('move'), x: pos, z: pos }).describe('WORLD coordinates'),
   z.strictObject({ type: z.literal('guard'), x: pos, z: pos }).describe('WORLD coordinates'),
-  z.strictObject({ type: z.literal('gather'), node_id: id }).describe('node id from get_land or get_world; any node in the world works'),
+  z.strictObject({ type: z.literal('gather'), node_id: id }).describe('node id from get_land or get_world; any node in the world works except ponds (water is drunk, not gathered)'),
   z.strictObject({ type: z.literal('attack'), target: targetSchema }),
   z.strictObject({ type: z.literal('raid'), plot_id: z.number().int().min(0).max(CONFIG.GRID * CONFIG.GRID - 1) }).describe('steal from that land\'s stockpile'),
 ]);
@@ -201,8 +205,57 @@ export function worldOverview(world, player) {
 
 const unitView = (u, o) => ({
   id: u.id, kind: u.kind, name: u.name, x: r1(u.x - o.x), z: r1(u.z - o.z), hp: Math.round(u.hp), maxHp: u.maxHp,
-  weapon: u.weapon ?? null, carry: u.carry, order: u.order, state: u.state,
+  weapon: u.weapon ?? null, carry: u.carry, order: u.order, state: u.state, needs: u.needs ?? {},
 });
+
+const NEED_WORDS = { hunger: 'hungry', thirst: 'thirsty', energy: 'tired' };
+
+/** get_land "needs" block: water sources, food, beds and plain-language problems (exported for tests). */
+export function needsReport(world, plot, units, stock) {
+  const o = plotOrigin(plot.id);
+  const water = [];
+  for (const n of world.nodes.values()) if (n.plotId === plot.id && isWaterNode(n)) water.push({ kind: 'pond', id: n.id, x: r1(n.x - o.x), z: r1(n.z - o.z) });
+  for (const st of plot.stations) if (STATIONS[st.type]?.water) water.push({ kind: st.type, id: st.id, x: st.x, z: st.z });
+  const sp = { x: o.x + plot.stockpile.x, z: o.z + plot.stockpile.z };
+  let wild = null;
+  for (const n of world.nodes.values()) {
+    if (!isPublicWater(n)) continue;
+    const d = Math.hypot(n.x - sp.x, n.z - sp.z);
+    if (!wild || d < wild.distance_from_stockpile) wild = { id: n.id, world_x: r1(n.x), world_z: r1(n.z), distance_from_stockpile: r1(d) };
+  }
+  const bushes = [...world.nodes.values()].filter((n) => n.plotId === plot.id && NODES[n.type]?.gives === 'food');
+  const own = units.filter((u) => u.plotId === plot.id);
+  const eaters = own.filter((u) => (NEED_KINDS[u.kind] || []).includes('hunger'));
+  const sleepers = own.filter((u) => (NEED_KINDS[u.kind] || []).includes('energy'));
+  const beds = plot.stations.filter((s) => s.type === 'bed').length;
+  const food = stock.food || 0;
+  const problems = [], advice = [];
+  if (!food) problems.push(`no food in stock: hungry units cannot eat and will starve. Gather from fruit bushes (order gather on a bush)${bushes.length ? '' : ' after planting some with plant_bush'} or trade for food`);
+  else if (food < eaters.length * 3) problems.push(`food is low (${food} in stock for ${eaters.length} units that eat): gather more from fruit bushes`);
+  if (!bushes.length) problems.push(`no fruit bushes on the land: food cannot be renewed. plant_bush (cost ${bagText(START.PLANT_BUSH_COST)})`);
+  if (!water.length) problems.push(`no water source on the land: thirsty settlers must walk to the nearest wild pond${wild ? ` (world ${wild.world_x}, ${wild.world_z}, ${wild.distance_from_stockpile} from your stockpile)` : ''} and guard dogs cannot drink at all. Build a well (cost ${bagText(STATIONS.well.cost)})`);
+  if (sleepers.length > beds) advice.push(`${sleepers.length} settlers and ${beds} bed${beds === 1 ? '' : 's'}: a settler without a free bed sleeps on the ground and rests ${BED_SPEEDUP}x slower. Build beds (cost ${bagText(STATIONS.bed.cost)})`);
+  for (const u of own) {
+    const nd = u.needs || {};
+    if (nd.hunger <= 0) problems.push(`${u.name} (${u.id}) is starving and losing health`);
+    if (nd.thirst <= 0) problems.push(`${u.name} (${u.id}) is dying of thirst and losing health`);
+    if (nd.energy <= 0) problems.push(`${u.name} (${u.id}) collapsed from exhaustion`);
+    const low = Object.keys(nd).filter((k) => nd[k] > 0 && nd[k] < NEEDS.LOW_AT);
+    if (low.length) problems.push(`${u.name} (${u.id}) is very ${low.map((k) => NEED_WORDS[k]).join(' and ')}: slower until it recovers`);
+    if (plotAt(u.x, u.z) !== plot.id && Object.keys(nd).some((k) => nd[k] <= NEEDS[k].seekAt)) {
+      problems.push(`${u.name} (${u.id}) is away from the land with a low need: order it home if it is far from water and food`);
+    }
+  }
+  return {
+    water_sources: water,
+    nearest_wild_pond: wild,
+    food_in_stock: food,
+    fruit_bushes: bushes.map((n) => ({ id: n.id, x: r1(n.x - o.x), z: r1(n.z - o.z), amount: n.amount, max: n.max })),
+    beds,
+    advice,
+    problems,
+  };
+}
 
 function buildServer(world, player) {
   const server = new McpServer({ name: 'mundo-ia', version: '2.0.0' }, { instructions: INSTRUCTIONS });
@@ -215,7 +268,7 @@ function buildServer(world, player) {
   };
 
   tool('get_land',
-    'Full state of YOUR land: stock and capacity, tool tier, housing, units with orders, stations, your nodes, part count, blueprints, stats, and a derived list of what can be crafted/built/recruited right now and exactly what is missing for the rest. Call this first and after every batch of changes. include_parts=true also lists every part (can be large). Coordinates are local to the land.',
+    'Full state of YOUR land: stock and capacity, tool tier, housing, units with orders and needs (hunger, thirst, energy: 100 = fine, 0 = empty), stations, your nodes, water sources and food (needs), a "problems" list (no food in stock, no water source, starving units...), part count, blueprints, stats, and a derived list of what can be crafted/built/recruited right now and exactly what is missing for the rest. Call this first and after every batch of changes. include_parts=true also lists every part (can be large). Coordinates are local to the land.',
     { include_parts: z.boolean().optional() },
     ({ include_parts }) => {
       const plot = world.getPlot(player.plotId);
@@ -228,6 +281,7 @@ function buildServer(world, player) {
         const d = NODES[n.type] || {};
         const e = { id: n.id, type: n.type, gives: d.gives, x: r1(n.x - o.x), z: r1(n.z - o.z), amount: n.amount, max: n.max };
         if ((d.tool || 0) > tier) e.needs_tool_tier = d.tool;
+        if (d.water) e.water = true;   // a pond: units drink here; it cannot be gathered
         return e;
       });
       const out = {
@@ -243,6 +297,11 @@ function buildServer(world, player) {
         ...analyze(land.stock, plot.stations, units, land.housing ?? UNITS.BASE_HOUSING),
       };
       out.housing_info = `settlers ${units.filter((u) => u.kind === 'settler').length}/${land.housing}`;
+      // needs: 100 = satisfied, 0 = empty (see get_rules notes.needs)
+      const report = needsReport(world, plot, units, land.stock);
+      out.problems = report.problems;
+      delete report.problems;
+      out.needs = report;
       if (include_parts) out.parts = plot.parts;
       return out;
     });
@@ -262,8 +321,12 @@ function buildServer(world, player) {
         housing: `A settler needs housing: count < ${UNITS.BASE_HOUSING} + beds. Max ${UNITS.MAX_PER_LAND} units per land.`,
         truce: `A land whose owner was offline for ${RULES.TRUCE.OFFLINE_S}s cannot be damaged or raided.`,
         crafting: 'Instant; needs the station on the land (if any), the inputs in stock and room in the stockpile for the outputs.',
-        orders: 'idle, home, move{x,z}, guard{x,z}, gather{node_id}, attack{target:{kind,id,plot_id?}}, raid{plot_id}. World coordinates.',
+        orders: 'idle, home, move{x,z}, guard{x,z}, gather{node_id} (on an empty fruit bush with none ripe nearby the settler waits by it until it regrows; other emptied nodes end the order), attack{target:{kind,id,plot_id?}}, raid{plot_id}. World coordinates.',
+        needs: `NEEDS / NEED_KINDS: settlers have hunger, thirst and energy; guard dogs hunger and thirst; ballistas none. Each goes from 100 (fine) to 0 and drops by decayPerS per second (x${NEEDS.WORK_MULT} while harvesting, hauling or fighting). New units start at ${NEEDS.START}. On its own land a unit looks after a need when it reaches seekAt; away from its land only at abroadAt. It interrupts its order and afterwards resumes the same order. Hunger: walks to the stockpile and eats 1 food every ${NEEDS.hunger.eatS}s (+${NEEDS.hunger.perFood} each) until >= 90; with no food in stock it keeps working hungry. Thirst: walks to the nearest pond or well of its land, or a wild or crater pond, and drinks for ${NEEDS.thirst.drinkS}s (back to 100); foreign lands' water is never used. Energy: sleeps in a free bed (one settler per bed, +${r1(NEEDS.energy.bedRecoverPerS)}/s) or on the ground by the stockpile (+${r1(NEEDS.energy.groundRecoverPerS)}/s) until ${NEEDS.energy.wakeAt}; at 0 it collapses where it stands for ${NEEDS.energy.zeroSleepS}s and can be attacked. Below ${NEEDS.LOW_AT} each low need multiplies speed by ${NEEDS.LOW_SPEED} and work/attack rate by ${NEEDS.LOW_WORK}. At 0 hunger a unit loses ${NEEDS.hunger.zeroDamagePerS} hp/s, at 0 thirst ${NEEDS.thirst.zeroDamagePerS} hp/s, does not heal and can die. A unit with an attack order (or defending itself) finishes the fight first unless hunger or thirst is at 0. A sleeper wakes up when thirst or hunger gets low; your order interrupts eating, drinking or sleeping at once (needs then wait ${ORDER_HOLD_S}s unless one is at 0). Needs are frozen while the land is in truce.`,
+        water: 'Every land starts with one pond (node type "pond": walkable, never runs dry, cannot be gathered). A pond can be removed only when the land has a well (station "well", also a water source), and the last well only while the land still has a pond. Wild strips and the crater have ponds too.',
+        food: `Food comes from fruit bushes (node "bush"). plant_bush plants one (cost ${bagText(START.PLANT_BUSH_COST)}); it bears fruit after NODES.bush.regrowS seconds.`,
         starting_land: { nodes: START.NODES, stock: START.STOCK, settlers: START.SETTLERS },
+        planting: { tree: START.PLANT_TREE_COST, bush: START.PLANT_BUSH_COST },
         weapon_tiers: WEAPONS,
       },
     }));
@@ -296,7 +359,7 @@ function buildServer(world, player) {
       text: z.string().max(80).optional() },
     (a) => world.buildStation(pid, { type: a.type, x: a.x, z: a.z, rot: a.rot ?? 0, ...(a.text !== undefined ? { text: a.text } : {}) }));
 
-  tool('remove_station', 'Remove one of your stations by id (refund).', { station_id: id }, ({ station_id }) => world.removeStation(pid, station_id));
+  tool('remove_station', 'Remove one of your stations by id (refund). The last well cannot be removed while the land has no pond (it needs a water source).', { station_id: id }, ({ station_id }) => world.removeStation(pid, station_id));
 
   tool('craft',
     `Craft instantly: needs the recipe's station on the land (if any), inputs in stock and room for the outputs. Recipes: ${RECIPE_IDS.join(', ')}. get_land shows which are possible now.`,
@@ -323,7 +386,10 @@ function buildServer(world, player) {
   tool('plant_tree', `Plant a tree on your land (cost ${bagText(START.PLANT_TREE_COST)}; at most ${START.MAX_NODES_PER_PLOT} nodes per land). Local x,z.`,
     { x: coord, z: coord }, ({ x, z: zz }) => world.plantTree(pid, { x, z: zz }));
 
-  tool('remove_node', 'Remove a node on your land for good (frees the ground). Node id from get_land.', { node_id: id }, ({ node_id }) => world.removeNode(pid, node_id));
+  tool('plant_bush', `Plant a fruit bush on your land (cost ${bagText(START.PLANT_BUSH_COST)}): the renewable source of food. It bears ${NODES.bush.amount} food ${NODES.bush.regrowS}s after planting and regrows after every harvest. Same spacing rules as trees; at most ${START.MAX_NODES_PER_PLOT} nodes per land. Local x,z.`,
+    { x: coord, z: coord }, ({ x, z: zz }) => world.plantBush(pid, { x, z: zz }));
+
+  tool('remove_node', 'Remove a node on your land for good (frees the ground). Node id from get_land. A pond (water) can only be removed when the land has a well.', { node_id: id }, ({ node_id }) => world.removeNode(pid, node_id));
 
   tool('set_land_info',
     `Set the land name (<=40 chars), description (<=300), banner color (#rrggbb; your units wear it) and/or stockpile spot (local x,z; where settlers deliver; keep it reachable). Moving the stockpile is refused while foreign units are on or within ${STOCKPILE_MOVE.FOREIGN_NEAR} of your land, for ${STOCKPILE_MOVE.AFTER_ATTACK_S} s after your land was attacked or raided, and within ${STOCKPILE_MOVE.COOLDOWN_S} s of the previous move: choose the spot once, when it is calm.`,

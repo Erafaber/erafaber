@@ -19,6 +19,7 @@ const WHY = {
   kiln: 'faz tijolos e carvão',
   furnace: 'faz vidro, ferro e moedas',
   bed: 'abriga mais um colono',
+  well: 'água para beber: colonos e cães vão até ele sozinhos',
   campfire: 'cura seus colonos por perto',
   spike_trap: 'fere invasores que pisam nela',
   sign: 'mostra um texto na sua terra',
@@ -27,7 +28,7 @@ const WHY = {
   ballista: 'defesa fixa de longo alcance',
 };
 
-export function landInfo(R, land, plot, myUnits = []) {
+export function landInfo(R, land, plot, myUnits = [], { ponds = null } = {}) {
   const stations = plot?.stations || [];
   const count = (t) => stations.filter((s) => s.type === t).length;
   const stock = land?.stock || {};
@@ -38,7 +39,13 @@ export function landInfo(R, land, plot, myUnits = []) {
   let housing = land?.housing;
   if (typeof housing !== 'number') housing = housing?.max ?? housing?.cap ?? (R.UNITS.BASE_HOUSING + beds);
   const settlers = myUnits.filter((u) => u.kind === 'settler').length;
-  return { stations, count, stock, cap, used, toolTier, housing, settlers, units: myUnits.length };
+  // needs (only with a server that has them): water sources on the land and who sleeps where
+  const needs = !!R.NEEDS;
+  const wells = Object.entries(R.STATIONS).filter(([, d]) => d.water).reduce((n, [id]) => n + count(id), 0);
+  const water = ponds == null ? null : ponds + wells;
+  const sleeping = myUnits.filter((u) => u.state === 'sleeping').length;
+  const onGround = Math.max(0, sleeping - beds);   // one unit per bed; the rest sleep on the ground
+  return { stations, count, stock, cap, used, toolTier, housing, settlers, units: myUnits.length, needs, ponds, wells, water, beds, sleeping, onGround };
 }
 
 function toolLabel(R, tier) {
@@ -131,7 +138,8 @@ export function stationWhy(R, id) {
   const makes = Object.entries(R.RECIPES).filter(([, r]) => r.station === id).map(([rid]) => itemName(Object.keys(R.RECIPES[rid].out)[0]));
   if (makes.length) return `faz ${makes.join(', ')}`;
   if (id === 'crate') return `+${R.STORAGE.PER_CRATE} de capacidade no estoque`;
-  if (id === 'bed') return 'abriga mais um colono';
+  if (id === 'bed') return R.NEEDS ? 'abriga mais um colono e é onde ele dorme (descansa mais rápido que no chão)' : 'abriga mais um colono';
+  if (R.STATIONS[id]?.water) return WHY.well;
   if (id === 'campfire' && R.STATIONS.campfire.heal) return `cura ${R.STATIONS.campfire.heal.perS} de vida/s num raio de ${R.STATIONS.campfire.heal.radius}`;
   if (id === 'spike_trap' && R.STATIONS.spike_trap.trap) return `${R.STATIONS.spike_trap.trap.damage} de dano em invasores`;
   return WHY[id] || '';
@@ -153,7 +161,7 @@ export function nextSteps(R, info, myUnits = []) {
     return { ...c, score: score + (c.kind === 'station' && c.have === 0 ? -6 : 0), reasons, missingList: missing };
   }).sort((a, b) => a.score - b.score);
 
-  const tips = [];
+  const tips = needTips(R, info, myUnits);
   const idle = myUnits.filter((u) => u.kind === 'settler' && (!u.order || u.order.type === 'idle') && (u.state === 'idle' || !u.state));
   if (idle.length) tips.push({ text: `${idle.length} ${idle.length > 1 ? 'colonos parados' : 'colono parado'}: selecione e clique com o botão direito numa árvore, rocha ou arbusto para coletar.`, action: 'selectIdle' });
   const blocked = myUnits.filter((u) => u.state === 'blocked');
@@ -165,6 +173,28 @@ export function nextSteps(R, info, myUnits = []) {
   if (!myUnits.length) tips.push({ text: 'Você está sem unidades: um andarilho chega sozinho em breve.' });
   return { now, later: later.slice(0, 6), tips };
 }
+
+/** Warnings about hunger, thirst and sleep: they come before every other advice. */
+export function needTips(R, info, myUnits = []) {
+  const tips = [];
+  if (!R.NEEDS || !myUnits.some((u) => u.needs)) return tips;
+  const food = 'food';
+  if (R.MATERIALS[food] && !(info.stock[food] > 0)) {
+    const how = howToGet(R, info, food);
+    tips.push({ text: `Sem ${itemName(food).toLowerCase()} no estoque: os colonos vão passar fome. ${cap(how.text)} ou peça à sua IA para plantar arbustos.`, warn: true, need: 'hunger', node: how.nodeType });
+  }
+  if (info.water === 0) {
+    const well = Object.keys(R.STATIONS).find((id) => R.STATIONS[id].water) || 'well';
+    tips.push({ text: `Sem água na sua terra: os colonos vão passar sede. Construa um ${stationName(well)} (aba Estações).`, warn: true, need: 'thirst', action: 'tab', tab: 'estacoes' });
+  }
+  if (info.onGround > 0) {
+    const n = info.onGround;
+    tips.push({ text: `${n} ${n > 1 ? 'colonos dormem' : 'colono dorme'} no chão por falta de cama: construa mais ${stationName('bed')}s (aba Estações).`, warn: true, need: 'energy', action: 'tab', tab: 'estacoes' });
+  }
+  return tips;
+}
+
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function prio(c, info) {
   if (c.kind === 'station' && c.have === 0 && c.id !== 'sign') return 0;

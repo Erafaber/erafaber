@@ -76,7 +76,7 @@ async function tool(token, name, args = {}) {
 }
 
 const SPEC_TOOLS = ['get_land', 'get_rules', 'get_world', 'place_parts', 'remove_parts', 'build_station', 'remove_station', 'craft',
-  'recruit', 'dismiss_unit', 'equip_unit', 'order_units', 'plant_tree', 'remove_node', 'set_land_info', 'save_blueprint',
+  'recruit', 'dismiss_unit', 'equip_unit', 'order_units', 'plant_tree', 'plant_bush', 'remove_node', 'set_land_info', 'save_blueprint',
   'list_blueprints', 'place_blueprint', 'market_list', 'market_offer', 'market_accept', 'market_cancel'];
 
 test('e2e: WebSocket join, order, MCP calls and live updates', async () => {
@@ -150,13 +150,30 @@ test('e2e: WebSocket join, order, MCP calls and live updates', async () => {
   assert.ok(init.body.result.instructions.length > 500);
   const list = await mcp(token, 'tools/list', {});
   const names = list.body.result.tools.map((t) => t.name).sort();
-  assert.equal(names.length, 22);
+  assert.equal(names.length, 23);   // the SPEC tools plus plant_bush (needs)
   assert.deepEqual(names, [...SPEC_TOOLS].sort());
 
   const land = await tool(token, 'get_land');
   assert.equal(land.isError, false);
   assert.equal(land.data.stock.wood, START.STOCK.wood);
   assert.ok(land.data.units.length >= START.SETTLERS);
+  // needs: every settler shows hunger/thirst/energy; the land's pond is listed as water
+  for (const u of land.data.units) assert.deepEqual(Object.keys(u.needs).sort(), ['energy', 'hunger', 'thirst']);
+  assert.equal(land.data.needs.water_sources.length, 1);
+  assert.equal(land.data.needs.water_sources[0].kind, 'pond');
+  assert.equal(land.data.needs.food_in_stock, START.STOCK.food);
+  assert.ok(Array.isArray(land.data.problems));
+  assert.match(init.body.result.instructions, /plant_bush/);
+  const rules = await tool(token, 'get_rules');
+  assert.match(rules.data.notes.needs, /hunger/);
+  assert.ok(rules.data.rules.NEEDS.hunger.decayPerS > 0);
+  const pond = land.data.nodes.find((n) => n.type === 'pond');
+  const gatherPond = await tool(token, 'order_units', { unit_ids: [land.data.units[0].id], order: { type: 'gather', node_id: pond.id } });
+  assert.equal(gatherPond.isError, true);
+  assert.match(gatherPond.text, /cannot be gathered/);
+  const removePond = await tool(token, 'remove_node', { node_id: pond.id });
+  assert.equal(removePond.isError, true);
+  assert.match(removePond.text, /well/);
 
   // dry run prices the design and changes nothing
   const part = { shape: 'box', material: 'wood', x: 0.5, y: 0, z: 0.5, sx: 0.8, sy: 1, sz: 0.8 };

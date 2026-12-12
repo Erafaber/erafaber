@@ -20,7 +20,8 @@ function setup({ events = true } = {}) {
 }
 /** Removes every node of the player's land so geometry tests are not at the mercy of the random scatter. */
 function clearNodes(w, p) {
-  for (const n of [...w.nodes.values()]) if (n.plotId === p.plotId) w.removeNode(p.id, n.id);
+  // the pond may only be removed with a well on the land (needs rules): drop it directly
+  for (const n of [...w.nodes.values()]) if (n.plotId === p.plotId) { if (n.type === 'pond') w.nodes.delete(n.id); else w.removeNode(p.id, n.id); }
 }
 const unitsOf = (w, p, kind = 'settler') => [...w.units.values()].filter((u) => u.plotId === p.plotId && u.kind === kind);
 const box = (x, y, z, sx, sy, sz, extra = {}) => ({ shape: 'box', material: 'wood', x, y, z, sx, sy, sz, ...extra });
@@ -97,6 +98,7 @@ test('tool tier gates ore nodes', () => {
 
 test('crafting needs the station and the inputs', () => {
   const { w, a } = setup();
+  clearNodes(w, a);   // the start nodes (now with a pond and one more bush) may sit where the workbench goes
   assert.throws(() => w.craft(a.id, 'plank'), /needs a workbench/);
   assert.throws(() => w.craft(a.id, 'nonsense'), /Unknown recipe/);
   const r = w.craft(a.id, 'stone_tools');
@@ -114,6 +116,7 @@ test('crafting needs the station and the inputs', () => {
 
 test('storage cap blocks crafting; crates raise it', () => {
   const { w, a } = setup();
+  clearNodes(w, a);
   w.buildStation(a.id, { type: 'workbench', x: 4, z: 4 });
   const p = w.players.get(a.id);
   p.stock = { wood: STORAGE.BASE };
@@ -315,6 +318,8 @@ test('combat: an archer kills an intruder, loot drops and a settler picks it up'
   const victim = unitsOf(w, b)[0];
   Object.assign(victim, { x: archer.x + 4, z: archer.z, carry: { wood: 5 } });
   const vx = victim.x, vz = victim.z;
+  // the other settlers stand away from the fight so nobody picks the loot up by chance
+  for (const u of unitsOf(w, a)) if (u !== archer) Object.assign(u, { x: archer.x - 5, z: archer.z });
   run(w, 12);
   assert.equal(w.units.has(victim.id), false, 'the intruder should be dead');
   const kill = log.find((e) => e.kind === 'kill');

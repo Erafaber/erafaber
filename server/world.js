@@ -9,22 +9,28 @@ import { CONFIG, CRATER_PLOT, WORLD_SIZE, plotOrigin, plotAt } from './config.js
 import {
   MATERIALS, PART_MATERIALS, SHAPES, PART, MAX_TOP, partCost, partMaxHp, NODES, START, WILD, UNITS, TRUCE,
   STATIONS, storageCap, RECIPES, eraOf, toolTier, bagTotal, bagMissing, bagAdd, bagSub, bagScale, bagText,
+  NEED_KINDS,
 } from './rules.js';
 import { NavGrid } from './nav.js';
 import { Market } from './market.js';
 import { partBox, stationBox, boxCorners, boxAabb, boxesOverlap, circleHitsBox, pointInBox, rotVec, Rng, round3, dist } from './world-geom.js';
 import { unitMethods, takeUpTo } from './units.js';
+import { needMethods, isWaterNode, isWaterStation } from './needs.js';
 
 export const GAME_NAME = 'Mundo IA';
 
 const PS = CONFIG.PLOT_SIZE;
 const PLOT_COUNT = CONFIG.GRID * CONFIG.GRID;
 const SAVE_VERSION = 2;
+// Features added to version-2 saves after the first release; a save without one is migrated in load().
+const SAVE_FEATURES = ['needs'];
 const STOCKPILE_R = 1.5;          // free radius around the stockpile spot
 const ONLINE_TOUCH_S = 300;       // an MCP call keeps the land online this long
 const PLOT_DEBOUNCE_MS = 100;
 const NODE_SPACING = 1.6;
 const NODE_MIN_R = 0.3;           // even walkable nodes (reeds, clay) cannot be built over
+/** Radius of ground a node occupies for building: its collision radius, or half its size (a pond). */
+const nodeFootR = (type) => Math.max(NODE_MIN_R, NODES[type]?.radius || 0, (NODES[type]?.size || 0) / 2);
 const GROUND_EPS = 0.05;
 const SOLID_GRID = 2;             // cell size of the per-plot solid-part index (shots, rays)
 const SOLID_CELLS = Math.ceil(PS / SOLID_GRID);
@@ -185,19 +191,27 @@ export class World extends EventEmitter {
     return placed;
   }
 
-  _generateWild() {
-    const W = CONFIG.WILD, step = PS + W, m = 1.2;
+  /** Rectangles (world coords) of the wild strip segments, in generation order. */
+  _wildStrips() {
+    const W = CONFIG.WILD, step = PS + W, m = 1.2, out = [];
     for (let a = 0; a <= CONFIG.GRID; a++) {
       for (let b = 0; b < CONFIG.GRID; b++) {
         // vertical strip segment (between columns) and horizontal strip segment (between rows)
-        const v = { x0: a * step + m, x1: a * step + W - m, z0: W + b * step + m, z1: W + b * step + PS - m };
-        const h = { x0: W + b * step + m, x1: W + b * step + PS - m, z0: a * step + m, z1: a * step + W - m };
-        this._scatter(WILD.PER_STRIP, v, null);
-        this._scatter(WILD.PER_STRIP, h, null);
+        out.push({ x0: a * step + m, x1: a * step + W - m, z0: W + b * step + m, z1: W + b * step + PS - m });
+        out.push({ x0: W + b * step + m, x1: W + b * step + PS - m, z0: a * step + m, z1: a * step + W - m });
       }
     }
+    return out;
+  }
+
+  _craterRect() {
     const o = this.origins[CRATER_PLOT];
-    this._scatter(WILD.CRATER, { x0: o.x + 2, x1: o.x + PS - 2, z0: o.z + 2, z1: o.z + PS - 2 }, CRATER_PLOT);
+    return { x0: o.x + 2, x1: o.x + PS - 2, z0: o.z + 2, z1: o.z + PS - 2 };
+  }
+
+  _generateWild() {
+    for (const r of this._wildStrips()) this._scatter(WILD.PER_STRIP, r, null);
+    this._scatter(WILD.CRATER, this._craterRect(), CRATER_PLOT);
     this._rebuildNodeNav();
   }
 
@@ -314,6 +328,8 @@ export class World extends EventEmitter {
       if (u.kind === 'settler' && (u.weapon === 'bow' || u.weapon === 'crossbow')) unit.weapon = u.weapon;
       for (const [k, v] of Object.entries(isObj(u.carry) ? u.carry : {})) if (Object.hasOwn(MATERIALS, k) && Number.isInteger(v) && v > 0) unit.carry[k] = v;
       try { unit.order = this._validOrder(u.order); } catch { unit.order = { type: 'idle' }; }
+      // units saved before needs existed start at NEEDS.START (set by _makeUnit)
+      for (const k of NEED_KINDS[unit.kind] || []) if (isObj(u.needs) && Number.isFinite(u.needs[k])) unit.needs[k] = Math.max(0, Math.min(100, u.needs[k]));
       this.units.set(unit.id, unit);
       seeId(unit.id);
     }
@@ -331,14 +347,47 @@ export class World extends EventEmitter {
     }
     this.nextId = Math.max(Number.isInteger(data.nextId) ? data.nextId : 1, maxId + 1);
     for (let i = 0; i < PLOT_COUNT; i++) { this._rebuildPlotIndex(i); this._refreshEra(i); }
+    const features = Array.isArray(data.features) ? data.features : [];
+    if (!features.includes('needs')) this._migrateNeeds();
     this._rebuildNodeNav();
     return true;
+  }
+
+  /**
+   * A save from before hunger/thirst/tiredness: every land's food is topped up to START.STOCK.food,
+   * every claimed land without water gets one pond
+   * (units already got NEEDS.START in load()), and the wild strips and the crater get the ponds
+   * WILD now lists, so units abroad can drink too.
+   */
+  _migrateNeeds() {
+    // lands claimed before needs got less food (START.STOCK.food was 10): top it up to the current
+    // starting food so their settlers do not start eating with almost nothing in stock
+    for (const player of this.players.values()) {
+      const short = (START.STOCK.food || 0) - (player.stock.food || 0);
+      if (short > 0 && this.plots[player.plotId]?.ownerId === player.id) this._addCapped(player, { food: short });
+    }
+    for (const plot of this.plots) {
+      if (!plot.ownerId || this._hasWater(plot.id)) continue;
+      const o = this.origins[plot.id];
+      const sp = { x: o.x + plot.stockpile.x, z: o.z + plot.stockpile.z };
+      const r = nodeFootR('pond') + 0.5;   // keep it clear of what is built, so it can be reached
+      const boxes = [...plot.parts.filter(isSolidPart).map((p) => partBox(p)), ...plot.stations.map((st) => stationBox(st, STATIONS[st.type].size))];
+      const placed = this._scatter({ pond: 1 }, { x0: o.x + 1.5, x1: o.x + PS - 1.5, z0: o.z + 1.5, z1: o.z + PS - 1.5 }, plot.id,
+        (x, z) => dist(x, z, sp.x, sp.z) < 4 || boxes.some((b) => circleHitsBox(x - o.x, z - o.z, r, b)));
+      for (const n of placed) this._nodeChanged(n);
+    }
+    const has = (plotId) => [...this.nodes.values()].some((n) => n.plotId === plotId && isWaterNode(n));
+    const wild = [];
+    if (!has(null)) for (const r of this._wildStrips()) wild.push(...this._scatter({ pond: WILD.PER_STRIP.pond || 0 }, r, null));
+    if (!has(CRATER_PLOT)) wild.push(...this._scatter({ pond: WILD.CRATER.pond || 0 }, this._craterRect(), CRATER_PLOT));
+    for (const n of wild) this._nodeChanged(n);
   }
 
   save() {
     if (!this.dataFile) return;
     const data = {
       version: SAVE_VERSION,
+      features: SAVE_FEATURES,
       seed: this.seed,
       time: this.time,
       nextId: this.nextId,
@@ -354,7 +403,12 @@ export class World extends EventEmitter {
       plots: this.plots,
       nodes: [...this.nodes.values()],
       regrow: [...this.regrow.entries()],
-      units: [...this.units.values()].map((u) => this._unitView(u)),
+      // a sleeper lies on its (solid) bed: saved where it got in, so it does not load inside the bed
+      units: [...this.units.values()].map((u) => {
+        const v = this._unitView(u), from = u._care?.bedFrom;
+        if (from) { v.x = Math.round(from.x * 100) / 100; v.z = Math.round(from.z * 100) / 100; }
+        return v;
+      }),
       loot: this.loot.map((l) => ({ id: l.id, x: l.x, z: l.z, items: l.items, ttl: l._ttl })),
       market: this.market.toJSON(),
     };
@@ -803,7 +857,7 @@ export class World extends EventEmitter {
           if (boxesOverlap(box, stationBox(st, STATIONS[st.type].size))) fail(`${at} would be placed on top of station ${st.id} (${st.type}) at (${st.x}, ${st.z})`);
         }
         for (const n of nodes) {
-          const r = Math.max(NODE_MIN_R, NODES[n.type].radius);
+          const r = nodeFootR(n.type);
           if (circleHitsBox(n.x - o.x, n.z - o.z, r, box)) fail(`${at} would be placed on top of node ${n.id} (${n.type}) at local (${round3(n.x - o.x)}, ${round3(n.z - o.z)}); remove the node first or move the part`);
         }
         for (const u of units) {
@@ -1012,7 +1066,7 @@ export class World extends EventEmitter {
     }
     for (const n of this.nodes.values()) {
       if (n.plotId !== plot.id) continue;
-      if (circleHitsBox(n.x - o.x, n.z - o.z, Math.max(NODE_MIN_R, NODES[n.type].radius), box)) {
+      if (circleHitsBox(n.x - o.x, n.z - o.z, nodeFootR(n.type), box)) {
         fail(`${what} overlaps node ${n.id} (${n.type}) at local (${round3(n.x - o.x)}, ${round3(n.z - o.z)})`);
       }
     }
@@ -1031,6 +1085,9 @@ export class World extends EventEmitter {
     const { player, plot } = this._ownLand(playerId);
     const st = plot.stations.find((s) => s.id === stationId);
     if (!st) fail(`Station "${stationId}" is not on your land`);
+    if (isWaterStation(st) && !this._hasWater(plot.id, st.id)) {
+      fail(`Your land needs a water source: build another well first (build_station type "well", cost ${bagText(STATIONS.well.cost)}) before removing the ${st.type} ${st.id}; the land has no pond`);
+    }
     plot.stations = plot.stations.filter((s) => s !== st);
     const { added: refund, lost } = this._addCapped(player, bagScale(STATIONS[st.type].cost, PART.REFUND));
     if (Object.keys(lost).length) this._notice(player.id, 'refund-full', 'Estoque cheio: parte do reembolso foi perdida.', 5);
@@ -1065,28 +1122,33 @@ export class World extends EventEmitter {
     return { made };
   }
 
-  plantTree(playerId, { x, z } = {}) {
+  plantTree(playerId, { x, z } = {}) { return this._plant(playerId, 'tree', START.PLANT_TREE_COST, { x, z }); }
+
+  /** A fruit bush: the renewable source of food. Planted like a tree (starts bare, bears fruit after regrowS). */
+  plantBush(playerId, { x, z } = {}) { return this._plant(playerId, 'bush', START.PLANT_BUSH_COST, { x, z }); }
+
+  _plant(playerId, type, cost, { x, z } = {}) {
     const { player, plot, o } = this._ownLand(playerId);
     num(x, 0.5, PS - 0.5, 'x');
     num(z, 0.5, PS - 0.5, 'z');
     const count = [...this.nodes.values()].filter((n) => n.plotId === plot.id).length;
     if (count >= START.MAX_NODES_PER_PLOT) fail(`Your land already has ${count} nodes (max ${START.MAX_NODES_PER_PLOT}); remove one first`);
-    const r = NODES.tree.radius;
+    const r = NODES[type].radius;
     const box = { x, z, hx: r, hz: r, rot: 0 };
-    this._checkFootprint(plot, box, 'The tree', { units: false });   // a sapling does not block anyone
+    this._checkFootprint(plot, box, `The ${type}`, { units: false });   // a sapling does not block anyone
     for (const n of this.nodes.values()) {
       const d = dist(n.x - o.x, n.z - o.z, x, z);
-      if (n.plotId === plot.id && d < 1.2) fail(`Too close to node ${n.id} (${n.type}); keep 1.2 apart`);
+      if (n.plotId === plot.id && d < Math.max(1.2, nodeFootR(n.type) + r)) fail(`Too close to node ${n.id} (${n.type}); keep ${round3(Math.max(1.2, nodeFootR(n.type) + r))} apart`);
       if ((NODES[n.type]?.radius || 0) > 0 && d < PLANT_SPACING) {
-        fail(`Too close to node ${n.id} (${n.type}) at local (${round3(n.x - o.x)}, ${round3(n.z - o.z)}): a tree must be planted at least ${round3(PLANT_SPACING)} from trees, rocks and veins so people can walk between them`);
+        fail(`Too close to node ${n.id} (${n.type}) at local (${round3(n.x - o.x)}, ${round3(n.z - o.z)}): a ${type} must be planted at least ${round3(PLANT_SPACING)} from trees, bushes, rocks and veins so people can walk between them`);
       }
     }
-    const missing = bagMissing(player.stock, START.PLANT_TREE_COST);
-    if (Object.keys(missing).length) fail(`Not enough materials to plant a tree: missing ${bagText(missing)} (cost ${bagText(START.PLANT_TREE_COST)})`);
-    bagSub(player.stock, START.PLANT_TREE_COST);
-    // a sapling: grows into a full tree after regrowS
-    const node = this._newNode('tree', o.x + x, o.z + z, plot.id, { planted: true, amount: 0 });
-    this.regrow.set(node.id, NODES.tree.regrowS);
+    const missing = bagMissing(player.stock, cost);
+    if (Object.keys(missing).length) fail(`Not enough materials to plant a ${type}: missing ${bagText(missing)} (cost ${bagText(cost)})`);
+    bagSub(player.stock, cost);
+    // a sapling: grows into a full tree / fruiting bush after regrowS
+    const node = this._newNode(type, o.x + x, o.z + z, plot.id, { planted: true, amount: 0 });
+    this.regrow.set(node.id, NODES[type].regrowS);
     this._rebuildNodeNav();
     this._nodeChanged(node);
     this._landChanged(player.id);
@@ -1097,6 +1159,9 @@ export class World extends EventEmitter {
     const { plot } = this._ownLand(playerId);
     const node = this.nodes.get(nodeId);
     if (!node || node.plotId !== plot.id) fail(`Node "${nodeId}" is not on your land`);
+    if (isWaterNode(node) && !plot.stations.some(isWaterStation)) {   // SPEC: a pond goes only if the land has a well
+      fail(`Your land needs a water source: build a well (build_station type "well", cost ${bagText(STATIONS.well.cost)}) before removing the ${node.type} ${node.id}`);
+    }
     this.nodes.delete(node.id);
     this.regrow.delete(node.id);
     this._rebuildNodeNav();
@@ -1119,7 +1184,7 @@ export class World extends EventEmitter {
       for (const s of plot.stations) if (circleHitsBox(sx, sz, STOCKPILE_R, stationBox(s, STATIONS[s.type].size))) fail(`The stockpile spot would overlap station ${s.id} (${s.type})`);
       const o = this.origins[plot.id];
       for (const n of this.nodes.values()) {
-        if (n.plotId === plot.id && dist(n.x - o.x, n.z - o.z, sx, sz) < STOCKPILE_R + NODES[n.type].radius) fail(`The stockpile spot would overlap node ${n.id} (${n.type}); remove it first or pick another spot`);
+        if (n.plotId === plot.id && dist(n.x - o.x, n.z - o.z, sx, sz) < STOCKPILE_R + (NODES[n.type].water ? nodeFootR(n.type) : NODES[n.type].radius)) fail(`The stockpile spot would overlap node ${n.id} (${n.type}); remove it first or pick another spot`);
       }
       next.stockpile = { x: sx, z: sz };
     }
@@ -1212,4 +1277,4 @@ export class World extends EventEmitter {
   }
 }
 
-Object.assign(World.prototype, unitMethods);
+Object.assign(World.prototype, unitMethods, needMethods);

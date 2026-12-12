@@ -116,6 +116,9 @@ export const NODES = {
   iron_vein:    { name: 'Veio de ferro',    gives: 'iron_ore', amount: 10, tool: 1, regrowS: 300, radius: 0.6 },
   gold_vein:    { name: 'Veio de ouro',     gives: 'gold',     amount: 6,  tool: 2, regrowS: 420, radius: 0.6 },
   crystal_node: { name: 'Cristal',          gives: 'crystal',  amount: 4,  tool: 2, regrowS: 420, radius: 0.5 },
+  // Water: gives no material and never runs dry. Units drink standing next to it (NEEDS).
+  // Walkable, cannot be harvested; the owner may remove it only if the land has a well.
+  pond:         { name: 'Lagoa',            gives: null,       amount: 1,  tool: 0, regrowS: 0,   radius: 0, water: true, size: 1.6 },
 };
 
 export const HARVEST = {
@@ -126,15 +129,16 @@ export const HARVEST = {
 
 // What a freshly claimed land starts with.
 export const START = {
-  NODES: { tree: 8, rock: 5, bush: 3, reeds: 3, clay_pit: 1, sand_patch: 1 },
-  STOCK: { wood: 10, stone: 6, fiber: 4, food: 10 },
+  NODES: { tree: 8, rock: 5, bush: 4, reeds: 3, clay_pit: 1, sand_patch: 1, pond: 1 },
+  STOCK: { wood: 10, stone: 6, fiber: 4, food: 50 },   // food: 3 settlers live on it for about an hour before anyone must pick fruit
   SETTLERS: 3,
   MAX_NODES_PER_PLOT: 24,     // natural + planted
   PLANT_TREE_COST: { wood: 2, food: 1 },
+  PLANT_BUSH_COST: { food: 3, fiber: 1 },   // a fruit bush: the renewable source of food
 };
 // Nodes outside lands (generated once with the world).
-export const WILD = { PER_STRIP: { coal_vein: 2, iron_vein: 2, tree: 2, rock: 1 },   // per wild strip segment next to a land
-                      CRATER: { gold_vein: 8, crystal_node: 6, iron_vein: 4 } };      // the central, unclaimable plot
+export const WILD = { PER_STRIP: { coal_vein: 2, iron_vein: 2, tree: 2, rock: 1, pond: 1 },   // per wild strip segment next to a land
+                      CRATER: { gold_vein: 8, crystal_node: 6, iron_vein: 4, pond: 1 } };      // the central, unclaimable plot
 
 // Units. `carry` = units of material a unit can haul. Dead units do not come back:
 // recruit new ones. A land with no settler left receives one wanderer after WANDERER_S.
@@ -153,6 +157,30 @@ export const UNITS = {
   LOOT_TTL_S: 180,
 };
 
+// Hunger, thirst and tiredness. Each need goes from 100 (satisfied) down to 0.
+// Settlers have all three; guard dogs have hunger and thirst; ballistas have none.
+// A unit looks after itself: when a need drops to `seekAt` it interrupts its order, satisfies
+// the need and resumes. Abroad (off its own land) it only turns back at `abroadAt`.
+// Needs do not change while the unit's land is in truce.
+export const NEEDS = {
+  hunger: { name: 'Fome',    decayPerS: 100 / 600, seekAt: 35, abroadAt: 15,
+            perFood: 35, eatS: 2,                 // eats food from the land's stockpile, one unit at a time, until >= 90
+            zeroDamagePerS: 0.5 },                // starving: loses health
+  thirst: { name: 'Sede',    decayPerS: 100 / 300, seekAt: 35, abroadAt: 15,
+            drinkS: 3, reach: 1.6,                // drinks at any pond or well (its own land's, or one in the wild): back to 100
+            zeroDamagePerS: 1 },                  // dehydration kills faster than hunger
+  energy: { name: 'Cansaço', decayPerS: 100 / 600, seekAt: 20, abroadAt: 10,
+            bedRecoverPerS: 100 / 40,             // sleeping in a free bed on its land
+            groundRecoverPerS: 100 / 100,         // no free bed: sleeps on the ground by the stockpile
+            wakeAt: 95,
+            zeroSleepS: 45 },                     // at 0 it collapses and sleeps where it stands, wherever that is
+  WORK_MULT: 1.6,                                 // decay multiplier while harvesting, hauling a load or fighting
+  // Penalties while a need is low (they multiply): movement speed and harvest/attack rate.
+  LOW_AT: 15, LOW_SPEED: 0.7, LOW_WORK: 0.6,
+  START: 80,                                      // value of every need for a new unit
+};
+export const NEED_KINDS = { settler: ['hunger', 'thirst', 'energy'], animal: ['hunger', 'thirst'], ballista: [] };
+
 export const RAID = { REACH: 1.5 };          // distance to the stockpile to grab loot (up to the unit's carry)
 export const TRUCE = { OFFLINE_S: 60 };      // seconds offline before a land enters truce
 
@@ -169,10 +197,12 @@ export const STATIONS = {
   spike_trap:{ name: 'Armadilha de espinhos', size: [1, 0.2, 1], max: 10, hp: 40, solid: false, cost: { iron: 3, plank: 2 },
                trap: { damage: 20, cooldownS: 2 } },                                                       // hurts foreign units on it
   sign:      { name: 'Placa',    size: [0.2, 1.4, 1],   max: 6, hp: 30,  cost: { plank: 2 } },             // shows `text` (<= 80 chars)
+  well:      { name: 'Poço',     size: [1.4, 1.2, 1.4], max: 2, hp: 180, cost: { stone: 14, rope: 2, plank: 2 },
+               water: true },                                                                              // units drink here
 };
 
 // Stockpile capacity (total units): a pile on the ground plus crates.
-export const STORAGE = { BASE: 150, PER_CRATE: 250 };
+export const STORAGE = { BASE: 190, PER_CRATE: 250 };   // BASE leaves the starting stock (START.STOCK, 70) 120 units of room
 export function storageCap(stations) { return STORAGE.BASE + STORAGE.PER_CRATE * (stations || []).filter((s) => s.type === 'crate').length; }
 
 // Recipes. `station: null` = by hand, anywhere.
@@ -241,4 +271,4 @@ export function bagText(bag) {
 }
 
 export const RULES = { MATERIALS, PART_MATERIALS, SHAPES, PART, STRENGTH, MAX_TOP, NODES, HARVEST, START, WILD, UNITS,
-  RAID, TRUCE, STATIONS, STORAGE, RECIPES, WEAPONS };
+  RAID, TRUCE, STATIONS, STORAGE, RECIPES, WEAPONS, NEEDS, NEED_KINDS };

@@ -4,6 +4,7 @@
 import { CONFIG, WORLD_SIZE, plotAt } from './config.js';
 import { MATERIALS, NODES, HARVEST, UNITS, RAID, STATIONS, WEAPONS, toolTier, bagTotal, bagMissing, bagAdd, bagSub, bagScale, bagText } from './rules.js';
 import { partBox, stationBox, closestOnBox, pointInBox, dist } from './world-geom.js';
+import { freshNeeds, needsView } from './needs.js';
 
 const PLOT_COUNT = CONFIG.GRID * CONFIG.GRID;
 const PS = CONFIG.PLOT_SIZE;
@@ -52,6 +53,7 @@ export const unitMethods = {
       x, z, angle: 0, hp: def.hp, maxHp: def.hp, weapon: null, carry: {}, order: { type: 'idle' }, state: 'idle',
       _cd: 0, _retId: null, _retT: 0, _trapCd: 0, _harvestT: 0, _phase: null,
       _goal: null, _path: null, _pathIdx: 0, _pathReached: false, _pathQueued: false, _repathCd: 0, _stuckT: 0,
+      needs: freshNeeds(kind), _care: null, _careCd: {}, _careHold: 0,
     };
   },
 
@@ -81,7 +83,7 @@ export const unitMethods = {
   _unitView(u) {
     return { id: u.id, kind: u.kind, plotId: u.plotId, ownerId: u.ownerId, name: u.name, x: r2(u.x), z: r2(u.z),
       angle: r2(u.angle), hp: Math.ceil(u.hp), maxHp: u.maxHp, weapon: u.weapon, carry: { ...u.carry },
-      order: structuredClone(u.order), state: u.state };
+      order: structuredClone(u.order), state: u.state, needs: needsView(u.needs) };
   },
 
   dynamicState() {
@@ -221,6 +223,7 @@ export const unitMethods = {
     if (o.type === 'gather') {
       const node = this.nodes.get(o.nodeId);
       if (!node) fail(`Node "${o.nodeId}" not found`);
+      if (!NODES[node.type].gives) fail(`Node "${node.id}" is a ${node.type} (water): it cannot be gathered. Units drink from ponds and wells by themselves when thirsty`);
       const need = NODES[node.type].tool;
       if (toolTier(player.stock) < need) fail(`Harvesting ${node.type} needs tool tier ${need}; your land has ${toolTier(player.stock)}. Craft ${need >= 2 ? 'iron_tools' : 'stone_tools'} first`);
       if (node.plotId !== null && node.plotId !== plot.id && this.plots[node.plotId].truce) fail('That land is in truce: its nodes cannot be harvested now');
@@ -243,6 +246,7 @@ export const unitMethods = {
       const own = structuredClone(o);
       if (u.kind === 'ballista' && own.type === 'guard') { own.x = u.x; own.z = u.z; }
       this._setOrder(u, own);
+      this._orderInterruptsCare(u);   // the order runs now, not after the meal / nap
       ordered++;
     }
     if (!ordered) fail(`No unit could take this order: ${skipped.map((s) => `${s.id}: ${s.reason}`).join('; ')}`);
@@ -328,19 +332,22 @@ export const unitMethods = {
     return true;
   },
 
-  _killUnit(u, byPlotId) {
+  // `cause`: null (combat, trap) or the need that killed it ('hunger' | 'thirst').
+  _killUnit(u, byPlotId, cause = null) {
     const items = { ...u.carry };
     if (u.weapon) bagAdd(items, { [u.weapon]: 1 });
     const drop = bagScale(items, UNITS.DEATH_DROP);
     if (Object.keys(drop).length) this._dropLoot(u.x, u.z, drop);
     this.units.delete(u.id);
-    this.emit('event', { kind: 'kill', unitId: u.id, unitName: u.name, plotId: u.plotId, byPlotId: byPlotId ?? null });
+    this.emit('event', { kind: 'kill', unitId: u.id, unitName: u.name, plotId: u.plotId, byPlotId: byPlotId ?? null, cause });
     const victim = this.players.get(u.ownerId);
     if (victim) { victim.stats.losses++; this._landChanged(victim.id); }
     const killerId = Number.isInteger(byPlotId) ? this.plots[byPlotId]?.ownerId : null;
     const killer = killerId ? this.players.get(killerId) : null;
     if (killer) { killer.stats.kills++; this._landChanged(killer.id); }
-    this._notice(u.ownerId, `death:${u.id}`, `${UNITS[u.kind].name} ${u.name} morreu.`);
+    const how = cause === 'hunger' ? ' de fome' : cause === 'thirst' ? ' de sede' : '';
+    const advice = cause === 'hunger' ? ' Mantenha comida no estoque.' : cause === 'thirst' ? ' Sua terra precisa de água (lagoa ou poço).' : '';
+    this._notice(u.ownerId, `death:${u.id}`, `${UNITS[u.kind].name} ${u.name} morreu${how}.${advice}`);
   },
 
   _dropLoot(x, z, items) {
@@ -372,7 +379,7 @@ export const unitMethods = {
       u.angle = Math.atan2(aim.z - u.z, aim.x - u.x);
       u.state = 'fighting';
       if (u._cd <= 0) {
-        u._cd = w.cooldownS;
+        u._cd = w.cooldownS / this._needMult(u).work;   // low needs slow the attack rate
         if (w.speed > 0) this._fire(u, aim, w, t); else this._hit(u, t, w.damage, w.vsParts ?? 1);
       }
       return;
@@ -444,7 +451,7 @@ export const unitMethods = {
 
   /** Walk towards (x, z). → 'arrived' | 'moving' | 'pending' (waiting for a path) | 'stuck' (cannot get closer). */
   _moveToward(u, x, z, near, dt) {
-    const speed = UNITS[u.kind].speed;
+    const speed = UNITS[u.kind].speed * this._needMult(u).speed;
     if (speed <= 0) return 'stuck';
     if (dist(u.x, u.z, x, z) <= near) { u._path = null; u._stuckT = 0; return 'arrived'; }
     const g = u._goal;
@@ -584,9 +591,11 @@ export const unitMethods = {
 
   _tickUnit(u, dt, ctx) {
     u._cd -= dt; u._retT -= dt; u._repathCd -= dt; u._trapCd -= dt;
+    if (this._decayNeeds(u, dt)) return;   // died of hunger or thirst
     const home = this.plots[u.plotId];
     const at = plotAt(u.x, u.z);
-    if (at === u.plotId && u.hp < u.maxHp) {
+    // no healing while starving or dying of thirst (else HOME_REGEN would cancel the damage)
+    if (at === u.plotId && u.hp < u.maxHp && !this._needEmpty(u)) {
       let heal = UNITS.HOME_REGEN;
       const o = this.origins[u.plotId];
       for (const st of home.stations) {
@@ -606,8 +615,18 @@ export const unitMethods = {
         break;
       }
     }
+    if (this._collapsed(u)) { this._tickCare(u, dt); return; }   // asleep where it fell: cannot act
     if (UNITS[u.kind].carry > 0 && this.loot.length) this._pickLoot(u);
-    if (this._autoCombat(u, dt, ctx, at)) return;
+    // a unit looking after a need at 0 leaves the fight; otherwise fighting comes first
+    this._emptyNeedCare(u, at);   // hunger or thirst at 0: plans that care now, even mid-fight
+    if (!this._careUrgent(u) && this._autoCombat(u, dt, ctx, at)) {
+      if (u._care) {   // woken up / interrupted: walks back to its bed, pile or water after the fight
+        this._leaveBed(u, u._care);
+        u._care.acting = false;
+      }
+      return;
+    }
+    if (this._tickNeeds(u, dt, at)) return;   // eating, drinking, sleeping (then the same order resumes)
     const o = u.order;
     switch (o.type) {
       case 'idle': u.state = 'idle'; u._path = null; break;
@@ -659,19 +678,29 @@ export const unitMethods = {
       const alt = this._nearestNode(node, u.x, u.z);
       if (alt) { u.order = { type: 'gather', nodeId: alt.id }; u._goal = null; u._path = null; return; }
       if (load > 0) { u._phase = 'deliver'; u._goal = null; u._path = null; return; }
+      // fruit regrows: a food gatherer waits by its bush instead of dropping the order, so food
+      // stays renewable without re-ordering after every harvest (other materials: go idle)
+      const def = NODES[node.type];
+      if (def.gives === 'food' && def.regrowS > 0 && this.regrow.has(node.id)) {
+        if (dist(u.x, u.z, node.x, node.z) <= HARVEST.REACH) { u._path = null; u._harvestT = 0; u.state = 'waiting'; return; }
+        const r = this._moveToward(u, node.x, node.z, HARVEST.REACH - 0.2, dt);
+        u.state = r === 'stuck' ? 'blocked' : 'walking';
+        return;
+      }
       return giveUp();
     }
     if (node.plotId !== null && node.plotId !== u.plotId && this.plots[node.plotId].truce) {
       return giveUp('truce-node', 'Essa terra está em trégua: seus recursos não podem ser coletados agora.');
     }
     const def = NODES[node.type];
+    if (!def.gives) return giveUp();   // water is not harvested
     const tier = toolTier(this.players.get(u.ownerId)?.stock);
     if (tier < def.tool) return giveUp(`tool:${node.type}`, `Sua terra precisa de ferramentas melhores para coletar ${def.name}.`);
     if (dist(u.x, u.z, node.x, node.z) <= HARVEST.REACH) {
       u._path = null;
       u.state = 'harvesting';
       u.angle = Math.atan2(node.z - u.z, node.x - u.x);
-      u._harvestT += dt;
+      u._harvestT += dt * this._needMult(u).work;   // low needs slow the work
       const iv = HARVEST.intervalS(tier, def.tool);
       while (u._harvestT >= iv && node.amount > 0 && bagTotal(u.carry) < cap) {
         u._harvestT -= iv;

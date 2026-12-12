@@ -23,6 +23,7 @@ let mode = null;      // { type: 'station', station, rot, text } | { type: 'guar
 const units = new UnitLayer(w3d.scene, document.getElementById('labels'), {
   colorOf: (plotId) => hud.plotColor(plotId),
   nodeType: (id) => nodes.get(id)?.type,
+  bedAt,
   targetPos,
 });
 
@@ -54,6 +55,12 @@ const hud = new Hud({
     if (!units.selected.size) hud.toast(`Selecione colonos e clique com o botão direito no(a) ${nodeName(type)}.`);
   },
   selAction: (act, d) => selAction(act, d),
+  // water nodes (ponds) on my land, for the "no water" warning
+  pondCount: () => {
+    let n = 0;
+    for (const nd of nodes.nodes.values()) if (nd.plotId === me.plotId && rules()?.NODES?.[nd.type]?.water) n++;
+    return n;
+  },
   focusUnit: (id, shift) => {
     if (shift) { units.selected.delete(id); return; }
     const v = units.units.get(id);
@@ -103,7 +110,11 @@ const net = new Net({
     if (!Array.isArray(list)) return;
     for (const item of list) if (Array.isArray(item)) lands.setHp(item[0], item[1], item[2]);
   },
-  nodes(list) { nodes.apply(list); },
+  nodes(list) {
+    nodes.apply(list);
+    // a pond appeared or was removed: the land card may need to warn about water
+    if ((list || []).some((n) => n.removed || rules()?.NODES?.[n.type]?.water)) hud.refresh();
+  },
   land(l) { land = l; hud.setLand(l); updatePile(); },
   market(offers) { hud.setOffers(offers); },
   event(evt) {
@@ -177,6 +188,23 @@ function targetPos(order, unit) {
   return null;
 }
 
+/** The bed of `plotId` under world (x, z), as { x, z, y (mattress top), yaw }, or null. */
+function bedAt(plotId, x, z) {
+  const plot = hud.plots.get(plotId);
+  const def = rules()?.STATIONS?.bed;
+  if (!plot || !def) return null;
+  const o = plotOrigin(plotId);
+  for (const s of plot.stations || []) {
+    if (s.type !== 'bed') continue;
+    const yaw = yawFromRot(s.rot);
+    // into the bed's frame (three.js yaw: local +x -> world (cos, -sin))
+    const dx = x - (o.x + s.x), dz = z - (o.z + s.z);
+    const lx = dx * Math.cos(yaw) - dz * Math.sin(yaw), lz = dx * Math.sin(yaw) + dz * Math.cos(yaw);
+    if (Math.abs(lx) <= def.size[0] / 2 + 0.2 && Math.abs(lz) <= def.size[2] / 2 + 0.2) return { x: o.x + s.x, z: o.z + s.z, y: 0.42, yaw };
+  }
+  return null;
+}
+
 // What is under the cursor → { kind, ..., point }
 const _gp = new THREE.Vector3();
 function resolveTarget(cx, cy) {
@@ -215,7 +243,10 @@ function orderFor(t) {
     case 'unit':
       if (t.unit.ownerId !== me.id) return { order: { type: 'attack', target: { kind: 'unit', id: t.id, plotId: t.unit.plotId } }, label: `Atacar ${t.unit.name || unitKindName(t.unit.kind)}` };
       return t.point ? { order: { type: 'move', x: t.point.x, z: t.point.z }, label: 'Mover' } : null;
-    case 'node': return { order: { type: 'gather', nodeId: t.id }, label: `Coletar ${itemName(rules().NODES[t.node.type]?.gives)}` };
+    case 'node':
+      // water is not harvested: units drink on their own; a right-click just walks there
+      if (rules().NODES[t.node.type]?.water) return t.point ? { order: { type: 'move', x: t.point.x, z: t.point.z }, label: `Ir até a ${nodeName(t.node.type)}` } : null;
+      return { order: { type: 'gather', nodeId: t.id }, label: `Coletar ${itemName(rules().NODES[t.node.type]?.gives)}` };
     case 'part':
       if (!mine(t.plotId)) return { order: { type: 'attack', target: { kind: 'part', id: t.id, plotId: t.plotId } }, label: `Atacar ${t.part.gate ? 'portão' : 'peça'} de ${itemName(t.part.material)}` };
       return { order: { type: 'move', x: t.point.x, z: t.point.z }, label: 'Mover' };
@@ -362,7 +393,7 @@ function placementCheck(lx, lz, type, rot) {
   const o = plotOrigin(me.plotId);
   for (const n of nodes.nodes.values()) {
     if (n.plotId !== me.plotId) continue;
-    const r = R.NODES[n.type]?.radius || 0;
+    const r = R.NODES[n.type]?.water ? (R.NODES[n.type].size || 0) / 2 : R.NODES[n.type]?.radius || 0;
     if (r && overlap(n.x - o.x, n.z - o.z, r, r)) return `em cima de: ${nodeName(n.type)}`;
   }
   if (plot.stockpile && overlap(plot.stockpile.x, plot.stockpile.z, 1.5, 1.5)) return 'em cima do estoque';
@@ -550,6 +581,7 @@ function updateHover(now) {
   let html = '';
   if (t && t.kind !== 'ground') {
     if (t.kind === 'unit') html = `<b>${esc(t.unit.name || unitKindName(t.unit.kind))}</b> · ${esc(unitKindName(t.unit.kind))} de ${esc(hud.landName(t.unit.plotId))}<br>${Math.round(t.unit.hp)}/${t.unit.maxHp} de vida · ${esc(statePt(t.unit.state))}`;
+    else if (t.kind === 'node' && R.NODES[t.node.type]?.water) html = `<b>${esc(nodeName(t.node.type))}</b> · água que nunca seca<br>seus colonos e cães bebem aqui sozinhos`;
     else if (t.kind === 'node') { const d = R.NODES[t.node.type]; html = `<b>${esc(nodeName(t.node.type))}</b> · ${t.node.amount}/${t.node.max} ${esc(itemName(d?.gives))}${d?.tool > (land?.toolTier ?? 0) ? `<br><span style="color:#ffb0a0">precisa de ferramentas ${d.tool === 1 ? 'de pedra' : 'de ferro'}</span>` : ''}`; }
     else if (t.kind === 'part') html = `<b>${esc(itemName(t.part.material))}</b>${t.part.gate ? ' · portão' : ''} · ${Math.round(t.part.hp)}/${t.part.maxHp}<br>${esc(hud.landName(t.plotId))}`;
     else if (t.kind === 'station') html = `<b>${esc(stationName(t.station.type))}</b> · ${esc(hud.landName(t.plotId))}`;
@@ -632,6 +664,7 @@ function frame(now) {
   }
   w3d.updateCamera(dt);
   nodes.update();
+  nodes.animate(t);
   units.update(dt, t, w3d);
   lands.animate(dt, t);
   w3d.render();
