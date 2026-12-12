@@ -183,27 +183,27 @@ found while verifying go here too (see CONTRIBUTING.md).
 - **Scan console errors (`client/ai-link.js`).** With no helper running the page scans ten ports at 2, 4, 8, then
   every 10 s for 2 minutes; each closed port logs a WebSocket console error (about 100 over a full search). Fix:
   stop after a first full scan and show a Retry button (`notfound`), or back off further.
-- **Message after a closed tab (`helper/link.js`).** After an unlink, a new search and then the tab closing,
-  calls answer "The player unlinked the AI in the game" although the tab closed. Fix: when a waiting (unpaired)
-  tab disconnects and no tab remains, set `unpairedWhy` to `MESSAGES.tabClosed`.
 - **Late helper never offered (`client/ai-link.js`).** Once one helper answered (`waiting`) the page stops scanning,
   so a helper started afterwards (a second AI client) gets "No game tab is waiting" while the panel shows the
   code. Fix: while `waiting`, rescan the ports without a socket every `RESCAN_MAX_MS` and offer the current code
   to new helpers; stop on `linked`, `off` or the end of the search window.
-- **Game connection ended for good (`client/main.js`).** On close 4000 (joined from another tab), a refused join
-  or a stopped world, `closed()` only calls `aiLink.hostDown()`: the link stays `linked` and every later call
-  tells the AI to retry. Fix: end the link (close the helper socket with a dedicated code, e.g. 4101, state
-  `lost`) and give the helper a message for that code ("the game tab stopped: ask the player to reload and give
-  you a new code").
 - **Version handshake (`client/ai-link.js`, `helper/link.js`).** The page now names a helper of another protocol
   version in its note (close 4426), but the tab never tells the helper its own version, so the AI gets no
   "update the helper" hint. Fix: send `v` in `offer`; the helper answers a mismatch with a clear close reason and
   a matching `pair` message.
-- **Idle slots and refusal logs (`helper/link.js`).** Unpaired connections never time out (4 allowed), so four idle
-  sockets from a localhost page or a local program keep the real tab out with 4429 ("No helper answered"); every
-  refused upgrade writes a stderr line with no rate limit. Fix: close an unpaired connection that has not
-  offered within about 10 s (and one older than the search window), show a note for 4429, rate-limit refusal
-  lines per origin, and consider development origins off by default in the published (npx) form.
+- **Refusal logs (`helper/link.js`).** Every refused upgrade (bad Origin or Host) and every slot eviction writes
+  a stderr line with no rate limit, so a local program can fill the AI client's log; nothing tells the AI that
+  more than one tab was waiting when it paired. Fix: rate-limit refusal and eviction lines per origin (one per
+  10 s with a count), and add "N tabs were waiting" to the `pair` answer when more than one offered.
+- **Untrusted text in tool results (`helper/mcp.js`, `server/mcp.js`, `sim/tools.js`).** The only warning that
+  results carry other players' free text (land names and descriptions, owner names, signs, offers) is one sentence
+  in the helper's MCP server instructions; some MCP clients never show instructions to the model, the Node host's
+  `/mcp` does not have the sentence at all, and the results return those fields verbatim with nothing marking them.
+  With peer play a whole result may come from another player's tab. No test checks the warning. Fix: put the
+  warning in a shared place both servers use (the first line of `INSTRUCTIONS` and the descriptions of
+  `get_world`, `get_land`, `market_list`), wrap player-written strings in results under one marked key (e.g.
+  `untrusted_text`) with a length cap, test that both servers' instructions carry the warning, and when
+  PeerTransport lands say that results from a world another player hosts can be wholly forged.
 - **Exit delay (`helper/index.js`).** When the AI client exits and the linked tab does not answer the close frame
   (frozen tab), the process lingers up to 30 s (`ws` close timeout); the port is freed at once. Fix:
   `ws.terminate()` each socket about 500 ms after `close()`, or race `link.close()` against a 1 s timer.

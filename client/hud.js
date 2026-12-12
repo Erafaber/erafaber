@@ -800,11 +800,15 @@ export class Hud {
     if (this.aiMode === 'local') {
       // the helper runs from a clone of the repository until it is published (then: npx)
       const helper = '"$PWD/helper/index.js"';
+      // a game served from this computer (serve:site, development) needs --dev-origins: the helper
+      // accepts only the published site's pages unless told otherwise
+      const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
+      const dev = local ? ' --dev-origins' : '';
       this.copyTexts = {
         clone: 'git clone https://github.com/gmvale/erafaber.git\ncd erafaber\nnpm install',
-        claude: `claude mcp add erafaber -- node ${helper}`,
-        codex: `codex mcp add erafaber -- node ${helper}`,
-        json: JSON.stringify({ mcpServers: { erafaber: { command: 'node', args: ['/path/to/erafaber/helper/index.js'] } } }, null, 2),
+        claude: `claude mcp add erafaber -- node ${helper}${dev}`,
+        codex: `codex mcp add erafaber -- node ${helper}${dev}`,
+        json: JSON.stringify({ mcpServers: { erafaber: { command: 'node', args: ['/path/to/erafaber/helper/index.js', ...(local ? ['--dev-origins'] : [])] } } }, null, 2),
       };
       $('cmd-local-clone').textContent = this.copyTexts.clone;
       $('cmd-local-claude').textContent = this.copyTexts.claude;

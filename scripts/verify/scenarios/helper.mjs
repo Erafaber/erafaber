@@ -20,8 +20,11 @@
 //   unlinked, ai-link-start shows a NEW code, the old one is refused and the new one pairs again;
 //   closing the tab makes the next call fail saying the tab closed. What the page sent to the
 //   helpers is only pairing steps (`offer`, `proof`, `nack`) and sealed frames (`s`), never the
-//   pairing code, the private key or the AI secret; the code never appears in the helpers' stderr. Zero console errors, page errors, failed requests
-//   and CSP violations in the game tab.
+//   pairing code, the private key or the AI secret, nor does the plaintext of any sealed frame
+//   (recorded by wrapping Channel.prototype.seal in the page); the code never appears in the
+//   helpers' stderr. Before the click, SQUAT silent connections with a forged Origin hold every slot
+//   of helper A: the page still links to it (the oldest gives way with 4429). Zero console errors,
+//   page errors, failed requests and CSP violations in the game tab.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -50,6 +53,7 @@ const CALL_MS = 10000;       // an MCP call answers within this
 const RANGE_WAIT_MS = 10000;
 const SETTLE_MS = 8000;      // at most this long for the page's scan to settle before pairing (a human reads the code)
 const BULK_PARTS = 200;      // one place_parts call through the helper: the schema's maximum
+const SQUAT = 4;             // helper/link.js MAX_TABS: silent connections that hold every slot of helper A
 
 const visible = (page, id) => page.getByTestId(id).filter({ visible: true });
 const isVisible = (page, id, timeout = 8000) => visible(page, id).first().waitFor({ state: 'visible', timeout }).then(() => true, () => false);
@@ -70,7 +74,8 @@ const pageLand = (page) => page.evaluate(() => {
 
 /** The real helper as an AI client starts it: stdio MCP (newline-delimited JSON-RPC), logs on stderr. */
 function spawnHelper(label) {
-  const child = spawn(process.execPath, [path.join(ROOT, 'helper/index.js'), '--ports', `${RANGE[0]}-${RANGE.at(-1)}`], { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'] });
+  // --dev-origins: the scenario serves the game from http://127.0.0.1 (the published helper refuses local pages)
+  const child = spawn(process.execPath, [path.join(ROOT, 'helper/index.js'), '--ports', `${RANGE[0]}-${RANGE.at(-1)}`, '--dev-origins'], { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'] });
   const h = { label, child, stderr: '', port: null, waiting: new Map(), id: 0, exited: null };
   let buf = '';
   child.stdout.on('data', (d) => {
@@ -162,6 +167,23 @@ function rawSocket(port, headers) {
     ws.on('unexpected-response', (_req, res) => done(`HTTP ${res.statusCode}`));
     ws.on('error', (e) => done(e.code || e.message));
   });
+}
+
+/**
+ * `count` silent connections to a helper with a forged Origin (a local program holding its slots).
+ * → { codes: close code per socket (null while open), close() }
+ */
+async function squat(port, origin, count) {
+  const socks = [];
+  for (let i = 0; i < count; i++) {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`, { headers: { Origin: origin } });
+    const s = { ws, code: null };
+    ws.on('close', (code) => { s.code = code; });
+    ws.on('error', () => {});
+    await new Promise((res) => { ws.once('open', res); ws.once('error', res); ws.once('unexpected-response', res); });
+    socks.push(s);
+  }
+  return { codes: () => socks.map((s) => s.code), close: () => { for (const s of socks) try { s.ws.terminate(); } catch {} } };
 }
 
 /** A page of another site (http://127.0.0.2:<port>, not an allowed origin) that tries to open the helper's socket. */
@@ -308,6 +330,18 @@ async function playHelper(r, engine, browser, base, helpers, hostTools, outDir, 
     if (!joined) { await shot(page, 'join-failed'); return; }
     if (await isVisible(page, 'key-later', 3000)) await visible(page, 'key-later').click();
 
+    // ---- a local program holds every slot of helper A before the player clicks (it must give way) ----
+    const squatters = await squat(A.port, base, SQUAT);
+    // ---- the plaintext inside the sealed frames, to check no secret is sealed into a frame either ----
+    const hooked = await page.evaluate(async () => {
+      const m = await import('/link-crypto.js');   // the same module instance the page's AiLink uses
+      const seal = m.Channel.prototype.seal;
+      window.__sealed = [];
+      m.Channel.prototype.seal = function (obj) { window.__sealed.push(JSON.stringify(obj)); return seal.call(this, obj); };
+      return true;
+    }).catch((e) => String(e));
+    r.equal(P('the sealed-frame recorder is installed'), hooked, true);
+
     // ---- Connect my AI → Link my AI → pairing code ----
     await page.getByTestId('btn-connect-ai').click();
     r.ok(P('ai-local shown in a local world'), await isVisible(page, 'ai-local', 3000));
@@ -341,6 +375,9 @@ async function playHelper(r, engine, browser, base, helpers, hostTools, outDir, 
     r.ok(P('pair results never echo the code'), ![wrong.text, ok.text].some((t) => t.toUpperCase().replace(/-/g, '').includes(code.replace('-', ''))));
     const linked = await waitState(page, 'linked', LINK_MS);
     r.ok(P(`ai-link-state becomes linked within ${LINK_MS / 1000} s`), linked, await linkState(page));
+    m.squatCodes = squatters.codes();
+    r.ok(P(`the page linked to helper A although ${SQUAT} silent connections held its slots (the oldest gave way: 4429)`), linked && m.squatCodes.includes(4429), m.squatCodes);
+    squatters.close();
     r.equal(P('the page knows the AI client by name'), await page.evaluate(() => window.__game.aiLink?.client), clientName);
     r.equal(P('ai-pair-code hidden once linked'), await visible(page, 'ai-pair-code').count(), 0);
     r.ok(P('ai-unlink shown once linked'), await isVisible(page, 'ai-unlink', 2000));
@@ -469,6 +506,13 @@ async function playHelper(r, engine, browser, base, helpers, hostTools, outDir, 
     r.ok(P('the private key could be read for the check'), !!secrets.privateKey && secrets.privateKey.length >= 64);
     const leaked = Object.entries(secrets).filter(([, v]) => v && framesToHelpers.some((f) => f.text.includes(v))).map(([k]) => k);
     r.equal(P('no frame to a helper carries the private key or the AI secret'), leaked, []);
+    // the frames after pairing are sealed, so the check above cannot see inside them: check what was sealed
+    const sealed = await page.evaluate(() => window.__sealed || []).catch(() => []);
+    m.sealedFrames = sealed.length;
+    r.ok(P('the recorder saw the sealed results'), sealed.some((x) => x.includes('"t":"result"')), sealed.length);
+    const sealedLeak = Object.entries(secrets).filter(([, v]) => v && sealed.some((x) => x.includes(v))).map(([k]) => k);
+    if ([code, code2].some((c) => sealed.some((x) => x.toUpperCase().includes(c.replace('-', ''))))) sealedLeak.push('pairing code');
+    r.equal(P('no sealed frame (plaintext) carries the private key, the AI secret or a pairing code'), sealedLeak, []);
     const logs = A.stderr + B.stderr;
     r.ok(P('neither pairing code appears in the helpers\' stderr'), ![code, code2].some((c) => logs.toUpperCase().replace(/-/g, '').includes(c.replace('-', ''))));
     await shot(page, 'linked-again');

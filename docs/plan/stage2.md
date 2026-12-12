@@ -132,19 +132,22 @@ sees the player's key, and refuses anything that is not a known tool.
 - Ports: 47800, else the next free one up to 47809 (the page scans that range); `--port N` for
   exactly N (the player enters N in the panel), `--ports A-B` for another range.
 - Origins: the published site (`https://erafaber.pages.dev` until `deploy` confirms it),
-  `--origin URL` / `ERAFABER_ORIGINS`, and loopback development pages unless `--no-dev-origins`.
-- Link protocol v2 (JSON text frames, `client/link-crypto.js`): helper → tab `{t:'hello', v:2,
-  app:'erafaber-helper', version, nonce}`, `{t:'prove', mac}`, `{t:'codeRevoked', reason}`; tab →
-  helper `{t:'offer', salt}`, `{t:'proof', mac}` | `{t:'nack'}`; after pairing only sealed frames
-  `{t:'s', n, d}` (AES-GCM) carrying `{t:'paired', client}`, `{t:'tool', id, name, args}` and
-  `{t:'result', id, ok, result | error}`. Anything else closes the link (4400). The tab closes with
-  4100 when the player unlinks. The page makes the code and offers a pairing to every helper it
-  finds; the code itself never crosses the link: the helper whose AI called `pair` proves it knows
-  the code (HMAC of a PBKDF2 key), the tab proves back, and the frames are sealed with keys derived
-  from it. A program that listens on a port of the range, or forges an Origin, can neither learn
-  the code nor pair, inject or read.
-- Code: 8 characters of `ABCDEFGHJKMNPQRSTVWXYZ23456789`, 5 minutes from when the helper got the
-  offer, single use; 5 wrong codes in a row revoke every code and lock pairing for 60 s.
+  `--origin URL` / `ERAFABER_ORIGINS`, and loopback development pages only with `--dev-origins`.
+- Link protocol v3 (JSON text frames; `client/link-crypto.js` is the one module both sides import
+  for the protocol's numbers, the code, the key exchange and the sealed channel): helper → tab
+  `{t:'hello', v:3, app:'erafaber-helper', version, nonce}`, `{t:'prove', salt, y, mac}`,
+  `{t:'codeRevoked', reason}`; tab → helper `{t:'offer', salt, y}`, `{t:'proof', mac}` |
+  `{t:'nack'}`; after pairing only sealed frames `{t:'s', n, d}` (AES-GCM) carrying `{t:'paired',
+  client}`, `{t:'tool', id, name, args}` and `{t:'result', id, ok, result | error}`. Anything else
+  closes the link (4400). The tab closes with 4100 when the player unlinks and 4101 when its game
+  stopped. The page makes the code and offers a pairing run to every helper it finds. Pairing is
+  CPace (a PAKE over X25519): the code never crosses the link, a recording of a pairing gives
+  nothing to test guesses against offline, an active attacker gets one guess per run (limited on
+  both sides), and the session keys are ephemeral. What it does not protect against (a local
+  program denying service, a player reading the code to the wrong program): `NOTES.md` "AI helper".
+- Code: 8 characters of `ABCDEFGHJKMNPQRSTVWXYZ23456789`, 5 minutes on the tab's clock (3 codes
+  per "Link my AI", then the tab stops waiting), single use; 5 wrong codes in a row lock pairing for
+  60 s; nothing a helper connection sends changes the code on screen.
 - Tools: `pair` plus `sim/tools.js` `TOOLS` with the descriptions and `server/tool-schemas.js`
   schemas, validated before forwarding. The tab sends `{t:'tool', id:'ai:<n>', name, args}` to its
   host over its existing game connection, so the call acts for the tab's player.

@@ -145,6 +145,10 @@ browser.
    codex mcp add erafaber -- node "$PWD/helper/index.js"      # Codex CLI
    ```
 
+   Playing on a copy of the game served from your own computer (`npm run serve:site`,
+   `http://127.0.0.1:...`)? Add `--dev-origins` at the end of those commands: by default the helper
+   accepts only the published site's pages.
+
    Other MCP clients (JSON `mcpServers` configuration, with your own path):
 
    ```json
@@ -162,11 +166,13 @@ The helper listens on 127.0.0.1 only, on port 47800 or the next free one up to 4
 helpers on one computer each take their own port; the page tries them all). Options:
 `--port N` (exactly N: enter N in the panel under "The helper runs on another port"),
 `--origin URL` (repeatable) or `ERAFABER_ORIGINS` (comma list) to accept the game from another
-address, `--no-dev-origins` to refuse pages served from localhost. It accepts only the game's own
-pages (by their `Origin`), one linked tab at a time, and only the game's tools with valid arguments.
-The pairing code never travels between the page and the helper: each proves to the other that it
-knows it, and everything after that is encrypted, so another program on your computer that listens
-on those ports cannot take over the link.
+address, `--dev-origins` to accept pages served from localhost / 127.0.0.1. It accepts only the
+game's own pages (by their `Origin`), one linked tab at a time, and only the game's tools with valid
+arguments. The pairing code never travels between the page and the helper: they run a
+password-authenticated key exchange (CPace) on it, and everything after that is encrypted, so
+another program on your computer that listens on those ports, or records the traffic, cannot learn
+the code, take over the link or read it. Such a program can still get in the way (hold the ports,
+turn the page away); the panel then says so.
 
 ## Example requests for your AI
 

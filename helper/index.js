@@ -2,13 +2,13 @@
 // The Erafaber helper: a stdio MCP server that an AI client (Claude Code, Codex, any MCP client)
 // launches, linking the AI to the player's open game tab (docs/plan/stage2.md "The AI helper").
 //
-//   node helper/index.js [--port N] [--ports A-B] [--origin URL]... [--no-dev-origins]
+//   node helper/index.js [--port N] [--ports A-B] [--origin URL]... [--dev-origins]
 //
 // It listens for the tab on 127.0.0.1 only, on the first free port of 47800-47809 (the range the
 // tab scans), or exactly on --port N (the player then enters N in the game). --ports A-B changes
-// the range. Allowed page origins: the published site, plus http(s)://localhost and 127.0.0.1 on
-// any port (development) unless --no-dev-origins; --origin URL and ERAFABER_ORIGINS (comma
-// list) add more. Logs go to stderr: stdout carries MCP.
+// the range. Allowed page origins: the published site; --origin URL and ERAFABER_ORIGINS (comma
+// list) add more; --dev-origins adds http(s)://localhost, 127.0.0.1 and [::1] on any port (the
+// game served from this computer: serve:site, development). Logs go to stderr: stdout carries MCP.
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { TabLink } from './link.js';
 import { parseArgs } from './args.js';
@@ -18,7 +18,7 @@ const log = (line) => process.stderr.write(`erafaber-helper: ${line}\n`);
 
 function usage(msg) {
   if (msg) log(msg);
-  process.stderr.write('usage: node helper/index.js [--port N] [--ports A-B] [--origin URL]... [--no-dev-origins]\n');
+  process.stderr.write('usage: node helper/index.js [--port N] [--ports A-B] [--origin URL]... [--dev-origins]\n');
   process.exit(2);
 }
 

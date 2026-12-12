@@ -3,36 +3,46 @@
 //
 // On "Link my AI" the page opens a WebSocket to ws://127.0.0.1:<port> for every port of the
 // helper's range (and a port the player entered), keeps those that greet it as an Erafaber helper,
-// makes ONE pairing code and offers each of them a pairing (a fresh salt, never the code itself:
-// client/link-crypto.js). The player tells their AI the code; the AI calls `pair` on its own
-// helper; that helper proves it knows the code ({t:'prove'}), the page checks the proof and proves
-// back, and from then on every frame is sealed with keys derived from the code. The first helper
-// that proves and confirms ({t:'paired'}, sealed) keeps the link; the page closes the others.
-// From then on the helper sends {t:'tool', id, name, args}; the page sends the call to its own host
-// through the game connection (`send`, i.e. Net.send: the in-tab world's GameHost runs it for this
-// player, sim/tools.js) and returns the host's toolResult as {t:'result', id, ok, result | error}.
-// Only pairing steps and tool results cross the link: never the code, the player's key or the
-// land's AI secret. A program that merely listens on a port of the range cannot pair or send
-// tool calls: it never learns the code and cannot forge a proof or a sealed frame.
+// makes ONE pairing code and offers each of them a pairing run (a fresh salt and the page's CPace
+// share for that code, never the code itself: client/link-crypto.js). The player tells their AI
+// the code; the AI calls `pair` on its own helper; that helper answers with its own share and a tag
+// ({t:'prove'}); the page checks the tag and proves back, and from then on every frame is sealed
+// with keys from that exchange. The first helper that proves and confirms ({t:'paired'}, sealed)
+// keeps the link; the page closes the others. From then on the helper sends {t:'tool', id, name,
+// args}; the page sends the call to its own host through the game connection (`send`, i.e.
+// Net.send: the in-tab world's GameHost runs it for this player, sim/tools.js) and returns the
+// host's toolResult as {t:'result', id, ok, result | error}. Only pairing steps and tool results
+// cross the link: never the code, the player's key or the land's AI secret.
+//
+// A program that listens on a port of the range is not trusted with anything: it cannot pair or
+// send tool calls without the code, it gets one guess per run (MAX_WRONG_PROOFS per port and
+// search, then the page closes it and does not scan that port again), one prove at a time,
+// MAX_MSGS_PER_S frames a second, and its `codeRevoked` only makes the page offer it a fresh run
+// (MAX_REVOKES per code): the code on screen changes only on the page's own clock (CODE_TTL_MS,
+// CODES_PER_SEARCH codes per search) or after a pairing that did not finish.
 //
 // States: 'off' → 'searching' → 'waiting' (code shown) → 'linked'; 'notfound' (no helper answered
 // for SEARCH_MS), 'lost' (the linked helper went away).
-import { LINK_PROTOCOL, randomB64, isNonce, deriveLink, macEquals, queue } from './link-crypto.js';
+import {
+  LINK_PROTOCOL, HELPER_PORT, HELPER_PORT_COUNT, CODE_ALPHABET, CODE_LENGTH, CODE_TTL_MS, CODES_PER_SEARCH,
+  MAX_WRONG_PROOFS, CONFIRM_TIMEOUT_MS, MAX_UNPAIRED_FRAME_CHARS, MAX_MSGS_PER_S, CLOSE_UNLINKED, CLOSE_GAME_STOPPED,
+  newPairingCode, formatCode, randomB64, isNonce, isShare, isTag, startPake, macEquals, queue,
+} from './link-crypto.js';
 
-/** The helper's port range (helper/link.js DEFAULT_PORT and PORT_COUNT; a test checks they match). */
-export const HELPER_PORT = 47800;
-export const HELPER_PORT_COUNT = 10;
-export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
-export const CODE_LENGTH = 8;
+export {
+  HELPER_PORT, HELPER_PORT_COUNT, CODE_ALPHABET, CODE_LENGTH, CODE_TTL_MS, CODES_PER_SEARCH, MAX_WRONG_PROOFS,
+  CONFIRM_TIMEOUT_MS, newPairingCode, formatCode,
+};
 /** The game host closes its connection on a longer tool call (sim/host.js maxToolMessageChars; a test checks they match). */
 export const HOST_MAX_CHARS = 131072;
 /** A result, before sealing: sealed (base64, 4/3) it stays under the helper's 4 MiB frame limit. */
 export const MAX_RESULT_CHARS = 3 * 1024 * 1024 - 65536;
-export const MAX_INBOUND_CHARS = 1024 * 1024;   // a frame from a helper (tool calls are far smaller)
-export const MAX_WRONG_PROOFS = 10;              // wrong proofs for one code, then a new code
+export const MAX_INBOUND_CHARS = 1024 * 1024;   // a sealed frame from the linked helper (tool calls are far smaller)
+export const MAX_REVOKES = 3;                    // codeRevoked frames one connection may send per code
 export const SEARCH_MS = 120_000;
 export const RESCAN_MS = 2000;
 export const RESCAN_MAX_MS = 10_000;
+export const PORT_RETRIES = 5;                   // reconnects to a helper that turned the page away (4429)
 export const HELLO_TIMEOUT_MS = 3000;
 export const HOST_TIMEOUT_MS = 30_000;
 export const MAX_PENDING = 8;
@@ -40,19 +50,6 @@ const PORT_KEY = 'erafaber.aiPort';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const validId = (id) => (typeof id === 'string' && id.length <= 64) || Number.isFinite(id);
-
-/** A uniform random code of CODE_LENGTH characters of CODE_ALPHABET. */
-export function newPairingCode(random = (b) => crypto.getRandomValues(b)) {
-  const n = CODE_ALPHABET.length;
-  const limit = 256 - (256 % n);   // rejection sampling: no bias
-  let out = '';
-  while (out.length < CODE_LENGTH) {
-    const bytes = random(new Uint8Array(16));
-    for (const b of bytes) if (b < limit && out.length < CODE_LENGTH) out += CODE_ALPHABET[b % n];
-  }
-  return out;
-}
-export const formatCode = (code) => (code ? `${code.slice(0, 4)}-${code.slice(4)}` : '');
 
 /** The port the player entered for a helper outside the range ('' = none). */
 export const savedPort = {
@@ -76,9 +73,9 @@ export class AiLink {
   /**
    * send(msg) → bool: a message to this tab's game host (Net.send; false when not joined).
    * onChange(): the state changed (draw view()). makeSocket(url): a WebSocket (tests pass one).
-   * ports(): the ports to scan. random: for the code (tests).
+   * ports(): the ports to scan. random: for the code (tests). codeTtlMs: a code's life (tests).
    */
-  constructor({ send, onChange = () => {}, makeSocket = (url) => new WebSocket(url), ports = null, random, now = () => Date.now() }) {
+  constructor({ send, onChange = () => {}, makeSocket = (url) => new WebSocket(url), ports = null, random, now = () => Date.now(), codeTtlMs = CODE_TTL_MS }) {
     this.send = send;
     this.onChange = onChange;
     this.makeSocket = makeSocket;
@@ -90,21 +87,29 @@ export class AiLink {
     });
     this.random = random;
     this.now = now;
+    this.codeTtlMs = codeTtlMs;
     this.state = 'off';
     this.note = '';            // a line under the state (why a code changed, a busy helper...)
     this.code = null;
+    this.codeAt = 0;           // when the code was made (this page's clock)
+    this.codesShown = 0;       // codes made in this search
     this.client = null;        // the AI client's name, when its helper knows it
     this.port = null;          // the linked helper's port
-    this.socks = new Map();    // port -> { ws, port, helper: bool, timer }
+    this.socks = new Map();    // port -> { ws, port, helper: bool, timer, ... }
     this.linked = null;        // the sock of the linked helper
     this.proving = null;       // the sock we sent our proof to, until it confirms (sealed 'paired')
-    this.wrongProofs = 0;      // wrong proofs received for the current code
     this.pending = new Map();  // host call id -> { sock, id, timer }
     this._n = 0;
     this._searchStart = 0;
     this._scans = 0;
     this._rescan = null;
-    this.busyPorts = new Set();
+    this._codeTimer = null;
+    this._retryTimers = new Set();
+    this.busyPorts = new Set();      // a helper there is linked to another tab (4409)
+    this.crowdedPorts = new Set();   // a helper there turned this page away for other connections (4429)
+    this.refused = new Set();        // ports this page closed for misbehaving: not scanned again this search
+    this._retries = new Map();       // port -> reconnects after a 4429
+    this.wrongByPort = new Map();    // port -> wrong proofs in this search
   }
 
   view() {
@@ -120,9 +125,15 @@ export class AiLink {
   /** "Link my AI": look for helpers and offer them a fresh code. */
   start() {
     if (this.state === 'linked') return;
+    this._stopSearch();
     this._closeAll(4001, 'search again');
-    this._newCode();
     this.busyPorts.clear();
+    this.crowdedPorts.clear();
+    this.refused.clear();
+    this._retries.clear();
+    this.wrongByPort.clear();
+    this.codesShown = 0;
+    this._newCode();
     this._searchStart = this.now();
     this._scans = 0;
     this._set('searching', '');
@@ -133,14 +144,31 @@ export class AiLink {
   unlink() {
     const was = this.state;
     this._stopSearch();
-    this._closeAll(4100, 'unlinked by the player');
+    this._closeAll(CLOSE_UNLINKED, 'unlinked by the player');
     this.code = null;
     this.client = null;
     this.port = null;
     this._set('off', was === 'linked' ? 'Your AI was unlinked: its game tools now fail until you link it again.' : '');
   }
 
-  _stopSearch() { clearTimeout(this._rescan); this._rescan = null; }
+  /** The game connection ended for good (another tab took over, the world stopped): end the link too. */
+  gameStopped() {
+    const was = this.state;
+    if (was === 'off' || was === 'notfound') return;
+    this._stopSearch();
+    this._closeAll(CLOSE_GAME_STOPPED, 'the game stopped in this tab');
+    this.code = null;
+    this._set(was === 'linked' ? 'lost' : 'off', 'The game stopped in this tab, so the link to your AI was closed. Reload the game to link it again.');
+  }
+
+  _stopSearch() {
+    clearTimeout(this._rescan);
+    this._rescan = null;
+    clearTimeout(this._codeTimer);
+    this._codeTimer = null;
+    for (const t of this._retryTimers) clearTimeout(t);
+    this._retryTimers.clear();
+  }
 
   _closeAll(code, reason) {
     for (const s of [...this.socks.values()]) this._closeSock(s, code, reason, true);
@@ -149,24 +177,53 @@ export class AiLink {
     this._failPending('The AI link was closed.');
   }
 
+  /** A new code, with its own lifetime on this page's clock. */
   _newCode() {
     this.code = newPairingCode(this.random);
-    this.wrongProofs = 0;
+    this.codeAt = this.now();
+    this.codesShown++;
     this.proving = null;
+    for (const s of this.socks.values()) s.revokes = 0;
+    clearTimeout(this._codeTimer);
+    this._codeTimer = setTimeout(() => this._codeExpired(), this.codeTtlMs);
   }
 
-  /** A new code replaces the old one at every helper (each gets a fresh salt). */
+  _codeExpired() {
+    clearTimeout(this._codeTimer);   // also reached from a codeRevoked: never let the old timer fire for the next code
+    this._codeTimer = null;
+    if (this.state !== 'searching' && this.state !== 'waiting') return;
+    if (this.proving) { this._codeTimer = setTimeout(() => this._codeExpired(), CONFIRM_TIMEOUT_MS); return; }   // a pairing is finishing
+    if (this.codesShown >= CODES_PER_SEARCH) {
+      this._stopSearch();
+      this._closeAll(4001, 'stopped waiting');
+      this.code = null;
+      this._set('off', `No AI paired with this tab in ${Math.round((CODES_PER_SEARCH * this.codeTtlMs) / 60000)} minutes, so it stopped waiting. Click "Link my AI" for a new code.`);
+      return;
+    }
+    this._rotate('The previous code expired. Give your AI this new one.');
+  }
+
+  /** A new code replaces the old one at every helper (each gets a fresh run). */
   _rotate(note) {
     this._newCode();
     for (const o of this.socks.values()) if (o.helper && !o.closed) this._offer(o);
-    this._set('waiting', note);
+    if (this.state === 'waiting') this._set('waiting', note);
   }
 
+  /** A pairing run for this helper: fresh salt, our CPace share for the current code. */
   _offer(s) {
-    s.salt = randomB64();
+    const code = this.code;
+    const salt = randomB64();
+    s.salt = salt;
+    s.offerCode = code;
+    s.pake = null;
     s.chan = null;
-    this._send(s, { t: 'offer', salt: s.salt });
-    s.offered = true;
+    s.q(async () => {
+      const pake = await startPake('tab', code, s.nonce, salt);
+      if (s.closed || s.salt !== salt) return;
+      s.pake = pake;
+      if (this._send(s, { t: 'offer', salt, y: pake.y })) s.offered = true;
+    }).catch((err) => console.error('AI link: offer failed', err));
   }
 
   /** Closes one helper socket ourselves. quiet: part of a reset (no state change). */
@@ -184,12 +241,30 @@ export class AiLink {
       this._failPending('The AI link was closed.');
       this._set('lost', 'The helper sent something this page does not accept, so the link was closed. Link again to retry.');
     }
+    if (!quiet) this._helpersLeft();
+  }
+
+  /** Closes a helper socket that misbehaved; its port is not scanned again in this search. */
+  _refuse(s, code, reason, note) {
+    this.refused.add(s.port);
+    this.note = note;
+    this._closeSock(s, code, reason);
+    try { this.onChange(); } catch { /* drawn on the next change */ }
+  }
+
+  /** While waiting: when no helper socket is left, look again. */
+  _helpersLeft() {
+    if (this.state !== 'waiting' || [...this.socks.values()].some((x) => x.helper)) return;
+    this._set('searching', this.note);
+    this._searchStart = this.now();
+    this._scans = 0;
+    if (!this._rescan) this._rescan = setTimeout(() => this._scan(), RESCAN_MS);
   }
 
   _scan() {
     this._rescan = null;
     if (this.state !== 'searching' && this.state !== 'waiting') return;
-    const ports = this.portsFn().filter((p) => !this.socks.has(p));
+    const ports = this.portsFn().filter((p) => !this.socks.has(p) && !this.refused.has(p));
     let left = ports.length;
     const settled = () => {
       if (--left > 0) return;
@@ -203,7 +278,12 @@ export class AiLink {
     if (this.state !== 'searching' && this.state !== 'waiting') return;
     const elapsed = this.now() - this._searchStart;
     if (this.state === 'searching' && elapsed >= SEARCH_MS) {
-      this._set('notfound', this.busyPorts.size ? `A helper answered on port ${[...this.busyPorts].join(', ')} but it is linked to another tab.` : this.note);
+      const why = [];
+      if (this.busyPorts.size) why.push(`A helper answered on port ${[...this.busyPorts].join(', ')} but says it is linked to another tab.`);
+      if (this.crowdedPorts.size) why.push(`A helper on port ${[...this.crowdedPorts].join(', ')} turned this page away because other connections were waiting on it (other game tabs, or another program on this computer).`);
+      this._stopSearch();
+      this.code = null;
+      this._set('notfound', why.length ? why.join(' ') : this.note);
       return;
     }
     // no helper yet: look again, less and less often (each failed port is a console error in the
@@ -214,12 +294,27 @@ export class AiLink {
     }
   }
 
+  /** A helper turned us away (4429: its slots were taken): try that port again a few times. */
+  _retryPort(port) {
+    const n = this._retries.get(port) || 0;
+    if (n >= PORT_RETRIES) return;
+    this._retries.set(port, n + 1);
+    const timer = setTimeout(() => {
+      this._retryTimers.delete(timer);
+      if ((this.state === 'searching' || this.state === 'waiting') && !this.socks.has(port) && !this.refused.has(port)) this._try(port, () => {});
+    }, Math.min(RESCAN_MAX_MS, RESCAN_MS * 2 ** n));
+    this._retryTimers.add(timer);
+  }
+
   _try(port, settled) {
     let ws;
     let done = false;
     const settle = () => { if (!done) { done = true; settled(); } };
     try { ws = this.makeSocket(`ws://127.0.0.1:${port}`); } catch { settle(); return; }
-    const s = { ws, port, helper: false, offered: false, timer: null, closed: false, nonce: null, salt: null, chan: null, q: queue() };
+    const s = {
+      ws, port, helper: false, offered: false, timer: null, closed: false, nonce: null, salt: null, offerCode: null,
+      pake: null, chan: null, q: queue(), revokes: 0, proveBusy: false, winStart: 0, winCount: 0,
+    };
     this.socks.set(port, s);
     // The hello timer starts once the socket is open, never before: while the browser asks the
     // player for local network access (Firefox waits up to 5 minutes), the connection is pending.
@@ -229,8 +324,16 @@ export class AiLink {
     };
     ws.onmessage = (ev) => {
       if (s.closed) return;
+      const t = Date.now();
+      if (t - s.winStart >= 1000) { s.winStart = t; s.winCount = 0; }
+      if (++s.winCount > MAX_MSGS_PER_S) {
+        this._refuse(s, 4429, 'too many messages', `Something on port ${port} sent this page too many messages, so the page stopped talking to it.`);
+        settle();
+        return;
+      }
+      const max = s === this.linked || s.chan ? MAX_INBOUND_CHARS : MAX_UNPAIRED_FRAME_CHARS;
       let msg;
-      try { msg = typeof ev.data === 'string' && ev.data.length <= MAX_INBOUND_CHARS ? JSON.parse(ev.data) : null; } catch { msg = null; }
+      try { msg = typeof ev.data === 'string' && ev.data.length <= max ? JSON.parse(ev.data) : null; } catch { msg = null; }
       if (!isObj(msg)) { this._closeSock(s, 4400, 'invalid message'); settle(); return; }
       this._message(s, msg);
       settle();
@@ -242,6 +345,12 @@ export class AiLink {
       clearTimeout(s.timer);
       this.socks.delete(port);
       if (ev?.code === 4409) this.busyPorts.add(port);
+      if (ev?.code === 4429 && s !== this.linked && (this.state === 'searching' || this.state === 'waiting')) {
+        this.crowdedPorts.add(port);
+        this.note = `The helper on port ${port} turned this page away because other connections are waiting on it (other game tabs, or another program on this computer). The page tries again.`;
+        try { this.onChange(); } catch { /* drawn on the next change */ }
+        this._retryPort(port);
+      }
       if (s === this.proving) {
         // it had our proof but never confirmed: this code is spent, make a new one
         this.proving = null;
@@ -251,13 +360,7 @@ export class AiLink {
         this.linked = null;
         this._failPending('The AI helper went away.');
         this._set('lost', 'The AI helper stopped (the AI client closed it or quit). Link again once your AI client is running.');
-      } else if (this.state === 'waiting' && ![...this.socks.values()].some((x) => x.helper)) {
-        // the only helper we offered our code to went away: look again
-        this._set('searching', '');
-        this._searchStart = this.now();
-        this._scans = 0;
-        if (!this._rescan) this._rescan = setTimeout(() => this._scan(), RESCAN_MS);
-      }
+      } else this._helpersLeft();
     };
     ws.onerror = () => { /* onclose follows */ };
   }
@@ -267,7 +370,8 @@ export class AiLink {
       if (msg.t !== 'hello' || msg.app !== 'erafaber-helper') { this._closeSock(s, 4400, 'not an Erafaber helper'); return; }
       if (msg.v !== LINK_PROTOCOL) {
         this._closeSock(s, 4426, 'other protocol version', true);
-        this.note = `The helper on port ${s.port} is a different version than this page: update it (or reload the game).`;
+        const v = Number.isInteger(msg.v) && msg.v > 0 && msg.v < 1000 ? ` (link protocol ${msg.v}, this page speaks ${LINK_PROTOCOL})` : '';
+        this.note = `Something on port ${s.port} answered as an Erafaber helper of another version${v}: if it is your AI's helper, update it (or reload the game).`;
         return;
       }
       if (!isNonce(msg.nonce)) { this._closeSock(s, 4400, 'bad hello'); return; }
@@ -295,15 +399,21 @@ export class AiLink {
     }
     switch (msg.t) {
       case 'prove':
-        if (!s.offered || typeof msg.mac !== 'string' || msg.mac.length > 64) { this._closeSock(s, 4400, 'unexpected prove'); return; }
-        s.q(() => this._prove(s, msg.mac));
+        if (!s.offered || !isNonce(msg.salt) || !isShare(msg.y) || !isTag(msg.mac)) { this._closeSock(s, 4400, 'unexpected prove'); return; }
+        // one at a time: a real helper waits for our answer before it proves again
+        if (s.proveBusy) { this._refuse(s, 4429, 'one prove at a time', `Something on port ${s.port} sent pairing proofs faster than a helper does, so the page stopped talking to it.`); return; }
+        s.proveBusy = true;
+        s.q(() => this._prove(s, msg));
         return;
       case 'codeRevoked':
-        if (this.state !== 'waiting' || this.proving) return;
-        // one code for every helper: a new one replaces it everywhere
-        this._rotate(msg.reason === 'guesses'
-          ? 'Too many wrong codes were tried, so the code changed. Give your AI this new one (pairing waits a minute).'
-          : 'The previous code expired. Give your AI this new one.');
+        // Not authenticated: it may only make the page offer this connection a fresh run. The code
+        // shown changes on this page's own clock, never because one connection asked.
+        if (this.state !== 'waiting') return;
+        if (++s.revokes > MAX_REVOKES) { this._refuse(s, 4429, 'too many revokes', `Something on port ${s.port} kept asking for new pairing runs, so the page stopped talking to it.`); return; }
+        if (this.proving) return;
+        if (this.now() - this.codeAt >= this.codeTtlMs) { this._codeExpired(); return; }
+        if (msg.reason === 'guesses') this._set('waiting', `The helper on port ${s.port} says too many wrong codes were tried: it takes codes again in a minute. The code has not changed.`);
+        this._offer(s);
         return;
       default:
         // 'paired' and 'tool' only count sealed, after both sides proved the code
@@ -311,31 +421,44 @@ export class AiLink {
     }
   }
 
-  /** A helper proves it knows our code; if so, prove back and wait for its sealed 'paired'. */
-  async _prove(s, mac) {
-    const code = this.code;
-    const salt = s.salt;
-    if (this.state !== 'waiting' || !code || !salt || s.closed) { this._send(s, { t: 'nack' }); return; }
-    const keys = await deriveLink(code, s.nonce, salt);
-    if (s.closed) return;
-    if (this.code !== code || s.salt !== salt || this.state !== 'waiting' || !macEquals(mac, keys.helperMac)) {
-      this._send(s, { t: 'nack' });
-      if (this.code === code && this.state === 'waiting' && !this.proving && ++this.wrongProofs >= MAX_WRONG_PROOFS) {
-        this._rotate('Too many wrong codes were tried, so the code changed. Give your AI this new one.');
+  /** A helper's CPace share and tag: if it used our code, prove back and wait for its sealed 'paired'. */
+  async _prove(s, msg) {
+    try {
+      const pake = s.pake;
+      if (this.state !== 'waiting' || !pake || msg.salt !== s.salt || s.offerCode !== this.code || this.proving || this.linked) {
+        // an answer to an older run, or another helper is finishing: no guess was tested
+        this._send(s, { t: 'nack' });
+        return;
       }
-      return;
-    }
-    if (this.proving || this.linked) { this._closeSock(s, 4001, 'another helper is pairing', true); return; }
-    this.proving = s;
-    s.chan = keys.channel('tab');
-    this._send(s, { t: 'proof', mac: keys.tabMac });
-    clearTimeout(s.timer);
-    s.timer = setTimeout(() => {
-      if (this.proving !== s) return;
-      this._closeSock(s, 4408, 'no confirmation', true);
-      this.proving = null;
-      if (this.state === 'waiting') this._rotate('The pairing did not finish. Give your AI this new code.');
-    }, HELLO_TIMEOUT_MS * 2);
+      s.pake = null;                       // a run is used once
+      let keys = null;
+      try { keys = await pake.finish(msg.y); } catch { keys = null; }
+      if (s.closed) return;
+      const good = !!keys && macEquals(msg.mac, keys.helperMac);
+      if (good && this.state === 'waiting' && s.offerCode === this.code && !this.proving && !this.linked) {
+        this.proving = s;
+        s.chan = keys.channel('tab');
+        this._send(s, { t: 'proof', mac: keys.tabMac });
+        clearTimeout(s.timer);
+        s.timer = setTimeout(() => {
+          if (this.proving !== s) return;
+          this._closeSock(s, 4408, 'no confirmation', true);
+          this.proving = null;
+          if (this.state === 'waiting') this._rotate('The pairing did not finish. Give your AI this new code.');
+          this._helpersLeft();
+        }, CONFIRM_TIMEOUT_MS);
+        return;
+      }
+      this._send(s, { t: 'nack' });
+      // counted per port for the whole search: reconnecting does not buy more guesses
+      const wrong = good ? 0 : (this.wrongByPort.get(s.port) || 0) + 1;
+      if (!good) this.wrongByPort.set(s.port, wrong);
+      if (wrong >= MAX_WRONG_PROOFS) {
+        this._refuse(s, 4429, 'too many wrong proofs', `The helper on port ${s.port} tried ${MAX_WRONG_PROOFS} wrong codes, so the page stopped talking to it. Check the code and click "Link again".`);
+        return;
+      }
+      if (this.state === 'waiting' && !s.closed) this._offer(s);   // a fresh run for the next try
+    } finally { s.proveBusy = false; }
   }
 
   _sealed(s, msg) {

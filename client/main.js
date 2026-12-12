@@ -180,7 +180,7 @@ const net = new Net({
   },
   toolResult(msg) { aiLink?.onToolResult(msg); },
   closed(code) {
-    aiLink?.hostDown();
+    aiLink?.gameStopped();   // for good (net.js does not retry): the AI link ends with it
     if (code === 4000) hud.showBanner('Connection closed: you joined from another tab. Reload the page to play here.');
     else if (!joined) hud.loginError(hud.lastLoginError || 'Could not join.');
     else hud.showBanner(MODE === 'server' ? 'Connection refused by the server. Reload the page.' : 'The world stopped. Reload the page.');
