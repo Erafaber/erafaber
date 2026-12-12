@@ -124,3 +124,9 @@ found while verifying go here too (see CONTRIBUTING.md).
 - **Signalling relays (`scripts/build-site.mjs`).** `connect-src` allows `wss:` to any host (the contract asks for it
   for signalling), which is a wide exfiltration channel. Fix: once the trystero relay hosts are chosen, list
   them explicitly instead of `wss:`.
+
+## Tooling
+
+- **Site build (`scripts/build-site.mjs`).** `--out DIR` removes DIR recursively before building, whatever it
+  is, so a wrong path deletes a folder. Fix: refuse a DIR that is the repository root, outside
+  the repository and the OS temp dir, or not empty without a marker file written by an earlier build.

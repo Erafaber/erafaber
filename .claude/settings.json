@@ -1,0 +1,39 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm test)",
+      "Bash(npm run verify)",
+      "Bash(npm run verify -- *)",
+      "Bash(node scripts/verify/run.mjs *)",
+      "Bash(npm run build:site)",
+      "Bash(node scripts/build-site.mjs)",
+      "Bash(node --check sim/*)",
+      "Bash(node --check server/*)",
+      "Bash(node --check client/*)",
+      "Bash(node --check scripts/*)",
+      "Bash(node --check test/*)"
+    ],
+    "ask": [
+      "Bash(git commit *)",
+      "Bash(git push *)"
+    ],
+    "deny": [
+      "Read(./data/**)",
+      "Read(//**/erafaber-identity*.json)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/no-project-edits.mjs\"",
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}

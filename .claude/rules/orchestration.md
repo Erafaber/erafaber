@@ -1,0 +1,125 @@
+---
+paths:
+  - ".claude/**"
+  - "docs/plan/features.json"
+---
+
+# Orchestrating agents in this repository
+
+How multi-agent work is run here, and the official guidance each rule comes from. Checked on
+2026-12-12 with Claude Code 2.1.346; read the pages again before quoting them. What the session
+that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How work is done").
+
+## The rules
+
+1. **One delivery at a time, tracked in a file.** `docs/plan/features.json` lists the deliveries
+   of the stage with `dependsOn` and `passes`. Take the first one whose dependencies pass.
+   (Effective harnesses for long-running agents: a feature list with a `passes` field, one
+   feature at a time, marked passing only after careful testing.)
+2. **Dependencies are the order of the script.** No task-graph scheduler. A chain per delivery
+   (build → verify → fix); a barrier only where a step needs every earlier result.
+   (Workflows: "A workflow moves the plan into code"; Building effective agents: the simplest
+   solution that works, and its five patterns: chaining, routing, parallelization,
+   orchestrator-workers, evaluator-optimizer.)
+3. **One owner per file per phase.** Every agent's prompt lists the files it owns. Two agents
+   that must write the same file run in sequence, or in separate worktrees
+   (`isolation: 'worktree'`). (Agent teams: "Break the work so each teammate owns a different
+   set of files"; same-file edits belong in one session or in subagents in sequence.)
+4. **Fewer than 10 agents per run**, and deliveries of medium size instead of many tiny tasks.
+   Agents that would need constant back-and-forth are one agent; do not split one piece of work
+   by type ("one agent writes features, another writes tests") into a telephone game.
+   (Workflows: the default size guideline; multi-agent guidance: parallel work buys
+   thoroughness, not speed, at 3 to 10 times the tokens, and verification subagents work.)
+5. **A deterministic check decides.** `npm test` and `npm run verify` are the gate. Verifiers
+   are separate agents that do not edit project files and report evidence (the command, the
+   output, the screenshot they looked at). (Best practices: give Claude a check that returns
+   pass or fail, and ask for evidence.)
+6. **Verifiers in parallel, by area, right after the build**: the scenario writer covers the
+   delivery in the suite and runs it, the play-tester plays it, the code reviewer reads it. All
+   three report problems with a severity and evidence; the only barrier is before the fixer.
+7. **The fix loop is bounded and only for serious problems.** With no serious problem there is
+   no fixer. Otherwise one fixer, one re-check of what changed. Minor problems go to
+   `BACKLOG.md`. If the re-check still finds a serious problem, stop and report instead of
+   looping.
+8. **One workflow per stage of sign-off.** A workflow cannot ask a question mid-run, so the
+   maintainer reads the result of a delivery before the next one starts.
+9. **Each role has its own model and effort**, set in `.claude/agents/*.md` for cost, quality
+   and speed (Anthropic API list prices per million tokens, input / output, on 2026-12-12;
+   on the Anthropic API `opus` is Opus 5.5, `sonnet` Sonnet 5.5, `fable` Fable 5.2):
+
+   | Role | Model | Effort | Why |
+   |---|---|---|---|
+   | `builder` | opus ($4 / $20) | high | Long agentic coding across many files; xhigh costs about 2.5 times as much for about one point more. |
+   | `scenario-writer` | opus ($4 / $20) | medium | Writes the gate that decides the delivery; a lenient or flaky scenario costs more than the extra $0.4. |
+   | `play-tester` | sonnet ($2 / $10) | high | Many browser steps in two engines; a skipped step is a false pass. Sonnet at high is about half of Opus per solved task. |
+   | `code-reviewer` | fable ($8 / $40) | high | Read-only and bounded; Fable finds more defects than Opus at high, and a missed takeover or save loss costs the most. |
+   | `fixer` | opus ($4 / $20) | medium | Targeted changes with the diagnosis and evidence already written. |
+   | `re-checker` | opus ($4 / $20) | medium | A narrow second look at what the fixer touched; the main session runs the suites after. |
+
+   One delivery is about 6 agents, 0.8M tokens, 45 to 50 minutes and $6 to $8 at list prices
+   (estimate from earlier runs, no cache discount). Change a role's model or effort in its file.
+   The one override is `reviewModel: 'opus'` in the workflow args, for deliveries that do not
+   touch `sim/`, identity, saves or the network, or for an account without Fable. Precedence
+   (sub-agents page): a model the script passes, then the file's `model`, then
+   `CLAUDE_CODE_SUBAGENT_MODEL`, then the session model; `CLAUDE_CODE_EFFORT_LEVEL` beats every
+   `effort` field, so unset it before a delivery. There is no general fallback: only an
+   `availableModels` allowlist or a configured fallback chain substitutes another model.
+10. **The launching session checks the result itself** (the list is in `.claude/CLAUDE.md`).
+    An agent's report is a claim. Nothing is committed or pushed by an agent.
+11. **Verifiers do not edit project files.** `.claude/settings.json` runs
+    `.claude/hooks/no-project-edits.mjs` before every Edit, Write and NotebookEdit; it refuses a
+    path inside the repository when the call comes from `play-tester`, `code-reviewer` or
+    `re-checker` (the hook input's `agent_type`), and blocks when it cannot run.
+    `code-reviewer` and `re-checker` also have those tools removed with `disallowedTools`.
+    Checked on 2026-12-12 with probes inside a workflow: a frontmatter hook on a role does NOT
+    fire for agents started with `agentType`, which is why the guard lives in the settings; the
+    settings hook refused a `play-tester` Write inside the repository, and `code-reviewer` and
+    `re-checker` had no Write tool. The role's model and instructions were applied. Neither
+    layer sees Bash, so the instruction in each role and the `git status` check after the run
+    still matter.
+12. **Do not edit a workflow script between a run and its resume** unless you mean to: the
+    first changed `agent()` call and every call after it run again. Scripts cannot use
+    `Date.now()` or `Math.random()`.
+
+## Running a delivery
+
+Pick the first feature in `docs/plan/features.json` whose `passes` is false and whose
+`dependsOn` all pass, then run `/delivery` and describe it; Claude passes the description as
+`args` (documented in the header of `.claude/workflows/delivery.js`). Example:
+
+```text
+/delivery feature: "identity"; owns: "client/identity.js, client/account.js, client/idb-storage.js,
+client/index.html, client/style.css, client/main.js, SPEC.md, NOTES.md"; brief: "1. Generate a key
+pair in the browser on first claim. 2. Export and import buttons with data-testids. 3. A key
+warning until the key is exported. 4. SPEC.md updated for the new auth shape."; scenario: "join with
+a fresh key, export, clear storage, import, same land"
+```
+
+Take the file list and the brief from the stage contract (`docs/plan/stageN.md`). Use
+`skipBuild: true` when the code is already in the working tree. For a delivery of another shape
+(a design study, a migration), write a new script that follows the rules above.
+
+## If a run is interrupted
+
+1. Open `/workflows`. Paused or waiting for a usage limit: press `p` or wait.
+2. Stopped or failed: in the same session, ask Claude to relaunch the delivery workflow with the
+   same args word for word. Finished agents return their saved result; the first changed or
+   failed agent and every one after it run again.
+3. After closing the terminal: `claude --resume`, then the same request. A new session starts
+   the run over.
+4. If the builder stopped mid-edit and you start over, read `git status` first, then add
+   `state: "an interrupted builder left partial work in the tree; finish the brief"` to the
+   same args.
+
+## Sources
+
+- https://code.claude.com/docs/en/workflows
+- https://code.claude.com/docs/en/sub-agents
+- https://code.claude.com/docs/en/hooks
+- https://code.claude.com/docs/en/permissions
+- https://code.claude.com/docs/en/agent-teams
+- https://code.claude.com/docs/en/best-practices
+- https://platform.claude.com/docs/en/about-claude/pricing
+- https://www.anthropic.com/engineering/building-effective-agents
+- https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents
+- https://claude.com/blog/building-multi-agent-systems-when-and-how-to-use-them

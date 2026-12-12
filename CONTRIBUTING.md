@@ -32,11 +32,44 @@ Work is cut into small deliveries, each playable, and follows a loop (see the "D
 process" section of `docs/DESIGN.md`):
 
 1. **Build** the change.
-2. **Verify** it with the permanent suites (`npm test`, `npm run verify`), by area: rules and
-   simulation, network and MCP, browser and visuals, code review.
+2. **Verify** it with the permanent suites (`npm test`, `npm run verify`) and three checks in
+   parallel: a scenario of the suite that covers the delivery, a play-test in real browsers,
+   and a code review.
 3. **Fix** serious problems and repeat the verification.
 4. Minor problems do not block a delivery: add them to [BACKLOG.md](BACKLOG.md) with the area, the
    problem and a suggested fix.
+
+### Working with Claude Code
+
+The repository shares its Claude Code setup in `.claude/`:
+
+- `.claude/CLAUDE.md`: the project instructions every session loads.
+- `.claude/rules/orchestration.md`: how multi-agent work is run here, with the official
+  guidance each rule comes from.
+- `.claude/agents/`: the roles of the loop (`builder`, `scenario-writer`, `play-tester`,
+  `code-reviewer`, `fixer`, `re-checker`), each with its own model and effort.
+- `.claude/hooks/`: a guard that refuses the verifier roles' file-tool edits inside the
+  repository (not shell commands; see rule 11 for what is confirmed).
+- `.claude/workflows/delivery.js`: the loop as a reusable workflow, run as `/delivery`. An
+  example, what the result means and how to resume an interrupted run are in
+  `.claude/rules/orchestration.md`.
+- `.claude/settings.json`: shared permissions and the hook. Personal settings go in
+  `.claude/settings.local.json`, which is git-ignored.
+
+Agents never commit or push; a person reads the result of each delivery first.
+
+To run a delivery you need dynamic workflows (on Pro, turn them on in `/config`), a Chromium
+for the browser scenarios (`scripts/verify/README.md`), and permission for the agents to edit
+files without asking (auto or accept-edits mode), or the run stalls on prompts. An account
+without the `fable` model passes `reviewModel: 'opus'`. A delivery costs about $6 to $8 of
+tokens at API list prices.
+
+Everything in `.claude/` runs on the machine of whoever starts Claude Code here: hooks are
+commands, and the allowed `npm test` and `npm run verify` run whatever `package.json`, `test/`
+and `scripts/` contain. Folder trust is keyed on the repository root, so a branch checked out in
+a clone you already trust gets all of it without a new prompt. Before running Claude Code or
+npm on someone else's branch, read its diff of `.claude/`, `.mcp.json`, `package.json`, `test/`
+and `scripts/`.
 
 ## The contract files
 

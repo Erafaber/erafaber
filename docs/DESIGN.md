@@ -119,7 +119,7 @@ Work is done by specialised agents, each with its own model and effort, in a bui
 → fix loop:
 
 - A permanent verification suite lives in the repository (`npm test`, `npm run verify`).
-- Verifiers run in parallel by area (rules and simulation, network and MCP, browser and
-  visuals, code review).
+- Verifiers run in parallel: a scenario of the suite that covers the delivery, a play-test in
+  real browsers, and a code review (`.claude/rules/orchestration.md`).
 - The loop repeats only for serious problems. Minor ones go to `BACKLOG.md`.
 - Work is cut into small deliveries, each playable.
