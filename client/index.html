@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mundo IA</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%223%22 fill=%22%2339f0c8%22/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three/three.module.js",
+        "three/addons/": "/vendor/three-addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="game"></div>
+  <div id="labels"></div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="hud-top-left" class="panel">
+      <div class="me-row">
+        <span id="me-swatch" class="swatch"></span>
+        <span id="me-name">—</span>
+        <span id="me-plot" class="muted"></span>
+      </div>
+      <div class="hp-bar"><div id="hp-fill"></div><span id="hp-text">100</span></div>
+      <div class="stats">
+        <span title="Abates">⚔ <b id="st-kills">0</b></span>
+        <span title="Mortes">☠ <b id="st-deaths">0</b></span>
+        <span title="Pontos">★ <b id="st-score">0</b></span>
+      </div>
+      <div id="location" class="muted"></div>
+      <!-- no painel do canto, para não cobrir a placa do terreno ao norte -->
+      <button id="btn-ai" class="btn btn-accent">✦ Conectar minha IA</button>
+    </div>
+
+    <div id="hud-top-right">
+      <div id="scoreboard" class="panel">
+        <div class="panel-title">Placar</div>
+        <table><thead><tr><th>Jogador</th><th title="Abates">⚔</th><th title="Mortes">☠</th><th title="Pontos">★</th></tr></thead>
+          <tbody id="score-body"></tbody></table>
+      </div>
+      <div id="killfeed"></div>
+    </div>
+
+    <div id="toasts"></div>
+
+    <div id="chat">
+      <div id="chat-log"></div>
+      <input id="chat-input" maxlength="200" placeholder="Enter para conversar…" autocomplete="off">
+    </div>
+
+    <div id="minimap-wrap" class="panel">
+      <canvas id="minimap" width="200" height="200"></canvas>
+    </div>
+
+    <div id="help" class="muted">WASD mover · mouse mira · clique atira · roda: zoom · Enter: chat</div>
+
+    <div id="death" class="hidden">
+      <div class="death-title">Você foi abatido</div>
+      <div id="death-by" class="death-sub"></div>
+      <div id="death-timer" class="death-timer">3</div>
+    </div>
+
+    <div id="conn" class="hidden">Reconectando…</div>
+  </div>
+
+  <!-- Tela de entrada -->
+  <div id="login" class="overlay">
+    <div class="login-card">
+      <div class="logo">MUNDO<span>IA</span></div>
+      <p class="tagline">Um mundo aberto PvP onde cada jogador constrói o próprio terreno com a sua IA.</p>
+      <form id="login-form">
+        <label for="name-input">Seu nome</label>
+        <input id="name-input" maxlength="20" placeholder="Ex.: Ana" autocomplete="off" required>
+        <button class="btn btn-accent btn-big" type="submit">Entrar no mundo</button>
+      </form>
+      <div id="login-error" class="error"></div>
+      <div id="login-resume" class="muted"></div>
+    </div>
+  </div>
+
+  <!-- Painel Conectar minha IA -->
+  <div id="ai-panel" class="overlay hidden">
+    <div class="ai-card">
+      <button class="close" id="ai-close" aria-label="Fechar">×</button>
+      <h2>Conectar minha IA</h2>
+      <p class="muted">Sua IA constrói no <b>seu terreno</b> pelo servidor MCP do jogo. Use o token abaixo — ele é a sua identidade, não compartilhe.</p>
+
+      <div class="field">
+        <div class="field-head"><span>Seu token</span>
+          <span><button class="btn btn-small" id="token-toggle">Mostrar</button>
+          <button class="btn btn-small" data-copy="token">Copiar</button></span></div>
+        <code id="ai-token" class="code"></code>
+      </div>
+
+      <div class="field">
+        <div class="field-head"><span>Claude Code</span><button class="btn btn-small" data-copy="claude">Copiar</button></div>
+        <pre id="cmd-claude" class="code"></pre>
+      </div>
+
+      <div class="field">
+        <div class="field-head"><span>Codex CLI</span><button class="btn btn-small" data-copy="codex">Copiar</button></div>
+        <pre id="cmd-codex" class="code"></pre>
+        <div class="hint">O Codex lê o token de uma variável de ambiente (<code>--bearer-token-env-var</code>). Mantenha o <code>export</code> no seu shell.</div>
+      </div>
+
+      <div class="field">
+        <div class="field-head"><span>Outros clientes MCP (JSON <code>mcpServers</code>)</span><button class="btn btn-small" data-copy="json">Copiar</button></div>
+        <pre id="cmd-json" class="code"></pre>
+        <div class="hint">Se o cliente não aceitar cabeçalhos, use a URL com token: <code id="url-token"></code></div>
+      </div>
+
+      <div class="field">
+        <div class="field-head"><span>Ideias de pedidos para a sua IA</span></div>
+        <ul class="examples">
+          <li>“Construa um castelo com torres e dois guardas.”</li>
+          <li>“Faça um labirinto de pedra com um prêmio de 50 pontos no centro.”</li>
+          <li>“Crie um lago com uma ilha no meio e um slime amigável que diz olá.”</li>
+          <li>“Monte uma arena com lava nas bordas e uma zona de cura no meio.”</li>
+          <li>“Deixe meu personagem um robô dourado com coroa.”</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/main.js"></script>
+</body>
+</html>
