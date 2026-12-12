@@ -78,7 +78,7 @@ The handlers are today's `mcp.js` tool bodies (including `analyze`, `worldOvervi
   `{t:'join', name, pub, sig, host}` where `sig` signs `"erafaber-join:" + host + ":" + nonce`
   (`joinText(host, nonce)`). `host` is the host the client believes it joins, known on its own
   and never taken from the host: the `host` of the WebSocket URL it opened (`location.host` for
-  the page's own server), the host key from the invite for a peer world. The host refuses a
+  the page's own server), `local:<worldId>` for the world in the tab. The host refuses a
   `host` that is not one of its own `hostIds`. This stops a malicious host from relaying another
   world's nonce to a victim and forwarding the victim's signature there.
 - `sim/auth.js`: `createAuth()` → `{ newNonce(rng) , verifyJoin({pub, sig, nonce, hostId}) → Promise<boolean> }`
@@ -106,10 +106,19 @@ transport = { hostId, open(): Promise<void>, send(msg) → bool, close(), onMess
   loads the save into memory, then `read()` / `write(text)` / `backup(suffix)` behave like
   `memoryStorage` (synchronous for `World`), with atomic single-writer writes to IndexedDB in
   the background and `flush()`.
-- `PeerTransport(invite)`: a `GameHost` in another player's tab, over a peer link.
-  The peer link itself is behind a small interface with two providers: `trystero`
-  (WebRTC, public signalling relays) and `broadcast` (BroadcastChannel between tabs of the
-  same browser: for tests and local demos, no network).
+- `RelayLink` (`client/relay-link.js`): how tabs reach each other. Tabs never connect to each
+  other directly (`docs/DESIGN.md`, "The network"): every message goes through a relay, and
+  WebRTC must not be initialised anywhere (the page and the workers remove
+  `RTCPeerConnection`; the site build fails if the name appears in `dist/`). A link joins
+  *rooms* by name (hashes, never readable names) and may hold several at once. Two providers
+  behind one interface: `broadcast` (BroadcastChannel between tabs of one browser: tests and
+  the verification suite, no network) and `relay` (WebSocket to relays that speak a small
+  subset of the Nostr relay protocol: ephemeral events, subscriptions as rooms). The same
+  provider talks to the project's relay function on Cloudflare and, as a reserve, to public
+  relays; the page tells the player when it is on the reserve, because those operators see
+  the player's address. Every message is signed by a land key with domain separation (never
+  usable as a join or in another room), bounded in size and rate, and messages from keys the
+  chain does not know are not listened to.
 
 The worker drives ticks from its own timer with bounded catch-up; a hidden or throttled
 tab simply falls behind and catches up (the simulation is deterministic and fast). One tab

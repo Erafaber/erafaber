@@ -23,13 +23,12 @@ Everything in the repository is in English, including the game's interface.
 
 ## Architecture (decided, not built yet)
 
-**Hosting.** Only a static site on Cloudflare Pages; the source lives on GitHub. Nothing
-else is hosted by the project.
+**Hosting.** A static site on Cloudflare Pages, plus one serverless function on Cloudflare
+that only passes messages between players (see "The network"). The source lives on GitHub.
+The project runs no machine and nothing that decides anything in the game.
 
-**The browser tab is the node.** The site serves the client and the whole simulation. Tabs
-connect to each other peer to peer (WebRTC; public signalling relays run by third parties).
-A player who can reach at least one other player is in: signed blocks and commands are
-relayed from tab to tab.
+**The browser tab is the node.** The site serves the client and the whole simulation.
+Tabs exchange signed blocks and commands through relays, never directly (see "The network").
 
 **Ledger of signed commands, re-execution.** Orders, builds, crafting, trades, land
 claims, invention proposals and verdicts are commands signed by the land's key and ordered
@@ -75,10 +74,9 @@ requires every node to update together.
 
 ## One world, one continuous map (decided, not built yet)
 
-Decided on 2026-12-12 after two specialist studies. There is a single world for everyone.
-The earlier idea of many small worlds of 24 lands, each hosted by a tab and joined by
-invitation, is not the destination: a world hosted by one tab survives only as a *practice
-world*, and nothing in it carries over to the World.
+Decided on 2026-12-12 after three specialist studies. There is exactly one world, for
+everyone. No private worlds, no practice worlds, no invite links: whoever opens the site
+joins the World.
 
 **What the player sees.** One map with no borders, walls or loading edges. Settlers walk,
 gather, trade and raid up to 3 plots from their own land, across any internal division,
@@ -127,6 +125,46 @@ the site.
 
 **Not designed yet.** The network between tabs at this scale, the detail of the order
 blocks, phones, rule upgrades, and measurements in real browsers.
+
+## The network (decided, not built yet)
+
+**No player learns another player's IP address.** Browsers never connect to each other:
+WebRTC is not used, and the build fails if it appears. Every message goes through a relay.
+
+**Who does see an IP.** Someone on the path always does; the choice is who. The site is
+served by Cloudflare, which sees every visitor's address anyway, so messages pass through
+a serverless function on Cloudflare: no new party sees it. The function only forwards
+messages; it holds no game state and decides nothing. If it is down or blocked, the game
+falls back to public relays run by volunteers (the Nostr network) and tells the player
+that those operators then see the address. Other players can still see a land's public key
+and when it is active.
+
+**What crosses the relays.** Signed commands and blocks, not the state of the world: every
+tab re-runs the world from the commands. Only messages from lands registered on the chain
+are listened to, so strangers cannot flood a room.
+
+## The test phase of the World (decided, not built yet)
+
+The World goes live before the cross-checking of the continuous map exists, and says so.
+
+- **Start.** The constants of the start (map seed, start time, version of the rules) are
+  fixed in the site. The first player to connect writes block 1. Nobody can start a second
+  world.
+- **One chain.** One block a second, holding signed orders and a hash of the state. If two
+  continuations appear, the one with recent activity from more of the older lands wins and
+  every tab moves to it by itself. After a network split the smaller side loses its last
+  minutes; "never goes back in time" holds only once the cross-checking exists.
+- **Keeper.** One connected player orders the blocks for 60 s, then the role passes by lot;
+  a silent keeper is replaced after 3 s.
+- **Size.** 24 lands, a new one every 10 minutes, the plot drawn by lot. When the map is
+  full, newcomers watch until the endless map arrives.
+- **Nobody online.** The World sleeps, kept in every player's browser, and wakes with the
+  next player.
+- **Rule fixes do not reset the World.** New rules take effect at an agreed block and every
+  tab switches together.
+- **What is not prevented in this phase**, and players are told: one person can take many
+  lands; the keeper can censor for its 60 s and bias the draw; a fresh tab can be shown a
+  false state. Orders apply about a second late.
 
 ## Open-ended inventions (decided, not built yet)
 

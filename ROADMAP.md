@@ -18,9 +18,11 @@ Done: the game is a static site; the whole simulation runs in the tab and is sav
 browser; the player's key is generated in the browser and can be exported; the player's AI
 reaches the tab through a helper that the AI client launches.
 
-Left: a *practice world* (one tab hosts, friends join by invite link; nothing in it carries
-over to the World), measurements of the network between real browsers, and the site published
-on Cloudflare Pages.
+Left, in this order (`docs/plan/features.json`): the link between tabs through relays, with
+no direct connection; the relay function on Cloudflare with public relays as a reserve; the
+solo game running on its own chain of signed commands; the World in its test phase (one world
+of 24 lands for everyone, `docs/DESIGN.md`, "The test phase of the World"); the player's AI
+inside the World; the site published.
 
 ## Stage 3 — one world, one continuous map
 
