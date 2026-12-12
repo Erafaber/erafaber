@@ -1,6 +1,8 @@
 // Market: offers with escrow and saved blueprints (contract: SPEC.md, "server/market.js").
-// Pure game logic; the host (World) provides stock, caps and names.
-import { EventEmitter } from 'node:events';
+// Pure game logic; the host (World) provides stock, caps, names and the game time.
+// Simulation module: no Node imports, no wall clock (see NOTES.md "Determinism").
+import { Emitter } from './emitter.js';
+import { cosSinDeg, idCmp, strCmp, trimWs } from './world-geom.js';
 import {
   MATERIALS, SHAPES, PART, PART_MATERIALS, partCost, bagValidate, bagHas, bagMissing, bagAdd, bagSub, bagTotal, bagText,
 } from './rules.js';
@@ -21,7 +23,7 @@ const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 
 function cleanName(name, label) {
   if (typeof name !== 'string') throw new Error(`${label} must be a string`);
-  const s = name.trim();
+  const s = trimWs(name);
   if (!s) throw new Error(`${label} must not be empty`);
   if (s.length > MARKET.NAME_MAX) throw new Error(`${label} must have at most ${MARKET.NAME_MAX} characters`);
   return s;
@@ -52,8 +54,7 @@ function cleanParts(parts) {
       rot, gate: !!p.gate, color: p.color ?? null,
     };
     // Rotated footprint extent (yaw in degrees).
-    const r = (rot * Math.PI) / 180;
-    const c = Math.abs(Math.cos(r)), s = Math.abs(Math.sin(r));
+    const cs = cosSinDeg(rot), c = Math.abs(cs.c), s = Math.abs(cs.s);
     const hx = (part.sx * c + part.sz * s) / 2, hz = (part.sx * s + part.sz * c) / 2;
     minX = Math.min(minX, part.x - hx);
     minZ = Math.min(minZ, part.z - hz);
@@ -73,7 +74,7 @@ function costOf(parts) {
 const summary = (bp) => ({ id: bp.id, name: bp.name, author: bp.author, ownerId: bp.ownerId, partCount: bp.partCount, cost: { ...bp.cost } });
 const brief = (bp) => ({ id: bp.id, name: bp.name, partCount: bp.partCount, cost: { ...bp.cost } });
 
-export class Market extends EventEmitter {
+export class Market extends Emitter {
   constructor(host) {
     super();
     this.host = host;
@@ -177,7 +178,7 @@ export class Market extends EventEmitter {
     const offer = {
       id: this.host.newId('offer'), sellerId: playerId, sellerName: this.host.getName(playerId),
       give: { items, blueprints: bps.map(clone) }, want: { items: want },
-      toId, to: toName, createdAt: Date.now(),
+      toId, to: toName, createdAt: typeof this.host.time === 'function' ? this.host.time() : 0,   // game time in seconds
     };
     this.offers.set(offer.id, offer);
     if (Object.keys(items).length) this.host.stockChanged(playerId);
@@ -264,13 +265,13 @@ export class Market extends EventEmitter {
    */
   seizeEscrow(playerId, max) {
     const mine = [...this.offers.values()].filter((o) => o.sellerId === playerId && Object.keys(o.give.items).length)
-      .sort((a, b) => a.createdAt - b.createdAt);
+      .sort((a, b) => (a.createdAt - b.createdAt) || idCmp(a.id, b.id));
     if (!mine.length || !(max > 0)) return {};
     const pool = {};
     for (const o of mine) bagAdd(pool, o.give.items);
     const take = {};
     let room = max;
-    for (const k of Object.keys(pool).sort((a, b) => (MATERIALS[b].tier - MATERIALS[a].tier) || (pool[b] - pool[a]))) {
+    for (const k of Object.keys(pool).sort((a, b) => (MATERIALS[b].tier - MATERIALS[a].tier) || (pool[b] - pool[a]) || strCmp(a, b))) {
       if (room <= 0) break;
       const n = Math.min(room, pool[k]);
       take[k] = n; room -= n;

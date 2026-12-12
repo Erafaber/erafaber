@@ -1,13 +1,14 @@
-// In-process helpers: a World without persistence, advanced with world.tick at a fixed dt.
+// In-process helpers: a World without persistence, advanced one fixed tick (1/TICK_HZ s) at a time.
 import { World } from '../../../server/world.js';
-import { plotOrigin } from '../../../server/config.js';
+import { CONFIG, plotOrigin } from '../../../server/config.js';
 
-export const DT = 0.1;
+/** Game seconds per tick. world.tick() takes no dt: it always advances whole ticks of this length. */
+export const DT = 1 / CONFIG.TICK_HZ;
 
 /** Advances the world `seconds` of game time. `each(time)` runs after every tick; returning true stops early. */
-export function advance(w, seconds, each = null, dt = DT) {
-  for (let i = 0, n = Math.round(seconds / dt); i < n; i++) {
-    w.tick(dt);
+export function advance(w, seconds, each = null) {
+  for (let i = 0, n = Math.round(seconds / DT); i < n; i++) {
+    w.tick();
     if (each && each(w.time) === true) return true;
   }
   return false;

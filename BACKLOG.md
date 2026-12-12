@@ -64,3 +64,34 @@ found while verifying go here too (see CONTRIBUTING.md).
 - **Hover tooltip (`client/units.js`).** A hover tooltip over a tree that becomes a stump stays on screen with
   "Tree · 0/8 Wood / Right-click: Gather Wood" until the mouse moves. Fix: refresh the tooltip when the
   hovered node changes, and drop the gather hint for depleted nodes.
+
+## Determinism
+
+- **Storage adapter (`server/storage.js`).** `memoryStorage` is documented "for tests and browsers" but cannot
+  be imported in a page, because storage.js imports `node:fs` and `node:path` at the top (Chromium:
+  "Failed to fetch dynamically imported module .../server/storage.js", `chromiumStorageJs` metric). The
+  simulation never imports it, so determinism is not affected. Fix: move `memoryStorage` to a module with no
+  imports and re-export it from storage.js.
+- **Engines (`scripts/verify/scenarios/determinism.mjs`).** The cross-engine check has run only on V8 (Node and
+  Chromium); Firefox and WebKit builds are not cached, so SpiderMonkey and JavaScriptCore have never run dmath or
+  the scripted game, although DESIGN.md lists Firefox as a full node. Fix: install a Playwright Firefox (and
+  WebKit) build where verify runs, or fail when Firefox is missing.
+- **Hashing numbers (`server/world.js`).** `canonicalJson` and the save write numbers with `JSON.stringify`
+  (Number::toString). The spec only recommends (NOTE 2) which last digit to choose when several round-trip, so
+  two engines could print the same double differently; V8, SpiderMonkey and JavaScriptCore all pick the closest
+  today. -0 and +0 also hash alike (no behaviour-relevant -0 is reachable). Fix, if wanted: hash numbers as
+  little-endian float64 bytes through a DataView instead of decimal text.
+- **Pending notifications (`server/world.js`).** `_plotDirty`, `_landDirty`, `_nodesDirty` and `_hpDirty` are not
+  saved; index.js saves every 10 s of wall time, so a save right after a command and before the next tick loses
+  that tick's 'plot'/'land'/'nodes'/'hp' events after a restart. State hashes stay equal, event streams differ;
+  clients are unaffected (full state on join). Fix: save the pending sets (they are ids) or flush them at save time.
+- **Default tokens (`server/world.js`).** The default `newToken` counter lives in a constructor closure keyed on
+  the constructor seed; after a save, a reclaim and a reload it restarts at 0, so `_freshToken` can hand a
+  dropped player's old token (`token-<seed>-1`) to a new player. index.js injects `crypto.randomUUID`, so only
+  tests and future browser hosts are affected; seed-derived tokens are not secrets anyway. Fix: stage 2 needs
+  keys generated outside the simulation; until then, derive the default from `nextId` or save the counter.
+- **Presence as input (`server/world.js`).** `online`, `offlineAt`, `lastSeen` and `lastTouch` are hashed
+  (correctly: they drive truce and reclaim), but `setOnline`/`touch` come from each host's own WebSocket and MCP
+  connections. Nodes agree only if presence changes reach every node as tick-stamped inputs. Fix: write this
+  into the stage 2 input contract (presence, the startup "everyone offline" step and `setReclaimRules` are
+  logged commands).

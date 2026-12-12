@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { stopLiveServer } from './lib/live.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const ORDER = ['economy', 'production', 'building', 'combat', 'market', 'live', 'browser'];
+const ORDER = ['economy', 'production', 'building', 'combat', 'market', 'determinism', 'live', 'browser'];
 const TIMEOUT_S = { browser: 120, live: 90 };   // per scenario; everything else gets 90 s
 
 function parseArgs(argv) {
@@ -55,7 +55,7 @@ async function main() {
   const outDir = path.resolve(args.out || process.env.ERAFABER_VERIFY_OUT
     || path.join(os.tmpdir(), 'erafaber-verify', new Date().toISOString().replace(/[:.]/g, '-')));
   fs.mkdirSync(outDir, { recursive: true });
-  const ctx = { outDir, log: (...a) => console.log('   ', ...a) };
+  const ctx = { outDir, browser: args.browser, log: (...a) => console.log('   ', ...a) };
   console.log(`Erafaber verify: ${names.join(', ')}\noutput folder: ${outDir}\n`);
 
   const results = [];

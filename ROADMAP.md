@@ -8,13 +8,9 @@ Each stage ends playable. The reasons behind the choices are in `docs/DESIGN.md`
 - Market with escrow and blueprints; raids, walls, gates, ballistas, truce.
 - Hunger, thirst and tiredness; ponds, wells, planting.
 - MCP server so each player's own AI can build and run the land.
-
-## Stage 1 — deterministic, portable core
-
-The simulation gives the same result on every machine and runs in a browser as well as in
-Node: fixed tick, no wall clock, counted pathfinding budget, own trigonometry, full
-serialisation of unit state, storage behind an adapter. A test compares state hashes across
-runs and engines.
+- Deterministic, portable simulation core: fixed tick, no wall clock, own trigonometry, full
+  state saved and hashed. The same scripted game gives the same state hash in Node, after a
+  save and load, and in Chromium (`npm run verify`). Firefox and WebKit are not tested yet.
 
 ## Stage 2 — static site, players connect directly
 

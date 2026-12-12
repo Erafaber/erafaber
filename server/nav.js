@@ -9,8 +9,9 @@
 // `gateBy[owner][i]` counts the gate shapes of that owner. A cell with solid 0 is passable for
 // `owner` when every gate covering it belongs to that owner (gateBy[owner][i] === gate[i]).
 
+import { cosSinDeg } from './world-geom.js';
+
 const SQRT2 = Math.SQRT2;
-const DEG = Math.PI / 180;
 
 export class NavGrid {
   constructor({ size, cell = 0.5 }) {
@@ -86,8 +87,7 @@ export class NavGrid {
       minX = s.x - r; maxX = s.x + r; minZ = s.z - r; maxZ = s.z + r;
     } else {
       hx = s.hx + inflate; hz = s.hz + inflate;
-      const a = (s.rot || 0) * DEG;
-      cos = Math.cos(a); sin = Math.sin(a);
+      ({ c: cos, s: sin } = cosSinDeg(s.rot || 0));
       const ex = Math.abs(cos) * hx + Math.abs(sin) * hz;
       const ez = Math.abs(sin) * hx + Math.abs(cos) * hz;
       minX = s.x - ex; maxX = s.x + ex; minZ = s.z - ez; maxZ = s.z + ez;
@@ -225,7 +225,7 @@ export class NavGrid {
 
     // Straight line: no search needed.
     if (!toBlocked && this._lineClear(from.x, from.z, to.x, to.z, by)) {
-      return { points: [{ x: to.x, z: to.z }], reached: true };
+      return { points: [{ x: to.x, z: to.z }], reached: true, expanded: 0 };
     }
 
     if (++this.gen >= 0xfffffff0) { this.seen.fill(0); this.closed.fill(0); this.gen = 1; }
@@ -310,7 +310,7 @@ export class NavGrid {
     } else if (pts.length === 1) {
       pts.push({ x: startPt.x, z: startPt.z });                          // nowhere to go
     }
-    return { points: this._smooth(pts, by), reached };
+    return { points: this._smooth(pts, by), reached, expanded };
   }
 
   _smooth(pts, by) {

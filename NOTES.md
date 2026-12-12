@@ -4,7 +4,7 @@ One line per decision the spec leaves open. Newest areas last.
 
 - market: a blueprint offer stores a snapshot, so the seller may delete the original; limits 50 blueprints per player, MAX_BLUEPRINTS_PER_OFFER (3) per offer; a gift (empty want) requires `to`; empty give with non-empty want is allowed (request); host.newId must not collide with ids after load().
 - mcp: tool inputs are snake_case (unit_ids, dry_run, node_id, station_id, blueprint_id, offer_id, plot_id); the mapping to world.js camelCase is done in mcp.js. remove_parts passes `box` to world.removeParts as {x1,z1,x2,z2,y1?,y2?} in local coordinates (min/max corners, parts whose bounding-box centre is inside); order_units sends world orders {type:'gather',nodeId}, {type:'raid',plotId}, {type:'attack',target:{kind,id,plotId?}}. Market tools call world.market directly (create/accept/cancel/list); get_land derives units/nodes from world.dynamicState()/staticState() filtered by plotId and converts them to local coordinates.
-- index.js: WS market ops are {t:'market', op:'offer', give, want, to?} and {op:'accept'|'cancel', offerId}; /api/health landsFree counts plots with ownerId==null && !public (public flag assumed); reclaimIdlePlots is called only if world defines it.
+- index.js: WS market ops are {t:'market', op:'offer', give, want, to?} and {op:'accept'|'cancel', offerId}; /api/health landsFree counts plots with ownerId==null && !public (public flag assumed); the idle-land reclaim runs inside `World._step` once per game minute (see Determinism: reclaim).
 - nav.js: `findPath` points exclude `from`, always hold >=1 point and end at `to` exactly when reached; a blocked `to` (e.g. a tree) leads to the nearest free point with `reached:false`. Shape rotation follows three.js yaw (local +x -> world (cos,-sin)); `gateOf` is compared as a string; a cell is covered when its centre is inside the shape grown by `inflate`.
 - world: rotation is three.js yaw like nav.js (local +x -> world (cos,-sin)); a part's footprint is its rotated bounding box for every shape (cylinder/sphere included) in all checks (bounds, support overlap, collisions). Support needs a positive-area footprint overlap and |y - top| <= SUPPORT_GAP; the top of every shape (wedge too) is y+sy.
 - world: "not overlap the stockpile spot at ground level" applies to solid parts (span overlapping (SOLID_MIN_Y, SOLID_MAX_Y)); floors and roofs may cover it. Solid parts may not overlap units (any land) standing on the plot, nodes (radius max(r, 0.3)) or stations (any, traps included). Stations may not overlap the stockpile circle, solid parts, other stations, nodes, or (if solid) units.
@@ -14,7 +14,7 @@ One line per decision the spec leaves open. Newest areas last.
 - world: planted trees start as saplings (amount 0) and become full after regrowS. A depleted node's gather order switches only to nodes of the same type within 14 on the same plot (or among wild nodes for a wild node, plotId null). saveBlueprint stores y relative to the lowest part (min y -> 0) and returns {id,name,author,partCount,cost}; placeBlueprint x,z is the local min corner after rotation.
 - world: ranged units need a clear line (no solid part) to shoot a unit; against a part/station they may fire when the first part in the way belongs to the target land (the shot damages that part). Shots hit only units of the target's land, stop at any solid part and damage it only if it belongs to the target's land. Melee needs no line of sight.
 - world: equipUnit needs the settler on its own land; dismissUnit returns carry+weapon to stock on its land, else drops them as loot. A move/guard order for a dog outside its land, and move/gather/raid/home for a ballista, are skipped (orderUnits → {ordered, skipped:[{id,reason}]}; throws if none could take it). Raids grab once then go home and idle. Truce: units of the land that are not idle on it get a 'home' order; they never start fights while in truce but still retaliate.
-- world: presence uses game time (world.time, persisted). join() marks the player online. Events: 'destroyed' and 'kill' also carry byPlotId; 'land' and 'nodes' are batched per tick / microtask; 'plot' debounced 100 ms. A non-v2 save is renamed to `<dataFile>.v1.bak`.
+- world: presence uses game time (world.time, persisted). join() marks the player online. Events: 'destroyed' and 'kill' also carry byPlotId; 'land', 'nodes', 'hp' and 'plot' are collected and emitted at the end of the next tick (at most one 'plot' per plot per tick; no timers). A non-v2 save is moved aside with `storage.backup('.v1.bak')`, an unreadable one with `.corrupt`.
 - client: the welcome carries no CONFIG, so the client derives GRID from plots.length and WILD from worldSize and assumes PLOT_SIZE 24 (SPEC "Map"); the crater is `plot.public` or the centre index. Part/station `rot` is drawn with the world/nav convention (three.js yaw, rotation.y = rot in radians).
 - client: WS commands sent: station x/z are local land coordinates; equip sends one {t:'equip'} per unit (weapon null = unequip); a group move/guard is sent as one order per unit spread around the clicked point; market offer sends only non-empty `give.items`/`give.blueprints`/`want.items`. Gather/raid go only to settlers, move/home skip ballistas. Chat is shown from {t:'event', kind:'chat', name, text}.
 - client: unit states translated for the UI: idle, walking, harvesting, hauling, full, fighting, guarding, raiding, blocked (unknown words are shown as-is). `land.housing` is read as the settler capacity (number).
@@ -31,18 +31,97 @@ One line per decision the spec leaves open. Newest areas last.
 - pass 2 units: a shot fired at a unit homes in on it every sub-step (still stopped by solid parts); its range gets the extra flight a fleeing target needs. Raid notices name materials in lowercase.
 - pass 2 market: MAX_BLUEPRINTS_PER_OFFER 3; MAX_STORED_PARTS 3000 blueprint parts per player, counting own blueprints and the snapshots in its open offers (checked on save, offer and accept). index.js only runs own COMMANDS keys (Object.hasOwn).
 - pass 3 world: moving the stockpile (set_land_info) is refused while a foreign unit is on the land or within STOCKPILE_MOVE.FOREIGN_NEAR (12) of it (foreign settlers only, not those standing on their own land), for AFTER_ATTACK_S (60) game seconds after the land was raided or hit (part, station, or own unit on it), and within COOLDOWN_S (120) of the previous move; moving it to the same spot is not a move. player.attackedAt/stockpileMovedAt are game time and persisted.
-- pass 3 reclaim: reclaimIdlePlots(ms, {builtMs}) frees empty lands after `ms` of game time (as before) and built lands after builtMs (RECLAIM.BUILT_MS = 7 days; index.js: IDLE_BUILT_PLOT_DAYS) of real time offline. Real time = player.lastSeenAt (epoch ms; set on connect/disconnect and MCP calls, saved as "now" for online players, defaulted to load time for older saves). When no land is free, join() frees the land of the offline player away longest if that is >= RECLAIM.FULL_MIN_MS (24 h). World takes an optional `now` clock for tests. A player counts as present while online or within 5 min of an MCP call.
+- pass 3 reclaim: reclaimIdlePlots(ms, {builtMs}) frees empty lands after `ms` and built lands after builtMs (RECLAIM.BUILT_MS = 7 days; index.js: IDLE_BUILT_PLOT_DAYS) offline. Since stage 1 both are game time (the simulation has no wall clock): away = time - max(lastSeen, lastTouch). Game time runs at real speed while the server runs and stops while it is down, so a built land is freed after 7 days of the world running without its owner. When no land is free, join() frees the land of the offline player away longest if that is >= RECLAIM.FULL_MIN_MS (24 h). A player counts as present while online or within 5 min (game time) of an MCP call. The old `lastSeenAt` (epoch ms) is ignored when an older save is loaded.
 - pass 3 rules: WEAPONS[].vsParts (bow/crossbow 0.5, hands 1; ballista attack 1) multiplies damage to parts; gates have PART.GATE_HP_MULT (3) times the HP; the ballista does 30 damage (two bolts kill a settler).
-- pass 3 protocol: a hit that does not destroy a part/station no longer sends the whole plot: world emits 'hp' ([[plotId, id, hp], ...], batched per tick/microtask) and index.js broadcasts {t:'hp', hp}; the client updates the part colour/station in place. A destroyed part/station still sends {t:'plot'}. Joins are limited per token (JOINS_PER_MINUTE_TOKEN, 5) and per IP (JOINS_PER_MINUTE_IP, 20); a refused join closes with 1013 and the client retries with backoff (retry resets only on welcome).
+- pass 3 protocol: a hit that does not destroy a part/station no longer sends the whole plot: world emits 'hp' ([[plotId, id, hp], ...], batched per tick) and index.js broadcasts {t:'hp', hp}; the client updates the part colour/station in place. A destroyed part/station still sends {t:'plot'}. Joins are limited per token (JOINS_PER_MINUTE_TOKEN, 5) and per IP (JOINS_PER_MINUTE_IP, 20); a refused join closes with 1013 and the client retries with backoff (retry resets only on welcome).
 - pass 3 colours: LAND_COLORS are 24 hues 15 degrees apart, listed in land order (plot ids without the crater; landColor(plotId)); touching lands (diagonals too) are >= 60 degrees apart. Saved lands keep their colour.
 - pass 3 client: the Market form accepts at most 3 blueprints per offer (same as MARKET.MAX_BLUEPRINTS_PER_OFFER); the server message is shown as is.
 - needs (server): code in server/needs.js (mixed into World). Ballistas have `needs: {}`. Self-care is an overlay (`u._care`) that runs instead of the order and never touches `u.order`/raid phase, so the same order resumes; a new order given during care is what resumes. Auto-defence/retaliation still runs before care unless the need being looked after is at 0; "fighting" for the seekAt rule = an `attack` order. Priority when several are low: thirst, hunger, energy.
 - needs: no HOME_REGEN/campfire healing while hunger or thirst is 0 (otherwise regen 1 hp/s would cancel starvation 0.5 hp/s at home and nobody could starve). In truce nothing decays, no care starts and care in progress is dropped (a collapsed unit wakes).
 - needs: hunger with no food in stock: the unit does not walk to the pile (retries after 15 s); a "no food in stock" notice at most every 60 s. Eating starts at the pile, delivers what the unit carries, then takes 1 food every eatS (the first after eatS). Collapse recovers at groundRecoverPerS during zeroSleepS.
 - needs: water = own ponds and wells plus wild and crater ponds (plotId null or CRATER_PLOT), nearest by straight line; dogs use only their land's water. Pond reach is from its centre, well/bed reach from the footprint edge (bed 1.2); ground sleep is within RAID.REACH+1 of the stockpile; a bed is claimed by the unit heading to it. A care trip is given up after 120 s, or 10 s blocked, and that need waits 20 s.
-- needs: penalties apply to walking speed, harvest rate and attack cooldown. View/save: needs are integers rounded up (0 = really empty). Delta: `moves` entries are [id, x, z, angle, hp, state, needs?], where `needs` holds only the needs that changed since they were last sent; a change of needs alone makes an entry only at a step of 5 or more (NEEDS_STEP) or when a need reaches 0, otherwise it waits for the next keyframe or the unit's next move. 'kill' events carry `cause` (null for combat/traps, 'hunger'|'thirst'). Notices: a unit starving or dying of thirst (30 s per unit), a unit collapsing from tiredness, and "your land has no water" (60 s).
+- needs: penalties apply to walking speed, harvest rate and attack cooldown. View: needs are integers rounded up (0 = really empty); saves keep the exact values. Delta: `moves` entries are [id, x, z, angle, hp, state, needs?], where `needs` holds only the needs that changed since they were last sent; a change of needs alone makes an entry only at a step of 5 or more (NEEDS_STEP) or when a need reaches 0, otherwise it waits for the next keyframe or the unit's next move. 'kill' events carry `cause` (null for combat/traps, 'hunger'|'thirst'). Notices: a unit starving or dying of thirst (30 s per unit), a unit collapsing from tiredness, and "your land has no water" (60 s).
 - ponds: walkable, never deplete; for building they occupy radius size/2 (0.8). A pond may be removed only with a well on the land (also when the land has several ponds). Gathering one is refused ("cannot be gathered"). plantBush shares plantTree's rules (PLANT_SPACING, starts bare, full after regrowS); no WebSocket plant command exists (none for trees either).
 - save: version-2 saves now carry `features: ['needs']`; one without it is migrated in load(): units get NEEDS.START, every claimed land with no pond and no well gets one pond (away from the stockpile and its buildings), and the wild strips/crater get WILD's ponds if they have none (so units abroad can drink).
 - mcp: get_land adds `needs` {water_sources, nearest_wild_pond, food_in_stock, fruit_bushes, beds, advice} and a top-level `problems` list; units show `needs`; nodes have `water: true` for ponds. New tool plant_bush (23 tools).
 - tests: clearNodes helpers delete ponds directly (removing one now needs a well); 'crafting needs the station', 'storage cap blocks crafting' clear the nodes and the archer test moves the other settlers away (the start-node layout changed with the new START/WILD counts).
 - client needs: bars/icons/warnings appear only when RULES.NEEDS exists and units carry `needs` (older servers: nothing changes). Need colour: >seekAt green, <=seekAt yellow, <LOW_AT orange, 0 red. "Sleeping on the ground" = units in state 'sleeping' minus beds on the land; "no water" = ponds (NODES[].water) on the land + stations with `water` == 0. A sleeping settler standing within a bed's footprint (+0.2) is drawn lying on that bed. Right-click on a pond = move there (never gather); the placement ghost treats a pond as radius size/2. `moves` tuples may carry a 7th element (the changed needs).
+
+## Determinism (stage 1)
+
+Every player's browser will re-run the world and compare state hashes, so the simulation must
+give bit-identical results on every machine and engine. Rules for anyone touching the
+simulation modules (`world.js`, `units.js`, `needs.js`, `market.js`, `nav.js`, `world-geom.js`,
+`rules.js`, `config.js`, `dmath.js`, `emitter.js`; `test/determinism.test.js` enforces most of
+them):
+
+- **Fixed tick.** `world.tick(count = 1)` advances whole ticks of `TICK_DT` = 1/`CONFIG.TICK_HZ`
+  s; there is no dt argument (`tick(0.1)` throws). `world.time` is a getter, `tickCount /
+  TICK_HZ`, never accumulated. Countdown timers inside the simulation subtract the constant
+  `TICK_DT` once per tick (IEEE arithmetic is exactly specified, so they are deterministic);
+  timestamps (`lastSeen`, `lastTouch`, `offlineAt`, `attackedAt`, `stockpileMovedAt`, offer
+  `createdAt`) are `world.time`. `server/index.js` runs a real-time accumulator that calls
+  `tick()` for every 1/TICK_HZ s that passed, at most 5 per timer callback (a longer stall slows
+  the world instead of spiralling).
+- **No wall clock, no outside randomness.** No `Date`, `performance`, `Math.random`, `crypto`,
+  `process`, timers or microtasks in simulation modules. Randomness comes from `world.rng`
+  (mulberry32, its state is saved). Player tokens come from the injected `newToken()`
+  (index.js: `crypto.randomUUID`; the default is a deterministic counter for tests) and are not
+  part of the state hash.
+- **Inputs at tick boundaries.** Commands (orders, building, market, `setOnline`, `touch`,
+  `reclaimIdlePlots`, `setReclaimRules`) are method calls between ticks; they act at the current tick's game time.
+  The same inputs between the same ticks give the same world.
+- **Math.** Use `dsin`, `dcos`, `datan2`, `dhypot`, `PI`, `TAU` from `dmath.js`, and
+  `cosSinDeg(deg)` / `rotVec` from `world-geom.js` for rotations (exact for multiples of 90).
+  Never `Math.sin/cos/tan/atan/atan2/hypot/pow/exp/log/cbrt` or `**` (not exactly specified);
+  `+ - * /`, `Math.sqrt/floor/ceil/round/abs/min/max/imul`, `%` and integer bit operations are
+  exact and allowed. `x ** 2` becomes `x * x`; repeated factors are multiplied in a loop.
+- **Order.** Every sort has a total order: after the real keys, a final tie-break by id
+  (`idCmp`, numeric part first) or by item key (`strCmp`, code-unit order; never
+  `localeCompare`). Maps and Sets iterate in insertion order, and save/load re-inserts in the
+  saved order, so a loaded world iterates like the running one. Do not let behaviour depend on
+  the key order of objects that came from a client (bags from offers: sorts break ties by key).
+- **Pathfinding budget is counted.** Per tick at most 16 A* searches and, after the first, only
+  while the searches of that tick expanded fewer than `PATH_EXPAND_BUDGET` (40000) cells in total
+  (`findPath` returns `expanded`). Never a time budget.
+- **Full state.** `world.snapshot()` is the whole simulation state and is what `save()` writes:
+  exact unit fields plus every internal (`units[].sim`: cooldowns, phase, goal, path and index,
+  queued flag, stuck/repath timers, care plan, care cooldowns and hold, retaliation target, trap
+  cooldown, harvest progress), shots in flight, the path queue, Rng state, id counter, regrow
+  timers, wanderer timers, notice cooldowns, presence, the market. `loadState(snapshot)` restores
+  it; a world saved at tick N and loaded continues exactly like the original (test). A new field
+  on the world, a unit, a shot or a player must be added to `snapshot()`/`_unitSave` (and
+  `loadState`/`_loadUnitSim`) or listed as derived in `test/determinism.test.js`; that test
+  fails until it is classified. Derived indices (`nav`, `_solidGrid`, `_partById`,
+  `_stationById`, `byToken`) are rebuilt on load.
+- **State hash.** `world.stateHash()` = cyrb128 (four 32-bit `Math.imul` lanes, 32 hex chars,
+  synchronous) of `canonicalJson(snapshot({ secrets: false }))`: object keys sorted, numbers in
+  JSON's exact shortest form (non-finite → null), tokens left out. Presence (`online`,
+  `offlineAt`, `lastSeen`, `lastTouch`) is included because it drives truce.
+- **Portability.** Simulation modules import only each other (relative `./` imports) and never
+  `storage.js` or anything from Node. The world talks to the outside through `Emitter` events,
+  the injected `storage` ({read, write, backup}: `fileStorage(path)` in index.js and tests,
+  `memoryStorage()` in tests and browsers) and `newToken`. `console.error` is the only host
+  service used (it exists everywhere).
+- **Saves.** Features `['needs', 'tick']`. A version-2 save without `tick` loads as before:
+  `tick = round(time * TICK_HZ)`, units get default internals, offers get `createdAt` 0 (their
+  ids keep the oldest-first order), presence starts offline. index.js marks every player saved
+  as online offline right after loading (nobody is connected to a server that just started).
+- world: unit `hp`, part/station `hp` and needs load exactly (a positive value is kept, no
+  rounding or clamp to 1); a sleeper is saved where it lies, with its care plan (`bedFrom`).
+- market: offer `createdAt` is game time in seconds (the host gives `time()`); `seizeEscrow`
+  takes from the oldest offers first, ties by offer id.
+- **Reclaim is a rule, not a host timer.** `_step` runs `reclaimIdlePlots` every
+  `RECLAIM.EVERY_TICKS` (one game minute) with `world.reclaimRules` = `{emptyMs, builtMs}`
+  (defaults `RECLAIM.EMPTY_MS` 30 min, `RECLAIM.BUILT_MS` 7 days; constructor option `reclaim`).
+  The rules are state: saved as `reclaim`, hashed, kept by a loaded save, changed only by the
+  command `setReclaimRules` (index.js applies `IDLE_PLOT_MINUTES`/`IDLE_BUILT_PLOT_DAYS` that way
+  right after loading, like the "everyone offline" step: both are host inputs at that tick).
+- **Canonical names.** Player names are canonical when created (`cleanName`: no control
+  characters, white space collapsed to one space, trimmed, cut to 20, trimmed again; `_uniqueName`
+  cuts the base so `"<base> <n>"` has no double space and at most 20 chars) and loaded verbatim
+  when already canonical. Name matching folds ASCII A-Z only (`asciiLower`); white space is a
+  fixed list (`trimWs`/`collapseWs` in world-geom.js), never `\s`, `trim()` or `toLowerCase()`,
+  whose Unicode tables differ between engine versions (Unicode 16 lowercases U+A7CB to U+0264).
+- **Rotations** are rounded to 0.001 and then wrapped into [0, 360), so a rot that rounds to 360
+  is stored as 0 and reloads unchanged.

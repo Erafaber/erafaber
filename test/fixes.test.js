@@ -3,15 +3,15 @@
 // support on pointed tops).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World, PLANT_SPACING, LAND_COLORS } from '../server/world.js';
+import { World, PLANT_SPACING, LAND_COLORS, TICK_DT } from '../server/world.js';
 import { plotOrigin, plotAt, CONFIG } from '../server/config.js';
 import { UNITS, STORAGE, NODES, STRENGTH, PART, partCost, partMaxHp, bagTotal } from '../server/rules.js';
 import { worldOverview } from '../server/mcp.js';
 import { makeIpLimiter, playerMessage } from '../server/index.js';
 import { StateEncoder, applyState } from '../server/state-delta.js';
 
-const DT = 0.1;
-function run(w, seconds, dt = DT) { for (let i = 0, n = Math.round(seconds / dt); i < n; i++) w.tick(dt); }
+const DT = TICK_DT;   // the fixed tick (1/CONFIG.TICK_HZ s)
+function run(w, seconds) { w.tick(Math.round(seconds / DT)); }
 function setup() {
   const w = new World({ seed: 7 });
   const a = w.join('Ana');
@@ -26,11 +26,12 @@ function clearNodes(w, p) {
 }
 const unitsOf = (w, p, kind = 'settler') => [...w.units.values()].filter((u) => u.plotId === p.plotId && u.kind === kind);
 const box = (x, y, z, sx, sy, sz, extra = {}) => ({ shape: 'box', material: 'wood', x, y, z, sx, sy, sz, ...extra });
-const flush = () => new Promise((r) => setTimeout(r, 150));
+// change notifications ('plot', 'nodes', 'land', 'hp') are emitted at the end of the next tick
+const flush = (w) => w.tick();
 
 // ---------- 1. idle lands are reclaimed ----------
 
-test('reclaimIdlePlots frees empty lands of players offline for too long', async () => {
+test('reclaimIdlePlots frees empty lands of players offline for too long', () => {
   const { w, a, b } = setup();
   const pa = w.players.get(a.id);
   const plotId = a.plotId;
@@ -59,7 +60,7 @@ test('reclaimIdlePlots frees empty lands of players offline for too long', async
   assert.equal(w.players.get(b.id).stock.wood, 20 - partCost(box(3, 0, 3, 0.5, 0.5, 0.5)), 'the gift to the reclaimed player went back to its sender');
   assert.ok(toA);
   assert.ok(w.players.has(b.id), 'a land with parts is never reclaimed');
-  await flush();
+  flush(w);
   assert.ok(plots.includes(plotId), "a 'plot' event announced the free land");
   assert.ok(nodes.some((n) => n.removed), "a 'nodes' event removed its nodes");
   // the land is claimable again
@@ -345,7 +346,7 @@ test('state deltas rebuild the same units and are much smaller', () => {
   }
   w.dismissUnit([...w.players.values()][0].id, [...w.units.values()][1].id);
   for (let i = 0; i < 30; i++) {
-    w.tick(0.1);
+    w.tick();
     const dyn = w.dynamicState();
     const msg = enc.next(dyn);
     fullBytes += JSON.stringify({ t: 'state', ...dyn }).length;
@@ -395,7 +396,7 @@ function raidAgainst(defend, { seconds = 60 } = {}) {
   const thief = unitsOf(w, a)[0];
   w.orderUnits(a.id, [thief.id], { type: 'raid', plotId: b.plotId });
   const shots = new Set();
-  for (let i = 0, n = Math.round(seconds / DT); i < n; i++) { w.tick(DT); for (const s of w.shots) shots.add(s.id); }
+  for (let i = 0, n = Math.round(seconds / DT); i < n; i++) { w.tick(); for (const s of w.shots) shots.add(s.id); }
   const hits = log.filter((e) => e.kind === 'hit').length;
   return { w, a, b, log, def, thief, shots: shots.size, hits, raid: log.find((e) => e.kind === 'raid') };
 }

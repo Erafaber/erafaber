@@ -1,12 +1,29 @@
 // Geometry helpers for the World: oriented boxes on the ground plane, a seeded RNG.
 // Rotation follows three.js `rotation.y` in degrees (same as nav.js and the client):
 // the local +x axis maps to world (cos, -sin) and local +z to world (sin, cos).
+// Simulation module: deterministic math only (dmath.js, see NOTES.md "Determinism").
+import { dsin, dcos, dhypot, PI } from './dmath.js';
 
-const DEG = Math.PI / 180;
+const DEG = PI / 180;
+
+/**
+ * cos and sin of an angle in degrees. Multiples of 90 are exact (0, 1, -1), so stations,
+ * blueprints and axis-aligned parts never pick up rounding noise; other angles use dmath.
+ */
+export function cosSinDeg(deg) {
+  let r = deg % 360;
+  if (r < 0) r += 360;
+  if (r === 0) return { c: 1, s: 0 };
+  if (r === 90) return { c: 0, s: 1 };
+  if (r === 180) return { c: -1, s: 0 };
+  if (r === 270) return { c: 0, s: -1 };
+  const a = r * DEG;
+  return { c: dcos(a), s: dsin(a) };
+}
 
 /** Local offset (lx, lz) of a box rotated by `rot` degrees → world offset. */
 export function rotVec(lx, lz, rot) {
-  const a = rot * DEG, c = Math.cos(a), s = Math.sin(a);
+  const { c, s } = cosSinDeg(rot);
   return { x: lx * c + lz * s, z: -lx * s + lz * c };
 }
 
@@ -22,7 +39,7 @@ export function stationBox(st, size, ox = 0, oz = 0) {
 
 /** World point → box-local coordinates. */
 export function toLocal(px, pz, b) {
-  const a = b.rot * DEG, c = Math.cos(a), s = Math.sin(a);
+  const { c, s } = cosSinDeg(b.rot);
   const dx = px - b.x, dz = pz - b.z;
   return { x: c * dx - s * dz, z: s * dx + c * dz };
 }
@@ -36,7 +53,7 @@ export function boxCorners(b) {
 
 /** Axis-aligned extent of a box: {minX, maxX, minZ, maxZ}. */
 export function boxAabb(b) {
-  const a = b.rot * DEG, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
+  const cs = cosSinDeg(b.rot), c = Math.abs(cs.c), s = Math.abs(cs.s);
   const ex = c * b.hx + s * b.hz, ez = s * b.hx + c * b.hz;
   return { minX: b.x - ex, maxX: b.x + ex, minZ: b.z - ez, maxZ: b.z + ez };
 }
@@ -52,7 +69,7 @@ export function closestOnBox(px, pz, b) {
   const cx = Math.max(-b.hx, Math.min(b.hx, l.x)), cz = Math.max(-b.hz, Math.min(b.hz, l.z));
   const v = rotVec(cx, cz, b.rot);
   const x = b.x + v.x, z = b.z + v.z;
-  return { x, z, dist: Math.hypot(px - x, pz - z) };
+  return { x, z, dist: dhypot(px - x, pz - z) };
 }
 
 /** True when a circle of radius r strictly overlaps the box. */
@@ -64,7 +81,7 @@ export function circleHitsBox(cx, cz, r, b) {
 export function boxesOverlap(a, b, eps = 1e-3) {
   const dx = b.x - a.x, dz = b.z - a.z;
   // quick reject with bounding circles
-  const ra = Math.hypot(a.hx, a.hz), rb = Math.hypot(b.hx, b.hz);
+  const ra = dhypot(a.hx, a.hz), rb = dhypot(b.hx, b.hz);
   if (dx * dx + dz * dz >= (ra + rb) * (ra + rb)) return false;
   const axes = [];
   for (const box of [a, b]) {
@@ -96,4 +113,42 @@ export class Rng {
 }
 
 export const round3 = (v) => Math.round(v * 1000) / 1000;
-export const dist = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
+export const dist = (ax, az, bx, bz) => dhypot(ax - bx, az - bz);
+
+/**
+ * Total order on generated ids ('u12', 'offer7', ...): by the numeric part, then as strings.
+ * Use it as the last tie-break of every sort so the order never depends on insertion order.
+ */
+export function idCmp(a, b) {
+  const na = parseInt(String(a).replace(/^\D+/, ''), 10), nb = parseInt(String(b).replace(/^\D+/, ''), 10);
+  if (na !== nb && Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Total order on plain strings (item keys): code-unit order, never locale-dependent. */
+export const strCmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+// Engine-independent text helpers. `\s`, trim() and toLowerCase() follow the engine's Unicode
+// tables, which differ between engine versions; the simulation uses fixed character sets instead.
+// White space: what `\s` and trim() match (ECMAScript WhiteSpace + LineTerminator, Unicode 6.3+),
+// listed explicitly.
+const WS = ' \\t\\n\\v\\f\\r\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff';
+const WS_RUN = new RegExp(`[${WS}]+`, 'g');
+const WS_CHAR = new RegExp(`^[${WS}]$`);
+const isWs = (s, i) => WS_CHAR.test(s[i]);   // every listed character is a single code unit
+/** Collapses every run of white space to one ASCII space. */
+export const collapseWs = (s) => s.replace(WS_RUN, ' ');
+/** trimEnd() with a fixed white-space set (linear, no regex backtracking). */
+export function trimEndWs(s) {
+  let e = s.length;
+  while (e > 0 && isWs(s, e - 1)) e--;
+  return s.slice(0, e);
+}
+/** trim() with a fixed white-space set. */
+export function trimWs(s) {
+  let b = 0;
+  while (b < s.length && isWs(s, b)) b++;
+  return trimEndWs(s.slice(b));
+}
+/** Lowercases ASCII A-Z only (the same result on every engine and Unicode version). */
+export const asciiLower = (s) => s.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));

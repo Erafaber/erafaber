@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { World } from '../server/world.js';
+import { World, TICK_DT } from '../server/world.js';
+import { fileStorage, memoryStorage } from '../server/storage.js';
 import { CONFIG, CRATER_PLOT, plotOrigin, plotAt } from '../server/config.js';
 import { START, WILD, UNITS, STATIONS, STORAGE, PART, partCost, bagTotal, storageCap, STRENGTH } from '../server/rules.js';
 
-const DT = 0.1;
-function run(w, seconds, dt = DT) { for (let i = 0, n = Math.round(seconds / dt); i < n; i++) w.tick(dt); }
+const DT = TICK_DT;   // the fixed tick (1/CONFIG.TICK_HZ s)
+function run(w, seconds) { w.tick(Math.round(seconds / DT)); }
 
 function setup({ events = true } = {}) {
   const w = new World({ seed: 7 });
@@ -460,7 +461,7 @@ test('persistence: save and load restore the world', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-world-'));
   const file = path.join(dir, 'world.json');
   try {
-    const w = new World({ dataFile: file, seed: 3 });
+    const w = new World({ storage: fileStorage(file), seed: 3 });
     const a = w.join('Ana');
     clearNodes(w, a);
     w.players.get(a.id).stock.wood = 60;
@@ -471,7 +472,7 @@ test('persistence: save and load restore the world', () => {
     w.orderUnits(a.id, [u.id], { type: 'move', x: plotOrigin(a.plotId).x + 5, z: plotOrigin(a.plotId).z + 5 });
     run(w, 3);
     w.save();
-    const w2 = new World({ dataFile: file, seed: 99 });
+    const w2 = new World({ storage: fileStorage(file), seed: 99 });
     assert.equal(w2.load(), true);
     const a2 = w2.getPlayerByToken(a.token);
     assert.equal(a2.id, a.id);
@@ -479,17 +480,18 @@ test('persistence: save and load restore the world', () => {
     assert.deepEqual(w2.getPlot(a.plotId).parts, w.getPlot(a.plotId).parts);
     assert.deepEqual(w2.getPlot(a.plotId).stations, w.getPlot(a.plotId).stations);
     assert.equal(w2.units.size, w.units.size);
-    assert.ok(Math.abs(w2.units.get(u.id).x - w.units.get(u.id).x) < 0.01);   // positions are saved with 2 decimals
+    assert.equal(w2.units.get(u.id).x, w.units.get(u.id).x);   // positions are saved exactly
     assert.equal(w2.nodes.size, w.nodes.size);
     assert.equal(w2.time, w.time);
     assert.equal(w2.landState(a.id).blueprints.length, 1);
+    assert.equal(w2.stateHash(), w.stateHash(), 'the loaded world has the same state hash');
     // ids keep growing after a load
     const fresh = w2.placeParts(a.id, [box(8, 0, 3, 1, 1, 1)]).ids[0];
     assert.ok(![...w.getPlot(a.plotId).parts.map((p) => p.id)].includes(fresh));
-    w2.tick(0.1);
+    w2.tick();
     // a v1 file is moved aside
     fs.writeFileSync(file, JSON.stringify({ version: 1, plots: [] }));
-    const w3 = new World({ dataFile: file });
+    const w3 = new World({ storage: fileStorage(file) });
     assert.equal(w3.load(), false);
     assert.ok(fs.existsSync(`${file}.v1.bak`));
   } finally {
@@ -501,6 +503,6 @@ test('a land without settlers receives a wanderer', () => {
   const { w, a } = setup();
   for (const u of unitsOf(w, a)) w.dismissUnit(a.id, u.id);
   assert.equal(unitsOf(w, a).length, 0);
-  run(w, UNITS.WANDERER_S + 5, 0.5);
+  run(w, UNITS.WANDERER_S + 5);
   assert.equal(unitsOf(w, a).length, 1);
 });

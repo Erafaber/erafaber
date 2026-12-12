@@ -51,7 +51,7 @@ Settings (environment variables):
 | `DATA_FILE` | `data/world.json` | Where the world is saved (every 10 s and on shutdown). A version 1 file is renamed to `*.v1.bak` and ignored. |
 | `MAX_PLAYERS_PER_IP` | `3` | Players one address may have created that still exist. |
 | `NEW_PLAYERS_PER_MINUTE` | `3` | New players one address may create per minute. |
-| `IDLE_PLOT_MINUTES` | `30` | Minutes offline after which an empty land (no parts, no stations) may be freed. |
+| `IDLE_PLOT_MINUTES` | `30` | Minutes offline after which an empty land (no parts, no stations) may be freed. Stored in the world (applied at startup). |
 | `IDLE_BUILT_PLOT_DAYS` | `7` | Days offline (real time, kept across restarts) after which a land with parts or stations is freed too. |
 | `JOINS_PER_MINUTE_TOKEN` | `5` | Joins (reconnects included) per player token per minute; each join sends the whole world. |
 | `JOINS_PER_MINUTE_IP` | `20` | Joins per address per minute. |

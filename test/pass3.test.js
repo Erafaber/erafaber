@@ -6,14 +6,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { World, LAND_COLORS, landColor, STOCKPILE_MOVE, RECLAIM } from '../server/world.js';
+import { World, LAND_COLORS, landColor, STOCKPILE_MOVE, RECLAIM, TICK_DT } from '../server/world.js';
+import { fileStorage, memoryStorage } from '../server/storage.js';
 import { plotOrigin, CONFIG, CRATER_PLOT } from '../server/config.js';
 import { UNITS, STRENGTH, WEAPONS, PART, partMaxHp } from '../server/rules.js';
 import { makeRateWindow } from '../server/index.js';
 
-const DT = 0.1;
+const DT = TICK_DT;   // the fixed tick (1/CONFIG.TICK_HZ s)
 const DAY = 24 * 3600 * 1000;
-function run(w, seconds, dt = DT) { for (let i = 0, n = Math.round(seconds / dt); i < n; i++) w.tick(dt); }
+function run(w, seconds) { w.tick(Math.round(seconds / DT)); }
 function setup(opts = {}) {
   const w = new World({ seed: 3, ...opts });
   const a = w.join('Ana');
@@ -42,7 +43,7 @@ test('a raid still steals when the defender keeps moving its stockpile away (dod
   const spots = [{ x: 3, z: 3 }, { x: 21, z: 21 }, { x: 3, z: 21 }, { x: 21, z: 3 }];
   let moves = 0, refused = 0;
   for (let i = 0; i < 1200; i++) {
-    w.tick(DT);
+    w.tick();
     if (i % 5) continue;
     // the defender's AI: if a raider is within 6 of the pile, move it to the corner farthest from them
     const sp = w.plots[b.plotId].stockpile;
@@ -90,91 +91,93 @@ test('the stockpile move cooldown survives a save and load', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-p3-'));
   const dataFile = path.join(dir, 'world.json');
   try {
-    const w = new World({ dataFile, seed: 3 });
+    const w = new World({ storage: fileStorage(dataFile), seed: 3 });
     const a = w.join('Ana');
     clearNodes(w, a);
     w.setLandInfo(a.id, { stockpile: { x: 5, z: 5 } });
     w.save();
-    const w2 = new World({ dataFile, seed: 3 });
+    const w2 = new World({ storage: fileStorage(dataFile), seed: 3 });
     w2.load();
     assert.throws(() => w2.setLandInfo(a.id, { stockpile: { x: 6, z: 6 } }), /wait/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 // ---------- 2. built lands are freed after a long absence ----------
+// Absence is game time (the simulation has no wall clock). Days of it are skipped by moving the
+// tick counter forward and running one tick, instead of simulating millions of ticks.
+function skip(w, ms) { w.tickCount += Math.round(ms / 1000 / DT); w.tick(); }
 
-test('a land with a workbench is freed after IDLE_BUILT_PLOT_DAYS of real-time absence', () => {
-  let now = 1_000_000_000_000;
-  const { w, a, b } = setup({ now: () => now });
+test('a land with a workbench is freed after IDLE_BUILT_PLOT_DAYS of absence (game time)', () => {
+  const { w, a, b } = setup();
   clearNodes(w, a);
   w.buildStation(a.id, { type: 'workbench', x: 4, z: 4 });
   w.placeParts(b.id, [box(3, 0, 3, 0.5, 0.5, 0.5)]);
   w.setOnline(a.id, false);
   w.setOnline(b.id, false);
   run(w, 400);                         // well past the 5 min MCP window and any short limit
-  now += 6 * DAY;
+  skip(w, 6 * DAY);
   assert.deepEqual(w.reclaimIdlePlots(60000), [], 'built lands are kept for days');
-  now += 2 * DAY;
+  skip(w, 2 * DAY);
   const freed = w.reclaimIdlePlots(60000);
   assert.deepEqual(freed.sort(), [a.plotId, b.plotId].sort());
   assert.equal(w.getPlot(a.plotId).ownerId, null);
   assert.equal(w.getPlot(a.plotId).stations.length, 0);
   assert.equal(w.players.has(a.id), false);
   // builtMs 0 turns it off
-  const { w: w2, a: a2 } = setup({ now: () => now });
+  const { w: w2, a: a2 } = setup();
   clearNodes(w2, a2);
   w2.buildStation(a2.id, { type: 'workbench', x: 4, z: 4 });
   w2.setOnline(a2.id, false);
   run(w2, 400);
-  now += 30 * DAY;
+  skip(w2, 30 * DAY);
   assert.deepEqual(w2.reclaimIdlePlots(60000, { builtMs: 0 }), []);
   assert.equal(RECLAIM.BUILT_MS, 7 * DAY);
 });
 
 test('an online player or a recent MCP call keeps a built land', () => {
-  let now = 1_000_000_000_000;
-  const { w, a, b } = setup({ now: () => now });
+  const { w, a, b } = setup();
   clearNodes(w, a);
   w.buildStation(a.id, { type: 'workbench', x: 4, z: 4 });
   w.setOnline(b.id, false);
-  now += 10 * DAY;
+  skip(w, 10 * DAY);
   w.touch(b.id);                       // MCP activity now
-  now += 1000;
+  skip(w, 1000);
   assert.deepEqual(w.reclaimIdlePlots(60000), [], 'a is online, b just made an MCP call');
 });
 
-test('real-time absence is persisted, and an online player is saved as present', () => {
+test('absence is persisted; a player online at save time counts as present until the restart', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-p3-'));
   const dataFile = path.join(dir, 'world.json');
   try {
-    let now = 1_000_000_000_000;
-    const w = new World({ dataFile, seed: 3, now: () => now });
+    const w = new World({ storage: fileStorage(dataFile), seed: 3 });
     const a = w.join('Ana'), b = w.join('Beto');
     clearNodes(w, a); clearNodes(w, b);
     w.buildStation(a.id, { type: 'workbench', x: 2, z: 2 });
     w.buildStation(b.id, { type: 'workbench', x: 2, z: 2 });
     w.setOnline(a.id, false);          // a leaves now
-    now += 5 * DAY;
-    w.save();                          // b is still online: saved as seen now
-    now += 3 * DAY;                    // server down for 3 days
-    const w2 = new World({ dataFile, seed: 3, now: () => now });
+    skip(w, 5 * DAY);
+    w.save();                          // b is still online
+    const w2 = new World({ storage: fileStorage(dataFile), seed: 3 });
     w2.load();
+    assert.equal(w2.players.get(b.id).online, true, 'presence is part of the saved state');
+    // what server/index.js does after loading: nobody is connected yet
+    for (const p of [...w2.players.values()]) if (p.online) w2.setOnline(p.id, false);
+    skip(w2, 3 * DAY);
     assert.deepEqual(w2.reclaimIdlePlots(60000), [a.plotId], 'a has been away 8 days, b only 3');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a full world frees the land of the player away longest (at least 24 h)', () => {
-  let now = 1_000_000_000_000;
-  const w = new World({ seed: 2, now: () => now });
+  const w = new World({ seed: 2 });
   const ps = [];
   for (let i = 0; i < CONFIG.MAX_PLAYERS; i++) ps.push(w.join(`P${i}`));
   for (const p of ps) { clearNodes(w, p); w.buildStation(p.id, { type: 'workbench', x: 2, z: 2 }); }
   w.setOnline(ps[5].id, false);
-  now += 2 * 3600 * 1000;
+  skip(w, 2 * 3600 * 1000);
   w.setOnline(ps[9].id, false);
-  now += 10 * 3600 * 1000;
+  skip(w, 10 * 3600 * 1000);
   assert.throws(() => w.join('Extra'), /WORLD_FULL/, 'nobody has been away 24 h yet');
-  now += 14 * 3600 * 1000;             // ps[5]: 26 h, ps[9]: 24 h
+  skip(w, 14 * 3600 * 1000);           // ps[5]: 26 h, ps[9]: 24 h
   const extra = w.join('Extra');
   assert.equal(extra.plotId, ps[5].plotId, 'the longest absent player lost the land');
   assert.equal(w.players.has(ps[5].id), false);
@@ -212,7 +215,7 @@ function breakTime(partSpec, weapon, { seconds = 120 } = {}) {
   Object.assign(att, { x: oa.x + partSpec.x, z: oa.z + partSpec.z + (weapon ? 6 : 1) });
   w.orderUnits(b.id, [att.id], { type: 'attack', target: { kind: 'part', id: ids[0], plotId: a.plotId } });
   for (let t = 0; t < seconds; t += DT) {
-    w.tick(DT);
+    w.tick();
     if (!w.getPlot(a.plotId).parts.length) return t;
   }
   return Infinity;
@@ -235,31 +238,33 @@ test('a crossbow needs many bolts to break a thin wall; bare hands take long on 
 
 // ---------- 5. part HP changes are small deltas ----------
 
-test('a hit on a part sends an hp delta, not the whole plot; destruction sends the plot', async () => {
+test('a hit on a part sends an hp delta, not the whole plot; destruction sends the plot', () => {
   const { w, a, b, oa } = setup();
   clearNodes(w, a);
   w.players.get(a.id).stock.wood = 100;
   const { ids } = w.placeParts(a.id, [box(4, 0, 4, 2, 1.8, 0.3)]);
-  await new Promise((r) => setTimeout(r, 150));
+  w.tick();                            // notifications go out at the end of a tick
   const plots = [], hps = [];
   w.on('plot', (p) => plots.push(p.id));
   w.on('hp', (list) => hps.push(...list));
   const part = w.getPlot(a.plotId).parts[0];
   w._damagePart(a.plotId, part, 5, b.plotId);
   w._damagePart(a.plotId, part, 5, b.plotId);
-  w.tick(DT);
-  await new Promise((r) => setTimeout(r, 150));
+  assert.deepEqual(hps, [], 'nothing before the tick ends');
+  w.tick();
+  w.tick();
   assert.deepEqual(plots, [], 'no full plot for a plain hit');
   assert.deepEqual(hps, [[a.plotId, ids[0], part.maxHp - 10]], 'one batched delta with the latest hp');
   const st = w.buildStation(a.id, { type: 'campfire', x: 10, z: 4 });
-  await new Promise((r) => setTimeout(r, 150));
+  w.tick();
   plots.length = 0; hps.length = 0;
   w._damageStation(a.plotId, w.getPlot(a.plotId).stations[0], 7, b.plotId);
-  w.tick(DT);
+  w.tick();
   assert.deepEqual(hps, [[a.plotId, st.id, st.hp]]);
   w._damagePart(a.plotId, part, 1e6, b.plotId);
-  await new Promise((r) => setTimeout(r, 150));
-  assert.deepEqual(plots, [a.plotId], 'a destroyed part changes the plot');
+  w.tick();
+  w.tick();
+  assert.deepEqual(plots, [a.plotId], 'a destroyed part changes the plot, once');
   assert.ok(oa);
 });
 

@@ -36,12 +36,32 @@ simplest option and append one line to `NOTES.md`.
 - Port `process.env.PORT || 3000`. Data file `process.env.DATA_FILE || data/world.json`
   (format `version: 2`; a version 1 file is renamed to `*.v1.bak` and ignored).
 
+## Determinism and portability
+
+The simulation (`world.js`, `units.js`, `needs.js`, `market.js`, `nav.js`, `world-geom.js`,
+`rules.js`, `config.js`, `dmath.js`, `emitter.js`) gives bit-identical results on every machine
+and JavaScript engine and runs unchanged in Node and in a browser. Contributor rules and details
+are in `NOTES.md` ("Determinism"); `test/determinism.test.js` enforces them. In short:
+- It advances in whole ticks of exactly `1/CONFIG.TICK_HZ` s (`world.tick(count = 1)`, no dt);
+  game time is `tickCount / TICK_HZ`. Every timer and timestamp inside is game time.
+- No wall clock, no `Math.random` (only the seeded `world.rng`), no timers, no Node imports:
+  storage and player-token generation are injected; events go through `Emitter`.
+- Trigonometry and lengths come from `dmath.js` (`dsin`, `dcos`, `datan2`, `dhypot`); `**` and
+  inexact `Math` functions are not used. Every sort has a total order (final tie-break by id).
+- The A* budget per tick is a count of searches and expanded cells, never milliseconds.
+- `world.snapshot()` holds the full state (unit internals, shots, path queue, Rng, timers, ...);
+  a world saved at tick N and loaded continues exactly like the original. `world.stateHash()`
+  is a 128-bit hex hash of that state (canonical JSON, tokens excluded).
+
 ## Files and owners
 
 | File | Content |
 |---|---|
 | `server/rules.js`, `server/config.js` | Written. Rules data + pure helpers; world constants. |
 | `server/nav.js` | `NavGrid`: obstacle grid + A* pathfinding. Pure, no game knowledge. |
+| `server/dmath.js` | Deterministic `dsin`, `dcos`, `datan2`, `dhypot`, `PI`, `TAU` (only exactly specified operations). |
+| `server/emitter.js` | `Emitter`: the subset of `node:events` the simulation uses (`on`, `off`, `once`, `emit`). |
+| `server/storage.js` | `fileStorage(path)` (node:fs, atomic write) and `memoryStorage()`: `{read, write, backup}`. Only index.js and tests import it. |
 | `server/market.js` | `Market`: offers with escrow, blueprints. |
 | `server/world.js` (+ `server/units.js` if split) | `World`: state, simulation, land editing, persistence. |
 | `server/mcp.js` | `handleMcpRequest(world, req, res)`. |
@@ -94,7 +114,7 @@ shot = { id, x, z, ownerPlotId }           loot = { id, x, z, items }
 
 // private to its owner
 land = { stock: {item: n}, cap, toolTier, housing, blueprints: [{id, name, author, partCount, cost}], stats: {kills, losses, raided, stolen} }
-offer = { id, sellerId, sellerName, give: {items, blueprints:[{id,name,partCount,cost}]}, want: {items}, to: playerName|null, createdAt }
+offer = { id, sellerId, sellerName, give: {items, blueprints:[{id,name,partCount,cost}]}, want: {items}, to: playerName|null, createdAt }   // createdAt: game time (s)
 ```
 
 ## Rules of the simulation
@@ -181,7 +201,7 @@ fighting. Units look after themselves, no order needed:
   they have none.
 
 **Truce.** A land is *online* while its owner has an open WebSocket or made an MCP call in
-the last 5 minutes. `TRUCE.OFFLINE_S` after going offline the land enters truce: its parts,
+the last 5 minutes (game time, like every duration in the simulation). `TRUCE.OFFLINE_S` after going offline the land enters truce: its parts,
 stations, stock and units standing on it cannot be damaged or raided, foreign units cannot
 harvest its nodes, and its own units finish their trip, go home and idle. Units still
 abroad are vulnerable until they get home.
@@ -205,7 +225,7 @@ export class NavGrid {
   nearestFree(x, z, passGatesOf = null)            // → {x, z}
   // A* (8-neighbour, no corner cutting), smoothed with lineClear. If `to` is unreachable the
   // path leads to the reachable cell closest to it and `reached` is false.
-  findPath(from, to, { passGatesOf = null, maxExpand = 30000 } = {})   // → { points: [{x,z}...], reached: bool }
+  findPath(from, to, { passGatesOf = null, maxExpand = 30000 } = {})   // → { points: [{x,z}...], reached: bool, expanded: cells expanded }
 }
 ```
 Must be fast: typed arrays, a binary heap, no per-call allocation proportional to the grid
@@ -214,10 +234,11 @@ Must be fast: typed arrays, a binary heap, no per-call allocation proportional t
 ## `server/market.js`
 
 ```js
-import { EventEmitter } from 'node:events';
-export class Market extends EventEmitter {        // emits 'change' after any mutation
+import { Emitter } from './emitter.js';
+export class Market extends Emitter {             // emits 'change' after any mutation
   // host = { getStock(playerId) → mutable bag, getCap(playerId) → number, getName(playerId) → string,
-  //          findPlayerByName(name) → playerId|null, newId(prefix) → string, stockChanged(playerId) }
+  //          findPlayerByName(name) → playerId|null, newId(prefix) → string, stockChanged(playerId),
+  //          time() → game time in s (offer createdAt; 0 if the host has none) }
   constructor(host)
   saveBlueprint(playerId, name, parts)   // parts: [{shape,material,x,y,z,sx,sy,sz,rot,gate,color}] → blueprint {id,name,author,ownerId,parts,partCount,cost}
   listBlueprints(playerId)               // → [blueprint without parts]
@@ -236,16 +257,26 @@ Errors are `Error` with a clear English message.
 ## `server/world.js`
 
 ```js
-export class World extends EventEmitter {
-  constructor({ dataFile = null, seed = 1 } = {})    // null = no persistence (tests)
-  load()  save()
+export const TICK_DT                                  // 1 / CONFIG.TICK_HZ seconds
+export class World extends Emitter {
+  // storage: {read() → string|null, write(text), backup(suffix)} (storage.js), null = no persistence.
+  // newToken: () → fresh secret string for a new player (index.js: crypto.randomUUID); default: a
+  // deterministic counter (tests only). Passing the removed `dataFile` or `now` options throws.
+  constructor({ storage = null, seed = 1, newToken = null } = {})
+  load()  save()                  // load → bool (false: nothing stored, or moved aside as .v1.bak / .corrupt)
+  snapshot({ secrets = true })    // full simulation state as JSON data (what save() writes)
+  loadState(snapshot)             // replaces the state; continues exactly like the world it came from
+  stateHash()                     // → 32 hex chars, hash of canonical snapshot({secrets:false})
+  tickCount                       // ticks run so far;  time (getter) = tickCount / TICK_HZ seconds
   market                                              // Market instance
   nav                                                 // NavGrid instance
   join(name, token = null)        // → player {id, token, name, plotId}; new players claim a free land ('WORLD_FULL')
   getPlayerByToken(token)
-  setOnline(playerId, online)     // WebSocket presence
-  touch(playerId)                 // MCP activity (counts as online for 5 min)
-  tick(dt)
+  setOnline(playerId, online)     // WebSocket presence (applied at the current tick's game time)
+  touch(playerId)                 // MCP activity (counts as online for 5 min of game time)
+  reclaimIdlePlots(ms, { builtMs })   // frees lands of players away longer than ms (empty) / builtMs (built), game time
+  setReclaimRules({ emptyMs, builtMs }) // thresholds of the reclaim tick() runs every game minute (state: saved, hashed)
+  tick(count = 1)                 // advances `count` whole ticks of TICK_DT; there is no dt
   // reads
   staticState()                   // { worldSize, plots: [plot], nodes: [node] }
   dynamicState()                  // { units: [unit], shots: [shot], loot: [loot] }
@@ -269,8 +300,9 @@ export class World extends EventEmitter {
   placeBlueprint(playerId, blueprintId, { x, z, rot = 0, dryRun = false })   // rot multiple of 90
 }
 ```
-Events: `'plot'(plot)` (debounced ~100 ms per plot), `'nodes'([node | {id, removed:true}])`,
-`'land'(playerId)` (that land's private state changed), `'market'()`,
+Events: `'plot'(plot)` (at most once per plot per tick), `'nodes'([node | {id, removed:true}])`,
+`'hp'([[plotId, id, hp]])`, `'land'(playerId)` (that land's private state changed): these four are
+collected and emitted at the end of the next tick; `'market'()`,
 `'event'(evt)` with `kind`: `'kill'` {unitId, unitName, plotId, byPlotId}, `'hit'` {x, z,
 amount}, `'raid'` {fromPlotId, toPlotId, items}, `'destroyed'` {plotId, what:'part'|'station'},
 `'notice'` {playerId, text} (English, only for that player: e.g. "Your land is under
@@ -296,7 +328,10 @@ Static `client/`; `/vendor/three/*` → `node_modules/three/build/`; `/vendor/th
 → `node_modules/three/examples/jsm/`; `POST /mcp` (token checked before the body is parsed)
 → `handleMcpRequest`; `GET /api/health` → `{ok, players, landsFree}`. Export
 `startServer({port, dataFile})` → `{server, world, close()}`; auto-start only as entry point.
-Save every 10 s and on SIGINT/SIGTERM.
+It builds the world with `fileStorage(dataFile)` and `crypto.randomUUID` tokens, marks players
+saved as online offline after loading, and runs a fixed-step loop: real time decides how many
+whole ticks are due (at most 5 per timer callback), idle-land reclaim runs at a tick boundary
+once per game minute. Save every 10 s and on SIGINT/SIGTERM.
 
 ## MCP (`server/mcp.js`)
 

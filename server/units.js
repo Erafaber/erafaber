@@ -3,13 +3,17 @@
 // coordinates. Internal per-unit fields start with `_` and are never sent to clients.
 import { CONFIG, WORLD_SIZE, plotAt } from './config.js';
 import { MATERIALS, NODES, HARVEST, UNITS, RAID, STATIONS, WEAPONS, toolTier, bagTotal, bagMissing, bagAdd, bagSub, bagScale, bagText } from './rules.js';
-import { partBox, stationBox, closestOnBox, pointInBox, dist } from './world-geom.js';
+import { partBox, stationBox, closestOnBox, pointInBox, dist, strCmp } from './world-geom.js';
+import { dsin, dcos, datan2, dhypot, TAU } from './dmath.js';
 import { freshNeeds, needsView } from './needs.js';
 
 const PLOT_COUNT = CONFIG.GRID * CONFIG.GRID;
 const PS = CONFIG.PLOT_SIZE;
 const PATHS_PER_TICK = 16;        // A* searches per tick; the rest wait in a queue
-const PATH_BUDGET_MS = 8;         // ... and at most this much time per tick
+// ... and the searches of one tick may expand at most this many cells in total (the first
+// search of a tick always runs). A count, not a time budget, so every machine plans the same
+// paths at the same tick.
+export const PATH_EXPAND_BUDGET = 40000;   // about the old 8 ms on a desktop (~5000 expansions per ms)
 const PATH_MAX_EXPAND = 40000;
 const REPATH_S = 1;               // min seconds between re-plans for a moving goal
 const STUCK_RETRY_S = 3;          // a blocked unit tries a new path this often
@@ -19,6 +23,10 @@ const SHOT_STEP = 0.25;
 const LOOT_PICK_R = 1;
 const REPLACE_NODE_R = 14;
 const ORDER_TYPES = ['idle', 'move', 'gather', 'guard', 'attack', 'raid', 'home'];
+// Internal per-unit simulation fields. Every one of them influences later ticks, so all are
+// saved (World.save → units[].sim) and restored exactly by load().
+const SIM_FIELDS = ['_cd', '_retId', '_retT', '_trapCd', '_harvestT', '_phase', '_goal', '_path', '_pathIdx', '_pathReached',
+  '_pathQueued', '_repathCd', '_stuckT', '_care', '_careCd', '_careHold'];
 const SETTLER_NAMES = ['Ada', 'Ben', 'Cora', 'Dan', 'Elsa', 'Finn', 'Gwen', 'Hugo', 'Iris', 'Jack', 'Kira', 'Luke',
   'Mara', 'Noah', 'Olga', 'Paul', 'Rita', 'Seth', 'Tess', 'Victor', 'Yara', 'Zane', 'Lia', 'Cole', 'Bea', 'Tom', 'Nina', 'Ray'];
 const DOG_NAMES = ['Rex', 'Buddy', 'Thor', 'Max', 'Popcorn', 'Spark', 'Wolf', 'Pip', 'Smoky', 'Biscuit'];
@@ -31,7 +39,7 @@ const lowerFirst = (t) => (t ? t.charAt(0).toLowerCase() + t.slice(1) : t);
 /** "10 iron, 2 iron ore": material display names, lowercase mid-sentence. */
 export const bagNames = (bag) => Object.keys(bag).map((k) => `${bag[k]} ${lowerFirst(MATERIALS[k]?.name) || k}`).join(', ');
 /** Item keys, most valuable (highest tier) first, then largest amount. */
-const byValue = (bag) => Object.keys(bag).sort((a, b) => (MATERIALS[b].tier - MATERIALS[a].tier) || (bag[b] - bag[a]));
+const byValue = (bag) => Object.keys(bag).sort((a, b) => (MATERIALS[b].tier - MATERIALS[a].tier) || (bag[b] - bag[a]) || strCmp(a, b));
 
 export function takeUpTo(from, room) {
   const out = {};
@@ -69,9 +77,9 @@ export const unitMethods = {
     const o = this.origins[plotId];
     let x, z;
     if (at) { x = o.x + at.x; z = o.z + at.z; } else {
-      const a = this.rng.next() * Math.PI * 2, r = 2 + this.rng.next();
-      x = o.x + plot.stockpile.x + Math.cos(a) * r;
-      z = o.z + plot.stockpile.z + Math.sin(a) * r;
+      const a = this.rng.next() * TAU, r = 2 + this.rng.next();
+      x = o.x + plot.stockpile.x + dcos(a) * r;
+      z = o.z + plot.stockpile.z + dsin(a) * r;
     }
     const f = this.nav.nearestFree(x, z, plotId);
     if (plotAt(f.x, f.z) === plotId) { x = f.x; z = f.z; }
@@ -84,6 +92,31 @@ export const unitMethods = {
     return { id: u.id, kind: u.kind, plotId: u.plotId, ownerId: u.ownerId, name: u.name, x: r2(u.x), z: r2(u.z),
       angle: r2(u.angle), hp: Math.ceil(u.hp), maxHp: u.maxHp, weapon: u.weapon, carry: { ...u.carry },
       order: structuredClone(u.order), state: u.state, needs: needsView(u.needs) };
+  },
+
+  /** Exact unit state for saves and state hashes (no rounding, internals under `sim`). */
+  _unitSave(u) {
+    const sim = {};
+    for (const k of SIM_FIELDS) sim[k.slice(1)] = u[k] === undefined ? null : structuredClone(u[k]);
+    return { id: u.id, kind: u.kind, plotId: u.plotId, ownerId: u.ownerId, name: u.name, x: u.x, z: u.z, angle: u.angle,
+      hp: u.hp, maxHp: u.maxHp, weapon: u.weapon, carry: { ...u.carry }, order: structuredClone(u.order), state: u.state,
+      needs: { ...u.needs }, sim };
+  },
+
+  /** Restores the saved internals of a unit (older saves have none: the defaults of _makeUnit stay). */
+  _loadUnitSim(unit, sim) {
+    if (!isObj(sim)) return;
+    const num = (v) => typeof v === 'number' && Number.isFinite(v);
+    const pt = (v) => isObj(v) && num(v.x) && num(v.z);
+    for (const k of ['cd', 'retT', 'trapCd', 'harvestT', 'repathCd', 'stuckT', 'careHold']) if (num(sim[k])) unit[`_${k}`] = sim[k];
+    if (Number.isInteger(sim.pathIdx) && sim.pathIdx >= 0) unit._pathIdx = sim.pathIdx;
+    for (const k of ['pathReached', 'pathQueued']) if (typeof sim[k] === 'boolean') unit[`_${k}`] = sim[k];
+    if (typeof sim.retId === 'string') unit._retId = sim.retId;
+    if (sim.phase === 'deliver') unit._phase = sim.phase;
+    if (pt(sim.goal)) unit._goal = { x: sim.goal.x, z: sim.goal.z };
+    if (Array.isArray(sim.path) && sim.path.every(pt)) unit._path = sim.path.map((p) => ({ x: p.x, z: p.z }));
+    if (isObj(sim.careCd)) for (const k of Object.keys(sim.careCd)) if (num(sim.careCd[k])) unit._careCd[k] = sim.careCd[k];
+    if (isObj(sim.care) && typeof sim.care.need === 'string' && typeof sim.care.kind === 'string') unit._care = structuredClone(sim.care);
   },
 
   dynamicState() {
@@ -361,12 +394,12 @@ export const unitMethods = {
   },
 
   _fire(u, aim, w, t) {
-    const a = Math.atan2(aim.z - u.z, aim.x - u.x);
+    const a = datan2(aim.z - u.z, aim.x - u.x);
     // a shot at a unit homes in on it (see _tickShots): give it the extra flight a fleeing target needs
     const flee = t.kind === 'unit' ? (UNITS[t.unit.kind].speed * (w.range + 1)) / w.speed : 0;
     this.shots.push({
       id: this._id('sh'), x: u.x, z: u.z, ownerPlotId: u.plotId,
-      _vx: Math.cos(a) * w.speed, _vz: Math.sin(a) * w.speed, _speed: w.speed, _left: w.range + 1 + flee, _dmg: w.damage, _vsParts: w.vsParts ?? 1,
+      _vx: dcos(a) * w.speed, _vz: dsin(a) * w.speed, _speed: w.speed, _left: w.range + 1 + flee, _dmg: w.damage, _vsParts: w.vsParts ?? 1,
       _from: u.id, _tKind: t.kind, _tId: t.kind === 'unit' ? t.unit.id : t.kind === 'part' ? t.part.id : t.station.id, _tPlot: t.plotId,
     });
   },
@@ -376,7 +409,7 @@ export const unitMethods = {
     const w = this._weaponOf(u);
     const aim = this._aim(u, t);
     if (this._canStrike(u, t, w, aim)) {
-      u.angle = Math.atan2(aim.z - u.z, aim.x - u.x);
+      u.angle = datan2(aim.z - u.z, aim.x - u.x);
       u.state = 'fighting';
       if (u._cd <= 0) {
         u._cd = w.cooldownS / this._needMult(u).work;   // low needs slow the attack rate
@@ -433,15 +466,15 @@ export const unitMethods = {
   },
 
   _processPaths() {
-    const t0 = performance.now();
-    let n = 0;
-    while (this._pathQueue.length && n < PATHS_PER_TICK && (n === 0 || performance.now() - t0 < PATH_BUDGET_MS)) {
+    let n = 0, used = 0;
+    while (this._pathQueue.length && n < PATHS_PER_TICK && (n === 0 || used < PATH_EXPAND_BUDGET)) {
       const u = this.units.get(this._pathQueue.shift());
       if (!u || !u._pathQueued) continue;
       u._pathQueued = false;
       if (!u._goal) continue;
       n++;
       const r = this.nav.findPath({ x: u.x, z: u.z }, u._goal, { passGatesOf: u.plotId, maxExpand: PATH_MAX_EXPAND });
+      used += r.expanded;
       u._path = r.points;
       u._pathIdx = 0;
       u._pathReached = r.reached;
@@ -461,7 +494,7 @@ export const unitMethods = {
     let step = speed * dt;
     while (step > 1e-6 && u._pathIdx < pts.length) {
       const p = pts[u._pathIdx];
-      const dx = p.x - u.x, dz = p.z - u.z, dd = Math.hypot(dx, dz);
+      const dx = p.x - u.x, dz = p.z - u.z, dd = dhypot(dx, dz);
       if (dd < 1e-6) { u._pathIdx++; continue; }
       const s = Math.min(step, dd);
       const nx = u.x + (dx / dd) * s, nz = u.z + (dz / dd) * s;
@@ -473,7 +506,7 @@ export const unitMethods = {
       }
       if (u.kind === 'animal' && plotAt(nx, nz) !== u.plotId) { u._pathIdx = pts.length; u._pathReached = false; break; }
       u.x = nx; u.z = nz;
-      u.angle = Math.atan2(dz, dx);
+      u.angle = datan2(dz, dx);
       step -= s;
       if (s >= dd - 1e-9) u._pathIdx++;
     }
@@ -699,7 +732,7 @@ export const unitMethods = {
     if (dist(u.x, u.z, node.x, node.z) <= HARVEST.REACH) {
       u._path = null;
       u.state = 'harvesting';
-      u.angle = Math.atan2(node.z - u.z, node.x - u.x);
+      u.angle = datan2(node.z - u.z, node.x - u.x);
       u._harvestT += dt * this._needMult(u).work;   // low needs slow the work
       const iv = HARVEST.intervalS(tier, def.tool);
       while (u._harvestT >= iv && node.amount > 0 && bagTotal(u.carry) < cap) {
@@ -755,7 +788,7 @@ export const unitMethods = {
         // A shot at a unit follows it (a bolt aimed where a runner was would always miss); it
         // still flies sub-step by sub-step, so solid parts in the way stop it as before.
         if (homing && this.units.has(homing.id)) {
-          const dx = homing.x - s.x, dz = homing.z - s.z, dd = Math.hypot(dx, dz);
+          const dx = homing.x - s.x, dz = homing.z - s.z, dd = dhypot(dx, dz);
           if (dd > 1e-6) { s._vx = (dx / dd) * s._speed; s._vz = (dz / dd) * s._speed; }
         }
         s.x += (s._vx * dt) / steps;

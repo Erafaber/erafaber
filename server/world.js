@@ -1,10 +1,12 @@
 // Authoritative world state (contract: SPEC.md, "server/world.js"): players and their lands,
 // parts, stations, stock, nodes, persistence. Unit simulation (orders, combat, shots, loot)
 // lives in units.js and is mixed into World.prototype.
-import { EventEmitter } from 'node:events';
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
+//
+// Simulation module: deterministic and portable (NOTES.md "Determinism"). It imports nothing
+// from Node, never reads the wall clock and draws randomness only from the seeded Rng. The
+// world advances in whole ticks of 1/CONFIG.TICK_HZ s; storage and token generation are
+// injected by the host (server/index.js, tests, later the browser).
+import { Emitter } from './emitter.js';
 import { CONFIG, CRATER_PLOT, WORLD_SIZE, plotOrigin, plotAt } from './config.js';
 import {
   MATERIALS, PART_MATERIALS, SHAPES, PART, MAX_TOP, partCost, partMaxHp, NODES, START, WILD, UNITS, TRUCE,
@@ -13,7 +15,9 @@ import {
 } from './rules.js';
 import { NavGrid } from './nav.js';
 import { Market } from './market.js';
-import { partBox, stationBox, boxCorners, boxAabb, boxesOverlap, circleHitsBox, pointInBox, rotVec, Rng, round3, dist } from './world-geom.js';
+import { partBox, stationBox, boxCorners, boxAabb, boxesOverlap, circleHitsBox, pointInBox, rotVec, Rng, round3, dist, strCmp,
+  collapseWs, trimWs, trimEndWs, asciiLower } from './world-geom.js';
+import { dhypot } from './dmath.js';
 import { unitMethods, takeUpTo } from './units.js';
 import { needMethods, isWaterNode, isWaterStation } from './needs.js';
 
@@ -23,10 +27,13 @@ const PS = CONFIG.PLOT_SIZE;
 const PLOT_COUNT = CONFIG.GRID * CONFIG.GRID;
 const SAVE_VERSION = 2;
 // Features added to version-2 saves after the first release; a save without one is migrated in load().
-const SAVE_FEATURES = ['needs'];
+// 'tick': fixed ticks (`tick` count), exact unit state with internals, shots, path queue, notice
+// cooldowns, presence in game time, market createdAt in game time.
+const SAVE_FEATURES = ['needs', 'tick'];
+/** Length of one tick in seconds: the only dt the simulation ever uses. */
+export const TICK_DT = 1 / CONFIG.TICK_HZ;
 const STOCKPILE_R = 1.5;          // free radius around the stockpile spot
 const ONLINE_TOUCH_S = 300;       // an MCP call keeps the land online this long
-const PLOT_DEBOUNCE_MS = 100;
 const NODE_SPACING = 1.6;
 const NODE_MIN_R = 0.3;           // even walkable nodes (reeds, clay) cannot be built over
 /** Radius of ground a node occupies for building: its collision radius, or half its size (a pond). */
@@ -51,12 +58,17 @@ export const STOCKPILE_MOVE = {
   FOREIGN_NEAR: 12,               // refused while a foreign unit is on the land or this close to it
   AFTER_ATTACK_S: 60,             // refused this long after the land was raided or attacked
 };
-// Land reclaim: a land with parts or stations is freed only after a long real-time absence;
-// when no land is free, a new player may take the land whose owner has been away longest
-// (at least FULL_MIN_MS). Real time (epoch ms, persisted), because game time stops while the
-// server is down.
+// Land reclaim: a land with parts or stations is freed only after a long absence; when no land
+// is free, a new player may take the land whose owner has been away longest (at least
+// FULL_MIN_MS). Measured in game time (the simulation has no wall clock): it runs at real speed
+// while the world runs and stops while nobody runs it.
+// The periodic reclaim is a rule of the simulation: World._step runs it every EVERY_TICKS ticks
+// with the thresholds in world.reclaimRules (state: saved and hashed; changed only by the
+// setReclaimRules command), never from a host timer.
 export const RECLAIM = {
+  EMPTY_MS: 30 * 60 * 1000,
   BUILT_MS: 7 * 24 * 3600 * 1000,
+  EVERY_TICKS: 60 * CONFIG.TICK_HZ,   // once per game minute
   FULL_MIN_MS: 24 * 3600 * 1000,
 };
 // Planted trees must keep this distance from every other blocking node, so a ring of trees can
@@ -79,7 +91,7 @@ function num(v, min, max, label) {
 function str(v, maxLen, label) {
   if (typeof v !== 'string') fail(`${label} must be a string`);
   // eslint-disable-next-line no-control-regex
-  const s = v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
+  const s = trimWs(v.replace(/[\u0000-\u001f\u007f]/g, ' '));
   if (s.length > maxLen) fail(`${label} is too long (${s.length} chars, max ${maxLen})`);
   return s;
 }
@@ -87,10 +99,21 @@ function hex(v, label) {
   if (typeof v !== 'string' || !HEX_RE.test(v)) fail(`${label} must be a colour like "#ff8800" (got ${JSON.stringify(v)})`);
   return v.toLowerCase();
 }
+/** { emptyMs, builtMs }: finite numbers >= 0 (0 = never); a missing or invalid one keeps `d`'s. */
+function validReclaimRules(r, d) {
+  const ok = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+  return { emptyMs: ok(r?.emptyMs) ? r.emptyMs : d.emptyMs, builtMs: ok(r?.builtMs) ? r.builtMs : d.builtMs };
+}
+const NAME_MAX = 20;
+/**
+ * The canonical form of a player name: no control characters, white space collapsed to single
+ * spaces, no space at either end, at most NAME_MAX characters. Idempotent (cleanName(cleanName(x))
+ * === cleanName(x)), so a saved name loads unchanged.
+ */
 function cleanName(name) {
   if (typeof name !== 'string') return '';
   // eslint-disable-next-line no-control-regex
-  return name.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 20);
+  return trimEndWs(trimWs(collapseWs(name.replace(/[\u0000-\u001f\u007f]/g, ''))).slice(0, NAME_MAX));
 }
 export const isSolidPart = (p) => p.y < PART.SOLID_MAX_Y && p.y + p.sy > PART.SOLID_MIN_Y;
 export const isSolidStation = (st) => STATIONS[st.type]?.solid !== false;
@@ -102,16 +125,22 @@ function costOfParts(parts) {
 
 // ---------- World ----------
 
-export class World extends EventEmitter {
-  // `now` = real-time clock in epoch ms (tests may inject one); used only for land reclaim.
-  constructor({ dataFile = null, seed = 1, now = null } = {}) {
+export class World extends Emitter {
+  // storage: { read() → string|null, write(text), backup(suffix) } (storage.js), null = no persistence.
+  // newToken: () → fresh secret string for a new player (index.js uses node:crypto). The default
+  // is a deterministic counter, fine for tests and never for a public server.
+  // reclaim: { emptyMs, builtMs } thresholds of the periodic land reclaim for a new world (a
+  // loaded save keeps its own; see setReclaimRules).
+  constructor({ storage = null, seed = 1, newToken = null, reclaim = null, ...rest } = {}) {
     super();
-    this._now = typeof now === 'function' ? now : () => Date.now();
-    this.setMaxListeners(50);
-    this.dataFile = dataFile;
+    if ('dataFile' in rest) throw new Error('World: dataFile was replaced by storage (fileStorage(path) from server/storage.js)');
+    if ('now' in rest) throw new Error('World: the wall clock was removed; presence and reclaim use game time');
+    this.storage = storage;
     this.seed = seed;
+    this._reclaimDefaults = validReclaimRules(reclaim ?? {}, { emptyMs: RECLAIM.EMPTY_MS, builtMs: RECLAIM.BUILT_MS });
+    let tokenN = 0;
+    this._newToken = typeof newToken === 'function' ? newToken : () => `token-${seed}-${++tokenN}`;
     this.origins = Array.from({ length: PLOT_COUNT }, (_, i) => plotOrigin(i));
-    this.plotTimers = new Map();
     this.nav = new NavGrid({ size: WORLD_SIZE, cell: CONFIG.NAV_CELL });
     this.market = new Market({
       getStock: (pid) => this.players.get(pid)?.stock ?? {},
@@ -120,14 +149,19 @@ export class World extends EventEmitter {
       findPlayerByName: (name) => this.findPlayerByName(name)?.id ?? null,
       newId: (prefix) => this._id(prefix),
       stockChanged: (pid) => this._landChanged(pid),
+      time: () => this.time,
     });
     this.market.on('change', () => this.emit('market'));
     this._reset();
     this._generateWild();
   }
 
+  /** Game time in seconds, derived from the tick number (never accumulated). */
+  get time() { return this.tickCount / CONFIG.TICK_HZ; }
+
   _reset() {
-    this.time = 0;
+    this.tickCount = 0;
+    this.reclaimRules = { ...this._reclaimDefaults };
     this.nextId = 1;
     this.rng = new Rng(this.seed);
     this.players = new Map();        // id -> player
@@ -145,10 +179,11 @@ export class World extends EventEmitter {
     this._pathQueue = [];
     this._noticeAt = new Map();      // `${playerId}:${key}` -> game time until which it is muted
     this._noticePruneT = 0;
+    // change notifications, emitted once at the end of every tick (outputs, not simulation state)
+    this._plotDirty = new Set();
     this._landDirty = new Set();
     this._nodesDirty = new Map();
     this._hpDirty = new Map();       // part/station id -> [plotId, id, hp] (sent as a small 'hp' event)
-    this._flushQueued = false;
     for (let i = 0; i < PLOT_COUNT; i++) this.nav.setGroup(`plot:${i}`, []);
     this.nav.setGroup('nodes', []);
   }
@@ -231,29 +266,42 @@ export class World extends EventEmitter {
   // ---------- persistence ----------
 
   load() {
-    if (!this.dataFile || !fs.existsSync(this.dataFile)) return false;
+    if (!this.storage) return false;
+    const text = this.storage.read();
+    if (text === null || text === undefined) return false;
     let data;
     try {
-      data = JSON.parse(fs.readFileSync(this.dataFile, 'utf8'));
+      data = JSON.parse(text);
     } catch (err) {
-      const bad = `${this.dataFile}.corrupt-${Date.now()}`;
-      try { fs.renameSync(this.dataFile, bad); } catch { /* ignore */ }
-      console.error(`[world] could not read ${this.dataFile} (${err.message}); moved to ${bad}, starting fresh`);
+      try { this.storage.backup('.corrupt'); } catch { /* ignore */ }
+      console.error(`[world] could not read the save (${err.message}); moved aside with suffix .corrupt, starting fresh`);
       return false;
     }
     if (!isObj(data) || data.version !== SAVE_VERSION) {
-      const bak = `${this.dataFile}.v1.bak`;
-      try { fs.renameSync(this.dataFile, bak); } catch { /* ignore */ }
-      console.error(`[world] ${this.dataFile} is not a version ${SAVE_VERSION} save; moved to ${bak}, starting fresh`);
+      try { this.storage.backup('.v1.bak'); } catch { /* ignore */ }
+      console.error(`[world] the save is not a version ${SAVE_VERSION} save; moved aside with suffix .v1.bak, starting fresh`);
       return false;
     }
+    this.loadState(data);
+    return true;
+  }
+
+  /** Replaces the whole state with a snapshot (the object save() writes, see snapshot()). */
+  loadState(data) {
+    if (!isObj(data)) throw new Error('loadState: data must be an object');
+    const features = Array.isArray(data.features) ? data.features : [];
+    const exact = features.includes('tick');   // saves before fixed ticks: rounded units, real-time stamps
     this._reset();
     this.seed = Number.isFinite(data.seed) ? data.seed : this.seed;
-    this.time = Number.isFinite(data.time) ? data.time : 0;
+    this.tickCount = Number.isInteger(data.tick) && data.tick >= 0 ? data.tick
+      : Number.isFinite(data.time) && data.time > 0 ? Math.round(data.time * CONFIG.TICK_HZ) : 0;
     if (Number.isInteger(data.rng)) this.rng.state = data.rng >>> 0;
+    if (isObj(data.reclaim)) this.reclaimRules = validReclaimRules(data.reclaim, this.reclaimRules);
     let maxId = 0;
     const seeId = (id) => { const n = parseInt(String(id).replace(/^\D+/, ''), 10); if (n > maxId) maxId = n; };
     const finite = (v, d = 0) => (Number.isFinite(v) ? v : d);
+    const stamp = (v) => (Number.isFinite(v) ? v : -Infinity);   // saved as null when never
+    const keepHp = (v, max) => (Number.isFinite(v) && v > 0 ? Math.min(max, v) : max);
 
     for (const p of Array.isArray(data.plots) ? data.plots : []) {
       if (!isObj(p) || !Number.isInteger(p.id) || p.id < 0 || p.id >= PLOT_COUNT) continue;
@@ -271,7 +319,7 @@ export class World extends EventEmitter {
           const part = this._validPart(Object.fromEntries(PART_FIELDS.map((k) => [k, raw[k]])), 0);
           part.id = raw.id;
           part.maxHp = partMaxHp(part);
-          part.hp = Math.min(part.maxHp, Math.max(1, finite(raw.hp, part.maxHp)));
+          part.hp = keepHp(raw.hp, part.maxHp);
           plot.parts.push(part);
           seeId(part.id);
         } catch { /* drop invalid part */ }
@@ -279,24 +327,30 @@ export class World extends EventEmitter {
       for (const s of Array.isArray(p.stations) ? p.stations : []) {
         if (!isObj(s) || typeof s.id !== 'string' || !Object.hasOwn(STATIONS, s.type)) continue;
         const st = { id: s.id, type: s.type, x: finite(s.x, 12), z: finite(s.z, 12), rot: [0, 90, 180, 270].includes(s.rot) ? s.rot : 0,
-          hp: Math.min(STATIONS[s.type].hp, Math.max(1, finite(s.hp, STATIONS[s.type].hp))) };
+          hp: keepHp(s.hp, STATIONS[s.type].hp) };
         if (s.type === 'sign') st.text = typeof s.text === 'string' ? s.text.slice(0, 80) : '';
         plot.stations.push(st);
         seeId(st.id);
       }
     }
     for (const s of Array.isArray(data.players) ? data.players : []) {
-      if (!isObj(s) || typeof s.id !== 'string' || typeof s.token !== 'string') continue;
+      if (!isObj(s) || typeof s.id !== 'string') continue;
       if (!Number.isInteger(s.plotId) || s.plotId < 0 || s.plotId >= PLOT_COUNT || this.plots[s.plotId].ownerId !== s.id) continue;
-      const player = this._newPlayer(s.id, s.token, cleanName(s.name) || 'Player', s.plotId);
+      // a snapshot without secrets (stateHash input) gets fresh tokens
+      const token = typeof s.token === 'string' && !this.byToken.has(s.token) ? s.token : this._freshToken();
+      // a canonical saved name is kept verbatim (it was made by cleanName/_uniqueName)
+      const name = typeof s.name === 'string' && s.name && cleanName(s.name) === s.name ? s.name : cleanName(s.name) || 'Player';
+      const player = this._newPlayer(s.id, token, name, s.plotId);
       for (const [k, v] of Object.entries(isObj(s.stock) ? s.stock : {})) if (Object.hasOwn(MATERIALS, k) && Number.isInteger(v) && v > 0) player.stock[k] = v;
       if (isObj(s.stats)) for (const k of Object.keys(player.stats)) player.stats[k] = finite(s.stats[k]);
-      if (Number.isFinite(s.lastTouch)) player.lastTouch = s.lastTouch;
-      if (Number.isFinite(s.lastSeen)) player.lastSeen = s.lastSeen;
-      // saves without it (older format): start counting the absence now
-      if (Number.isFinite(s.lastSeenAt)) player.lastSeenAt = Math.min(s.lastSeenAt, this._now());
-      if (Number.isFinite(s.stockpileMovedAt)) player.stockpileMovedAt = s.stockpileMovedAt;
-      if (Number.isFinite(s.attackedAt)) player.attackedAt = s.attackedAt;
+      player.lastTouch = stamp(s.lastTouch);
+      player.lastSeen = finite(s.lastSeen, this.time);
+      if (exact) {
+        player.online = !!s.online;
+        player.offlineAt = Number.isFinite(s.offlineAt) ? s.offlineAt : null;
+      }
+      player.stockpileMovedAt = stamp(s.stockpileMovedAt);
+      player.attackedAt = stamp(s.attackedAt);
       this.players.set(player.id, player);
       this.byToken.set(player.token, player);
       this.plots[s.plotId].ownerName = player.name;
@@ -324,15 +378,24 @@ export class World extends EventEmitter {
       if (!Number.isInteger(u.plotId) || !this.plots[u.plotId]?.ownerId || !Number.isFinite(u.x) || !Number.isFinite(u.z)) continue;
       const unit = this._makeUnit(u.kind, u.plotId, u.x, u.z, typeof u.name === 'string' ? u.name.slice(0, 30) : 'Settler', u.id);
       unit.angle = finite(u.angle);
-      unit.hp = Math.min(unit.maxHp, Math.max(1, finite(u.hp, unit.maxHp)));
+      unit.hp = keepHp(u.hp, unit.maxHp);
       if (u.kind === 'settler' && (u.weapon === 'bow' || u.weapon === 'crossbow')) unit.weapon = u.weapon;
       for (const [k, v] of Object.entries(isObj(u.carry) ? u.carry : {})) if (Object.hasOwn(MATERIALS, k) && Number.isInteger(v) && v > 0) unit.carry[k] = v;
       try { unit.order = this._validOrder(u.order); } catch { unit.order = { type: 'idle' }; }
       // units saved before needs existed start at NEEDS.START (set by _makeUnit)
       for (const k of NEED_KINDS[unit.kind] || []) if (isObj(u.needs) && Number.isFinite(u.needs[k])) unit.needs[k] = Math.max(0, Math.min(100, u.needs[k]));
+      if (exact) {
+        if (typeof u.state === 'string' && u.state.length <= 20) unit.state = u.state;
+        this._loadUnitSim(unit, u.sim);
+      }
       this.units.set(unit.id, unit);
       seeId(unit.id);
     }
+    for (const id of Array.isArray(data.pathQueue) ? data.pathQueue : []) {
+      const u = this.units.get(id);
+      if (u?._pathQueued && !this._pathQueue.includes(id)) this._pathQueue.push(id);
+    }
+    for (const u of this.units.values()) if (u._pathQueued && !this._pathQueue.includes(u.id)) u._pathQueued = false;
     for (const l of Array.isArray(data.loot) ? data.loot : []) {
       if (!isObj(l) || typeof l.id !== 'string' || !isObj(l.items) || !Number.isFinite(l.x) || !Number.isFinite(l.z)) continue;
       const items = {};
@@ -340,17 +403,32 @@ export class World extends EventEmitter {
       if (Object.keys(items).length) this.loot.push({ id: l.id, x: l.x, z: l.z, items, _ttl: finite(l.ttl, UNITS.LOOT_TTL_S) });
       seeId(l.id);
     }
+    const SHOT_NUMS = ['x', 'z', '_vx', '_vz', '_speed', '_left', '_dmg', '_vsParts'];
+    for (const s of Array.isArray(data.shots) ? data.shots : []) {
+      if (!isObj(s) || typeof s.id !== 'string' || !SHOT_NUMS.every((k) => Number.isFinite(s[k]))) continue;
+      if (!['unit', 'part', 'station'].includes(s._tKind) || typeof s._tId !== 'string') continue;
+      this.shots.push({ id: s.id, x: s.x, z: s.z, ownerPlotId: Number.isInteger(s.ownerPlotId) ? s.ownerPlotId : null,
+        _vx: s._vx, _vz: s._vz, _speed: s._speed, _left: s._left, _dmg: s._dmg, _vsParts: s._vsParts,
+        _from: typeof s._from === 'string' ? s._from : null, _tKind: s._tKind, _tId: s._tId,
+        _tPlot: Number.isInteger(s._tPlot) ? s._tPlot : null });
+      seeId(s.id);
+    }
+    if (Array.isArray(data.wanderT)) for (let i = 0; i < PLOT_COUNT; i++) this._wanderT[i] = finite(data.wanderT[i]);
+    for (const e of Array.isArray(data.notices) ? data.notices : []) {
+      if (Array.isArray(e) && typeof e[0] === 'string' && Number.isFinite(e[1])) this._noticeAt.set(e[0], e[1]);
+    }
+    this._noticePruneT = finite(data.noticePruneT);
     if (isObj(data.market)) {
       try { this.market.load(data.market); } catch (e) { console.error('[world] market data ignored:', e.message); }
       for (const bp of data.market.blueprints || []) seeId(bp?.id);
       for (const o of data.market.offers || []) seeId(o?.id);
+      // createdAt used to be epoch ms: older offers become "created at 0" (their ids keep their order)
+      if (!exact) for (const o of this.market.offers.values()) o.createdAt = 0;
     }
     this.nextId = Math.max(Number.isInteger(data.nextId) ? data.nextId : 1, maxId + 1);
     for (let i = 0; i < PLOT_COUNT; i++) { this._rebuildPlotIndex(i); this._refreshEra(i); }
-    const features = Array.isArray(data.features) ? data.features : [];
     if (!features.includes('needs')) this._migrateNeeds();
     this._rebuildNodeNav();
-    return true;
   }
 
   /**
@@ -384,52 +462,79 @@ export class World extends EventEmitter {
   }
 
   save() {
-    if (!this.dataFile) return;
-    const data = {
+    if (!this.storage) return;
+    this.storage.write(JSON.stringify(this.snapshot()));
+  }
+
+  /**
+   * The full simulation state as plain JSON data: everything that influences later ticks
+   * (unit internals, shots, path queue, Rng, id counter, timers, notice cooldowns, market).
+   * A world built with loadState(snapshot()) continues exactly like this one.
+   * `secrets: false` leaves out player tokens (the stateHash input).
+   */
+  snapshot({ secrets = true } = {}) {
+    const stamp = (v) => (Number.isFinite(v) ? v : null);
+    return {
       version: SAVE_VERSION,
       features: SAVE_FEATURES,
       seed: this.seed,
-      time: this.time,
+      tick: this.tickCount,
+      time: this.time,                // derived from tick, kept for readers of the file
       nextId: this.nextId,
       rng: this.rng.state,
+      reclaim: { ...this.reclaimRules },
       players: [...this.players.values()].map((p) => ({
-        id: p.id, token: p.token, name: p.name, plotId: p.plotId, stock: p.stock, stats: p.stats,
-        lastTouch: Number.isFinite(p.lastTouch) ? p.lastTouch : null, lastSeen: p.lastSeen,
-        // an online player is present right now (a crash must not count its session as absence)
-        lastSeenAt: this._isOnline(p) ? this._now() : p.lastSeenAt,
-        stockpileMovedAt: Number.isFinite(p.stockpileMovedAt) ? p.stockpileMovedAt : null,
-        attackedAt: Number.isFinite(p.attackedAt) ? p.attackedAt : null,
+        id: p.id, ...(secrets ? { token: p.token } : {}), name: p.name, plotId: p.plotId, stock: p.stock, stats: p.stats,
+        online: p.online, offlineAt: p.offlineAt, lastTouch: stamp(p.lastTouch), lastSeen: p.lastSeen,
+        stockpileMovedAt: stamp(p.stockpileMovedAt), attackedAt: stamp(p.attackedAt),
       })),
       plots: this.plots,
       nodes: [...this.nodes.values()],
       regrow: [...this.regrow.entries()],
-      // a sleeper lies on its (solid) bed: saved where it got in, so it does not load inside the bed
-      units: [...this.units.values()].map((u) => {
-        const v = this._unitView(u), from = u._care?.bedFrom;
-        if (from) { v.x = Math.round(from.x * 100) / 100; v.z = Math.round(from.z * 100) / 100; }
-        return v;
-      }),
+      units: [...this.units.values()].map((u) => this._unitSave(u)),
+      // ids of removed units may still sit in the queue: they are skipped without effect
+      pathQueue: this._pathQueue.filter((id) => this.units.get(id)?._pathQueued),
+      shots: this.shots.map((s) => ({ ...s })),
       loot: this.loot.map((l) => ({ id: l.id, x: l.x, z: l.z, items: l.items, ttl: l._ttl })),
+      wanderT: [...this._wanderT],
+      notices: [...this._noticeAt.entries()],
+      noticePruneT: this._noticePruneT,
       market: this.market.toJSON(),
     };
-    fs.mkdirSync(path.dirname(path.resolve(this.dataFile)), { recursive: true });
-    const tmp = `${this.dataFile}.tmp-${process.pid}`;
-    fs.writeFileSync(tmp, JSON.stringify(data));
-    fs.renameSync(tmp, this.dataFile);
+  }
+
+  /**
+   * Hash of the whole simulation state (hex, 128 bits): the canonical JSON of snapshot() without
+   * secrets, object keys sorted. Two worlds with equal hashes continue identically.
+   */
+  stateHash() {
+    return hashHex(canonicalJson(this.snapshot({ secrets: false })));
   }
 
   // ---------- players and presence ----------
 
+  // Presence stamps are game time in seconds: lastSeen (connect/disconnect), lastTouch (MCP call),
+  // offlineAt (when the land stopped being online; truce after TRUCE.OFFLINE_S).
   _newPlayer(id, token, name, plotId) {
     return { id, token, name, plotId, stock: {}, stats: { kills: 0, losses: 0, raided: 0, stolen: 0 },
-      online: false, lastTouch: -Infinity, lastSeen: this.time ?? 0, offlineAt: null,
-      lastSeenAt: this._now(), stockpileMovedAt: -Infinity, attackedAt: -Infinity };
+      online: false, lastTouch: -Infinity, lastSeen: this.time, offlineAt: null,
+      stockpileMovedAt: -Infinity, attackedAt: -Infinity };
+  }
+
+  /** A token no player has (the injected generator should never repeat; this makes sure). */
+  _freshToken() {
+    for (let i = 0; i < 1000; i++) {
+      const t = this._newToken();
+      if (typeof t === 'string' && t && !this.byToken.has(t)) return t;
+    }
+    throw new Error('newToken() keeps returning tokens that are taken');
   }
 
   findPlayerByName(name) {
     if (typeof name !== 'string') return null;
-    const key = name.trim().toLowerCase();
-    for (const p of this.players.values()) if (p.name.toLowerCase() === key) return p;
+    // ASCII-only case folding: Unicode case mappings change between engine versions
+    const key = asciiLower(trimWs(name));
+    for (const p of this.players.values()) if (asciiLower(p.name) === key) return p;
     return null;
   }
 
@@ -438,7 +543,9 @@ export class World extends EventEmitter {
     for (;;) {
       const other = this.findPlayerByName(name);
       if (!other || other.id === exceptId) return name;
-      name = `${base.slice(0, 17)} ${n++}`;
+      // stays canonical (no space before the number, at most NAME_MAX characters)
+      const suffix = ` ${n++}`;
+      name = `${trimEndWs(base.slice(0, Math.min(17, NAME_MAX - suffix.length)))}${suffix}`;
     }
   }
 
@@ -448,7 +555,7 @@ export class World extends EventEmitter {
     for (const plot of this.plots) {
       if (plot.ownerId || plot.id === CRATER_PLOT) continue;
       const col = plot.id % CONFIG.GRID, row = Math.floor(plot.id / CONFIG.GRID);
-      const d = (col - c) ** 2 + (row - c) ** 2;
+      const d = (col - c) * (col - c) + (row - c) * (row - c);
       if (d < bestD) { bestD = d; best = plot.id; }
     }
     return best;
@@ -468,7 +575,7 @@ export class World extends EventEmitter {
       if (plotId < 0 && this._reclaimLongestAbsent()) plotId = this._freePlotId();
       if (plotId < 0) throw new Error('WORLD_FULL');
       const id = this._id('p');
-      player = this._newPlayer(id, crypto.randomUUID(), this._uniqueName(clean || `Player ${id.slice(1)}`), plotId);
+      player = this._newPlayer(id, this._freshToken(), this._uniqueName(clean || `Player ${id.slice(1)}`), plotId);
       this.players.set(id, player);
       this.byToken.set(player.token, player);
       this._claim(plotId, player);
@@ -509,7 +616,6 @@ export class World extends EventEmitter {
     if (!p || p.online === !!online) return;
     p.online = !!online;
     p.lastSeen = this.time;
-    p.lastSeenAt = this._now();
     this._presence(p);
     this.emit('event', { kind: p.online ? 'join' : 'leave', playerId: p.id, name: p.name });
   }
@@ -518,7 +624,6 @@ export class World extends EventEmitter {
     const p = this.players.get(playerId);
     if (!p) return;
     p.lastTouch = this.time;
-    p.lastSeenAt = this._now();
     this._presence(p);
   }
 
@@ -543,45 +648,53 @@ export class World extends EventEmitter {
   }
 
   /**
-   * Frees the lands of players who have been away (no open WebSocket, no MCP call):
-   * - an empty land (no parts, no stations) after `ms` of game time;
-   * - a built land after `builtMs` of real time (RECLAIM.BUILT_MS by default; 0 = never), so a
-   *   workbench or a single cube does not hold a land forever.
+   * Frees the lands of players who have been away (no open WebSocket, no MCP call), in game time:
+   * - an empty land (no parts, no stations) after `ms`;
+   * - a built land after `builtMs` (RECLAIM.BUILT_MS by default; 0 = never), so a workbench or a
+   *   single cube does not hold a land forever.
    * The player, its token, units, nodes, offers (escrow is lost) and blueprints are deleted and
    * the land goes back to the pool. → [freed plot ids]
    */
   reclaimIdlePlots(ms, { builtMs = RECLAIM.BUILT_MS } = {}) {
+    // also called by _step every RECLAIM.EVERY_TICKS with world.reclaimRules
     const freed = [];
-    const now = this._now();
     for (const p of [...this.players.values()]) {
       if (this._isOnline(p)) continue;
       const plot = this.plots[p.plotId];
       const built = plot.parts.length > 0 || plot.stations.length > 0;
-      if (built) {
-        if (!(builtMs > 0) || now - this._lastSeenAt(p) <= builtMs) continue;
-      } else {
-        if (!(ms > 0)) continue;
-        const seen = Math.max(Number.isFinite(p.lastSeen) ? p.lastSeen : 0, Number.isFinite(p.lastTouch) ? p.lastTouch : -Infinity);
-        if (this.time - seen <= ms / 1000) continue;
-      }
+      const limit = built ? builtMs : ms;
+      if (!(limit > 0) || this._awayS(p) * 1000 <= limit) continue;
       this._dropPlayer(p);
       freed.push(plot.id);
     }
     return freed;
   }
 
-  _lastSeenAt(p) { return Number.isFinite(p.lastSeenAt) ? p.lastSeenAt : this._now(); }
+  /**
+   * Command (input at a tick boundary): changes the thresholds of the periodic reclaim run by
+   * _step. They are part of the state (saved and hashed), so every node must receive this input.
+   */
+  setReclaimRules(rules) {
+    if (!isObj(rules)) throw new Error('setReclaimRules: rules must be an object');
+    this.reclaimRules = validReclaimRules(rules, this.reclaimRules);
+    return { ...this.reclaimRules };
+  }
+
+  /** Game seconds since the player was last connected or made an MCP call. */
+  _awayS(p) {
+    const seen = Math.max(Number.isFinite(p.lastSeen) ? p.lastSeen : 0, Number.isFinite(p.lastTouch) ? p.lastTouch : -Infinity);
+    return this.time - seen;
+  }
 
   /**
-   * World full: frees the land of the player who has been away longest in real time, if that
-   * is at least RECLAIM.FULL_MIN_MS. → freed plot id or null
+   * World full: frees the land of the player who has been away longest (game time), if that is
+   * at least RECLAIM.FULL_MIN_MS (a tie goes to the later player in join order). → freed plot id or null
    */
   _reclaimLongestAbsent() {
-    const now = this._now();
     let best = null, bestAway = RECLAIM.FULL_MIN_MS;
     for (const p of this.players.values()) {
       if (this._isOnline(p)) continue;
-      const away = now - this._lastSeenAt(p);
+      const away = this._awayS(p) * 1000;
       if (away >= bestAway) { bestAway = away; best = p; }
     }
     if (!best) return null;
@@ -662,15 +775,9 @@ export class World extends EventEmitter {
 
   // ---------- change notifications ----------
 
-  _plotChanged(plotId) {
-    if (this.plotTimers.has(plotId)) return;
-    const t = setTimeout(() => {
-      this.plotTimers.delete(plotId);
-      this.emit('plot', this.plots[plotId]);
-    }, PLOT_DEBOUNCE_MS);
-    t.unref?.();
-    this.plotTimers.set(plotId, t);
-  }
+  // Change notifications are collected and emitted once at the end of every tick (_flush): at most
+  // one 'plot' per plot per tick, batched 'nodes', 'hp' and 'land'. No timers.
+  _plotChanged(plotId) { this._plotDirty.add(plotId); }
 
   _refreshEra(plotId) {
     const plot = this.plots[plotId];
@@ -680,20 +787,18 @@ export class World extends EventEmitter {
     return false;
   }
 
-  _landChanged(playerId) { this._landDirty.add(playerId); this._queueFlush(); }
-  _nodeChanged(node) { this._nodesDirty.set(node.id, node); this._queueFlush(); }
-  _nodeRemoved(id) { this._nodesDirty.set(id, { id, removed: true }); this._queueFlush(); }
-  // A hit that only lowers the HP of a part or station: a tiny delta instead of the whole plot.
-  _hpChanged(plotId, id, hp) { this._hpDirty.set(id, [plotId, id, round3(hp)]); this._queueFlush(); }
-
-  _queueFlush() {
-    if (this._flushQueued) return;
-    this._flushQueued = true;
-    queueMicrotask(() => this._flush());
+  // The era follows the land's stations and tools at once (it is part of the plot state).
+  _landChanged(playerId) {
+    this._landDirty.add(playerId);
+    const p = this.players.get(playerId);
+    if (p && this._refreshEra(p.plotId)) this._plotChanged(p.plotId);
   }
+  _nodeChanged(node) { this._nodesDirty.set(node.id, node); }
+  _nodeRemoved(id) { this._nodesDirty.set(id, { id, removed: true }); }
+  // A hit that only lowers the HP of a part or station: a tiny delta instead of the whole plot.
+  _hpChanged(plotId, id, hp) { this._hpDirty.set(id, [plotId, id, round3(hp)]); }
 
   _flush() {
-    this._flushQueued = false;
     if (this._hpDirty.size) {
       const list = [...this._hpDirty.values()];
       this._hpDirty.clear();
@@ -707,12 +812,12 @@ export class World extends EventEmitter {
     if (this._landDirty.size) {
       const ids = [...this._landDirty];
       this._landDirty.clear();
-      for (const id of ids) {
-        const p = this.players.get(id);
-        if (!p) continue;
-        if (this._refreshEra(p.plotId)) this._plotChanged(p.plotId);
-        this.emit('land', id);
-      }
+      for (const id of ids) if (this.players.has(id)) this.emit('land', id);
+    }
+    if (this._plotDirty.size) {
+      const ids = [...this._plotDirty].sort((a, b) => a - b);
+      this._plotDirty.clear();
+      for (const id of ids) this.emit('plot', this.plots[id]);
     }
   }
 
@@ -796,7 +901,11 @@ export class World extends EventEmitter {
     p.z = round3(num(raw.z, 0, PS, `${at}.z`));
     for (const k of ['sx', 'sy', 'sz']) p[k] = round3(num(raw[k], PART.MIN_SIZE, PART.MAX_SIZE, `${at}.${k}`));
     const rot = given(raw.rot) ? num(raw.rot, -3600, 3600, `${at}.rot`) : 0;
-    p.rot = round3(((rot % 360) + 360) % 360);
+    // round first, then wrap: a rot just below 360 (or just below 0) rounds to 360, which must
+    // be stored as 0 so that a reload (which normalizes again) gives the same value
+    let r = round3(((rot % 360) + 360) % 360);
+    if (r >= 360) r -= 360;
+    p.rot = r;
     if (given(raw.gate) && typeof raw.gate !== 'boolean') fail(`${at}.gate must be true or false`);
     p.gate = !!raw.gate;
     p.color = given(raw.color) ? hex(raw.color, `${at}.color`) : null;
@@ -1204,7 +1313,7 @@ export class World extends EventEmitter {
       // only settlers can raid; a neighbour's settlers at home (12 away across the strip) do not count
       if (u.plotId === plot.id || u.kind !== 'settler' || plotAt(u.x, u.z) === u.plotId) continue;
       const dx = Math.max(o.x - u.x, 0, u.x - (o.x + PS)), dz = Math.max(o.z - u.z, 0, u.z - (o.z + PS));
-      if (Math.hypot(dx, dz) < STOCKPILE_MOVE.FOREIGN_NEAR) fail(`The stockpile cannot be moved while foreign units are on or within ${STOCKPILE_MOVE.FOREIGN_NEAR} of your land (unit ${u.id})`);
+      if (dhypot(dx, dz) < STOCKPILE_MOVE.FOREIGN_NEAR) fail(`The stockpile cannot be moved while foreign units are on or within ${STOCKPILE_MOVE.FOREIGN_NEAR} of your land (unit ${u.id})`);
     }
     const since = this.time - (Number.isFinite(player.stockpileMovedAt) ? player.stockpileMovedAt : -Infinity);
     if (since < STOCKPILE_MOVE.COOLDOWN_S) fail(`The stockpile was moved ${Math.floor(since)} s ago: wait ${Math.ceil(STOCKPILE_MOVE.COOLDOWN_S - since)} s before moving it again`);
@@ -1251,10 +1360,21 @@ export class World extends EventEmitter {
 
   // ---------- simulation ----------
 
-  tick(dt) {
-    if (!(dt > 0)) return;
-    dt = Math.min(dt, 0.5);
-    this.time += dt;
+  /**
+   * Advances the world by `count` whole ticks of TICK_DT (= 1/CONFIG.TICK_HZ) seconds. There is
+   * no dt argument: the host (index.js) decides how many ticks are due; the simulation never
+   * sees the wall clock.
+   */
+  tick(count = 1) {
+    if (!Number.isInteger(count) || count < 0) {
+      throw new TypeError(`tick(count): count must be a whole number of ticks (got ${count}); each tick is 1/${CONFIG.TICK_HZ} s`);
+    }
+    for (let i = 0; i < count; i++) this._step();
+  }
+
+  _step() {
+    const dt = TICK_DT;
+    this.tickCount++;
     for (const p of this.players.values()) this._presence(p);
     for (const [id, t] of this.regrow) {
       const left = t - dt;
@@ -1273,8 +1393,47 @@ export class World extends EventEmitter {
     this._tickUnits(dt);
     this._tickShots(dt);
     this._tickLoot(dt);
+    // idle-land reclaim is a rule of the simulation, at fixed ticks with thresholds from the state
+    if (this.tickCount % RECLAIM.EVERY_TICKS === 0) {
+      this.reclaimIdlePlots(this.reclaimRules.emptyMs, { builtMs: this.reclaimRules.builtMs });
+    }
     this._flush();
   }
+}
+
+// ---------- state hash ----------
+
+/**
+ * Canonical JSON: object keys sorted (code-unit order), arrays in order, numbers as JSON writes
+ * them (exact shortest form; -0 → 0, non-finite → null), undefined members skipped. Maps and Sets
+ * are not expected (snapshot() converts them).
+ */
+export function canonicalJson(v) {
+  if (v === null || typeof v !== 'object') {
+    if (typeof v === 'number') return Number.isFinite(v) ? JSON.stringify(v) : 'null';
+    return v === undefined ? 'null' : JSON.stringify(v);
+  }
+  if (Array.isArray(v)) return `[${v.map((x) => (x === undefined || typeof x === 'function' ? 'null' : canonicalJson(x))).join(',')}]`;
+  const keys = Object.keys(v).filter((k) => v[k] !== undefined && typeof v[k] !== 'function').sort(strCmp);
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(',')}}`;
+}
+
+/** 128-bit non-cryptographic hash of a string (cyrb128: four Math.imul lanes), as 32 hex chars. */
+export function hashHex(str) {
+  let h1 = 1779033703, h2 = 3144134277, h3 = 1013904242, h4 = 2773480762;
+  for (let i = 0; i < str.length; i++) {
+    const k = str.charCodeAt(i);
+    h1 = h2 ^ Math.imul(h1 ^ k, 597399067);
+    h2 = h3 ^ Math.imul(h2 ^ k, 2869860233);
+    h3 = h4 ^ Math.imul(h3 ^ k, 951274213);
+    h4 = h1 ^ Math.imul(h4 ^ k, 2716044179);
+  }
+  h1 = Math.imul(h3 ^ (h1 >>> 18), 597399067);
+  h2 = Math.imul(h4 ^ (h2 >>> 22), 2869860233);
+  h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213);
+  h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
+  h1 ^= h2 ^ h3 ^ h4; h2 ^= h1; h3 ^= h1; h4 ^= h1;
+  return [h1, h2, h3, h4].map((h) => (h >>> 0).toString(16).padStart(8, '0')).join('');
 }
 
 Object.assign(World.prototype, unitMethods, needMethods);

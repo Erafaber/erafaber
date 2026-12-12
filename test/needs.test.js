@@ -4,17 +4,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { World } from '../server/world.js';
+import { World, TICK_DT } from '../server/world.js';
+import { fileStorage, memoryStorage } from '../server/storage.js';
 import { CONFIG, CRATER_PLOT, plotOrigin, plotAt } from '../server/config.js';
 import { NEEDS, NEED_KINDS, NODES, START, STATIONS, STORAGE, TRUCE, UNITS, RAID } from '../server/rules.js';
 import { StateEncoder, applyState } from '../server/state-delta.js';
 import { needsReport } from '../server/mcp.js';
 
-const DT = 0.1;
-function run(w, seconds, dt = DT) { for (let i = 0, n = Math.round(seconds / dt); i < n; i++) w.tick(dt); }
+const DT = TICK_DT;   // the fixed tick (1/CONFIG.TICK_HZ s)
+function run(w, seconds) { w.tick(Math.round(seconds / DT)); }
 /** Runs until `cond()` holds (→ seconds taken) or fails after `max` seconds. */
 function until(w, cond, max, what = 'condition') {
-  for (let t = 0; t <= max; t += DT) { if (cond()) return t; w.tick(DT); }
+  for (let t = 0; t <= max; t += DT) { if (cond()) return t; w.tick(); }
   assert.fail(`timed out waiting for ${what}`);
 }
 
@@ -383,7 +384,7 @@ test('an old version-2 save gets needs at START and a pond on every claimed land
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-needs-'));
   const file = path.join(dir, 'world.json');
   try {
-    const w = new World({ dataFile: file, seed: 5 });
+    const w = new World({ storage: fileStorage(file), seed: 5 });
     const a = w.join('Ana'), b = w.join('Beto');
     // Beto has a well: his land already has water and gets no pond
     w.players.get(b.id).stock = { ...STATIONS.well.cost };
@@ -398,7 +399,7 @@ test('an old version-2 save gets needs at START and a pond on every claimed land
     for (const u of data.units) delete u.needs;
     fs.writeFileSync(file, JSON.stringify(data));
 
-    const w2 = new World({ dataFile: file, seed: 5 });
+    const w2 = new World({ storage: fileStorage(file), seed: 5 });
     assert.equal(w2.load(), true);
     for (const u of w2.units.values()) {
       assert.deepEqual(Object.keys(u.needs).sort(), [...NEED_KINDS[u.kind]].sort());
@@ -413,7 +414,7 @@ test('an old version-2 save gets needs at START and a pond on every claimed land
     // saved again it is a current save: loading does not add anything
     w2.save();
     const count = w2.nodes.size;
-    const w3 = new World({ dataFile: file, seed: 5 });
+    const w3 = new World({ storage: fileStorage(file), seed: 5 });
     w3.load();
     assert.equal(w3.nodes.size, count);
     assert.ok(o);
@@ -421,9 +422,10 @@ test('an old version-2 save gets needs at START and a pond on every claimed land
     const u = [...w3.units.values()][0];
     u.needs.hunger = 33.3;
     w3.save();
-    const w4 = new World({ dataFile: file, seed: 5 });
+    const w4 = new World({ storage: fileStorage(file), seed: 5 });
     w4.load();
-    assert.equal(w4.units.get(u.id).needs.hunger, 34);   // saved rounded up, like the client view
+    assert.equal(w4.units.get(u.id).needs.hunger, 33.3);   // saved exactly (the client view rounds up)
+    assert.equal(w4._unitView(w4.units.get(u.id)).needs.hunger, 34, 'the client view still rounds up');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -507,7 +509,7 @@ test('the expedition case: back home exhausted, starving and thirsty, a settler 
   far.amount = far.max = 1e6;
   for (const u of us) setNeeds(u, 25);
   w.orderUnits(a.id, us.map((u) => u.id), { type: 'gather', nodeId: far.id });
-  for (let i = 0; i < 1500 / 0.2; i++) { if (i % 200 === 0) w.setOnline(a.id, true); w.tick(0.2); }
+  for (let i = 0; i < 1500 / DT; i++) { if (i % 400 === 0) w.setOnline(a.id, true); w.tick(); }
   assert.deepEqual(log.filter((e) => e.kind === 'kill'), [], 'nobody died');
 });
 
@@ -660,7 +662,7 @@ test('balance: a fresh land with nobody on the bushes does not starve in 30 minu
     const us = [...w.units.values()].filter((u) => u.plotId === a.plotId);
     const trees = nodesOn(w, a.plotId, 'tree');
     us.forEach((u, i) => w.orderUnits(a.id, [u.id], { type: 'gather', nodeId: trees[i].id }));
-    for (let i = 0; i < 1800 / 0.25; i++) { if (i % 200 === 0) { w.setOnline(a.id, true); w.setOnline(b.id, true); } w.tick(0.25); }
+    for (let i = 0; i < 1800 / DT; i++) { if (i % 500 === 0) { w.setOnline(a.id, true); w.setOnline(b.id, true); } w.tick(); }
     assert.deepEqual(log.filter((e) => e.kind === 'kill').map((e) => e.cause), [], `seed ${seed}: nobody died`);
     assert.ok(w.players.get(a.id).stock.food > 0 && w.players.get(b.id).stock.food > 0, 'food left');
   }
@@ -670,20 +672,20 @@ test('a save from before needs: the land\'s food is topped up to START.STOCK.foo
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-needs-'));
   const file = path.join(dir, 'world.json');
   try {
-    const w = new World({ dataFile: file, seed: 5 });
+    const w = new World({ storage: fileStorage(file), seed: 5 });
     const a = w.join('Ana');
     w.players.get(a.id).stock.food = 10;
     w.save();
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
     delete data.features;
     fs.writeFileSync(file, JSON.stringify(data));
-    const w2 = new World({ dataFile: file, seed: 5 });
+    const w2 = new World({ storage: fileStorage(file), seed: 5 });
     w2.load();
     assert.equal(w2.players.get(a.id).stock.food, START.STOCK.food);
     // a current save is not topped up
     w2.players.get(a.id).stock.food = 3;
     w2.save();
-    const w3 = new World({ dataFile: file, seed: 5 });
+    const w3 = new World({ storage: fileStorage(file), seed: 5 });
     w3.load();
     assert.equal(w3.players.get(a.id).stock.food, 3);
   } finally {

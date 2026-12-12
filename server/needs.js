@@ -6,6 +6,7 @@
 import { CRATER_PLOT, plotAt } from './config.js';
 import { NEEDS, NEED_KINDS, NODES, STATIONS, RAID, bagSub, bagTotal } from './rules.js';
 import { stationBox, closestOnBox, dist } from './world-geom.js';
+import { datan2 } from './dmath.js';
 
 // Order in which low needs are looked after (thirst kills fastest).
 const CARE_ORDER = ['thirst', 'hunger', 'energy'];
@@ -33,7 +34,7 @@ export function freshNeeds(kind, value = NEEDS.START) {
   return out;
 }
 
-/** Needs as sent to clients and saved: integers, rounded up (0 means really empty). */
+/** Needs as sent to clients: integers, rounded up (0 means really empty). Saves keep the exact values. */
 export function needsView(needs) {
   const out = {};
   for (const k in needs) out[k] = Math.ceil(needs[k]);
@@ -43,9 +44,9 @@ export function needsView(needs) {
 export const needMethods = {
   /** Speed and work-rate multipliers from low needs (each need below LOW_AT multiplies). */
   _needMult(u) {
-    let low = 0;
-    for (const k in u.needs) if (u.needs[k] < NEEDS.LOW_AT) low++;
-    return low ? { speed: NEEDS.LOW_SPEED ** low, work: NEEDS.LOW_WORK ** low } : { speed: 1, work: 1 };
+    let speed = 1, work = 1;   // repeated products, not `**` (pow is not exactly specified)
+    for (const k in u.needs) if (u.needs[k] < NEEDS.LOW_AT) { speed *= NEEDS.LOW_SPEED; work *= NEEDS.LOW_WORK; }
+    return { speed, work };
   },
 
   /** Is hunger or thirst at zero (no healing then)? */
@@ -294,7 +295,7 @@ export const needMethods = {
       if (g.d <= c.reach) {
         c.acting = true;
         u._path = null;
-        u.angle = Math.atan2(g.z - u.z, g.x - u.x);
+        u.angle = datan2(g.z - u.z, g.x - u.x);
         if (c.kind === 'eat' && bagTotal(u.carry) > 0) this._deliver(u);   // it is at the pile anyway
         if (c.kind === 'sleep' && c.bedId) this._enterBed(u, c);
       } else {

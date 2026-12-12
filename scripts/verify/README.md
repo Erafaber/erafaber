@@ -28,10 +28,13 @@ environment variable `ERAFABER_VERIFY_OUT` changes it. Its path is printed at th
 | `building` | A 4×4 hut with a gate and a wedge roof via `placeParts`: dry run without materials (priced, missing listed, nothing changes), refused real call, then dry run and real call with materials. Rejections: floating, above `SUPPORT_GAP`, above `MAX_TOP`, outside the land, on the stockpile, too expensive, atomic batch. Removing a pillar collapses the slab and block on it. | Cost = Σ `partCost`; stock charged = dry-run cost; gate HP = `partMaxHp`; rejections place and charge nothing; 2 parts collapse. |
 | `combat` | An archer kills an intruder; loot drops and is picked up. An open stockpile is raided (highest tier first) and the loot reaches the thief's land. A ring of walls with a gate around a stockpile: the gate is open to the owner only, the owner walks in, a raider is `blocked` and steals nothing; a crossbowman breaks a wall and the raid then succeeds. A land offline for `TRUCE.OFFLINE_S` enters truce: raids and attacks on it are refused; an MCP touch ends it. | Kill within 20 s; full load stolen; wall broken within 240 s; raid through the breach within 90 s. |
 | `market` | Offer and accept swap goods; double accept and own accept fail; accept without the goods changes nothing; cancel and decline refund the escrow; a blueprint sale gives the buyer a copy with a new id at the same cost while the seller keeps the original. | Exact stocks. |
+| `determinism` | The scripted game in `lib/det-script.mjs` (3 lands plus 4 with adversarial names joined at tick 150, two of them freed by the reclaim inside `tick()`; seed 11, 20 game minutes = 12000 ticks: names with a space at the 20-char cut, a double space before a collision number and a non-ASCII case pair, part rotations that round to 360, gathering, crafting by hand and at a workbench, a wall and stations, a bed and a recruited settler and dog, bows and crossbows, raids, a siege, truce, needs, market trades and a gift). (1) Two fresh Node worlds. (2) Saves at three ticks (1234, the first tick after 4000 with shots in flight, 8888) loaded with `memoryStorage` and continued to the end. (3) `server/` modules served raw by a local HTTP server and imported by a page in every cached Playwright engine (Chromium; Firefox and WebKit when cached, `metrics.engines` says which ran), which runs the same script; its save at tick 5000 is loaded in Node and continued. A planted 1e-9 change checks the diff tools. | `stateHash()` and the event stream equal at all 120 checkpoints (every 100 ticks) in every comparison; hash right after loading equals the saved world's; the browser's save is byte-identical to Node's; every simulation module imports in the browser; the script did each activity (gathering, crafting, building, recruiting, ≥10 hits, a kill, a raid, truce on/off, eat/drink/sleep trips, accepted trades). |
 | `live` | Starts the real server (`startServer`) on a free port with a temporary data file. WebSocket join gets `welcome`; a `move` order moves a unit in the state stream; an order on a foreign unit answers an error. MCP: 401 without or with a wrong token; `initialize` (server name `erafaber`), `tools/list` (every SPEC tool), `get_land`, `place_parts` dry run and real, `craft`. A player cannot remove, order, dismiss or delete another land's parts, units or nodes, nor pass `plot_id`. | All exact. |
 | `browser` | Playwright with a Chromium already on disk, against the same live server: join, click a settler (selection panel), right-click one of the land's trees (the server must receive a `gather` order on that tree for that settler), open and close every panel, count console errors and page errors. | Zero console errors; every panel opens and closes. |
 
-In-process scenarios advance the world with `world.tick(0.1)`: 1–6 take a few seconds together.
+In-process scenarios advance the world with `world.tick()` (one fixed tick of 1/`TICK_HZ` s; there is no dt
+argument): `economy` to `market` take a few seconds together, `determinism` about 4 s with Chromium.
+`--no-browser` also skips the cross-engine part of `determinism` (recorded as `metrics.engines`).
 The browser scenario takes about 40 s (software WebGL).
 
 ## The browser contract
@@ -58,6 +61,18 @@ headless shell; any cached `chromium_headless_shell-*`. The full Chromium is pre
 headless shell takes about 5 s per screenshot of the WebGL scene. The one used is reported in the
 summary (`metrics.chromium`). If none starts, the scenario fails saying so; use `--no-browser` on
 machines without one.
+
+## Determinism scenario: reading a failure
+
+`lib/det-script.mjs` is the scripted game. It imports nothing (the `World` class and hash helpers
+are passed in) so the same file runs in Node and in the browser page; keep it that way. Each
+checkpoint is `[tick, stateHash, hash of the events since the previous checkpoint]`. When two runs
+disagree, the scenario re-runs both sides hashing every tick between the last equal checkpoint and
+the first different one, captures the canonical state (`canonicalJson(snapshot({ secrets: false }))`)
+at the first differing tick and the tick before, and diffs them with `lib/state-diff.mjs`
+(`diffStates(a, b)` → first differing path such as `units[0 id=u525].needs.hunger`, both values,
+count). The failed check's detail and `metrics.<side>Divergence` hold the result. A module that
+does not import in the browser fails the scenario with the module and the engine's error.
 
 ## Adding a scenario
 

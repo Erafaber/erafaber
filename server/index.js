@@ -1,17 +1,25 @@
+// The Node host of the simulation: HTTP, WebSocket, MCP, the save file, tokens and the real-time
+// tick loop. The simulation modules (world.js and what it imports) stay free of Node: this file
+// injects storage (storage.js) and token generation (node:crypto) and decides how many fixed
+// ticks are due; it never passes wall-clock time into the world.
 import express from 'express';
 import http from 'node:http';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { CONFIG } from './config.js';
 import { RULES } from './rules.js';
 import { World } from './world.js';
+import { fileStorage } from './storage.js';
 import { handleMcpRequest, requireMcpToken } from './mcp.js';
 import { StateEncoder } from './state-delta.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
+const TICK_MS = 1000 / CONFIG.TICK_HZ;
+const MAX_CATCH_UP = 5;       // ticks run at most per timer callback; a longer stall slows the world down
 const MSG_LIMIT_PER_S = 60;   // above this, messages are dropped (except the newest input)
 const MSG_FLOOD_PER_S = 200;  // above this, the connection is closed (1008)
 
@@ -38,7 +46,7 @@ export function normalizeIp(ip) {
   const [head, tail] = ip.toLowerCase().split('::');
   const h = head ? head.split(':') : [];
   const t = tail !== undefined && tail ? tail.split(':') : [];
-  if (t.length && t[t.length - 1].includes('.')) t.splice(-1, 1, '0', '0'); // sufixo IPv4 embutido
+  if (t.length && t[t.length - 1].includes('.')) t.splice(-1, 1, '0', '0'); // embedded IPv4 suffix
   const groups = tail !== undefined ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h;
   return groups.slice(0, 4).map((g) => (parseInt(g, 16) || 0).toString(16)).join(':') + '::/64';
 }
@@ -122,8 +130,14 @@ export function startServer({
   maxConnectionsPerIp = envNum('MAX_CONNECTIONS_PER_IP', 20),  // simultaneously open WebSockets per IP
   trustProxy = process.env.TRUST_PROXY === '1',                // uses the first X-Forwarded-For address
 } = {}) {
-  const world = new World({ dataFile });
+  const reclaim = { emptyMs: idlePlotMinutes * 60000, builtMs: idleBuiltPlotDays * 24 * 3600000 };
+  const world = new World({ storage: dataFile ? fileStorage(dataFile) : null, newToken: () => crypto.randomUUID(), reclaim });
   world.load();
+  // the reclaim thresholds are world state; a changed environment is applied as an input at this tick
+  world.setReclaimRules(reclaim);
+  // nobody is connected to a server that just started: players saved as online go offline now
+  // (their absence and truce countdown start at this tick)
+  for (const p of [...world.players.values()]) if (p.online) world.setOnline(p.id, false);
 
   const app = express();
   app.disable('x-powered-by');
@@ -288,7 +302,7 @@ export function startServer({
           send(ws, { t: 'welcome', you: { id: p.id, token: p.token, plotId: p.plotId }, rules: RULES, world: world.staticState(), land: world.landState(p.id), offers: world.market.listOffers() });
           send(ws, encoder.full(world.dynamicState()));   // the next 'state' messages are only differences
         } else if (!player) {
-          send(ws, { t: 'error', message: 'Envie join primeiro.' });
+          send(ws, { t: 'error', message: 'Send join first.' });
         } else if (typeof msg.t === 'string' && Object.hasOwn(COMMANDS, msg.t)) {   // never inherited names (constructor, __proto__...)
           try { COMMANDS[msg.t](player, msg); } catch (e) { send(ws, { t: 'error', message: playerMessage(e) }); }
         } else if (msg.t === 'chat') {
@@ -334,19 +348,26 @@ export function startServer({
 
   // Dynamic state as differences (see state-delta.js): a full frame every 10 s.
   const encoder = new StateEncoder({ keyframeTicks: CONFIG.TICK_HZ * 10 });
-  let last = process.hrtime.bigint();
+  // Fixed-step loop: real time only decides how many whole ticks are due (accumulator with a
+  // bounded catch-up); the world itself only ever advances by exactly 1/TICK_HZ per tick.
+  let last = performance.now(), behind = 0;
   const tickTimer = setInterval(() => {
-    const nowT = process.hrtime.bigint();
-    const dt = Math.min(0.25, Number(nowT - last) / 1e9);
-    last = nowT;
+    const now = performance.now();
+    behind += (now - last) / TICK_MS;
+    last = now;
+    let due = Math.floor(behind);
+    if (due > MAX_CATCH_UP) { behind = due = MAX_CATCH_UP; }   // after a long stall: drop the backlog
+    behind -= due;
+    if (due <= 0) return;
     try {
-      world.tick(dt);
+      for (let i = 0; i < due; i++) {
+        world.tick();   // the idle-land reclaim runs inside tick() (world.reclaimRules)
+      }
       if (sockets.size) broadcast(encoder.next(world.dynamicState()));
       else encoder.last.clear();   // nobody listening: the next one to join gets the full frame
     } catch (err) { console.error('Tick error:', err); }
-  }, 1000 / CONFIG.TICK_HZ);
+  }, TICK_MS);
   const reclaimTimer = setInterval(() => {
-    try { world.reclaimIdlePlots(idlePlotMinutes * 60000, { builtMs: idleBuiltPlotDays * 24 * 3600000 }); } catch (e) { console.error('Error freeing plots:', e); }
     ipLimit.sweep(Date.now());
     tokenJoins.sweep(Date.now());
     ipJoinsAll.sweep(Date.now());
