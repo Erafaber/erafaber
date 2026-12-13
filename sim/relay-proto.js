@@ -2,7 +2,7 @@
 // between tabs travels through (docs/plan/stage2.md "Transports", RelayLink; NOTES.md "Relay link").
 // Portable: no Node, no DOM; SHA-256 through WebCrypto. Shared by the page's link
 // (client/relay-link.js), the local relay (scripts/dev-relay.mjs, through RelayCore), the
-// measurement (scripts/measure-relays.mjs), the tests and, later, the relay function on Cloudflare.
+// measurement (scripts/measure-relays.mjs), the tests and the relay function on Cloudflare (cloud/worker.js).
 //
 // The subset, checked against the NIP-01 text (nostr-protocol/nips, fetched 2026-12-13):
 //   client → relay  ["EVENT", event]  ["REQ", subId, filter...]  ["CLOSE", subId]
@@ -61,9 +61,14 @@ export const RELAY_LIMITS = Object.freeze({
   eventBurst: 300, eventPerSecond: 60,
   bytesBurst: 8 * 1024 * 1024, bytesPerSecond: 2 * 1024 * 1024,
   // EVENTs and their bytes, per connection, charged BEFORE the signature check: bounds the work a
-  // connection can cause (the cloud relay adds the same per IP address)
+  // connection can cause (sourceEvent* below: the same per address, set by the cloud relay)
   connEventBurst: 300, connEventPerSecond: 60,
   connBytesBurst: 8 * 1024 * 1024, connBytesPerSecond: 2 * 1024 * 1024,
+  // the same per SOURCE (every connection of one address together), charged with the connection's:
+  // a relay that lets one address open several connections bounds the checking that address can
+  // cause (the cloud relay, cloud/relay-config.js). null: off (the dev relay: one bucket per connection)
+  sourceEventBurst: null, sourceEventPerSecond: null,
+  sourceBytesBurst: null, sourceBytesPerSecond: null,
   // a connection whose events fail the signature check this often is told why and closed
   maxBadEvents: 20,
   maxAuthors: 50000,                // author buckets kept (least recently used evicted)
@@ -242,7 +247,7 @@ export const matchAny = (ev, filters) => filters.some((f) => matchFilter(ev, f))
 
 /**
  * The relay side of the subset, without the socket: scripts/dev-relay.mjs puts it behind a
- * WebSocket server; the relay function on Cloudflare (delivery cloud-relay) is meant to reuse it.
+ * WebSocket server, the relay function on Cloudflare (cloud/worker.js) behind a Durable Object.
  * Ephemeral: nothing is stored, a REQ is answered with EOSE at once and then gets the matching
  * events that arrive while it is open, the sender's own subscriptions included (so a client sees
  * its echo). Every EVENT is answered with OK.
@@ -272,6 +277,7 @@ export class RelayCore {
     this.recent = new Map();      // event id -> true (insertion order: oldest first)
     this.authors = new Map();     // pubkey -> {events, bytes} buckets
     this.sources = new Map();     // source -> open-room events bucket (least recently used first)
+    this.sourceChecks = new Map(); // source -> {events, bytes} buckets of every event (limits.sourceEvent*; least recently used first)
     this.openKeys = new Map();    // transport keys seen in open rooms (least recently used first)
     const t = now();
     this.newKeys = this.L.worldNewKeys ? bucket(this.L.worldNewKeys.burst, this.L.worldNewKeys.perSecond, t) : null;
@@ -294,6 +300,12 @@ export class RelayCore {
   }
 
   closed(id) { this.conns.delete(id); }
+
+  /** What a host needs to know of a connection to reclaim idle places: {subscriptions, lastAccepted (ms or null)}, or null. */
+  activity(id) {
+    const c = this.conns.get(id);
+    return c ? { subscriptions: c.subs.size, lastAccepted: c.lastAccepted ?? null } : null;
+  }
 
   /** Handles one text frame; the returned promise settles when it is handled. */
   receive(id, text) {
@@ -350,6 +362,15 @@ export class RelayCore {
     // the connection pays for the check before it runs (whatever key the event names)
     if (!take(c.events, 1, now)) return refuse('rate-limited: too many events on this connection', String(Math.max(100, waitFor(c.events, 1, now))));
     if (!take(c.bytes, bytes, now)) return refuse('rate-limited: too many bytes on this connection', String(Math.max(100, waitFor(c.bytes, bytes, now))));
+    // and so does its source, all its connections together, when the relay sets a budget for it
+    if (this.L.sourceEventBurst) {
+      const s = this._lru(this.sourceChecks, c.source, () => ({
+        events: bucket(this.L.sourceEventBurst, this.L.sourceEventPerSecond, now),
+        bytes: bucket(this.L.sourceBytesBurst ?? Infinity, this.L.sourceBytesPerSecond ?? Infinity, now),
+      }));
+      if (!take(s.events, 1, now)) return refuse('rate-limited: too many events from this address', String(Math.max(100, waitFor(s.events, 1, now))));
+      if (!take(s.bytes, bytes, now)) return refuse('rate-limited: too many bytes from this address', String(Math.max(100, waitFor(s.bytes, bytes, now))));
+    }
     // an open-room event: the source's budget (a newcomer's claim, its answers), then the work
     const room = tagValue(ev, RELAY_PROTO.TAG);
     const open = ev.tags.some((t) => t[0] === WORK.TAG) || !!(this.L.openRooms && this.L.openRooms.includes(room));
@@ -390,6 +411,7 @@ export class RelayCore {
     this.recent.set(ev.id, true);
     if (this.recent.size > this.L.recentIds) this.recent.delete(this.recent.keys().next().value);
     this.counts.accepted++;
+    c.lastAccepted = now;   // when this connection last brought an accepted event (lastAccepted(id))
     this._out(c, ['OK', id, true, '']);
     const plain = plainEvent(ev);
     for (const other of this.conns.values()) {
@@ -397,6 +419,18 @@ export class RelayCore {
         if (matchAny(plain, filters)) { this.counts.delivered++; this._out(other, ['EVENT', subId, plain]); }
       }
     }
+  }
+
+  /** The entry of `key` in a least-recently-used map of at most limits.maxSources, made by make() when missing. */
+  _lru(map, key, make) {
+    let v = map.get(key);
+    if (v) map.delete(key);
+    else {
+      v = make();
+      if (map.size >= this.L.maxSources) map.delete(map.keys().next().value);
+    }
+    map.set(key, v);
+    return v;
   }
 
   /**

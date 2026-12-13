@@ -830,7 +830,8 @@ the local relay and the no-WebRTC rule.
   page can tell the player that volunteers then see their address (the page text is `one-world`). Tabs on
   the reserve and tabs on the own relay do not hear each other; the relay function of `cloud-relay` can
   bridge them on its side (it can subscribe to the reserve itself without exposing anyone's address).
-- **Configuration.** `DEFAULT_RELAYS` in `client/relay-link.js`: `own` empty until `cloud-relay`,
+- **Configuration.** (Since `cloud-relay` the site build lists the project's relay `/relay` first: "Cloud
+  relay" below.) `DEFAULT_RELAYS` in `client/relay-link.js`: `own` empty (the Node development host),
   `reserve` = `wss://relay.primal.net`, `wss://nos.lol`, `wss://relay.snort.social`, `wss://nostr.mom`.
   `scripts/build-site.mjs` writes `relays: {own, reserve}` into `dist/site-config.js` (overrides:
   `--own-relay URL` / `--reserve-relay URL`, repeatable, or `ERAFABER_OWN_RELAYS` /
@@ -914,3 +915,300 @@ the local relay and the no-WebRTC rule.
   Firefox 155: the guard in the page and in the worker, two tabs exchanging a message and a 1.4 MB payload
   through the dev relay and a message through BroadcastChannel, `__game.relay`, the CSP refusing another
   relay host, zero console errors, the game running as before.
+
+## Cloud relay (`cloud/`, delivery `cloud-relay`)
+
+The contract is `docs/plan/stage2.md` "Transports" (what cloud-relay must do) and "Site build"; the
+decision behind it, `docs/DESIGN.md` "Architecture" and "The network". Nothing was published: this
+delivery runs only in Wrangler's local mode. Publishing is delivery `deploy`, by the maintainer
+(`cloud/README.md`).
+
+- **Sources** (official Cloudflare documentation, read on 2026-12-13; the facts below cite them by
+  letter): [A] Workers static assets https://developers.cloudflare.com/workers/static-assets/ ,
+  [B] custom headers https://developers.cloudflare.com/workers/static-assets/headers/ ,
+  [C] assets billing https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/ ,
+  [D] Worker first https://developers.cloudflare.com/workers/static-assets/routing/worker-script/ ,
+  [E] WebSockets in Workers https://developers.cloudflare.com/workers/runtime-apis/websockets/ ,
+  [F] Durable Objects and WebSockets (hibernation) https://developers.cloudflare.com/durable-objects/best-practices/websockets/ ,
+  [G] Durable Object lifecycle https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/ ,
+  [H] Durable Object limits https://developers.cloudflare.com/durable-objects/platform/limits/ ,
+  [I] Durable Object pricing https://developers.cloudflare.com/durable-objects/platform/pricing/ ,
+  [J] Workers pricing https://developers.cloudflare.com/workers/platform/pricing/ ,
+  [K] Workers limits https://developers.cloudflare.com/workers/platform/limits/ ,
+  [L] request headers https://developers.cloudflare.com/fundamentals/reference/http-request-headers/ ,
+  [M] local development https://developers.cloudflare.com/workers/development-testing/ ,
+  [N] Wrangler configuration https://developers.cloudflare.com/workers/wrangler/configuration/ ,
+  [O] Wrangler commands https://developers.cloudflare.com/workers/wrangler/commands/workers/ ,
+  [P] Workers Logs https://developers.cloudflare.com/workers/observability/logs/workers-logs/ ,
+  [Q] metrics https://developers.cloudflare.com/workers/observability/metrics-and-analytics/ ,
+  [R] rollbacks https://developers.cloudflare.com/workers/configuration/versions-and-deployments/rollbacks/ .
+- **One Worker, two parts** (`cloud/wrangler.jsonc`, `cloud/worker.js`). `assets.directory` = `../dist`:
+  a file that matches is served without running our code [A], is free and unlimited and is not a Worker
+  request [C, J]; `dist/_headers` is applied to every static file and never served itself [B] (format as
+  Pages; at most 100 rules and 2000 characters a line [B]: `scripts/build-site.mjs` now fails beyond
+  them; our CSP line is 411). `_headers` does NOT apply to responses the Worker makes [B], so the Worker
+  sets its own (`WORKER_HEADERS`: `default-src 'none'`, nosniff, no-referrer, no-store) on its 404, 426,
+  NIP-11 and refusals. `run_worker_first: ["/relay"]` [D]: the Worker runs only for the relay path and
+  for paths with no file. Local mode applies `_headers` too ("Parsed 2 valid header rules"); checked:
+  `/` gets the CSP and `Cache-Control: no-cache` (ours replaces the default `public, max-age=0,
+  must-revalidate`), `/_headers` is 404, `/index.html` redirects to `/` (`html_handling`
+  `auto-trailing-slash`, the default [N]). `exports` declares the Durable Object (the current form;
+  `migrations` is the legacy one and they exclude each other [N]), SQLite-backed (required for new
+  namespaces [N]; it stores nothing). `preview_urls: false`: one public entry point. Compatibility date
+  2026-12-01 (workerd 2026-12-08 in wrangler 4.173.1).
+- **Where connections meet: one Durable Object for the World.** A stateless Worker cannot share state
+  between connections; coordination needs one place [E]. `WorldRelay` is named `world:<genesis id of
+  the World>` (`genesisId({...SITE.genesis, name: 'world'})`), so every socket of the World shares the
+  rooms, the per-source buckets, the keys seen in open rooms and the `worldNewKeys` ceiling. No sharding
+  by room: an address's budget and the World-wide ceiling must count every room, and the load is far below
+  one object's soft limit of 1,000 requests a second [H] (the game: about 75 events a second at 24 lands,
+  below). Measured locally: 0.84 ms an event (Schnorr check and delivery, workerd), see Capacity.
+- **Standard WebSocket API, not hibernation.** With the hibernation API the object is put out of memory
+  after 10 s without events and its in-memory state is discarded; the constructor runs again on the next
+  event [F, G]. RelayCore's state is in memory (subscriptions, author, source and connect buckets, keys
+  seen, recent ids); restoring it would mean keeping it in attachments (16 KiB a socket [F]) or storage.
+  With `server.accept()` (the standard API) the object cannot hibernate [G] and stays in memory, state
+  and all, for as long as one socket is connected; duration is billed for that whole time [I]. That costs
+  nothing extra here: while anybody plays, a block a second flows and the object would never be idle
+  for 10 s anyway, and one object connected all day is 11,059 GB-s, under the free 13,000 GB-s a day
+  (Cost). When the last socket closes, the object is evicted after 70 to 140 s idle [G]: its buckets then
+  restart full, but they would have refilled by then (the slowest, an address's open-room budget, refills
+  in 60 s; the new-key ceiling in 10 s), so leaving and waiting buys an attacker nothing.
+- **What can still reset the limits**, all on Cloudflare's side: a new version published (objects restart
+  and connections are cut [G]), Cloudflare restarting or moving the object, and an object that keeps the
+  CPU busy for more than 30 s between requests (a "heightened chance" of eviction [H]; every message
+  resets that budget, so overload shows as queueing and "overloaded" errors [H], not as a reset), and
+  memory: 128 MB per isolate [K]. What clients can make it hold is bounded so they cannot push it there:
+  256 connections in all, 16 per source and 32 per IPv6 /48 (`CLOUD`); what the object has sent and
+  the client has not read (`bufferedAmount`, below "Unread frames"): at most 40.1 MiB over all sockets,
+  live and closing; at most 2 subscriptions per connection in messages
+  of at most 40 KiB (80 KiB per connection, 20 MiB in all); frames waiting to be checked at most 1 MiB per
+  connection and 32 MiB in all (a connection beyond is told `rate-limited: too many messages waiting` and
+  closed: an honest link paces itself at 25 events a second and never gets near); 10,000 source buckets,
+  20,000 author buckets, 20,000 open-room keys, 20,000 recent ids (least recently used evicted). An evicted
+  source or author bucket restarts full; evicting one takes 10,000 other sources or 20,000 other keys
+  each sending events, which gains nothing over simply having those sources or keys. A key evicted from
+  the open-room memory counts as new again: stricter, not looser.
+- **Unread frames** (`CLOUD.maxBufferedBytes`, `unreadAlways`, `maxUnreadTotal`; `cloud/worker.js`
+  `out`, `_drop`, `_release`, `_refresh`). workerd keeps every frame the object sends a client until the
+  client reads it (`bufferedAmount`; a review measured one non-reading socket growing workerd by 300 MB).
+  **There is no way to abort a socket**: the Workers WebSocket API [E] has `accept`, `send`, `close`,
+  `readyState`, nothing that drops a connection without the peer, and documents no timeout for a peer
+  that stops reading (read 2026-12-13; workerd 2026-12-08 has no such method either). Measured locally
+  (`wrangler dev`, a raw TCP client that subscribed and then never read): after `close(1008)` its
+  `bufferedAmount` stayed at 67,095,600 bytes and workerd's RSS at 461 MB for 40 s with no close or
+  error event (no timeout); when the client started reading again, `bufferedAmount` fell to 0 within 2 s;
+  when it dropped its TCP connection, the close/error event came at once. So freeing a closed socket's
+  place at once (the first version) let an attacker recycle places: a review's 16 non-readers, replaced
+  whenever dropped, grew workerd from 314 to 1,753 MB with no plateau. Now a socket the relay closes
+  itself (not reading, too many waiting messages, too many invalid events, reclaimed, test drops) gets
+  nothing more and what it sends is ignored (`RelayCore.closed` at once), but it **keeps its place** in
+  `perSource`, `perPrefix` and `maxConnections` until its close/error event arrives or its
+  `bufferedAmount` reads 0 (nothing of it is held any more; checked at each connection attempt, when a
+  frame would pass the total, and when the relay is full). No deadline frees a place: local mode showed
+  none that releases the memory. Locally, a dropped socket's frames often do leave workerd's queue for
+  the network (the kernel's buffers and wrangler's own proxy process take several MB of a non-reader),
+  and such a socket is released at 0: that memory is no longer the object's; only a socket whose path
+  is full stays stuck. Measured with the review's script (16 non-readers from one /48 replaced whenever
+  the relay lets them, one publisher of 30 KB events at 60 a second, 6,000 events; RSS of the object's
+  workerd process, then the entry process): 251, 312, 339, 356, 378, 388, then flat at 388 to 405 MB for
+  the last 15 samples (75 s, 4,500 more events), entry 118 to 189 MB, the relay's own count of unread
+  bytes at most 23,736,960, 33 places (32 for the /48, the publisher), 404 sockets dropped, 372 of them
+  released at 0, 77 reconnects refused with 429; before this change the same run grew from 314 to
+  1,753 MB without a plateau. The bounds count live and closing sockets: a frame is sent when it
+  leaves its socket at most `unreadAlways` (64 KiB) unread, so a socket that reads keeps receiving
+  whatever the others hold; beyond that only while it stays under `maxBufferedBytes` (4 MiB) and the sum
+  over all sockets under `maxUnreadTotal` (24 MiB); otherwise the socket is closed (1008 `not reading`,
+  or `not reading: relay busy` for the total). The sum uses each socket's last `bufferedAmount` read
+  (sockets only drain between reads, so it never underestimates) and is read afresh before a frame is
+  refused for it. **Worst case**, every one of the 256 places held by a non-reader from many addresses:
+  24 MiB + 256 x (64 KiB + under 256 B of close frame or NOTICE) = 40.1 MiB unread; with 32 MiB of frames
+  waiting to be checked and 20 MiB of subscriptions, 92.1 MiB of the 128 MB. The largest honest burst:
+  a publisher's link sends at most 40 events / 1 MiB at once, then 25 a second / 640 KiB/s
+  (`client/relay-link.js` `sendEventsBurst`, `sendCharsBurst`); a 1.4 MB snapshot is 86 pieces, about
+  2.0 MB on the wire, so on two subscriptions at most about 4.0 MB for a reader that reads nothing while
+  it arrives: under `maxBufferedBytes` when the relay is not under attack. **Trade-offs**: under such an
+  attack (the total over 24 MiB) a slow honest reader that holds more than 64 KiB unread is closed too and
+  reconnects (a reader that keeps up holds far less locally; on Cloudflare the edge reads for it). And a
+  closed non-reader keeps its place for as long as its client keeps the TCP connection open without
+  reading: unlike an idle socket (reclaimed after 60 s without an accepted event, `reclaimIdleMs`), it
+  cannot be reclaimed, since closing it again frees no memory, and a full relay of them answers 503 to
+  everyone. That costs the attacker 256 places' worth of addresses (16 IPv4 addresses, or 8 IPv6 /48s, at
+  16 and 32 places each) and enough traffic in the rooms it subscribed to to fill each socket's network
+  buffers, once, then nothing: cheaper than holding idle places, which cost an accepted event a minute
+  each. Accepted for the test phase: the alternative is an object that memory can reset. Cloudflare closes
+  a WebSocket with no data in either direction for a while (its network's idle timeout,
+  https://developers.cloudflare.com/network/websockets/ ); whether frames stuck behind a full window count
+  as traffic there, and whether Cloudflare's edge buffers what workerd sends (so `bufferedAmount` stays
+  low and the memory is not the object's), cannot be seen locally: the `deploy` delivery should look
+  (`cloud/README.md` "What to check").
+- **Limits** (`cloud/relay-config.js cloudLimits`, on top of `RELAY_LIMITS`; contract "Transports"):
+  `kinds: [25910]` (one ephemeral kind; nothing stored: ephemeral only, EOSE at once); `work: {genesis of
+  the World, bits: SITE.relayWork.bits}` read from `dist/site-config.js`, the same file the page loads
+  (aliased into the bundle as `erafaber-site-config`); `openRooms` from `SITE.relayOpenRooms` (room
+  names, `{genesis}` replaced by the genesis id; empty until `one-world` names its rooms: until then an
+  event is open-room traffic by its `pow` tag, and an event without the tag in a future open room would
+  pass as closed-room traffic, which the tabs drop at their own work check); `openBurst: 10, openPerSecond:
+  1/6` per source; `worldNewKeys: {burst: 20, perSecond: 2}`; no per-event World ceiling (NOTES "Proof of
+  work" says why); `maxMessageBytes` 40 KiB (the link's largest event is about 23.3 KB), `maxSubscriptions`
+  2, `maxFilters` 4. New in `RelayCore` (off by default, so the dev relay is unchanged):
+  `sourceEventBurst/PerSecond` and `sourceBytesBurst/PerSecond`, the cost of checking charged per SOURCE
+  over all its connections, before the signature check (the cloud relay: 200 events burst, 100 a second,
+  8 MiB burst, 4 MiB a second; a tab sends at most 25 events a second): without it one address with 16
+  connections could make the one object check 960 events a second. The Worker's own bounds (`CLOUD`):
+  connections (256 in all, 16 per source, 32 per IPv6 /48; `503 relay full` / `429`), new connections per
+  source (20, then one per 2 s; the link backs off 1, 2, 4 ... 30 s), frames waiting and frames unread
+  (above, "Unread frames"). **Places are not held for nothing**: when the relay is full, a newcomer that passes its
+  per-source checks takes the place of a connection without a subscription open for 10 s
+  (`reclaimUnsubscribedMs`), else of the subscribed connection whose last accepted event (or its opening)
+  is the oldest and older than 60 s (`reclaimIdleMs`); that one is closed with 1013 `relay full: idle
+  connection reclaimed`; with no such connection the newcomer gets 503. Holding a place thus costs an
+  accepted event a minute, not nothing (a review filled all 256 places from 16 /64s of one /56 with silent
+  sockets). The price: a pure watcher (a tab that publishes nothing) can lose its place when the relay is
+  full. `RelayCore.activity(id)` (subscriptions, last accepted event) is what the Worker reads for this.
+- **A refused tab is partitioned (for `one-world`).** A tab the relay refuses (429 over its address's or
+  /48's places, 503 full) or reclaims moves to the reserve after 5 s (`policy()` in `client/relay-link.js`),
+  where no tab of the own relay listens (the reserve is wanted only while the tab's own relay is not
+  serving), and keeps retrying `/relay` (each retry a Worker request and a Durable Object request). It is
+  then in another room than the players on the own relay. `one-world` must handle it: tell the player, or
+  have tabs on the own relay also listen on the reserve.
+- **The client's address.** Cloudflare sets `CF-Connecting-IP` to the client's address when no Worker
+  subrequest is involved [L]; the Worker reads that header ONLY. `CF-Connecting-IPv6` is set by Cloudflare
+  only for a zone with Pseudo IPv4 in "overwrite" mode [L], which a workers.dev address does not have, so
+  there the only party that could send it is the client, and the docs do not say a client-sent value is
+  removed: preferring it (the first version did) would let one machine be any number of sources (a review
+  opened 40 connections from one `CF-Connecting-IP` that way, against 16 allowed). A test checks that
+  `CF-Connecting-IPv6` and `X-Real-IP` sent by a client change nothing; `cloud/README.md` "What to check"
+  has the same check against the published Worker. `sourceOf`: IPv4 whole, IPv6 its /64
+  (`2001:db8:1:2::/64`; one host cannot rotate through its own network), IPv4-mapped IPv6 as IPv4,
+  anything malformed `unknown` (one shared budget). The Worker passes only the source to the object (a
+  header it sets itself, replacing anything the client sent); the source lives only in the bucket maps.
+  Cloudflare's documentation does not say in so many words that a client-sent `CF-Connecting-IP` is
+  replaced at the edge; it says the header "reflects the client's IP address" [L] and that visitor IP
+  headers are not authentication [L]. Locally, `wrangler dev` sets it from the socket's address and
+  passes a client's own value through (checked), which is how the tests give addresses.
+- **Origin.** A WebSocket upgrade whose `Origin` is another site is refused (403) before the object is
+  reached: another site's page cannot turn its visitors into our clients (many addresses for free).
+  Programs send no `Origin` and are let in (the protocol is open; the limits apply to them).
+- **Nothing logged.** `worker.js` has no `console` call and gives RelayCore no `log` function (a test
+  checks both). Workers Logs are on by default for new Workers and keep each invocation's request headers,
+  `cf-connecting-ip` included, for up to 7 days [N, P]: `observability.enabled: false`. What Cloudflare
+  itself still records: it terminates the connections, so it sees every address (as it already does for
+  the site); per-Worker metrics (requests, errors, CPU and wall time, duration, memory, invocation
+  statuses; up to three months) [Q], which carry no per-request data such as addresses [Q]; Durable
+  Object usage for billing [I]. `wrangler tail` streams live invocations (with their headers) to whoever
+  runs it; nothing is kept.
+- **The site configuration.** `scripts/build-site.mjs` writes `relays.own = ["/relay"]` by default: a
+  path, so the page resolves it to its own origin (`siteRelays(SITE)` in `client/relay-link.js`: `wss://`
+  on an https page, `ws://` on http; without a page, as in Node, such entries are left out) and the CSP
+  needs no host for it: `connect-src 'self'` covers a WebSocket to the page's own host. Checked in
+  Chromium 153 and Firefox 155 with the page served by the local Worker under a host name that matches no
+  other `connect-src` entry (`erafaber.test` mapped to 127.0.0.1): the link to its own `/relay` opens,
+  subscribes and echoes; a socket to another host is refused. Then the public reserve. The build keeps
+  needing nothing outside `client/`, `sim/`, `scripts/` (tests build from such a copy): the path is
+  written out there and `test/cloud.test.js` checks it equals `RELAY_PATH` and the route in
+  `wrangler.jsonc`. `--own-relay` / `ERAFABER_OWN_RELAYS` still replace it (a path must have no query or
+  fragment); `--no-own-relay` (or `ERAFABER_OWN_RELAYS=none`) builds a site with the reserve only. The
+  `relay` verification scenario built its "reserve only" site R with `--reserve-relay` alone, which now
+  also lists `/relay`: it needs `--no-own-relay` in that build (`scripts/verify/scenarios/relay.mjs`,
+  `bR`; not changed here, the file belongs to the scenario writer; with that one flag a copy of the
+  scenario passed 147/147). `client/site-config.js` gains `relayOpenRooms: []`; the Node development host's page has no
+  `relays` and keeps `DEFAULT_RELAYS` (reserve only). `scripts/serve-site.mjs --relay` serves a RelayCore
+  at `/relay` on its own origin (dev limits) for local static runs; without it `/relay` answers nothing and
+  the page uses the reserve, as when the function is down.
+- **When the function is down or over a limit.** The page's provider uses the reserve when no own relay is
+  open and subscribed for 5 s and reports it (`usingReserve()`, `__game.relay.usingReserve`; the visible
+  notice is `one-world`'s). Over the free plan's daily Worker requests, Cloudflare answers Error 1027 until
+  00:00 UTC [K] (static files are not Worker requests and keep being served [C]); over the free Durable
+  Object limits "further operations ... may fail with an error", reset at 00:00 UTC [I]. Not exercised
+  (local mode has no quota): whether an open socket stays up while the object's operations fail. If it
+  does and events go unanswered, the link counts `noAnswer` but does not switch; `one-world` should treat
+  an own relay whose events go unanswered as down.
+- **Cost** (official numbers [I, J, C]; a 20:1 ratio for incoming WebSocket messages, outgoing free,
+  one request per connection [I]; WebSocket messages are not Worker requests [J]). Traffic of the game:
+  every land a few 200-byte commands a second (about 1.1 KB as an event, sealed), the keeper one block a
+  second, every tab subscribed; watchers (tabs beyond the 24 lands) publish nothing. Incoming events a
+  second = lands x commands + 1; billed request units a day = that x 86,400 / 20.
+
+  | Tabs | Lands | Events/s (3 / 1 command per land per s) | Units a day (3 / 1) | Free plan, 100,000 a day, lasts | Frames out a second |
+  |---|---|---|---|---|---|
+  | 10 | 10 | 31 / 11 | 133,920 / 47,520 | 17.9 h of continuous play / all day | 310 |
+  | 24 | 24 | 73 / 25 | 315,360 / 108,000 | 7.6 h / 22.2 h | 1,752 |
+  | 100 | 24 (+76 watching) | 73 / 25 | 315,360 / 108,000 | 7.6 h / 22.2 h | 7,300 |
+
+  Duration: one object connected all day = 86,400 s x 0.128 GB = 11,059 GB-s, under the free 13,000 GB-s
+  a day at any number of tabs [I] (duration is billed on 128 MB whatever the use [I]). Worker requests:
+  one per connection and per 404, far under 100,000 a day. Static files: free. So on the free plan the
+  limit that binds is Durable Object requests: at 24 busy lands it runs out after about 7.6 hours of play
+  in a day, then the pages move to the reserve until 00:00 UTC. Paid plan [I, J]: $5 a month, including
+  1 million Durable Object requests and 400,000 GB-s a month, 10 million Worker requests; beyond, $0.15
+  per million requests. 24 busy lands all month: 9.46 million units, 8.46 million beyond: $1.27, so about
+  $6.30 a month; at one command a second per land, about $5.35. Duration of one object all month is
+  331,776 GB-s, inside the included 400,000. Abuse costs too: every incoming message counts, refused or
+  not; 1,000 junk messages a second for a day are 4.3 million units ($0.65 on the paid plan; on the free
+  plan they exhaust the day's quota in about half an hour and push everyone to the reserve until 00:00
+  UTC). Accepted; Cloudflare's own DDoS protection sits in front, not configured here.
+- **Capacity, measured locally** (one machine, workerd from `wrangler dev`, the clients in one Node
+  process beside it; each second's events sent in one burst; not Cloudflare's network): 10 tabs and 10
+  lands (31 events a second): all 3,100 deliveries, median 29 ms, worst 73 ms; 24 tabs (73 a second): all
+  17,520, median 141 ms, worst 288 ms; 100 tabs (73 a second, 7,300 frames out a second, about 8 MB/s):
+  all 73,000, median 553 ms, worst 1.08 s, nothing refused. One object handles the World at this size;
+  at 100 tabs the delay grows (the fan-out is one thread), which `one-world` should know. Not measured:
+  Cloudflare's own network and egress from one object (no documented limit found).
+- **Tested** (`test/cloud.test.js`, `npm test`; the Worker started with `cloud/dev.mjs` on a free port,
+  test controls on through `--var ERAFABER_TEST:1`, never in `wrangler.jsonc`, on a site built into a
+  temporary folder with 12 bits of work): (1) the tests of `test/relay.test.js` whose body starts a dev
+  relay (17 today; 16 run here: the dev relay's protocol, limits, per-source budget and work check, the
+  new-key ceiling, the links through relays, reconnects, the reserve, first contact) run UNCHANGED against
+  the Worker. Left out, with the reason in the test (`NOT_SHARED`): "open room: a newcomer that joins
+  AFTER a burst ...": its claim reaches the keeper's link 45 to 50 ms after the burst emptied the link's
+  shared cap for strangers (one token per 50 ms) and is dropped there as `tooFast` when early; measured
+  6/6 passing on the dev relay and 5/8 on the Worker, the relay accepting and delivering the claim every
+  time (counts read from the object). The test body needs a wait of one token (or to count the retries)
+  before its first claim: for the owner of `test/relay.test.js`. The relay's part is tested here (a claim
+  right after 600 valid stamped events from 60 keys is accepted and delivered at once). The mechanism: `cloud/test/use-cloud-relay.mjs` makes `relay.test.js` import `cloud/test/relay-fixture.mjs`
+  instead of `scripts/dev-relay.mjs` (a module resolve hook; only that import of that file), which
+  gives each `startDevRelay()` a Durable Object of its own (`/__test/relay/<name>`) with the test's limits
+  on top of the dev relay's defaults, and reads `relay.core.counts` / `authors` / `sources` from the
+  object at the moment of the call (a synchronous request from a helper thread); one child test run per
+  shared test, listed from the file, so a new relay test joins by itself. (2) Specific here: the
+  configuration (paths agreed, logs off, no test variable, no remote binding, the Worker runs RelayCore
+  and logs nothing); the World relay's limits = `RELAY_LIMITS` + `cloudLimits` with the World genesis and
+  the site's bits, open room ids as the tabs compute them; `sourceOf`; the site's headers on `/`, modules
+  and vendor files, `_headers` not served, the Worker's 404/426/405 with strict headers, NIP-11; the
+  endpoint refusing another site's Origin, binary frames, non-JSON, unknown and NIP-42/COUNT messages,
+  oversized messages, a third subscription, unsupported filters, stored and other kinds, forged ids; the
+  per-source open-room budget on the forwarded address with two hosts of one /64 over two connections
+  sharing one budget of 10, the next /64 and an IPv4 address apart, no host address kept, work for
+  another World or too little refused by the relay; per-address check budget over two connections,
+  connections per address and in total, a freed place, new connections per address; the waiting-frames
+  bound; an address that spent its budget, closed its connection, waited 12 s (more than the 10 s idle
+  of hibernation) and came back from another host of its /64 is still held (at most 2 of 5 accepted, not
+  a fresh 10); throughput (320 events from 8 addresses, about 0.85 ms an event). (3) By hand (ad-hoc
+  Playwright scripts, not in the suite): the game served by the local Worker in Chromium 153 and Firefox
+  155 (two pages start their worlds, link through `/relay`, 5 messages A to B, reserve untouched,
+  no CSP error; screenshots looked at), the `'self'` check above, `scripts/measure-relays.mjs` against the
+  local Worker (126 events accepted, 0 refused, the 1.4 MB snapshot in 2.0 s), the load above.
+- **Review fixes** (tested in `test/cloud.test.js`): a subscriber that never reads is closed once 256 KiB
+  (the test's bound) wait for it, the reader beside it getting everything; forged `CF-Connecting-IPv6` /
+  `X-Real-IP` headers do not make new sources; at most N connections per /48 through different /64s; a
+  full relay reclaims an unsubscribed place, then the longest-idle watcher, never the connection that
+  brings events, and answers 503 when nobody is idle. Second round: non-readers that keep reconnecting from 4 IPv4 addresses
+  and 6 /64s of one /48 (test bounds: 8 places, 1 per address, 2 per /48, 8 MiB per socket, 24 MiB in
+  all) never make the relay hold more places than its bound nor more unread than 24 MiB + 8 x 64.25 KiB
+  (peak 25,106,400 bytes, bound 25,692,160), the per-source counts match the live and closing sockets, the
+  sockets closed while holding frames keep their places (another host of the same source gets 429; 74 to
+  104 attempts refused in three runs), the reader beside them gets every event, and the places come
+  back when the clients go. The first version freed the place at once and fails this test.
+- **What local mode could not show**: eviction after 70 to 140 s idle and restarts by Cloudflare (Miniflare
+  keeps the object; a code change in `wrangler dev` restarts it, as a publication would); the free-plan
+  quotas and what a socket sees when they run out; Cloudflare replacing a client-sent `CF-Connecting-IP`;
+  Pseudo IPv4; the 128 MB memory limit; CPU limits; latency and egress on Cloudflare's network. The
+  `deploy` delivery checks what it can after publishing (`cloud/README.md`, "What to check").
+- **Wrangler** 4.173.1 is a devDependency only (pinned by the lockfile); no runtime dependency was added
+  (`@noble/secp256k1` was one already; the Worker bundles it). `npm install` reports that the install
+  scripts of `esbuild` and `workerd` were not run (npm's `allowScripts`); both work without them here
+  (`node_modules/.bin/workerd --version`: 2026-12-08). `cloud/dev.mjs` runs `wrangler dev --local` only,
+  with telemetry off, a temporary `--persist-to`, `127.0.0.1`, inspector on a free port. Local mode
+  still fetches Cloudflare's public `request.cf` sample when it starts (seen in `request.cf`); it changes
+  nothing in any account.

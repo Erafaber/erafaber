@@ -328,9 +328,24 @@ ROADMAP.md        what comes next, in order
 See [CONTRIBUTING.md](CONTRIBUTING.md). Known minor problems that are good first tasks are in
 [BACKLOG.md](BACKLOG.md). The project is released under the [MIT License](LICENSE).
 
-## Static site
+## Static site and hosting
 
-`npm run build:site` writes `dist/` (the client, `sim/`, the Three.js files under `vendor/` and a
-Cloudflare Pages `_headers` file with the Content-Security-Policy). `npm run serve:site` serves it
-at http://127.0.0.1:4173 (`--port N` to change, `--host 0.0.0.0` to show it to the LAN) with the same headers. No bundler, no extra
-dependency. `dist/` is not committed.
+`npm run build:site` writes `dist/` (the client, `sim/`, the Three.js files under `vendor/`,
+`site-config.js` and a `_headers` file with the Content-Security-Policy). `npm run serve:site` serves it
+at http://127.0.0.1:4173 (`--port N` to change, `--host 0.0.0.0` to show it to the LAN) with the same
+headers. No bundler. `dist/` is not committed.
+
+The project is published as ONE Cloudflare Worker (`cloud/`): the static site (`dist/`, served by
+Cloudflare's static assets with `dist/_headers`) and, on the same origin at `/relay`, the relay
+function through which players' tabs exchange signed messages. It only passes messages: it stores
+nothing, decides nothing about the game and logs nothing. Public Nostr relays are the reserve when it
+cannot be reached; the page knows when it uses them (and will tell the player, delivery `one-world`),
+because their operators then see the player's address. The address is the free `workers.dev` one for now.
+
+```bash
+npm run cloud:dev    # the Worker on this machine (wrangler dev --local): http://127.0.0.1:8787/
+```
+
+Publishing is done by the maintainer only, with the commands, the checks and the rollback in
+[cloud/README.md](cloud/README.md). Costs, limits and what Cloudflare records: `NOTES.md`, "Cloud
+relay".

@@ -1,20 +1,29 @@
 // Builds the static site into dist/: client/ (at the root), sim/, the browser dependencies
 // under vendor/, site-config.js (mode 'static': the page hosts its world in a worker instead of
-// looking for a game server, see client/site.js) and _headers for Cloudflare Pages. No bundler.
+// looking for a game server, see client/site.js) and _headers. No bundler. dist/ is the assets
+// directory of the project on Cloudflare Workers (cloud/wrangler.jsonc): Workers static assets
+// apply _headers to every file they serve (at most 100 rules, lines of at most 2000 characters:
+// checked here) and never serve _headers itself; scripts/serve-site.mjs does the same locally.
 // Deterministic: same inputs, same bytes. Fails (exit 1) if a module the page or one of its
 // workers loads is missing from dist/, or if the name of WebRTC's peer connection appears in any
 // file of dist/ (docs/DESIGN.md "The network": WebRTC is never used; client/no-webrtc.js removes it).
 //
 // Relays (client/relay-link.js, NOTES.md "Relay link"): site-config.js gets `relays: {own, reserve}`
 // and the CSP's connect-src lists exactly their hosts (plus the AI helper's loopback ports).
-// own: the project's relay function (empty until delivery cloud-relay), reserve: public relays
+// own: the project's relay function, by default the path "/relay" on the site's own origin
+// (OWN_RELAY_PATH = cloud/relay-config.js RELAY_PATH; the page resolves it to ws(s)://<its host>/relay, and
+// connect-src 'self' covers it, so it adds no host), then reserve: public relays
 // (DEFAULT_RELAYS.reserve in client/relay-link.js). Override with --own-relay URL / --reserve-relay URL
 // (repeatable; --reserve-relay replaces the default list) or ERAFABER_OWN_RELAYS /
-// ERAFABER_RESERVE_RELAYS (comma lists). wss:// URLs only, ws:// only to a loopback address.
+// ERAFABER_RESERVE_RELAYS (comma lists); --no-own-relay (or ERAFABER_OWN_RELAYS=none) for a site with
+// the reserve only. wss:// URLs only, ws:// only to a loopback address, or a path on the site's own
+// origin ("/relay").
+// The World's open rooms (SITE.relayOpenRooms in client/site-config.js: room names, "{genesis}" for
+// the World's genesis id) are copied into site-config.js too: the relay function reads them there.
 // The proof of work of open rooms (sim/relay-work.js; NOTES.md "Proof of work"): site-config.js gets
 // `relayWork: {bits}`, the fixed difficulty, the same for every tab (WORK.BITS unless --work-bits N or
 // ERAFABER_WORK_BITS say otherwise); the page reads it with siteWork(SITE).
-//   node scripts/build-site.mjs [--out dir] [--own-relay wss://...] [--reserve-relay wss://...] [--work-bits 21]
+//   node scripts/build-site.mjs [--out dir] [--own-relay wss://... | --no-own-relay] [--reserve-relay wss://...] [--work-bits 21]
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -87,11 +96,22 @@ const { DEFAULT_RELAYS } = await import(new URL('../client/relay-link.js', impor
 const argList = (name) => process.argv.flatMap((a, i) => (a === name && process.argv[i + 1] ? [process.argv[i + 1]] : []));
 const envList = (name) => (process.env[name] || '').split(',').map((x) => x.trim()).filter(Boolean);
 const pick = (cli, env, dflt) => (cli.length ? cli : env.length ? env : dflt);
+// the project's relay function on the site's own origin: cloud/relay-config.js RELAY_PATH (written out
+// here: the build needs nothing outside client/, sim/ and scripts/; test/cloud.test.js checks they agree)
+const OWN_RELAY_PATH = '/relay';
+// --no-own-relay (or ERAFABER_OWN_RELAYS=none): a site with the reserve only (tests of the reserve)
+const noOwn = process.argv.includes('--no-own-relay') || process.env.ERAFABER_OWN_RELAYS === 'none';
+if (noOwn && argList('--own-relay').length) fail('--no-own-relay and --own-relay exclude each other');
 const relays = {
-  own: pick(argList('--own-relay'), envList('ERAFABER_OWN_RELAYS'), SOURCE_SITE.relays?.own || DEFAULT_RELAYS.own),
+  own: noOwn ? [] : pick(argList('--own-relay'), envList('ERAFABER_OWN_RELAYS'), SOURCE_SITE.relays?.own || [OWN_RELAY_PATH]),
   reserve: pick(argList('--reserve-relay'), envList('ERAFABER_RESERVE_RELAYS'), SOURCE_SITE.relays?.reserve || DEFAULT_RELAYS.reserve),
 };
 function relayOrigin(u) {
+  // a path on the site's own origin: connect-src 'self' covers it (no host to add)
+  if (u.startsWith('/')) {
+    if (u.startsWith('//') || /[?#\s\\]/.test(u)) fail(`relay ${u}: a path on this site's origin, without query or fragment`);
+    return null;
+  }
   let url;
   try { url = new URL(u); } catch { return fail(`bad relay URL ${u}`); }
   const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
@@ -99,7 +119,10 @@ function relayOrigin(u) {
   if (url.username || url.password || url.search || url.hash) fail(`relay ${u}: no credentials, query or fragment`);
   return `${url.protocol}//${url.host}`;
 }
-const relayOrigins = [...new Set([...relays.own, ...relays.reserve].map(relayOrigin))];
+const relayOrigins = [...new Set([...relays.own, ...relays.reserve].map(relayOrigin).filter(Boolean))];
+// the World's open rooms, for the relay function (room names; "{genesis}" = the World's genesis id)
+const openRooms = SOURCE_SITE.relayOpenRooms ?? [];
+if (!Array.isArray(openRooms) || !openRooms.every((n) => typeof n === 'string' && n.length > 0 && n.length <= 512)) fail('client/site-config.js: relayOpenRooms must be a list of room names');
 // the proof of work of open rooms
 const { WORK } = await import(new URL('../sim/relay-work.js', import.meta.url).href);
 const relayWork = { bits: WORK.BITS };
@@ -117,6 +140,7 @@ export const SITE = {
   genesis: { seed: ${g.seed}, t0: ${g.t0}, rules: '${g.rules}' },
   relays: ${JSON.stringify(relays)},
   relayWork: ${JSON.stringify(relayWork)},
+  relayOpenRooms: ${JSON.stringify(openRooms)},
 };
 `);
 const indexPath = path.join(OUT, 'index.html');
@@ -174,7 +198,8 @@ while (queue.length) {
   }
 }
 
-// 4. _headers (Cloudflare Pages): later matching rules add to earlier ones; duplicates are joined.
+// 4. _headers (Workers static assets, the same format as Cloudflare Pages): every matching rule
+// applies, in file order; a header set by several is joined with ", ".
 const hash = (s) => `'sha256-${crypto.createHash('sha256').update(s, 'utf8').digest('base64')}'`;
 const inline = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
 const csp = [
@@ -206,6 +231,14 @@ const headers = `# generated by scripts/build-site.mjs
 /vendor/*
   Cache-Control: no-cache
 `;
+// the limits of Workers static assets: 100 rules, 2000 characters a line (a longer CSP would be dropped)
+{
+  const lines = headers.split('\n');
+  const rules = lines.filter((l) => /^\S/.test(l) && !l.startsWith('#')).length;
+  const long = lines.find((l) => l.length > 2000);
+  if (rules > 100) fail(`_headers has ${rules} rules; Workers static assets take at most 100`);
+  if (long) fail(`_headers has a line of ${long.length} characters; Workers static assets take at most 2000 (${long.slice(0, 60)}...)`);
+}
 fs.writeFileSync(path.join(OUT, '_headers'), headers);
 
 // 5. no WebRTC: the peer connection's name must not appear in any file of dist/ (third-party files,
@@ -215,4 +248,4 @@ for (const f of listFiles(OUT)) {
 }
 
 const n = listFiles(OUT).length;
-console.log(`build-site: ${n} files in ${rel(OUT) || '.'} (${seen.size} modules checked, ${inline.length} inline script hash, relays: ${relays.own.length} own, ${relays.reserve.length} reserve, no WebRTC)`);
+console.log(`build-site: ${n} files in ${rel(OUT) || '.'} (${seen.size} modules checked, ${inline.length} inline script hash, relays: ${relays.own.join(' ') || 'no'} own, ${relays.reserve.length} reserve, no WebRTC)`);

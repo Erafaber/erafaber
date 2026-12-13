@@ -1,0 +1,115 @@
+// Runs the project's Worker (cloud/worker.js: the static site plus the relay function) on this
+// machine with `wrangler dev --local`: workerd and Miniflare simulate the Worker, its static assets
+// and its Durable Object; nothing is sent to a Cloudflare account and nothing is published. Builds
+// dist/ first (the Worker serves it and reads dist/site-config.js).
+//
+//   npm run cloud:dev [-- --port 8787] [-- --no-build] [-- --test]
+//
+// --test sets the variable ERAFABER_TEST=1 (the test controls of cloud/worker.js; test/cloud.test.js).
+// Telemetry of wrangler is switched off (WRANGLER_SEND_METRICS=false); local state goes to a
+// temporary folder (the relay stores nothing, but Miniflare keeps its Durable Object files there).
+//
+// As a module: const dev = await startCloudDev({ port, test, build, siteDir, buildArgs }) → {url, port, close(), log()}
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const WRANGLER = path.join(ROOT, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
+
+/** A free TCP port on 127.0.0.1. */
+export function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.once('error', reject);
+    s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+  });
+}
+
+/** The command line of wrangler in local mode (never a command that talks to the account). */
+export function devArgs({ port, test = false, persistTo, config = path.join(ROOT, 'cloud', 'wrangler.jsonc') }) {
+  return [WRANGLER, 'dev', '--local', '--config', config, '--ip', '127.0.0.1', '--port', String(port),
+    '--inspector-port', '0', '--show-interactive-dev-session=false', '--persist-to', persistTo, '--log-level', 'warn',
+    ...(test ? ['--var', 'ERAFABER_TEST:1'] : [])];
+}
+
+/** cloud/wrangler.jsonc as an object (its // comments removed). */
+export function readConfig(file = path.join(ROOT, 'cloud', 'wrangler.jsonc')) {
+  const src = fs.readFileSync(file, 'utf8');
+  let out = '', inStr = false;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (inStr) { out += ch; if (ch === '\\') out += src[++i]; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') { inStr = true; out += ch; continue; }
+    if (ch === '/' && src[i + 1] === '/') { while (i < src.length && src[i] !== '\n') i++; out += '\n'; continue; }
+    out += ch;
+  }
+  return JSON.parse(out.replace(/,(\s*[}\]])/g, '$1'));
+}
+
+/**
+ * siteDir: build the site there (with buildArgs) instead of dist/, and run the Worker on it through
+ * a copy of cloud/wrangler.jsonc that differs only in the paths (the tests: their own build, with
+ * their own proof-of-work difficulty, never the dist/ a developer may be rebuilding).
+ */
+export async function startCloudDev({ port = 0, test = false, build = true, siteDir = null, buildArgs = [], readyMs = 60000, quiet = true } = {}) {
+  if (!fs.existsSync(WRANGLER)) throw new Error('wrangler is not installed (npm install)');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-cloud-dev-'));
+  const persistTo = path.join(tmp, 'state');
+  let config = path.join(ROOT, 'cloud', 'wrangler.jsonc');
+  if (build) {
+    const b = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'build-site.mjs'), ...(siteDir ? ['--out', siteDir] : []), ...buildArgs], { encoding: 'utf8' });
+    if (b.status !== 0) { fs.rmSync(tmp, { recursive: true, force: true }); throw new Error(`build-site failed: ${b.stderr || b.stdout}`); }
+  }
+  if (siteDir) {
+    const cfg = readConfig();
+    cfg.main = path.join(ROOT, 'cloud', cfg.main);
+    cfg.assets.directory = path.resolve(siteDir);
+    cfg.alias = { 'erafaber-site-config': path.join(path.resolve(siteDir), 'site-config.js') };
+    delete cfg.$schema;
+    config = path.join(tmp, 'wrangler.json');
+    fs.writeFileSync(config, JSON.stringify(cfg, null, 2));
+  }
+  const p = port || await freePort();
+  const env = { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_HIDE_BANNER: 'true', NO_COLOR: '1', FORCE_COLOR: '0' };
+  const child = spawn(process.execPath, devArgs({ port: p, test, persistTo, config }), { cwd: path.dirname(config), env, stdio: ['ignore', 'pipe', 'pipe'] });
+  // never leave a local Worker behind when this process ends without close()
+  const reap = () => { if (child.exitCode === null) child.kill('SIGTERM'); fs.rmSync(tmp, { recursive: true, force: true }); };
+  process.once('exit', reap);
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; if (!quiet) process.stdout.write(d); });
+  child.stderr.on('data', (d) => { out += d; if (!quiet) process.stderr.write(d); });
+  const url = `http://127.0.0.1:${p}`;
+  const end = Date.now() + readyMs;
+  let ready = false;
+  while (Date.now() < end && child.exitCode === null) {
+    try {
+      const r = await fetch(`${url}/site-config.js`);
+      if (r.ok) { ready = true; break; }
+    } catch { /* not yet */ }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  const close = () => new Promise((resolve) => {
+    if (child.exitCode !== null) { fs.rmSync(tmp, { recursive: true, force: true }); resolve(); return; }
+    child.once('exit', () => { process.removeListener('exit', reap); fs.rmSync(tmp, { recursive: true, force: true }); resolve(); });
+    child.kill('SIGTERM');
+    setTimeout(() => { if (child.exitCode === null) child.kill('SIGKILL'); }, 5000).unref();
+  });
+  if (!ready) {
+    await close();
+    throw new Error(`wrangler dev did not start within ${readyMs} ms (exit ${child.exitCode}):\n${out.slice(-4000)}`);
+  }
+  return { url, port: p, pid: child.pid, close, log: () => out };
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
+  const dev = await startCloudDev({ port: Number(arg('--port', 8787)), test: process.argv.includes('--test'), build: !process.argv.includes('--no-build'), quiet: false });
+  console.log(`cloud:dev: the site and its relay at ${dev.url}/ (relay: ${dev.url.replace('http:', 'ws:')}/relay), local mode; Ctrl-C stops it`);
+  const stop = () => dev.close().then(() => process.exit(0));
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+}

@@ -1,7 +1,13 @@
-// Serves dist/ with the headers of dist/_headers (same merge rule as Cloudflare Pages: every
-// matching rule applies, a repeated header is joined with ", "). Plain node:http.
-//   node scripts/serve-site.mjs [--port 4173] [--dir dist] [--host 127.0.0.1]
+// Serves dist/ with the headers of dist/_headers, as Cloudflare's Workers static assets do for the
+// published site (cloud/wrangler.jsonc): every matching rule applies, a repeated header is joined with
+// ", ", _headers itself is never served. Plain node:http.
+//   node scripts/serve-site.mjs [--port 4173] [--dir dist] [--host 127.0.0.1] [--relay]
 // Listens on 127.0.0.1 by default (--host 0.0.0.0 to show it to the LAN); --port 0 picks a free port.
+// --relay: also a relay at /relay on the same origin (RelayCore with the dev relay's limits, the
+// socket's address as the source), standing in for the relay function of the Worker, which the
+// built page lists first (SITE.relays.own = ["/relay"]). Without it /relay answers nothing and the
+// page uses the reserve, as when the relay function is down. The Worker itself, locally:
+// npm run cloud:dev (cloud/README.md).
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -42,4 +48,22 @@ const server = http.createServer((req, res) => {
   res.writeHead(200, h);
   fs.createReadStream(file).pipe(res);
 });
-server.listen(PORT, HOST, () => console.log(`serve-site: http://${HOST.includes(':') ? `[${HOST}]` : HOST}:${server.address().port}/ (${path.relative(ROOT, DIR) || '.'})`));
+let relayNote = '';
+if (process.argv.includes('--relay')) {
+  const { WebSocketServer } = await import('ws');
+  const { RelayCore, RELAY_LIMITS } = await import('../sim/relay-proto.js');
+  const { schnorrVerify } = await import('./dev-relay.mjs');
+  const core = new RelayCore({ schnorrVerify, now: () => Date.now() });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: RELAY_LIMITS.maxMessageBytes + 1024 });
+  server.on('upgrade', (req, socket, head) => {
+    if (new URL(req.url, 'http://x').pathname !== '/relay') { socket.destroy(); return; }
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      const id = core.open((t) => { if (ws.readyState === 1) ws.send(t); }, () => ws.close(1008, 'too many invalid events'), { source: String(req.socket.remoteAddress || 'unknown') });
+      ws.on('message', (d, bin) => core.receive(id, bin ? d : d.toString('utf8')));
+      ws.on('close', () => core.closed(id));
+      ws.on('error', () => {});
+    });
+  });
+  relayNote = ', relay at /relay';
+}
+server.listen(PORT, HOST, () => console.log(`serve-site: http://${HOST.includes(':') ? `[${HOST}]` : HOST}:${server.address().port}/ (${path.relative(ROOT, DIR) || '.'}${relayNote})`));

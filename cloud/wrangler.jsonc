@@ -1,0 +1,40 @@
+// The project on Cloudflare Workers: the static site (../dist, built by `npm run build:site`) and
+// the relay function (worker.js) in ONE Worker, on the same origin. Read cloud/README.md before
+// running anything that talks to Cloudflare: publishing is done by the maintainer only.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "erafaber",
+  "main": "worker.js",
+  // the Workers runtime version the code is written for (a date; see the compatibility dates page)
+  "compatibility_date": "2026-12-01",
+  // the free workers.dev address for now (docs/DESIGN.md "Architecture"); no version preview URLs:
+  // one public entry point, whose relay is the World's one Durable Object
+  "workers_dev": true,
+  "preview_urls": false,
+  // the site configuration the page loads, read by worker.js too (one source for both)
+  "alias": { "erafaber-site-config": "../dist/site-config.js" },
+  "assets": {
+    "directory": "../dist",
+    // static files are served without running worker.js, with dist/_headers applied; the Worker
+    // runs first only for the relay path (cloud/relay-config.js RELAY_PATH) and for paths that
+    // match no file
+    "run_worker_first": ["/relay"],
+    "not_found_handling": "none",
+    "html_handling": "auto-trailing-slash"
+  },
+  // the World's relay: one Durable Object (class WorldRelay in worker.js). Declared with "exports"
+  // (the current form; "migrations" is the legacy one and the two exclude each other), SQLite-backed
+  // as new namespaces and the free plan require; it stores nothing
+  "durable_objects": {
+    "bindings": [{ "name": "WORLD_RELAY", "class_name": "WorldRelay" }]
+  },
+  "exports": {
+    "WorldRelay": { "type": "durable-object", "storage": "sqlite" }
+  },
+  // nothing is logged by the Worker; Workers Logs (on by default for new Workers) would keep each
+  // request's headers, including the client's address in cf-connecting-ip, for 7 days: off
+  "observability": { "enabled": false },
+  "logpush": false,
+  // wrangler dev: this machine only
+  "dev": { "ip": "127.0.0.1", "port": 8787, "local_protocol": "http" }
+}

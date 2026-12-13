@@ -167,9 +167,11 @@ transport = { hostId, open(): Promise<void>, send(msg) → bool, close(), onMess
     pre-check bucket, age, the proof of work (ONE hash and nothing else; all three before queueing), then
     id, unseal, header, the stamp bound to the land key, land signature, replay, then the per-stranger-key
     bucket and the shared cap on what is delivered.
-  - The relays: `dist/site-config.js` `relays: {own, reserve}` (written by the site build; own empty until
-    `cloud-relay`); the reserve is used only while no own relay serves. The CSP's `connect-src` lists exactly
-    those hosts plus the helper's loopback ports ("Site build" below says the same).
+  - The relays: `dist/site-config.js` `relays: {own, reserve}` (written by the site build; own = `["/relay"]`,
+    the project's relay function on the site's own origin, which `siteRelays(SITE)` resolves against the
+    page's address); the reserve is used only while no own relay serves. The CSP's `connect-src` lists
+    exactly the reserve hosts (and any other own relay given as a URL) plus the helper's loopback ports; the
+    same-origin relay is covered by `'self'` ("Site build" below says the same).
   - Receiving costs native cryptography only until a land signature has verified (id hash, unseal,
     Ed25519): a relay can fabricate events naming an accepted key and a joined room, so the link does not
     run the pure-JavaScript Schnorr check on receive (relays do; the land signature binds the transport
@@ -190,7 +192,24 @@ transport = { hostId, open(): Promise<void>, send(msg) → bool, close(), onMess
     one stamp could spend such a ceiling from many addresses and get every newcomer's claim and every
     keeper's answer refused; without one, those events reach the tabs, which drop all but about 12 per
     stamp.
-  - What `cloud-relay` must do with it (built there, not here): run `RelayCore` where all connections of
+  - What `cloud-relay` does with it (`cloud/`; decisions, costs and what local mode could not show:
+    NOTES.md "Cloud relay"): ONE Cloudflare Worker serves `dist/` as static assets (with `dist/_headers`)
+    and, at `/relay` on the same origin, passes every WebSocket to ONE Durable Object per World
+    (`WorldRelay`, named from the World's genesis id) that runs `RelayCore` with `cloud/relay-config.js`
+    `cloudLimits` (the World genesis and `SITE.relayWork.bits` read from the same `dist/site-config.js`
+    as the page; open rooms from `SITE.relayOpenRooms`, room names with `{genesis}`, which `one-world` fills
+    in) and the Worker's own bounds (`CLOUD`: 256 connections, 16 per source, 32 per IPv6 /48, new
+    connections and waiting frames per source, at most 4 MiB sent and not yet read per connection; when
+    full, a place held without a subscription or without an accepted event for 60 s is reclaimed). The
+    address is `CF-Connecting-IP` only (`CF-Connecting-IPv6` would be client-sent on workers.dev). A tab the
+    relay refuses (429, 503) or reclaims goes to the reserve, where tabs on the own relay do not listen:
+    `one-world` must handle that partition (tell the player, or have own-relay tabs listen on the reserve
+    too). Sockets use the standard WebSocket API, not hibernation, so the object and
+    RelayCore's state stay in memory while anyone is connected. `RelayCore` gained an optional per-source
+    budget on the cost of checking every event (`sourceEvent*`, `sourceBytes*`; off in the dev relay). The
+    Worker refuses upgrades from another site's `Origin`, logs nothing, and Workers Logs are off.
+    `npm run cloud:dev` runs it locally (`wrangler dev --local`); `test/cloud.test.js` runs the relay tests
+    of `test/relay.test.js` against it unchanged. The contract it was built to: run `RelayCore` where all connections of
     the World meet (for example one Durable Object for the World), so every socket of a source shares its bucket,
     and pass as `source` the client's address from `CF-Connecting-IP` (IPv4 whole, IPv6 its /64, so one
     host cannot rotate through its block), never logged or stored beyond the bucket map (least recently
@@ -265,16 +284,23 @@ sees the player's key, and refuses anything that is not a known tool.
 
 ## Site build
 
-`node scripts/build-site.mjs` writes `dist/`: `client/`, `sim/`, the Three.js build and
-other browser dependencies under `vendor/`, and a `_headers` file for Cloudflare Pages
-with a Content-Security-Policy (`script-src 'self'`, `connect-src` listing exactly the relay
-hosts of the configuration (no blanket `wss:`; see RelayLink above) and `ws://127.0.0.1:*` /
+`node scripts/build-site.mjs` writes `dist/`, the static-assets directory of the project's
+Cloudflare Worker (`cloud/wrangler.jsonc`; Cloudflare Pages became part of Workers): `client/`, `sim/`,
+the Three.js build and other browser dependencies under `vendor/`, and a `_headers` file (the format
+Workers static assets apply to every file they serve; at most 100 rules and 2000 characters a line,
+which the build checks) with a Content-Security-Policy (`script-src 'self'`, `connect-src 'self'` plus
+exactly the relay hosts of the configuration (no blanket `wss:`; the project's own relay is the path
+`/relay` on the site's origin and needs no host; see RelayLink above) and `ws://127.0.0.1:*` /
 `ws://localhost:*` for the helper, `object-src 'none'`,
 `base-uri 'none'`, `frame-ancestors 'none'`, `worker-src 'self'`). It also writes
-`site-config.js` (`mode: 'static'`) and walks the module graph of the page and of every module
+`site-config.js` (`mode: 'static'`, the genesis constants, `relays`, `relayWork`, `relayOpenRooms`; the
+relay function reads the same file) and walks the module graph of the page and of every module
 worker it starts (`new Worker(new URL('./x.js', import.meta.url))`; a worker sees no import
-map, so a bare import there fails the build). `node scripts/serve-site.mjs` serves `dist/`
-locally with the same headers. No bundler.
+map, so a bare import there fails the build). The build needs nothing outside `client/`, `sim/` and
+`scripts/`. `--own-relay URL|PATH` replaces the own relay, `--no-own-relay` leaves it out (a site with
+the reserve only), `--reserve-relay URL` replaces the reserve. `node scripts/serve-site.mjs` serves `dist/` locally with the same headers (`--relay`: also a
+RelayCore at `/relay`); `npm run cloud:dev` runs the Worker itself locally. No bundler for the site
+(Wrangler bundles the Worker).
 
 ## The chain (`sim/chain.js`, delivery `chain-core`)
 

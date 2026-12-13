@@ -12,7 +12,8 @@
     "verify": "node scripts/verify/run.mjs",
     "build:site": "node scripts/build-site.mjs",
     "serve:site": "node scripts/serve-site.mjs",
-    "helper": "node helper/index.js --dev-origins"
+    "helper": "node helper/index.js --dev-origins",
+    "cloud:dev": "node cloud/dev.mjs"
   },
   "keywords": [],
   "author": "Gerson Valle <gmvale@gmail.com>",
@@ -28,6 +29,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "playwright-core": "^1.63.0"
+    "playwright-core": "^1.63.0",
+    "wrangler": "^4.173.1"
   }
 }

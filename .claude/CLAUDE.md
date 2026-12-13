@@ -12,7 +12,7 @@ npm start            # Node development host, http://localhost:3000 (PORT, DATA_
 npm test             # node --test test/ : unit and integration suites
 npm run verify       # end-to-end verification suite (scripts/verify/README.md); --only a,b / --no-browser
 npm run build:site   # static site into dist/ (--out DIR)
-npm run serve:site   # serves dist/ with the Cloudflare Pages headers (--port N --dir DIR)
+npm run serve:site   # serves dist/ with its _headers, as Workers static assets do (--port N --dir DIR --relay)
 node --check FILE    # syntax check of one file
 ```
 
@@ -51,6 +51,10 @@ site build · `dist/` git-ignored build output.
 - Experiments use their own port (never 3000) and their own `DATA_FILE`; stop what you start
   by PID, never by name or port. Throwaway scripts, data and screenshots go to the session
   scratchpad or the OS temp dir. Playwright uses the browsers already cached; download nothing.
+- Publishing is the maintainer's: never run `wrangler deploy`, `wrangler versions upload`,
+  `wrangler rollback`, `wrangler delete`, `wrangler secret`, `wrangler pages ...` or any other command
+  that creates or changes something in the Cloudflare account (`cloud/README.md`). The project is one
+  Cloudflare Worker (site and relay); locally only `npm run cloud:dev` (`wrangler dev --local`).
 - Commit and push only when the maintainer asks; agents and workflow agents never do.
   settings.json makes `git commit` and `git push` prompt.
 

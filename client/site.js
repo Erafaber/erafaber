@@ -1,6 +1,6 @@
 // How this page is served, decided once at start-up:
 //   'server': by the Node development host (server/index.js): join it over a WebSocket.
-//   'static': as a static site (dist/, Cloudflare Pages): no game server, the world runs in
+//   'static': as a static site (dist/, Cloudflare Workers static assets): no game server, the world runs in
 //             this tab (client/host-worker.js).
 // scripts/build-site.mjs writes dist/site-config.js with mode 'static'. The source file says
 // null, and then the page asks /api/health, which only the Node host answers with JSON

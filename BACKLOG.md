@@ -76,6 +76,52 @@ found while verifying go here too (see CONTRIBUTING.md).
   `frame-src` does not govern `about:blank`. Fix: have the guard strip the globals of new same-origin
   frames (a MutationObserver on added iframes, or wrapping `HTMLIFrameElement.prototype.contentWindow`),
   or keep it documented as accepted (NOTES.md "Relay link", No WebRTC).
+- **Cloud relay: oversized frames (`cloud/worker.js` `_message`).** The Worker answers each frame over
+  `maxMessageBytes` with a NOTICE and keeps the connection until 1 MiB waits; `scripts/dev-relay.mjs` closes
+  with 1009 at once (ws `maxPayload`). A review sent 2,940 frames of 100 KB (294 MB) in 6 s without being
+  closed; each incoming frame counts toward the Durable Object quota (20 to 1). Fix: close with 1009 a text
+  frame longer than `maxMessageBytes + 1024`, as the dev relay does; consider a small per-connection
+  allowance of frames that are not valid relay messages.
+- **Cloud relay: a connection over its message rate is never closed (`sim/relay-proto.js` `_handle`,
+  `cloud/worker.js`).** Each frame beyond `msgBurst`/`msgPerSecond` gets a NOTICE and the socket stays open:
+  one socket at 2,000 frames a second uses the free plan's 100,000 daily units in about 17 minutes (then the
+  relay is down for everyone until 00:00 UTC); on the paid plan the bill has no bound per connection. Fix:
+  close with 1008 a connection over its rate for N frames and answer only the first such frame (an optional
+  RelayCore limit, off in the dev relay), and add a per-source frame budget next to `sourceEvent*`.
+- **Cloud relay: filter size (`cloud/relay-config.js` `cloudLimits`).** `maxFilterValues` stays at RelayCore's
+  1000; 240 idle connections holding the largest filters made every honest event cost 5.79 ms instead of
+  1.75 ms (linear `includes` in `matchFilter`). Fix: set `maxFilterValues` to what the link really sends
+  (authors of the World's lands, a handful of rooms: for example 64 or 128, checked against `one-world`).
+- **Cloud relay: 16 connections per address (`cloud/relay-config.js` `CLOUD`).** More than 16 tabs behind one
+  IPv4 address (a classroom, carrier NAT) get 429 and end up on the reserve, apart from the players beside
+  them (the partition is written in NOTES.md "Cloud relay" for `one-world`). Fix: raise the per-address cap
+  to the lands plus some watchers (for example 32), relying on the per-/48 cap and the reclaiming of idle
+  places against abuse.
+- **Cloud relay: cost paragraph (`NOTES.md` "Cloud relay" Cost, `cloud/README.md`).** It discusses only junk
+  WebSocket messages. Every HTTP request that matches no static file (404s, `/relay` without an upgrade,
+  refused upgrades) is a Worker request against the free 100,000 a day (then Error 1027 on `/relay` until
+  00:00 UTC; static files keep being served), and refused upgrades that reach the object are Durable Object
+  requests too. Fix: say so, say the free plan is itself the hard cap (no bill, at worst a day on the
+  reserve), and that before the paid plan the owner sets a Workers spending limit and a billing
+  notification, with the amount.
+- **Cloud relay: publishing steps (`cloud/README.md`).** They do not warn that the first `wrangler deploy`
+  asks interactively to register the account's workers.dev subdomain when there is none (the name is public
+  and in every URL), nor list the places to update with the printed address (`helper/` `DEFAULT_ORIGINS`
+  still `https://erafaber.pages.dev`, `test/helper.test.js`, NOTES.md line about it, `docs/plan/stage2.md`).
+  Fix: one sentence before the first deploy and one step after it.
+- **Cloud relay: one shared test not run against the Worker (`test/relay.test.js`, `test/cloud.test.js`
+  `NOT_SHARED`).** "open room: a newcomer that joins AFTER a burst ..." asserts on a 50 ms token refill in the
+  keeper's link, borderline on any relay (builder: 5/8 on the Worker; review: 10/10 on both). Fix: in
+  `relay.test.js`, wait one stranger token (50 ms) after the burst is handled, or count the claim's retries;
+  then empty `NOT_SHARED`.
+- **Cloud relay: closed non-readers hold places (`cloud/worker.js` `_drop`, `_release`).** workerd cannot
+  abort a socket, so a socket closed while it still holds unread frames keeps its place until its client
+  reads them or drops the connection; 256 of them (16 IPv4 addresses) answer 503 to everyone for as long
+  as the attacker keeps the TCP connections open, which is cheaper than holding idle places (NOTES.md
+  "Cloud relay", Unread frames). Fix: after `deploy`, measure how long Cloudflare keeps such a connection
+  and whether its frames count against the object's memory (`cloud/README.md` "What to check" 7); if the
+  edge buffers them, lower what a closing socket is charged; otherwise give closing sockets a smaller
+  per-source quota than live ones.
 
 ## Client
 
@@ -106,6 +152,10 @@ found while verifying go here too (see CONTRIBUTING.md).
   10-minute backlog cap that is about 12 s of stale positions (for example after a laptop wakes). Fix: when a
   frame arrives while the last snapshot is more than about 300 ms ahead of `now`, drop the queued snapshots and
   restart from the new one.
+- **AI link: no hint when no helper answers (`client/hud.js`).** Without `--dev-origins` on a local page the
+  panel stays on "Looking for the helper" with no hint that the origin was refused, and Chromium logs one
+  `ERR_CONNECTION_REFUSED` console error per closed port of the scan range (the browser's own report). Fix:
+  a short hint in the panel when no helper answers within a few seconds, naming the origin option.
 
 ## Determinism
 
@@ -322,3 +372,15 @@ found while verifying go here too (see CONTRIBUTING.md).
   `/api/health` (4 s timeout) silently turns the page into a static site. Fix: add a hard-close check with a
   tick-loss bound of 5 s plus margin and a forced save-failure check; have server/index.js serve
   `/site-config.js` with `mode: 'server'` so the dev host does not depend on a probe.
+- **Site scenario timing under load (`scripts/verify/scenarios/site.mjs`).** With a load average near 33 the
+  scenario failed once "chromium: second tab shows single-host" (static server) and once "takeover: same
+  land, tick not lower" (tickClose 517, tick 508; a copy pointed at the Worker). Fix: re-run on a quiet
+  machine first; if it persists, widen the timing of those checks without weakening what they assert.
+
+- **Cloud relay: one address can hold most of the shared unread budget** (`cloud/worker.js` `out`).
+  Closing sockets of one address can keep up to `maxUnreadTotal` (24 MiB) unread for as long as
+  their TCP connections stay open; every other socket is then guaranteed only `unreadAlways`
+  (64 KiB), so an honest tab mid-snapshot could be closed with "relay busy". Shown by reading
+  only (locally 3 to 6 MiB of headroom always remained). Fix: cap the unread bytes and the
+  places one source's closing sockets may hold (for example 4 MiB and 2 to 4 places); this also
+  covers the "closed non-reader holds its place for free" item.

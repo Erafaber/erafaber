@@ -1,6 +1,6 @@
 // (9) The static site plays a whole solo game with no server (stage 2, "solo-in-browser" and
 // "identity"). Builds the site into a temporary folder (scripts/build-site.mjs --out), serves it
-// with scripts/serve-site.mjs (same headers and CSP as Cloudflare Pages) on a free port, and in
+// with scripts/serve-site.mjs (same headers and CSP as Cloudflare Workers static assets) on a free port, and in
 // Chromium (required) and Firefox (when cached):
 //   start a world in the tab, select a settler and give a gather order by canvas clicks, the stock
 //   rises; the worker keeps real time and needs change; a blocked worker (local.stall) catches up

@@ -650,7 +650,7 @@ export async function run(ctx) {
     // ---- builds: site A (own x2 + reserve), site R (reserve only), default configuration ----
     const dirA = path.join(tmp, 'site-a'), dirR = path.join(tmp, 'site-r'), dirD = path.join(tmp, 'site-default');
     const bA = build(dirA, ['--own-relay', own1.url, '--own-relay', own2.url, '--reserve-relay', res.url]);
-    const bR = build(dirR, ['--reserve-relay', res.url]);
+    const bR = build(dirR, ['--no-own-relay', '--reserve-relay', res.url]);   // the build lists the same-origin relay first by default (cloud-relay)
     const bD = build(dirD);
     r.ok('build-site with own and reserve relays', bA.status === 0, bA.stderr.slice(0, 300));
     r.ok('build-site with reserve relays only', bR.status === 0, bR.stderr.slice(0, 300));
