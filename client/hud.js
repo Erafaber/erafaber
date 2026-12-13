@@ -91,6 +91,26 @@ export class Hud {
   }
   get loginVisible() { return !$('login').classList.contains('hidden'); }
   setConnected(ok) { $('conn').textContent = 'Reconnecting…'; $('conn').classList.toggle('hidden', ok); }
+
+  // ---------- the chain (read only) ----------
+  /** Block height under the minimap. */
+  setChain(height) {
+    $('chain-height').textContent = String(height);
+    $('chain-info').classList.remove('hidden');
+  }
+  /** The state hash alarm: this tab computed another world than the one its chain records. */
+  chainAlarm(text) {
+    $('chain-alarm-text').textContent = text;
+    $('chain-alarm').classList.remove('hidden');
+  }
+  /** The world moved to another branch of its chain: what this player saw last was discarded. */
+  chainDiscarded(text) {
+    $('chain-discarded-text').textContent = text;
+    $('chain-discarded').classList.remove('hidden');
+  }
+  bindChainNotices() {
+    for (const b of document.querySelectorAll('[data-chain-close]')) b.addEventListener('click', () => $(b.dataset.chainClose).classList.add('hidden'));
+  }
   showBanner(text) { $('conn').textContent = text; $('conn').classList.remove('hidden'); }
 
   // ---------- data ----------

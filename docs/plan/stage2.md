@@ -179,3 +179,80 @@ signalling and `ws://127.0.0.1:*` / `ws://localhost:*` for the helper, `object-s
 worker it starts (`new Worker(new URL('./x.js', import.meta.url))`; a worker sees no import
 map, so a bare import there fails the build). `node scripts/serve-site.mjs` serves `dist/`
 locally with the same headers. No bundler.
+
+## The chain (`sim/chain.js`, delivery `chain-core`)
+
+The solo game runs on its own chain; `relay-link` and `one-world` build on the same module
+unchanged. Formats: `SPEC.md` "Chain". Decisions: `NOTES.md` "The chain".
+
+```js
+// sim/chain.js (portable: no Node, no DOM, no wall clock; WebCrypto for SHA-256 and Ed25519)
+genesisId({seed, t0, rules, name}) → Promise<hex>        // name 'world' | 'solo:<worldId>'
+soloGenesis(SITE.genesis, worldId)                       // the genesis of a world of one browser
+signCommand(c, sign) / verifyCommand(c, s, gid)          // land commands, domain "erafaber-command:v1\n"
+chooseBranch(a, b, {nowMs, t0, lands}) → 'a' | 'b'       // the one-chain rule (pure)
+replayChain(exported, {makeWorld, now?}) → {node, world, results, alarms}
+
+class ChainNode extends Emitter {
+  static create({ world, genesis, keeper?, landSigner?, keepers?, keeperOk?, upgrades?, makeWorld?, now?,
+                  base?, head?, blocks?, checkpoints?, pending? })   // no base: a new chain from the genesis world
+  // pending: saveState().pending saved with the world at the end of the last one; sealed by `keeper` at start-up
+  saveState() → {head, pending}   // what a save made now holds, nothing cut or signed (a closing tab); every draft passes checkBlock's form checks
+  static anchorFrom(world, genesis) → base                  // a world saved before chains as height 0
+  // keeper = {pub, sign(bytes)}: this node orders blocks. landSigner(pub, bytes): signs its own lands' commands.
+  // keeperOk(pub, height): who may sign a block (default: pub in keepers). now(): wall-clock ms.
+  submit(pub, k, a) → Promise    // keeper: signed, applied at once at the current tick, recorded; else emitted as 'outgoing'
+  input(k, a)                    // keeper input (offline {id})
+  receiveCommand({c, s})         // keeper: a command from another node, applied at the start of the next tick
+  step()                         // keeper: one tick; a block is cut at every whole second
+  cut({snapshot}) / sealed()     // close the open block now (null while its last entry is at the current tick) / wait for the signatures
+  receiveBlock(block) → {ok, error?, alarm?}   // follower: checked, re-run, alarm on a state mismatch
+  adoptBranch(forkHeight, blocks) → {ok, discardedTicks, ...}   // move to the winning branch
+  setKeeper(keeper | null)       // the keeper changes; a follower keeps re-running blocks
+  scheduleUpgrade(v)             // a solo chain switches rules at its next block
+  exportChain() / headData()
+  // events: 'block' {block, snapshot?, checkpoint?}, 'alarm', 'reorg', 'outgoing' {c, s}, 'error'
+}
+```
+
+- **Commands.** Everything a player or their AI changes is a command signed by the land's key:
+  joins, the WebSocket commands, tool calls that change the world, a `touch` for read-only tool
+  calls. Going offline is a keeper input. `GameHost({ledger: node})` turns its messages into
+  commands; without a ledger (the Node development host) it acts directly, as before.
+- **The keeper** orders commands into blocks. In the solo game the tab is always its keeper,
+  with a keeper key made for the world and kept with it (`keeper:<worldId>` in IndexedDB); the
+  player's land key (`client/identity.js` `signAs`) signs the player's commands in the worker.
+  `one-world` passes its own `keeperOk` (the rotation by lot), calls `setKeeper` when the role
+  passes, forwards `'outgoing'` commands to the keeper and blocks to followers through
+  `relay-link`, and gives `chooseBranch` the lands that existed at the fork.
+- **What the keeper may put in a block.** Every block a keeper cuts passes `checkBlock`: land
+  commands fill at most `MAX_BLOCK_ENTRIES - KEEPER_INPUT_RESERVE` entries and `BLOCK_CHARS_BUDGET`
+  characters, and one land at most `MAX_LAND_ENTRIES` entries and `MAX_LAND_CHARS` per block; what
+  does not fit waits in the inbox for a later tick (bounded in all and per land), and the keeper's
+  own `submit` is refused. `one-world` keeps these budgets; a keeper rotation must not lift them.
+- **Role changes and blocks in flight.** `receiveBlock` re-checks, after its asynchronous
+  signature checks, that the node is still a follower, that the block still follows the head and
+  that the world is at its first tick; otherwise `{ok: false, error: 'the chain moved'}` (or 'this
+  node is the keeper') and nothing changes. `one-world` may call `setKeeper` at any time.
+- **Clock.** The chain advances only while a keeper runs it; a closed tab's world sleeps. No block
+  reaches a tick beyond the real time since `t0`; followers allow 5 s of clock skew.
+- **Rules.** `sim/rule-versions.js`: a version takes effect at an agreed height (the World: its
+  `heights.world`; a solo chain: the block after its keeper started with the new code) and every
+  node switches there, running the version's `upgrade(world)`. `rulesVersion(world)` lets code keep
+  the old behaviour before the switch.
+- **Storage (worker).** `client/idb-storage.js` `openChainStore(worldId)`: the head snapshot and its
+  chain state, the blocks, the checkpoints and the pruning are written in one transaction, every
+  5 s and when the page is hidden or closes. A save the page asks for (hidden, closing) is written
+  at once, with nothing cut, hashed or signed first: the world as it is plus the unsigned blocks,
+  the open block included (`pending`), signed at the next start-up. Every block or draft a keeper
+  makes (cut, a save's drafts, the drafts sealed at start-up) passes the follower's checks (one
+  function, `checkBlock`'s form part): an entry is applied before the tick after it, so the block
+  that holds an entry recorded at the current tick ends after that tick (a save's open block one
+  tick past the saved world: the start-up runs it; `cut()` waits for the next step). History kept: the last 3 checkpoints (one every 600
+  blocks, 10 min) and every block after the oldest (20 to 30 min); older blocks are pruned. Start-up
+  loads the head snapshot (no replay). A `{v: 1, text}` save from before chains becomes height 0
+  (the anchor) of a new chain: nothing is lost.
+- **Page.** Read only: `chain-height` (block height under the minimap), `chain-alarm` (the state
+  hash alarm), `chain-discarded` (minutes discarded by a move to another branch). Test hooks:
+  `window.__game.chain` `{height, hash, genesis, alarms, lastAlarm, discarded, exportBlocks(),
+  stats()}`; `local.stats().chain`.

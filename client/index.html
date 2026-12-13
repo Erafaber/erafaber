@@ -92,6 +92,18 @@
 
     <div id="minimap-wrap" class="panel">
       <canvas id="minimap" width="360" height="360" data-testid="minimap"></canvas>
+      <!-- the chain of this world (sim/chain.js): read only -->
+      <div id="chain-info" class="chain-info hidden" data-testid="chain-height" title="This world runs on its own chain of signed blocks: one per second of world time.">Block <span id="chain-height" class="mono">0</span></div>
+    </div>
+
+    <!-- chain notices: the state hash alarm, and minutes discarded by a move to another branch -->
+    <div id="chain-alarm" class="chain-notice panel hidden" data-testid="chain-alarm" role="alert">
+      <div class="cn-body"><b>World check failed.</b> <span id="chain-alarm-text"></span></div>
+      <button class="close" data-chain-close="chain-alarm" aria-label="Close">×</button>
+    </div>
+    <div id="chain-discarded" class="chain-notice panel hidden" data-testid="chain-discarded" role="alert">
+      <div class="cn-body"><b>The world moved to another branch.</b> <span id="chain-discarded-text"></span></div>
+      <button class="close" data-chain-close="chain-discarded" aria-label="Close">×</button>
     </div>
 
     <!-- Help card -->

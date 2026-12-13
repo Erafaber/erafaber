@@ -38,6 +38,7 @@ import { launch } from './browser.mjs';
 import { buildSite, serveSite } from './site.mjs';
 import { liveServer, wsClient, mcpCall } from '../lib/live.mjs';
 import { TOOLS } from '../../../sim/tools.js';
+import { verifyCommand } from '../../../sim/chain.js';
 
 export const name = 'helper';
 export const description = 'AI helper: two stdio helpers + static site; pair by code from the page, tools = Node host, forward, origin refusal, unlink; Chromium + Firefox';
@@ -414,6 +415,21 @@ async function playHelper(r, engine, browser, base, helpers, hostTools, outDir, 
     r.ok(P('craft stone_tools through the helper'), !craft.isError, craft.text.slice(0, 160));
     const shows = await page.waitForFunction((n0) => (window.__game.land?.stock?.stone_tools || 0) === n0 + 1, tools0, { timeout: PAGE_SHOWS_MS }).then(() => true, () => false);
     r.ok(P(`the page's stockpile shows the crafted stone_tools within ${PAGE_SHOWS_MS / 1000} s`), shows, { before: tools0, after: (await pageLand(page)).stock.stone_tools });
+    // stage 2 chain-core: the AI's tool call is a command of the land, signed by its key, in the chain
+    {
+      const pub = await page.evaluate(() => window.__game.account?.pub || null);
+      let found = null;
+      for (const t0 = Date.now(); !found && Date.now() - t0 < 5000;) {   // in a block once the open one is cut (1 s)
+        const exp = await page.evaluate(() => window.__game.chain.exportBlocks());
+        for (const b of exp?.blocks || []) {
+          const e = b.cmds.find((x) => x.c?.k === 'tool' && x.c.a?.name === 'craft' && x.c.a.args?.recipe === 'stone_tools');
+          if (e) { found = { h: b.h, land: e.c.land, sigOk: await verifyCommand(e.c, e.s, exp.id) }; break; }
+        }
+        if (!found) await sleep(400);
+      }
+      m.toolCommand = found;
+      r.ok(P('the helper\'s craft call is in the exported blocks as a tool command signed by this land\'s key'), !!found && found.sigOk && found.land === pub, found || 'not found');
+    }
     const settler = (g.units || []).find((u) => u.kind === 'settler');
     const tree = (g.nodes || []).find((x) => x.type === 'tree' && x.amount > 0);
     if (settler && tree) {

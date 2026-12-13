@@ -212,6 +212,77 @@ found while verifying go here too (see CONTRIBUTING.md).
   is found only by luck. Fix: give each attempt its own 3 s connect timeout when no permission prompt can be
   pending (`loopbackPermission()` `granted` or null), or run the rescan timers independently of settled sockets.
 
+## Chain
+
+- **Clock behind t0 (`client/host-worker.js`).** When the device clock is before the genesis `t0`
+  (2026-01-01) plus the world's age, the pump only counts `clockWaits`: the world never ticks, no
+  block is cut, the join is never saved, and a `save` request is never answered (so `onImported` /
+  `onForgotten` in `client/main.js` hang on `await saveLocal()`). The player is told nothing (a dead
+  CMOS battery gives 1970 or 2000). Fix: when the clock bound has stopped the world for a few
+  seconds, post a notice ("This device's clock is behind; set the date and time and reload"), and
+  have `saveNow(true)` answer `false` after a short timeout; consider not applying `t0` to a solo
+  genesis.
+- **Per-block digest cost (`sim/chain.js`).** Every cut builds the whole state text synchronously
+  in the tick path (`stateText` = `world.snapshot()` + canonical JSON, plus `JSON.stringify` for a
+  snapshot): O(whole world) once a second. Worker slices reach 6.8-16.7 ms in Chromium and 23-32 ms
+  in Firefox on block-end ticks (SLICE_MS is 12); 50 ms for 12 000 parts in Node. Fix before
+  `one-world`: an incremental digest (per land or per changed plot, cached between blocks) or a
+  digest every N blocks, built without a full `world.snapshot()` copy.
+- **Save size and history bound in bytes (`client/idb-storage.js`, `sim/chain.js`, `sim/host.js`).**
+  The save grows from one 73 KB record to about 630 KB after 13 min (0.6 KB per second, plateau
+  expected at 3 checkpoints, not measured). History is bounded in blocks (1200-1800), not bytes, and
+  a refused tool call is still recorded whole: 300 `set_land_info` calls with a 125 000-character
+  description make 1.19 MB per game second, 1.4 to 2.1 GB of kept history. In the World any land
+  could do that to every tab (up to the per-land block budget). Fix: prune to the newest
+  checkpoint when kept blocks pass a byte budget; a per-land byte budget per minute in the keeper;
+  lower `MAX_COMMAND_CHARS` towards the largest valid tool call; state the plateau in NOTES.md.
+- **Commands not bound to a branch (`sim/chain.js` `chooseBranch`).** A competing keeper can copy
+  every signed command of the other branch into its own blocks (same ticks, unused sequence numbers
+  there) and add one command of an older land of its own, so it always wins "more activity from
+  older lands", as deep as the kept history (20-30 min). Fix: add to the signed command a recent
+  block reference (height and hash within the expiry window) that `checkBlock` requires to be an
+  ancestor; otherwise record the limit for `one-world` and bound the fork depth it accepts.
+- **Block hash optional (`sim/chain.js` `checkBlock`, `chooseBranch`).** `checkBlock` accepts a
+  block without `hash`; in a full tie `chooseBranch` then compares `a.hash <= undefined` (false), so
+  two honest nodes each pick the other's branch and swap. It also counts lands from unverified
+  entries. Fix: make `hash` mandatory (64 hex, equal to the computed hash), treat a branch whose
+  last block lacks a valid hash as invalid, and state that a branch must pass verification before
+  the result is acted on.
+- **keeperOk cannot see the branch (`sim/chain.js`).** `checkBlock` calls `keeperOk(pub, height)`
+  and `adoptBranch` hands the live node's policy to the scratch node, so a rotation by lot that
+  depends on chain state (lands, previous block) cannot validate a competing branch. Fix: call
+  `keeperOk(pub, height, node)` with the checking node (the scratch node in `adoptBranch`); record
+  it in `docs/plan/stage2.md`.
+- **Refused pending drafts stop the start-up (`client/host-worker.js`, `sim/chain.js` `_sealPending`).**
+  Start-up now refuses a save whose pending drafts fail the follower's checks (instead of signing an
+  invalid block), and the worker turns that into a fatal error: the world stays in IndexedDB but the
+  tab cannot open it. Saves made by this code always pass; only a save edited by hand or written by
+  the first chain build (an order at the saved tick) hits it. Fix: on a refused `pending`, move the
+  head aside (`backupHead('.pending')`) and start a new chain anchored on the saved world
+  (`ChainNode.anchorFrom`), with a notice, as for an unreadable save.
+- **Reorg not carried to storage and connections (`client/host-worker.js`, `sim/host.js`).** The
+  worker ignores `'reorg'`: `unsaved` keeps the discarded blocks and the next save mixes branches;
+  `_init` does not check that restored blocks link. GameHost's reorg handler keeps `c.player` from
+  before `loadState`, and a connection whose player is gone gets nothing. Not reachable in solo
+  play. Fix: on `'reorg'` drop `unsaved`/`unsavedCps` and persist `all: true` with a "delete blocks
+  above height" op; set `c.player` to the reloaded player or close the connection with a message;
+  verify links from base to head in `_init`.
+
+- **Chain save and a clock that moves back (`sim/chain.js`, `client/host-worker.js`).** `saveState()` and `_sealPending()` apply the
+  follower's clock rule strictly. If the device clock moves back more than `CLOCK_SKEW_MS` behind the
+  world's tick (an NTP correction, a manual change), every close-time save throws and writes nothing,
+  so orders made in that window are lost when the tab closes; a save written before the jump is
+  refused at start-up until real time catches up. Fix: check drafts without the clock in
+  `saveState()` (as `cut()` does) and raise an alarm at most; in `_sealPending()`, when only the
+  clock fails, wait until real time reaches the draft's `to` before sealing. Add a test with the
+  clock set back 10 s.
+- **Chain saves from before the first chain commit (`client/host-worker.js`).** The saved head's `seqs` changed meaning
+  without a version bump, so a save written by an uncommitted earlier build is refused at start-up
+  whenever its unsealed part holds a land command, and the refusal is fatal in the worker (the world
+  stays in IndexedDB but cannot be opened). Only development browsers have such saves. Fix: bump the
+  chain meta version, and on a refused start-up move the head aside and anchor a new chain on the
+  saved world instead of failing.
+
 ## Tooling
 
 - **Site build (`scripts/build-site.mjs`).** `--out DIR` removes DIR recursively before building, whatever it

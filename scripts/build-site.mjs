@@ -58,9 +58,16 @@ for (const d of ['client', 'sim']) {
     copy(f, path.join(OUT, d === 'client' ? sub : path.join(d, sub)));
   }
 }
-// the static site has no game server: say so to the page (client/site.js)
+// the static site has no game server: say so to the page (client/site.js). The genesis constants
+// of the chain (seed, t0, rules version id) come from client/site-config.js, the one source.
+const { SITE: SOURCE_SITE } = await import(new URL('../client/site-config.js', import.meta.url).href);
+const g = SOURCE_SITE.genesis;
+if (!g || !Number.isSafeInteger(g.seed) || !Number.isSafeInteger(g.t0) || !/^[0-9a-f]{64}$/.test(g.rules)) fail('client/site-config.js: bad genesis constants');
 fs.writeFileSync(path.join(OUT, 'site-config.js'), `// written by scripts/build-site.mjs: this is the static site (no game server)
-export const SITE = { mode: 'static' };
+export const SITE = {
+  mode: 'static',
+  genesis: { seed: ${g.seed}, t0: ${g.t0}, rules: '${g.rules}' },
+};
 `);
 const indexPath = path.join(OUT, 'index.html');
 if (!fs.existsSync(indexPath)) fail('client/index.html is missing');

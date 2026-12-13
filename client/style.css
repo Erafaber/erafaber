@@ -199,6 +199,11 @@ kbd { font: 600 11px var(--mono); padding: 1px 5px; border-radius: 4px; backgrou
 #chat.open #chat-input { opacity: 1; border-color: rgba(57,240,200,.5); background: rgba(10,14,22,.85); }
 
 #minimap-wrap { position: absolute; right: 14px; bottom: 14px; padding: 5px; }
+.chain-info { font-size: 11px; color: var(--muted, #8a97ad); text-align: right; padding: 3px 4px 0; letter-spacing: .02em; }
+.chain-notice { position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); display: flex; gap: 10px; align-items: flex-start; max-width: 520px; padding: 10px 12px 10px 14px; z-index: 5; font-size: 13px; line-height: 1.4; }
+#chain-alarm { border-color: rgba(255,120,100,.6); }
+#chain-discarded { border-color: rgba(255,179,71,.55); bottom: 128px; }
+.chain-notice .close { position: static; flex: none; }
 #minimap { display: block; width: 180px; height: 180px; border-radius: 8px; cursor: pointer; }
 
 #help-card { position: absolute; right: 14px; top: 64px; width: 430px; padding: 16px 18px; z-index: 4; animation: popIn .25s ease-out; }

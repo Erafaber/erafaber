@@ -63,6 +63,9 @@ are in `NOTES.md` ("Determinism"); `test/determinism.test.js` enforces them. In 
 | `sim/emitter.js` | `Emitter`: the subset of `node:events` the simulation uses (`on`, `off`, `once`, `emit`). |
 | `sim/storage.js`, `server/storage.js` | `memoryStorage()` (portable, in `sim/`) and `fileStorage(path)` (node:fs, atomic write, in `server/`, re-exports `memoryStorage`): `{read, write, backup}`. Only index.js and tests import fileStorage. |
 | `sim/market.js` | `Market`: offers with escrow, blueprints. |
+| `sim/chain.js` | The chain: genesis, signed commands, blocks, re-execution, one-chain rule, `ChainNode` (keeper/follower), `replayChain`. See "Chain". |
+| `sim/commands.js` | What players do, as data: `COMMANDS` (WebSocket commands), `applyLandCommand`, `applyKeeperInput`, read-only tools. |
+| `sim/rule-versions.js` | Rules versions (`RULE_VERSIONS`), the rules version in force (`rulesVersion(world)`), switches without reset. |
 | `sim/world.js` (+ `sim/units.js` if split) | `World`: state, simulation, land editing, persistence. |
 | `server/mcp.js` | `handleMcpRequest(world, req, res)`. |
 | `server/index.js` | Express + WebSocket + tick loop. |
@@ -328,6 +331,71 @@ Server → client: `{t:'welcome', you:{id, plotId, aiSecret}, rules: RULES, worl
 `{t:'state', ...}` at `TICK_HZ` (a delta, see `sim/state-delta.js`: `units` new or changed in full, `moves` `[id,x,z,angle,hp,state,needs?]`, `gone`, `shots`, `loot`; `full:true` replaces the set), `{t:'plot', plot}`, `{t:'nodes', nodes}`,
 `{t:'land', land}` (owner only), `{t:'market', offers}`, `{t:'event', ...evt}`,
 `{t:'error', message}`.
+A host that runs a chain (the in-tab host) also sends `{t:'chain', height, hash, genesis?, alarms?,
+alarm?: {height, why}, reorg?: {discardedS, forkHeight}}`: after the welcome, after every block
+(`height`, `hash` only), on an alarm, and when the world moved to another branch (then a new
+`welcome` and full state follow). With a chain, commands and tool calls are signed commands of
+the land (see "Chain"); their answers and errors may come a moment later than without one.
+
+## Chain (`sim/chain.js`)
+
+The world as blocks of signed commands, re-run by every node (`docs/DESIGN.md` "The test phase of
+the World"; contract `docs/plan/stage2.md` "The chain"). Hex is lowercase; hashes are SHA-256 (64
+hex), keys Ed25519 raw public keys (64 hex), signatures Ed25519 (128 hex), all through WebCrypto.
+`canonical(x)` is `canonicalJson` of `sim/world.js` (keys sorted, no undefined, numbers as JSON).
+
+- **Genesis** `{seed, t0, rules, name}`: `seed` integer (the map), `t0` ms since 1970 (no block may
+  reach a tick beyond `floor((now - t0) * TICK_HZ / 1000)`, plus 5 s of clock skew for followers),
+  `rules` the id of the first rules version, `name` `'world'` (the one World) or `'solo:<worldId>'`
+  (a world of one browser). The site carries `seed`, `t0`, `rules` (`client/site-config.js`
+  `SITE.genesis`, copied by the site build). Genesis id = SHA-256 of
+  `"erafaber-genesis:v1\n" + canonical({v: 1, seed, t0, rules, name})`.
+- **Rules version id** = SHA-256 of `"erafaber-rules:v1\n" + v + "\n" + rulesFingerprint()`
+  (canonical JSON of `CONFIG`, `RULES`, `RECLAIM`, `STOCKPILE_MOVE`), pinned in `RULE_VERSIONS`.
+- **Command** (signed by the land's key) `c = {v: 1, g: genesisId, land: pub, seq, tk, k, a}`,
+  exactly these fields; signature over `"erafaber-command:v1\n" + canonical(c)`. `seq` is an
+  integer >= 1, strictly greater than the land's last applied `seq` (gaps allowed); `tk` the tick
+  the signer saw: the command is valid in a block only at a tick `at` with `tk <= at < tk + 600`
+  (60 s). At most 160 KiB of canonical text. Kinds `k` and arguments `a`:
+  - `join {name}`: claim a land (a known key: rename) and go online (`world.join`).
+  - `cmd {t, ...}`: a WebSocket command, with only its own fields (`order {unitIds, order}`,
+    `craft {recipe, times}`, `recruit {kind}`, `equip {unitId, weapon}`, `station {type, x, z, rot,
+    text}`, `removeStation {id}`, `dismiss {unitId}`, `market {op, give, want, to, offerId, id}`).
+  - `tool {name, args}`: an MCP tool call that may change the world (`callTool`).
+  - `touch {}`: a read-only tool call (`get_land`, `get_rules`, `get_world`, `list_blueprints`,
+    `market_list`, `place_parts`/`place_blueprint` with `dry_run: true`): the player is present.
+    Not sent when the player was already touched at that tick.
+- **Keeper inputs** (covered by the block signature only): `offline {id}` (a player's connection
+  went away; also every player saved as online when a host starts).
+- **Block** `{v: 1, g, h, prev, from, to, rules, keeper, cmds, state, hash, sig}`: height `h` (block
+  1 follows the base at height 0), `prev` the hash of block `h-1` (block 1: the genesis id, or the
+  anchor hash when the chain starts from an old save), ticks `[from, to)` with `from` = previous
+  `to` and `1 <= to - from <= TICK_HZ` (the keeper cuts at every whole second of world time),
+  `rules` the rules version in force at `h`, `keeper` its public key, `cmds` in the order applied:
+  `{at, c, s}` (a land command and its signature) or `{at, i: {k, a}}` (a keeper input), `at`
+  non-decreasing in `[from, to)`: applied when the world was at tick `at`, before tick `at + 1`.
+  `state` = SHA-256 of `"erafaber-state:v1\n" + canonical({rules, seq: {land: last seq},
+  world: snapshot({secrets: false})})` after tick `to`. `hash` = SHA-256 and `sig` = the keeper's
+  signature of `"erafaber-block:v1\n" + canonical(body)`, body = every field but `hash` and `sig`.
+- **Block limits**: at most 4000 entries (`MAX_BLOCK_ENTRIES`) and 8 MiB of block text
+  (`MAX_BLOCK_CHARS`); a follower rejects a block beyond either. A keeper fills a block with land
+  commands only up to 4000 - 256 entries (256 kept for keeper inputs) and 8 MiB - 64 KiB of entry
+  text, and with at most 300 entries and 4 MiB per land (`MAX_LAND_ENTRIES`, `MAX_LAND_CHARS`);
+  commands from outside beyond that wait for a later tick (at most 4000 waiting, 300 per land), and
+  its own land's command is refused ("The world is busy this second").
+- **Anchor** (a chain that starts from a world saved before chains): hash = SHA-256 of
+  `"erafaber-anchor:v1\n" + canonical({g, state, tick})`.
+- **Re-execution**: for each block, run the rules switch due at `h`, then for `t` in `[from, to)`
+  apply the entries with `at = t` (a failing command fails the same way everywhere) and tick. A block
+  with a wrong form, link, tick range, rules version, keeper, clock, sequence number or signature
+  is rejected; a block whose `state` differs from the computed one raises an alarm and is kept.
+- **One chain** `chooseBranch(a, b, {nowMs, t0, lands})`: a branch reaching a tick beyond now - t0
+  is out; then the branch with commands from more of the lands that existed at the fork; then the
+  higher last tick; then the lower last hash.
+- **Export** (`ChainNode.exportChain()`, `window.__game.chain.exportBlocks()`):
+  `{format: 'erafaber-chain', v: 1, genesis, id, keepers, upgrades: [{v, height}], base: {height, hash,
+  tick, state, seqs, rules, snapshot: JSON text without AI secrets, or null for the genesis world},
+  blocks}`. `replayChain(export, {makeWorld})` re-runs it.
 
 ## HTTP (`server/index.js`)
 

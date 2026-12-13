@@ -11,8 +11,11 @@
 import { RULES } from './rules.js';
 import { CONFIG } from './config.js';
 import { StateEncoder } from './state-delta.js';
-import { callTool } from './tools.js';
+import { callTool, TOOLS } from './tools.js';
 import { isHostId } from './auth.js';
+import { COMMANDS, commandArgs, isReadOnlyTool } from './commands.js';
+
+export { COMMANDS };
 
 export const DEFAULT_LIMITS = {
   maxMsgPerSecond: 60,       // above this, a connection's messages are dropped
@@ -31,47 +34,8 @@ export const DEFAULT_LIMITS = {
 /** Error message for the player: world and market errors are already written for players. */
 export const playerMessage = (e) => String(e?.message || 'Something went wrong.');
 
-const str = (v, max = 64) => (typeof v === 'string' && v.length <= max ? v : null);
-const need = (v, what) => { if (v == null) throw new Error(`Invalid field: ${what}.`); return v; };
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const cleanText = (s, max) => s.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
-
-/** The WebSocket commands (SPEC.md "WebSocket protocol"): shape checks here, values in the World. */
-const COMMANDS = {
-  order: (world, p, m) => {
-    if (!Array.isArray(m.unitIds) || m.unitIds.length > 100 || !m.unitIds.every((x) => typeof x === 'string' || typeof x === 'number')) throw new Error('Invalid field: unitIds.');
-    if (!isObj(m.order)) throw new Error('Invalid field: order.');
-    world.orderUnits(p.id, m.unitIds, m.order);
-  },
-  craft: (world, p, m) => {
-    const times = m.times === undefined ? 1 : m.times;
-    if (!Number.isInteger(times) || times < 1 || times > 1000) throw new Error('Invalid quantity.');
-    world.craft(p.id, need(str(m.recipe), 'recipe'), times);
-  },
-  recruit: (world, p, m) => { world.recruit(p.id, need(str(m.kind), 'kind')); },
-  equip: (world, p, m) => {
-    if (m.weapon !== null && str(m.weapon) === null) throw new Error('Invalid field: weapon.');
-    world.equipUnit(p.id, need(m.unitId, 'unitId'), m.weapon);
-  },
-  station: (world, p, m) => {
-    if (!Number.isFinite(m.x) || !Number.isFinite(m.z)) throw new Error('Invalid position.');
-    const o = { type: need(str(m.type), 'type'), x: m.x, z: m.z, rot: Number.isFinite(m.rot) ? m.rot : 0 };
-    if (typeof m.text === 'string') o.text = m.text.slice(0, 200);
-    world.buildStation(p.id, o);
-  },
-  removeStation: (world, p, m) => { world.removeStation(p.id, need(m.id, 'id')); },
-  dismiss: (world, p, m) => { world.dismissUnit(p.id, need(m.unitId, 'unitId')); },
-  market: (world, p, m) => {
-    if (m.op === 'offer') {
-      if (!isObj(m.give) && !isObj(m.want)) throw new Error('The offer is empty.');
-      const o = { give: isObj(m.give) ? m.give : {}, want: isObj(m.want) ? m.want : {} };
-      if (typeof m.to === 'string' && m.to) o.to = m.to.slice(0, 40);
-      world.market.createOffer(p.id, o);
-    } else if (m.op === 'accept') world.market.acceptOffer(p.id, need(str(m.offerId ?? m.id), 'offerId'));
-    else if (m.op === 'cancel') world.market.cancelOffer(p.id, need(str(m.offerId ?? m.id), 'offerId'));
-    else throw new Error('Invalid market operation.');
-  },
-};
 
 /** Sliding window of one minute (game time) per key. */
 function rateWindow(maxPerMinute) {
@@ -107,11 +71,16 @@ export class GameHost {
    * hostIds: required with auth. The names this host answers to, as clients sign them (see
    *   sim/auth.js: the WebSocket URL's host for the Node server, the host key for a peer world):
    *   an array of strings or a function returning one (read at every join).
+   * ledger: optional ChainNode (sim/chain.js) whose keeper this host is. Then every change a
+   *   player makes (join, WebSocket commands, tool calls, going offline) goes through it as a
+   *   signed command of the land, recorded in a block, and advance() steps the chain. Players
+   *   need a public key. Without a ledger (the Node development host) commands act directly.
    */
-  constructor({ world, auth = null, limits = {}, log = null, gate = null, random = null, hostIds = null }) {
+  constructor({ world, auth = null, limits = {}, log = null, gate = null, random = null, hostIds = null, ledger = null }) {
     if (!world) throw new Error('GameHost needs a world');
     if (auth && !(Array.isArray(hostIds) || typeof hostIds === 'function')) throw new Error('GameHost: auth needs hostIds (the names this host answers to)');
     this.hostIds = hostIds;
+    this.ledger = ledger;
     this.world = world;
     this.auth = auth;
     this.limits = { ...DEFAULT_LIMITS, ...limits };
@@ -146,12 +115,37 @@ export class GameHost {
       }],
     ];
     for (const [ev, fn] of this._listeners) w.on(ev, fn);
+    this._ledgerListeners = [];
+    if (ledger) {
+      this._ledgerListeners = [
+        ['block', ({ block }) => this._broadcast({ t: 'chain', height: block.h, hash: block.hash })],
+        ['alarm', () => this._broadcast({ t: 'chain', ...this._chainStatus() })],
+        ['reorg', (r) => {
+          // the world went back to the fork and on along another branch: every page starts over
+          this.encoder.last.clear();
+          for (const c of this.byPlayer.values()) {
+            this._send(c, { t: 'chain', ...this._chainStatus(), reorg: { discardedS: r.discardedTicks / CONFIG.TICK_HZ, forkHeight: r.forkHeight } });
+            if (this.world.players.has(c.player.id)) this._welcome(c, this.world.players.get(c.player.id));
+          }
+        }],
+      ];
+      for (const [ev, fn] of this._ledgerListeners) ledger.on(ev, fn);
+    }
+  }
+
+  /** Where the chain is: {height, hash, genesis, alarms, alarm?: the last alarm}. */
+  _chainStatus() {
+    const l = this.ledger;
+    const last = l.alarms[l.alarms.length - 1];
+    return { height: l.height, hash: l.head.hash, genesis: l.gid, alarms: l.alarms.length, ...(last ? { alarm: { height: last.height ?? null, why: last.why || '' } } : {}) };
   }
 
   /** Stops listening to the world (the host is not used any more). */
   dispose() {
     for (const [ev, fn] of this._listeners) this.world.off(ev, fn);
     this._listeners = [];
+    for (const [ev, fn] of this._ledgerListeners) this.ledger.off(ev, fn);
+    this._ledgerListeners = [];
   }
 
   /** Number of joined connections. */
@@ -180,8 +174,8 @@ export class GameHost {
 
   /**
    * A message from that client: an object, or a raw JSON string (parsed here, so malformed input
-   * still counts against the rate limit). Returns a Promise for a join (identity check), else
-   * undefined.
+   * still counts against the rate limit). Returns a Promise for a join (identity check) and, with
+   * a ledger, for a command or tool call (signed, then applied); else undefined.
    */
   receive(connId, msg) {
     const c = this.conns.get(connId);
@@ -213,8 +207,14 @@ export class GameHost {
       if (!c.player) {
         if (!c.joining) this._send(c, { t: 'error', message: 'Send join first.' });
       } else if (msg.t === 'tool') {
-        this._tool(c, msg);
+        return this._tool(c, msg);
       } else if (typeof msg.t === 'string' && Object.hasOwn(COMMANDS, msg.t)) {   // never inherited names (constructor, __proto__...)
+        if (this.ledger) {
+          // a signed command of the land, applied at once by the keeper and recorded in the block
+          const p = this._submit(c.player, 'cmd', commandArgs(msg));
+          p.catch((e) => this._send(c, { t: 'error', message: playerMessage(e) }));
+          return p.then(() => undefined, () => undefined);
+        }
         try { COMMANDS[msg.t](this.world, c.player, msg); } catch (e) { this._send(c, { t: 'error', message: playerMessage(e) }); }
       } else if (msg.t === 'chat') {
         if (typeof msg.text !== 'string') return undefined;
@@ -240,7 +240,7 @@ export class GameHost {
     c.gone = true;
     if (c.player && this.byPlayer.get(c.player.id) === c) {
       this.byPlayer.delete(c.player.id);
-      try { this.world.setOnline(c.player.id, false); } catch (e) { this.log('Error going offline:', e); }
+      this._offline(c.player);
     }
   }
 
@@ -249,7 +249,8 @@ export class GameHost {
   /** world.tick() `ticks` times, then sends the state delta. The caller owns real time. */
   advance(ticks = 1) {
     if (!(ticks >= 1)) return;
-    for (let i = 0; i < ticks; i++) this.world.tick();   // the idle-land reclaim runs inside tick()
+    if (this.ledger) { if (this.ledger.isKeeper) for (let i = 0; i < ticks; i++) this.ledger.step(); }   // ticks, and a block every second (a follower's world moves with the keeper's blocks)
+    else for (let i = 0; i < ticks; i++) this.world.tick();   // the idle-land reclaim runs inside tick()
     const now = this.world.time;
     // connections that never joined
     for (const c of this.conns.values()) {
@@ -265,6 +266,20 @@ export class GameHost {
   }
 
   // ---------- internals ----------
+
+  /** A command of the player's land through the ledger. → Promise of its result. */
+  _submit(player, k, a) {
+    if (!player.pub) return Promise.reject(new Error('This player has no key to sign with.'));
+    return this.ledger.submit(player.pub, k, a);
+  }
+
+  /** The player's connection went away: offline in the world (a keeper input with a ledger). */
+  _offline(player) {
+    try {
+      if (this.ledger) { if (this.ledger.isKeeper) this.ledger.input('offline', { id: player.id }); }
+      else this.world.setOnline(player.id, false);
+    } catch (e) { this.log('Error going offline:', e); }
+  }
 
   _newNonce() {
     if (this.auth) return this.auth.newNonce(this.random);
@@ -286,7 +301,7 @@ export class GameHost {
     if (c.player && this.byPlayer.get(c.player.id) === c) {
       // gone for the world at once (a replaced connection is no longer in byPlayer)
       this.byPlayer.delete(c.player.id);
-      try { this.world.setOnline(c.player.id, false); } catch (e) { this.log('Error going offline:', e); }
+      this._offline(c.player);
     }
     try { c.closeFn(code, reason); } catch (e) { this.log('Close failed:', e); }
   }
@@ -333,8 +348,17 @@ export class GameHost {
         return this._refuse(c, 'Too many connections in a row. Retrying shortly...', 1013, 'too many joins');
       }
       let p;
-      try { p = world.join(name, pub, { legacyToken }); } catch (e) {
+      try {
+        // through a ledger: the land's signed 'join' command (old saves' tokens do not exist there)
+        p = this.ledger ? await this._submit({ pub }, 'join', { name }) : world.join(name, pub, { legacyToken });
+      } catch (e) {
+        if (c.closing) return;
         return this._refuse(c, e.message === 'WORLD_FULL' ? 'The world is full: there are no free plots.' : 'Could not join.', 1008, 'join failed');
+      }
+      if (c.closing) {
+        // the connection went away while the join was being signed: the player is not here
+        if (this.ledger && !this.byPlayer.has(p.id)) this._offline(p);
+        return;
       }
       const old = this.byPlayer.get(p.id);
       c.player = p;
@@ -345,18 +369,25 @@ export class GameHost {
         this._close(old, 4000, 'replaced');
       }
       try { this.gate?.joined?.({ remote: c.remote, playerId: p.id, isNew }); } catch (e) { this.log('Join gate error:', e); }
-      world.setOnline(p.id, true);
-      this._send(c, {
-        t: 'welcome', you: { id: p.id, plotId: p.plotId, aiSecret: p.aiSecret },
-        rules: RULES, world: world.staticState(), land: world.landState(p.id), offers: world.market.listOffers(),
-      });
-      this._send(c, this.encoder.full(world.dynamicState()));   // the next 'state' messages are only differences
+      if (!this.ledger) world.setOnline(p.id, true);   // the join command did it
+      this._welcome(c, p);
     } catch (err) {
       this.log('Error joining:', err);
       if (!c.closing) this._refuse(c, 'Could not join.', 1011, 'join error');
     } finally {
       c.joining = false;
     }
+  }
+
+  /** welcome, the full state frame and (with a ledger) where the chain is. */
+  _welcome(c, p) {
+    const world = this.world;
+    this._send(c, {
+      t: 'welcome', you: { id: p.id, plotId: p.plotId, aiSecret: p.aiSecret },
+      rules: RULES, world: world.staticState(), land: world.landState(p.id), offers: world.market.listOffers(),
+    });
+    this._send(c, this.encoder.full(world.dynamicState()));   // the next 'state' messages are only differences
+    if (this.ledger) this._send(c, { t: 'chain', ...this._chainStatus() });
   }
 
   _takeTool(playerId, now) {
@@ -378,6 +409,7 @@ export class GameHost {
       this._send(c, { t: 'toolResult', id, ok: false, error: `Rate limit: at most ${this.limits.toolsPerSecond} tool calls per second. Wait a moment, then use fewer, larger calls (place_parts takes up to 200 parts).` });
       return;
     }
+    if (this.ledger) return this._ledgerTool(c, id, msg);
     let out;
     try {
       out = { t: 'toolResult', id, ok: true, result: callTool(this.world, pid, msg.name, msg.args) };
@@ -385,5 +417,34 @@ export class GameHost {
       out = { t: 'toolResult', id, ok: false, error: playerMessage(e) };
     }
     this._send(c, out);
+    return undefined;
+  }
+
+  /**
+   * A tool call through the ledger. What callTool refuses before acting (unknown tool, arguments
+   * that are not an object) is answered at once. A read-only call is a 'touch' command (the
+   * player is present; skipped when already touched at this tick) and is answered here; any other
+   * call is a 'tool' command, applied by the keeper and re-run by every node.
+   */
+  async _ledgerTool(c, id, msg) {
+    const p = c.player;
+    const answer = (fn) => {
+      let out;
+      try { out = { t: 'toolResult', id, ok: true, result: fn() }; } catch (e) { out = { t: 'toolResult', id, ok: false, error: playerMessage(e) }; }
+      this._send(c, out);
+    };
+    const tool = typeof msg.name === 'string' ? TOOLS.find((t) => t.name === msg.name) : undefined;
+    const args = msg.args === undefined || msg.args === null ? {} : msg.args;
+    if (!tool || typeof args !== 'object' || Array.isArray(args)) return answer(() => callTool(this.world, p.id, msg.name, args));   // throws its message
+    try {
+      if (isReadOnlyTool(tool.name, args)) {
+        if (p.lastTouch !== this.world.time) await this._submit(p, 'touch', {});
+        return answer(() => tool.handler(this.world, p.id, args));
+      }
+      const result = await this._submit(p, 'tool', { name: tool.name, args });
+      return answer(() => result);
+    } catch (e) {
+      return answer(() => { throw e; });
+    }
   }
 }

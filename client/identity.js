@@ -89,6 +89,18 @@ export async function sign(bytes) {
   return toHex(new Uint8Array(await crypto.subtle.sign(ED, cache.priv, data)));
 }
 
+/**
+ * Signs bytes with the stored key only if it is `pub`; never creates a key. The in-tab host
+ * (client/host-worker.js) signs its player's chain commands with this: the player proved this
+ * key when joining, and a key replaced since (import, forget) must not sign for the old land.
+ */
+export async function signAs(pub, bytes) {
+  const stored = cache && cache.pub === pub ? cache : await get('pair');
+  if (!stored || !stored.priv || stored.pub !== pub) throw new Error('Your key changed in another tab. Reload the page.');
+  cache = stored;
+  return toHex(new Uint8Array(await crypto.subtle.sign(ED, stored.priv, bytes)));
+}
+
 /** True once the player has saved the identity file (or imported one). */
 export async function hasExported() {
   return (await get('exported')) === true;

@@ -438,3 +438,144 @@ them):
   real processes over stdio, with the page's `AiLink` (WebSocket from the `ws` package carrying the
   page's Origin) in front of a `GameHost` + `World`, as the tab runs them.
 
+
+## The chain (`sim/chain.js`, `sim/commands.js`, `sim/rule-versions.js`; delivery `chain-core`)
+
+Formats in `SPEC.md` "Chain", the interface in `docs/plan/stage2.md` "The chain".
+
+- **What is a command.** Every change a player or their AI makes: `join`, the WebSocket commands
+  (`cmd`, only the command's own fields are signed: extra fields of the message are dropped),
+  `tool` (MCP tool calls that change the world) and `touch` (read-only tool calls only mark the
+  player as present: `lastTouch` is hashed state). A read-only call through the chain records a
+  `touch` (none when the player was already touched at that tick) and runs the tool's handler
+  directly, so the answer never changes state outside the chain. A tool missing from
+  `READ_ONLY_TOOLS` is recorded whole: always safe. Chat is not a command (it changes no state).
+  Going offline is a keeper input `offline {id}` (nobody is there to sign it); presence by
+  signed heartbeats is for `one-world`.
+- **Failing commands are recorded and re-run.** A command that throws may already have changed
+  something (`callTool` touches first); every node applies it and gets the same error. Arguments are
+  applied in canonical form (`normalize`) by the keeper and by followers alike, so key order and
+  non-JSON values never differ between nodes.
+- **Own commands take effect at once.** The keeper signs its land's command (WebCrypto is
+  asynchronous: well under a millisecond), then applies it at the tick current at that moment and
+  records that tick. It is never queued for a later tick or block. Signing before applying keeps
+  an applied command from ever lacking its signature. Commands are applied in submission order
+  (sequence numbers) whatever order their signatures finish in.
+- **Replay protection.** `seq` strictly increasing per land (gaps allowed: a keeper may drop a
+  command, censorship is accepted in the test phase), `g` = the genesis id (a solo world's genesis
+  includes its world id, so nothing signed for one solo world, or for the World, is valid in
+  another), `tk` + 60 s expiry (a keeper cannot hold a command back and play it much later).
+  Domain prefixes: `erafaber-command:v1\n`, `erafaber-block:v1\n` versus the join's
+  `erafaber-join:`; link proofs are MACs of the CPace session, not signatures of the land key.
+- **Keeper key.** A solo world's blocks are signed by a key made for that world and stored with it
+  (`keeper:<worldId>`, non-extractable), not by the player's land key: the worker must never create
+  the player's key (the page does, at the same time, and two keys would race), blocks must be signed
+  before anyone joined a fresh world, and an imported key must not change who may sign the chain.
+  `keepers` (in the chain data and the export) lists the allowed keys; `one-world` replaces the
+  policy with `keeperOk`.
+- **State commitment.** Blocks commit to SHA-256 of the canonical state (world snapshot without
+  secrets, the per-land sequence numbers, the rules version): about 1 ms per block for a solo world,
+  3.4 ms for 24 lands (measured in Node), done once per second. A snapshot is a valid start only if
+  its digest equals what a block committed to, which needs a cryptographic hash. `world.stateHash()`
+  (cyrb128) stays as it is: tests and the verification suite compare two runs with it, it is never
+  a commitment and nobody trusts a value from another node through it.
+- **Blocks end at whole seconds** of world time (tick multiple of `TICK_HZ`), except the last
+  block of a world saved by a page that then closed (see below).
+- **A block holds the tick after each of its entries.** An entry at tick `at` is applied before
+  tick `at + 1` runs, so `from <= at < to`. A command recorded at the current tick (the player's
+  click, an AI call, a tab going offline) therefore belongs to a block that ends after the next
+  tick: `cut()` waits for it (`setKeeper` asks to run a tick first), and a save's open block ends one
+  tick after the saved world, a tick the start-up runs on the loaded world before sealing. The
+  first version ended that block at the saved tick: a block only its own keeper accepted (followers
+  and `replayChain`: 'bad command tick', then every later block 'wrong height'), and a replay
+  without the order the saved world had. Leaving such entries out of the block instead does not
+  work: their effect is already in the saved world, whose digest would then differ from what a
+  follower computes. The save runs no tick itself, so the clock never stands in its way (one tick
+  past the saved world is within followers' 5 s of skew, and the start-up comes later anyway).
+- **One check for what a keeper makes.** `checkBlock`'s form part (`_form`: height, link, ticks,
+  rules version, keeper, clock, entries, sequence numbers, expiry, size) is the same function for
+  a follower's block and for every block or draft a keeper makes: `cut()` (the clock there is its
+  own stricter alarm, the tick having run), the open block of `saveState()`, and at start-up every
+  pending draft before anything runs and every sealed one with the full `checkBlock`, signatures
+  included. An invalid draft is refused (the start-up fails), never signed. A reorg already goes
+  through `checkBlock` for the new branch.
+- **A save does not wait for anything.** When the page asks for a save (hidden, closing), the
+  worker writes, in the same task and with nothing cut, hashed or signed first
+  (`ChainNode.saveState()`): the world as it is, the blocks signed so far, the chain state at the
+  last signed block (`head` with its sequence numbers and rules version), and the blocks not signed
+  yet as `pending` drafts, the open block last (without its state text) whenever anything happened
+  in it (an order recorded at the very tick the tab closes included). A closing tab's worker is
+  stopped within milliseconds: the first version cut and hashed the block first (a few ms more)
+  and then lost the close-time save about half the time when a second tab took over (10 closes,
+  5 lost, 5 to 16 ticks each; the build before chains: 0 of 10; this one: 0 of 12). The next
+  start-up signs the drafts with the world's keeper key (`ChainNode.create({pending})`, the open
+  block's state text computed from the loaded world) and checks the digest. If the tab lives on,
+  the next block-end snapshot replaces the pending record; a snapshot older than one already
+  written is never written over it (its blocks are). Site check: two saves with block signatures
+  held 4 s (`holdSeals` worker hook) are answered at once, and a reload in that window resumes at
+  the same tick or later; just before them, with the clock paused (`pause` hook) at a tick inside
+  a block, the order is sent again and applied at that tick, and after the reload the exported
+  chain holds it at that tick in a block ending one tick later and re-runs in Node.
+- **Keeper budgets.** A keeper never cuts a block its own validator would refuse: land commands fill
+  at most 3744 entries (256 kept for keeper inputs) and 8 MiB - 64 KiB, one land at most 300
+  entries and 4 MiB per block; the rest wait (inbox bounded to 4000, 300 per land) or, for the
+  keeper's own lands, are refused as "busy". Solo play is far below (2 connections at 60 messages
+  a second, 10 tool calls a second).
+- **Followers and role changes.** `receiveBlock` re-checks the head, the world's tick and the role
+  after its asynchronous checks, so a block in flight when the node becomes keeper is refused
+  instead of being run on a world that has moved on.
+- **Clock.** The worker runs no tick beyond `floor((Date.now() - t0) * TICK_HZ / 1000)`
+  (`local.stats().clockWaits` counts waits). `t0` = 2026-01-01T00:00:00Z: earlier than any solo
+  world, so a solo world, which sleeps whenever no tab runs it, is always behind real time. A follower
+  refuses a block more than 5 s (`CLOCK_SKEW_MS`) beyond its own clock.
+- **Storage** (`openChainStore`, same database and store as before). The head record keeps its key
+  `world:<id>` and gains `{v: 2, text, chain}`, so an older page opening it would still find the
+  world in `text`. Blocks `chain:<id>:b:<height>`, checkpoints `chain:<id>:s:<height>`, the keeper key
+  `keeper:<id>`. One transaction per save (blocks since the last save, new checkpoints, the head,
+  pruning): a crash leaves the previous save or the new one. Kept: the last 3 checkpoints (every
+  600 blocks) and the blocks after the oldest: 20 to 30 minutes of world time, at most about 1 MB
+  of blocks plus 3 snapshots. Start-up loads the head snapshot and checks its digest against the
+  head block (an alarm if it differs, e.g. a save edited by hand; the game goes on and the next
+  save is consistent again). If the kept blocks do not lead from a checkpoint to the head, history
+  restarts at the head.
+- **Old saves are kept.** A `{v: 1, text}` save becomes the anchor of a new chain: block 1 links
+  to `SHA-256("erafaber-anchor:v1\n" + canonical({g, state, tick}))` and the snapshot is the
+  base of the export. The player sees nothing. A save that cannot be read is moved aside to
+  `world:<id>.corrupt` (as before) and a new world starts.
+- **Rules version in force** is chain state: committed by every block (`rules`) and by the state
+  digest, kept per World object in a WeakMap (`rulesVersion(world)`, default: the newest version
+  for a World outside any chain, such as the Node development host). It is not a World field: a
+  field would also have to be listed in `test/determinism.test.js`, and the World does not need it
+  until a behaviour change uses it.
+- **To change a rule from now on** (a number in `RULES`, `CONFIG`, `RECLAIM`, `STOCKPILE_MOVE`, or
+  any behaviour that changes the state hashes of the same commands):
+  1. Add a version to `RULE_VERSIONS` (`sim/rule-versions.js`): `v` = previous + 1, `id` =
+     `await rulesIdOf(v)` from `sim/chain.js` (run it after the change; `test/chain.test.js` fails
+     with the expected id until it matches), `note`, and `heights: { world: H }` with H a block
+     height of the World agreed and announced in advance (above the current height when the new
+     site goes out). Solo worlds switch by themselves at the block after they start with the new
+     code.
+  2. Keep the old rule for blocks before the switch: either an `upgrade(world)` that changes saved
+     state at the switch (e.g. `setReclaimRules`), or `if (rulesVersion(this) >= v) { new } else
+     { old }` in the code. Never edit a number in place: nodes that re-run old blocks must get the
+     old result.
+  3. Add a test that re-runs a chain across the switch (as in `test/chain.test.js`, "a rule
+     changes at height H") and run the `determinism` scenario.
+  A node whose code does not know a version refuses the block that needs it ("update the game").
+  Never change `SITE.genesis` once the World is live: a new genesis is a new World.
+- **One chain.** `chooseBranch` counts, per branch, the distinct lands that existed at the fork
+  and signed at least one command after it ("recent activity" = since the fork, which is minutes at
+  most); a new land's activity does not count. `adoptBranch` re-runs on a scratch world from the
+  newest checkpoint at or before the fork, through this node's blocks to the fork, then the branch
+  (each block checked as a follower would), and only then loads the result into the live World
+  (GameHost listeners stay attached); a bad block leaves everything as it was. Depth is limited to
+  the kept history. The page gets `{t:'chain', reorg}` and a fresh welcome; it shows
+  `chain-discarded`. The solo game never forks.
+- **Page.** `chain-height` (under the minimap), `chain-alarm` and `chain-discarded` (closable
+  notices). `window.__game.chain`: `height`, `hash`, `genesis`, `alarms`, `lastAlarm`,
+  `discarded`, `exportBlocks()` (through `LocalHost._request('chain')`: `client/transport.js` is not
+  part of this delivery), `stats()`.
+- **Checked by hand** (ad-hoc Playwright script, not in the suite): Chromium 153 and Firefox 155
+  played a solo world (orders, craft, an AI tool call), reloaded, migrated a `{v: 1}` save; each
+  exported chain re-ran in Node with every block's state digest equal; a 121-block chain made in
+  Node re-ran inside both browsers with every digest equal.

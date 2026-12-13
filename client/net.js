@@ -37,7 +37,7 @@ export const storage = {
 export class Net {
   /**
    * handlers: { welcome, state, plot, hp, nodes, land, market, event, toolResult, error(message),
-   *   status(connected), closed(code) }
+   *   status(connected), closed(code), chain({height, hash, genesis?, alarms?, alarm?, reorg?}) }
    * makeTransport(): a fresh transport for each connection attempt; useLegacyToken: send the
    * stage 1 token (only to the page's own server, which issued it).
    */
@@ -91,6 +91,7 @@ export class Net {
           case 'market': this.h.market?.(msg.offers); break;
           case 'event': this.h.event?.(msg); break;
           case 'toolResult': this.h.toolResult?.(msg); break;
+          case 'chain': this.h.chain?.(msg); break;
           case 'error': this.h.error?.(msg.message || 'Unknown error'); break;
         }
       } catch (err) {

@@ -119,6 +119,25 @@ window.addEventListener('pagehide', () => { saveLocal(); });
 
 let aiLink = null;   // the link to the player's AI through the stdio helper (static site)
 
+// ---------- the chain of the world in this tab (read only; sim/chain.js) ----------
+const chain = { height: null, hash: null, genesis: null, alarms: 0, lastAlarm: null, discarded: [] };
+hud.bindChainNotices();
+function onChain(msg) {
+  if (Number.isInteger(msg.height)) { chain.height = msg.height; hud.setChain(msg.height); }
+  if (typeof msg.hash === 'string') chain.hash = msg.hash;
+  if (typeof msg.genesis === 'string') chain.genesis = msg.genesis;
+  if (Number.isInteger(msg.alarms) && msg.alarms > chain.alarms && msg.alarm) {
+    chain.alarms = msg.alarms;
+    chain.lastAlarm = msg.alarm;
+    hud.chainAlarm(`${msg.alarm.why ? msg.alarm.why.charAt(0).toUpperCase() + msg.alarm.why.slice(1) : 'The world state differs from its chain'}${msg.alarm.height != null ? ` (block ${msg.alarm.height})` : ''}. The game goes on; this is reported so it can be looked into.`);
+  }
+  if (msg.reorg) {
+    chain.discarded.push(msg.reorg);
+    const s = Math.round(msg.reorg.discardedS);
+    hud.chainDiscarded(`What happened in the last ${s >= 120 ? `${Math.round(s / 60)} minutes` : `${s} seconds`} on this side was discarded.`);
+  }
+}
+
 const net = new Net({
   welcome(msg) {
     setRules(msg.rules);
@@ -179,6 +198,7 @@ const net = new Net({
     if (!ok) aiLink?.hostDown();
   },
   toolResult(msg) { aiLink?.onToolResult(msg); },
+  chain(msg) { onChain(msg); },
   closed(code) {
     aiLink?.gameStopped();   // for good (net.js does not retry): the AI link ends with it
     if (code === 4000) hud.showBanner('Connection closed: you joined from another tab. Reload the page to play here.');
@@ -792,4 +812,13 @@ requestAnimationFrame(frame);
 document.title = GAME_NAME;
 // debug/test hook (read-only views)
 window.__game = { w3d, lands, nodes, units, hud, me, select, resolveTarget, placementCheck, mode: MODE, net, account, get aiLink() { return aiLink; },
-  get land() { return land; }, get local() { return local; } };
+  get land() { return land; }, get local() { return local; },
+  // the chain (read only): height, last block hash, genesis id, alarms; exportBlocks() resolves to
+  // the kept chain ({format: 'erafaber-chain', genesis, base, blocks, ...}: SPEC.md "Chain"), or
+  // null when this page does not run its world (Node development host)
+  chain: {
+    get height() { return chain.height; }, get hash() { return chain.hash; }, get genesis() { return chain.genesis; },
+    get alarms() { return chain.alarms; }, get lastAlarm() { return chain.lastAlarm; }, get discarded() { return chain.discarded.slice(); },
+    exportBlocks: () => (local && local.status === 'ready' ? local._request('chain') : Promise.resolve(null)),
+    stats: () => (local ? local.stats().then((s) => s?.chain ?? null) : Promise.resolve(null)),
+  } };
