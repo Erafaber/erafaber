@@ -19,8 +19,26 @@
 // single-use and short-lived is the caller's job (GameHost): send a fresh nonce per
 // connection in {t:'hello'} and discard it once a join was attempted. Nonces are not part
 // of the simulation state, which is why newNonce takes a random source from the host.
+//
+// Relay messages (client/relay-link.js, NOTES.md "Relay link"): every game message that crosses a
+// relay is signed by the sender's LAND key over the bytes
+//   "erafaber-relay-msg:v1\n" + JSON [v, g, room, tp, land, seq, t, m, i, n, len, h] + "\n" + piece
+// v: format (1); g: the genesis id of the world (64 hex); room: the room id (64 hex: a hash of the
+// room's name); tp: the sender's transport key (64 hex, x-only secp256k1, the one that signs the
+// Nostr event around it); land: the land key (64 hex); seq: the sender's sequence number in this
+// room; t: the event's created_at (seconds); m, i, n: the first sequence number, the index and the
+// count of the pieces of one payload (m = seq - i); len, h: the whole payload's length in bytes
+// and its SHA-256 (64 hex); piece: this piece's raw bytes.
+// Domain separation: each kind of land signature starts with its own prefix and every verifier
+// rebuilds the text with ITS prefix, so a relay message never verifies as a join
+// ("erafaber-join:"), a chain command ("erafaber-command:v1\n") or a block
+// ("erafaber-block:v1\n"), nor the reverse; the AI link signs nothing with the land key (its
+// proofs are CPace MACs). The genesis keeps a message to its world, the room to its room, the
+// transport key to the event that carries it, the sequence number makes a replay or a reordering
+// by a relay visible to the receiver.
 
 export const JOIN_PREFIX = 'erafaber-join:';
+export const RELAY_MSG_PREFIX = 'erafaber-relay-msg:v1\n';
 const HOST_RE = /^[\x21-\x7e]{1,255}$/;
 const PUB_RE = /^[0-9a-f]{64}$/;
 const SIG_RE = /^[0-9a-f]{128}$/;
@@ -45,6 +63,47 @@ export const isHostId = (s) => typeof s === 'string' && HOST_RE.test(s);
 /** The text a client signs to join host `hostId` with the nonce of its hello. */
 export const joinText = (hostId, nonce) => `${JOIN_PREFIX}${hostId}:${nonce}`;
 export const joinMessage = (hostId, nonce) => new TextEncoder().encode(joinText(hostId, nonce));
+export const isNonce = (s) => typeof s === 'string' && NONCE_RE.test(s);
+
+/** Ed25519 check by `pub` (64 hex) of `sig` (128 hex) over `bytes`. Never throws. */
+export async function verifyEd25519(pub, sig, bytes) {
+  try {
+    if (typeof pub !== 'string' || !PUB_RE.test(pub)) return false;
+    if (typeof sig !== 'string' || !SIG_RE.test(sig)) return false;
+    const subtle = globalThis.crypto.subtle;
+    const key = await subtle.importKey('raw', fromHex(pub), { name: 'Ed25519' }, false, ['verify']);
+    return (await subtle.verify({ name: 'Ed25519' }, key, fromHex(sig), bytes)) === true;
+  } catch {
+    return false;
+  }
+}
+
+const HEX64_RE = /^[0-9a-f]{64}$/;
+const uint = (x) => Number.isSafeInteger(x) && x >= 0;
+/** null when `h` is a well-formed relay message header (see the top of this file), else the problem. */
+export function relayHeaderProblem(h) {
+  if (!h || typeof h !== 'object') return 'not an object';
+  if (h.v !== 1) return 'version';
+  for (const k of ['g', 'room', 'tp', 'land', 'h']) if (typeof h[k] !== 'string' || !HEX64_RE.test(h[k])) return `bad ${k}`;
+  for (const k of ['seq', 't', 'm', 'i', 'n', 'len']) if (!uint(h[k])) return `bad ${k}`;
+  if (h.n < 1 || h.i >= h.n || h.m + h.i !== h.seq) return 'bad piece numbers';
+  return null;
+}
+/** The bytes a land key signs for one relay message piece (throws on a malformed header). */
+export function relayMessageBytes(h, piece) {
+  const p = relayHeaderProblem(h);
+  if (p) throw new Error(`relay message: ${p}`);
+  const head = new TextEncoder().encode(RELAY_MSG_PREFIX + JSON.stringify([h.v, h.g, h.room, h.tp, h.land, h.seq, h.t, h.m, h.i, h.n, h.len, h.h]) + '\n');
+  const out = new Uint8Array(head.length + piece.length);
+  out.set(head, 0);
+  out.set(piece, head.length);
+  return out;
+}
+/** Whether `sig` is `h.land`'s signature of this piece under this header. Never throws. */
+export async function verifyRelayMessage(h, piece, sig) {
+  if (relayHeaderProblem(h) || !(piece instanceof Uint8Array)) return false;
+  return verifyEd25519(h.land, sig, relayMessageBytes(h, piece));
+}
 
 /**
  * @returns {{ newNonce(rng: Function): string, verifyJoin(j: {pub, sig, nonce, hostId}): Promise<boolean> }}

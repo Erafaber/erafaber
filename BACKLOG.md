@@ -50,6 +50,32 @@ found while verifying go here too (see CONTRIBUTING.md).
 - **Join rate limit (`server/index.js`).** When the new-player rate limit holds a join, the login screen shows no
   error (nothing after 20 s), so the player does not know why the HUD never appears. Fix: send an
   error message with a retry time and show it on the login screen.
+- **Relay link: one send queue (`client/relay-link.js`).** `send()` is first in, first out across all
+  rooms of a link and paced, so a large payload holds back every later message of the tab: a 1.4 MB
+  snapshot delayed the next blocks by about 2 s, a 4 MiB payload by up to 9 s, longer than the 3 s after
+  which a silent keeper is replaced. Fix: one send chain per room (sequence numbers are already per room)
+  so small messages go between the pieces of a large payload in another room; or say in the contract that
+  `one-world` sends snapshots from a tab that is not the keeper.
+- **Relay link: bytes and BOM (`client/relay-link.js` `_deliver`).** `send()` accepts bytes, but the
+  receiver decodes every payload as strict UTF-8: a binary payload (a compressed snapshot) is acknowledged
+  to the sender and then dropped as `malformed` with no `onDrop` call; a text starting with U+FEFF loses
+  it. Fix: refuse non-text in `send()` and decode with `ignoreBOM: true`, or carry a text-or-bytes flag in
+  the signed header and deliver bytes as a `Uint8Array`; call `onDrop` on this path either way.
+- **Relay link: refused events are not resent (`client/relay-link.js` `relayProvider`, OK handling).** An
+  event a relay refuses (including `rate-limited` with a stated wait) is counted and forgotten; `send()`
+  has already resolved, so the caller cannot tell which payload was hit, and one lost piece voids a whole
+  split payload (relay.nostr.net lost 76 pieces of a snapshot). Fix: put a `rate-limited` event back at the
+  head of that relay's queue for after the wait (within `queueMs`), and tell the caller when every relay
+  in use refused a payload (an `onRefused({ids, relay, reason})` callback or a per-send result).
+- **Relay link: a relay whose events mostly fail stays connected (`client/relay-link.js`).** Its forgeries
+  are bounded (own queue, 200 events/s, native checks only) but it keeps costing a little CPU. Fix: count
+  per relay the events that fail the land check and close it with back-off when most do.
+- **No WebRTC: same-origin frames (`client/no-webrtc.js`).** The guard deletes `RTC*` from the page's own
+  globals only; a script in the page can create an `about:blank` iframe whose window still has the peer
+  connection (the relay scenario's metric `iframeRtc` is "function" in Chromium and Firefox). The CSP's
+  `frame-src` does not govern `about:blank`. Fix: have the guard strip the globals of new same-origin
+  frames (a MutationObserver on added iframes, or wrapping `HTMLIFrameElement.prototype.contentWindow`),
+  or keep it documented as accepted (NOTES.md "Relay link", No WebRTC).
 
 ## Client
 

@@ -118,7 +118,101 @@ transport = { hostId, open(): Promise<void>, send(msg) → bool, close(), onMess
   relays; the page tells the player when it is on the reserve, because those operators see
   the player's address. Every message is signed by a land key with domain separation (never
   usable as a join or in another room), bounded in size and rate, and messages from keys the
-  chain does not know are not listened to.
+  chain does not know are not listened to, except in *open* rooms: first contact (a newcomer
+  knows only the genesis, so its claim and the answer to it cannot come from known keys). An open
+  room hears any key, flags its messages `stranger: true` (the sender is the land key that signed
+  it, nothing more), requires a proof of work of every key it does not know (below), and holds
+  strangers to small payloads (at most 4 pieces, 64 KiB) and to budgets charged only once the work and
+  the land signature have verified: per stranger land key (12 events at once, then one every 30 s) and,
+  all strangers together, on what is delivered (60 burst, 20 a second). Blocks, commands and
+  snapshots travel in closed rooms; `one-world` decides what an open room carries (a claim, the
+  current list of land and transport keys a newcomer then checks against the chain). The snapshot is
+  sent by keepers in a closed room once the newcomer has accepted their keys: no work per piece.
+
+  ```js
+  // client/relay-link.js (delivery relay-link; decisions and the protocol subset: NOTES.md "Relay link")
+  link = new RelayLink({ provider, genesis, land: {pub, sign(bytes)}, transport: {pub, secret},
+                         accept: [{land, transport}], limits?, onMessage, onIncomplete?, onDrop?, onChange? })
+  await link.join(name, {open?}) → roomId  // several rooms; relays see only roomId = SHA-256 of the name;
+                                           // open: also hears keys outside accept (first contact)
+  await link.prepare(name) → stamp         // an open room's proof of work, searched ahead (send does it anyway)
+  link.leave(name)
+  await link.send(name, data) → {seq, parts, ids}   // string or bytes, up to 4 MiB, split in 16 KiB pieces
+  link.setAccepted([{land, transport}])    // whom it listens to (the relay subscription filters by authors)
+  link.stats() / link.close()
+  onMessage({room, roomId, land, transport, seq, parts, data, relay, stranger})
+  onIncomplete({room, roomId, land, first, count, missing})   // a split payload that cannot complete
+  provider = broadcastProvider() | relayProvider({own: [urls], reserve: [urls]})   // usingReserve(), relays()
+  limits = siteWork(SITE)                  // the site's fixed difficulty: SITE.relayWork {bits} (build-site --work-bits)
+  solveWork = defaultSolver()              // a page: a worker (client/work-worker.js); elsewhere: this thread in slices
+  relayStatus()                            // window.__game.relay: the newest open link's stats(), or null
+  // client/relay-crypto.js: newTransportKey(), transportKeyFrom(secret), roomFromName(name)
+  // sim/relay-work.js: WORK, landCommit, checkStamp(ev, genesis, roomId), solveWork
+  // sim/auth.js: relayMessageBytes(header, piece), verifyRelayMessage(header, piece, sig)
+  ```
+  - The wire: one Nostr event per piece (NIP-01 subset in `sim/relay-proto.js`): ephemeral kind 25910, tag
+    `["x", roomId]`, signed by the sender's transport key (secp256k1, per world, replaceable, registered
+    next to the land key: `one-world`); its content, sealed with the room key, holds a header signed by the
+    land key over `"erafaber-relay-msg:v1\n"` + genesis, room, transport key, sequence number, time, piece
+    numbers, payload hash, followed by the piece. In an open room the event also has the tag
+    `["pow", lc, window, nonce]` (the proof of work; NIP-13 is not used).
+  - The proof of work (`sim/relay-work.js`; NOTES.md "Proof of work"): SHA-256 of
+    domain | genesis | room id | transport key | lc | window | nonce with `bits` leading zero bits, where
+    lc = SHA-256(domain | genesis | room id | land key) and window = floor(t / 300 s); valid while the
+    event's `created_at` is in that window or the next. Bound to the world, the room, both keys and a
+    recent time; one hash checks it. One stamp covers a stranger key's session in that room (its claim,
+    retries and follow-ups) for its window. The difficulty is FIXED by the site, the same for every tab
+    (`SITE.relayWork.bits`, default 21: about 1 to 2 s on a mid-range laptop, in a worker); nothing in the
+    link depends on having heard earlier traffic. Order of the checks for a stranger's event: per-relay
+    pre-check bucket, age, the proof of work (ONE hash and nothing else; all three before queueing), then
+    id, unseal, header, the stamp bound to the land key, land signature, replay, then the per-stranger-key
+    bucket and the shared cap on what is delivered.
+  - The relays: `dist/site-config.js` `relays: {own, reserve}` (written by the site build; own empty until
+    `cloud-relay`); the reserve is used only while no own relay serves. The CSP's `connect-src` lists exactly
+    those hosts plus the helper's loopback ports ("Site build" below says the same).
+  - Receiving costs native cryptography only until a land signature has verified (id hash, unseal,
+    Ed25519): a relay can fabricate events naming an accepted key and a joined room, so the link does not
+    run the pure-JavaScript Schnorr check on receive (relays do; the land signature binds the transport
+    key), and each relay has its own queue and budget. The relay (`RelayCore`) charges an author's budget
+    only for events that key really signed, and charges the cost of checking to the connection; open-room
+    events (a `pow` tag, or a room in `limits.openRooms`) also to a per-SOURCE bucket, the source being what
+    the caller of `core.open(send, close, {source})` names (`scripts/dev-relay.mjs`: the socket's address);
+    with `limits.work = {genesis, bits}` it checks their proof of work itself (`OK false "pow: ..."`); with
+    `limits.worldNewKeys` (`{burst, perSecond}`, off by default; `scripts/dev-relay.mjs --world-new-keys
+    B,S`) it holds a World-wide ceiling, one `RelayCore` being one World, on open-room events from
+    transport keys not seen in its open rooms before, whatever their addresses, charged only once the work
+    and the signature verified (`OK false "rate-limited: too many new keys in open rooms of this World"`).
+    It requires `limits.work` (the constructor and `--world-new-keys` without `--genesis` refuse it): a
+    stamp is bound to its transport key and the relay checks it against the key that signed, so each unit
+    of the ceiling costs an attacker one search; without the work checked a new key would cost nothing.
+    There is deliberately no per-EVENT World ceiling: the relay has no per-stranger-key budget like the
+    tabs (12 at once, then one per 30 s), only a per-author bucket of 60 events a second, so one key with
+    one stamp could spend such a ceiling from many addresses and get every newcomer's claim and every
+    keeper's answer refused; without one, those events reach the tabs, which drop all but about 12 per
+    stamp.
+  - What `cloud-relay` must do with it (built there, not here): run `RelayCore` where all connections of
+    the World meet (for example one Durable Object for the World), so every socket of a source shares its bucket,
+    and pass as `source` the client's address from `CF-Connecting-IP` (IPv4 whole, IPv6 its /64, so one
+    host cannot rotate through its block), never logged or stored beyond the bucket map (least recently
+    used, `maxSources`); configure `openRooms` with the World's open room id(s) and `work: {genesis of the
+    World, bits: SITE.relayWork.bits}`, so its relay refuses open-room events without valid work before
+    the signature check and limits join requests per address (`openBurst` / `openPerSecond`: start with 10
+    burst and one per 6 s, tune from what keepers' answers need); answer `rate-limited` with the wait. A
+    per-address limit alone does not stop someone holding many addresses from bringing in key after key, so
+    it must also set `worldNewKeys` (start with 20 burst, 2 a second: newcomers and the keepers who answer
+    them are few), tuned from what joins need; and no per-event World ceiling (see above). What remains
+    (accepted): an attacker doing real work, one search per key, can still fill the new-key ceiling and
+    the tabs' shared cap for strangers and so crowd newcomers out while it keeps searching; keys already
+    in are bounded only per author and per address. The reserve relays do none of this: there the tabs'
+    own checks are the only defence (NOTES.md "Proof of work", the residual).
+  - Why this part grew: `one-world` builds on this interface, so it is written into the contract. Open rooms
+    were added after review: without them the second player of the World could not join through it. The
+    proof of work was added after the next review: without it anyone could fill the strangers' shared
+    budget with junk from fresh keys and stop every newcomer. `one-world` must resend a claim that gets no
+    answer: a few seconds apart at first, then at most once per 30 s (the receivers' per-key budget is 12
+    at once, then one every 30 s). A retry may reuse the stamp while its window is valid (`send` does: the
+    link searches again only when the window has passed), and needs nothing the newcomer could have missed:
+    the difficulty is the site's, not learned from the room.
 
 The worker drives ticks from its own timer with bounded catch-up; a hidden or throttled
 tab simply falls behind and catches up (the simulation is deterministic and fast). One tab
@@ -173,8 +267,9 @@ sees the player's key, and refuses anything that is not a known tool.
 
 `node scripts/build-site.mjs` writes `dist/`: `client/`, `sim/`, the Three.js build and
 other browser dependencies under `vendor/`, and a `_headers` file for Cloudflare Pages
-with a Content-Security-Policy (`script-src 'self'`, `connect-src` allowing `wss:` for
-signalling and `ws://127.0.0.1:*` / `ws://localhost:*` for the helper, `object-src 'none'`,
+with a Content-Security-Policy (`script-src 'self'`, `connect-src` listing exactly the relay
+hosts of the configuration (no blanket `wss:`; see RelayLink above) and `ws://127.0.0.1:*` /
+`ws://localhost:*` for the helper, `object-src 'none'`,
 `base-uri 'none'`, `frame-ancestors 'none'`, `worker-src 'self'`). It also writes
 `site-config.js` (`mode: 'static'`) and walks the module graph of the page and of every module
 worker it starts (`new Worker(new URL('./x.js', import.meta.url))`; a worker sees no import

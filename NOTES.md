@@ -579,3 +579,338 @@ Formats in `SPEC.md` "Chain", the interface in `docs/plan/stage2.md` "The chain"
   played a solo world (orders, craft, an AI tool call), reloaded, migrated a `{v: 1}` save; each
   exported chain re-ran in Node with every block's state digest equal; a 121-block chain made in
   Node re-ran inside both browsers with every digest equal.
+
+## Relay link (`client/relay-link.js`, `client/relay-crypto.js`, `sim/relay-proto.js`; delivery `relay-link`)
+
+The contract is `docs/plan/stage2.md` "Transports" (RelayLink); the decision behind it, `docs/DESIGN.md`
+"The network". The game does not use the link yet (delivery `one-world`); this delivery builds it,
+the local relay and the no-WebRTC rule.
+
+- **Shape.** `sim/relay-proto.js` (portable): the protocol subset, NIP-01 serialization and checks,
+  filters, token buckets, and `RelayCore`, the relay side without a socket. `client/relay-crypto.js`:
+  transport keys and Nostr signatures (secp256k1), room ids and room keys, sealing. `client/relay-link.js`:
+  `RelayLink`, the providers `broadcastProvider()` and `relayProvider({own, reserve})`, `DEFAULT_RELAYS`,
+  `siteRelays(SITE)`, `relayStatus()`. `scripts/dev-relay.mjs`: `RelayCore` behind a `ws` server.
+  `scripts/measure-relays.mjs`: the measurement. `client/no-webrtc.js`: the guard. `sim/auth.js`: the
+  land signature of a relay message.
+- **The protocol subset** (checked against the NIP-01, NIP-11, NIP-42 and NIP-70 texts fetched from
+  nostr-protocol/nips on 2026-12-13, not from memory). Client → relay: `["EVENT", ev]`,
+  `["REQ", subId, filter...]`, `["CLOSE", subId]`. Relay → client: `["EVENT", subId, ev]`,
+  `["OK", id, bool, "prefix: text", params?]`, `["EOSE", subId]`, `["CLOSED", subId, "prefix: text"]`,
+  `["NOTICE", text]`. Events `{id, pubkey, created_at, kind, tags, content, sig}`: `id` = SHA-256 of
+  `[0,pubkey,created_at,kind,tags,content]` in UTF-8 with only `\n \" \\ \r \t \b \f` escaped (written out:
+  `JSON.stringify` would also escape other control characters), `sig` = BIP-340 Schnorr of the id bytes.
+  Filters: `ids`, `authors`, `kinds`, `#<letter>`, `since`, `until`, `limit`; lists are ORs, fields ANDs,
+  filters of one REQ ORs, an empty list matches nothing. The game uses: kind **25910** (ephemeral:
+  20000 <= kind < 30000, relays do not store it; in no NIP's kind list on that date), one tag
+  `["x", <room id>]` (single-letter tags are the indexed ones), one subscription per connection
+  `{kinds: [25910], "#x": [closed rooms], authors: [accepted transport keys + its own], limit: 0}`, plus,
+  when the link has open rooms, a second filter `{kinds: [25910], "#x": [open rooms], limit: 0}` (sub id:
+  16 random hex per connection). Events to an open room also carry the game's proof of work in a
+  multi-letter tag, `["pow", lc, window, nonce]` (not NIP-13, which puts the work in the id: relays that
+  do not know the tag carry it; multi-letter tags are not indexed; "Proof of work" below). Not used: AUTH (NIP-42: a relay that asks is counted, `authAsked`, and its
+  refusals are counted; answering would only show it the transport key it already sees), protected
+  events (NIP-70, relays must reject `["-"]` by default), proof of work, COUNT. OK prefixes are read:
+  `rate-limited` pauses publishing to that relay for the given milliseconds (1 s without one),
+  `auth-required` marks the relay. A relay's own events are its business: the link reads `EVENT` only for
+  its own subscription id. Tests check the serialization and signature against a real event taken from a
+  public relay (newlines, an emoji outside the BMP, tags) and noble against BIP-340 vectors 0, 1 and 5.
+  (The example event in the NIP-70 text has a valid signature over an id that is not the hash of its
+  fields: it is not a usable vector.)
+- **Inside an event.** `content` = base64(iv | AES-256-GCM(room key, plaintext), associated data = room
+  id). Plaintext = the JSON header `{v, g, room, tp, land, seq, t, m, i, n, len, h, sig}`, a newline, then
+  the payload piece as raw bytes. `sig` is the LAND key's Ed25519 signature over
+  `"erafaber-relay-msg:v1\n" + JSON[v, g, room, tp, land, seq, t, m, i, n, len, h] + "\n" + piece`
+  (`sim/auth.js` `relayMessageBytes` / `verifyRelayMessage`): `g` the genesis id, `room` the room id, `tp`
+  the transport key of the event, `land` the land key, `seq` the sender's sequence number in that room,
+  `t` = the event's `created_at`, `m, i, n` first sequence number, index and count of the pieces, `len, h`
+  length and SHA-256 of the whole payload.
+- **Domain separation.** Each kind of land signature has its own prefix and each verifier rebuilds the
+  text with its own: relay messages `erafaber-relay-msg:v1\n`, joins `erafaber-join:`, chain commands
+  `erafaber-command:v1\n` (blocks `erafaber-block:v1\n` are signed by keeper keys). So a link message is
+  never a join, a command or a block signature, and the reverse (tested both ways). The AI link signs
+  nothing with the land key (CPace MACs). The genesis binds a message to its world, the room to its room,
+  `tp` to the event that carries it (a message cannot be re-wrapped under another transport key), `t` to
+  the event's time.
+- **Two keys.** The TRANSPORT key (secp256k1, x-only, `newTransportKey()` / `transportKeyFrom(secret)`) is
+  made per world by the caller (`one-world` keeps it with the world and registers it next to the land key
+  on the chain), is replaceable at any time and is never derived from the land key. It protects: relays
+  verify it, so nobody without it can publish under it, and it lets relays filter by author (`authors`),
+  so strangers' events are not even delivered. The link itself does NOT check it on receive (option
+  `verifyTransport`, off): the check is pure JavaScript (about 2.3 ms against 0.4 ms for Ed25519 through
+  WebCrypto), so a relay could make a tab spend its thread on forged events, and it adds nothing the land
+  signature does not give (the header binds `tp`; an event re-wrapped around a real message under a bad
+  transport signature carries the same land-signed message and meets the replay window). It does not protect anything in the game: a relay or a
+  thief of the transport key can only publish events that the receiver then drops at the land check, and
+  it does not identify the player beyond the world (a new key per world: nothing stable across worlds).
+  The LAND key (Ed25519, as for commands) is what the game trusts.
+- **secp256k1: `@noble/secp256k1` 3.3.0** (pinned exactly; zero dependencies; one ESM file, vendored by
+  the build to `/vendor/noble-secp256k1/index.js`; `client/relay-crypto.js` loads it on first use, from
+  node_modules in Node). Chosen over `@noble/curves`: curves is audited as a whole (Trail of Bits, version
+  2.3.0, Aug 2026) but needs `@noble/hashes` too (two dependencies) and many files with bare imports,
+  which module workers cannot resolve without an import map. noble-secp256k1's current major is not
+  independently audited (v1 was, Cure53 2021); its author cross-tests it against noble-curves and fuzzes
+  it. That is acceptable here because the library only serves the transport layer: the async methods use
+  WebCrypto's SHA-256, no elliptic-curve arithmetic is written here, and a flaw would at worst let an
+  event through to the land check (Ed25519 through WebCrypto), never make a game message valid.
+- **Rooms.** `join(name)`: id = SHA-256(`"erafaber-room:v1\n" + name`) (what relays see in the tag), key =
+  HKDF-SHA-256(name, salt `erafaber-room-key:v1`, info = id) → AES-256-GCM. The readable name never leaves
+  the tab. A link holds any number of rooms; the subscription lists them all.
+- **Encryption to the room, and what it hides.** Content is sealed with the room key. In the open World
+  the room names derive from public constants (the genesis in the site), so anyone who reads the site can
+  compute the key: it hides payloads and land keys from relay operators and archivers that do not take
+  that step (a generic relay sees opaque base64), and nothing from anyone who wants to look. It is not
+  confidentiality and the game does not rely on it: all game state is public by design (DESIGN, "What
+  players must be told"). The associated data binds a sealed content to its room (another room's content
+  fails to open: counted as `wrongRoom`).
+- **Whom the link listens to.** `accept: [{land, transport}]` (and `setAccepted`, which replaces the set
+  and the subscription): the chain says who they are (`one-world`). The relay filter has `authors`, so a
+  relay that follows the protocol does not deliver strangers' events at all. Whatever still arrives is
+  checked in this order, cheapest first, and dropped and counted (`stats().dropped`, `onDrop`):
+  `malformed`, `tooBig` (content over 32768 characters; payload over the maximum), `wrongKind`,
+  `wrongRoom` (a tag of no joined room, a seal of another room, a header for another room), `unknown` (a
+  transport key not accepted, in a closed room), `tooFast` (per relay before any check that costs, one
+  bucket for accepted senders: 400 events burst, 200/s, and one for strangers in open rooms: 2000 burst,
+  1000/s; after the land signature verified, per sender land: 200 events burst, 40/s, 6 MiB burst,
+  1 MiB/s of content, so a relay cannot spend a sender's budget with forgeries; strangers: see "Proof of
+  work"), `stale` (`created_at` more than 300 s old or 120 s ahead), `noWork` (strangers only: no proof of
+  work, too little, or work for another room, world, window, transport or land key), `badId` (the id is
+  not the SHA-256 of the event: checked before the id is used to de-duplicate), `wrongGenesis`,
+  `wrongKey` (header `tp`/`land` not the event's key and its accepted land), `tooBig`, `badLandSig`,
+  `badTransportSig` (only with `verifyTransport`), `replay` (checked before any budget is charged, so a
+  replayed or re-sealed copy costs the sender nothing), `badAssembly`. Duplicates (`counts.duplicates`)
+  are not drops. The checks up to and including the proof of work are synchronous and run before the
+  event is queued (at most one SHA-256, written out in `sim/relay-work.js`); after that, until the land
+  signature has verified, only native cryptography runs (SHA-256, AES-GCM, Ed25519: well under a
+  millisecond per event). Each relay has its own queue (at most 1000 waiting, the rest dropped as
+  `tooFast`), checked in arrival order, so one relay's backlog never delays what the others deliver. Measured in `test/relay.test.js` ("liveness"): a relay flooding
+  4000 forged events a second; the honest relay's messages still arrive in 10 to 30 ms.
+- **First contact: open rooms.** A newcomer knows only the genesis: no land or transport key, and no land
+  knows its keys. `join(name, {open: true})` makes a room whose subscription has no `authors`; a message
+  there from a key outside `accept` is delivered with `stranger: true` and `land` = the key that signed
+  it (proven by the land signature; the transport key must be the one in the signed header), under
+  strict limits: the proof of work and the budgets of "Proof of work" below; at most 4 pieces (64 KiB);
+  at most 4 strangers' payloads being reassembled; replay windows for at most 1024 strangers (least
+  recently used evicted). Closed rooms of the same link still hear accepted keys only. Blocks, commands
+  and snapshots belong in closed rooms; `one-world` decides what open rooms carry (for example the claim,
+  and the current list of keys that the newcomer then checks against the chain before `setAccepted`).
+  Every sender in an open room is a stranger to someone (the keeper's answer is a stranger's message to
+  the newcomer), so the link puts the proof of work on every event it sends to an open room.
+- **Proof of work** (`sim/relay-work.js`; the review found that anyone could stop every newcomer: the
+  strangers' shared budget was charged before any check, so junk events signed by fresh transport keys,
+  about 20 a second through an honest relay, used it up and real claims were dropped). The owner's
+  decision: a small proof of work on every event from a key the receiver does not know in an open room,
+  checked by the receiving tabs and by the project's own relay (so it works the same on the reserve
+  relays, which know nothing of it), plus a per-address limit on open-room events in the project's relay;
+  after a later review, also a World-wide ceiling on new keys there, and one fixed difficulty instead of one that rose
+  under flood (below).
+  - *The stamp.* Tag `["pow", lc, window, nonce]`. `lc` = SHA-256(`"erafaber-relay-land:v1\n"` | genesis |
+    room id | land key): binds the work to the land key without showing it to relays (the receiver checks
+    it against the land key once unsealed). `window` = floor(t / 300 s). The work: SHA-256 of 176 bytes,
+    `"erafaber-relay-pow:v1\n"` padded to 32 | genesis | room id | transport key (the event's pubkey) | lc |
+    window (8 bytes) | nonce (8 bytes), must start with `bits` zero bits. Accepted while the event's
+    `created_at` is in that window or the next; `created_at` itself must be within 300 s past and 120 s
+    ahead of the receiver's clock. So a stamp is usable from 2 minutes before its window starts until 5
+    minutes after the next one ends (5 to 10 minutes for a sender that searches when it needs one, at most
+    about 17), cannot be made further ahead, and cannot be used in another room or world, with another
+    transport or land key, or later. One hash checks it.
+  - *A session, not a message.* One stamp covers every event of that stranger key (transport + land) in
+    that room during its window: a claim, its retries and follow-ups, under a per-key budget (12 at once,
+    then one every 30 s: at most about 45 events per stamp). The link searches once, when it first sends to
+    the open room (`prepare(name)` to do it ahead), and the next window's in the background when the stamp
+    enters its last window. A newcomer never pays per piece of the 1.4 MB snapshot: the snapshot is sent
+    by keepers, in a closed room, once the newcomer has checked their keys against the chain and accepted
+    them (`setAccepted`); between accepted keys there is no work and the per-sender budget above applies.
+  - *Cost.* The search is synchronous SHA-256 written out in `sim/relay-work.js` (the first two blocks
+    hashed once, one block per attempt; WebCrypto's digest is asynchronous, 10 to 30 µs of promise per
+    attempt against about 0.3 µs of work, so it was not used). Measured on one Ryzen 9 5900X core: 3.5
+    million attempts a second in Node 26, 3.2 in a Chromium 153 worker and 2.5 in a Firefox 155 worker on an
+    idle machine; 2.3 and 1.8 in the relay scenario (two game pages running beside). Default difficulty
+    **21 bits** (2.1 million attempts on average): 0.6 to 1.2 s on that desktop, about 1 to 2 s on a
+    mid-range laptop (0.6 to 0.7 of that core), and an estimate of 3 to 5 s on a mid-range phone (a quarter
+    to a third; not measured on a phone). The time is random (exponential): half the searches end before
+    0.7 of the average, one in twenty takes three times it. Set by the site: `SITE.relayWork {bits}`
+    (written by `scripts/build-site.mjs`, `--work-bits` or `ERAFABER_WORK_BITS`; read with `siteWork(SITE)`
+    into the link's limits). In a page the search runs
+    in a module worker of its own (`client/work-worker.js`, one per search, started by `workerSolver()`;
+    the page's longest main-thread gap while it searched was 5 ms in Chromium and 11 to 14 ms in Firefox in
+    the relay scenario); in Node or inside a worker it runs on the thread in slices of 8 ms
+    (`inThreadSolver()`).
+  - *Order of the checks for a stranger's event in an open room*, cheapest first: the per-relay pre-check
+    bucket for strangers (2000 burst, 1000/s: bounds the hashing to about 3 ms a second per relay), age,
+    the proof of work against the site's fixed difficulty (ONE hash and nothing else: no state that grows
+    with past traffic; all of this before the event is queued),
+    then the id, unsealing, the header, the stamp's `lc` against the land key, the land signature, replay,
+    and only then the budgets: the stranger land key's own bucket (12 burst, 1 per 30 s; 1024 keys kept,
+    least recently used evicted) and the shared cap of all strangers on what is delivered (60 burst, 20/s;
+    both must have a token or neither is charged). Junk without the work costs the receiver a pre-check
+    token and one hash and never reaches a budget, so it cannot take a real newcomer's tokens; only
+    stamped events whose land signature verified compete for the shared cap. Beyond 1000 events a second
+    through one relay the pre-check bucket drops strangers' events of that relay unchecked: that volume is
+    for the project's relay to stop (its per-address limit and World-wide new-key ceiling, below).
+  - *One fixed difficulty.* Every tab requires the same number of bits of every stranger (`SITE.relayWork.bits`)
+    and searches at that number itself: nothing depends on what a tab has heard before, so a newcomer that
+    joins in the middle of anything sends work its receivers accept. (A difficulty that rose under flood was
+    tried and removed: a short burst of real work raised it at every keeper and kept it up, newcomers who had
+    not heard the burst searched too little and were refused for the life of their stamp, and keeping its log
+    cost every junk event far more than one hash; even at its cap an attacker with a GPU filled the shared
+    cap with about 1% of that GPU.)
+  - *A claim that gets no answer.* `one-world` resends it, a few seconds apart at first and then at most
+    once per 30 s (the receivers' per-key budget: 12 at once, then one every 30 s; more is dropped as
+    `tooFast`). A retry reuses the link's stamp while its window is valid (the link searches the next one
+    in the background when the stamp enters its last window), so it costs no new search; it may get
+    through where the first send did not because the strangers' shared cap refills (20 a second).
+  - *What it does not stop (the residual).* An attacker with real computing power can still make valid
+    stamps: each costs it about one newcomer's search and buys at most about 45 deliveries under the per-key
+    budget, and enough live stamps keep the strangers' shared cap (20 a second) full, so newcomers' claims
+    are crowded out while it lasts (a retry gets through only when it finds a free token). While the game
+    runs on the public reserve relays the tabs' own checks are the only defence, and this is not bounded
+    beyond the attacker's computing power. On the project's relay (`cloud-relay`) the per-address limit
+    holds a single source and the World-wide ceiling `worldNewKeys` of `RelayCore` bounds how many keys
+    new to the open rooms all sources together bring in, however many addresses the attacker holds; it
+    needs the relay to check the work (`RelayCore` refuses it without), since a stamp is bound to its
+    transport key and so each unit costs one search. An attacker doing real work can still fill it and
+    crowd newcomers out. There is no per-event World ceiling on purpose: the relay has no per-stranger-key
+    budget like the tabs, so one key with ONE stamp, from many addresses, could spend it and get every
+    newcomer's claim and every keeper's answer refused; without it those events reach the tabs, which
+    drop all but about 12 per stamp.
+  - *Tested* (`test/relay.test.js`): junk from 50 fresh transport keys at 150 events a second through an
+    honest relay (the review's attack at more than seven times its rate) and 10 claims in 3 s all arrive, nothing
+    `tooFast`, only the claims unsealed; 200 valid-looking events from 200 fresh land keys without the work
+    (half with a made-up stamp) dropped as `noWork` with nothing unsealed and no budget made; work for
+    another room, world, transport key, land key, an old or future window, or too little, refused; a flood
+    of 600 valid events from 60 land keys (10 of them with 16-bit stamps): no valid stamp refused, the
+    shared cap holds what is delivered, and a newcomer that joins AFTER it, having heard none of it, gets
+    its claim through at the fixed difficulty (about 30 ms, bound 5 s) and three retries a second apart
+    with the same stamp (one search); the pre-check of 2000 junk events costs one stamp check each and
+    the same time per event (about 6 µs) before and after 16384 distinct valid stamps; the relay's
+    per-address budget and work check, and its World-wide new-key ceiling (eight new keys from eight
+    addresses, four let in, the keys already in not limited by it; junk and closed-room traffic spend
+    none; refused without the work checked), through the command line of `scripts/dev-relay.mjs`; one
+    key with one stamp flooding from 20 addresses as fast as its buckets allow, after which a newcomer's
+    claim and a keeper's answer are still accepted by the relay. In the browser (`npm run verify`, `relay`): see
+    `scripts/verify/README.md`.
+- **Replay and order.** Sequence numbers start at `Date.now() * 1024` per room and grow by one per piece:
+  a reloaded tab starts above anything it sent before without storing a counter (the link sends at most
+  25 events a second, far below 1024 a millisecond); a clock set back would make receivers drop the new
+  session's messages as replays until it passes the old numbers. Receivers keep, per (room, sender), the
+  highest number and the numbers seen in a window of 4096 below it: a number seen before or below the
+  window is a `replay`; a lower unseen one is delivered and counted `reordered`; a jump forward is counted
+  in `gaps` (a jump of 4096 or more is the sender's new session, not counted). Events are de-duplicated by
+  id (the last 8192 verified ids; an id is remembered only once its signature verified, so a forged event
+  with a real id cannot block the real one). After a receiver restarts its window is empty; an old event
+  could then be accepted once within the 300 s freshness bound: the chain above has its own replay
+  protection (command sequence numbers, block heights). Messages are delivered as they arrive, not held
+  for order.
+- **Sizes.** One event carries at most `PIECE_BYTES` = 16384 payload bytes: sealed with its header (about
+  560 bytes) and base64, about 22.8 KB of content and 23.3 KB on the wire, under the 32 KiB that the
+  smallest common relay limits allow (NIP-11 `max_message_length` / `max_content_length`). A payload of up
+  to 4 MiB (`MAX_PAYLOAD_BYTES`, 256 pieces) is split; every piece is its own signed event; the receiver
+  reassembles by (room, sender, first sequence number), checks the whole length and SHA-256, and reports a
+  payload that gets no new piece for 15 s with the missing indexes (`onIncomplete`, `counts.incomplete`).
+  At most 2 payloads per sender and 32 MiB in all are being reassembled (the oldest gives way, reported).
+  A newcomer's snapshot of about 1.4 MB is 86 events: about 3.5 s at the link's pace (dev relay: 4 s in
+  Node and the browsers; public relays: 2.2 to 5.6 s).
+- **Pace.** `send()` calls are queued in order; the link sends at most 25 events a second (40 burst) and
+  640 KiB/s of content (1 MiB burst): below what receivers accept and what the measured public relays
+  took. The game needs a few 200-byte commands a second per land and one block of a few KB a second.
+- **Several relays.** Every event goes to every relay in use, each after its own random delay of 0 to
+  150 ms (never shorter than the previous event's on that relay, so each relay gets them in order);
+  every relay has the subscription; events are de-duplicated by id. Per relay, `relays()` reports
+  `state`, `connected`, `subscribed`, `connectMs`, the echo latency of our own events (last, median,
+  worst, samples: the subscription includes our own transport key, so each relay sends our events back;
+  they are measured and never delivered), `accepted`, `refused`, `rateLimited`, `noAnswer` (no OK within
+  10 s), `dropped` (waited more than 5 s for the relay), `received`, `notices`, `reconnects`, `subRefused`,
+  `authAsked`, `lastRefusal`, `lastNotice`. A relay that is down, refuses, is slow or disconnects is
+  retried after 1, 2, 4 ... 30 s (+-25%; the back-off restarts after 10 s connected); connecting is given
+  up after 8 s; a refused subscription is asked again after 10 s.
+- **The reserve.** `relayProvider({own, reserve})`: own relays are always used; the reserve only while
+  no own relay is serving (none listed, or none open and subscribed for 5 s), and it is left (sockets
+  closed) once an own relay has served for 30 s. `usingReserve()` / `stats().usingReserve` say it, so the
+  page can tell the player that volunteers then see their address (the page text is `one-world`). Tabs on
+  the reserve and tabs on the own relay do not hear each other; the relay function of `cloud-relay` can
+  bridge them on its side (it can subscribe to the reserve itself without exposing anyone's address).
+- **Configuration.** `DEFAULT_RELAYS` in `client/relay-link.js`: `own` empty until `cloud-relay`,
+  `reserve` = `wss://relay.primal.net`, `wss://nos.lol`, `wss://relay.snort.social`, `wss://nostr.mom`.
+  `scripts/build-site.mjs` writes `relays: {own, reserve}` into `dist/site-config.js` (overrides:
+  `--own-relay URL` / `--reserve-relay URL`, repeatable, or `ERAFABER_OWN_RELAYS` /
+  `ERAFABER_RESERVE_RELAYS`; a `relays` entry in `client/site-config.js` would also be used, but that file
+  belongs to another delivery and was left unchanged) and `siteRelays(SITE)` reads it (the defaults when
+  it has none, as on the Node development host). wss:// only; ws:// only to a loopback address.
+- **CSP.** `connect-src` = `'self'`, exactly the relay origins of the configuration, and
+  `ws://127.0.0.1:* ws://localhost:*` (the AI helper; also the local relay in tests). The blanket `wss:` is
+  gone (checked in Chromium and Firefox: a WebSocket to another host is refused with a
+  `securitypolicyviolation`); `test/site.test.js` now asserts its absence.
+- **No WebRTC.** `client/no-webrtc.js` is the first import of `client/main.js` and of
+  `client/host-worker.js` (a module with no imports is evaluated before the modules imported after it).
+  It deletes every global named `/^(webkit|moz)?RTC[A-Z]/` (24 in Chromium 153 and Firefox 155 pages,
+  5 and 7 in their workers; checked: `typeof` the peer connection is `undefined` in both) and, if a delete
+  fails, defines it as undefined. Test hooks: `window.__game.webrtc` `{removed, gone}`,
+  `local.stats().webrtc`. The build fails if the peer connection's name (case-insensitive, so the
+  prefixed aliases too) appears in any file of `dist/`, third-party files, the guard and `_headers`
+  included; the guard and the build never write the name out. Limits: a determined script in the page can
+  get WebRTC back (a same-origin frame has fresh globals); the guard stops our code and our dependencies
+  from using it by accident, the build check stops anyone adding it without the build failing.
+- **The build** now skips JSDoc blocks (`/** ... */`) when it reads import specifiers: noble's usage
+  examples there (`import ... from '@noble/secp256k1'`) are not imports. Same files as before plus the
+  vendored library.
+- **Privacy: who learns what.**
+  - Relay operators (our function; public relays only while on the reserve): the IP address (as
+    Cloudflare already does for the site), the transport key, the room tag (so: this address plays in
+    this World), the timing and size of every event, the subscription (the transport keys of every land
+    the tab accepts) and whatever the browser puts in the WebSocket handshake (its own User-Agent,
+    Accept-Language, and `Origin`, which names the site; the link adds no query string, no cookie and no
+    header, and cannot remove the browser's). With the room name, which is public in the open World, also
+    the land key and the payload.
+  - Subscribers of the room (any player): the transport key, the land key (inside the seal, open to anyone
+    with the room name), the payload, `created_at` and the sequence numbers (milliseconds of the sender's
+    clock when its link started), and when it is active. Never the IP address: nobody connects to anyone.
+  - Nothing else in an event: no user agent string, no time zone, no name, no stable identifier across
+    worlds (the transport key is per world; subscription ids are random per connection). Publishing to
+    several relays is spread with the random delays above, so relays cannot match a player by identical
+    arrival times; that is weak against an operator of several relays and does not hide timing from the
+    room.
+- **Measured** (`node scripts/measure-relays.mjs --seconds 10 [--snapshot]`, 2026-12-13, from one
+  machine; a measurement, not a gate): relay.primal.net, nos.lol, relay.snort.social, nostr.mom took 40/40
+  commands and 10/10 blocks with no refusal, delivery median 260 to 345 ms (worst 340 to 560 ms; one
+  clock, includes the spread delay), echo median 185 to 247 ms, connect 640 to 860 ms, the 1.4 MB snapshot
+  in 2.2 to 5.6 s. relay.damus.io banned us for rate-limit violations within seconds, relay.nostr.net limits
+  to 120 events a minute per IP (the snapshot lost 76 pieces), offchain.pub refused keys outside its "web of
+  trust", relay.nostr.band could not be reached. Public relays come and go: run the measurement before
+  changing the list.
+- **Dev relay** (`node scripts/dev-relay.mjs [--port 7777] [--kinds 25910]`; as a module
+  `startDevRelay({port, limits, delayMs, refuse})`): `RelayCore` with ephemeral kinds only (others: `OK
+  false "blocked: ..."`), the shape, id and Schnorr signature checked (the cost of the check is charged
+  to the connection first: 300 events burst, 60/s, 8 MiB / 2 MiB/s; a connection with 20 events that
+  fail the check is sent a NOTICE `blocked: ...` and closed; the author's budget below is charged only
+  for events that key really signed, so nobody can silence a land by sending junk in its name; author
+  buckets are kept for 50000 keys, least recently used evicted; `now()` is passed in, no wall clock
+  under `sim/`), `created_at` within 600 s past /
+  300 s ahead, content <= 32768 characters, messages <= 64 KiB, at most 16 tags, 20 subscriptions and 10
+  filters of 1000 values, 400 messages burst and 100/s per connection, 300 events burst and 60/s and 8 MiB
+  burst / 2 MiB/s per author (`OK false "rate-limited: ..." "<ms>"`); open-room events (a `pow` tag, or a
+  room in `openRooms`) are charged first to a bucket per SOURCE (20 burst, 2/s; `core.open(send, close,
+  {source})`: the dev relay passes the socket's remote address, so all connections from one address share
+  it; 50000 sources kept, least recently used evicted) and, with `work: {genesis, bits}` (`--genesis`,
+  `--work-bits`), their proof of work is checked (`OK false "pow: ..."`), and with `openRooms`
+  (`--open-room`) an event of an open room without valid work is refused; a World-wide ceiling, off by
+  default (one `RelayCore` is one World): `worldNewKeys {burst, perSecond}` (`--world-new-keys B,S`) on
+  open-room events from transport keys not seen in an open room before (50000 remembered), charged only
+  once work and signature verified, answered `rate-limited: too many new keys in open rooms of this
+  World` with the wait; it requires `work` (refused without: a new key would cost nothing); no per-event
+  World ceiling (one stamp from many addresses could spend it and lock newcomers out); duplicates answered `duplicate:`
+  and not forwarded, EOSE at once (nothing stored), the sender's own subscriptions included. Frames of one
+  connection are handled in order. HTTP with `Accept: application/nostr+json` gives the NIP-11 document.
+  `RelayCore` has no Node dependency, so `cloud-relay` can put it behind a Workers WebSocket.
+- **Test hooks.** `window.__game.relay` (read only): `null` until the game opens a link, then the newest
+  open link's `stats()` (`provider`, `usingReserve`, `relays`, keys, room ids, counts, drops).
+- **Not done here.** The game does not open a link (`one-world`); the page's reserve notice (`one-world`);
+  the Node development host does not serve `/vendor/noble-secp256k1/` (`server/index.js` belongs to
+  another delivery), so on it a link cannot sign until that route is added (the page itself loads: the
+  library is imported on first use only); transport keys are not stored anywhere yet.
+- **Tests**: `test/relay.test.js` (Node, against `scripts/dev-relay.mjs`, a relay that ignores filters
+  for what must be dropped by the link itself, and the broadcast provider over a BroadcastChannel shim).
+  Checked by hand (ad-hoc Playwright script, not in the suite) on the built site in Chromium 153 and
+  Firefox 155: the guard in the page and in the worker, two tabs exchanging a message and a 1.4 MB payload
+  through the dev relay and a message through BroadcastChannel, `__game.relay`, the CSP refusing another
+  relay host, zero console errors, the game running as before.

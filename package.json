@@ -21,6 +21,7 @@
   "dependencies": {
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.5.0",
+    "@noble/secp256k1": "3.3.0",
     "express": "^5.3.0",
     "three": "^0.187.0",
     "ws": "^8.23.2",

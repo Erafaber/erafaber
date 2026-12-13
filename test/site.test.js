@@ -41,7 +41,11 @@ test('build-site: client at the root, sim/, vendor files, a strict CSP; same inp
   assert.equal(dir('object-src'), "object-src 'none'");
   assert.equal(dir('base-uri'), "base-uri 'none'");
   assert.equal(dir('frame-ancestors'), "frame-ancestors 'none'");
-  for (const src of ['wss:', 'ws://127.0.0.1:*', 'ws://localhost:*']) assert.ok(dir('connect-src').split(' ').includes(src), src);
+  // relays are listed host by host (test/relay.test.js checks the exact list): no blanket wss:
+  const connect = dir('connect-src').split(' ').slice(1);
+  assert.ok(!connect.includes('wss:') && !connect.includes('ws:'), 'no blanket wss: or ws:');
+  for (const src of ["'self'", 'ws://127.0.0.1:*', 'ws://localhost:*']) assert.ok(connect.includes(src), src);
+  for (const src of connect.slice(1)) assert.match(src, /^(wss:\/\/[^*\s]+|ws:\/\/(127\.0\.0\.1|localhost)(:\d+|:\*)?)$/, `${src}: one relay host or the loopback`);
   assert.equal(dir('worker-src'), "worker-src 'self'", 'no blob: workers');
   // vendor file names carry no version: they must be revalidated, never cached for a day
   assert.match(headers, /\/vendor\/\*\n {2}Cache-Control: no-cache/);

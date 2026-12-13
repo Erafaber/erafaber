@@ -34,6 +34,7 @@
 //     save then catches before the next tick runs; stats.chain.open counts the open block's entries)
 // Worker → page: {k:'busy'} | {k:'ready', tick, created} | {k:'error', message} | {k:'saveError', message}
 //   | {k:'msg', c, data (JSON text)} | {k:'close', c, code, reason} | {k:'reply', id, value}
+import { REMOVED_RTC, noWebRTC } from './no-webrtc.js';   // first: no WebRTC in this worker either
 import { CONFIG } from '../sim/config.js';
 import { World } from '../sim/world.js';
 import { GameHost } from '../sim/host.js';
@@ -85,7 +86,7 @@ self.onmessage = (ev) => {
         post({ k: 'reply', id: m.id, value: true });
         break;
       }
-      case 'stats': post({ k: 'reply', id: m.id, value: { tick: world?.tickCount ?? null, time: world?.time ?? null, ...stats, players: host?.playerCount ?? 0, chain: chainStats() } }); break;
+      case 'stats': post({ k: 'reply', id: m.id, value: { tick: world?.tickCount ?? null, time: world?.time ?? null, ...stats, players: host?.playerCount ?? 0, chain: chainStats(), webrtc: { removed: REMOVED_RTC, gone: noWebRTC() } } }); break;
       case 'chain': post({ k: 'reply', id: m.id, value: node ? node.exportChain() : null }); break;
       case 'pause': paused = !!m.on; post({ k: 'reply', id: m.id, value: { paused, tick: world?.tickCount ?? null } }); break;
       case 'holdSeals': {

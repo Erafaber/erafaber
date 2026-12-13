@@ -9,7 +9,7 @@
     { "id": "solo-in-browser", "title": "A whole solo game runs in the tab and survives a reload", "dependsOn": ["host", "identity", "site-build"], "passes": true },
     { "id": "ai-helper", "title": "An AI client reaches an open tab through the stdio helper, paired by code", "dependsOn": ["solo-in-browser"], "passes": true },
     { "id": "cross-engine", "title": "Determinism scenario also passes in Firefox", "dependsOn": [], "passes": true },
-    { "id": "relay-link", "title": "Tabs exchange signed messages through relays, never directly; WebRTC cannot be used", "dependsOn": ["solo-in-browser"], "passes": false },
+    { "id": "relay-link", "title": "Tabs exchange signed messages through relays, never directly; WebRTC cannot be used", "dependsOn": ["solo-in-browser"], "passes": true },
     { "id": "cloud-relay", "title": "A serverless relay function on Cloudflare, with public relays as a reserve the player is told about", "dependsOn": ["relay-link"], "passes": false },
     { "id": "chain-core", "title": "The solo game runs on its own chain: a block a second of signed commands, one-chain rule, rule changes at an agreed block", "dependsOn": ["solo-in-browser"], "passes": true },
     { "id": "one-world", "title": "The World in its test phase: one world of 24 lands for everyone, started by the first player, kept by rotating keepers", "dependsOn": ["relay-link", "chain-core"], "passes": false },

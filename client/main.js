@@ -1,5 +1,7 @@
 // Client entry point: wires network, 3D layers, input (free camera, selection, contextual
 // orders, station placement) and the HUD.
+// First: remove WebRTC before any other module runs (client/no-webrtc.js; docs/DESIGN.md "The network").
+import { REMOVED_RTC, noWebRTC } from './no-webrtc.js';
 import * as THREE from 'three';
 import { World3D } from './scene.js';
 import { LandLayer } from './lands.js';
@@ -10,6 +12,7 @@ import { Net, storage } from './net.js';
 import { WebSocketTransport, LocalHost, LocalTransport, newLocalWorldId } from './transport.js';
 import { detectMode } from './site.js';
 import { AiLink, savedPort, loopbackPermission } from './ai-link.js';
+import { relayStatus } from './relay-link.js';
 import { Account } from './account.js';
 import { buildStation } from './models.js';
 import { GEO, GAME_NAME, setWorldGeometry, setRules, rules, plotOrigin, yawFromRot, bagTotal, bagHas,
@@ -821,4 +824,10 @@ window.__game = { w3d, lands, nodes, units, hud, me, select, resolveTarget, plac
     get alarms() { return chain.alarms; }, get lastAlarm() { return chain.lastAlarm; }, get discarded() { return chain.discarded.slice(); },
     exportBlocks: () => (local && local.status === 'ready' ? local._request('chain') : Promise.resolve(null)),
     stats: () => (local ? local.stats().then((s) => s?.chain ?? null) : Promise.resolve(null)),
-  } };
+  },
+  // the relay link (read only): null until the game opens one (delivery one-world), then its
+  // providers, relays (connected, echo latency, accepted, refused), usingReserve, counts and drops
+  get relay() { return relayStatus(); },
+  // WebRTC removed at start-up (client/no-webrtc.js): the names removed, and whether any is left
+  webrtc: { removed: REMOVED_RTC, get gone() { return noWebRTC(); } },
+};
