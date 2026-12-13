@@ -23,8 +23,11 @@ Everything in the repository is in English, including the game's interface.
 
 ## Architecture (decided, not built yet)
 
-**Hosting.** A static site on Cloudflare Pages, plus one serverless function on Cloudflare
-that only passes messages between players (see "The network"). The source lives on GitHub.
+**Hosting.** One project on Cloudflare Workers: the static site, plus one serverless
+function that only passes messages between players (see "The network"). Cloudflare Pages
+became part of Workers, so the site and the function live together. The address is the
+free `workers.dev` one for now; a domain of its own may come later. The source lives on
+GitHub.
 The project runs no machine and nothing that decides anything in the game.
 
 **The browser tab is the node.** The site serves the client and the whole simulation.
