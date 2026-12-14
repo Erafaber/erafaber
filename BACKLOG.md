@@ -88,15 +88,6 @@ found while verifying go here too (see CONTRIBUTING.md).
   relay is down for everyone until 00:00 UTC); on the paid plan the bill has no bound per connection. Fix:
   close with 1008 a connection over its rate for N frames and answer only the first such frame (an optional
   RelayCore limit, off in the dev relay), and add a per-source frame budget next to `sourceEvent*`.
-- **Cloud relay: filter size (`cloud/relay-config.js` `cloudLimits`).** `maxFilterValues` stays at RelayCore's
-  1000; 240 idle connections holding the largest filters made every honest event cost 5.79 ms instead of
-  1.75 ms (linear `includes` in `matchFilter`). Fix: set `maxFilterValues` to what the link really sends
-  (authors of the World's lands, a handful of rooms: for example 64 or 128, checked against `one-world`).
-- **Cloud relay: 16 connections per address (`cloud/relay-config.js` `CLOUD`).** More than 16 tabs behind one
-  IPv4 address (a classroom, carrier NAT) get 429 and end up on the reserve, apart from the players beside
-  them (the partition is written in NOTES.md "Cloud relay" for `one-world`). Fix: raise the per-address cap
-  to the lands plus some watchers (for example 32), relying on the per-/48 cap and the reclaiming of idle
-  places against abuse.
 - **Cloud relay: cost paragraph (`NOTES.md` "Cloud relay" Cost, `cloud/README.md`).** It discusses only junk
   WebSocket messages. Every HTTP request that matches no static file (404s, `/relay` without an upgrade,
   refused upgrades) is a Worker request against the free 100,000 a day (then Error 1027 on `/relay` until
@@ -318,17 +309,14 @@ found while verifying go here too (see CONTRIBUTING.md).
   older lands", as deep as the kept history (20-30 min). Fix: add to the signed command a recent
   block reference (height and hash within the expiry window) that `checkBlock` requires to be an
   ancestor; otherwise record the limit for `one-world` and bound the fork depth it accepts.
-- **Block hash optional (`sim/chain.js` `checkBlock`, `chooseBranch`).** `checkBlock` accepts a
+- **Block hash optional (`sim/chain.js` `checkBlock`, `chooseBranch`).** (The World's node now refuses a
+  block without a 64-hex hash on every receive path and checks the hashes of a branch before comparing:
+  `world-node`. The chain module itself still accepts one.) `checkBlock` accepts a
   block without `hash`; in a full tie `chooseBranch` then compares `a.hash <= undefined` (false), so
   two honest nodes each pick the other's branch and swap. It also counts lands from unverified
   entries. Fix: make `hash` mandatory (64 hex, equal to the computed hash), treat a branch whose
   last block lacks a valid hash as invalid, and state that a branch must pass verification before
   the result is acted on.
-- **keeperOk cannot see the branch (`sim/chain.js`).** `checkBlock` calls `keeperOk(pub, height)`
-  and `adoptBranch` hands the live node's policy to the scratch node, so a rotation by lot that
-  depends on chain state (lands, previous block) cannot validate a competing branch. Fix: call
-  `keeperOk(pub, height, node)` with the checking node (the scratch node in `adoptBranch`); record
-  it in `docs/plan/stage2.md`.
 - **Refused pending drafts stop the start-up (`client/host-worker.js`, `sim/chain.js` `_sealPending`).**
   Start-up now refuses a save whose pending drafts fail the follower's checks (instead of signing an
   invalid block), and the worker turns that into a fatal error: the world stays in IndexedDB but the
@@ -359,6 +347,95 @@ found while verifying go here too (see CONTRIBUTING.md).
   chain meta version, and on a refused start-up move the head aside and anchor a new chain on the
   saved world instead of failing.
 
+- **The World: a plot option for `World.join` (`sim/world.js`, `sim/world-chain.js`).** The World's claim
+  puts the player on the drawn plot by shadowing `world._freePlotId` for one `join` call (`world.js` was
+  not `world-node`'s). Fix: `join(name, pub, {plotId})`, used by `sim/world-chain.js`.
+- **The World: losing-branch blocks stay in the store (`sim/world-node.js` `_resaveAll`, stores).** After
+  a move to a shorter branch, blocks of the old branch above the new head stay in the store until pruned
+  below the base; a restore stops at the first that does not link (harmless, some space). Fix: a commit op
+  "delete blocks above height H".
+- **The World: a drawn successor on the reserve (`sim/world-node.js` `_watch`).** A node the own relay
+  refused does not take the role, so every time the lot draws it the World pauses 3 s or more until the
+  next candidate takes over. Fix: leave nodes on the reserve out of the pool (they would need to say so
+  on the chain), or let the keeper hand over to the next in the order at once when it knows the
+  successor is on the reserve.
+- **The World: many newcomers behind one address (`cloud/relay-config.js` `openBurst`, `openPerSecond`).**
+  The cloud relay's open-room budget per address (10, then one per 6 s) is shared by every tab behind one
+  NAT: 24 tabs with nothing saved send 72 hellos in their first 4 s, so most wait minutes for a roster.
+  Not measured. Fix: measure with the World's node, then raise the burst for the open room or have a
+  node with nothing saved send one hello at first.
+- **The World: the relay could bridge the reserve (`cloud/worker.js`).** The keeper's bridge exposes the
+  keeper's address to the reserve's operators during its terms. Fix: the relay function subscribes to
+  the World's rooms on the reserve and republishes both ways (no player's address shown), and the
+  nodes then use `bridge: 'never'`.
+- **The World: `need` with no keeper (`sim/world-node.js` `_ask`).** Any land now answers a request that
+  names it (a returning node asks the lands it hears by name: "Returning to the World"), but a request
+  addressed to nobody is still answered only by the keeper; a live node that missed blocks while the
+  keeper is silent learns them only from the next keeper's blocks (it asks again on the next gap). Fix:
+  name the land the last block came from.
+- **The World: a `deepFork` right after a whole-branch switch (`sim/world-node.js` `_onSnap`).** A node
+  that has just moved to the winning World by its snapshot (`branch.whole`) can report `deepFork` a moment
+  later for a peer of that same World (seen once in review: two Worlds founded apart, merged on a third
+  relay; the node then converged with no alarm), so `info().deepFork` would tell the page its chain was
+  kept when it was replaced. Fix: do not report `deepFork` for a peer on the branch just adopted, or
+  clear it when the head later equals or extends that peer's chain; assert it stays null in the split test.
+- **The World: several newcomers at once are served slowly (`sim/world-node.js` `_onRequest`,
+  `_syncPulse`).** A node that cannot serve a snapshot now says so at once (`busy {retryMs}`: the asker
+  moves on and comes back at the retry time), but a node still serves one snapshot per 15 s in all and one
+  per asker per minute: with many newcomers (or tabs starting over) together the last waits about 15 s per
+  newcomer ahead of it per land, and a tab that starts over less than a minute after its first sync waits
+  up to a minute. Fix: raise the global cap with the same per-asker bound, or let the per-asker minute
+  count only snapshots that were followed; have `info()` say which land a syncing node waits for.
+- **The World: game time does not catch up after a takeover (`sim/world-node.js` `_keeperStart`, `_keep`).**
+  Each takeover removes 3 to 4 s of world time for good (measured in review: 9 takeovers in 36 minutes,
+  0.983 game seconds per wall second; steady blocks 0.998 to 1.0015), and nothing tells the player. Fix:
+  decide and write it down: accept it (NOTES, with the number), or let a new keeper's first block carry
+  the silence time (bounded by the real-time rule) so world time follows wall time.
+- **The World: a fresh node trusts its first snapshot alone (`sim/world-node.js` `_onSnap`, `_installSnap`).**
+  With a pin, a fresh tab (or one that started over) shown a self-consistent fabricated chain that states
+  the pin follows it (the real World then produces `deepFork`, and the page offers `startOver()`). It now
+  prefers a land whose roster head is on the chain whose live blocks it receives, which does nothing
+  against a liar with as many keys as the honest lands online. Fix: before installing its first snapshot,
+  ask the other lands that sent rosters for their block hash at S (a small new request), and refuse when a
+  majority of those that hold S disagree (the next candidate is asked).
+- **The World: a returning tab follows the first valid continuation it is given (`sim/world-node.js`
+  `_onBlocks`).** A land that lies can serve a returner pages of its own empty takeover blocks from the
+  returner's head; they are valid, so the returner follows them and, when the real World's blocks come,
+  reports a fork (beyond 20 minutes `deepFork`) instead of moving. Fix: prefer the pages of a land whose
+  roster head the other rosters agree on, or compare the two continuations by the branch rule even when
+  the fork is deeper than `MAX_FORK_BLOCKS` while this node is a returner.
+- **The World: the page should offer "take my set-aside World back" (`one-world`; `sim/world-node.js`
+  `_startOver`, the store's `setAside`).** A returner told "too far behind" only by keys its chain does not
+  know reports and lets the player start over (`tooFarBehind.playerMayStartOver`). If the player does and
+  then nobody holding the World is found (pin: `waiting`), the chain is set aside and the tab waits; there
+  is no automatic restore (the maintainer's decision: the player chooses). Fix: in `one-world`, when
+  `setAside.kind` is `'startOver'` and the node is `waiting`, offer a button that restores the newest chain
+  kept aside (a store `restoreAside()` plus a node method that reloads it as a returner) and says what it
+  does.
+- **The World: unchecked evidence delays a sleeping World's waking by `BACK_HOLD_MS` (`sim/world-node.js`
+  `_held`).** Rosters and unconnectable blocks from anyone hold a returner 150 s at most per return (was:
+  for ever). Fix if 150 s proves too long in play: shorten the hold for evidence from keys the chain does
+  not know once R4 can decide faster (a shorter `BACK_BUSY_MAX_MS`).
+- **The World: a crashed keeper's last blocks (`sim/world-node.js` `_decide`).** A keeper that crashes
+  after sealing blocks nobody received returns with a fork at its head; `chooseBranch` decides it by
+  activity, and can keep the returner's branch when those last blocks hold more lands' commands than the
+  World's branch since the fork. The returner then keeps waiting (it hears the World run beyond it) and the
+  World's nodes report `deepFork` once the fork is deeper than 20 minutes. Fix: a returner yields to a
+  branch whose head is far ahead in ticks, or stops publishing a block it did not see published.
+- **The World: a frozen tab is not tested (`sim/world-node.js` `_frozen`).** A tab whose timers did not run
+  for 30 s comes back as a returner; no test freezes a node's event loop (in-process nodes share one).
+  Fix: a test in a separate process (`scripts/world-node.mjs` with SIGSTOP and SIGCONT by PID).
+- **The World: the directory store lists every block file at each save (`scripts/world-node.mjs`
+  `dirChainStore`).** With 6 hours of history (21600 files) each `commit` (every 5 s) lists the directory
+  and `loaded` reads every file at start. Fine for tests and experiments; `one-world`'s IndexedDB store
+  must prune by key range. Fix: keep the lowest kept height in memory and remove files by name.
+- **Tests: the dev relay's World-wide new-key ceiling test is flaky under load (`test/relay.test.js`
+  "the World-wide ceiling on new keys in open rooms ...").** It failed once in a full `npm test` run
+  ("keys already seen in the open room are not limited by the new-key ceiling") and passed 5 of 5 alone;
+  it computes `now` and the work window once, so a slow run that crosses a window or a per-address
+  budget refill boundary may see a refusal. Fix: take `now` per event (or retry the stamp on a window
+  change) and assert on the refusal reason, not only on `ok`.
+
 ## Tooling
 
 - **Site build (`scripts/build-site.mjs`).** `--out DIR` removes DIR recursively before building, whatever it
@@ -384,3 +461,17 @@ found while verifying go here too (see CONTRIBUTING.md).
   only (locally 3 to 6 MiB of headroom always remained). Fix: cap the unread bytes and the
   places one source's closing sockets may hold (for example 4 MiB and 2 to 4 places); this also
   covers the "closed non-reader holds its place for free" item.
+- **World node test near its time limit** (`test/world-node.test.js`, "mixed: a registered land that lies
+  `notKept` plus stranger keys"). Alone it takes about 72 s against a 90 s wait (120 s test limit): the
+  returner waits out the per-asker snapshot budget (`SNAP_PER_ASKER_MS`) of the same land key (not
+  confirmed). It timed out twice in full runs on a loaded machine and passed 7 of 7 alone. The test
+  "a returner within the kept history whose World answers only `busy`" also failed once under the same
+  load ("one chain", heights apart) and passed alone. Fix: a test option to shorten the per-asker
+  snapshot budget, so both finish far from their limits, without changing what they assert.
+- **The World: a registered liar can hold off a returner's automatic start over for about 80 min**
+  (`sim/world-node.js` `_backDecide`, branch path). By sending one fake block per page just under 4 s
+  apart it keeps its state at `paging` until `MAX_FORK_BLOCKS`; meanwhile the honest returner keeps a
+  private chain once its hold ends. Read only, not run; older than the returning rework. Also: one
+  registered `notKept` starts a non-recent returner over even when another registered land answered
+  `noMore` ("I hold your head"). Fix: bound the time a land may stay `paging` without a block that
+  runs, and let a registered `noMore` outweigh a single registered `notKept`.

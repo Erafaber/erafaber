@@ -348,7 +348,9 @@ hex), keys Ed25519 raw public keys (64 hex), signatures Ed25519 (128 hex), all t
   reach a tick beyond `floor((now - t0) * TICK_HZ / 1000)`, plus 5 s of clock skew for followers),
   `rules` the id of the first rules version, `name` `'world'` (the one World) or `'solo:<worldId>'`
   (a world of one browser). The site carries `seed`, `t0`, `rules` (`client/site-config.js`
-  `SITE.genesis`, copied by the site build). Genesis id = SHA-256 of
+  `SITE.genesis`, copied by the site build), and the World's pin `SITE.worldBlock1`: the hash of the
+  World's block 1, or `null` before the World is founded (copied by the site build; with it no node
+  writes block 1 or accepts another). Genesis id = SHA-256 of
   `"erafaber-genesis:v1\n" + canonical({v: 1, seed, t0, rules, name})`.
 - **Rules version id** = SHA-256 of `"erafaber-rules:v1\n" + v + "\n" + rulesFingerprint()`
   (canonical JSON of `CONFIG`, `RULES`, `RECLAIM`, `STOCKPILE_MOVE`), pinned in `RULE_VERSIONS`.
@@ -365,6 +367,12 @@ hex), keys Ed25519 raw public keys (64 hex), signatures Ed25519 (128 hex), all t
   - `touch {}`: a read-only tool call (`get_land`, `get_rules`, `get_world`, `list_blueprints`,
     `market_list`, `place_parts`/`place_blueprint` with `dry_run: true`): the player is present.
     Not sent when the player was already touched at that tick.
+  - The World only (genesis name `'world'`, rules in `sim/world-chain.js`; elsewhere these fail):
+    `claim {name?, tp}`: a new land for this key, on the plot drawn from the entry's `d` (below), `tp` the
+    land's relay transport key (64 hex); fails when the key has a land, the World has 24 lands or the last
+    new land is less than 6000 ticks (10 min) old. `beat {}`: a heartbeat (the land goes online). `join
+    {name?, tp?}` in the World: only for a key that has a land (rename, online, a new transport key).
+    Every land command of the World records the land's tick.
 - **Keeper inputs** (covered by the block signature only): `offline {id}` (a player's connection
   went away; also every player saved as online when a host starts).
 - **Block** `{v: 1, g, h, prev, from, to, rules, keeper, cmds, state, hash, sig}`: height `h` (block
@@ -372,10 +380,20 @@ hex), keys Ed25519 raw public keys (64 hex), signatures Ed25519 (128 hex), all t
   anchor hash when the chain starts from an old save), ticks `[from, to)` with `from` = previous
   `to` and `1 <= to - from <= TICK_HZ` (the keeper cuts at every whole second of world time),
   `rules` the rules version in force at `h`, `keeper` its public key, `cmds` in the order applied:
-  `{at, c, s}` (a land command and its signature) or `{at, i: {k, a}}` (a keeper input), `at`
+  `{at, c, s}` (a land command and its signature), in the World `{at, c, s, d}` for a `claim` (`d` = the
+  block keeper's signature over `"erafaber-draw:v1\n" + gid + "\n" + s`; the plot is the free plot, ascending
+  ids without the crater, at index of the first 6 bytes of SHA-256(`"erafaber-plot:v1\n" + d`) modulo their
+  count), or `{at, i: {k, a}}` (a keeper input), `at`
   non-decreasing in `[from, to)`: applied when the world was at tick `at`, before tick `at + 1`.
   `state` = SHA-256 of `"erafaber-state:v1\n" + canonical({rules, seq: {land: last seq},
-  world: snapshot({secrets: false})})` after tick `to`. `hash` = SHA-256 and `sig` = the keeper's
+  world: snapshot({secrets: false})})` after tick `to`. In the World `seq` also holds the World's chain
+  state, under keys no land key can take: `"~w"`: `{keeper, term, seed, pool, lastClaim}` (the keeper of
+  the head, the height of the first block of its term, that block's `prev`, the lands connected when the
+  term began plus the keeper, sorted; the tick of the last new land or null), `"~tp:<land>"`: the land's
+  transport key, `"~at:<land>"`: the tick of its last command, `"~b1"`: the hash of block 1 (set at the end
+  of block 2 from its `prev`; absent at heights 0 and 1). They change at a land command and at the end
+  of every block (after tick `to`, before the digest: a new term when the keeper changed or 60 blocks
+  passed; lands with no command for 600 ticks go offline; reclaimed lands leave). A solo chain has none. `hash` = SHA-256 and `sig` = the keeper's
   signature of `"erafaber-block:v1\n" + canonical(body)`, body = every field but `hash` and `sig`.
 - **Block limits**: at most 4000 entries (`MAX_BLOCK_ENTRIES`) and 8 MiB of block text
   (`MAX_BLOCK_CHARS`); a follower rejects a block beyond either. A keeper fills a block with land
@@ -389,9 +407,33 @@ hex), keys Ed25519 raw public keys (64 hex), signatures Ed25519 (128 hex), all t
   apply the entries with `at = t` (a failing command fails the same way everywhere) and tick. A block
   with a wrong form, link, tick range, rules version, keeper, clock, sequence number or signature
   is rejected; a block whose `state` differs from the computed one raises an alarm and is kept.
-- **One chain** `chooseBranch(a, b, {nowMs, t0, lands})`: a branch reaching a tick beyond now - t0
-  is out; then the branch with commands from more of the lands that existed at the fork; then the
-  higher last tick; then the lower last hash.
+- **One chain** `chooseBranch(a, b, {nowMs, t0, lands, rankOf?, closeTicks?})`: a branch reaching a tick
+  beyond now - t0 is out; then the branch with commands from more of the lands that existed at the fork;
+  then (with `rankOf`) the branch whose first block's keeper ranks lower; then the higher last tick, then
+  the lower last hash, except that with `closeTicks` > 0 and last ticks at most that far apart the FIRST
+  blocks are compared that way instead.
+- **The World's keepers.** Block 1 (an empty World): any key. Later blocks: a registered land (one with
+  `"~tp:<land>"`). The order of the next keepers: the term's `pool` sorted by SHA-256(`"erafaber-keeper-lot:
+  v1\n" + seed + "\n" + land`), ties by key.
+- **The World's messages** (relay link payloads, JSON with `t`; rooms and sizes: `docs/plan/stage2.md`
+  "The World's node"): `block {b}`, `cmd {c, s}`, `need {to, from, loc}` (main room); `hello {head}`
+  (`head`: null, or a returning node's `{h, hash}`), `roster {to, head: {h, hash, tick}, b1, keeper, lands:
+  [{land, tp}]}` (`b1` the hash of the sender's block 1 or null), `claim {c, s}`, `syncReq {to, from, loc}`
+  (open room); `snap {block, base: {height, tick, seqs, rules, snapshot}, blocks, first}`, `blocks {fork,
+  list, more, head}`, `nack {re: 'blocks' | 'snap', why, ...}` with `why` `'busy'` `{retryMs}` (over a
+  budget: ask again after it), `'notKept'` `{kept, head: {h, hash, tick}, b1, block}` (the sender keeps none
+  of the asker's `loc`: `kept` the height of its oldest kept block, `block` that block or null, `b1` its
+  block 1) or `'noMore'` `{head}` (it holds the newest of them and nothing after) (the asker's sync room).
+  `loc`: `[[height, hash], ...]`, newest first; `null` asks for a snapshot.
+- **The World node's store** (`sim/world-node.js`): `head {text, chain, first, liveAt}` (the world at the end of
+  a sealed block, `ChainNode.headData()`, the World's block 1 or null, the wall-clock ms when the node last
+  ran a block of the World, or null), blocks (also older than the chain's base: the history the node keeps
+  and serves, `commit({blocksBelow})`), checkpoints;
+  `scripts/world-node.mjs` `dirChainStore`: `head.json`, `b/<height>.json`, `s/<height>.json`; a chain set
+  aside in `aside-<ms>-<n>/` (the same three, and `why.json` `{at, block1, height, why, kind, hash?,
+  failed?}`, `kind`: `'otherBlock1'` (another block 1 than the pin), `'tooFarBehind'` (beyond every land's
+  history: the node started over), `'startOver'` (the player's button), `'replaced'` (no pin: given up whole
+  for a World founded apart)); the newest 3 are kept.
 - **Export** (`ChainNode.exportChain()`, `window.__game.chain.exportBlocks()`):
   `{format: 'erafaber-chain', v: 1, genesis, id, keepers, upgrades: [{v, height}], base: {height, hash,
   tick, state, seqs, rules, snapshot: JSON text without AI secrets, or null for the genesis world},

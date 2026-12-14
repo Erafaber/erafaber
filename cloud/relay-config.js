@@ -24,9 +24,14 @@ export const roomIdOf = (name) => sha256Hex(`erafaber-room:v1\n${name}`);
  */
 export const CLOUD = Object.freeze({
   maxConnections: 256,            // all addresses together (24 lands, watchers; 100 tabs fit)
-  maxConnectionsPerSource: 16,    // one address (IPv4) or one /64 (IPv6): a household, a small NAT
-  maxConnectionsPerPrefix: 32,    // one IPv6 /48 (prefixOf): a delegated home /56 or a site cannot take every place through its many /64s
-  connectBurst: 20, connectPerSecond: 0.5,   // new connections per source (the link backs off 1, 2, 4 ... 30 s)
+  // one address (IPv4) or one /64 (IPv6): a household, a school or an office behind one NAT, where
+  // every land of the World and 16 watchers may sit (world-node: the World's 24 lands behind one
+  // address must not be refused, or the refused tabs move to the reserve; was 16). The memory
+  // bounds below rest on maxConnections only, so they hold; 7 addresses (was 16) can now fill the
+  // relay, which then reclaims idle places (reclaimIdleMs) as before.
+  maxConnectionsPerSource: 40,
+  maxConnectionsPerPrefix: 64,    // one IPv6 /48 (prefixOf): a delegated home /56 or a site cannot take every place through its many /64s (was 32)
+  connectBurst: 48, connectPerSecond: 0.5,   // new connections per source: all 40 places at once, then one per 2 s (the link backs off 1, 2, 4 ... 30 s; was 20)
   maxPendingBytes: 1024 * 1024,   // frames of one connection waiting to be handled (the link sends at most 1 MiB burst)
   maxPendingTotal: 32 * 1024 * 1024,         // all connections together
   // frames the object has sent and the client has not read yet (WebSocket bufferedAmount). workerd
@@ -78,6 +83,10 @@ export function cloudLimits({ genesis, bits, openRooms = [] }) {
     // and its largest event is about 23.3 KB on the wire (RELAY_PROTO.PIECE_BYTES sealed, base64)
     maxSubscriptions: 2,
     maxFilters: 4,
+    // values per filter list: a World link lists the 24 lands' transport keys, at most 64 keys heard in
+    // rosters (sim/world-node.js), its own, and a few rooms; 1000 (RelayCore's default) let idle
+    // connections make every event cost 3 times more to match (BACKLOG, filter size). world-node.
+    maxFilterValues: 128,
     maxMessageBytes: 40 * 1024,
     maxContentChars: RELAY_PROTO.MAX_CONTENT_CHARS,
     maxSources: 10000,

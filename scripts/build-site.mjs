@@ -18,6 +18,7 @@
 // ERAFABER_RESERVE_RELAYS (comma lists); --no-own-relay (or ERAFABER_OWN_RELAYS=none) for a site with
 // the reserve only. wss:// URLs only, ws:// only to a loopback address, or a path on the site's own
 // origin ("/relay").
+// The pin of the World's block 1 (SITE.worldBlock1, null until the World is founded) is copied too.
 // The World's open rooms (SITE.relayOpenRooms in client/site-config.js: room names, "{genesis}" for
 // the World's genesis id) are copied into site-config.js too: the relay function reads them there.
 // The proof of work of open rooms (sim/relay-work.js; NOTES.md "Proof of work"): site-config.js gets
@@ -91,6 +92,9 @@ for (const d of ['client', 'sim']) {
 const { SITE: SOURCE_SITE } = await import(new URL('../client/site-config.js', import.meta.url).href);
 const g = SOURCE_SITE.genesis;
 if (!g || !Number.isSafeInteger(g.seed) || !Number.isSafeInteger(g.t0) || !/^[0-9a-f]{64}$/.test(g.rules)) fail('client/site-config.js: bad genesis constants');
+// the pin of the World's block 1 (null until the World is founded): copied as it is
+const worldBlock1 = SOURCE_SITE.worldBlock1 ?? null;
+if (worldBlock1 !== null && !(typeof worldBlock1 === 'string' && /^[0-9a-f]{64}$/.test(worldBlock1))) fail('client/site-config.js: worldBlock1 is the hash of block 1 (64 hex) or null');
 // the relays: own first, then the public reserve
 const { DEFAULT_RELAYS } = await import(new URL('../client/relay-link.js', import.meta.url).href);
 const argList = (name) => process.argv.flatMap((a, i) => (a === name && process.argv[i + 1] ? [process.argv[i + 1]] : []));
@@ -138,6 +142,7 @@ fs.writeFileSync(path.join(OUT, 'site-config.js'), `// written by scripts/build-
 export const SITE = {
   mode: 'static',
   genesis: { seed: ${g.seed}, t0: ${g.t0}, rules: '${g.rules}' },
+  worldBlock1: ${JSON.stringify(worldBlock1)},
   relays: ${JSON.stringify(relays)},
   relayWork: ${JSON.stringify(relayWork)},
   relayOpenRooms: ${JSON.stringify(openRooms)},

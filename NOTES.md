@@ -451,7 +451,7 @@ Formats in `SPEC.md` "Chain", the interface in `docs/plan/stage2.md` "The chain"
   directly, so the answer never changes state outside the chain. A tool missing from
   `READ_ONLY_TOOLS` is recorded whole: always safe. Chat is not a command (it changes no state).
   Going offline is a keeper input `offline {id}` (nobody is there to sign it); presence by
-  signed heartbeats is for `one-world`.
+  signed heartbeats is for `one-world` (done by `world-node`: `beat` commands, "The World's node").
 - **Failing commands are recorded and re-run.** A command that throws may already have changed
   something (`callTool` touches first); every node applies it and gets the same error. Arguments are
   applied in canonical form (`normalize`) by the keeper and by followers alike, so key order and
@@ -1071,7 +1071,8 @@ delivery runs only in Wrangler's local mode. Publishing is delivery `deploy`, by
   where no tab of the own relay listens (the reserve is wanted only while the tab's own relay is not
   serving), and keeps retrying `/relay` (each retry a Worker request and a Durable Object request). It is
   then in another room than the players on the own relay. `one-world` must handle it: tell the player, or
-  have tabs on the own relay also listen on the reserve.
+  have tabs on the own relay also listen on the reserve. (Since `world-node`: the keeper bridges the reserve
+  and the per-address bound is 40: "The World's node".)
 - **The client's address.** Cloudflare sets `CF-Connecting-IP` to the client's address when no Worker
   subrequest is involved [L]; the Worker reads that header ONLY. `CF-Connecting-IPv6` is set by Cloudflare
   only for a zone with Pseudo IPv4 in "overwrite" mode [L], which a workers.dev address does not have, so
@@ -1212,3 +1213,574 @@ delivery runs only in Wrangler's local mode. Publishing is delivery `deploy`, by
   with telemetry off, a temporary `--persist-to`, `127.0.0.1`, inspector on a free port. Local mode
   still fetches Cloudflare's public `request.cf` sample when it starts (seen in `request.cf`); it changes
   nothing in any account.
+
+## The World's node (`sim/world-node.js`, `sim/world-chain.js`, `scripts/world-node.mjs`; delivery `world-node`)
+
+The contract is `docs/plan/stage2.md` "The World's node"; the decisions behind it, `docs/DESIGN.md` "One
+world, one continuous map", "The network" and "The test phase of the World". No page: `one-world` puts
+the page on it. Nothing was published; no WebRTC anywhere (the node talks only through `RelayLink`).
+
+- **Where things are.** `sim/world-chain.js`: the World's chain rules as a POLICY that `sim/chain.js`
+  applies when its genesis is the World's (who may sign, the World's commands, the end of a block, the
+  draw, the keeper order). `sim/world-node.js`: the node (rooms, messages, roles, sync, forks, storage,
+  what the page reads). `sim/` imports nothing from `client/`: the caller passes `RelayLink` and
+  `relayProvider`, the keys and the store, so the module runs unchanged in Node, a page and a worker.
+  `scripts/world-node.mjs`: one node in a Node process and the directory store. `sim/chain.js` gained
+  only hooks (`policy`, `keeperOk(pub, height, seqs)`, the claim's draw signature `d`, `chooseBranch`'s
+  `rankOf` and `closeTicks`, `branchActivity`); a solo chain runs exactly as before (all 18 chain tests
+  and the `chain` scenario unchanged).
+- **The World's chain state rides in the sequence map** (`ChainNode.seqs`) under keys no land key can
+  take (`~w`, `~tp:<land>`, `~at:<land>`). That map is already saved, checkpointed, digested by every
+  block and restored everywhere (heads, checkpoints, snapshots, `adoptBranch`'s scratch node), so the
+  World's state needed no new field in any of those paths; a solo chain has no such key, so its digests
+  are unchanged. `~w` is replaced, never mutated (copies of the map share it).
+- **Genesis.** `{...SITE.genesis, name: 'world'}`, as the cloud relay already computes it. `t0` stays the
+  site's 2026-01-01 (changing it would change every solo world's genesis): the clock rule ("no block
+  beyond the real time since t0") is kept, but the World's tick is far behind real time since t0 (the
+  World sleeps), so it does not stop a keeper that runs the world faster than real time; honest keepers
+  run at real time (bounded catch-up of 5 s). Residual, below.
+- **Rooms.** One closed main room (blocks, commands, requests among registered lands), one open room
+  `erafaber:world:{genesis}:open` (now in `SITE.relayOpenRooms`: hello, roster, claim, snapshot request),
+  and a closed sync room per node for answers to it (a 1.4 MB snapshot goes to the one subscriber that
+  asked, not to every tab). The keeper's roster is also sent in the open room every 30 s: it is how a
+  node on another branch, whose land keys nobody accepts, sees the World. Two links with one land key in
+  one room make each other's messages replays at every receiver (the link's replay window is per room
+  and land, numbered from each link's start time): `one-world` must run one node per land per browser
+  (a Web Lock, as the solo game does). **One node's own links share one counter per room**
+  (`RelayLink` option `seqs`, a Map the node gives all its links). Found in verification (the `world`
+  scenario's Worker stop and start, and reproduced in a test): while the own relay was down, every
+  link was on the reserve, where the keeper's bridge also published; receivers took the bridge's
+  numbers (started later, so far higher) and, once the relay was back, dropped every event of the
+  keeper's primary link as a replay. The keeper fell silent to them, they took over one after the other
+  and the World forked for good. With one counter the two links' events interleave within the window.
+- **"Nobody is there".** No roster within 8 s (+ 0 to 2 s at random, so nodes started together rarely
+  found together) on the own relays, then none within 8 s more on the reserve (a temporary reserve link,
+  the probe; its operators then see the address once: the page must say so), and no saved chain. Then
+  block 1 holds the founder's claim at tick 0. A node with a saved chain never founds: it waits 8 s for
+  a keeper and then continues its chain. **Only time while a relay serves the link counts, and a relay
+  that starts serving gets a hello at once** (found in review: a tab the own relay refused published its
+  hellos at 0, 2 and 4 s while its link reached no relay, since the link uses the reserve only after 5 s
+  and the provider sends an event only to relays in use; it then decided at 8 to 10 s that nobody was
+  there and wrote a block 1 of its own beside the real World). Now the wait starts with the first hello
+  that went out on a serving relay; a relay newly serving restarts the hellos at 0, 2, 4 s (at most 4
+  times, for a flapping relay). A node no relay serves at all waits (it could only start a World nobody
+  else can reach; `info().via.serving` says it). The probe's wait counts the same way and gives up 10 s
+  after it when the reserve never served (the reserve is down: the own relays decided). A node that
+  heard a roster in the last 2 minutes never founds (found in review: below, "a liar").
+- **Founders that started together, and a lone World.** Each founder's World is a branch that parts at
+  the genesis. They meet through the rosters; every node keeps its branch's block 1 (founders hold it;
+  a snapshot carries the sender's, signature checked), so a node knows when two branches part at the
+  genesis even after it synced from a snapshot (found in testing: a spectator that synced from a founder
+  who then lost the race stayed on the dead branch). At the genesis no land existed, so the activity count
+  is 0 on both sides and the next criterion decides. `chooseBranch` compares last ticks, which two live
+  branches compared by each side at a different moment each see in their own favour (found in testing:
+  two founders each kept their own); with `closeTicks` (one minute) the node compares the FIRST blocks
+  when the heads are close, which never change, so both sides decide alike. **Item 6, a node with no saved
+  chain alone while the World exists elsewhere** (a relay down, or the World's tabs on the reserve): it
+  writes block 1 of a second branch. When a holder of the real chain returns, they meet through the
+  rosters. The branches part at the genesis, where there were no older lands, so "recent activity from more of
+  the older lands" is 0 to 0 and the higher last tick wins: the World that has run longer, which is the
+  real one (it has run for hours; the lone one for the minutes until they met). The lone side
+  holds its whole branch, applies the rule and moves to the real World by its snapshot; it loses
+  everything of its branch (its land, every block; `branch.whole`). The real World's nodes no longer hold
+  its first blocks: they keep their chain and report `deepFork` if they cannot evaluate. **A chain is
+  given up whole only while it is young: at most 10 minutes of world time** (`WHOLE_SWITCH_TICKS`, for a
+  genesis fork met by blocks or by a snapshot). Found in review: nothing at the genesis can be checked
+  (block 1, the ticks and the first blocks are whatever the sender signs with a key of its own), so a
+  stranger's fabricated World with a higher tick replaced any live World. An older chain that meets
+  another block 1 keeps its own and reports `deepFork` (`forkHeight: 0`); the page of `one-world` must say
+  that another World was met and offer the player the move (by hand). So a lone World that ran more than
+  10 minutes before it met the real one stays apart until its players move; a residual of the phase.
+  A stranger can still replace a World in its first 10 minutes (residual, below). **All of this is now
+  the NO-PIN rule only** (the World before the maintainer founds it, and test Worlds): the maintainer
+  rejected two Worlds coexisting; with block 1 pinned in the site there is no World founded apart, no
+  whole switch and no manual move (below, "Block 1 is pinned").
+- **Keeper rotation.** A term is 60 blocks. The next keeper is drawn when the term BEGINS (its pool:
+  the lands with a command in the last 30 s, plus the keeper; its seed: the hash of the block before
+  the term), so it is known 60 s ahead and nobody in the term can change it. How much a keeper can bias
+  the draw, precisely: the keeper of a term made the last block before the next term began, so by trying
+  variants of that block (its own lands' commands in or out, others' commands censored) it chooses,
+  among the lands connected then, who keeps after the NEXT keeper; it cannot choose who keeps after
+  itself. Any land can also take over at any time (below), forcing a fork that the branch rule settles.
+- **Validity of a keeper: any registered land** (any key in an empty World). The first version refused a
+  keeper past its term unless the lot drew it; the sleep-and-wake test found the deadlock: a World whose
+  last keeper left at the end of its term could be woken only by the drawn successor. A keeper's silence
+  cannot be proven on the chain, so the rotation is enforced by the honest nodes (a keeper hands over
+  after its term unless drawn again; the drawn successor takes over at once, `_mayKeep`) and by the branch
+  rule's new tie-break (`rankOf`: at equal activity the branch whose first keeper ranks first wins: the
+  keeper within its term, then the lot's order, a keeper past its term without the lot last).
+- **Silence and takeover.** A follower that got no block for 3 s takes over if it is first in the
+  term's order (the silent keeper skipped); each next candidate waits one second more; lands outside the
+  pool after them; a node on the reserve (refused by the own relay) after every other land, since its
+  blocks would reach only the reserve. A new keeper cuts its first block after one tick, so the others
+  learn within about 200 ms that the role is taken (found in testing: two candidates one second apart
+  both took over because a full first block arrived later than the second's wait). Measured in the test
+  (3 nodes, keeper killed without handing over): the first block of the new keeper 3.1 s after the
+  silent keeper's last block, in two runs (bound in the test: 3 s + 1 s x rank + 2.5 s).
+- **Commands in flight across a rotation.** Found in testing: a follower's command that went to the old
+  keeper after its last drain was lost when a later command of the same land reached the new keeper
+  first (sequence numbers then made it "old"); and a new keeper's own pending commands were overtaken by
+  its newer ones. Now: a node keeps its commands until a block holds them, resends them every 3 s and at
+  once when the keeper changes; a new keeper applies its own pending commands first, in order; a keeper
+  holds a land's command that skips a sequence number for up to 2.5 s for the missing one. Tested: three
+  lands sending a command every 120 ms over four terms of 5 blocks (2 to 4 keeper changes); every one of
+  the 408 to 453 commands (two runs) is in a block exactly once.
+- **The land draw.** A claim is the newcomer's signed command; the keeper signs the claim's signature
+  (`d`, in the block, checked by everyone) and the plot is drawn from `d`. The claimant cannot predict
+  the keeper's signature; the keeper cannot grind it (Ed25519 signatures are deterministic): it can only
+  refuse or delay the claim (censorship, accepted), or collude with the claimant, who can then grind its
+  own claim (name variations) against the keeper's key and pick its plot. Randomness from players only.
+  A keeper drops a claim that would fail (full, too early, a key with a land) instead of recording it.
+- **Lands and spectators.** 24 lands, one per 10 minutes of world time (the chain state's `lastClaim`).
+  A node with no land watches and claims when it may (`autoClaim`); `info().spectator` says why
+  (`full`, `wait` with the tick and the milliseconds, `claiming`). The World's `claim` puts the player on
+  the drawn plot through `World.join` with the plot choice shadowed for that one call (`sim/world.js`
+  is not this delivery's; a `plotId` option of `join` would be cleaner: BACKLOG). An owner who returns
+  with its land key gets its land back (the land is on the chain); a new transport key is registered by
+  `join {tp}`, sent in the open room because nobody listens to the new key yet. Lands the world reclaims
+  after a long absence leave the registry (an abandoned plot returns to the draw).
+- **Presence.** Every land command records its tick; a `beat` every 10 s. At the end of each block a land
+  silent for 60 s of world time goes offline, a rule every node runs (no keeper input, so a keeper
+  cannot declare others offline); with `TRUCE.OFFLINE_S` (60 s) the land enters truce 120 s after its
+  last heartbeat, as DESIGN says.
+- **Newcomer sync, and what is checked.** The newcomer asks a land that answered its hello, at random
+  and the keeper last (the keeper's link is the busiest: BACKLOG "one send queue"), for a snapshot: the
+  world at the end of a sealed block S, block S, the blocks after it, block 1 if the sender keeps it.
+  Checked: block S's hash and keeper signature, that its keeper is the snapshot's keeper, the snapshot's
+  state hash against block S, then every later block in full (keepers, signatures, re-run, state hash).
+  Not checked: that block S's history is the real World's. A refused snapshot (a liar, found in review)
+  marks its sender tried and the next land that answered is asked at once; when every one was tried and
+  the World was heard in the last 2 minutes, they are asked again (at most once per 10 s, with a hello),
+  and the node never founds: before, it went back to looking, the honest lands' 10 s roster limit left
+  it unanswered and it wrote a block 1 of its own. **What a liar can show a fresh tab**: a whole
+  consistent World of its own making (its own lands and keys, any state), for as long as the tab hears
+  nobody else; once honest nodes' blocks or rosters reach it, the branch rule applies. A keeper serves
+  snapshots from its last block-end snapshot (at most 5 s old) plus the blocks after it.
+- **The cost a stranger can impose.** Per node: one snapshot per 15 s in all, one per asker per minute;
+  a roster per asker per 10 s; a page of blocks (300 blocks, 1 MiB) per asker per 0.3 s. Before that, the
+  link's proof of work and stranger budgets. So one node sends at most about 100 KB/s of snapshots to
+  strangers whatever they do (1.4 MB per 15 s).
+- **Sleep and wake; storage.** A World node saves only a world at the END of a sealed block (a keeper's
+  block-end snapshot taken at the cut, a follower's world between blocks), never unsealed drafts: a
+  World chain refuses `pending` at start-up, since a keeper that returns with drafts would sign blocks
+  that compete with what others made meanwhile. A keeper that stops cuts, seals and publishes its open
+  block first. The store (`head {text, chain, first}`, blocks, checkpoints) is `openChainStore`'s shape;
+  restore starts from the oldest checkpoint the kept blocks lead from, else the genesis (else from the
+  head; older saved blocks are the history the node serves: "Returning to the World") and re-runs the
+  blocks saved after the head snapshot. Tested: all leave, the keeper's node returns
+  alone and its next block links to the saved head at the saved tick; a follower returns and catches up
+  from its own chain (no snapshot); an owner who lost its storage gets its plot back.
+- **One chain.** A block that does not extend the head makes the node ask its sender with a locator
+  (head and 15 before, then 2, 4, 8 ... apart, and the base; found in testing: a sparser locator missed
+  the common block of a peer that had synced recently). The answer's common prefix is dropped (found in
+  testing: comparing two branches that still included their common blocks always tied, so the losing
+  keeper never yielded), then `chooseBranch` with the lands registered at the fork, `rankOf` (the World's
+  state after each block is kept for the window: rebuilt for the blocks of an adopted branch through
+  `adoptBranch`'s `onBlock`, started again at a snapshot's block or a restored head; found in
+  verification: states kept from an abandoned branch gave two sides different ranks, so each kept its
+  own branch and the World stayed split) and `closeTicks`; the loser moves by itself and the
+  store is rewritten (`_resaveAll`). Bound: forks deeper than 1200 blocks (20 min) or than the kept history
+  are not followed (`deepFork`, the node keeps its chain). A node that holds a chain never moves to a
+  snapshot (see "Returning to the World"; found in review of an earlier round: one roster and one forged
+  snapshot from a key that never held a land replaced the chain, the land and the store of every live node
+  in 0.2 s, and three rounds of patching the catch-up by snapshot each left a takeover).
+  Tested: a split over two relays (3 lands against 2) healed: the two moved to the larger side's branch,
+  losing their last 6 s (7 blocks, 9 to 11 of their own commands; two runs), the three lost nothing, one
+  chain after.
+- **The partition the cloud relay can cause.** Chosen: the keeper bridges (`bridge: 'keeper'`, the
+  default): while it keeps the World and the own relay serves it, it also listens and publishes on the
+  reserve relays through a second link, so a tab that the own relay refused or reclaimed (it is on the
+  reserve) keeps hearing blocks and rosters and reaches the keeper with its commands and claims. Not
+  chosen: every node listening on the reserve (every player's address to the reserve's operators all
+  the time, and every event on two networks); the relay function bridging on its side (the better long
+  term fix, `cloud/worker.js` is not this delivery's: BACKLOG). The price: the keeper's address is seen by
+  the reserve's operators during its terms (the page must say so in `one-world`; `bridge: 'never'`
+  turns it off, and then a refused tab forks off and loses its minutes when it returns). Measured in the
+  test (3 lands, a beat a second each, a roster every 1.5 s, one dev relay as the reserve): 1.6 events and
+  about 4 KB of event content a second through the keeper's bridge link (two runs), nothing for other
+  nodes. A reserve link (the probe, an ex-keeper's bridge) is kept only while the World's blocks reach the
+  node through it and NOT through the primary link (no block on the primary for 10 s): found in review,
+  a bridging keeper publishes every block on the reserve, so counting those kept every probe and old
+  bridge open for good (two links, twice the traffic, the address shown to the reserve all the time).
+  The link publishes each event to every relay of the reserve: with its four relays about 6.4
+  events and 16 KB a second leave the keeper's tab; at the real numbers (a beat per 10 s, a roster per
+  30 s) mostly one block a second: an estimate, not measured, of 4 events and 5 to 10 KB a second for a
+  quiet World. The cloud relay
+  now admits 40 connections per address (was 16), 64 per /48 (was 32), 48 new connections at once per
+  address (was 20): 24 lands and 16 watchers behind one address; `maxConnections` (256), on which every
+  memory bound rests, is unchanged, so they hold; 7 addresses (was 16) can fill the relay, which then
+  reclaims idle places as before. `maxFilterValues` 128 in `cloudLimits` (was RelayCore's 1000): a World
+  link lists at most 24 lands, 64 keys heard in rosters, its own key and a few rooms; the test checks a
+  keeper of 24 lands stays within it.
+- **Residuals of the test phase, in plain words.**
+  - *What a keeper can do in its 60 s*: leave out, delay or reorder any order (a delayed order expires
+    after 60 s); refuse or delay a claim; with a colluding newcomer, choose that newcomer's plot; choose
+    who keeps after the next keeper (above); run the world faster than real time (the clock rule binds
+    only against t0, a year back); and, being able to take over at any time, start a branch that the
+    rule settles by activity, then rank. It cannot forge an order of another land, give itself items
+    the rules do not give (every node re-runs the blocks; a different state hash is an alarm, not yet a
+    vote), or change the past beyond what the branch rule lets it win.
+  - *What a liar can show a fresh tab*: a whole false World, consistent with its own keys, until the tab
+    hears honest nodes (above).
+  - *A young World* (NO PIN only, superseded by the pin below): in its first 10 minutes of world time, a stranger can replace it on every node by a
+    fabricated World with another block 1 (nothing at the genesis can be checked); later, a node keeps
+    its chain and the page is told (`deepFork`).
+  - *Not followed up*: a new keeper does not add the 3 to 4 s of a takeover to world time, so a World
+    with failing keepers falls behind real time (measured in review: 9 takeovers in 36 minutes, 0.983 game
+    seconds per wall second); BACKLOG.
+  - *Many lands by one person*: keys are free; one person can claim a land every 10 minutes (all 24 in
+    about 4 hours of world time), then hold the majority of activity in the branch rule, of the keeper
+    pool and of the draw. Nothing in this phase prevents it.
+  - *Branches*: a competing keeper can copy another branch's signed commands into its own (BACKLOG
+    "Commands not bound to a branch"), so the activity count can be gamed within the kept history.
+- **What `one-world` must still do.** The page on this node: create it in the tab's worker with the
+  player's land key (`client/identity.js`) and a transport key kept with the World, an IndexedDB store with
+  this shape (`openChainStore` plus `head.first`), and one node per land per browser (a Web Lock); route
+  the player's commands and the AI helper's tool calls to `node.submit` (through `GameHost({ledger})`,
+  whose ledger becomes the node's chain: `submit`, the outgoing commands, the read-only tools answered
+  locally); show `info()`: own relay or reserve (and that the reserve's operators then see the address;
+  that while keeping, the keeper's bridge exposes it to them), the role, lands taken and when the next
+  opens, why the player watches, a branch switch and what it lost, a deep fork, the test-phase facts
+  (`TEST_PHASE_FACTS`); insist on the identity export when the land is claimed; stop showing private or
+  practice worlds (the site shows only the World). With the pin: pass `SITE.worldBlock1` as `pin`; show
+  `info().waiting` (the World is asleep: waiting for a player who holds it) and `info().setAside` (a
+  saved World of another block 1 was kept aside); give the IndexedDB store a `setAside(why)` that keeps
+  the old chain apart (without it the node drops its blocks); there is no "move to the other World"
+  button any more (a `deepFork` with `forkHeight: 0` happens only with no pin). Returning
+  (`docs/plan/stage2.md` "Returning to the World"): show `info().behind` (catching up: orders wait,
+  `submit` is refused meanwhile), `info().tooFarBehind` (started over like a new tab, or kept because it ran
+  the World a moment ago, with the lands heard and whether each is a land of its chain), a "start over"
+  button (`startOver()`, its `{ok, why}`), `deepFork` with `peerIsLand`; the IndexedDB store must keep blocks
+  below the chain's base (`commit({blocksBelow})`) and its `setAside` must throw when it fails.
+- **Tests** (`test/world-node.test.js`, about 80 s, its tests side by side, each with its own dev relays
+  and every wait on a condition): see the contract's list. Run twice in a row and under the full suite
+  without a failure. Not measured: public relays, browsers, 24 real nodes at once (24 lands are made by
+  one keeper accepting 23 signed claims), Cloudflare's network.
+
+### Block 1 is pinned (the maintainer's decision; delivery `world-node`)
+
+- **The decision.** The previous fix round let a World older than 10 minutes keep itself when it met a
+  World founded apart, with a move by hand on the page, because nothing at the genesis can be checked.
+  The maintainer rejects two Worlds coexisting. So block 1 is founded ONCE, by the maintainer at
+  publication, and its hash is written into the site: `SITE.worldBlock1` in `client/site-config.js`,
+  next to `SITE.genesis` (the genesis says what block 1 starts from, the pin says which block 1 it is),
+  `null` until then, copied into `dist/site-config.js` by `scripts/build-site.mjs` (it refuses anything
+  but null or 64 hex). The page passes it to `WorldNode` as `pin`.
+- **With a pin, a node never writes block 1.** A node with no saved chain that finds nobody (the same
+  looking as before, own relays then the probe) waits: `phase`/`role` `'waiting'`, `info().waiting.why`
+  "the World is asleep: waiting for a player who holds it", event `waiting`. It closes the probe and says
+  hello at most once per `WAIT_HELLO_MS` = 30 s on its primary link: one small event (with its proof of
+  work) per 30 s per waiting tab, within the stranger budget every receiver already gives (12 events,
+  then one per 30 s); measured in the test at a 1 s test interval, 5 hellos and 5 events in 6 s, nothing
+  else. A holder that returns takes over after `FIND_WAIT_MS` and sends its roster in the open room at
+  once (`beaconAt` reset at `_keeperStart`): the waiting node hears it and syncs as any newcomer.
+- **What ties a chain to block 1.** A snapshot at height h does not contain block 1, and carrying the
+  whole history (a block a second) is out of the question. So the World's chain state now holds `'~b1'`,
+  the hash of block 1, set at the end of block 2 from its `prev` (`sim/world-chain.js` `endBlock`): every
+  later state digest commits to the block 1 its chain descends from, under the signature of the block's
+  keeper, with no new field in any message or store (the sequence map is already saved, digested and
+  restored everywhere). Rosters now carry `b1`, the sender's block 1. Every receive path refuses what
+  STATES another block 1 before other work (`refused.otherBlock1`): a roster (before it counts as an
+  answer to someone, before its lands are listened to, before its sender is asked), a block of height 1,
+  a page of blocks from the genesis, a snapshot (block S = block 1 with another hash, `'~b1'` another or
+  missing, another `first`). What a snapshot states is then checked by the existing checks (block S's
+  hash and signature; the state digest, which covers `'~b1'`).
+- **Established nodes.** Their chain holds the pinned block 1 (checked at start). They move only by
+  blocks that connect or to a branch that leaves a block they hold (so the same block 1); never by a
+  snapshot ("Returning to the World" below). A fork at the
+  genesis is refused outright; `WHOLE_SWITCH_TICKS` and the `forkHeight: 0` manual move do not exist with
+  a pin. Two honest nodes can never be in different Worlds, only on branches of one chain.
+- **A saved chain of another block 1** (a tab that played a test or pre-pin World, or that a liar once
+  fed): `savedBlock1(loaded)` reads the head's `'~b1'`, `head.first` and a saved block 1 (they must agree;
+  none or a disagreement counts as "not tied"). Not the pin: it is not continued and nothing of it is
+  re-run; the store's optional `setAside(why)` keeps it apart (the directory store moves it into
+  `aside-<ms>/` with `why.json`; the memory store into `store.aside`; a store without it has its blocks and
+  checkpoints dropped so they never mix with the World's), `info().setAside` and event `setAside` report
+  it, and the node starts fresh (syncs into the pinned World, or waits).
+- **No pin** (`null`): founding works as before, so the maintainer can write block 1 and tests keep
+  running (every test World made with `--test-*` or a test's own genesis has none unless given). The
+  young-chain rule stays for that case: Worlds founded apart settle while the losing one is under 10
+  minutes old, else `deepFork` `forkHeight: 0`. It is only for the time before the pin and for tests.
+  `scripts/world-node.mjs`: `--pin HASH`, `--pin-from DIR` (a founded node's directory, `dirBlock1`); on the
+  site's World the pin is `SITE.worldBlock1` and `--pin` must equal it once set; a node that writes block 1
+  prints `{"event":"founded","block1":...}` and the hash on stderr.
+- **Old saves.** `'~b1'` changes the World's state digests from block 2 on: a World chain saved before
+  this change re-runs with a state hash alarm at block 2. No World was published; test saves are
+  throwaway.
+- **Residuals, in plain words.**
+  - *With everyone who holds the chain offline, a newcomer cannot play*: it waits (and is told so) until
+    one of them returns. Nobody can start the World again in the meantime.
+  - *If every holder is lost for ever* (all stores cleared), the World is lost. Only a new site
+    configuration (a new pin, founded again by the maintainer, and a new build) can start another; every
+    tab of the old one would then keep its chain aside.
+  - *What a fresh node still cannot verify*: that block S of the snapshot it is given really descends
+    from the pinned block 1. `'~b1'` is what block S's keeper signed; a liar with a key of its own can sign
+    a fabricated state that states the pin, and a fresh tab that hears only the liar follows it. With a
+    pin it STAYS on it: there is no whole switch any more, so when it later hears the real World it
+    only reports `deepFork` (the fake chain and the real one share no block). DESIGN accepts the false
+    first snapshot; what `one-world`'s page does: offer "start over" (`startOver()`: the chain set aside,
+    the keys kept, sync again) when `deepFork` is reported. A new node now prefers, among the best-named
+    lands, one whose roster head is on the chain whose live blocks it receives ("Returning to the World").
+  - *A returner too far behind every land's history*: it starts over as a new node, with that same
+    residual ("Returning to the World"). What nobody accepts is anything that states another block 1.
+- **For the `deploy` delivery: the founding ceremony.** (1) Before the first publication, with
+  `SITE.worldBlock1: null`, the maintainer founds the World once: a node of the site's World (the page's
+  tab, or `scripts/world-node.mjs` with no `--test-*` flag) finds nobody and writes block 1; the runner
+  prints `{"event":"founded","block1":HASH}` (and "block 1 = HASH" on stderr; a tab shows `info().block1`).
+  The founding node's store must be kept: it is the World's only holder until others join (the runner's
+  `--dir` is in the OS temp directory: keep the node running, or found from a tab). (2) HASH is written
+  into `client/site-config.js` `SITE.worldBlock1`. (3) The site is rebuilt (`npm run build:site`, which
+  copies the pin into `dist/site-config.js`) and published. Nobody else can reach the site before the pin
+  is in, so no other block 1 can exist among players: a site published with `null` would let the first
+  visitors found Worlds apart.
+
+### The keeper's life, and the catch-up it first had (fix round of `world-node`)
+
+- **What was wrong.** (1) A follower refreshed `lastBlockAt` on ANY block of the keeper of the moment above
+  its head, before checking it. A keeper that stopped cutting and published unsigned "gap" blocks every
+  0.4 s was never replaced; each follower asked it for the gap and it answered with a snapshot it
+  fabricated and signed (the pin in `'~b1'`, itself the keeper, every other land unregistered, sequence
+  numbers + 1000). (2) `_continues` took that snapshot: it asked only that sender and signer were
+  registered, that the node had run nothing for 3 s, ticks and sequence numbers. Every follower's chain,
+  land and store were replaced, and the World died (reproduced; the fake survived a restart).
+- **The keeper's life is a block that was RUN.** `lastBlockAt` is set only by `_onChainBlock` (a block that
+  extended the chain after every check), by a snapshot or branch that was checked and followed, and by the
+  node's own acts (hand-over, `setRelays`). A gap or fork block is dropped while a request is out, else its
+  hash and keeper signature are checked before its sender is asked (`refused.busy`, `refused.badBlock`):
+  garbage costs a parse and at most one hash and one signature check per 4 s, and a keeper that sends only
+  garbage is silent and replaced (test: within 3 s + 2 ranks + 3 s; measured 3.0 s).
+- **The catch-up by snapshot of this round** (a node beyond the others' kept history took a snapshot once
+  the other registered lands vouched for its block S; with one other land online, a returner took it on
+  that land's word alone) was patched in three rounds and each review found new takeovers in it. It was
+  removed: see "Returning to the World" below.
+- **The waiting tab keeps the reserve.** A waiting node now keeps (or opens) a link to the reserve and says
+  hello on both links at most once per 30 s each: a holder that the own relay refused lives on the reserve
+  only and the two never met (reproduced: "NOT JOINED after 60 s"; now joined in about 7 s at a 1 s test
+  interval). Cost: one more open connection per waiting tab, one small event per 30 s on the reserve, and
+  the reserve's operators see the waiting tab's address: a new `TEST_PHASE_FACTS` line, and `one-world`'s
+  page must say it. The `world` scenario's "no reserve link while waiting" check became "a reserve link
+  carrying at most as many hellos": the old check asserted the bug.
+- **No pin: rosters bounded.** Any roster set `worldHeardAt`, so a stranger sending rosters (and never a
+  snapshot) stopped the first founding for ever. Now rosters hold a node back from founding for at most
+  `HEARD_BLOCK_MS` = 4 min in all; after that a looking node ignores rosters for founding and founds (a
+  real World met later settles by the young-chain rule). With a pin nothing changes (it never founds).
+- **Newcomer candidates capped.** At most `MAX_CANDIDATES` = 8 lands to ask; each scored by how many
+  other senders' rosters name it (the World's lands name each other; a stranger's key is named only by its
+  own other keys); a better-named land replaces the least-named one not asked yet, lands refused while
+  the list was full are reconsidered when a roster names them; the best-named non-keeper is asked first.
+
+### Returning to the World (the maintainer's simplification; delivery `world-node`)
+
+- **The decision, and why.** Three fix rounds patched the path by which a node that already holds a
+  chain replaced it with a snapshot (the catch-up: vouching by the other lands, the single-land rule,
+  `kept`-based acceptance), and every review found new takeovers in it: a returner beyond the others'
+  history that waited 8 s for a snapshot, then took over its OLD chain and kept a private branch for ever
+  (M1, reproduced with honest nodes only: two returners within 15 s); one registered land moving a
+  returner with 23 honest lands online by stating a height above the live head (M2); a person with two
+  lands moving a live node (M3). The maintainer decided to simplify instead of patching again: **a node
+  that holds a chain never replaces it with a snapshot by itself**. It advances only by re-running blocks
+  that connect, or by the branch rule from a block it holds. To make that enough, blocks are obtainable
+  (any land serves them, refusals are explicit), history is long (a player away for a normal break
+  re-runs blocks), a node that has not rejoined the World never takes over while it hears the World, and
+  a node too far behind starts over as a new one, explicitly, through the new node's path. The contract:
+  `docs/plan/stage2.md` "Returning to the World". Removed: `vouchReq`/`vouch`, `_continues`,
+  `_startCatchUp`, `_catchUpPulse`, `info().catchingUp`/`lastCatchUp`, `snap.kept`, `testOnly.vouchWaitMs`.
+- **The numbers behind the history horizon** (measured in Node 26 on this machine; scripts in the session
+  scratchpad, `hist/bench.mjs` and `hist/catchup.mjs`, not kept in the repository). A World of 24 lands,
+  built with `ChainNode` and the World's policy:
+  | | idle (a beat per land per 10 s) | busy (also an order per land per 2 s, a 10-part `place_parts` per land per 30 s) |
+  |---|---|---|
+  | block (JSON) | 1378 B average, 1586 B largest | 7270 B average, 7743 B largest |
+  | commands per block | 2.4 | 15.2 |
+  | per hour of the World awake | 5.0 MB | 26.2 MB |
+  | re-run as a follower (`receiveBlock`: every signature, the ticks, the state hash) | 4.7 ms per block | 6.0 ms per block |
+  | of which: one Ed25519 check / the 10 ticks of a block | 0.22 ms / 0.41 ms | 0.22 ms / 0.46 ms |
+  | 6 hours of blocks: re-run | 101 s | 130 s |
+  The rest of a re-run is the state digest of each block (the world serialized and hashed). A browser:
+  the `chain` scenario's replays put Chromium at Node's speed (4522 ms against 4533 ms) and Firefox at
+  1.5 times it (6988 ms), so 2 to 3 minutes for 6 idle hours in a tab. The world snapshot of 24 fresh lands
+  is 160 KB (a newcomer's snapshot of a grown World is about 1.4 MB, NOTES "Relay link").
+  **Chosen: `HISTORY_BLOCKS` = 21600 (6 hours of the World awake) and `HISTORY_CHARS` = 48 MiB, whichever is
+  shorter.** The World does not advance while it sleeps (nobody online), so 6 hours of World time cover a
+  much longer absence of one player in a World that is often empty. Memory and storage: the history is
+  held as the blocks' JSON text (V8 one-byte strings) plus their hashes, at most 48 MiB, and the same in
+  the store (`commit({blocksBelow})`; one file per block in `dirChainStore`): about 30 MB for 6 hours of a
+  full idle World, 48 MiB (about 1.8 hours) for a full busy one; a test-phase World of a few lands, a few MB.
+  The chain's own checkpoints are unchanged (3, the last 20 to 30 minutes, with their world snapshots):
+  `sim/chain.js` did not need to change; the solo game and its saves are untouched.
+- **Serving it, through the relay limits.** A page is at most 300 blocks or 1 MiB (the keeper's at most
+  64 KiB: a 1 MiB page queued on its link would delay its next block by about 1.5 s, at the link's
+  640 KiB/s, and half the 3 s silence that makes others take over); one per asker per 0.3 s; at most
+  256 KiB of pages a second in all per node (a bucket of 1 MiB). The asker asks for the next page as soon
+  as one arrives and runs it meanwhile; a request that comes before the budgets allow waits up to 1 s on
+  the server (one per asker) instead of being refused, which keeps the stream at the budget's pace; one
+  land's pages at a time, a non-keeper's preferred. Against the limits: the link's sending pace
+  (640 KiB/s, 25 events/s of 16 KiB pieces) is not reached; the receiver's per-sender budget (1 MiB/s,
+  6 MiB burst) neither; the cloud relay's per-address 4 MiB/s and 100 events/s, its per-socket 4 MiB of
+  unread frames (a page is about 1.4 MB on the wire) neither. So `cloud/relay-config.js` did not change.
+  **Measured** (`hist/catchup.mjs`: a keeper and a follower in one process with the returner, one dev relay,
+  the 24-land idle World built offline): 6000 blocks (8.3 MB, 100 minutes of the World) re-run in 35 s
+  (172 blocks/s, 237 KB/s: the serving budget), 31 pages from the follower and 13 from the keeper, 7
+  `busy`. Before the deferral above, the same took 98 s (the pipelined requests hit the 0.3 s per-asker
+  limit and were refused). **A 6-hour catch-up** of a full idle 24-land World (30 MB) takes about 2 minutes
+  (the serving budget; the re-run, 101 s in Node, runs alongside); a full busy one capped at 48 MiB, about
+  3.2 minutes; a test-phase World of a few lands, well under a minute.
+- **Returners (R3).** A node started from its saved chain is a returner until it runs a block of the World
+  heard LIVE (a block of another keeper that arrived as the World's live block and extended its head): a
+  page of old blocks served by another returner does not count (found while building: two returners
+  returning together, the one behind re-ran the other's old chain, stopped being a returner and could
+  then take over that old chain). Evidence that the World runs without it lasts 60 s (two beacons), so a
+  World that falls asleep while a returner waits lets it take over. While catching up it answers no hello
+  (a new node would otherwise take its old head for the World), answers snapshot requests `busy`, signs no
+  command and sends no heartbeat (they would be signed against an old chain: the review run of M1 showed 30
+  of them refused as replays by the World's keeper). It asks, by name, the lands it hears, then the lands
+  rosters name (found in the tests: only about 3 lands answer a hello, so an honest land that held the
+  blocks was never asked while a liar and a busy keeper answered).
+- **What holds a returner, and for how long (R3; found in review: one stranger froze a sleeping World).**
+  Every roster above the head counted as evidence, from any key, and with a pin the only check was the
+  pin, which is public: one stranger sending `{t:'roster', head: {h: 9000000}, b1: pin}` every 30 s kept
+  the sole holder of a sleeping World a silent returner for ever (no takeover, hellos unanswered, snapshot
+  requests `busy`, `submit` refused), so no newcomer could sync. Now evidence is **firm** only when the
+  returner checked it: a block of another land it ran on its own chain (`_onChainBlock`: a page that
+  connects, a branch it moved to), or a `notKept` signed by a land of its chain. Firm evidence holds it for
+  as long as it comes (a 6-hour catch-up runs pages all along). Everything else (rosters, blocks it cannot
+  connect even when a land of its chain signed them, `busy`, answers of keys its chain does not know, a
+  page's stated head) holds it only until `BACK_HOLD_MS` = 150 s after the first evidence of the return,
+  in all (`_held`): neither sending again nor more keys renew it; a new return (restart, frozen tab)
+  starts a new hold. `_catchingUp()` (no hello, `busy` snapshots, no `submit`, no heartbeat) is the same
+  predicate, so a returner that takes over is a working keeper at once; before, a returner that took over
+  after the World fell asleep stayed "catching up" as keeper until another land acted, which it could not
+  (it answered no hello): the same freeze without any stranger. **Why 150 s**: it must be longer than R4's
+  patience with `busy` (`BACK_BUSY_MAX_MS` = 2 min), because a World whose lands all joined after the
+  returner left is unknown to its chain: all its answers are unchecked. (Superseded for R4 by "Too far
+  behind only by lands of its chain" below: such answers are reported for the player, never acted on.)
+  The returner keeps its old chain after the hold and still gets back: blocks that connect by the lone
+  keeper's rule (tested: every land `busy`, then serving), blocks that do not by the player's start over
+  (tested: it takes over, is told `notKept` by two unknown lands, reports, keeps; `startOver()` by hand
+  brings it to the World's chain, its land back). **`RECENT_MS` for a lone
+  keeper**: unchanged, its own blocks after a lone takeover do not make it recent (`liveAt` moves only once
+  another land acts in the World it keeps, and the save carries the old `liveAt`); if they did, a returner
+  that took over after the hold beside a real World beyond its history would be "recent", never start
+  over, and keep a private branch for 10 minutes at each decision (M1 again). The price: a stranger that
+  keeps sending can delay a sleeping World's waking by 150 s once per return (the hold), instead of the
+  find wait; `info().behind` says `held` and `holdUntil`.
+- **Too far behind, and recent (R4).** `RECENT_MS` stays 10 minutes: with 6 hours of history, a node that
+  ran the World 10 minutes ago cannot honestly be beyond every land's history, so `notKept` to it is a lie
+  or a deep fork; it keeps its chain and reports, and decides again once it is no longer recent. "Ran the
+  World" is `liveAt`: every block a node runs once it is in the World (its own included: a player alone
+  keeping the World stays recent), but a returner's own blocks after a lone takeover do not count until
+  another land acts in the World it keeps.
+- **Too far behind only by lands of its chain; the player decides otherwise (R4, the maintainer's
+  decision).** Found by the re-checker, reproduced: one stranger key that sent rosters and answered
+  `notKept` made the sole holder of a sleeping pinned World (not recent) start over 10 s after it returned;
+  its chain was set aside and nobody held the World any more (it and every newcomer stayed `syncing` for
+  ever); and a holder that had taken over alone was knocked off the same way by a new stranger key (its
+  lone blocks do not make it recent). Cause: `_backDecide` counted a `notKept` from any key. Now only a
+  `notKept` from a land registered on the node's own chain can start it over by itself, and keys its chain
+  does not know are neither counted nor waited for (still asked, busy, silent: they hold nothing); a land
+  that offers blocks that connect (checked: they were run, or its branch won) still wins, whoever it is.
+  When only unknown keys say `notKept`, the node reports (`tooFarBehind` with `startedOver: false`,
+  `playerMayStartOver: true`, `heard` with `registered: false`) and goes on by its other rules: the hold
+  ends, it takes over its chain and keeps (hellos, snapshots, `submit`). One such report per return (a
+  stranger's further messages emit nothing: the event rate is bounded by the returns); the report stays in
+  `info().tooFarBehind` until the node is back in the World (`_backInWorld`: null) or the player starts
+  over (`playerMayStartOver: false`, `startedBy: 'player'`). Mixed answers: a registered `notKept` decides
+  as when that land is the only one heard (the liar residual below); unknown keys add nothing either way.
+  A report also needs that no land of the chain answered `noMore` (it keeps our newest block: we are in
+  its World). **Not built**: an automatic restore of the set-aside chain when a start over by hand finds
+  nobody holding the World: that is the player's choice; the page should offer "take my set-aside World
+  back" (BACKLOG). The price: an honest return to a World whose lands all joined after the returner left
+  (none on its chain) no longer starts over by itself; the player presses the button the report shows.
+- **The lone keeper's rule.** Before `chooseBranch`, from a block f >= 1: a branch whose every block one
+  land signed and whose only commands are that land's loses to a longer branch that is not such, on both
+  sides alike. It covers the returner that took over its old chain because nobody was heard in time (a
+  slow relay), then hears the World it descends from: it steps down and re-runs (with equal activity
+  `chooseBranch` could have kept the lone branch). A liar with two lands can win such a comparison, but it
+  can already win `chooseBranch` by activity: no new exposure.
+- **A frozen tab.** No pulse for 30 s (a laptop asleep, a frozen tab): the node comes back as a returner
+  (a keeper steps down), with the start wait. Otherwise a tab that slept for hours took over at once on
+  waking (3 s of silence) and kept a private branch. Not tested (a test cannot freeze the event loop of a
+  node without freezing the others in the same process); BACKLOG.
+- **Newcomers (R5).** A fresh sync never consults an old chain (minor 10 is gone by construction: the old
+  check required the snapshot's signer to be registered on the returner's old chain). Cheap and sound:
+  among the best-named lands, a land whose roster head is on the chain whose live blocks the newcomer is
+  receiving (a buffered block's hash or prev) counts one more. Against a liar with one key among honest
+  lands it favours the World's chain; against a liar with as many keys (rosters naming each other, live
+  blocks of its own) it buys nothing.
+- **The review's minors.** (1) `deepFork` is reported only from a land of our chain with a checked block
+  (a branch's first block: hash, keeper signature, keeper a land at the fork; a `notKept`'s oldest kept
+  block, the same, at a height we hold with another hash); `peerIsLand` says it; with a pin a snapshot to
+  a node with a chain is refused unread. (2) Roster-triggered requests have their own slot (one at a time;
+  a sender that did not answer is asked again no sooner than 10 s later; an answer clears it): gap and fork
+  blocks are never dropped as `busy` because of a roster. (3) After a restore `lastBlockAt` is the start
+  and re-run blocks move no clock (`_restoring`): measured, 5 blocks re-run, first own block 6.1 s after
+  the start with a 6 s find wait (the bug took over at 3 s). (4) A failing save or `setAside` abandons the
+  move (the chain is kept; a start over is tried again a minute later; at start a chain of another block
+  1 that cannot be set aside leaves the store unwritten for the session). (5) The store is written at once
+  after a snapshot is followed. (8) `_finishLater` is gone; `_enqueue` returns a promise that never
+  rejects, and the hand-over's `sealed()` has a catch.
+- **Reproductions, now.** `v5/two-returners.mjs` (M1, honest nodes only, the production find wait): both
+  returners are followers on the one chain 12 s after returning and at 30, 60, 100 s, no takeover, no
+  deepFork, the World's nodes unmoved (before: one became keeper of a private branch for good). M2 and M3
+  were code paths of the vouching, which is gone; the tests below cover their situations.
+- **Tests** (`test/world-node.test.js`). Replaced: "a registered non-keeper liar ... its fabricated catch-up
+  snapshot is never followed" (it asserted the vouching's `lastCatchUp`; now the same window asserts the
+  liar's snapshot is refused unread and the restarted victim, with only the liar heard, takes over nothing
+  and keeps its chain) and "a node away longer than the others' kept history catches up by a vouched-for
+  snapshot (two other lands online, then one)" (replaced by the start-over tests). New: two returners
+  beyond the history starting together; a returner re-running blocks of a non-keeper while the keeper is
+  busy; a liar's `notKept` while an honest land holds the blocks; two lying lands against a live node; every
+  land honestly `notKept`; the liar as the only land heard; a recent node never too far behind (then
+  `startOver()` by hand); the crash-restart start wait; no `deepFork` from a stranger; gap blocks not starved
+  by rosters; a failing set-aside. 38 tests, about 3.5 minutes side by side. Added with the hold: a stranger's rosters (one key, then five keys in
+  turn) against the returning sole holder of a sleeping World (it takes over within the hold, signs, a
+  newcomer syncs and gets a land); a registered land lying with rosters and unconnectable blocks (the same
+  bound); a returner whose World's lands are all unknown to its chain (it takes over when a short hold
+  ends, is found too far behind while keeping, starts over, ends on the World's chain); a returner within
+  the history whose World answers only `busy` (takes over, then the lone keeper's rule moves it back).
+  Changed and added with "too far behind only by lands of its chain": the unknown-lands returner now
+  reports, keeps, never starts over by itself, and `startOver()` by hand brings it to the World with its
+  land; the sole holder under a stranger answering `notKept` (no start over, report, takeover within the
+  hold, a newcomer gets a land, the report cleared once another land acts); the same holder after its
+  takeover under two new stranger keys (keeper stays, one report, `startOver()` by hand works); a
+  registered liar plus strangers (the liar residual, strangers neither enable nor delay); the decision
+  table on a live node. The "keeper answers busy" test now counts pages from the moment the keeper's
+  budget is spent (it could have served the newcomers' own catch-up before: flaky under load). The file's
+  `after` hook now stops every node and link at once, then the relays (one by one, 260-odd stops took
+  20 s alone and passed the hook's 120 s timeout under `npm test`'s load). In the verification scenario,
+  step 9's precondition (one keeper among the three) is sampled until it holds for up to 15 s: one sample
+  fell on a term's hand-over (all three at the term's last height, no keeper for a moment).
+- **Residuals, in plain words.**
+  - *A returning tab follows the first valid continuation of its chain it is given.* A land that lies can
+    serve one in which nobody else acted (its own empty takeover blocks); the tab follows it and, when the
+    real World's blocks come, reports a fork (deeper than 20 minutes: `deepFork`) instead of moving. The
+    branch rule settles it only within 20 minutes.
+  - *A liar that is the only land a returning tab hears* can say it keeps none of the tab's blocks: a tab
+    that did not run the World in the last 10 minutes then starts over and can be shown a false World (the
+    new-tab residual). Its old chain is kept aside, and the report names the one land heard.
+  - *A land that always answers `busy`* holds a returning tab waiting for at most 2 minutes, after which it
+    decides from the other answers.
+  - *A land that lies `notKept` to a tab that ran the World a moment ago* only makes it report (and, while
+    it is a returner, wait without taking over for `EVIDENCE_MS` after that answer). A returner that hears
+    only a liar's blocks and rosters (a stranger's or a land's of its chain) waits for `BACK_HOLD_MS` at
+    most, then takes over (closed: before, it waited for as long as they came).
+  - *A returner fed connecting blocks* (a land of its chain that serves its own empty takeover blocks, page
+    by page) stays held while they come: that is firm evidence by design (a real catch-up looks the same).
+    It follows that continuation (the first residual above).
+  - *Unchecked evidence delays a sleeping World's waking* by `BACK_HOLD_MS` (150 s) once per return when a
+    stranger keeps sending rosters (before the fix: for ever).
+  - *A stranger's `notKept`* (or any key its chain does not know) only makes a returner report and offer
+    the player "start over" (closed: before, it made the sole holder of a sleeping World start over and
+    nobody held the World). A player who presses it while nobody holding the World is online is left with
+    the chain set aside and a waiting tab (BACKLOG: the page's "take my set-aside World back").
+  - *A returner whose World's lands all joined after it left* is told so only by keys its chain does not
+    know: it keeps its own chain (a lone branch beside the World) until the player starts over (tested:
+    the World's lands are not moved meanwhile).
+  - *A crashed keeper's last blocks* that nobody received make a fork at its head when it returns;
+    `chooseBranch` decides it, and can keep the returner's branch when its last blocks hold more lands'
+    commands than the World's since then (BACKLOG).
+- **`TEST_PHASE_FACTS`**: the line "With a single other land online, that land can show a returning player
+  a false World" is gone (no such rule); added: "After a very long absence (longer than the history the
+  World's tabs keep: about 6 hours of the World running), your tab starts over like a new one: your land
+  comes back with your key, your old chain is kept aside." Then, with "too far behind only by lands of its
+  chain": "(when none of the lands it knew is there, it asks you first)" after "like a new one".

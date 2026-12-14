@@ -595,7 +595,7 @@ export async function run(ctx) {
     fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(copy, 'node_modules'), 'dir');
     const cfgFile = path.join(copy, 'client/site-config.js');
     const cfgSrc = fs.readFileSync(cfgFile, 'utf8');
-    fs.writeFileSync(cfgFile, cfgSrc.replace(/relayOpenRooms:\s*\[\s*\]/, `relayOpenRooms: [${JSON.stringify(OPEN_ROOM)}]`));
+    fs.writeFileSync(cfgFile, cfgSrc.replace(/relayOpenRooms:\s*\[[^\]]*\]/, `relayOpenRooms: [${JSON.stringify(OPEN_ROOM)}]`));
     const siteDir = path.join(tmp, 'site');
     const bS = build(siteDir, ['--reserve-relay', x.reserve.url, '--work-bits', String(BITS)], copy);
     r.ok('build-site of the scenario\'s site (an open room named, the local reserve, difficulty ' + BITS + ')', bS.status === 0, bS.stderr.slice(0, 300));

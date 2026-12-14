@@ -77,8 +77,11 @@ export const READ_ONLY_TOOLS = new Set(['get_land', 'get_rules', 'get_world', 'l
 export const isReadOnlyTool = (name, args) => READ_ONLY_TOOLS.has(name)
   || ((name === 'place_parts' || name === 'place_blueprint') && isObj(args) && args.dry_run === true);
 
-/** Kinds of land commands (signed by the land's key). */
-export const LAND_KINDS = ['join', 'cmd', 'tool', 'touch'];
+/**
+ * Kinds of land commands (signed by the land's key). `claim` and `beat` exist only in the World
+ * (sim/world-chain.js applies them: a new land by lot, a heartbeat); elsewhere they fail.
+ */
+export const LAND_KINDS = ['join', 'cmd', 'tool', 'touch', 'claim', 'beat'];
 /** Kinds of keeper inputs (covered by the keeper's block signature; no land signs them). */
 export const KEEPER_KINDS = ['offline'];
 
@@ -89,6 +92,7 @@ export const KEEPER_KINDS = ['offline'];
  *   cmd   {t, ...fields}   a WebSocket command (COMMANDS)
  *   tool  {name, args}     an MCP tool call (sim/tools.js callTool)
  *   touch {}               a read-only tool call: only marks the player as present
+ * The World's own kinds (claim, beat) and its join are sim/world-chain.js's; here they fail.
  */
 export function applyLandCommand(world, pub, k, a) {
   if (!isObj(a)) throw new Error('Invalid command.');
@@ -105,7 +109,7 @@ export function applyLandCommand(world, pub, k, a) {
     }
     case 'tool': return callTool(world, p.id, a.name, a.args);
     case 'touch': world.touch(p.id); return undefined;
-    default: throw new Error('Unknown command.');
+    default: throw new Error('Unknown command.');   // claim and beat outside the World included
   }
 }
 

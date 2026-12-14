@@ -102,7 +102,9 @@ test('configuration: one Worker for the site and the relay, the relay path agree
   // the build's default: the project's relay first, as a path on the site's own origin, then the reserve
   const cfgJs = fs.readFileSync(path.join(SITE_DIR, 'site-config.js'), 'utf8');
   assert.match(cfgJs, /relays: \{"own":\["\/relay"\],"reserve":\["wss:\/\//);
-  assert.match(cfgJs, /relayOpenRooms: \[\]/);
+  // the World's one open room (first contact), "{genesis}" filled in by the tabs and the Worker
+  assert.match(cfgJs, /relayOpenRooms: \["erafaber:world:\{genesis\}:open"\]/);
+  assert.deepEqual(SITE.relayOpenRooms, ['erafaber:world:{genesis}:open']);
   const r = siteRelays({ relays: { own: [RELAY_PATH], reserve: ['wss://nos.lol'] } }, 'https://erafaber.example.workers.dev/');
   assert.deepEqual(r, { own: ['wss://erafaber.example.workers.dev/relay'], reserve: ['wss://nos.lol'] });
   assert.deepEqual(siteRelays({ relays: { own: [RELAY_PATH], reserve: [] } }, 'http://127.0.0.1:8787/x').own, ['ws://127.0.0.1:8787/relay']);
@@ -129,8 +131,10 @@ test('the World relay is configured from the site: genesis, the fixed difficulty
   assert.equal(s.limits.openBurst, 10);
   assert.equal(s.limits.openPerSecond, 1 / 6);
   assert.deepEqual(s.limits.kinds, [RELAY_PROTO.KIND]);
-  assert.equal(s.limits.openRooms, null, 'no open room named yet (one-world)');
-  assert.deepEqual(s.limits, { ...RELAY_LIMITS, ...cloudLimits({ genesis: gid, bits: BITS }) });
+  const open = await worldOpenRooms(SITE, gid);
+  assert.deepEqual(open, [(await roomFromName(`erafaber:world:${gid}:open`)).id], 'the World\'s open room, named in the site');
+  assert.deepEqual(s.limits.openRooms, open);
+  assert.deepEqual(s.limits, { ...RELAY_LIMITS, ...cloudLimits({ genesis: gid, bits: BITS, openRooms: open }) });
   assert.ok(!Object.keys(s.limits).some((k) => /^world/.test(k) && k !== 'worldNewKeys'), 'no per-event World ceiling');
   // open rooms named in the site: the ids the tabs compute (client/relay-crypto.js), "{genesis}" filled in
   const ids = await worldOpenRooms({ relayOpenRooms: ['hello', 'claim:{genesis}'] }, gid);

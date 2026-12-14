@@ -20,6 +20,11 @@
 //   numbers and the rules version: a snapshot whose digest a block names is a valid place to start.
 //   A node that computes another digest than the block raises an alarm and stays on the chain
 //   (in the test phase the hash is an alarm, not a vote).
+// - The World (genesis name 'world') runs with a POLICY (sim/world-chain.js worldPolicy): who may
+//   sign a block (the keeper rotation), the World's own commands (claim: a new land by lot; beat: a
+//   heartbeat), an end-of-block rule (terms, presence) and the World's chain state, which rides in
+//   the sequence map under keys no land key can take. A claim entry carries `d`, the keeper's
+//   signature over the claim's signature ("erafaber-draw:v1\n"): the land's plot is drawn from it.
 import { CONFIG } from './config.js';
 import { canonicalJson } from './world.js';
 import { Emitter } from './emitter.js';
@@ -49,7 +54,11 @@ export const DOMAIN = Object.freeze({
   command: 'erafaber-command:v1\n',
   block: 'erafaber-block:v1\n',
   state: 'erafaber-state:v1\n',
+  draw: 'erafaber-draw:v1\n',
 });
+
+/** What a keeper signs to draw a claim's plot: the claim's own signature, for this genesis. */
+export const drawText = (gid, s) => `${DOMAIN.draw}${gid}\n${s}`;
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const UNSET = '0'.repeat(64);   // a hash not known yet (a draft's prev and state): same length as a real one
@@ -198,53 +207,72 @@ export const versionAtHeight = (schedule, h) => { let v = schedule[0].v; for (co
 
 // ---------- re-execution ----------
 
-/** Applies one block entry to the world (errors of a command are part of the result: ignored). */
-function applyEntry(world, e, seqs) {
+/** Applies one block entry to the world (errors of a command are part of the result: ignored). policy: the World's. */
+function applyEntry(world, e, seqs, policy = null) {
   if (e.c) {
     seqs.set(e.c.land, e.c.seq);
-    try { return { ok: true, result: applyLandCommand(world, e.c.land, e.c.k, normalize(e.c.a)) }; } catch (err) { return { ok: false, error: err }; }
+    try {
+      const a = normalize(e.c.a);
+      return { ok: true, result: policy ? policy.applyCommand(world, seqs, e, a) : applyLandCommand(world, e.c.land, e.c.k, a) };
+    } catch (err) { return { ok: false, error: err }; }
   }
   try { applyKeeperInput(world, e.i.k, normalize(e.i.a)); } catch { /* deterministic either way */ }
   return { ok: true };
 }
 
-/** Runs the ticks of a block on the world, applying its entries at their ticks. */
-function runBlock(world, block, seqs) {
+/** Runs the ticks of a block on the world, applying its entries at their ticks, then the policy's end of block. */
+function runBlock(world, block, seqs, policy = null) {
   const cmds = block.cmds;
   let i = 0;
   for (let t = block.from; t < block.to; t++) {
-    while (i < cmds.length && cmds[i].at === t) applyEntry(world, cmds[i++], seqs);
+    while (i < cmds.length && cmds[i].at === t) applyEntry(world, cmds[i++], seqs, policy);
     world.tick();
   }
+  policy?.endBlock(world, seqs, { h: block.h, keeper: block.keeper, prev: block.prev, from: block.from, to: block.to });
 }
 
 // ---------- one chain ----------
 
+/** The distinct lands of `lands` (a Set or a list) that signed at least one command in a branch. */
+export function branchActivity(br, lands) {
+  const older = lands instanceof Set ? lands : new Set(lands);
+  const seen = new Set();
+  for (const bl of br) for (const e of bl.cmds || []) if (e.c && older.has(e.c.land)) seen.add(e.c.land);
+  return seen.size;
+}
+
 /**
  * Picks one of two branches that leave the same block (docs/DESIGN.md "The test phase of the
  * World"). a, b: the blocks after the common block, in height order (a = the branch this node is
- * on). ctx: { nowMs, t0, lands } where lands = the land keys that existed at the common block.
+ * on). ctx: { nowMs, t0, lands, closeTicks? } where lands = the land keys that existed at the common block.
  * 1. A branch with a block beyond now - t0 (plus CLOCK_SKEW_MS) is out.
  * 2. The branch with commands from more of those lands wins (activity since the fork).
  * 3. Then the higher last tick, then the lower last hash. → 'a' | 'b'
+ * rankOf (optional, keeper key → number): when the activity ties, the branch whose first block's
+ * keeper ranks lower wins (the World: the keeper's own term first, then the lot's order).
+ * closeTicks (default 0: off): when the activity ties and the last ticks differ by at most this,
+ * step 3 compares the FIRST blocks of the branches instead (their last tick, then their hash): two
+ * live branches compared by each side at a different moment would otherwise each see its own as
+ * the longer; their first blocks never change, so both sides reach the same answer (the World's
+ * node passes one minute: docs/plan/stage2.md "The World's node").
  */
-export function chooseBranch(a, b, { nowMs, t0, lands, skewMs = CLOCK_SKEW_MS }) {
+export function chooseBranch(a, b, { nowMs, t0, lands, skewMs = CLOCK_SKEW_MS, closeTicks = 0, rankOf = null }) {
   const limit = maxTickAt(nowMs + skewMs, t0);
   const valid = (br) => Array.isArray(br) && br.length > 0 && br.every((bl) => isInt(bl.to) && bl.to <= limit);
   const va = valid(a), vb = valid(b);
   if (!vb) return 'a';
   if (!va) return 'b';
   const older = new Set(lands);
-  const activity = (br) => {
-    const seen = new Set();
-    for (const bl of br) for (const e of bl.cmds || []) if (e.c && older.has(e.c.land)) seen.add(e.c.land);
-    return seen.size;
-  };
-  const da = activity(a) - activity(b);
+  const da = branchActivity(a, older) - branchActivity(b, older);
   if (da !== 0) return da > 0 ? 'a' : 'b';
-  const ta = a[a.length - 1].to, tb = b[b.length - 1].to;
-  if (ta !== tb) return ta > tb ? 'a' : 'b';
-  return a[a.length - 1].hash <= b[b.length - 1].hash ? 'a' : 'b';
+  if (rankOf) {
+    const ra = rankOf(a[0].keeper), rb = rankOf(b[0].keeper);
+    if (ra !== rb) return ra < rb ? 'a' : 'b';
+  }
+  let x = a[a.length - 1], y = b[b.length - 1];
+  if (closeTicks > 0 && Math.abs(x.to - y.to) <= closeTicks) { x = a[0]; y = b[0]; }
+  if (x.to !== y.to) return x.to > y.to ? 'a' : 'b';
+  return x.hash <= y.hash ? 'a' : 'b';
 }
 
 /** A saved snapshot (JSON text) without the players' AI secrets and old tokens (for exports). */
@@ -276,6 +304,7 @@ export class ChainNode extends Emitter {
    *  upgrades     [{v, height}] rules switches of a solo chain (see makeSchedule)
    *  makeWorld    () → a World like `world` at genesis (for re-runs: reorg)
    *  now          () → wall-clock ms (blocks may not claim ticks beyond now - t0); null: no check
+   *  policy       the World's rules (sim/world-chain.js worldPolicy()); only with the World's genesis
    *  base, head, blocks, checkpoints: a restored chain (see restore data in SPEC.md "Chain")
    */
   static async create(opts) {
@@ -284,7 +313,7 @@ export class ChainNode extends Emitter {
     return node;
   }
 
-  constructor({ world, genesis, keeper = null, landSigner = null, keeperOk = null, keepers = [], upgrades = [], makeWorld = null, now = null, versions = RULE_VERSIONS }) {
+  constructor({ world, genesis, keeper = null, landSigner = null, keeperOk = null, keepers = [], upgrades = [], makeWorld = null, now = null, versions = RULE_VERSIONS, policy = null }) {
     super();
     this.world = world;
     this.genesis = checkGenesis(genesis);
@@ -295,7 +324,11 @@ export class ChainNode extends Emitter {
     this.landSigner = landSigner;
     this.keepers = new Set(keepers);
     if (keeper) this.keepers.add(keeper.pub);
-    this.keeperOk = keeperOk || ((pub) => this.keepers.has(pub));
+    // the World's rules (sim/world-chain.js); null for a solo chain
+    if (policy && this.genesis.name !== 'world') throw new Error('a chain policy is for the World only');
+    this.policy = policy;
+    // keeperOk(pub, height, seqs): seqs = the chain state at the end of block height-1
+    this.keeperOk = keeperOk || (policy ? (pub, h, seqs) => policy.keeperOk(pub, h, seqs) : (pub) => this.keepers.has(pub));
     this.makeWorld = makeWorld;
     this.now = now;
     this.seqs = new Map();       // land -> last sequence number applied (chain state, in the digest)
@@ -332,6 +365,8 @@ export class ChainNode extends Emitter {
     this.head = { height: head.height, hash: head.hash, tick: head.tick, state: head.state };
     this.seqs = new Map(Object.entries(head.seqs || {}));
     setRulesVersion(w, head.rules);
+    // a World node saves only worlds at the end of a sealed block (sim/world-node.js)
+    if (pending && pending.length && this.policy) throw new Error('a World chain does not restore unsealed blocks');
     if (pending && pending.length) await this._sealPending(pending);
     if (w.tickCount !== this.head.tick) throw new Error('the world is not at the head of its chain');
     const got = await stateDigest(w, this.seqs);
@@ -517,10 +552,14 @@ export class ChainNode extends Emitter {
     const signed = this.landSigner(pub, enc.encode(commandText(c)));
     const epoch = this._epoch;
     // applied in the order submitted (sequence numbers), each as soon as its signature is ready
-    const p = this._local.then(() => signed).then((s) => {
+    const p = this._local.then(() => signed).then(async (s) => {
       if (epoch !== this._epoch) throw new Error('The world moved to another branch; send it again.');
       if (!this.keeper) { this.emit('outgoing', { c, s }); return { sent: true }; }
-      return this._applyRecorded({ c, s });
+      // a World keeper's own claim (the founder's): its draw signature first
+      const d = this.policy && k === 'claim' ? await this.keeper.sign(enc.encode(drawText(this.gid, s))) : undefined;
+      if (epoch !== this._epoch) throw new Error('The world moved to another branch; send it again.');
+      if (!this.keeper) { this.emit('outgoing', { c, s }); return { sent: true }; }
+      return this._applyRecorded({ c, s, d });
     });
     this._local = p.catch(() => {});
     return p;
@@ -544,7 +583,7 @@ export class ChainNode extends Emitter {
     const { c } = e;
     if (c.seq <= (this.seqs.get(c.land) || 0)) throw new Error('This command was already applied.');
     if (this.world.tickCount - c.tk >= EXPIRY_TICKS) throw new Error('The command expired.');
-    const entry = { at: this.world.tickCount, c, s: e.s };
+    const entry = e.d ? { at: this.world.tickCount, c, s: e.s, d: e.d } : { at: this.world.tickCount, c, s: e.s };
     const size = canonicalJson(entry).length + 1;
     if (this._budget(c.land, size)) throw Object.assign(new Error('The world is busy this second; try again.'), { full: true });
     const o = this.open;
@@ -553,7 +592,7 @@ export class ChainNode extends Emitter {
     l.n++; l.chars += size;
     o.lands.set(c.land, l);
     o.entries.push(entry);
-    const r = applyEntry(this.world, entry, this.seqs);
+    const r = applyEntry(this.world, entry, this.seqs, this.policy);
     if (!r.ok) throw r.error;
     return r.result;
   }
@@ -566,7 +605,7 @@ export class ChainNode extends Emitter {
     if (this.open.entries.length >= MAX_BLOCK_ENTRIES) throw new Error('the open block is full');
     this.open.chars += canonicalJson(entry).length + 1;
     this.open.entries.push(entry);
-    applyEntry(this.world, entry, this.seqs);
+    applyEntry(this.world, entry, this.seqs, this.policy);
   }
 
   /**
@@ -580,8 +619,11 @@ export class ChainNode extends Emitter {
     if (this._inbox.length >= MAX_BLOCK_ENTRIES) return false;
     if (!isObj(c) || (this._inboxLands.get(c.land) || 0) >= MAX_LAND_ENTRIES) return false;
     if (!(await verifyCommand(c, s, this.gid))) return false;
-    if (!this.keeper || this._inbox.length >= MAX_BLOCK_ENTRIES || (this._inboxLands.get(c.land) || 0) >= MAX_LAND_ENTRIES) return false;
-    this._inbox.push({ c, s });
+    // a World claim gets the keeper's draw signature now (the plot is drawn from it when applied)
+    const keeper = this.keeper;
+    const d = this.policy && c.k === 'claim' && keeper ? await keeper.sign(enc.encode(drawText(this.gid, s))) : undefined;
+    if (!this.keeper || this.keeper !== keeper || this._inbox.length >= MAX_BLOCK_ENTRIES || (this._inboxLands.get(c.land) || 0) >= MAX_LAND_ENTRIES) return false;
+    this._inbox.push(d ? { c, s, d } : { c, s });
     this._inboxLands.set(c.land, (this._inboxLands.get(c.land) || 0) + 1);
     return true;
   }
@@ -643,6 +685,12 @@ export class ChainNode extends Emitter {
     if (!this.keeper || w.tickCount === o.from) return null;   // nothing to cut (callers: await sealed())
     if (o.entries.length && o.entries[o.entries.length - 1].at >= w.tickCount) return null;
     const h = this.cutHeight + 1;
+    // the World's end of block needs the hash of the block before (a new term's seed): a World
+    // keeper waits for every block it cut to be sealed before it runs the tick that cuts the next
+    if (this.policy) {
+      if (this.cutHeight !== this.head.height) throw new Error('a World keeper cuts a block only once the one before is sealed');
+      this.policy.endBlock(w, this.seqs, { h, keeper: this.keeper.pub, prev: this.head.hash, from: o.from, to: w.tickCount });
+    }
     const checkpoint = h % SNAPSHOT_EVERY === 0;
     snapshot = snapshot || this.wantSnapshot;
     this.wantSnapshot = false;
@@ -735,7 +783,7 @@ export class ChainNode extends Emitter {
     if (b.prev !== head.hash) return fail('does not follow the head');
     if (b.from !== head.tick || !isInt(b.to) || b.to <= b.from || b.to - b.from > BLOCK_TICKS) return fail('bad tick range');
     if (b.rules !== this.versionAt(b.h)) return fail(versionEntry(b.rules, this.versions) ? 'wrong rules version' : `needs rules version ${b.rules}: update the game`);
-    if (!isPublicKeyHex(b.keeper) || !this.keeperOk(b.keeper, b.h)) return fail('not signed by a keeper');
+    if (!isPublicKeyHex(b.keeper) || !this.keeperOk(b.keeper, b.h, seqs)) return fail('not signed by a keeper');
     if (typeof b.state !== 'string' || !HEX64.test(b.state)) return fail('bad state hash');
     if (clock && this.now && b.to > maxTickAt(this.now() + CLOCK_SKEW_MS, this.genesis.t0)) return fail('claims ticks beyond the real time since the start');
     if (!Array.isArray(b.cmds) || b.cmds.length > MAX_BLOCK_ENTRIES) return fail('bad commands');
@@ -745,7 +793,10 @@ export class ChainNode extends Emitter {
       if (!isObj(e) || !isInt(e.at) || e.at < at || e.at >= b.to) return fail('bad command tick');
       at = e.at;
       if (e.c !== undefined) {
-        if (Object.keys(e).some((k) => !['at', 'c', 's'].includes(k))) return fail('bad entry');
+        // a World claim carries the keeper's draw signature `d`
+        const claim = !!this.policy && isObj(e.c) && e.c.k === 'claim';
+        if (Object.keys(e).some((k) => !(k === 'at' || k === 'c' || k === 's' || (claim && k === 'd')))) return fail('bad entry');
+        if (claim && (typeof e.d !== 'string' || !HEX128.test(e.d))) return fail('a claim without its draw');
         const p = commandProblem(e.c, this.gid);
         if (p) return fail(`bad command: ${p}`);
         if (e.c.seq <= (seen.get(e.c.land) || 0)) return fail('replayed command');
@@ -782,6 +833,8 @@ export class ChainNode extends Emitter {
     if (!(await verifySig(b.keeper, b.sig, text))) return 'bad keeper signature';
     const sigs = await Promise.all(b.cmds.filter((e) => e.c).map((e) => verifySig(e.c.land, e.s, commandText(e.c))));
     if (sigs.some((ok) => !ok)) return 'bad command signature';
+    const draws = await Promise.all(b.cmds.filter((e) => e.d !== undefined).map((e) => verifySig(b.keeper, e.d, drawText(this.gid, e.s))));
+    if (draws.some((ok) => !ok)) return 'bad draw signature';
     return null;
   }
 
@@ -813,7 +866,7 @@ export class ChainNode extends Emitter {
 
   async _runVerified(block) {
     this._beginBlock(block.h);
-    runBlock(this.world, block, this.seqs);
+    runBlock(this.world, block, this.seqs, this.policy);
     const text = stateText(this.world, this.seqs);
     const checkpoint = block.h % SNAPSHOT_EVERY === 0;
     const snapshot = checkpoint ? { text: JSON.stringify(this.world.snapshot()), seqs: Object.fromEntries(this.seqs), rules: rulesVersion(this.world) } : null;
@@ -837,16 +890,18 @@ export class ChainNode extends Emitter {
    * world is re-run from the newest checkpoint at or before the fork, through this node's own
    * blocks up to the fork, then through the branch (each block checked as a follower would).
    * The blocks of this node after the fork and its open block are discarded ('reorg' event).
+   * onBlock (optional): (block, seqs) after each block of the branch is re-run (seqs: the sequence
+   * map at its end; the World's node keeps its chain state per block from it).
    * → {ok, error?, discardedTicks, alarms}
    */
-  async adoptBranch(forkHeight, branch) {
+  async adoptBranch(forkHeight, branch, { onBlock = null } = {}) {
     if (!this.makeWorld) return { ok: false, error: 'no world factory' };
     const cp = [...this.checkpoints].reverse().find((c) => c.height <= forkHeight);
     if (!cp || forkHeight > this.head.height) return { ok: false, error: 'the fork is not in the kept chain' };
     // a scratch node at the checkpoint
     const world = this.makeWorld();
     if (cp.snapshot) world.loadState(JSON.parse(cp.snapshot));
-    const scratch = new ChainNode({ world, genesis: this.genesis, keeperOk: this.keeperOk, keepers: [...this.keepers], upgrades: this.upgrades, now: this.now, versions: this.versions });
+    const scratch = new ChainNode({ world, genesis: this.genesis, keeperOk: this.keeperOk, keepers: [...this.keepers], upgrades: this.upgrades, now: this.now, versions: this.versions, policy: this.policy });
     await scratch._init({ base: cp, head: cp, blocks: [], checkpoints: [] });
     const own = this.blocks.filter((b) => b.h > cp.height && b.h <= forkHeight);
     for (const b of own) await scratch._runVerified(b);
@@ -856,6 +911,7 @@ export class ChainNode extends Emitter {
       if (error) return { ok: false, error: `block ${b?.h}: ${error}` };
       const r = await scratch._runVerified({ ...blockBody(b), hash: b.hash ?? await blockHash(b), sig: b.sig });
       if (r.alarm) alarms.push(r.alarm);
+      onBlock?.(b, new Map(scratch.seqs));
     }
     // switch: the live World object keeps its listeners and takes the scratch state
     const oldTick = this.world.tickCount;
@@ -889,13 +945,13 @@ export class ChainNode extends Emitter {
  * every block. → {node, world, results: [{h, ok, error?, alarm?}], alarms}
  * makeWorld(): a World built with the genesis seed. now(): wall clock (omit: no clock check).
  */
-export async function replayChain(exp, { makeWorld, now = null, keeperOk = null, versions = RULE_VERSIONS, stopOnError = true } = {}) {
+export async function replayChain(exp, { makeWorld, now = null, keeperOk = null, versions = RULE_VERSIONS, stopOnError = true, policy = null } = {}) {
   if (!isObj(exp) || exp.format !== 'erafaber-chain' || exp.v !== CHAIN_FORMAT) throw new Error('not an exported chain');
   const world = makeWorld();
   const base = exp.base;
   if (base.snapshot) world.loadState(JSON.parse(base.snapshot));
   const node = await ChainNode.create({
-    world, genesis: exp.genesis, keepers: exp.keepers || [], keeperOk, upgrades: exp.upgrades || [], makeWorld, now, versions,
+    world, genesis: exp.genesis, keepers: exp.keepers || [], keeperOk, upgrades: exp.upgrades || [], makeWorld, now, versions, policy,
     base: base.height === 0 && !base.snapshot ? null : base,
   });
   if (node.gid !== exp.id) throw new Error('the export names another genesis id');

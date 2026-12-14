@@ -151,8 +151,9 @@ are listened to, so strangers cannot flood a room.
 The World goes live before the cross-checking of the continuous map exists, and says so.
 
 - **Start.** The constants of the start (map seed, start time, version of the rules) are
-  fixed in the site. The first player to connect writes block 1. Nobody can start a second
-  world.
+  fixed in the site. The maintainer writes block 1 once, at publication, and its hash is then
+  pinned in the site: from then on no tab can write another block 1, and a chain that does
+  not descend from the pinned block is refused by everyone. Nobody can start a second world.
 - **One chain.** One block a second, holding signed orders and a hash of the state. If two
   continuations appear, the one with recent activity from more of the older lands wins and
   every tab moves to it by itself. After a network split the smaller side loses its last
@@ -162,7 +163,9 @@ The World goes live before the cross-checking of the continuous map exists, and 
 - **Size.** 24 lands, a new one every 10 minutes, the plot drawn by lot. When the map is
   full, newcomers watch until the endless map arrives.
 - **Nobody online.** The World sleeps, kept in every player's browser, and wakes with the
-  next player.
+  next player who holds it. A newcomer who arrives alone waits for one: it cannot play until
+  a player who holds the chain opens the game. If every holder were lost for ever, only a new
+  site configuration could start another World.
 - **Rule fixes do not reset the World.** New rules take effect at an agreed block and every
   tab switches together.
 - **What is not prevented in this phase**, and players are told: one person can take many

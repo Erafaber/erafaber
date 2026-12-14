@@ -471,7 +471,7 @@ export const defaultSolver = () => (typeof document !== 'undefined' && typeof Wo
  */
 export class RelayLink {
   constructor({ provider, genesis, land, transport, accept = [], limits = {}, now = nowMs, onMessage = null, onIncomplete = null,
-    onDrop = null, onChange = null, solveWork: solver = null }) {
+    onDrop = null, onChange = null, solveWork: solver = null, seqs = null }) {
     if (!provider || typeof provider.publish !== 'function') throw new Error('RelayLink: provider required');
     if (!isHex64(genesis)) throw new Error('RelayLink: bad genesis id');
     if (!land || !isHex64(land.pub) || typeof land.sign !== 'function') throw new Error('RelayLink: bad land signer');
@@ -487,6 +487,12 @@ export class RelayLink {
     this.onDrop = onDrop;
     this.onChange = onChange;
     this.solver = solver || defaultSolver();
+    // seqs (optional): a Map shared by several links of ONE land key in this realm (room id -> {v}), so
+    // that their events in a room are numbered from one counter. Without it each link numbers from its
+    // own start time, and a receiver that heard the newer link drops every later event of the older
+    // one as a replay (the World's node: its primary link and the keeper's bridge to the reserve).
+    if (seqs !== null && !(seqs instanceof Map)) throw new Error('RelayLink: seqs must be a Map');
+    this.seqShared = seqs;
     this.rooms = new Map();       // room id -> {id, name, key, seq}
     this.names = new Map();       // name -> room id
     this.accepted = new Map();    // transport key -> land key
@@ -549,6 +555,12 @@ export class RelayLink {
     // sent before (it never sends 1024 events in a millisecond) without storing a counter
     room.name = name;
     room.seq = Math.floor(this.now()) * 1024;
+    if (this.seqShared) {
+      let ctr = this.seqShared.get(room.id);
+      if (!ctr) { ctr = { v: room.seq }; this.seqShared.set(room.id, ctr); }
+      ctr.v = Math.max(ctr.v, room.seq);
+      room.ctr = ctr;
+    }
     this.rooms.set(room.id, room);
     this.names.set(name, room.id);
     this._resubscribe();
@@ -638,8 +650,10 @@ export class RelayLink {
     const P = RELAY_PROTO.PIECE_BYTES;
     const n = Math.max(1, Math.ceil(bytes.length / P));
     const h = await sha256Hex(bytes);
+    if (room.ctr) room.seq = room.ctr.v;
     const m = room.seq + 1;
     room.seq += n;
+    if (room.ctr) room.ctr.v = room.seq;
     const ids = [];
     for (let i = 0; i < n; i++) {
       const piece = bytes.subarray(i * P, Math.min(bytes.length, (i + 1) * P));
