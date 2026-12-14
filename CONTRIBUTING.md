@@ -12,9 +12,31 @@ Before you start, read [docs/DESIGN.md](docs/DESIGN.md) (decisions and reasons) 
 npm install
 npm start          # http://localhost:3000 (PORT, DATA_FILE and the limits: see README)
 npm run dev        # same, restarted on every change
-npm test           # node --test test/ : unit and integration suites
+npm test           # the fast suites: test/*.test.js, rules and simulation in memory (about 10 s)
+npm run test:real  # the real-thing suites: test/real/*.test.js, real relays, the local Worker, the helper (about 30 s)
+npm run test:all   # npm test && npm run test:real
 npm run verify     # node scripts/verify/run.mjs : end-to-end verification suite, 2 heavy scenarios at a time (--jobs N)
 ```
+
+### Which tests to run
+
+- **While you work**: `npm test`, and the test files of the modules you touch (`node --test test/NAME.test.js`).
+- **When you touch the relay, the cloud Worker or the AI helper**: also `npm run test:real` (or the one file:
+  `node --test test/real/NAME.test.js`). The files of `test/real/` say at their top which sources they cover:
+  `relay.test.js` and `cloud-shared.test.js` sim/relay-proto.js, sim/relay-work.js, client/relay-link.js,
+  client/relay-crypto.js, scripts/dev-relay.mjs, cloud/*; `cloud.test.js` cloud/* (worker.js,
+  relay-config.js, dev.mjs, wrangler.jsonc, test/) and scripts/build-site.mjs; `helper.test.js` helper/*,
+  client/ai-link.js, client/link-crypto.js, server/tool-schemas.js, sim/tools.js.
+- **Before every commit**: `npm test && npm run test:real && npm run verify` (`npm run test:all` is the first two).
+
+`npm test` holds the rules in memory: RelayCore, the relay link's checks, budgets and reassembly, the
+page's side of the AI link, the World's node and store, on simulated time where time matters (below).
+`test/real/` holds what needs the real thing: a WebSocket server and real sockets (close codes,
+back-pressure, frame limits, Origin and Host checks), the Worker under `wrangler dev --local` (workerd,
+CF-Connecting-IP, Durable Object memory over quiet time), spawned processes (the stdio helper, the dev
+relay's command line). Each file of `test/real/` runs its tests one after the other; the files run side
+by side (the two cloud files each start a Worker of their own). A new test goes in `test/` unless it
+needs one of those; NOTES.md "Tests split: pure and real" says what the pure side does not exercise.
 
 Syntax check for a single file: `node --check sim/world.js`.
 
@@ -28,9 +50,15 @@ second and every run is the same history. Write a new node test with `simTest(na
 never wait wall-clock time in one: drive the clock (`W.until`, `W.run(promise)`, `W.advance`). Bounds
 are virtual milliseconds; time constants are the product's unless the test is about a shortened one.
 Only what needs a real process or a real relay stays on real time (`test/world-runner.test.js`: the
-policy's rules and `scripts/world-node.mjs`).
+policy's rules and `scripts/world-node.mjs`; `test/real/`). The same clock runs other tests in memory:
+the relay link's checks against a lying relay (`test/lib/sim-liar.js`) or a `RelayCore` relay
+(`test/lib/sim-net.js`) in `test/relay.test.js`, the page's AI link against fake helpers on in-memory
+sockets (`test/lib/mem-ws.js`) in `test/helper.test.js`, World nodes on the page's store in
+`test/world-store.test.js`. While a clock is open the global timers are virtual: a bare
+`setTimeout` promise never settles unless the clock is driven (`S.run`, `S.until`, `S.sleep`).
 
-`npm test` checks the rules and the simulation directly. `npm run verify` drives a real server and
+`npm test` checks the rules and the simulation directly; `npm run test:real` the relays, the Worker and
+the helper for real. `npm run verify` drives a real server and
 a real browser. It finds elements only by their `data-testid` attributes and never by visible
 text, so the interface can be reworded without breaking it. When you add a control the suite
 needs, give it a `data-testid`.
@@ -41,7 +69,7 @@ Work is cut into small deliveries, each playable, and follows a loop (see the "D
 process" section of `docs/DESIGN.md`):
 
 1. **Build** the change.
-2. **Verify** it with the permanent suites (`npm test`, `npm run verify`) and three checks in
+2. **Verify** it with the permanent suites (`npm test`, `npm run test:real`, `npm run verify`) and three checks in
    parallel: a scenario of the suite that covers the delivery, a play-test in real browsers,
    and a code review.
 3. **Fix** serious problems and repeat the verification.

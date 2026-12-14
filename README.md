@@ -288,7 +288,9 @@ and `get_rules` first.
 ## Testing
 
 ```bash
-npm test             # node --test test/ : unit and integration suites
+npm test             # fast suites: test/*.test.js, rules and simulation in memory (~10 s)
+npm run test:real    # test/real/*.test.js: real relays, the local Worker, the AI helper (~30 s); when relay, cloud or helper code changes
+npm run test:all     # npm test && npm run test:real
 npm run verify       # scripts/verify/run.mjs : end-to-end verification suite
 ```
 
@@ -313,7 +315,7 @@ server/           Node development host
   storage.js      fileStorage (node:fs); re-exports memoryStorage
   index.js        Express, WebSocket and tick loop
 client/           Three.js client (no bundler; HTML, CSS and ES modules)
-test/             node:test suites (npm test)
+test/             node:test suites (npm test); test/real/ needs real relays, the local Worker or the helper (npm run test:real)
 scripts/verify/   end-to-end verification suite (npm run verify)
 docs/DESIGN.md    design decisions and the reasons behind them
 data/             saved world (data/world.json, created on first run)

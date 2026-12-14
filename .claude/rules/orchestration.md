@@ -30,7 +30,7 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
    by type ("one agent writes features, another writes tests") into a telephone game.
    (Workflows: the default size guideline; multi-agent guidance: parallel work buys
    thoroughness, not speed, at 3 to 10 times the tokens, and verification subagents work.)
-5. **A deterministic check decides.** `npm test` and `npm run verify` are the gate. Verifiers
+5. **A deterministic check decides.** `npm test`, `npm run test:real` and `npm run verify` are the gate. Verifiers
    are separate agents that do not edit project files and report evidence (the command, the
    output, the screenshot they looked at). (Best practices: give Claude a check that returns
    pass or fail, and ask for evidence.)
@@ -91,7 +91,10 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     its edits are uncommitted and reviewed like every other.
 14. **Not everything is tested every time.** While a delivery is being built, verified and fixed,
     an agent runs the tests and scenarios its change affects (`node --test FILE`,
-    `npm run verify -- --only a,b`). The full `npm test` and the full `npm run verify` are run once,
+    `npm run verify -- --only a,b`). During the work an agent whose change touches the relay,
+    the cloud Worker or the AI helper also runs the matching file of `test/real/`
+    (`node --test test/real/NAME.test.js`; each file names the sources it covers). The full `npm test`,
+    `npm run test:real` and the full `npm run verify` are run once,
     by the launching session, before the commit. Tests of logic that depends on time use simulated
     time (`test/lib/sim-*.js`); real time belongs to the verification scenarios that need a real
     network, browser or process.

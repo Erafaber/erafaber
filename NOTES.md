@@ -2130,3 +2130,83 @@ scenario's output is held and printed when it ends; the table and the summary ke
   smaller viewport, would let more heavy scenarios share the machine. Then `site`'s 8 s single-host bound
   is the next limit (BACKLOG "Site scenario timing under load").
 
+
+## Tests split: pure and real (`npm test`, `npm run test:real`, `test/real/`; tooling)
+
+The maintainer's decision: the slow relay tests are split into the pure rules, in memory on simulated
+time, and the part that needs the real thing, which runs only when the relay (or the Worker, or the
+helper) is touched and before every commit. `npm test` is `node --test "test/*.test.js"` (the top level
+only); `npm run test:real` is `node --test "test/real/*.test.js"`; `npm run test:all` both. The gate
+before a commit: `npm test && npm run test:real && npm run verify` (CONTRIBUTING.md "Which tests to run";
+each file of `test/real/` says at its top which sources it covers).
+
+- **Before**: `npm test` 377 tests in 52 s; its total was set by `test/cloud.test.js` (49 to 51 s alone),
+  then `relay.test.js` (34 to 37 s), `helper.test.js` (27 s, 1.5 s of CPU: it waited on the page's
+  rescan timers), `world-store.test.js` (14 s, one test of WorldNodes on a dev relay). **After**: `npm test`
+  306 tests in 10 s (5 runs: 9.9 to 10.2 s, identical results; `chain.test.js`, 11 s alone, is now the
+  longest file); `npm run test:real` 71 tests in 26 s (3 runs: 26.1 to 26.5 s, identical). The union is
+  the same 377 tests under the same names (compared name by name).
+- **Moved to memory** (same names, assertions compared one by one; bounds in virtual ms):
+  - `test/relay.test.js` (15 tests, 2.8 s): the 4 tests that used a lying relay over a ws server
+    (forged signatures and the other drops, too fast, valid-looking events without work, work for the
+    wrong room/world/key/window) on `SimLiar` (`test/lib/sim-liar.js`: a provider that hands every
+    subscribed link what it is given), the broadcast provider, and 'open room: a newcomer that joins
+    AFTER a burst ...' on a `SimNet` relay (RelayCore in memory) with raw RelayCore connections as the
+    anonymous publishers. The last one was the cloud file's one exclusion (`NOT_SHARED`): on real relays
+    its claim reached the keeper's link 45 to 50 ms after the burst emptied the strangers' cap (one token
+    per 50 ms) and was dropped when early; in memory it is the same history every run (the claim through
+    140 virtual ms after the burst), and `NOT_SHARED` is empty. Links that do not check the transport
+    signature (`LINK_LIMITS.verifyTransport` false) get events with a zero one (`craft({transportSig:
+    false})`, as `sim-net.js`): Schnorr costs about 3 ms an event; the test that checks it keeps it.
+  - `test/helper.test.js` (10 tests, 0.35 s): the page's side against fake helpers or none ('the page
+    refuses ...', 'MAX_MSGS_PER_S', 'one guess per run', 'a fake helper that reconnects' (was 12.4 s),
+    'the page with no helper' (was 6 s)) on in-memory sockets (`test/lib/mem-ws.js` `MemPorts`, AiLink's
+    own `makeSocket`) and a virtual clock; 'tools/list' and 'before pairing' on a TabLink that never
+    listens (they need no socket); the protocol module and CPace as before.
+  - `test/world-store.test.js` (5 tests, 0.2 s): the node test on `simWorld` (`W.node` now passes
+    `founding`), the product's time constants; each wait bounded by a lone node's look-around keeps the
+    old test's margin beyond `2 * FIND_WAIT_MS + FIND_JITTER_MS` (the old one had `findWaitMs` 1000).
+  - `test/cloud-config.test.js` (2 tests): the client address (`sourceOf`, `prefixOf`, `clientAddress`)
+    and the CLOUD memory budget, which need no Worker.
+- **Stays real** (`test/real/`, each file's tests one after the other, the files side by side):
+  `relay.test.js` (16 tests, 22 s alone: every test that starts a dev relay, so every body also runs
+  against the Worker), `cloud-shared.test.js` (17: those 16 bodies in child runs against the Worker, and
+  the check that finds them; 26 s), `cloud.test.js` (15: the Worker's own: configuration, headers, the
+  endpoint, per-source budgets keyed by CF-Connecting-IP, bounds, limits that outlive quiet time (a 12 s
+  wait the Durable Object's memory needs), non-readers, reclaiming, throughput; 26 s), `helper.test.js`
+  (23: TabLink's ws server, Origin and Host checks, close codes, frame limits, pairing a real page, the
+  stdio processes; 6 s). The cloud tests were one file with one Worker (51 s); they are now two files,
+  each with a Worker of its own (`test/lib/cloud-dev.js`), in parallel.
+- **How the shared relay tests reach the Worker**: `test/real/relay.test.js` picks its relay itself:
+  `ERAFABER_RELAY_TEST=cloud` (with `ERAFABER_CLOUD_URL`) imports `cloud/test/relay-fixture.mjs`, else
+  `scripts/dev-relay.mjs`; its `relay()` asserts which one answered (the Worker's test relays are
+  `/__test/relay/...`), so a run against the cloud cannot fall back to the dev relay unnoticed. The loader
+  hook `cloud/test/use-cloud-relay.mjs` matched the importer's path `/test/relay.test.js` and would not
+  have matched `test/real/relay.test.js` (silently testing the dev relay twice); it is no longer used.
+- **Not exercised by `npm test`** (only `test/real/` and `npm run verify`): WebSockets and the ws server
+  (frame size limits, close codes as ws sends them, back-pressure, a socket that never reads), the dev
+  relay's and the Worker's own code paths (Durable Object, workerd, the forwarded address, connection
+  bounds), the Origin and Host checks of the helper, the stdio helper, spawned processes, real latency
+  and CPU load (computation takes no virtual time). `MemPorts` delivers what one side writes before the
+  other reads in one go (as loopback delivers a burst in one read: the page sees frame 2 before the work
+  frame 1 started has finished); with one frame per timer, two of the page's limits ('one prove at a
+  time', the frame rate) were never reached.
+- **Findings** (no product code was changed):
+  1. The page's frame-rate window (`client/ai-link.js` `onmessage`) reads `Date.now()`, not the `now` it
+     is given: on a virtual clock its window is wall time (the in-memory tests stay far under 50 frames
+     a second per socket except where they flood). Hook: `this.now()`.
+  2. A keeper stopped at the very moment it cut a block makes no final block (`_sealOpen` cuts only when
+     the world ran a tick since), and the store's head stays its last snapshot (up to `SAVE_EVERY_MS`
+     old; the blocks after it are saved). The real-time store test passed only because its polling let a
+     tick run before `stop()`; the port waits for one tick (the assertion 'the head is the stopped node's'
+     unchanged). Whether `stop()` should always save the head is the World node's owner's question
+     (BACKLOG).
+  3. 'the page with no helper' moved the page's clock past `SEARCH_MS` as soon as the first port's 4429
+     was seen; in real time its 10 ms polling let the second port's 4429, due the same millisecond, come
+     first. The port waits until that scan is over (`page.socks.size === 0`); assertions unchanged.
+- **Hooks that would move more** (product code, not added): an injectable clock and timers in
+  `cloud/worker.js` (the reclaim and quiet-time tests, about 15 s, could run on RelayCore in memory but
+  for workerd's own behaviour, which is what they test); `TabLink({ sweepMs, server })` (its 1 s sweep
+  interval costs 'an unpaired connection ...' 2 s; an injectable server would let most helper tests run
+  in memory, about 4 s); running `cloud-shared.test.js`'s 16 child runs in one child (about 2.5 s of
+  start-ups; no product change, not done: a failing test's output is then harder to show apart).

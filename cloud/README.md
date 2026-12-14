@@ -19,7 +19,7 @@ and what Cloudflare records are in `NOTES.md`, "Cloud relay".
 | `worker.js` | The Worker (`fetch`) and the Durable Object class `WorldRelay` |
 | `relay-config.js` | The relay's limits (`cloudLimits`), the Worker's own bounds (`CLOUD`), the client address (`CF-Connecting-IP` only) to a source (`sourceOf`: IPv4 whole, IPv6 by its /64) and a wider group (`prefixOf`: IPv6 /48), headers of the Worker's own answers |
 | `dev.mjs` | `npm run cloud:dev`: the Worker on this machine with `wrangler dev --local` |
-| `test/` | Test fixtures: `test/cloud.test.js` runs the relay tests of `test/relay.test.js` against the Worker through them |
+| `test/` | Test fixtures: `test/real/cloud-shared.test.js` runs the relay tests of `test/real/relay.test.js` against the Worker through them |
 
 ## Run it on this machine
 
@@ -35,7 +35,7 @@ Durable Object on this machine; nothing is sent to a Cloudflare account and no l
 switched off (`WRANGLER_SEND_METRICS=false`). The page served there lists `/relay` first, so its
 link talks to the local relay.
 
-`node --test test/cloud.test.js` starts its own local Worker on a free port, with the test controls
+`node --test test/real/cloud.test.js` starts its own local Worker on a free port, with the test controls
 on (`--var ERAFABER_TEST:1`; never in `wrangler.jsonc`), on a site built into a temporary folder.
 
 ## Publishing (the maintainer only)
@@ -46,7 +46,7 @@ this order, from the repository root:
 
 ```bash
 npm ci
-npm test && npm run verify              # both green before anything is published
+npm run test:all && npm run verify      # all green before anything is published
 npm run build:site                      # dist/ with the relays: /relay first, then the public reserve
 npx wrangler whoami                     # the account you are about to publish to
 npx wrangler deploy --config cloud/wrangler.jsonc --dry-run --outdir /tmp/erafaber-bundle
@@ -80,7 +80,7 @@ After the first publication, the `deploy` delivery replaces the helper's publish
    client-sent address headers through, every per-address limit is void, and the relay must not stay
    live: roll back (below) and report it.
 7. A client that never reads. From one machine, open a raw WebSocket to `/relay` that subscribes to
-   kind 25910 and then never reads (as `test/cloud.test.js` `rawNonReader`), and publish about 20 MB
+   kind 25910 and then never reads (as `test/real/cloud.test.js` `rawNonReader`), and publish about 20 MB
    of events it matches from another connection over a minute. Expected: it is closed (1008), and its
    place stays taken (with 15 more sockets open from that address, one more gets 429) until its TCP connection ends. Note how
    long Cloudflare keeps such a connection open (the relay frees nothing on a deadline; `NOTES.md`

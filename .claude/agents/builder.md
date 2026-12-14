@@ -20,7 +20,8 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
   the contract file in the same work and say why.
 - Check your work the way a player would: run it, in a real browser when it has a screen, and
   look at the screenshots. Then run only what your change affects: the test files of the modules
-  you touched (`node --test test/NAME.test.js`; logic that depends on time is tested in simulated
+  you touched (`node --test test/NAME.test.js`, and the matching `test/real/` file when you touch
+  relay, cloud or helper code; logic that depends on time is tested in simulated
   time with `test/lib/sim-*.js`, never with real waits) and the scenarios that exercise them
   (`npm run verify -- --only a,b`). Say in your report which you ran and which you did not.
 - Do not set `passes` in `docs/plan/features.json`.

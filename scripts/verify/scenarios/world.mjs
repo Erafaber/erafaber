@@ -213,7 +213,7 @@ export async function run(ctx) {
   try {
     // ---- the reserve, the scenario's site, the Worker ----
     // the reserve stands for public relays, where each player has its own address: its per-address
-    // open-room budget is raised (every node here connects from 127.0.0.1), as in test/world-node.test.js
+    // open-room budget is raised (every node here connects from 127.0.0.1), as in test/world-sim*.test.js
     x.reserve = await startDevRelay({ port: 0, limits: { openBurst: 10000, openPerSecond: 1000 } });
     const copy = path.join(tmp, 'src');
     for (const d of ['client', 'sim', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(copy, d), { recursive: true, filter: (s) => !s.includes(`${path.sep}verify${path.sep}`) });
@@ -255,7 +255,7 @@ export async function run(ctx) {
     if (!sA) return r.result();
     m.genesis = sA.info.genesis.slice(0, 16);
     // one after the other (a land serves at most one snapshot per 15 s, so newcomers that start
-    // together wait SYNC_TIMEOUT_MS for one another; test/world-node.test.js covers that case)
+    // together wait SYNC_TIMEOUT_MS for one another; test/world-sim*.test.js covers that case)
     const tJoin = Date.now();
     m.joinEachMs = [];
     const joiners = [];

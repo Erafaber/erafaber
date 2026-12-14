@@ -2,20 +2,18 @@
 // backend (memoryKv: the same code as in the browser, where the backend is IndexedDB), against the
 // store contract of docs/plan/stage2.md "The World's node" ("Store"): the same results as
 // sim/world-node.js memoryChainStore for every commit, blocksBelow, setAside with ASIDE_MAX, a failed
-// write reported and not lost, the player's take-back; then WorldNodes on it through a dev relay: a
-// node waits when it may not found (founding 'never') and founds when asked (found()), a stopped node
-// continues its chain from this store, and the player's "start over" then "take my set-aside World
-// back" brings the same chain back. The IndexedDB backend itself runs only in a browser: the
+// write reported and not lost, the player's take-back; then WorldNodes on it, on simulated time and an
+// in-memory network (test/lib/sim-world.js): a node waits when it may not found (founding 'never') and
+// founds when asked (found()), a stopped node continues its chain from this store, and the player's
+// "start over" then "take my set-aside World back" brings the same chain back. The IndexedDB backend itself runs only in a browser: the
 // verification suite checks it there (scripts/verify/README.md).
-import { test, describe, after } from 'node:test';
+import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { openWorldStore, memoryKv } from '../client/world-store.js';
-import { WorldNode, memoryChainStore, worldGenesis, WORLD_NODE, NOT_FOUNDED_WHY } from '../sim/world-node.js';
+import { memoryChainStore, WORLD_NODE, NOT_FOUNDED_WHY } from '../sim/world-node.js';
 import * as chain from '../sim/chain.js';
-import { startDevRelay } from '../scripts/dev-relay.mjs';
-import { RelayLink, relayProvider } from '../client/relay-link.js';
 import { newTransportKey } from '../client/relay-crypto.js';
-import { SITE } from '../client/site-config.js';
+import { simTest, GENESIS } from './lib/sim-world.js';
 
 const GID = 'ab'.repeat(32);
 const blk = (h) => ({ h, hash: (h % 256).toString(16).padStart(2, '0').repeat(32), prev: null, cmds: [] });
@@ -126,83 +124,76 @@ describe('the World store of the page (client/world-store.js)', () => {
 
 // ---------- World nodes on this store ----------
 
-const FAST = { backoffMs: 50, maxBackoffMs: 400, spreadMs: 20, reserveAfterMs: 300, ownSteadyMs: 400, tickMs: 50, connectTimeoutMs: 2000 };
-const GENESIS = worldGenesis({ ...SITE.genesis, seed: 11 });   // a test World: never the site's
-const TEST = { termBlocks: 5, landIntervalTicks: 10, findWaitMs: 1000, beatMs: 1000, beaconMs: 1500, waitHelloMs: 1000 };
-const cleanup = [];
-after(async () => { for (const f of cleanup.reverse()) await f().catch(() => {}); });
-async function until(fn, ms, what) {
-  const end = Date.now() + ms;
-  for (;;) {
-    const v = await fn();
-    if (v) return v;
-    if (Date.now() > end) assert.fail(`timed out after ${ms} ms waiting for ${typeof what === 'function' ? what() : what}`);
-    await new Promise((r) => setTimeout(r, 25));
-  }
-}
-async function landKey() { return chain.keySigner(await crypto.subtle.generateKey({ name: 'Ed25519' }, false, ['sign', 'verify'])); }
-function node(name, { relays, store, land, transport, founding = 'auto', pin = null, testOnly = TEST }) {
-  const n = new WorldNode({ genesis: GENESIS, land, transport, name, relays, store, founding, pin, net: { RelayLink, relayProvider, linkLimits: { workBits: 8 }, timing: FAST }, testOnly });
-  cleanup.push(() => n.stop({ save: false }));
-  return n;
-}
+// On simulated time (test/lib/sim-world.js: real WorldNodes on a virtual clock and an in-memory network
+// of RelayCore relays; NOTES.md "Simulated time for the World node's tests"), with the product's time
+// constants and the World's speed-ups SIM_TEST. The test once ran on a dev relay in real time with
+// shortened constants (TEST below: findWaitMs 1000); each wait that the time a lone node looks
+// around bounds (2 * FIND_WAIT_MS + FIND_JITTER_MS: then it founds, or with founding 'never' waits)
+// keeps that test's margin beyond it.
+const TEST = { findWaitMs: 1000 };
+const LOOK_MS = 2 * WORLD_NODE.FIND_WAIT_MS + WORLD_NODE.FIND_JITTER_MS;
+const OLD_LOOK_MS = 2 * TEST.findWaitMs + WORLD_NODE.FIND_JITTER_MS;
+const lookBound = (oldMs) => oldMs - OLD_LOOK_MS + LOOK_MS;
 
 describe('World nodes on the page\'s store', () => {
-  test('founding \'never\' waits (not founded) and founds only when asked; the chain continues from the store after a stop; start over, then take the set-aside World back', async () => {
-    const R = await startDevRelay({ port: 0, limits: { openBurst: 10000, openPerSecond: 1000 } });
-    cleanup.push(() => R.close());
-    const relays = { own: [R.url], reserve: [] };
+  simTest('founding \'never\' waits (not founded) and founds only when asked; the chain continues from the store after a stop; start over, then take the set-aside World back', async (W) => {
     const kv = memoryKv();
-    const land = await landKey(), transport = await newTransportKey();
+    const { land, transport } = await W.keys('A');
+    const node = (name, { store, founding }) => W.node(name, { store, land, transport, founding });
+    const gid = await chain.genesisId(GENESIS);
     // 1. no pin, founding 'never': nobody there, the node waits and says why
-    let store = await openWorldStore(await chain.genesisId(GENESIS), { kv });
-    let A = node('A', { relays, store, land, transport, founding: 'never' });
-    await A.start();
-    await until(() => A.phase === 'waiting', 15000, () => `A waits (${A.phase})`);
+    let store = await W.run(openWorldStore(gid, { kv }));
+    let A = await node('A', { store, founding: 'never' });
+    await W.run(A.start());
+    await W.until(() => A.phase === 'waiting', lookBound(15000), () => `A waits (${A.phase})`);
     assert.equal(A.info().waiting.why, NOT_FOUNDED_WHY);
     assert.equal(A.info().founding, 'never');
     assert.equal(A.chain, null, 'it wrote no block 1 by itself');
     // 2. the player founds
-    const f = await A.found();
+    const f = await W.run(A.found());
     assert.equal(f.ok, true, f.why);
-    await until(() => A.phase === 'live' && A.info().land && A.chain.head.height >= 4, 15000, 'A keeps its World with a land');
-    assert.equal((await A.found()).ok, false, 'founding twice is refused');
+    await W.until(() => A.phase === 'live' && A.info().land && A.chain.head.height >= 4, 15000, 'A keeps its World with a land');
+    assert.equal((await W.run(A.found())).ok, false, 'founding twice is refused');
     const b1 = A.info().block1;
     assert.match(b1, /^[0-9a-f]{64}$/);
-    await A.stop();
+    // the world has run past its last block before the stop, as it always had when the real-time test
+    // stopped it: a keeper stopped at the very moment it cut a block makes no final block, and its
+    // store's head stays its last snapshot (NOTES.md "Tests split: pure and real", finding 2)
+    await W.until(() => A.chain.world.tickCount > A.chain.open.from, 5000, 'a tick after the last block');
+    await W.run(A.stop());
     const saved = { h: A.chain.head.height, hash: A.chain.head.hash };
     // 3. back from the store: the same chain continues
-    store = await openWorldStore(await chain.genesisId(GENESIS), { kv });
+    store = await W.run(openWorldStore(gid, { kv }));
     assert.equal(store.loaded.head.chain.height, saved.h, 'the head is the stopped node\'s');
-    A = node('A', { relays, store, land, transport, founding: 'never' });
-    await A.start();
-    await until(() => A.chain?.isKeeper && A.chain.head.height > saved.h + 2, 20000, () => `A continues (${A.phase} ${A.chain?.head.height})`);
+    A = await node('A', { store, founding: 'never' });
+    await W.run(A.start());
+    await W.until(() => A.chain?.isKeeper && A.chain.head.height > saved.h + 2, lookBound(20000), () => `A continues (${A.phase} ${A.chain?.head.height})`);
     assert.equal(A._hashAt(saved.h), saved.hash, 'the same chain');
     assert.equal(A.info().block1, b1);
     assert.equal(A.counts.founded, 0);
     // 4. the player starts over: kept aside in this store; nobody holds the World: it waits
-    const r = await A.startOver();
+    const r = await W.run(A.startOver());
     assert.equal(r.ok, true, r.why);
     assert.equal(A.setAside.kind, 'startOver');
-    const asides = await store.asides();
+    const asides = await W.run(store.asides());
     assert.equal(asides.length, 1);
     assert.equal(asides[0].kind, 'startOver');
     assert.equal(asides[0].block1, b1);
-    await until(() => A.phase === 'waiting', 20000, () => `A waits after its start over (${A.phase})`);
+    await W.until(() => A.phase === 'waiting', lookBound(20000), () => `A waits after its start over (${A.phase})`);
     assert.equal(store.loaded.head, null);
     // 5. take it back (the page: node stopped, the store's takeBack, a node started on it): a returner that takes over its chain
     const atAside = asides[0].height;
-    await A.stop();
-    const tb = await store.takeBack(asides[0].id);
+    await W.run(A.stop());
+    const tb = await W.run(store.takeBack(asides[0].id));
     assert.equal(tb.ok, true, tb.why);
-    const B = node('A', { relays, store, land, transport, founding: 'never' });
-    await B.start();
+    const B = await node('A', { store, founding: 'never' });
+    await W.run(B.start());
     assert.equal(B.returner, true, 'it comes back as a returning node');
-    await until(() => B.chain?.isKeeper && B.chain.head.height > atAside + 2, 25000, () => `the taken-back World runs (${B.phase} ${B.chain?.head.height})`);
+    await W.until(() => B.chain?.isKeeper && B.chain.head.height > atAside + 2, lookBound(25000), () => `the taken-back World runs (${B.phase} ${B.chain?.head.height})`);
     assert.equal(B.info().block1, b1);
     assert.equal(B._hashAt(saved.h), saved.hash, 'the chain set aside, continued');
     assert.ok(B.info().land, 'its land is there');
-    assert.deepEqual(await store.asides(), []);
-    await B.stop();
+    assert.deepEqual(await W.run(store.asides()), []);
+    await W.run(B.stop());
   });
 });

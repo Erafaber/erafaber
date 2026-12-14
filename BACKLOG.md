@@ -98,13 +98,8 @@ found while verifying go here too (see CONTRIBUTING.md).
 - **Cloud relay: publishing steps (`cloud/README.md`).** They do not warn that the first `wrangler deploy`
   asks interactively to register the account's workers.dev subdomain when there is none (the name is public
   and in every URL), nor list the places to update with the printed address (`helper/` `DEFAULT_ORIGINS`
-  still `https://erafaber.pages.dev`, `test/helper.test.js`, NOTES.md line about it, `docs/plan/stage2.md`).
+  still `https://erafaber.pages.dev`, `test/real/helper.test.js`, NOTES.md line about it, `docs/plan/stage2.md`).
   Fix: one sentence before the first deploy and one step after it.
-- **Cloud relay: one shared test not run against the Worker (`test/relay.test.js`, `test/cloud.test.js`
-  `NOT_SHARED`).** "open room: a newcomer that joins AFTER a burst ..." asserts on a 50 ms token refill in the
-  keeper's link, borderline on any relay (builder: 5/8 on the Worker; review: 10/10 on both). Fix: in
-  `relay.test.js`, wait one stranger token (50 ms) after the burst is handled, or count the claim's retries;
-  then empty `NOT_SHARED`.
 - **Cloud relay: closed non-readers hold places (`cloud/worker.js` `_drop`, `_release`).** workerd cannot
   abort a socket, so a socket closed while it still holds unread frames keeps its place until its client
   reads them or drops the connection; 256 of them (16 IPv4 addresses) answer 503 to everyone for as long
@@ -425,14 +420,14 @@ found while verifying go here too (see CONTRIBUTING.md).
   node running (NOTES.md "failed one or two tests at random"): a returner asked the keeper every 5 s and
   refused each late page. Fix: keep a timed-out request's identity for one more window and accept its
   pages (they are checked as any page), or let the timeout grow with the last answer's measured delay.
-- **Tests: the dev relay's World-wide new-key ceiling test is flaky under load (`test/relay.test.js`
+- **Tests: the dev relay's World-wide new-key ceiling test is flaky under load (`test/real/relay.test.js`
   "the World-wide ceiling on new keys in open rooms ...").** It failed once in a full `npm test` run
   ("keys already seen in the open room are not limited by the new-key ceiling") and passed 5 of 5 alone;
   it computes `now` and the work window once, so a slow run that crosses a window or a per-address
   budget refill boundary may see a refusal. Fix: take `now` per event (or retry the stamp on a window
   change) and assert on the refusal reason, not only on `ok`.
 - **Tests: "open room: junk from fresh transport keys through an honest relay ..." fails about one run in
-  twenty (`test/relay.test.js`).** One junk event in three carries a made-up stamp with a random nonce, and
+  twenty (`test/real/relay.test.js`).** One junk event in three carries a made-up stamp with a random nonce, and
   the test's link checks the work at `workBits: 12`: a random nonce passes 12 bits with probability 1/4096,
   so among the ~200 made-up stamps sent one passes now and then and is unsealed ("only the real claims were
   unsealed": 11 !== 10, seen once in a full `npm test`). The relay and the link behave as specified. Fix:
@@ -566,3 +561,18 @@ found while verifying go here too (see CONTRIBUTING.md).
   unknown. A guess: a fork right after B and C claim puts the order on the losing branch, and it is
   resent after `RESEND_MS` (3 s). Fix: have the scenario record `info.diag.counts.reorgs` and
   `lostCommands` of the three pages when this check fails, then decide.
+- **Tests: the page's frame-rate window reads the wall clock (`client/ai-link.js` `onmessage`).** It
+  counts frames per second with `Date.now()`, not the `now` the AiLink is given, so on a virtual clock
+  (`test/helper.test.js`) the window is wall time; the in-memory tests hold only because they send far
+  fewer than `MAX_MSGS_PER_S` frames a socket except where they flood. Fix: `this.now()`.
+- **World node: a keeper stopped right as it cut a block leaves the store's head behind
+  (`sim/world-node.js` `_sealOpen`, `_save`).** `stop()` cuts a final block with a snapshot only when the
+  world ran a tick since the last cut; otherwise the head written is the last periodic snapshot (up to
+  `SAVE_EVERY_MS` old; the blocks after it are saved). Seen in the simulated port of the store test
+  (NOTES.md "Tests split: pure and real", finding 2). Fix, if a restart should find the head as it was:
+  in a final save, write the keeper's world as the head when it stands at the chain's head.
+- **Tests: `cloud/test/use-cloud-relay.mjs` is no longer used, and three docs name the old test files.**
+  `test/real/relay.test.js` picks the cloud relay itself (`ERAFABER_RELAY_TEST=cloud`); the hook matched
+  the importer path `/test/relay.test.js`. `cloud/README.md` (lines 22, 38, 83) and `docs/plan/stage2.md`
+  (217) still say `test/cloud.test.js` / `test/relay.test.js`. Fix: delete the hook, and point the docs at
+  `test/real/cloud.test.js`, `test/real/cloud-shared.test.js`, `test/real/relay.test.js`.

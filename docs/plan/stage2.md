@@ -214,8 +214,8 @@ transport = { hostId, open(): Promise<void>, send(msg) → bool, close(), onMess
     RelayCore's state stay in memory while anyone is connected. `RelayCore` gained an optional per-source
     budget on the cost of checking every event (`sourceEvent*`, `sourceBytes*`; off in the dev relay). The
     Worker refuses upgrades from another site's `Origin`, logs nothing, and Workers Logs are off.
-    `npm run cloud:dev` runs it locally (`wrangler dev --local`); `test/cloud.test.js` runs the relay tests
-    of `test/relay.test.js` against it unchanged. The contract it was built to: run `RelayCore` where all connections of
+    `npm run cloud:dev` runs it locally (`wrangler dev --local`); `test/real/cloud-shared.test.js` runs the relay tests
+    of `test/real/relay.test.js` against it unchanged. The contract it was built to: run `RelayCore` where all connections of
     the World meet (for example one Durable Object for the World), so every socket of a source shares its bucket,
     and pass as `source` the client's address from `CF-Connecting-IP` (IPv4 whole, IPv6 its /64, so one
     host cannot rotate through its block), never logged or stored beyond the bucket map (least recently
@@ -779,7 +779,7 @@ savedBlock1(store.loaded) → hash | null    // the block 1 a saved chain descen
   is set); a test World has none unless given. A node that writes block 1 prints `{"event": "founded",
   "block1": hash}` and the hash on stderr. One JSON line per event on stdout (also `tooFarBehind`). As a module:
   `dirChainStore(dir)`, `dirBlock1(dir)`, `nodeKeys(file)`, `inTempDir(p)`.
-- **Tested** (`test/world-node.test.js`, in-process nodes against `scripts/dev-relay.mjs`): the rules; three
+- **Tested** (`test/world-sim*.test.js` in simulated time; `test/world-runner.test.js` with real relays): the rules; three
   nodes starting together; a lone World meeting the older one; rotation over several terms with commands
   in flight, each applied once; a killed keeper replaced within the bound; a newcomer syncing and
   claiming while others play, a spectator told when the next land opens; the 25th claimant a spectator;

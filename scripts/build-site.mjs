@@ -107,7 +107,7 @@ const argList = (name) => process.argv.flatMap((a, i) => (a === name && process.
 const envList = (name) => (process.env[name] || '').split(',').map((x) => x.trim()).filter(Boolean);
 const pick = (cli, env, dflt) => (cli.length ? cli : env.length ? env : dflt);
 // the project's relay function on the site's own origin: cloud/relay-config.js RELAY_PATH (written out
-// here: the build needs nothing outside client/, sim/ and scripts/; test/cloud.test.js checks they agree)
+// here: the build needs nothing outside client/, sim/ and scripts/; test/cloud-config.test.js and test/real/cloud.test.js check they agree)
 const OWN_RELAY_PATH = '/relay';
 // --no-own-relay (or ERAFABER_OWN_RELAYS=none): a site with the reserve only (tests of the reserve)
 const noOwn = process.argv.includes('--no-own-relay') || process.env.ERAFABER_OWN_RELAYS === 'none';

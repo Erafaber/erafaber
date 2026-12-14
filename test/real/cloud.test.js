@@ -1,83 +1,40 @@
-// The project on Cloudflare Workers (delivery cloud-relay): the static site and the relay function
-// (cloud/worker.js), run on this machine with `wrangler dev --local` (cloud/dev.mjs; workerd and
-// Miniflare, nothing sent to a Cloudflare account). The site is built into a folder of its own with
-// a proof-of-work difficulty of BITS (the Worker reads the same site-config.js as the page).
+// REAL tests of the project on Cloudflare Workers (test/real/: not in `npm test`; `npm run test:real`,
+// CONTRIBUTING.md "Which tests to run"). Run them when you change cloud/* (worker.js, relay-config.js,
+// dev.mjs, wrangler.jsonc, test/), sim/relay-proto.js, sim/relay-work.js or scripts/build-site.mjs,
+// and before every commit.
 //
-// 1. The protocol tests of test/relay.test.js that run against scripts/dev-relay.mjs run here, body
-//    for body, against the Worker (cloud/test/use-cloud-relay.mjs swaps the dev relay for
-//    cloud/test/relay-fixture.mjs): the two relays must behave the same. One is left out, with its
-//    reason (NOT_SHARED), and the relay's part of it is tested here.
-// 2. What is specific to the cloud relay: the World's relay configured from the site (work, genesis,
-//    open rooms, the new-key ceiling), the per-source budget keyed by the forwarded client address
-//    with IPv6 grouped by /64, connection bounds, the static site with its security headers, an
-//    endpoint that refuses what is not the protocol, and limits that outlive connections and quiet
-//    time. What local mode cannot show is listed in NOTES.md "Cloud relay".
-import { test, before, after } from 'node:test';
+// What is specific to the cloud relay (delivery cloud-relay), on the Worker run on this machine with
+// `wrangler dev --local` (cloud/dev.mjs; workerd and Miniflare, nothing sent to a Cloudflare account;
+// test/lib/cloud-dev.js: one Worker for this file): the World's relay configured from the site (work,
+// genesis, open rooms, the new-key ceiling), the per-source budget keyed by the forwarded client
+// address with IPv6 grouped by /64, connection bounds, the static site with its security headers, an
+// endpoint that refuses what is not the protocol, limits that outlive connections and quiet time,
+// non-readers, the reclaiming of idle places, the throughput of the one object. The protocol tests it
+// shares with the dev relay run against it in test/real/cloud-shared.test.js (a Worker of its own, in
+// parallel). The pure parts of cloud/relay-config.js (the client address, the CLOUD budget) are
+// tested in test/cloud-config.test.js. What local mode cannot show is listed in NOTES.md "Cloud relay".
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocket as WsClient } from 'ws';
-import { startCloudDev, readConfig } from '../cloud/dev.mjs';
-import { RELAY_PATH, CLOUD, cloudLimits, worldOpenRooms, sourceOf, prefixOf, clientAddress, siteBits, WORKER_HEADERS } from '../cloud/relay-config.js';
-import { RELAY_PROTO, RELAY_LIMITS, toHex } from '../sim/relay-proto.js';
-import { WORK, solveWork, stampTag, workWindow } from '../sim/relay-work.js';
-import { genesisId } from '../sim/chain.js';
-import { SITE } from '../client/site-config.js';
-import { newTransportKey, signEvent, roomFromName } from '../client/relay-crypto.js';
-import { siteRelays } from '../client/relay-link.js';
+import { readConfig } from '../../cloud/dev.mjs';
+import { RELAY_PATH, cloudLimits, worldOpenRooms, siteBits, WORKER_HEADERS } from '../../cloud/relay-config.js';
+import { RELAY_PROTO, RELAY_LIMITS } from '../../sim/relay-proto.js';
+import { WORK, stampTag } from '../../sim/relay-work.js';
+import { SITE } from '../../client/site-config.js';
+import { newTransportKey, signEvent, roomFromName } from '../../client/relay-crypto.js';
+import { siteRelays } from '../../client/relay-link.js';
+import { cloudWorker, sleep, until } from '../lib/cloud-dev.js';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BITS = 12;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-cloud-test-'));
-const SITE_DIR = path.join(tmp, 'site');
-let dev = null;
-const sockets = [];
-
-before(async () => {
-  dev = await startCloudDev({ test: true, siteDir: SITE_DIR, buildArgs: ['--work-bits', String(BITS)] });
-});
-after(async () => {
-  for (const ws of sockets) ws.terminate();
-  await dev?.close();
-  fs.rmSync(tmp, { recursive: true, force: true });
-});
-
-async function until(fn, ms = 5000, what = 'condition') {
-  const end = Date.now() + ms;
-  while (Date.now() < end) { if (await fn()) return; await sleep(20); }
-  assert.fail(`timed out waiting for ${what}`);
-}
-const wsUrl = (p) => `${dev.url.replace('http:', 'ws:')}${p}`;
-/** A socket to the Worker as a client at `address` (Cloudflare puts it in CF-Connecting-IP; locally the client sends it). */
-async function client(p = RELAY_PATH, { address = null, origin = undefined, headers = {} } = {}) {
-  const ws = new WsClient(wsUrl(p), { headers: { ...(address ? { 'CF-Connecting-IP': address } : {}), ...headers }, ...(origin ? { origin } : {}) });
-  sockets.push(ws);
-  ws.got = [];
-  ws.on('message', (d, bin) => ws.got.push(bin ? ['BINARY'] : JSON.parse(String(d))));
-  ws.closed = new Promise((res) => ws.once('close', (code, reason) => res({ code, reason: String(reason) })));
-  await new Promise((res, rej) => { ws.once('open', res); ws.once('error', rej); ws.once('unexpected-response', (req, r) => rej(Object.assign(new Error(`HTTP ${r.statusCode}`), { status: r.statusCode }))); });
-  return ws;
-}
-const oks = (ws) => ws.got.filter((m) => m[0] === 'OK');
-async function answer(ws, ev) {
-  ws.send(JSON.stringify(['EVENT', ev]));
-  await until(() => ws.got.some((m) => m[0] === 'OK' && m[1] === ev.id), 5000, 'an OK');
-  return ws.got.find((m) => m[0] === 'OK' && m[1] === ev.id);
-}
-const state = async (name = 'world') => (await fetch(`${dev.url}/__test/world/${name}/state`)).json();
-const worldGenesis = () => genesisId({ ...SITE.genesis, name: 'world' });
-/** A stamp at `bits` for a transport key in a room of the World (the relay checks it against the key that signs). */
-async function stamp(tp, roomId, { genesis, bits = BITS } = {}) {
-  const lc = toHex(crypto.getRandomValues(new Uint8Array(32)));   // the relay cannot see the land key; the tabs check lc
-  const window = workWindow(Math.floor(Date.now() / 1000));
-  const r = await solveWork({ genesis, roomId, tp, lc, window, bits, sliceMs: Infinity });
-  return { lc, window, nonce: r.nonce };
-}
+const W = cloudWorker({ bits: BITS });
+const { tmp, sockets, client, oks, answer, state, worldGenesis, stamp } = W;
+const SITE_DIR = W.siteDir;
 
 // ---------- the configuration ----------
 
@@ -145,77 +102,6 @@ test('the World relay is configured from the site: genesis, the fixed difficulty
   assert.equal(siteBits({ relayWork: { bits: 18 } }), 18);
 });
 
-test('the client address: IPv4 whole, IPv6 by its /64, IPv4-mapped as IPv4, anything else one shared "unknown"', () => {
-  assert.equal(sourceOf('203.0.113.7'), '203.0.113.7');
-  assert.equal(sourceOf('2001:db8:1:2::a'), '2001:db8:1:2::/64');
-  assert.equal(sourceOf('2001:DB8:1:2:ffff:ffff:ffff:ffff'), '2001:db8:1:2::/64');
-  assert.equal(sourceOf('2001:0db8:0001:0002:0:0:0:1'), '2001:db8:1:2::/64');
-  assert.notEqual(sourceOf('2001:db8:1:3::a'), sourceOf('2001:db8:1:2::a'));
-  assert.equal(sourceOf('::ffff:198.51.100.9'), '198.51.100.9');
-  assert.equal(sourceOf('fe80::1%eth0'), 'fe80:0:0:0::/64');
-  for (const junk of ['', 'x', '1.2.3.256', '01.2.3.4', '1::2::3', '1:2:3:4:5:6:7:8:9', null, undefined, 'a'.repeat(100)]) assert.equal(sourceOf(junk), 'unknown', String(junk));
-  // the wider group of an IPv6 address: its /48 (CLOUD.maxConnectionsPerPrefix); none for IPv4
-  assert.equal(prefixOf('2001:db8:56:f::1'), '2001:db8:56::/48');
-  assert.equal(prefixOf('2001:db8:56:0::1'), prefixOf('2001:db8:56:ff:1::2'));
-  assert.notEqual(prefixOf('2001:db8:57::1'), prefixOf('2001:db8:56::1'));
-  for (const v4 of ['203.0.113.7', '::ffff:198.51.100.9', 'x', '', null]) assert.equal(prefixOf(v4), null, String(v4));
-  // the address is CF-Connecting-IP only: CF-Connecting-IPv6 is set by Cloudflare only for Pseudo
-  // IPv4 "overwrite" zones (not workers.dev), so there only a client could send it
-  assert.equal(clientAddress(new Headers({ 'CF-Connecting-IP': '203.0.113.5', 'CF-Connecting-IPv6': '2001:db8::1' })), '203.0.113.5');
-  assert.equal(clientAddress(new Headers({ 'CF-Connecting-IPv6': '2001:db8::1' })), '');
-});
-
-// ---------- 1. the protocol tests of test/relay.test.js, against the Worker ----------
-
-const RELAY_TEST = path.join(ROOT, 'test/relay.test.js');
-/** The tests of relay.test.js whose body starts a relay (relay() or startDevRelay()): those run against the cloud relay too. */
-function sharedTests() {
-  const src = fs.readFileSync(RELAY_TEST, 'utf8');
-  const starts = [...src.matchAll(/^test\('((?:[^'\\]|\\.)*)'/gm)];
-  return starts.map((m, i) => ({ name: m[1].replace(/\\'/g, "'"), body: src.slice(m.index, i + 1 < starts.length ? starts[i + 1].index : src.length) }))
-    .filter((t) => /\b(relay|startDevRelay)\(/.test(t.body.split('\n').slice(1).join('\n')))
-    .map((t) => t.name);
-}
-/**
- * Shared tests NOT run against the cloud relay, each with the reason. Keep this list short and
- * every entry explained: each is reported to the owner of test/relay.test.js to fix there.
- */
-const NOT_SHARED = new Map([
-  ['open room: a newcomer that joins AFTER a burst of valid stamps gets its claim through at the fixed difficulty; its retries reuse the stamp',
-    'its timing is borderline on any relay: the claim reaches the keeper\'s link 45 to 50 ms after the burst emptied the '
-    + 'link\'s shared cap for strangers (LINK_LIMITS.strangerEventsPerSecond 20: one token per 50 ms), and is dropped there '
-    + 'as tooFast when it is early; measured 6/6 passing on the dev relay, 5/8 on the cloud relay, the relay accepting and '
-    + 'delivering the claim every time. The relay\'s part is tested below ("a newcomer\'s claim right after a burst").'],
-]);
-const SHARED = sharedTests().filter((n) => !NOT_SHARED.has(n));
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-test('shared protocol tests: the tests of relay.test.js that start a dev relay run against the cloud relay; the one left out says why', () => {
-  assert.ok(SHARED.length >= 15, `found ${SHARED.length}`);
-  const all = sharedTests();
-  for (const name of NOT_SHARED.keys()) assert.ok(all.includes(name), `a stale exclusion: ${name}`);
-  assert.equal(NOT_SHARED.size, 1, 'exclusions are exceptions, each explained');
-  for (const must of ['dev relay: ephemeral events only, signatures checked, OK for every EVENT, EOSE at once, authors and tag filters, NIP-11',
-    'dev relay: open-room events are charged per source address (its connections share it); with a genesis the relay checks the work itself',
-    'reconnect after the relay restarts; a relay that drops its clients']) assert.ok(SHARED.includes(must), must);
-});
-
-for (const name of SHARED) {
-  test(`shared with the dev relay: ${name}`, async () => {
-    const env = { ...process.env, ERAFABER_CLOUD_URL: dev.url };
-    delete env.NODE_TEST_CONTEXT;   // a test run of its own, reporting to us, not to this file's runner
-    const child = spawn(process.execPath, ['--import', path.join(ROOT, 'cloud/test/use-cloud-relay.mjs'), '--test', '--test-timeout=100000', '--test-reporter=spec',
-      '--test-name-pattern', `^${escapeRe(name)}$`, RELAY_TEST], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
-    child.stdout.on('data', (d) => { out += d; });
-    child.stderr.on('data', (d) => { out += d; });
-    const code = await new Promise((res) => child.once('exit', res));
-    const pass = Number(/ℹ pass (\d+)/.exec(out)?.[1]);
-    const fail = Number(/ℹ fail (\d+)/.exec(out)?.[1]);
-    assert.ok(code === 0 && pass === 1 && fail === 0, `against the cloud relay: exit ${code}, pass ${pass}, fail ${fail}\n${out.slice(-3000)}`);
-  });
-}
-
 // ---------- 2. what is specific to the cloud relay ----------
 
 test('the static site is served with the security headers of _headers; the Worker\'s own answers carry strict ones', async () => {
@@ -224,37 +110,37 @@ test('the static site is served with the security headers of _headers; the Worke
   for (const m of headersFile.split('\n\n').find((b) => b.includes('\n/*\n') || b.startsWith('/*\n')).matchAll(/^ {2}([A-Za-z-]+): (.*)$/gm)) all[m[1].toLowerCase()] = m[2];
   assert.ok(all['content-security-policy']?.includes("script-src 'self'"));
   for (const p of ['/', '/main.js', '/site-config.js', '/vendor/noble-secp256k1/index.js', '/work-worker.js']) {
-    const r = await fetch(`${dev.url}${p}`);
+    const r = await fetch(`${W.url}${p}`);
     assert.equal(r.status, 200, p);
     for (const [k, v] of Object.entries(all)) assert.equal(r.headers.get(k), v, `${p}: ${k}`);
     await r.arrayBuffer();
   }
-  const root = await fetch(`${dev.url}/`);
+  const root = await fetch(`${W.url}/`);
   assert.equal(root.headers.get('cache-control'), 'no-cache', 'the page itself is revalidated');
   assert.match(await root.text(), /<script type="module"/);
-  assert.match((await fetch(`${dev.url}/site-config.js`)).headers.get('content-type'), /javascript/, 'modules served as JavaScript');
+  assert.match((await fetch(`${W.url}/site-config.js`)).headers.get('content-type'), /javascript/, 'modules served as JavaScript');
   // _headers itself is not served; a missing file reaches the Worker: 404 with its own strict headers
   for (const p of ['/_headers', '/no-such-file.js', '/relay/x', '/__test-not']) {
-    const r = await fetch(`${dev.url}${p}`);
+    const r = await fetch(`${W.url}${p}`);
     assert.equal(r.status, 404, p);
     assert.ok(!(await r.text()).includes('Content-Security-Policy:'), `${p} does not show _headers`);
   }
-  const nf = await fetch(`${dev.url}/no-such-file.js`);
+  const nf = await fetch(`${W.url}/no-such-file.js`);
   for (const [k, v] of Object.entries(WORKER_HEADERS)) assert.equal(nf.headers.get(k), v, k);
-  const plain = await fetch(`${dev.url}${RELAY_PATH}`);
+  const plain = await fetch(`${W.url}${RELAY_PATH}`);
   assert.equal(plain.status, 426);
   assert.equal(plain.headers.get('content-security-policy'), WORKER_HEADERS['Content-Security-Policy']);
-  const info = await (await fetch(`${dev.url}${RELAY_PATH}`, { headers: { accept: 'application/nostr+json' } })).json();
+  const info = await (await fetch(`${W.url}${RELAY_PATH}`, { headers: { accept: 'application/nostr+json' } })).json();
   assert.equal(info.limitation.max_message_length, 40 * 1024);
   assert.equal(info.limitation.max_subscriptions, 2);
   assert.equal(info.limitation.restricted_writes, true, 'one kind only');
-  assert.equal((await fetch(`${dev.url}${RELAY_PATH}`, { method: 'POST', body: 'x' })).status, 405);
+  assert.equal((await fetch(`${W.url}${RELAY_PATH}`, { method: 'POST', body: 'x' })).status, 405);
 });
 
 test('the WebSocket endpoint refuses what is not the protocol, and pages of other sites', async () => {
   // a page of another site: refused before any object is reached; the site's own pages and programs without an Origin pass
   await assert.rejects(client(RELAY_PATH, { origin: 'https://evil.example' }), (e) => e.status === 403);
-  (await client(RELAY_PATH, { origin: dev.url, address: '192.0.2.200' })).close();
+  (await client(RELAY_PATH, { origin: W.url, address: '192.0.2.200' })).close();
   const ws = await client(RELAY_PATH, { address: '192.0.2.201' });
   const key = await newTransportKey();
   const now = Math.floor(Date.now() / 1000);
@@ -326,7 +212,7 @@ test('per source: open-room events are charged to the forwarded client address, 
 
 test('per source: the cost of checking is charged per address over all its connections; connections per address and in total are bounded', async () => {
   const name = `bounds${process.pid}`;
-  const ctl = `${dev.url}/__test/world/${name}`;
+  const ctl = `${W.url}/__test/world/${name}`;
   const post = async (cfg) => { const r = await fetch(ctl, { method: 'POST', body: JSON.stringify(cfg) }); assert.equal(r.status, 200, await r.text()); };
   await post({ limits: { sourceEventBurst: 4, sourceEventPerSecond: 0.01 }, bounds: { maxConnectionsPerSource: 2, maxConnections: 3, connectBurst: 100, connectPerSecond: 1 } });
   const p = `/__test/relay/${name}`;
@@ -360,7 +246,7 @@ test('a connection whose frames waiting to be checked go over its bound is told 
   // the bound (CLOUD.maxPendingBytes, 1 MiB) set below one frame here, so the check is deterministic:
   // in normal running frames are checked faster than a link sends them and none pile up
   const name = `pending${process.pid}`;
-  const ctl = `${dev.url}/__test/world/${name}`;
+  const ctl = `${W.url}/__test/world/${name}`;
   assert.equal((await fetch(ctl, { method: 'POST', body: JSON.stringify({ bounds: { maxPendingBytes: 20000 } }) })).status, 200);
   const ws = await client(`/__test/relay/${name}`, { address: '203.0.113.70' });
   const key = await newTransportKey();
@@ -403,7 +289,7 @@ test('a newcomer\'s claim right after a burst of 600 valid stamped events from 6
   // the relay's part of the shared test left out above: the burst does not stop the relay from taking
   // and passing on a new key's claim at once (what the keeper's link then does with it is the link's)
   const name = `burst${process.pid}`;
-  assert.equal((await fetch(`${dev.url}/__test/world/${name}`, { method: 'POST', body: JSON.stringify({ limits: { openBurst: 1e6, openPerSecond: 1e6 } }) })).status, 200);
+  assert.equal((await fetch(`${W.url}/__test/world/${name}`, { method: 'POST', body: JSON.stringify({ limits: { openBurst: 1e6, openPerSecond: 1e6 } }) })).status, 200);
   const p = `/__test/relay/${name}`;
   const room = 'c4'.repeat(32);
   const keeper = await client(p, { address: '203.0.113.80' });
@@ -434,7 +320,7 @@ test('a newcomer\'s claim right after a burst of 600 valid stamped events from 6
 
 test('the address is CF-Connecting-IP alone: a client-sent CF-Connecting-IPv6 (or X-Real-IP) does not make a connection another source', async () => {
   const name = `forge${process.pid}`;
-  assert.equal((await fetch(`${dev.url}/__test/world/${name}`, { method: 'POST', body: JSON.stringify({ bounds: { maxConnectionsPerSource: 2, connectBurst: 100 } }) })).status, 200);
+  assert.equal((await fetch(`${W.url}/__test/world/${name}`, { method: 'POST', body: JSON.stringify({ bounds: { maxConnectionsPerSource: 2, connectBurst: 100 } }) })).status, 200);
   const p = `/__test/relay/${name}`;
   const a = await client(p, { address: '203.0.113.5', headers: { 'CF-Connecting-IPv6': '2001:db8:f0::1', 'X-Real-IP': '198.51.100.1' } });
   const b = await client(p, { address: '203.0.113.5', headers: { 'CF-Connecting-IPv6': '2001:db8:f1::1', 'X-Real-IP': '198.51.100.2' } });
@@ -445,7 +331,7 @@ test('the address is CF-Connecting-IP alone: a client-sent CF-Connecting-IPv6 (o
 
 test('connections per IPv6 /48: the many /64s of one delegated prefix cannot take every place', async () => {
   const name = `prefix${process.pid}`;
-  assert.equal((await fetch(`${dev.url}/__test/world/${name}`, { method: 'POST', body: JSON.stringify({ bounds: { maxConnectionsPerSource: 2, maxConnectionsPerPrefix: 3, connectBurst: 100 } }) })).status, 200);
+  assert.equal((await fetch(`${W.url}/__test/world/${name}`, { method: 'POST', body: JSON.stringify({ bounds: { maxConnectionsPerSource: 2, maxConnectionsPerPrefix: 3, connectBurst: 100 } }) })).status, 200);
   const p = `/__test/relay/${name}`;
   const held = [];
   held.push(await client(p, { address: '2001:db8:56:0::1' }));
@@ -459,7 +345,7 @@ test('connections per IPv6 /48: the many /64s of one delegated prefix cannot tak
 
 test('a full relay reclaims places held for nothing: first a connection without a subscription, then the one idle the longest; never an active one', async () => {
   const name = `reclaim${process.pid}`;
-  assert.equal((await fetch(`${dev.url}/__test/world/${name}`, { method: 'POST', body: JSON.stringify({ bounds: { maxConnections: 2, connectBurst: 100, reclaimUnsubscribedMs: 300, reclaimIdleMs: 1500 } }) })).status, 200);
+  assert.equal((await fetch(`${W.url}/__test/world/${name}`, { method: 'POST', body: JSON.stringify({ bounds: { maxConnections: 2, connectBurst: 100, reclaimUnsubscribedMs: 300, reclaimIdleMs: 1500 } }) })).status, 200);
   const p = `/__test/relay/${name}`;
   const key = await newTransportKey();
   const publish = async (ws, n) => assert.equal((await answer(ws, await signEvent({ created_at: Math.floor(Date.now() / 1000), tags: [], content: `alive ${n} ${Math.random()}` }, key)))[2], true);
@@ -490,7 +376,7 @@ test('a full relay reclaims places held for nothing: first a connection without 
 
 /** A WebSocket client on a raw TCP socket that, after its REQ, never reads again (what ws would do for it otherwise). */
 async function rawNonReader(p, address, req, { refused = false } = {}) {
-  const u = new URL(dev.url);
+  const u = new URL(W.url);
   const sock = net.connect(Number(u.port), u.hostname);
   sock.on('error', () => { /* the relay may cut it */ });
   sockets.push({ terminate: () => sock.destroy() });
@@ -515,7 +401,7 @@ async function rawNonReader(p, address, req, { refused = false } = {}) {
 test('a subscriber that never reads is closed once what waits for it passes its bound; it is not held for ever', async () => {
   const name = `unread${process.pid}`;
   const big = { eventBurst: 1e6, eventPerSecond: 1e6, bytesBurst: 1e9, bytesPerSecond: 1e9, connEventBurst: 1e6, connEventPerSecond: 1e6, connBytesBurst: 1e9, connBytesPerSecond: 1e9, msgBurst: 1e6, msgPerSecond: 1e6 };
-  assert.equal((await fetch(`${dev.url}/__test/world/${name}`, { method: 'POST', body: JSON.stringify({ limits: big, bounds: { maxBufferedBytes: 256 * 1024, maxPendingBytes: 1e9, maxPendingTotal: 1e9 } }) })).status, 200);
+  assert.equal((await fetch(`${W.url}/__test/world/${name}`, { method: 'POST', body: JSON.stringify({ limits: big, bounds: { maxBufferedBytes: 256 * 1024, maxPendingBytes: 1e9, maxPendingTotal: 1e9 } }) })).status, 200);
   const p = `/__test/relay/${name}`;
   const room = 'c5'.repeat(32);
   await rawNonReader(p, '203.0.113.140', JSON.stringify(['REQ', 'n', { kinds: [RELAY_PROTO.KIND], '#x': [room], limit: 0 }]));
@@ -541,18 +427,6 @@ test('a subscriber that never reads is closed once what waits for it passes its 
   reader.terminate();
 });
 
-test('CLOUD: the worst case of unread frames fits the memory budget, and an honest snapshot burst fits one socket', () => {
-  const MiB = 1024 * 1024;
-  const worstUnread = CLOUD.maxUnreadTotal + CLOUD.maxConnections * (CLOUD.unreadAlways + 256);
-  assert.ok(worstUnread <= 41 * MiB, `worst unread ${worstUnread}`);   // NOTES.md "Cloud relay": 40.1 MiB
-  // with frames waiting to be checked and every subscription: under the 128 MB of an isolate, with room for the rest
-  assert.ok(worstUnread + CLOUD.maxPendingTotal + CLOUD.maxConnections * 2 * 40 * 1024 <= 96 * MiB);
-  // a 1.4 MB snapshot: 86 pieces of RELAY_PROTO.PIECE_BYTES, sealed and base64 about 23.3 KB each on the wire, on two subscriptions
-  const pieces = Math.ceil(1.4e6 / RELAY_PROTO.PIECE_BYTES);
-  assert.ok(2 * pieces * 23.3e3 <= CLOUD.maxBufferedBytes, 'a reader that reads nothing while a snapshot arrives on two subscriptions keeps it');
-  assert.ok(CLOUD.unreadAlways >= 40 * 1024 + 256, 'one largest message always fits what a socket may always hold');
-});
-
 test('non-readers that keep reconnecting from many addresses: what the relay holds unread stays bounded, places are not recycled, a reader keeps receiving', async () => {
   // workerd keeps what a closed socket was sent until its client reads it or the connection ends (it
   // has no abort): a socket the relay closed keeps its place while it still holds unread frames, and
@@ -565,7 +439,7 @@ test('non-readers that keep reconnecting from many addresses: what the relay hol
   const big = { eventBurst: 1e6, eventPerSecond: 1e6, bytesBurst: 1e9, bytesPerSecond: 1e9, connEventBurst: 1e6, connEventPerSecond: 1e6, connBytesBurst: 1e9, connBytesPerSecond: 1e9, msgBurst: 1e6, msgPerSecond: 1e6 };
   const MiB = 1024 * 1024;
   const bounds = { maxConnections: 8, maxConnectionsPerSource: 1, maxConnectionsPerPrefix: 2, connectBurst: 1000, maxBufferedBytes: 8 * MiB, unreadAlways: 64 * 1024, maxUnreadTotal: 24 * MiB, maxPendingBytes: 1e9, maxPendingTotal: 1e9, reclaimUnsubscribedMs: 1e9, reclaimIdleMs: 1e9 };
-  assert.equal((await fetch(`${dev.url}/__test/world/${name}`, { method: 'POST', body: JSON.stringify({ limits: big, bounds }) })).status, 200);
+  assert.equal((await fetch(`${W.url}/__test/world/${name}`, { method: 'POST', body: JSON.stringify({ limits: big, bounds }) })).status, 200);
   const p = `/__test/relay/${name}`;
   const room = 'c6'.repeat(32);
   const req = JSON.stringify(['REQ', 'n', { kinds: [RELAY_PROTO.KIND], '#x': [room], limit: 0 }]);

@@ -1,8 +1,9 @@
 # Verification suite
 
 `npm run verify` runs end-to-end scenarios against the real game code. It complements `npm test`
-(unit tests): each scenario plays a whole situation, records measurements and checks them against
-stated thresholds.
+(unit tests, in memory) and `npm run test:real` (unit tests on real relays, the local Worker and the AI
+helper: `test/real/`): each scenario plays a whole situation, records measurements and checks them
+against stated thresholds. Before a commit all three run (CONTRIBUTING.md "Which tests to run").
 
 ```
 npm run verify                         # every scenario

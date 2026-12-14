@@ -4,7 +4,7 @@
 // so a test is the same history on every run.
 //
 //   const W = simWorld({ seed: 'my test', relays: { own: ['wss://own.sim'], reserve: [] } })
-//   const A = await W.node('A', { testOnly, pin, store, land, transport, ... })   // keys from the seed and the name
+//   const A = await W.node('A', { testOnly, pin, founding, store, land, transport, ... })   // keys from the seed and the name
 //   await W.run(A.start())                         // drive the clock until a promise settles ...
 //   await W.until(() => hasLand(A), 20000, 'A founds')   // ... or a condition holds (virtual ms bound)
 //   W.now()                                        // virtual ms since 1970
@@ -89,10 +89,10 @@ export function simWorld({ seed = 'world', relays = { own: ['wss://own.sim'], re
     rooms: async () => worldRooms(await chain.genesisId(GENESIS)),
 
     /** A WorldNode named `name` (also its network owner): the former test/world-node.test.js's node(). */
-    async node(name, { relays: r = relays, store = memoryChainStore(), land = null, transport = null, testOnly = SIM_TEST, bridge = 'keeper', autoClaim = true, pin = null, net: netOpts = {}, owner = name } = {}) {
+    async node(name, { relays: r = relays, store = memoryChainStore(), land = null, transport = null, testOnly = SIM_TEST, bridge = 'keeper', autoClaim = true, pin = null, founding = 'auto', net: netOpts = {}, owner = name } = {}) {
       const k = land && transport ? { land, transport } : await W.keys(name);
       const n = new WorldNode({
-        genesis: GENESIS, land: land || k.land, transport: transport || k.transport, name, relays: r, store, bridge, autoClaim, pin,
+        genesis: GENESIS, land: land || k.land, transport: transport || k.transport, name, relays: r, store, bridge, autoClaim, pin, founding,
         net: net.endpoint(owner, netOpts), testOnly, now: clock.now, timers: clock.timers, random: rng(`${seed}:${owner}:node:${nodes.length}`),
       });
       n.label = name;

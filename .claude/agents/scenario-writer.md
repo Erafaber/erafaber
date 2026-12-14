@@ -20,7 +20,7 @@ pages only through `data-testid`, never visible text.
 - While you write, run only your scenario and the ones you changed
   (`npm run verify -- --only a,b`). When you are done, run the full `npm run verify` once (it is
   the gate for `passes`; this is the only full run inside the workflow) and the test files you
-  touched; not the full `npm test`, which the launching session runs before the commit. A
+  touched; not the full `npm test` or `npm run test:real`, which the launching session runs before the commit. A
   scenario waits on conditions, never on fixed sleeps, and no longer than what it checks needs.
   Set `passes` to true for a feature only
   if the suite covers it and passes; otherwise leave it false and say why.

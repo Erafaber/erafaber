@@ -1,30 +1,69 @@
-// The relay link (client/relay-link.js, delivery relay-link): rooms, land-signed messages inside
-// Nostr events, whom a link listens to, limits, split payloads, several relays, reconnects, the
-// reserve; the local relay (scripts/dev-relay.mjs) and the protocol module (sim/relay-proto.js);
-// domain separation of the land signature (sim/auth.js); the no-WebRTC rule (client/no-webrtc.js,
-// scripts/build-site.mjs).
+// The relay link's rules in memory (client/relay-link.js, delivery relay-link): what a link drops and
+// counts (forged land signatures, replays, other rooms and worlds, unknown keys, bad transport
+// signatures, oversized, stale, too fast, out of order), the proof of work of open rooms
+// (sim/relay-work.js), the broadcast provider, transport keys; the protocol module
+// (sim/relay-proto.js: NIP-01 ids and signatures, filters); domain separation of the land signature
+// (sim/auth.js); the no-WebRTC rule (client/no-webrtc.js, scripts/build-site.mjs).
+//
+// What needs real relays and real WebSockets (scripts/dev-relay.mjs, the cloud Worker, floods from
+// many loopback addresses, reconnects, the reserve) is in test/real/relay.test.js, run by
+// `npm run test:real` (NOTES.md "Tests split: pure and real"). The tests here that once used a lying
+// relay over a real WebSocket server use SimLiar (test/lib/sim-liar.js) on a virtual clock
+// (test/lib/sim-clock.js): the same link, the same events, the same assertions; bounds are virtual
+// milliseconds.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { WebSocketServer, WebSocket as WsClient } from 'ws';
-import { startDevRelay } from '../scripts/dev-relay.mjs';
-import { RelayLink, relayProvider, broadcastProvider, relayStatus, siteRelays, siteWork, DEFAULT_RELAYS, LINK_LIMITS } from '../client/relay-link.js';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { RelayLink, broadcastProvider, siteRelays, siteWork, DEFAULT_RELAYS, LINK_LIMITS } from '../client/relay-link.js';
 import { newTransportKey, transportKeyFrom, signEvent, roomFromName, seal, unseal, schnorrVerify, verifyEventSig } from '../client/relay-crypto.js';
-import { RELAY_PROTO, RELAY_LIMITS, eventSerialization, verifyEvent, matchFilter, filterProblem, fromHex, toHex, sha256Hex } from '../sim/relay-proto.js';
+import { RELAY_PROTO, eventSerialization, eventIdBytes, verifyEvent, matchFilter, filterProblem, fromHex, toHex, sha256Hex } from '../sim/relay-proto.js';
 import { relayMessageBytes, verifyRelayMessage, createAuth, joinMessage, RELAY_MSG_PREFIX, verifyEd25519 } from '../sim/auth.js';
 import { WORK, sha256Sync, solveWork, landCommit, workBits, workBytes, workWindow, checkStamp, stampTag } from '../sim/relay-work.js';
 import { keySigner, commandText, signCommand, verifyCommand } from '../sim/chain.js';
+import { SimClock, rng } from './lib/sim-clock.js';
+import { SimLiar } from './lib/sim-liar.js';
+import { SimNet } from './lib/sim-net.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const G = 'a1'.repeat(32);
-const FAST = { backoffMs: 50, maxBackoffMs: 200, spreadMs: 20, reserveAfterMs: 300, ownSteadyMs: 400, tickMs: 50, connectTimeoutMs: 2000 };
 const cleanup = [];
-after(async () => { for (const f of cleanup.reverse()) await f(); });
+after(async () => { for (const f of cleanup.splice(0).reverse()) await f(); });
+
+// ---------- simulated time ----------
+
+/** The open clock of the running simTest (one at a time: node:test runs a file's tests in order). */
+let clock = null;
+/** ms since 1970: the virtual clock's while a simTest runs, else the wall clock. */
+const now = () => (clock ? clock.now() : Date.now());
+
+/**
+ * A test on a virtual clock (test/lib/sim-clock.js): S.until(cond, ms, what) and S.run(promise) drive
+ * it; S.liar() is a lying relay in memory. The clock, every link and the global timers are given back
+ * when the test ends, whatever happens.
+ */
+function simTest(name, fn) {
+  test(name, async () => {
+    clock = new SimClock({ seed: `relay:${name}` });
+    const S = {
+      clock,
+      now: () => clock.now(),
+      run: (p, opts) => clock.run(p, opts),
+      until: (cond, ms = 5000, what = 'condition') => clock.run(cond, { maxMs: ms, what }),
+      sleep: (ms) => clock.run(clock.sleep(ms)),
+      liar: (opts) => new SimLiar(clock, opts),
+    };
+    try { await fn(S); } finally {
+      for (const f of cleanup.splice(0).reverse()) await f();
+      clock.close();
+      clock = null;
+    }
+  });
+}
 
 async function party() {
   const pair = await crypto.subtle.generateKey({ name: 'Ed25519' }, false, ['sign', 'verify']);
@@ -32,11 +71,11 @@ async function party() {
 }
 const entry = (p) => ({ land: p.land.pub, transport: p.transport.pub });
 
-/** A link with a message log. */
-function link(me, accept, { urls, provider, limits = {}, genesis = G, timing = FAST } = {}) {
+/** A link with a message log, on the open clock, through `provider` (a SimLiar's or another). Link: a SimNet endpoint's. */
+function link(me, accept, { provider, limits = {}, genesis = G, Link = RelayLink } = {}) {
   const log = { msgs: [], incomplete: [], drops: [] };
-  const l = new RelayLink({
-    provider: provider || relayProvider({ own: urls, timing }), genesis, land: me.land, transport: me.transport,
+  const l = new Link({
+    provider, genesis, land: me.land, transport: me.transport, now,
     accept: accept.map(entry), limits,
     onMessage: (m) => log.msgs.push(m), onIncomplete: (x) => log.incomplete.push(x), onDrop: (d) => log.drops.push(d),
   });
@@ -44,31 +83,26 @@ function link(me, accept, { urls, provider, limits = {}, genesis = G, timing = F
   cleanup.push(() => l.close());
   return l;
 }
-async function until(fn, ms = 5000, what = 'condition') {
-  const end = Date.now() + ms;
-  while (Date.now() < end) { if (await fn()) return; await sleep(20); }
-  assert.fail(`timed out waiting for ${what}`);
-}
-const subscribed = (...links) => until(() => links.every((l) => l.stats().relays.some((r) => r.subscribed)), 5000, 'subscriptions');
-async function relay(opts = {}) {
-  const r = await startDevRelay(opts);
-  cleanup.push(() => r.close());
-  return r;
-}
+const subscribed = (S, ...links) => S.until(() => links.every((l) => l.stats().relays.some((r) => r.subscribed)), 5000, 'subscriptions');
 
 /**
  * A proof of work (sim/relay-work.js) for `sender` in a room, with hooks to make it wrong: another
  * room, genesis, land key or transport key, another window. → the stamp {lc, window, nonce, bits}.
  */
-async function stampFor(sender, roomName, { bits = 10, genesis = G, room = null, land = null, tp = null, window = workWindow(Math.floor(Date.now() / 1000)) } = {}) {
+async function stampFor(sender, roomName, { bits = 10, genesis = G, room = null, land = null, tp = null, window = workWindow(Math.floor(now() / 1000)) } = {}) {
   const roomId = room || (await roomFromName(roomName)).id;
   const lc = landCommit(genesis, roomId, land || sender.land.pub);
   const r = await solveWork({ genesis, roomId, tp: tp || sender.transport.pub, lc, window, bits, sliceMs: Infinity });
   return { lc, window, nonce: r.nonce, bits: r.bits };
 }
 
-/** The event a sender would publish, with hooks to break it (tests of what the receiver drops). stamp: an open room's work. */
-async function craft(sender, roomName, { seq, data = 'hi', genesis = G, headRoom = null, sealRoom = null, landSigner = null, t = Math.floor(Date.now() / 1000), pieces = null, stamp = null } = {}) {
+/**
+ * The event a sender would publish, with hooks to break it (tests of what the receiver drops). stamp:
+ * an open room's work. transportSig false: the real event id and a zero transport signature (as
+ * test/lib/sim-net.js; for links that do not check it, LINK_LIMITS.verifyTransport false: Schnorr
+ * costs about 3 ms an event in pure JavaScript).
+ */
+async function craft(sender, roomName, { seq, data = 'hi', genesis = G, headRoom = null, sealRoom = null, landSigner = null, t = Math.floor(now() / 1000), pieces = null, stamp = null, transportSig = true } = {}) {
   const room = await roomFromName(roomName);
   const bytes = new TextEncoder().encode(data);
   const P = RELAY_PROTO.PIECE_BYTES;
@@ -86,40 +120,14 @@ async function craft(sender, roomName, { seq, data = 'hi', genesis = G, headRoom
     plain.set(piece, text.length);
     const content = await seal(sealRoom ? await roomFromName(sealRoom) : room, plain);
     const tags = stamp ? [[RELAY_PROTO.TAG, room.id], stampTag(stamp)] : [[RELAY_PROTO.TAG, room.id]];
-    out.push(await signEvent({ created_at: t, tags, content }, sender.transport));
+    out.push(transportSig ? await signEvent({ created_at: t, tags, content }, sender.transport) : await unsignedEvent({ created_at: t, tags, content }, sender.transport));
   }
   return out;
 }
-
-/** An anonymous publisher's socket to a relay, from a loopback address of its own (the relay's per-address budget sees another source). */
-async function anonSocket(url, localAddress = '127.0.0.2') {
-  const ws = new WsClient(url, { localAddress });
-  ws.oks = [];
-  ws.on('message', (d) => { const m = JSON.parse(String(d)); if (m[0] === 'OK') ws.oks.push(m); });
-  await new Promise((res, rej) => { ws.once('open', res); ws.once('error', rej); });
-  cleanup.push(() => ws.terminate());
-  return ws;
-}
-
-/** A relay that ignores filters and limits: it sends every EVENT to every subscription (a misbehaving or malicious relay). */
-async function lyingRelay() {
-  const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' });
-  await new Promise((r) => wss.once('listening', r));
-  const subs = new Map();
-  const sockets = new Set();
-  const inject = (ev) => { for (const [ws, id] of subs) if (ws.readyState === 1) ws.send(JSON.stringify(['EVENT', id, ev])); };
-  wss.on('connection', (ws) => {
-    sockets.add(ws);
-    ws.on('message', (d) => {
-      const m = JSON.parse(d.toString());
-      if (m[0] === 'REQ') { subs.set(ws, m[1]); ws.send(JSON.stringify(['EOSE', m[1]])); }
-      if (m[0] === 'EVENT') { ws.send(JSON.stringify(['OK', m[1].id, true, ''])); inject(m[1]); }
-    });
-    ws.on('close', () => { subs.delete(ws); sockets.delete(ws); });
-  });
-  const r = { url: `ws://127.0.0.1:${wss.address().port}`, inject, close: () => { for (const s of sockets) s.terminate(); return new Promise((res) => wss.close(() => res())); } };
-  cleanup.push(() => r.close());
-  return r;
+/** An event with its real id and a zero transport signature (test/lib/sim-net.js unsignedEvent). */
+async function unsignedEvent({ created_at, tags, content, kind = RELAY_PROTO.KIND }, key) {
+  const ev = { pubkey: key.pub, created_at, kind, tags, content };
+  return { id: toHex(await eventIdBytes(ev)), ...ev, sig: '0'.repeat(128) };
 }
 
 // ---------- the protocol ----------
@@ -206,341 +214,81 @@ test('land signature: domain separation from joins and chain commands, bound to 
 
 // ---------- the local relay ----------
 
-test('dev relay: ephemeral events only, signatures checked, OK for every EVENT, EOSE at once, authors and tag filters, NIP-11', async () => {
-  const r = await relay();
-  const ws = new WebSocket(r.url);
-  const got = [];
-  ws.onmessage = (e) => got.push(JSON.parse(e.data));
-  await new Promise((res) => { ws.onopen = res; });
-  const key = await newTransportKey();
-  const other = await newTransportKey();
-  const room = 'f0'.repeat(32);
-  const now = Math.floor(Date.now() / 1000);
-  ws.send(JSON.stringify(['REQ', 's1', { kinds: [RELAY_PROTO.KIND], '#x': [room], authors: [key.pub], limit: 0 }]));
-  const ok = await signEvent({ created_at: now, tags: [['x', room]], content: 'a' }, key);
-  const stranger = await signEvent({ created_at: now, tags: [['x', room]], content: 'b' }, other);
-  const otherRoom = await signEvent({ created_at: now, tags: [['x', 'f1'.repeat(32)]], content: 'c' }, key);
-  const stored = await signEvent({ created_at: now, tags: [['x', room]], content: 'd', kind: 1 }, key);
-  const forged = { ...(await signEvent({ created_at: now, tags: [['x', room]], content: 'f' }, key)), content: 'changed' };
-  const old = await signEvent({ created_at: now - 3600, tags: [['x', room]], content: 'e' }, key);
-  for (const ev of [ok, stranger, otherRoom, stored, forged, old, ok]) ws.send(JSON.stringify(['EVENT', ev]));
-  ws.send('not json');
-  ws.send(JSON.stringify(['REQ', 's2', { kinds: [1], bogus: true }]));
-  await until(() => got.filter((m) => m[0] === 'OK').length === 7 && got.some((m) => m[0] === 'CLOSED'), 3000, 'answers');
-  const oks = got.filter((m) => m[0] === 'OK');
-  const okOf = (ev) => oks.filter((m) => m[1] === ev.id);
-  assert.equal(got[0][0], 'EOSE');
-  assert.deepEqual(okOf(ok).map((m) => m[2]), [true, true]);
-  assert.match(okOf(ok)[1][3], /^duplicate:/);
-  assert.equal(okOf(stranger)[0][2], true);
-  assert.match(okOf(stored)[0][3], /^blocked:/);
-  assert.equal(oks.find((m) => m[1] === forged.id && m[3].startsWith('invalid')) !== undefined, true);
-  assert.match(okOf(old)[0][3], /^invalid: created_at/);
-  const events = got.filter((m) => m[0] === 'EVENT');
-  assert.deepEqual(events.map((m) => m[2].id), [ok.id], 'only the subscribed author, room and kind, once');
-  assert.ok(got.some((m) => m[0] === 'NOTICE'));
-  assert.match(got.find((m) => m[0] === 'CLOSED')[2], /^unsupported:/);
-  ws.close();
-  const info = await (await fetch(r.url.replace('ws:', 'http:'), { headers: { accept: 'application/nostr+json' } })).json();
-  assert.equal(info.limitation.max_message_length, RELAY_LIMITS.maxMessageBytes);
-  assert.deepEqual(info.supported_nips, [1, 11]);
-});
-
-test('dev relay: per-author rate limit answers rate-limited with a delay; oversized messages are refused', async () => {
-  const r = await relay({ limits: { eventBurst: 3, eventPerSecond: 1 } });
-  const ws = new WebSocket(r.url);
-  const got = [];
-  ws.onmessage = (e) => got.push(JSON.parse(e.data));
-  await new Promise((res) => { ws.onopen = res; });
-  const key = await newTransportKey();
-  const now = Math.floor(Date.now() / 1000);
-  for (let i = 0; i < 5; i++) ws.send(JSON.stringify(['EVENT', await signEvent({ created_at: now, tags: [], content: `n${i}` }, key)]));
-  ws.send(JSON.stringify(['EVENT', await signEvent({ created_at: now, tags: [], content: 'y'.repeat(40000) }, key)]));
-  await until(() => got.length >= 6, 3000, 'answers');
-  const oks = got.filter((m) => m[0] === 'OK');
-  assert.equal(oks.filter((m) => m[2] === true).length, 3);
-  const limited = oks.filter((m) => m[3].startsWith('rate-limited'));
-  assert.equal(limited.length, 2);
-  assert.match(limited[0][4], /^[1-9]\d*$/, 'the back-off in ms');
-  assert.ok(oks.some((m) => m[3] === 'invalid: content too large'));
-  ws.close();
-});
-
-// ---------- links ----------
-
-test('two links exchange messages in a room; a link in a third room sees none of them; several rooms at once', async () => {
-  const r = await relay();
-  const [A, B, C] = await Promise.all([party(), party(), party()]);
-  const a = link(A, [B, C], { urls: [r.url] });
-  const b = link(B, [A, C], { urls: [r.url] });
-  const c = link(C, [A, B], { urls: [r.url] });
-  const roomId = await a.join('world:test');
-  await b.join('world:test');
-  await a.join('second room');
-  await c.join('third room');
-  assert.match(roomId, /^[0-9a-f]{64}$/);
-  assert.equal(a.stats().rooms.length, 2);
-  await subscribed(a, b, c);
-  await a.send('world:test', '{"t":"cmd","n":1}');
-  await b.send('world:test', '{"t":"cmd","n":2}');
-  await a.send('second room', 'only for room two');
-  await until(() => a.log.msgs.length === 1 && b.log.msgs.length === 1, 3000, 'messages');
-  await sleep(200);
-  assert.equal(b.log.msgs[0].data, '{"t":"cmd","n":1}');
-  assert.equal(b.log.msgs[0].land, A.land.pub);
-  assert.equal(b.log.msgs[0].transport, A.transport.pub);
-  assert.equal(b.log.msgs[0].room, 'world:test');
-  assert.equal(b.log.msgs[0].roomId, roomId);
-  assert.equal(a.log.msgs[0].data, '{"t":"cmd","n":2}');
-  assert.equal(c.log.msgs.length, 0, 'the third room hears nothing');
-  assert.equal(c.stats().counts.received, 0, 'the relay does not even send it');
-  // the readable name never reaches the relay: the room is its hash
-  assert.equal((await roomFromName('world:test')).id, roomId);
-  // the page's read-only hook
-  const s = relayStatus();
-  assert.equal(s.provider, 'relay');
-  assert.equal(s.usingReserve, false);
-  assert.equal(s.relays[0].connected, true);
-});
-
-test('an unknown author is not delivered: the relay filters it out, and what still arrives is dropped and counted', async () => {
-  const r = await relay();
-  const [A, B, X] = await Promise.all([party(), party(), party()]);
-  const b = link(B, [A], { urls: [r.url] });
-  const x = link(X, [B], { urls: [r.url] });
-  await b.join('room');
-  await x.join('room');
-  await subscribed(b, x);
-  await x.send('room', 'let me in');
-  await sleep(300);
-  assert.equal(b.log.msgs.length, 0);
-  assert.equal(b.stats().counts.received, 0, 'the authors filter kept it at the relay');
-  // a relay that ignores filters: the link drops it itself
-  const liar = await lyingRelay();
-  const b2 = link(B, [A], { urls: [liar.url] });
-  await b2.join('room');
-  await subscribed(b2);
-  for (const ev of await craft(X, 'room', { seq: 1 })) liar.inject(ev);
-  await until(() => b2.stats().dropped.unknown === 1, 2000, 'unknown dropped');
-  assert.equal(b2.log.msgs.length, 0);
-  assert.equal(b2.log.drops[0].reason, 'unknown');
-  // accepting it later: setAccepted replaces the set and the subscription
-  b.setAccepted([entry(A), entry(X)]);
-  await sleep(100);
-  await x.send('room', 'now known');
-  await until(() => b.log.msgs.length === 1, 3000, 'delivery after accept');
-  assert.equal(b.log.msgs[0].land, X.land.pub);
-});
-
-test('forged land signature, replay, another room, another genesis, wrong keys, oversized: dropped and counted', async () => {
-  const liar = await lyingRelay();
+simTest('forged land signature, replay, another room, another genesis, wrong keys, oversized: dropped and counted', async (S) => {
+  const liar = S.liar();
   const [A, B, Z] = await Promise.all([party(), party(), party()]);
   // verifyTransport: this link also checks the transport signature (off by default: see the liveness test)
-  const b = link(B, [A], { urls: [liar.url], limits: { verifyTransport: true } });
-  await b.join('room');
-  await subscribed(b);
+  const b = link(B, [A], { provider: liar.provider(), limits: { verifyTransport: true } });
+  await S.run(b.join('room'));
+  await subscribed(S, b);
   const dropped = () => b.stats().dropped;
-  const seq = Date.now() * 1024;
+  const seq = S.now() * 1024;
   // a good one first
   const [good] = await craft(A, 'room', { seq, data: 'good' });
   liar.inject(good);
-  await until(() => b.log.msgs.length === 1, 2000, 'the good message');
+  await S.until(() => b.log.msgs.length === 1, 2000, 'the good message');
   // the same event again (from another relay, say): delivered once, counted as duplicate
   liar.inject(good);
-  await until(() => b.stats().counts.duplicates === 1, 2000, 'duplicate');
+  await S.until(() => b.stats().counts.duplicates === 1, 2000, 'duplicate');
   // forged: the land key is A's, the signature Z's
   for (const ev of await craft(A, 'room', { seq: seq + 1, data: 'forged', landSigner: Z.land })) liar.inject(ev);
-  await until(() => dropped().badLandSig === 1, 2000, 'badLandSig');
+  await S.until(() => dropped().badLandSig === 1, 2000, 'badLandSig');
   // replay: the same signed message in a new event (re-sealed, re-signed by A's transport key: a new id)
   const room = await roomFromName('room');
   const plain = await unseal(room, good.content);
   const again = await signEvent({ created_at: good.created_at, tags: good.tags, content: await seal(room, plain) }, A.transport);
   assert.notEqual(again.id, good.id);
   liar.inject(again);
-  await until(() => dropped().replay === 1, 2000, 'replay');
+  await S.until(() => dropped().replay === 1, 2000, 'replay');
   // another room: header for another room inside this room's tag; or sealed with another room's key
   for (const ev of await craft(A, 'room', { seq: seq + 2, headRoom: (await roomFromName('other')).id })) liar.inject(ev);
   for (const ev of await craft(A, 'room', { seq: seq + 3, sealRoom: 'other' })) liar.inject(ev);
-  await until(() => dropped().wrongRoom === 2, 2000, 'wrongRoom x2');
+  await S.until(() => dropped().wrongRoom === 2, 2000, 'wrongRoom x2');
   // another genesis
   for (const ev of await craft(A, 'room', { seq: seq + 4, genesis: 'ff'.repeat(32) })) liar.inject(ev);
-  await until(() => dropped().wrongGenesis === 1, 2000, 'wrongGenesis');
+  await S.until(() => dropped().wrongGenesis === 1, 2000, 'wrongGenesis');
   // A's land message carried by another transport key that B maps to A? B maps Z's transport key to nothing: unknown
   const zAsA = { land: A.land, transport: Z.transport };
   for (const ev of await craft(zAsA, 'room', { seq: seq + 5 })) liar.inject(ev);
-  await until(() => dropped().unknown === 1, 2000, 'unknown transport');
+  await S.until(() => dropped().unknown === 1, 2000, 'unknown transport');
   // a transport signature that does not verify
   const [t] = await craft(A, 'room', { seq: seq + 6 });
   liar.inject({ ...t, sig: t.sig.slice(0, -2) + (t.sig.endsWith('00') ? '11' : '00') });
-  await until(() => dropped().badTransportSig === 1, 2000, 'badTransportSig');
+  await S.until(() => dropped().badTransportSig === 1, 2000, 'badTransportSig');
   // oversized content
-  const big = await signEvent({ created_at: Math.floor(Date.now() / 1000), tags: [[RELAY_PROTO.TAG, room.id]], content: 'A'.repeat(RELAY_PROTO.MAX_CONTENT_CHARS + 4) }, A.transport);
+  const big = await signEvent({ created_at: Math.floor(S.now() / 1000), tags: [[RELAY_PROTO.TAG, room.id]], content: 'A'.repeat(RELAY_PROTO.MAX_CONTENT_CHARS + 4) }, A.transport);
   liar.inject(big);
-  await until(() => dropped().tooBig === 1, 2000, 'tooBig');
+  await S.until(() => dropped().tooBig === 1, 2000, 'tooBig');
   // too old
-  for (const ev of await craft(A, 'room', { seq: seq + 7, t: Math.floor(Date.now() / 1000) - RELAY_PROTO.MAX_AGE_S - 10 })) liar.inject(ev);
-  await until(() => dropped().stale === 1, 2000, 'stale');
+  for (const ev of await craft(A, 'room', { seq: seq + 7, t: Math.floor(S.now() / 1000) - RELAY_PROTO.MAX_AGE_S - 10 })) liar.inject(ev);
+  await S.until(() => dropped().stale === 1, 2000, 'stale');
   assert.equal(b.log.msgs.length, 1, 'only the good message was delivered');
   assert.deepEqual(b.log.msgs.map((m) => m.data), ['good']);
   // and a payload over the maximum is refused at send()
-  const a = link(A, [B], { urls: [liar.url] });
-  await a.join('room');
+  const a = link(A, [B], { provider: liar.provider() });
+  await S.run(a.join('room'));
   await assert.rejects(a.send('room', 'z'.repeat(RELAY_PROTO.MAX_PAYLOAD_BYTES + 1)), /payload over/);
   // messages arriving out of order within the window are delivered and counted as reordered
   for (const ev of await craft(A, 'room', { seq: seq + 20, data: 'later' })) liar.inject(ev);
   for (const ev of await craft(A, 'room', { seq: seq + 19, data: 'earlier' })) liar.inject(ev);
-  await until(() => b.log.msgs.length === 3, 2000, 'reordered messages');
+  await S.until(() => b.log.msgs.length === 3, 2000, 'reordered messages');
   assert.equal(b.stats().counts.reordered, 1);
 });
 
-test('too fast: a sender over its rate is dropped and counted', async () => {
-  const liar = await lyingRelay();
+simTest('too fast: a sender over its rate is dropped and counted', async (S) => {
+  const liar = S.liar();
   const [A, B] = await Promise.all([party(), party()]);
-  const b = link(B, [A], { urls: [liar.url], limits: { eventsBurst: 3, eventsPerSecond: 0.5 } });
-  await b.join('room');
-  await subscribed(b);
-  const seq = Date.now() * 1024;
-  for (let i = 0; i < 6; i++) for (const ev of await craft(A, 'room', { seq: seq + i, data: `m${i}` })) liar.inject(ev);
-  await until(() => b.log.msgs.length + b.stats().dropped.tooFast === 6, 3000, 'all handled');
+  const b = link(B, [A], { provider: liar.provider(), limits: { eventsBurst: 3, eventsPerSecond: 0.5 } });
+  await S.run(b.join('room'));
+  await subscribed(S, b);
+  const seq = S.now() * 1024;
+  for (let i = 0; i < 6; i++) for (const ev of await craft(A, 'room', { seq: seq + i, data: `m${i}`, transportSig: false })) liar.inject(ev);
+  await S.until(() => b.log.msgs.length + b.stats().dropped.tooFast === 6, 3000, 'all handled');
   assert.equal(b.log.msgs.length, 3);
   assert.equal(b.stats().dropped.tooFast, 3);
 });
 
-test('a split payload (1.4 MB) reassembles; a missing piece is reported', async () => {
-  const r = await relay();
-  const [A, B] = await Promise.all([party(), party()]);
-  const a = link(A, [B], { urls: [r.url] });
-  const b = link(B, [A], { urls: [r.url], limits: { assembleTimeoutMs: 400 } });
-  await a.join('room');
-  await b.join('room');
-  await subscribed(a, b);
-  const snapshot = JSON.stringify({ t: 'snapshot', blob: 'é'.repeat(10) + 'x'.repeat(1400000) });
-  const sent = await a.send('room', snapshot);
-  assert.equal(sent.parts, Math.ceil(new TextEncoder().encode(snapshot).length / RELAY_PROTO.PIECE_BYTES));
-  assert.ok(sent.parts > 80);
-  await until(() => b.log.msgs.length === 1, 15000, 'the snapshot');
-  assert.equal(b.log.msgs[0].data, snapshot);
-  assert.equal(b.log.msgs[0].parts, sent.parts);
-  assert.equal(b.log.msgs[0].seq, sent.seq);
-  // missing piece 3 of a 5-piece payload: reported with its index once no piece came for a while
-  const liar = await lyingRelay();
-  const b2 = link(B, [A], { urls: [liar.url], limits: { assembleTimeoutMs: 300 } });
-  await b2.join('room');
-  await subscribed(b2);
-  const data = 'q'.repeat(RELAY_PROTO.PIECE_BYTES * 4 + 10);
-  for (const ev of await craft(A, 'room', { seq: Date.now() * 1024, data, pieces: [0, 1, 2, 4] })) liar.inject(ev);
-  await until(() => b2.log.incomplete.length === 1, 3000, 'incomplete report');
-  assert.deepEqual(b2.log.incomplete[0].missing, [3]);
-  assert.equal(b2.log.incomplete[0].count, 5);
-  assert.equal(b2.log.incomplete[0].land, A.land.pub);
-  assert.equal(b2.stats().counts.incomplete, 1);
-  assert.equal(b2.log.msgs.length, 0);
-});
-
-test('three relays: one down still delivers; duplicates from several relays are delivered once', async () => {
-  const [r1, r2, r3] = await Promise.all([relay(), relay(), relay()]);
-  const deadPort = r3.port;
-  await r3.close();
-  const urls = [r1.url, r2.url, `ws://127.0.0.1:${deadPort}`];
-  const [A, B] = await Promise.all([party(), party()]);
-  const a = link(A, [B], { urls });
-  const b = link(B, [A], { urls });
-  await a.join('room');
-  await b.join('room');
-  await until(() => [a, b].every((l) => l.stats().relays.filter((x) => x.subscribed).length === 2), 5000, 'two relays each');
-  for (let i = 0; i < 10; i++) await a.send('room', `m${i}`);
-  await until(() => b.log.msgs.length === 10, 5000, 'ten messages');
-  await sleep(300);
-  assert.deepEqual(b.log.msgs.map((m) => m.data), Array.from({ length: 10 }, (_, i) => `m${i}`));
-  assert.equal(b.stats().counts.duplicates, 10, 'each came from two relays');
-  const rel = a.stats().relays;
-  assert.equal(rel[2].connected, false);
-  assert.ok(rel[2].reconnects >= 1, 'the dead relay is retried');
-  for (const x of rel.slice(0, 2)) {
-    assert.equal(x.accepted, 10);
-    assert.equal(x.refused, 0);
-    assert.ok(x.echoSamples >= 9, 'our own events came back');
-    assert.equal(typeof x.echoMedianMs, 'number');
-  }
-});
-
-test('a relay that refuses, a slow relay: counted per relay, messages still arrive through the others', async () => {
-  const [ok, refusing, slow] = await Promise.all([relay(), relay({ refuse: 'blocked: not here' }), relay({ delayMs: 400 })]);
-  const urls = [ok.url, refusing.url, slow.url];
-  const [A, B] = await Promise.all([party(), party()]);
-  const a = link(A, [B], { urls });
-  const b = link(B, [A], { urls });
-  await a.join('room');
-  await b.join('room');
-  await until(() => [a, b].every((l) => l.stats().relays.every((x) => x.subscribed)), 5000, 'subscriptions');
-  for (let i = 0; i < 4; i++) await a.send('room', `m${i}`);
-  await until(() => b.log.msgs.length === 4, 3000, 'messages');
-  await until(() => a.stats().relays[2].echoSamples === 4, 3000, 'slow echoes');
-  const [rOk, rRef, rSlow] = a.stats().relays;
-  assert.equal(rRef.refused, 4);
-  assert.equal(rRef.lastRefusal, 'blocked: not here');
-  assert.ok(rSlow.echoMedianMs >= 400, `slow echo ${rSlow.echoMedianMs}`);
-  assert.ok(rOk.echoMedianMs < 400);
-  assert.equal(b.stats().counts.delivered, 4);
-});
-
-test('reconnect after the relay restarts; a relay that drops its clients', async () => {
-  const r = await relay();
-  const port = r.port;
-  const [A, B] = await Promise.all([party(), party()]);
-  const a = link(A, [B], { urls: [r.url] });
-  const b = link(B, [A], { urls: [r.url] });
-  await a.join('room');
-  await b.join('room');
-  await subscribed(a, b);
-  await a.send('room', 'before');
-  await until(() => b.log.msgs.length === 1, 3000, 'before');
-  await r.close();
-  await until(() => !a.stats().relays[0].connected && !b.stats().relays[0].connected, 3000, 'disconnected');
-  const r2 = await relay({ port });
-  await subscribed(a, b);
-  await a.send('room', 'after');
-  await until(() => b.log.msgs.length === 2, 5000, 'after');
-  assert.ok(a.stats().relays[0].reconnects >= 1);
-  r2.dropClients();
-  await sleep(50);
-  await subscribed(a, b);
-  await a.send('room', 'after drop');
-  await until(() => b.log.msgs.length === 3, 5000, 'after drop');
-  assert.deepEqual(b.log.msgs.map((m) => m.data), ['before', 'after', 'after drop']);
-  assert.equal(b.stats().counts.gaps, 0);
-});
-
-test('the reserve: used only while no own relay serves, reported, left again when the own relay is back', async () => {
-  const own = await relay();
-  const ownPort = own.port;
-  const reserve = await relay();
-  const [A, B] = await Promise.all([party(), party()]);
-  const mk = (me, other) => link(me, [other], { provider: relayProvider({ own: [own.url], reserve: [reserve.url], timing: FAST }) });
-  const a = mk(A, B), b = mk(B, A);
-  await a.join('room');
-  await b.join('room');
-  await subscribed(a, b);
-  assert.equal(a.stats().usingReserve, false);
-  assert.equal(reserve.connections, 0, 'the reserve is not contacted while the own relay serves');
-  await own.close();
-  await until(() => a.stats().usingReserve && b.stats().usingReserve, 3000, 'reserve on');
-  await until(() => [a, b].every((l) => l.stats().relays[1].subscribed), 3000, 'reserve subscribed');
-  await a.send('room', 'via the reserve');
-  await until(() => b.log.msgs.length === 1, 3000, 'delivery through the reserve');
-  assert.equal(b.log.msgs[0].relay, reserve.url);
-  await relay({ port: ownPort });
-  await until(() => !a.stats().usingReserve && !b.stats().usingReserve, 5000, 'reserve off');
-  await until(() => reserve.connections === 0, 2000, 'reserve sockets closed');
-  await a.send('room', 'own again');
-  await until(() => b.log.msgs.length === 2, 3000, 'own again');
-  // no own relay at all (before cloud-relay): the reserve from the start
-  const p = relayProvider({ own: [], reserve: [reserve.url], timing: FAST });
-  assert.equal(p.usingReserve(), true);
-  p.close();
-});
-
-test('broadcast provider (BroadcastChannel shim): tabs of one browser, no relay; strangers filtered', async () => {
+simTest('broadcast provider (BroadcastChannel shim): tabs of one browser, no relay; strangers filtered', async (S) => {
   const chans = new Map();
   class Shim {
     constructor(name) { this.name = name; this.onmessage = null; if (!chans.has(name)) chans.set(name, new Set()); chans.get(name).add(this); }
@@ -551,14 +299,14 @@ test('broadcast provider (BroadcastChannel shim): tabs of one browser, no relay;
   const a = link(A, [B], { provider: broadcastProvider({ Channel: Shim }) });
   const b = link(B, [A], { provider: broadcastProvider({ Channel: Shim }) });
   const x = link(X, [A, B], { provider: broadcastProvider({ Channel: Shim }) });
-  await a.join('room');
-  await b.join('room');
-  await x.join('room');
-  await a.send('room', 'hello tab');
-  await x.send('room', 'stranger');
-  await b.send('room', 'x'.repeat(RELAY_PROTO.PIECE_BYTES * 2 + 5));
-  await until(() => b.log.msgs.length === 1 && a.log.msgs.length === 1 && x.log.msgs.length === 2, 3000, 'messages');
-  await sleep(100);
+  await S.run(a.join('room'));
+  await S.run(b.join('room'));
+  await S.run(x.join('room'));
+  await S.run(a.send('room', 'hello tab'));
+  await S.run(x.send('room', 'stranger'));
+  await S.run(b.send('room', 'x'.repeat(RELAY_PROTO.PIECE_BYTES * 2 + 5)));
+  await S.until(() => b.log.msgs.length === 1 && a.log.msgs.length === 1 && x.log.msgs.length === 2, 3000, 'messages');
+  await S.sleep(100);
   assert.equal(b.log.msgs[0].data, 'hello tab');
   assert.equal(b.log.msgs[0].relay, 'broadcast');
   assert.equal(a.log.msgs[0].parts, 3);
@@ -580,149 +328,6 @@ test('transport keys: fresh per call, restored from the stored secret, events ve
   assert.deepEqual(siteRelays({ relays: { own: ['wss://own.example'], reserve: [] } }), { own: ['wss://own.example'], reserve: [] });
   for (const u of DEFAULT_RELAYS.reserve) assert.match(u, /^wss:\/\//);
 });
-
-test('dev relay: forged events naming another key do not spend its budget; a connection sending junk is limited, then closed', async () => {
-  const r = await relay({ limits: { eventBurst: 5, eventPerSecond: 0.01, maxBadEvents: 20 } });
-  const victim = await newTransportKey();
-  const open = async () => {
-    const ws = new WebSocket(r.url);
-    const got = [];
-    ws.onmessage = (e) => got.push(JSON.parse(e.data));
-    ws.closedP = new Promise((res) => { ws.onclose = res; });
-    await new Promise((res) => { ws.onopen = res; });
-    return { ws, got };
-  };
-  const now = Math.floor(Date.now() / 1000);
-  const junk = (i) => ({ id: toHex(crypto.getRandomValues(new Uint8Array(32))), pubkey: victim.pub, created_at: now, kind: RELAY_PROTO.KIND, tags: [], content: `junk ${i}`, sig: '0'.repeat(128) });
-  // the attacker: 30 junk events in the victim's name; refused as invalid, then the connection is closed
-  const att = await open();
-  for (let i = 0; i < 30; i++) att.ws.send(JSON.stringify(['EVENT', junk(i)]));
-  await att.ws.closedP;
-  const attOks = att.got.filter((m) => m[0] === 'OK');
-  assert.ok(attOks.length >= 20 && attOks.every((m) => m[2] === false && /^invalid:/.test(m[3])), 'every junk event refused as invalid');
-  assert.ok(att.got.some((m) => m[0] === 'NOTICE' && /^blocked:/.test(m[1])), 'told why');
-  assert.equal(r.core.counts.kicked, 1);
-  assert.equal(r.core.authors.has(victim.pub), false, 'no bucket for a key that signed nothing');
-  // the victim's whole budget (5) is still there
-  const v = await open();
-  for (let i = 0; i < 5; i++) v.ws.send(JSON.stringify(['EVENT', await signEvent({ created_at: now, tags: [], content: `real ${i}` }, victim)]));
-  await until(() => v.got.filter((m) => m[0] === 'OK').length === 5, 3000, 'victim answers');
-  assert.deepEqual(v.got.filter((m) => m[0] === 'OK').map((m) => m[2]), [true, true, true, true, true]);
-  v.ws.close();
-  // the cost of checking is charged per connection, before the check
-  const r2 = await relay({ limits: { connEventBurst: 3, connEventPerSecond: 0.01, maxBadEvents: 100 } });
-  const ws2 = new WebSocket(r2.url);
-  const got2 = [];
-  ws2.onmessage = (e) => got2.push(JSON.parse(e.data));
-  await new Promise((res) => { ws2.onopen = res; });
-  for (let i = 0; i < 10; i++) ws2.send(JSON.stringify(['EVENT', junk(i)]));
-  await until(() => got2.filter((m) => m[0] === 'OK').length === 10, 3000, 'answers');
-  assert.equal(r2.core.counts.badSig, 3, 'only three signature checks ran');
-  assert.equal(got2.filter((m) => m[0] === 'OK' && /^rate-limited: too many events on this connection/.test(m[3])).length, 7);
-  ws2.close();
-});
-
-test('liveness: a hostile relay flooding forged events does not delay what an honest relay delivers', async () => {
-  const honest = await relay();
-  const liar = await lyingRelay();
-  const [A, B, Z] = await Promise.all([party(), party(), party()]);
-  const a = link(A, [B], { urls: [honest.url] });
-  const arrived = [];
-  const b = link(B, [A], { urls: [honest.url, liar.url] });
-  const onMsg = b.onMessage;
-  b.onMessage = (m) => { arrived.push(Date.now() - JSON.parse(m.data).at); onMsg(m); };
-  await a.join('room');
-  await b.join('room');
-  await until(() => b.stats().relays.every((x) => x.subscribed) && a.stats().relays[0].subscribed, 5000, 'subscriptions');
-  // forged events: A's transport key, the room, a valid id, a garbage transport signature, a land
-  // signature by Z; distinct ids (an extra tag), so none is a duplicate of another
-  const [tpl] = await craft(A, 'room', { seq: Date.now() * 1024, data: 'x'.repeat(2000), landSigner: Z.land });
-  const pool = [];
-  for (let i = 0; i < 4000; i++) {
-    const ev = { ...tpl, tags: [...tpl.tags, ['y', String(i)]], sig: '0'.repeat(128) };
-    ev.id = toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(eventSerialization(ev)))));
-    pool.push(ev);
-  }
-  let k = 0;
-  const flood = setInterval(() => { for (let i = 0; i < 200 && k < pool.length; i++) liar.inject(pool[k++]); }, 50);   // 4000 a second
-  try {
-    await sleep(100);
-    for (let i = 0; i < 10; i++) { await a.send('room', JSON.stringify({ at: Date.now(), i })); await sleep(100); }
-    await until(() => arrived.length === 10, 5000, 'the honest messages');
-  } finally { clearInterval(flood); }
-  const d = b.stats().dropped;
-  assert.ok(d.badLandSig > 0, 'forgeries reached the land check');
-  assert.equal(d.badTransportSig, 0, 'no Schnorr check by default: forgeries cost native checks only');
-  assert.ok(d.tooFast > 0, 'the hostile relay is held to its budget');
-  assert.equal(b.log.drops.filter((x) => x.relay === honest.url).length, 0, 'nothing from the honest relay was dropped');
-  const worst = Math.max(...arrived);
-  console.log(`liveness: delays ${arrived.join(' ')} ms; dropped ${JSON.stringify(Object.fromEntries(Object.entries(d).filter(([, v]) => v)))}`);
-  assert.ok(worst < 1000, `honest messages arrive in time under the flood (worst ${worst} ms, all ${arrived.join(' ')})`);
-});
-
-test('first contact: an open room hears keys the link does not know, flagged and bounded; closed rooms still do not', async () => {
-  const r = await relay();
-  const [K, N, A] = await Promise.all([party(), party(), party()]);
-  const k = link(K, [A], { urls: [r.url] });   // the keeper knows A, not the newcomer
-  const n = link(N, [], { urls: [r.url] });    // the newcomer knows nobody yet: only the genesis
-  await k.join('hello', { open: true });
-  await k.join('blocks');
-  await n.join('hello', { open: true });
-  await n.join('blocks');
-  assert.equal(k.stats().openRooms.length, 1);
-  await subscribed(k, n);
-  await n.send('hello', '{"t":"claim"}');
-  await until(() => k.log.msgs.length === 1, 3000, 'the claim');
-  assert.equal(k.log.msgs[0].stranger, true);
-  assert.equal(k.log.msgs[0].land, N.land.pub);
-  assert.equal(k.log.msgs[0].transport, N.transport.pub);
-  await k.send('hello', '{"t":"welcome"}');
-  await until(() => n.log.msgs.length === 1, 3000, 'the answer');
-  assert.equal(n.log.msgs[0].stranger, true);
-  assert.equal(n.log.msgs[0].land, K.land.pub);
-  // the closed room of the same link: the relay does not even deliver the stranger's events
-  const before = k.stats().counts.received;
-  await n.send('blocks', 'not for you');
-  await sleep(300);
-  assert.equal(k.log.msgs.length, 1);
-  assert.equal(k.stats().counts.received, before);
-  // a stranger's payload is small: more than strangerMaxParts pieces is dropped
-  await n.send('hello', 'q'.repeat(RELAY_PROTO.PIECE_BYTES * 5));
-  await until(() => k.stats().dropped.tooBig === 5, 3000, 'a large payload from a stranger (5 pieces)');
-  assert.equal(k.log.msgs.length, 1);
-  // a known sender in the open room is not a stranger
-  const ka = link(A, [K], { urls: [r.url] });
-  await ka.join('hello', { open: true });
-  await subscribed(ka);
-  await ka.send('hello', 'known');
-  await until(() => k.log.msgs.length === 2, 3000, 'a known sender');
-  assert.equal(k.log.msgs[1].stranger, false);
-  // budgets are charged only once the land signature verified: a stranger cannot sign for another
-  // land, and its forgery takes no token; each stranger land key has its own bucket, and strangers
-  // together a shared cap on what is delivered
-  const liar = await lyingRelay();
-  const M = await party();
-  const k2 = link(K, [A], { urls: [liar.url], limits: { workBits: 10, strangerKeyBurst: 3, strangerKeyPerSecond: 0.01, strangerEventsBurst: 5, strangerEventsPerSecond: 0.01 } });
-  await k2.join('hello', { open: true });
-  await subscribed(k2);
-  const forger = { land: A.land, transport: N.transport };
-  for (const ev of await craft(forger, 'hello', { seq: Date.now() * 1024, landSigner: N.land, stamp: await stampFor(forger, 'hello') })) liar.inject(ev);
-  await until(() => k2.stats().dropped.badLandSig === 1, 2000, 'a stranger naming A');
-  const seq = Date.now() * 1024 + 100;
-  const stN = await stampFor(N, 'hello');
-  const stM = await stampFor(M, 'hello');
-  for (let i = 0; i < 8; i++) for (const ev of await craft(N, 'hello', { seq: seq + i, data: `s${i}`, stamp: stN })) liar.inject(ev);
-  await until(() => k2.log.msgs.length + k2.stats().dropped.tooFast === 8, 3000, 'N handled');
-  assert.equal(k2.log.msgs.length, 3, "N's own bucket: three; the forgery took none");
-  for (let i = 0; i < 8; i++) for (const ev of await craft(M, 'hello', { seq: seq + i, data: `m${i}`, stamp: stM })) liar.inject(ev);
-  await until(() => k2.log.msgs.length + k2.stats().dropped.tooFast === 16, 3000, 'M handled');
-  assert.equal(k2.log.msgs.length, 5, 'the shared cap: five delivered in all');
-  assert.equal(k2.log.msgs.filter((m) => m.land === M.land.pub).length, 2);
-  assert.equal(k2.stats().dropped.tooFast, 11);
-  assert.ok(k2.log.msgs.every((m) => m.stranger && (m.land === N.land.pub || m.land === M.land.pub)));
-});
-
-// ---------- proof of work in open rooms (sim/relay-work.js) ----------
 
 test('proof of work: SHA-256 as WebCrypto; a stamp is bound to world, room, transport key, land key and a recent window; the default in Node', async () => {
   for (const n of [0, 1, 55, 56, 63, 64, 65, 119, 120, 176, 1000, 23000]) {
@@ -756,57 +361,14 @@ test('proof of work: SHA-256 as WebCrypto; a stamp is bound to world, room, tran
   assert.ok(def.bits >= WORK.BITS);
 });
 
-test('open room: junk from fresh transport keys through an honest relay does not stop a real newcomer\'s claim', async () => {
-  // the attack of the review: anonymous sockets send junk with the room tag and fresh, correctly
-  // signed transport keys; before, about 20 a second used up the strangers' budget and claims were dropped
-  const r = await relay();
+simTest('open room: valid-looking events from many fresh land keys without the work are dropped before unsealing', async (S) => {
+  const liar = S.liar();
   const [K, N] = await Promise.all([party(), party()]);
-  const lim = { workBits: 12 };
-  const k = link(K, [], { urls: [r.url], limits: lim });
-  const n = link(N, [], { urls: [r.url], limits: lim });
-  await k.join('hello', { open: true });
-  await n.join('hello', { open: true });
-  await subscribed(k, n);
-  await n.prepare('hello');
+  const k = link(K, [], { provider: liar.provider(), limits: { workBits: 12 } });
+  await S.run(k.join('hello', { open: true }));
+  await subscribed(S, k);
   const room = (await roomFromName('hello')).id;
-  const keys = await Promise.all(Array.from({ length: 50 }, () => newTransportKey()));
-  const socks = await Promise.all([0, 1, 2].map(() => anonSocket(r.url)));
-  const now = Math.floor(Date.now() / 1000);
-  const pool = [];
-  for (let i = 0; i < 750; i++) {
-    // two in three without a stamp, one in three with a made-up one (the right shape, no work)
-    const tags = [['x', room]];
-    if (i % 3 === 2) tags.push(['pow', 'ab'.repeat(32), String(workWindow(now)), toHex(crypto.getRandomValues(new Uint8Array(8)))]);
-    pool.push(await signEvent({ created_at: now, tags, content: `${'A'.repeat(100)}${i}` }, keys[i % keys.length]));
-  }
-  let sent = 0;
-  const flood = setInterval(() => { for (let j = 0; j < 15 && sent < pool.length; j++, sent++) socks[sent % 3].send(JSON.stringify(['EVENT', pool[sent]])); }, 100);   // 150 a second
-  const before = k.stats().counts.unsealed;
-  try {
-    await sleep(1000);
-    // a claim and its retries, ten in three seconds as in the review (within a newcomer's session: LINK_LIMITS.strangerKeyBurst)
-    for (let i = 0; i < 10; i++) { await n.send('hello', `claim${i}`); await sleep(300); }
-    await until(() => k.log.msgs.filter((m) => m.data.startsWith('claim')).length === 10, 3000, 'the ten claims');
-  } finally { clearInterval(flood); }
-  const d = k.stats().dropped;
-  console.log(`open room junk: ${sent} junk events sent; keeper dropped ${JSON.stringify(Object.fromEntries(Object.entries(d).filter(([, v]) => v)))}; work checks ${k.stats().counts.workChecked}`);
-  assert.ok(d.noWork >= 300, 'the junk reached the keeper and was dropped at the proof of work');
-  assert.equal(d.tooFast, 0, 'no budget ran out');
-  assert.equal(k.stats().counts.unsealed - before, 10, 'only the real claims were unsealed');
-  assert.ok(k.log.msgs.every((m) => m.stranger && m.land === N.land.pub));
-  // the relay's per-address budget (RelayCore source = the socket's address) held back the made-up stamps
-  assert.ok(r.core.counts.openLimited > 0, 'the relay limited open-room events from the junk address');
-  assert.ok(socks.some((s) => s.oks.some((m) => /^rate-limited: too many open-room events from this address/.test(m[3]))));
-});
-
-test('open room: valid-looking events from many fresh land keys without the work are dropped before unsealing', async () => {
-  const liar = await lyingRelay();
-  const [K, N] = await Promise.all([party(), party()]);
-  const k = link(K, [], { urls: [liar.url], limits: { workBits: 12 } });
-  await k.join('hello', { open: true });
-  await subscribed(k);
-  const room = (await roomFromName('hello')).id;
-  const w = workWindow(Math.floor(Date.now() / 1000));
+  const w = workWindow(Math.floor(S.now() / 1000));
   const fakes = await Promise.all(Array.from({ length: 200 }, () => party()));
   let i = 0;
   for (const F of fakes) {
@@ -819,27 +381,27 @@ test('open room: valid-looking events from many fresh land keys without the work
       do nonce = toHex(crypto.getRandomValues(new Uint8Array(8))); while (workBits(G, room, F.transport.pub, lc, w, nonce) >= 12);
       stamp = { lc, window: w, nonce };
     }
-    for (const ev of await craft(F, 'hello', { seq: Date.now() * 1024, data: '{"t":"claim"}', stamp })) liar.inject(ev);
+    for (const ev of await craft(F, 'hello', { seq: S.now() * 1024, data: '{"t":"claim"}', stamp, transportSig: false })) liar.inject(ev);
   }
-  await until(() => k.stats().dropped.noWork === 200, 5000, 'the 200 dropped');
+  await S.until(() => k.stats().dropped.noWork === 200, 5000, 'the 200 dropped');
   assert.equal(k.stats().counts.unsealed, 0, 'none was unsealed');
   assert.equal(k.stats().counts.workChecked, 200, 'one hash each');
   assert.equal(k.log.msgs.length, 0);
   assert.equal(k.strangerKeys.size, 0, 'no stranger budget was made for any of them');
   // a real newcomer with the work, right after: delivered
-  for (const ev of await craft(N, 'hello', { seq: Date.now() * 1024, data: '{"t":"claim"}', stamp: await stampFor(N, 'hello', { bits: 12 }) })) liar.inject(ev);
-  await until(() => k.log.msgs.length === 1, 3000, 'the real claim');
+  for (const ev of await craft(N, 'hello', { seq: S.now() * 1024, data: '{"t":"claim"}', stamp: await stampFor(N, 'hello', { bits: 12 }), transportSig: false })) liar.inject(ev);
+  await S.until(() => k.log.msgs.length === 1, 3000, 'the real claim');
   assert.equal(k.log.msgs[0].land, N.land.pub);
   assert.equal(k.stats().counts.unsealed, 1);
 });
 
-test('open room: work for another room, world, land key, transport key, an old or future window, or too little, is refused', async () => {
-  const liar = await lyingRelay();
+simTest('open room: work for another room, world, land key, transport key, an old or future window, or too little, is refused', async (S) => {
+  const liar = S.liar();
   const [K, N, Z] = await Promise.all([party(), party(), party()]);
-  const k = link(K, [], { urls: [liar.url], limits: { workBits: 16 } });
-  await k.join('hello', { open: true });
-  await subscribed(k);
-  const w = workWindow(Math.floor(Date.now() / 1000));
+  const k = link(K, [], { provider: liar.provider(), limits: { workBits: 16 } });
+  await S.run(k.join('hello', { open: true }));
+  await subscribed(S, k);
+  const w = workWindow(Math.floor(S.now() / 1000));
   const other = (await roomFromName('another room')).id;
   const bad = [
     ['another room', await stampFor(N, 'hello', { bits: 16, room: other })],
@@ -849,66 +411,79 @@ test('open room: work for another room, world, land key, transport key, an old o
     ['a future window', await stampFor(N, 'hello', { bits: 16, window: w + 1 })],
     ['too little work', await (async () => { for (;;) { const s = await stampFor(N, 'hello', { bits: 8 }); if (s.bits < 16) return s; } })()],
   ];
-  let seq = Date.now() * 1024;
-  for (const [, stamp] of bad) for (const ev of await craft(N, 'hello', { seq: seq++, stamp })) liar.inject(ev);
-  await until(() => k.stats().dropped.noWork === bad.length, 3000, 'refused before unsealing');
+  let seq = S.now() * 1024;
+  for (const [, stamp] of bad) for (const ev of await craft(N, 'hello', { seq: seq++, stamp, transportSig: false })) liar.inject(ev);
+  await S.until(() => k.stats().dropped.noWork === bad.length, 3000, 'refused before unsealing');
   assert.equal(k.stats().counts.unsealed, 0);
   // work done for another land key (Z's), carried by N's message: refused once unsealed
-  for (const ev of await craft(N, 'hello', { seq: seq++, stamp: await stampFor(N, 'hello', { bits: 16, land: Z.land.pub }) })) liar.inject(ev);
-  await until(() => k.stats().dropped.noWork === bad.length + 1, 3000, 'another land key refused');
+  for (const ev of await craft(N, 'hello', { seq: seq++, stamp: await stampFor(N, 'hello', { bits: 16, land: Z.land.pub }), transportSig: false })) liar.inject(ev);
+  await S.until(() => k.stats().dropped.noWork === bad.length + 1, 3000, 'another land key refused');
   assert.equal(k.stats().counts.unsealed, 1);
   assert.equal(k.log.msgs.length, 0);
   // the control: the right work is delivered
-  for (const ev of await craft(N, 'hello', { seq: seq++, stamp: await stampFor(N, 'hello', { bits: 16 }) })) liar.inject(ev);
-  await until(() => k.log.msgs.length === 1, 3000, 'the right work');
+  for (const ev of await craft(N, 'hello', { seq: seq++, stamp: await stampFor(N, 'hello', { bits: 16 }), transportSig: false })) liar.inject(ev);
+  await S.until(() => k.log.msgs.length === 1, 3000, 'the right work');
 });
 
-test('open room: a newcomer that joins AFTER a burst of valid stamps gets its claim through at the fixed difficulty; its retries reuse the stamp', async () => {
-  // the relay limits nothing per address here, as if every attacker key came from its own address
-  const r = await relay({ limits: { openBurst: 1e6, openPerSecond: 1e6 } });
-  const K = await party();
+simTest('open room: a newcomer that joins AFTER a burst of valid stamps gets its claim through at the fixed difficulty; its retries reuse the stamp', async (S) => {
+  // In memory (test/lib/sim-net.js): a RelayCore relay behind in-memory sockets, the links SimNet's
+  // (RelayLink but for the transport signature, which neither the relay nor the link checks here);
+  // the anonymous publishers are raw RelayCore connections, each with an address of its own.
+  // The relay limits nothing per address here, as if every attacker key came from its own address
+  const net = new SimNet(S.clock, { seed: 'newcomer after a burst' });
+  const r = net.relay('wss://own.sim', { limits: { openBurst: 1e6, openPerSecond: 1e6 } });
+  const ep = (name) => net.endpoint(name);
   const lim = { workBits: 10 };
-  const k = link(K, [], { urls: [r.url], limits: lim });
-  await k.join('hello', { open: true });
-  await subscribed(k);
+  const peer = (name, me, accept) => { const e = ep(name); return link(me, accept, { provider: e.relayProvider({ own: [r.url] }), limits: lim, Link: e.RelayLink }); };
+  const anonSocket = (source) => {
+    const ws = { oks: [] };
+    const id = r.core.open((text) => { const m = JSON.parse(text); if (m[0] === 'OK') ws.oks.push(m); }, null, { source });
+    ws.send = (text) => { S.clock.timers.setTimeout(() => r.core.receive(id, text), r.latencyMs); };
+    return ws;
+  };
+  const K = await party();
+  const k = peer('K', K, []);
+  await S.run(k.join('hello', { open: true }));
+  await subscribed(S, k);
   // the burst: 60 real land keys with valid stamps, 10 of them far above the difficulty (an attacker
   // with computing power), each sending 10 valid messages, 200 a second through 5 connections
   const att = await Promise.all(Array.from({ length: 60 }, () => party()));
   const pool = [];
   for (let j = 0; j < att.length; j++) {
     const stamp = await stampFor(att[j], 'hello', { bits: j < 10 ? 16 : 10 });
-    const seq0 = Date.now() * 1024;
-    for (let i = 0; i < 10; i++) pool.push(...(await craft(att[j], 'hello', { seq: seq0 + i, data: `{"t":"claim","junk":${i}}`, stamp })));
+    const seq0 = S.now() * 1024;
+    for (let i = 0; i < 10; i++) pool.push(...(await craft(att[j], 'hello', { seq: seq0 + i, data: `{"t":"claim","junk":${i}}`, stamp, transportSig: false })));
   }
-  pool.sort(() => Math.random() - 0.5);
-  const socks = await Promise.all([0, 1, 2, 3, 4].map(() => anonSocket(r.url)));
+  const shuffle = rng('newcomer after a burst: the order of the pool');
+  for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(shuffle() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+  const socks = [0, 1, 2, 3, 4].map((i) => anonSocket(`127.0.0.${60 + i}`));
   let sent = 0;
-  const t0 = Date.now();
-  await new Promise((done) => {
+  const t0 = S.now();
+  await S.run(new Promise((done) => {
     const flood = setInterval(() => {
       for (let j = 0; j < 20 && sent < pool.length; j++, sent++) socks[sent % 5].send(JSON.stringify(['EVENT', pool[sent]]));
       if (sent === pool.length) { clearInterval(flood); done(); }
     }, 100);
-  });
-  await until(() => k.log.msgs.length + k.stats().dropped.tooFast === pool.length, 10000, 'the burst handled');
-  const burstS = (Date.now() - t0) / 1000;
+  }));
+  await S.until(() => k.log.msgs.length + k.stats().dropped.tooFast === pool.length, 10000, 'the burst handled');
+  const burstS = (S.now() - t0) / 1000;
   const attackerDelivered = k.log.msgs.length;
   assert.ok(attackerDelivered <= LINK_LIMITS.strangerEventsBurst + LINK_LIMITS.strangerEventsPerSecond * burstS + 5, `the shared cap held the burst (${attackerDelivered} delivered in ${burstS.toFixed(1)} s)`);
   assert.equal(k.stats().dropped.noWork, 0, 'valid stamps at the fixed difficulty, whatever came before, are not refused');
   // a newcomer that heard none of it joins now: it searches at the site's difficulty, which is all it needs
   const N = await party();
-  const n = link(N, [], { urls: [r.url], limits: lim });
-  await n.join('hello', { open: true });
-  await subscribed(n);
-  const t1 = Date.now();
-  await n.send('hello', '{"t":"claim","real":0}');
-  await until(() => k.log.msgs.some((m) => m.land === N.land.pub), 5000, 'the late newcomer\'s claim');
-  const tookMs = Date.now() - t1;
+  const n = peer('N', N, []);
+  await S.run(n.join('hello', { open: true }));
+  await subscribed(S, n);
+  const t1 = S.now();
+  await S.run(n.send('hello', '{"t":"claim","real":0}'));
+  await S.until(() => k.log.msgs.some((m) => m.land === N.land.pub), 5000, 'the late newcomer\'s claim');
+  const tookMs = S.now() - t1;
   // its retries (one-world resends an unanswered claim, seconds apart) reuse the same stamp while its
   // window is valid
-  for (let i = 1; i <= 3; i++) { await sleep(1000); await n.send('hello', `{"t":"claim","real":${i}}`); }
-  await until(() => k.log.msgs.filter((m) => m.land === N.land.pub).length === 4, 3000, 'the retries');
-  console.log(`late newcomer: burst of ${pool.length} valid events (${attackerDelivered} delivered); the newcomer's claim through in ${tookMs} ms; its search ${JSON.stringify(n.stats().work.last)}`);
+  for (let i = 1; i <= 3; i++) { await S.sleep(1000); await S.run(n.send('hello', `{"t":"claim","real":${i}}`)); }
+  await S.until(() => k.log.msgs.filter((m) => m.land === N.land.pub).length === 4, 3000, 'the retries');
+  console.log(`late newcomer: burst of ${pool.length} valid events (${attackerDelivered} delivered); the newcomer's claim through in ${tookMs} ms (virtual); its search ${JSON.stringify(n.stats().work.last)}`);
   assert.ok(tookMs <= 5000);
   assert.equal(n.stats().work.bits, 10, 'the newcomer searched at the fixed difficulty');
   assert.equal(n.stats().counts.workSolved, 1, 'one search: the retries reused the stamp');
@@ -960,149 +535,6 @@ test('open room: the pre-check of a junk event costs one hash, however much vali
     assert.equal(k.strangerKeys.size, 0, 'nothing before the land signature made a stranger budget');
   }
 });
-
-test('dev relay: the World-wide ceiling on new keys in open rooms holds whatever the number of addresses (command-line flags); it needs the work checked', async () => {
-  // scripts/dev-relay.mjs as the project's relay would run: the World's genesis and work, and the ceiling
-  const child = spawn(process.execPath, [path.join(ROOT, 'scripts/dev-relay.mjs'), '--port', '0', '--genesis', G, '--work-bits', '8', '--world-new-keys', '4,0.01'], { stdio: ['ignore', 'pipe', 'pipe'] });
-  cleanup.push(() => child.kill());
-  const { url, line } = await new Promise((res, rej) => {
-    let out = '';
-    child.stdout.on('data', (d) => { out += d; const m = /listening on (ws:\/\/[^/\s]+)\//.exec(out); if (m) res({ url: m[1], line: out }); });
-    child.once('exit', (code) => rej(new Error(`dev-relay exited ${code}`)));
-  });
-  assert.match(line, /World-wide ceiling: worldNewKeys 4 burst, 0\.01\/s/);
-  // without --genesis the relay does not check work, a new key would cost nothing: refused
-  const noWork = spawnSync(process.execPath, [path.join(ROOT, 'scripts/dev-relay.mjs'), '--port', '0', '--world-new-keys', '4,0.01'], { encoding: 'utf8', timeout: 10000 });
-  assert.equal(noWork.status, 2);
-  assert.match(noWork.stderr, /--world-new-keys needs --genesis/);
-  const room = (await roomFromName('hello')).id;
-  const now = Math.floor(Date.now() / 1000);
-  const answer = async (ws, ev) => {
-    ws.send(JSON.stringify(['EVENT', ev]));
-    await until(() => ws.oks.some((m) => m[1] === ev.id), 3000, 'an answer');
-    return ws.oks.find((m) => m[1] === ev.id);
-  };
-  const stamped = async (P, content) => signEvent({ created_at: now, tags: [['x', room], stampTag(await stampFor(P, 'hello', { bits: 8 }))], content }, P.transport);
-  // junk spends no ceiling: a valid stamp on an event whose signature fails, and an event without work
-  const J = await party();
-  const j = await anonSocket(url, '127.0.0.20');
-  const bad = await stamped(J, 'real');
-  for (let i = 0; i < 5; i++) assert.match((await answer(j, { ...bad, content: `forged ${i}` }))[3], /^invalid: bad id or signature/);
-  assert.match((await answer(j, await signEvent({ created_at: now, tags: [['x', room], ['pow', 'ab'.repeat(32), String(workWindow(now)), '00'.repeat(8)]], content: 'no work' }, J.transport)))[3], /^pow: /);
-  // eight new keys, each from an address of its own (each far under its per-address budget): four get in
-  const P = await Promise.all(Array.from({ length: 8 }, () => party()));
-  const socks = [];
-  for (let i = 0; i < 8; i++) socks.push(await anonSocket(url, `127.0.0.${30 + i}`));
-  const first = [];
-  for (let i = 0; i < 8; i++) first.push(await answer(socks[i], await stamped(P[i], `claim ${i}`)));
-  assert.deepEqual(first.map((m) => m[2]), [true, true, true, true, false, false, false, false], 'four new keys in the World, then the ceiling');
-  for (const m of first.slice(4)) { assert.match(m[3], /^rate-limited: too many new keys in open rooms of this World/); assert.ok(Number(m[4]) >= 100); }
-  // the keys already in are not new: their further events are not charged to it (no per-event World ceiling)
-  const more = [];
-  for (let i = 0; i < 4; i++) for (let n = 0; n < 3; n++) more.push(await answer(socks[i], await stamped(P[i], `retry ${i} ${n}`)));
-  assert.ok(more.every((m) => m[2] === true), 'keys already seen in the open room are not limited by the new-key ceiling');
-  // and a refused new key is still refused (the ceiling did not refill)
-  assert.match((await answer(socks[5], await stamped(P[5], 'again')))[3], /^rate-limited: too many new keys in open rooms of this World/);
-  // closed-room traffic is not open-room traffic: no ceiling
-  const c = await anonSocket(url, '127.0.0.40');
-  assert.equal((await answer(c, await signEvent({ created_at: now, tags: [['x', 'f0'.repeat(32)]], content: 'a block' }, (await party()).transport)))[2], true);
-  // the same in-process, with the counts: a RelayCore option, off by default, refused without work
-  assert.equal(RELAY_LIMITS.worldNewKeys, null);
-  assert.ok(!Object.keys(RELAY_LIMITS).some((k) => /^world/.test(k) && k !== 'worldNewKeys'), 'no other World-wide ceiling');
-  await assert.rejects(startDevRelay({ port: 0, limits: { worldNewKeys: { burst: 2, perSecond: 0.01 } } }), /worldNewKeys needs limits\.work/);
-  const r = await relay({ limits: { work: { genesis: G, bits: 8 }, worldNewKeys: { burst: 2, perSecond: 0.01 } } });
-  const ws = await Promise.all([0, 1, 2].map((i) => anonSocket(r.url, `127.0.0.${50 + i}`)));
-  const oks = [];
-  for (let i = 0; i < 3; i++) oks.push((await answer(ws[i], await stamped(P[i], `in-process ${i}`)))[2]);
-  oks.push((await answer(ws[0], await stamped(P[0], 'in-process again')))[2]);
-  oks.push((await answer(ws[1], await stamped(P[1], 'in-process again')))[2]);
-  assert.deepEqual(oks, [true, true, false, true, true]);
-  assert.equal(r.core.counts.newKeysLimited, 1);
-  assert.equal(r.core.counts.openLimited, 0, 'no address went over its own budget');
-});
-
-test('dev relay: one transport key with one stamp, flooding an open room from many addresses as fast as its buckets allow, does not lock a newcomer out', async () => {
-  // the project's relay as cloud-relay would configure it: the work checked, the new-key ceiling on
-  const r = await relay({ limits: { work: { genesis: G, bits: 8 }, worldNewKeys: { burst: 4, perSecond: 0.01 } } });
-  const room = (await roomFromName('hello')).id;
-  const now = Math.floor(Date.now() / 1000);
-  const answer = async (ws, ev) => {
-    ws.send(JSON.stringify(['EVENT', ev]));
-    await until(() => ws.oks.some((m) => m[1] === ev.id), 5000, 'an answer');
-    return ws.oks.find((m) => m[1] === ev.id);
-  };
-  // a keeper already in the room before the flood
-  const K = await party();
-  const kws = await anonSocket(r.url, '127.0.1.1');
-  assert.equal((await answer(kws, await signEvent({ created_at: now, tags: [['x', room], stampTag(await stampFor(K, 'hello', { bits: 8 }))], content: 'keeper' }, K.transport)))[2], true);
-  // the attacker: ONE key, ONE stamp (one search), 20 addresses, each address's whole open-room budget
-  const A = await party();
-  const st = stampTag(await stampFor(A, 'hello', { bits: 8 }));
-  const addrs = 20;
-  const per = RELAY_LIMITS.openBurst;
-  const socks = [];
-  for (let i = 0; i < addrs; i++) socks.push(await anonSocket(r.url, `127.0.2.${10 + i}`));
-  const evs = [];
-  for (let i = 0; i < addrs; i++) for (let n = 0; n < per + 2; n++) evs.push([socks[i], await signEvent({ created_at: now, tags: [['x', room], st], content: `flood ${i} ${n}` }, A.transport)]);
-  for (const [s, ev] of evs) s.send(JSON.stringify(['EVENT', ev]));
-  await until(() => socks.reduce((t, s) => t + s.oks.length, 0) === evs.length, 15000, 'the flood answered');
-  const oks = socks.flatMap((s) => s.oks);
-  const accepted = oks.filter((m) => m[2] === true).length;
-  console.log(`flood: one key, one stamp, ${addrs} addresses, ${evs.length} events, ${accepted} accepted by the relay`);
-  assert.ok(accepted >= RELAY_LIMITS.eventBurst, `the flood went as far as the key's own bucket (${accepted} accepted)`);
-  assert.ok(oks.some((m) => /^rate-limited: too many (events from this key|open-room events from this address)/.test(m[3])), 'its own buckets, not a World ceiling, stopped it');
-  // the newcomer: a new key with its own stamp, from an address of its own: its claim is accepted
-  const N = await party();
-  const nws = await anonSocket(r.url, '127.0.3.1');
-  const claim = await answer(nws, await signEvent({ created_at: now, tags: [['x', room], stampTag(await stampFor(N, 'hello', { bits: 8 }))], content: 'claim' }, N.transport));
-  assert.equal(claim[2], true, `the newcomer's claim is accepted (${claim[3]})`);
-  // and the keeper's answer in the open room too
-  const ans = await answer(kws, await signEvent({ created_at: now, tags: [['x', room], stampTag(await stampFor(K, 'hello', { bits: 8 }))], content: 'answer' }, K.transport));
-  assert.equal(ans[2], true, `the keeper's answer is accepted (${ans[3]})`);
-  assert.equal(r.core.counts.newKeysLimited, 0, 'three new keys, under the ceiling: the flood spent one unit of it');
-});
-
-test('dev relay: open-room events are charged per source address (its connections share it); with a genesis the relay checks the work itself', async () => {
-  const r = await relay({ limits: { openBurst: 3, openPerSecond: 0.01 } });
-  const room = (await roomFromName('hello')).id;
-  const now = Math.floor(Date.now() / 1000);
-  const N = await party();
-  const st = await stampFor(N, 'hello', { bits: 12 });
-  const stamped = async () => signEvent({ created_at: now, tags: [['x', room], stampTag({ ...st })], content: String(Math.random()) }, await newTransportKey());
-  const a1 = await anonSocket(r.url, '127.0.0.1');
-  const a2 = await anonSocket(r.url, '127.0.0.1');
-  const b = await anonSocket(r.url, '127.0.0.3');
-  for (const s of [a1, a1, a2, a2]) s.send(JSON.stringify(['EVENT', await stamped()]));
-  for (const s of [b, b]) s.send(JSON.stringify(['EVENT', await stamped()]));
-  a1.send(JSON.stringify(['EVENT', await signEvent({ created_at: now, tags: [['x', room]], content: 'closed room traffic' }, await newTransportKey())]));
-  await until(() => a1.oks.length + a2.oks.length === 5 && b.oks.length === 2, 3000, 'answers');
-  const a = [...a1.oks, ...a2.oks];
-  assert.equal(a.filter((m) => m[2] === true).length, 4, 'three open-room events from 127.0.0.1 (two connections together), and the unstamped one');
-  assert.equal(a.filter((m) => /^rate-limited: too many open-room events from this address/.test(m[3])).length, 1);
-  assert.deepEqual(b.oks.map((m) => m[2]), [true, true], 'another address has its own budget');
-  assert.deepEqual([...r.core.sources.keys()].sort(), ['127.0.0.1', '127.0.0.3']);
-  // the work checked by the relay (the project's relay knows the World's genesis and its open room)
-  const r2 = await relay({ limits: { work: { genesis: G, bits: 12 }, openRooms: [room] } });
-  const c = await anonSocket(r2.url, '127.0.0.4');
-  let weak;
-  do weak = { lc: st.lc, window: st.window, nonce: toHex(crypto.getRandomValues(new Uint8Array(8))) }; while (workBits(G, room, N.transport.pub, weak.lc, weak.window, weak.nonce) >= 12);
-  const evs = {
-    good: await signEvent({ created_at: now, tags: [['x', room], stampTag(st)], content: 'good' }, N.transport),
-    weak: await signEvent({ created_at: now, tags: [['x', room], stampTag(weak)], content: 'weak' }, N.transport),
-    none: await signEvent({ created_at: now, tags: [['x', room]], content: 'none' }, N.transport),
-    closed: await signEvent({ created_at: now, tags: [['x', 'f0'.repeat(32)]], content: 'closed' }, N.transport),
-  };
-  for (const ev of Object.values(evs)) c.send(JSON.stringify(['EVENT', ev]));
-  await until(() => c.oks.length === 4, 3000, 'answers');
-  const res = Object.fromEntries(Object.entries(evs).map(([name, ev]) => [name, c.oks.find((m) => m[1] === ev.id)]));
-  assert.equal(res.good[2], true);
-  assert.match(res.weak[3], /^pow: \d+ bits of work, 12 needed/);
-  assert.match(res.none[3], /^pow: no stamp/);
-  assert.equal(res.closed[2], true, 'a closed room needs no work');
-  assert.equal(r2.core.counts.noWork, 2);
-});
-
-// ---------- no WebRTC ----------
 
 test('no-webrtc: the guard removes the peer connection, its aliases and the rest of the RTC family', async () => {
   const name = ['RTC', 'Peer', 'Connection'].join('');

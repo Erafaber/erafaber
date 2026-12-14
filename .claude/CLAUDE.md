@@ -9,7 +9,9 @@ comments, tests, docs, commit messages.
 ```bash
 npm install
 npm start            # Node development host, http://localhost:3000 (PORT, DATA_FILE: see README)
-npm test             # node --test test/ : unit and integration suites
+npm test             # fast suites: test/*.test.js, rules and simulation in memory (~10 s)
+npm run test:real    # test/real/*.test.js: real relays, the local Worker, the AI helper (~30 s); when relay, cloud or helper code changes
+npm run test:all     # npm test && npm run test:real
 npm run verify       # end-to-end verification suite (scripts/verify/README.md); --only a,b / --no-browser
 npm run build:site   # static site into dist/ (--out DIR)
 npm run serve:site   # serves dist/ with its _headers, as Workers static assets do (--port N --dir DIR --relay)
@@ -62,7 +64,8 @@ site build · `dist/` git-ignored build output.
 
 Small deliveries, each playable, through build → verify → fix, run with the `/delivery`
 workflow (rules: `.claude/rules/orchestration.md`; roles: `.claude/agents/`). Its result is a
-claim. Before accepting it: run `npm test` and the full `npm run verify` yourself; read
+claim. Before accepting it: run `npm test`, `npm run test:real` and the full `npm run verify` yourself
+(the gate before a commit: `npm run test:all && npm run verify`); read
 `git status` and `git diff --stat` (only the files the agents owned changed); check that
 `passes` matches what the suite covers. Not accepted if `stopped` is set or `unverified` or
 `stillOpen` is not empty. If `minorFiled` is false, append its `minor` problems to `BACKLOG.md`.

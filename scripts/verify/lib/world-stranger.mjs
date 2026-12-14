@@ -3,7 +3,7 @@
 // public: anyone can state it) whose head is far above any real one, and answers every request for
 // blocks or a snapshot addressed to it (`syncReq` in the open room, `need` in the main room) with a
 // signed `notKept` (it keeps none of the asker's blocks; anyone can sign one). The same messages as
-// test/world-node.test.js strangerRosters(..., {notKept: true}); the product's RelayLink carries them.
+// test/world-sim*.test.js strangerRosters(..., {notKept: true}); the product's RelayLink carries them.
 //
 //   node --import scripts/verify/lib/world-proc.mjs scripts/verify/lib/world-stranger.mjs
 //   env ERAFABER_VERIFY_WORLD = {address, workerOrigin}   (world-proc.mjs: this process's CF-Connecting-IP)
