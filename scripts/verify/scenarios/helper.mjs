@@ -36,6 +36,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { Report } from '../lib/check.mjs';
 import { launch } from './browser.mjs';
 import { buildSite, serveSite } from './site.mjs';
+import { enterAndFound } from '../lib/world-page.mjs';
 import { liveServer, wsClient, mcpCall } from '../lib/live.mjs';
 import { TOOLS } from '../../../sim/tools.js';
 import { verifyCommand } from '../../../sim/chain.js';
@@ -317,17 +318,18 @@ async function playHelper(r, engine, browser, base, helpers, hostTools, outDir, 
   page.on('response', (res) => { if (res.status() >= 400) problems.push(`HTTP ${res.status()}: ${res.url()}`); });
   page.on('worker', (w) => w.on?.('console', (msg) => { if (msg.type() === 'error') problems.push(`worker console: ${msg.text()}`); }));
   page.on('websocket', (ws) => {
-    if (!/^ws:\/\/127\.0\.0\.1:/.test(ws.url())) return;
+    // the helpers' ports only (the World's relay of serve-site --relay is on 127.0.0.1 too)
+    if (!/^ws:\/\/127\.0\.0\.1:/.test(ws.url()) || !RANGE.includes(Number(new URL(ws.url()).port))) return;
     ws.on('framesent', (f) => framesToHelpers.push({ url: ws.url(), text: String(f.payload) }));
   });
   let tabOpen = true;
   try {
     // ---- a world in the tab ----
     await page.goto(base + '/', { waitUntil: 'load' });
-    await page.getByTestId('join-name').fill(`Ai${engine.slice(0, 2)}`);
-    await visible(page, 'start-local-world').click();
-    const joined = await inGame(page);
-    r.ok(P('in game after start-local-world'), joined);
+    // the site has only the World (one-world): this dev site (--dev-founding, serve-site --relay) lets the tab found it
+    const entered = await enterAndFound(page, `Ai${engine.slice(0, 2)}`);
+    const joined = entered.ok && await inGame(page);
+    r.ok(P('in game after start-local-world and world-found (the tab founds the World and plays its land)'), joined, entered);
     if (!joined) { await shot(page, 'join-failed'); return; }
     if (await isVisible(page, 'key-later', 3000)) await visible(page, 'key-later').click();
 
@@ -566,11 +568,11 @@ export async function run(ctx) {
   let fillers = [];
   let foreign = {};
   try {
-    try { buildSite(dist); } catch (e) {
+    try { buildSite(dist, ['--dev-founding']); } catch (e) {
       r.ok('build:site into a temporary folder', false, String(e.stderr || e.message).slice(0, 400));
       return r.result();
     }
-    srv = await serveSite(dist);
+    srv = await serveSite(dist, 0, ['--relay']);
     r.metric('base', srv.base);
     const hostTools = await nodeHostTools();
     r.atLeast('the Node host lists its tools over /mcp', hostTools.length, TOOLS.length);

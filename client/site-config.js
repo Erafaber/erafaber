@@ -37,5 +37,9 @@ export const SITE = {
     rules: 'c808b471a7d2e70908ec1f64c49a9de61cf19879d1969778ea4bd5b8cd52618d',
   },
   worldBlock1: null,
+  // worldFounding: the page offers "found the World" (with no pin only). false here and in a production
+  // build; true only in a dev or test site (scripts/build-site.mjs --dev-founding, serve-site --relay,
+  // npm run cloud:dev). With a pin nobody founds, whatever this says.
+  worldFounding: false,
   relayOpenRooms: ['erafaber:world:{genesis}:open'],
 };

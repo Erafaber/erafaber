@@ -126,10 +126,10 @@ codex mcp add erafaber --url http://localhost:3000/mcp --bearer-token-env-var ER
 If a client cannot send headers, use the URL with the token as a query parameter:
 `http://localhost:3000/mcp?token=<token>`.
 
-### Connect your AI to the static site (the world runs in your tab)
+### Connect your AI to the static site (the World runs in your tab)
 
-On the static site (`npm run build:site`, then `npm run serve:site`, or the published site) the
-world runs inside your browser tab, so there is no web address an AI can call. Your AI client
+On the static site (`npm run build:site`, then `npm run serve:site`, or the published site) your
+tab is your node of the one World, so there is no web address an AI can call. Your AI client
 starts a small **helper** on your computer instead, and the tab links to it after you give your
 AI a one-time pairing code. The helper only forwards game tool calls: your key never leaves the
 browser.
@@ -335,12 +335,32 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Known minor problems that are good first
 at http://127.0.0.1:4173 (`--port N` to change, `--host 0.0.0.0` to show it to the LAN) with the same
 headers. No bundler. `dist/` is not committed.
 
+The static site has only **the World**: one world of 24 lands for everyone, in its test phase,
+kept by the players' own tabs. Opening the site joins it through the relays (the project's own relay
+first, public relays as a reserve); your tab keeps a copy of the World's chain in the browser, and
+your land comes back with your key. The page shows where the tab stands (looking, waiting for a
+player who holds the World, joining, in the World as keeper, follower or watcher), the test phase's
+facts, and when the public relays' operators see your address. A solo world saved by an earlier
+version stays in your browser, untouched, and can be downloaded from the join screen. The Node
+development host (`npm start`) still runs its own world, as before.
+
+Until the maintainer founds the World at publication (its block 1 is then pinned in
+`client/site-config.js`), nobody founds it on a production build. To try the World on your own
+computer, use a local test site, where a tab may found it:
+
+```bash
+npm run build:site && npm run serve:site -- --relay   # a local relay at /relay; open the page in two browser profiles
+npm run cloud:dev                                     # or the project's Worker itself, on a test build in a temporary folder
+```
+
+(`node scripts/build-site.mjs --dev-founding` builds such a test site; never publish it.)
+
 The project is published as ONE Cloudflare Worker (`cloud/`): the static site (`dist/`, served by
 Cloudflare's static assets with `dist/_headers`) and, on the same origin at `/relay`, the relay
 function through which players' tabs exchange signed messages. It only passes messages: it stores
 nothing, decides nothing about the game and logs nothing. Public Nostr relays are the reserve when it
-cannot be reached; the page knows when it uses them (and will tell the player, delivery `one-world`),
-because their operators then see the player's address. The address is the free `workers.dev` one for now.
+cannot be reached; the page tells the player when it uses them, because their operators then see the
+player's address. The address is the free `workers.dev` one for now.
 
 ```bash
 npm run cloud:dev    # the Worker on this machine (wrangler dev --local): http://127.0.0.1:8787/

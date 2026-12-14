@@ -47,22 +47,30 @@ export class Hud {
     input.value = defaultName || '';
     $('join-button').classList.toggle('hidden', local);
     $('start-local').classList.toggle('hidden', !local);
-    $('start-local').textContent = local && opts.hasLocalWorld ? 'Open my world' : 'Start a world in this browser';
+    // opts.world (the static site since delivery one-world): the one World, shared by everyone
+    const world = local && !!opts.world;
+    $('start-local').textContent = world ? 'Enter the World' : local && opts.hasLocalWorld ? 'Open my world' : 'Start a world in this browser';
     $('local-explain').classList.toggle('hidden', !local);
-    $('local-explain').textContent = opts.hasLocalWorld
-      ? 'Your world is saved in this browser and runs in this tab. Playing with other people arrives soon.'
-      : 'The whole world runs in this tab and is saved in this browser. Playing with other people arrives soon.';
+    $('local-explain').textContent = world
+      ? 'There is one World for everyone, kept by the players\' own tabs: this tab joins it through a relay and keeps a copy in this browser. Your land is drawn by lot.'
+      : opts.hasLocalWorld
+        ? 'Your world is saved in this browser and runs in this tab. Playing with other people arrives soon.'
+        : 'The whole world runs in this tab and is saved in this browser. Playing with other people arrives soon.';
+    if (world) {
+      $('login-busy').querySelector('b').textContent = 'Your land is open in another tab of this browser.';
+      $('login-busy').querySelector('span').textContent = 'One tab at a time plays a land in the World. Switch to that tab, or close it: this tab takes over as soon as it is closed.';
+    }
     $('login-resume').classList.toggle('notice', !!opts.keyless);
     $('login-resume').textContent = opts.keyless
       ? 'This browser has no key now. Import your key file to get your land back; entering without it gives you a new land.'
-      : hasLand ? (local ? 'Your land is waiting: open the world to pick up where you left off.' : 'You already have a land saved in this browser: join to pick up where you left off.') : '';
+      : hasLand ? (world ? 'You have been in the World with this browser: enter to pick up where you left off.' : local ? 'Your land is waiting: open the world to pick up where you left off.' : 'You already have a land saved in this browser: join to pick up where you left off.') : '';
     $('login').classList.remove('hidden');
     setTimeout(() => input.focus(), 50);
     $('login-form').onsubmit = (e) => {
       e.preventDefault();
       const name = input.value.trim().slice(0, 20);
       if (!name) { this.loginError('Enter a name.'); return; }
-      this.loginError(local ? 'Starting the world…' : 'Connecting…', 'busy');
+      this.loginError(world ? 'Opening the World…' : local ? 'Starting the world…' : 'Connecting…', 'busy');
       if (this.submitted && name === this.submittedName) return;
       this.submitted = true;
       this.submittedName = name;

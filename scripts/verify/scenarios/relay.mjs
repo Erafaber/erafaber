@@ -46,6 +46,7 @@ import { WebSocket as WsClient } from 'ws';
 import { startDevRelay } from '../../dev-relay.mjs';
 import { DEFAULT_RELAYS } from '../../../client/relay-link.js';
 import { newTransportKey, signEvent, roomFromName } from '../../../client/relay-crypto.js';
+import { enterAndFound, enterWorld } from '../lib/world-page.mjs';
 import { RELAY_PROTO } from '../../../sim/relay-proto.js';
 import { WORK, workWindow } from '../../../sim/relay-work.js';
 
@@ -114,8 +115,38 @@ async function relaySlot(label) {
   slot.port = slot.srv.port;
   slot.url = slot.srv.url;
   slot.kill = async () => { if (slot.srv) { const s = slot.srv; slot.srv = null; slot.killed = true; await s.close(); } };
-  slot.start = async () => { if (!slot.srv) slot.srv = await startDevRelay({ port: slot.port }); };
+  slot.start = async () => { if (!slot.srv) { slot.srv = await startDevRelay({ port: slot.port }); slot.rooms.wrap(slot.srv.core); } };
+  slot.rooms = roomCounter();
+  slot.rooms.wrap(slot.srv.core);
   return slot;
+}
+
+/**
+ * Accepted events of the relay cores a slot ran, per room (the event's room tag): the pages' World
+ * nodes use the same relays (one-world), so what the scenario's own links did is counted by their rooms.
+ */
+function roomCounter() {
+  const counts = new Map();
+  return {
+    counts,
+    of: (ids) => ids.reduce((s, id) => s + (counts.get(id) || 0), 0),
+    wrap(core) {
+      const room = new Map();
+      const handle = core._handle.bind(core);
+      core._handle = (c, text) => {
+        try { const m = JSON.parse(text); if (m[0] === 'EVENT' && m[1]?.id) room.set(m[1].id, (m[1].tags || []).find((t) => t[0] === RELAY_PROTO.TAG)?.[1] ?? null); } catch { /* not JSON */ }
+        return handle(c, text);
+      };
+      const out = core._out.bind(core);
+      core._out = (c, msg) => {
+        if (Array.isArray(msg) && msg[0] === 'OK' && room.has(msg[1])) {
+          if (msg[2] === true && !/^duplicate/.test(String(msg[3] || ''))) { const k = room.get(msg[1]); counts.set(k, (counts.get(k) || 0) + 1); }
+          room.delete(msg[1]);
+        }
+        return out(c, msg);
+      };
+    },
+  };
 }
 
 /**
@@ -313,17 +344,25 @@ async function playRelay(r, engine, browser, ctx) {
     return page;
   }
 
+  // the site has only the World (one-world): on site A (a dev site, --dev-founding) page A founds it and plays
+  // its land; page B enters the same World (it watches until a new land opens: one per 10 minutes of world time)
   async function startWorld(page, label) {
-    await page.getByTestId('join-name').fill(`Rl${label}${engine.slice(0, 2)}`);
-    await visible(page, 'start-local-world').click();
-    const ok = await inGame(page);
-    r.ok(P(`page ${label}: in game after start-local-world`), ok);
-    return ok;
+    if (label === 'A') {
+      const e = await enterAndFound(page, `Rl${label}${engine.slice(0, 2)}`);
+      const ok = e.ok && await inGame(page);
+      r.ok(P(`page ${label}: in game after start-local-world and world-found (it founds the World)`), ok, e);
+      return ok;
+    }
+    const e = await enterWorld(page, `Rl${label}${engine.slice(0, 2)}`);
+    r.ok(P(`page ${label}: in the World after start-local-world (live, the same block 1 as A)`), e.ok && await page.evaluate(() => window.__game.world.info.block1) === await pageA.evaluate(() => window.__game.world.info.block1), e);
+    return e.ok;
   }
+  let pageA = null;
 
   try {
     // ---- three contexts on site A ----
     const A = await openPage('A', siteA.base);
+    pageA = A;
     const B = await openPage('B', siteA.base);
     // the stranger: a plain document of the same site (its modules, its CSP, its own storage), not a
     // third game page, so this scenario does not run three WebGL pages at once
@@ -348,8 +387,8 @@ async function playRelay(r, engine, browser, ctx) {
       f.remove();
       return t;
     }, PC_NAME).catch((e) => String(e.message || e).slice(0, 120));
-    const hostWorker = A.workers().find((w) => /host-worker\.js/.test(w.url())) || null;
-    r.ok(P('page A: the host worker runs'), !!hostWorker, A.workers().map((w) => w.url()));
+    const hostWorker = A.workers().find((w) => /world-host\.js/.test(w.url())) || null;
+    r.ok(P('page A: the host worker runs (the World\'s node, world-host.js)'), !!hostWorker, A.workers().map((w) => w.url()));
     if (hostWorker) {
       const wr = await hostWorker.evaluate((pc) => ({
         left: Object.getOwnPropertyNames(self).filter((n) => /^(?:webkit|moz)?RTC[A-Z]/.test(n) && self[n] !== undefined),
@@ -363,7 +402,10 @@ async function playRelay(r, engine, browser, ctx) {
     r.ok(P('host worker stats hook: webrtc.gone'), ws && ws.gone === true, ws);
 
     // ---- keys and links ----
-    const accepted0 = slots.map((s) => s.srv?.core.counts.accepted ?? 0);   // the relays outlive one engine
+    // the relays outlive one engine; the pages' World nodes use them too (the keeper bridges onto the reserve:
+    // one-world), so the reserve's count is of the scenario's rooms (roomCounter)
+    const scenarioRooms = [(await roomFromName(ROOM)).id, (await roomFromName(ROOM2)).id];
+    const accepted0 = slots.map((s, i) => (i === 2 ? s.rooms.of(scenarioRooms) : s.srv?.core.counts.accepted ?? 0));
     const kA = await pagePrepare(A, genesis);
     const kB = await pagePrepare(B, genesis);
     const kC = await pagePrepare(C, genesis);
@@ -420,18 +462,24 @@ async function playRelay(r, engine, browser, ctx) {
     r.equal(P('the relays did not even deliver C\'s events to A (authors filter)'), cEvents, 0);
     r.equal(P('A hears nothing of B\'s second room'), aAll.filter((x) => x.body?.tag === 'b2' || x.room === ROOM2).length, 0);
     r.equal(P('B\'s own messages are not delivered back to it'), bAll.filter((x) => x.body?.tag === 'b2' || x.body?.tag === 'b1').length, 0);
-    const relCounts = slots.map((s, i) => (s.srv?.core.counts.accepted ?? NaN) - accepted0[i]);
+    const relCounts = slots.map((s, i) => (i === 2 ? s.rooms.of(scenarioRooms) : s.srv?.core.counts.accepted ?? NaN) - accepted0[i]);
     m.relayAccepted = relCounts;
-    r.ok(P('both own relays accepted the events, the reserve none'), relCounts[0] >= N_MSGS && relCounts[1] >= N_MSGS && relCounts[2] === 0, relCounts);
+    r.ok(P('both own relays accepted the events, the reserve none of the scenario\'s rooms'), relCounts[0] >= N_MSGS && relCounts[1] >= N_MSGS && relCounts[2] === 0, relCounts);
     const sA = await hook(A);
     const ownA = sA?.relays?.filter((x) => x.role === 'own') || [];
     m.relaysA = ownA.map((x) => ({ url: x.url, accepted: x.accepted, refused: x.refused, echoMedianMs: x.echoMedianMs, echoWorstMs: x.echoWorstMs }));
     r.ok(P('__game.relay reports per own relay: accepted >= sent, 0 refused, an echo latency'), ownA.length === 2 && ownA.every((x) => x.accepted >= N_MSGS && x.refused === 0 && Number.isFinite(x.echoMedianMs) && x.echoSamples > 0), m.relaysA);
 
     // ---- what A put on the wire ----
-    const evFrames = framesA.sent.map((f) => { try { return JSON.parse(f.text); } catch { return null; } }).filter((x) => Array.isArray(x) && x[0] === 'EVENT').map((x) => x[1]);
-    const reqFrames = framesA.sent.map((f) => { try { return JSON.parse(f.text); } catch { return null; } }).filter((x) => Array.isArray(x) && x[0] === 'REQ');
+    // the frames of A's link: its events (signed by its transport key, or naming its room) and its REQs
+    // (naming its room or its accepted keys); A's World node (one-world, in the page's worker) has its own
+    // link, keys and rooms on the same relays, and its frames are seen here too
     const roomId = hA?.rooms?.[0];
+    const allSent = framesA.sent.map((f) => { try { return JSON.parse(f.text); } catch { return null; } }).filter(Array.isArray);
+    const ofLink = (e) => e?.pubkey === kA.transport || (e?.tags || []).some((t) => t[1] === roomId);
+    const evFrames = allSent.filter((x) => x[0] === 'EVENT').map((x) => x[1]).filter(ofLink);
+    const reqFrames = allSent.filter((x) => x[0] === 'REQ' && x.slice(2).some((f) => (f['#' + RELAY_PROTO.TAG] || []).includes(roomId) || (f.authors || []).some((k) => k === kA.transport || k === kB.transport)));
+    m.framesWorld = { events: allSent.filter((x) => x[0] === 'EVENT').length - evFrames.length };
     const evProblems = evFrames.filter((e) => !(e && sameSet(Object.keys(e), ['id', 'pubkey', 'created_at', 'kind', 'tags', 'content', 'sig'])
       && e.kind === RELAY_PROTO.KIND && e.kind >= 20000 && e.kind < 30000 && e.pubkey === kA.transport
       && JSON.stringify(e.tags) === JSON.stringify([[RELAY_PROTO.TAG, roomId]])
@@ -649,7 +697,7 @@ export async function run(ctx) {
 
     // ---- builds: site A (own x2 + reserve), site R (reserve only), default configuration ----
     const dirA = path.join(tmp, 'site-a'), dirR = path.join(tmp, 'site-r'), dirD = path.join(tmp, 'site-default');
-    const bA = build(dirA, ['--own-relay', own1.url, '--own-relay', own2.url, '--reserve-relay', res.url]);
+    const bA = build(dirA, ['--dev-founding', '--own-relay', own1.url, '--own-relay', own2.url, '--reserve-relay', res.url]);   // a dev site: a tab founds the World (one-world)
     const bR = build(dirR, ['--no-own-relay', '--reserve-relay', res.url]);   // the build lists the same-origin relay first by default (cloud-relay)
     const bD = build(dirD);
     r.ok('build-site with own and reserve relays', bA.status === 0, bA.stderr.slice(0, 300));

@@ -404,14 +404,6 @@ found while verifying go here too (see CONTRIBUTING.md).
   reports a fork (beyond 20 minutes `deepFork`) instead of moving. Fix: prefer the pages of a land whose
   roster head the other rosters agree on, or compare the two continuations by the branch rule even when
   the fork is deeper than `MAX_FORK_BLOCKS` while this node is a returner.
-- **The World: the page should offer "take my set-aside World back" (`one-world`; `sim/world-node.js`
-  `_startOver`, the store's `setAside`).** A returner told "too far behind" only by keys its chain does not
-  know reports and lets the player start over (`tooFarBehind.playerMayStartOver`). If the player does and
-  then nobody holding the World is found (pin: `waiting`), the chain is set aside and the tab waits; there
-  is no automatic restore (the maintainer's decision: the player chooses). Fix: in `one-world`, when
-  `setAside.kind` is `'startOver'` and the node is `waiting`, offer a button that restores the newest chain
-  kept aside (a store `restoreAside()` plus a node method that reloads it as a returner) and says what it
-  does.
 - **The World: unchecked evidence delays a sleeping World's waking by `BACK_HOLD_MS` (`sim/world-node.js`
   `_held`).** Rosters and unconnectable blocks from anyone hold a returner 150 s at most per return (was:
   for ever). Fix if 150 s proves too long in play: shorten the hold for evidence from keys the chain does
@@ -422,19 +414,30 @@ found while verifying go here too (see CONTRIBUTING.md).
   World's branch since the fork. The returner then keeps waiting (it hears the World run beyond it) and the
   World's nodes report `deepFork` once the fork is deeper than 20 minutes. Fix: a returner yields to a
   branch whose head is far ahead in ticks, or stops publishing a block it did not see published.
-- **The World: a frozen tab is not tested (`sim/world-node.js` `_frozen`).** A tab whose timers did not run
-  for 30 s comes back as a returner; no test freezes a node's event loop (in-process nodes share one).
-  Fix: a test in a separate process (`scripts/world-node.mjs` with SIGSTOP and SIGCONT by PID).
 - **The World: the directory store lists every block file at each save (`scripts/world-node.mjs`
   `dirChainStore`).** With 6 hours of history (21600 files) each `commit` (every 5 s) lists the directory
   and `loaded` reads every file at start. Fine for tests and experiments; `one-world`'s IndexedDB store
   must prune by key range. Fix: keep the lowest kept height in memory and remove files by name.
+- **The World: an answer later than `REQUEST_TIMEOUT_MS` is lost (`sim/world-node.js` `_reqFor`,
+  `_onBlocks`).** A request for blocks is given up after 4 s; a page that arrives later is refused
+  `unasked`, and the node asks again, so a node whose round trip to the land it asks takes longer than 4 s
+  (a saturated tab or relay) never gets a page. Seen in `test/world-node.test.js` while the file left every
+  node running (NOTES.md "failed one or two tests at random"): a returner asked the keeper every 5 s and
+  refused each late page. Fix: keep a timed-out request's identity for one more window and accept its
+  pages (they are checked as any page), or let the timeout grow with the last answer's measured delay.
 - **Tests: the dev relay's World-wide new-key ceiling test is flaky under load (`test/relay.test.js`
   "the World-wide ceiling on new keys in open rooms ...").** It failed once in a full `npm test` run
   ("keys already seen in the open room are not limited by the new-key ceiling") and passed 5 of 5 alone;
   it computes `now` and the work window once, so a slow run that crosses a window or a per-address
   budget refill boundary may see a refusal. Fix: take `now` per event (or retry the stamp on a window
   change) and assert on the refusal reason, not only on `ok`.
+- **Tests: "open room: junk from fresh transport keys through an honest relay ..." fails about one run in
+  twenty (`test/relay.test.js`).** One junk event in three carries a made-up stamp with a random nonce, and
+  the test's link checks the work at `workBits: 12`: a random nonce passes 12 bits with probability 1/4096,
+  so among the ~200 made-up stamps sent one passes now and then and is unsealed ("only the real claims were
+  unsealed": 11 !== 10, seen once in a full `npm test`). The relay and the link behave as specified. Fix:
+  draw each made-up nonce until `workBits(...)` is below `lim.workBits` (one hash each), so the junk
+  verifiably carries no work.
 
 ## Tooling
 
@@ -453,6 +456,18 @@ found while verifying go here too (see CONTRIBUTING.md).
   scenario failed once "chromium: second tab shows single-host" (static server) and once "takeover: same
   land, tick not lower" (tickClose 517, tick 508; a copy pointed at the Worker). Fix: re-run on a quiet
   machine first; if it persists, widen the timing of those checks without weakening what they assert.
+  Seen again in parallel runs: "second tab shows single-host" failed whenever another heavy scenario ran
+  beside site (--jobs 2, 3, 4); `run.mjs` now runs site with no other heavy scenario (NOTES.md "The
+  verification suite in parallel").
+- **Verification: the browser scenarios each keep about 11.5 of 24 threads busy** (measured alone; pages
+  render continuously, WebGL in software). This caps `npm run verify` at two heavy scenarios at a time.
+  Fix: a test switch that renders only when a check looks at the scene (or a smaller viewport).
+- **One-world scenario: "B's move order ... seen on the unit in A, B and C within 5 s" fails at times on
+  a quiet machine** (`seen: [true, false, false]`, 5005 ms: the keeper has it, the followers B and C
+  only about 5.6 s later; the scenario's later one-state check passes). 2 of 6 runs with the `_landsAt`
+  fix (both alone; it passed twice alone and twice beside world), 0 of 4 without it (two alone runs
+  here, two earlier). No mechanism found: `_landsAt` is read only at a fork. Fix: record the followers'
+  `lastBranch`, `refused` and block arrival times in the check's metrics, then decide.
 
 - **Cloud relay: one address can hold most of the shared unread budget** (`cloud/worker.js` `out`).
   Closing sockets of one address can keep up to `maxUnreadTotal` (24 MiB) unread for as long as
@@ -461,13 +476,77 @@ found while verifying go here too (see CONTRIBUTING.md).
   only (locally 3 to 6 MiB of headroom always remained). Fix: cap the unread bytes and the
   places one source's closing sockets may hold (for example 4 MiB and 2 to 4 places); this also
   covers the "closed non-reader holds its place for free" item.
-- **World node test near its time limit** (`test/world-node.test.js`, "mixed: a registered land that lies
-  `notKept` plus stranger keys"). Alone it takes about 72 s against a 90 s wait (120 s test limit): the
-  returner waits out the per-asker snapshot budget (`SNAP_PER_ASKER_MS`) of the same land key (not
-  confirmed). It timed out twice in full runs on a loaded machine and passed 7 of 7 alone. The test
-  "a returner within the kept history whose World answers only `busy`" also failed once under the same
-  load ("one chain", heights apart) and passed alone. Fix: a test option to shorten the per-asker
-  snapshot budget, so both finish far from their limits, without changing what they assert.
+- **The World: a follower's units move once a second (`client/world-host.js`, `client/units.js`).** A
+  follower's world moves by a block of 10 ticks a second, so the page gets one state frame a second and its
+  units step (the keeper's move tick by tick). Fix: interpolate over a second when frames come a second
+  apart, or send the block's ticks as frames as the follower re-runs them.
+- **The World: a follower's tool call answers `{sent: true}` (`client/world-host.js` `WorldLedger`).** The
+  keeper applies it a second later; the AI gets no result (delivery `ai-in-world`). Fix: wait for the block
+  that holds the command and answer with its recorded result or error.
+- **The World: a frozen keeper's own commands in its dropped open block are lost (`sim/world-node.js`
+  `_frozen`).** The others' come back (their nodes resend what no block holds); the keeper's own were applied
+  directly and are not in its resend list. Fix: put the dropped block's own commands back in `out` with
+  their signatures (they are resent if still within their expiry).
+- **The World: the solo in-tab host is no longer started by the site (`client/host-worker.js`,
+  `client/transport.js` `LocalHost`).** Kept for solo saves and the scenarios that run it; dead code for the
+  static site. Fix: remove it (and `idb-storage.js` `openChainStore`) once no scenario needs it, keeping the
+  solo save download of the join screen (it reads the save directly).
+- **The World page: a stalled tab says two things at once (`client/world-panel.js` `_phaseText`).** While
+  `behind` is shown, the role line still reads "your tab keeps it now" (35 s in a stall test while another
+  tab had taken over). Fix: while `behind` is set, show the role as "Catching up" instead of the stale role.
+- **The World page: a returning tab alone reads "your tab follows the keeper" for 6 to 10 s
+  (`client/world-panel.js`).** There is no keeper until it takes over. Fix: say "Resuming the World..." (or "no
+  keeper heard yet: this tab takes over in a few seconds") until a keeper is heard.
+- **The World page: wording is jargon-heavy (`client/world-panel.js`).** "chain", "blocks", "branch",
+  "snapshot", "set its chain aside"; "holds", "keeps", "follows" used loosely; the start-over dialog does not
+  say in game terms what is lost; "Your orders wait" means they are refused and must be given again. Fix:
+  define "holds" once ("someone with the World's copy and a land is online"), say what a start over costs
+  ("orders given since your tab last synced"), say "orders are not sent while catching up; give them again
+  afterwards".
+- **The World page: the dev "not founded" notice beside a take-back (`client/world-panel.js`).** On a dev site
+  a browser that holds a World set aside sees "has not been founded yet ... a tab may found one (below)"
+  next to the take-back offer, and the found button is not directly below. Fix: hide or reword the notice
+  while a take-back is offered; drop "(below)".
+- **The World page: only the newest set-aside chain is shown, and not after a reload
+  (`client/world-panel.js`, `client/world-host.js`).** A browser keeping two `startOver` chains shows one;
+  after a reload `info().setAside` is null although `store.asides()` lists them. Fix: list every kept chain in
+  "About the World" (kind, height, date), each with its take-back where allowed.
+- **The World page: "About the World" runs past the viewport (`client/style.css`).** At 1400x860 the open
+  panel ends 6 px below the window (max-height 560 px from y 306) over the minimap column; the join screen's
+  facts list makes the login card scroll. Fix: `max-height: calc(100vh - <top> - 16px)`.
+- **The World page: "How to play" addresses a spectator as a land owner (`client/index.html`, `client/hud.js`).**
+  "You command a land..." shows to a watcher; for an owner it covers the craft panel until dismissed
+  (likely older behaviour). Fix: skip or adapt the overlay while watching.
+- **The World page: the solo-world file has no stated use (`client/index.html` `solo-kept`).** The notice says
+  the solo world no longer opens here and does not say where the download can be used. Fix: say it opens in
+  the Node development host (README) or what the file is for.
+- **The World page: the solo download is unreachable once the player entered the World (`client/main.js`).**
+  `solo-kept` / `solo-download` exist only on the join screen, which later visits skip. Fix: offer the
+  download in "About the World" (or the account panel) while `storage.localWorld` is set; list its testid.
+- **The World store: failed commits pile up without bound (`client/world-store.js` `commit`/`drain`).** Each
+  commit is queued and `drain` stops at the first failure: a keeper whose writes keep failing (quota, an
+  evicted database) holds about 110 MiB an hour of snapshots, and a toast comes every 5 s. Fix: fold a new
+  commit into the waiting ones (newest head, blocks and checkpoints concatenated, prune bounds applied in
+  order) and report a repeated failure at most once a minute.
+- **The World store: listing set-aside chains reads all of them (`client/world-store.js` `readAsides`).**
+  `entries` over the whole `a|<gid>|` prefix clones every block of every kept chain to keep only the metas
+  (31 MiB in 374 ms for three chains of 21,600 small blocks; up to about 145 MiB at the history cap), at
+  every start, set-aside, start over and take-back. Fix: keep metas under their own prefix (`am|<gid>|<id>`)
+  or use `getAllKeys` then `get` each meta; update the key layout in SPEC.md.
+- **The World: one store, two nodes of one browser with different keys (`client/world-host.js` `holdLand`).**
+  The lock is per land key, the store per genesis: after an import or forget in one tab, another tab still
+  running the old key and the reloaded tab run two nodes writing the same saved chain (one tab's start over
+  empties it under the other). Also `start()` reads the public key before it waits for the lock. Fix: a second
+  Web Lock per store (`erafaber:world-store:<gid>`) shown as `single-host`; read the key again once the lock
+  is granted.
+- **The World: a follower's own commands not yet in a block are not kept across a reload
+  (`sim/world-node.js` `out`).** They were sent to the keeper (which normally applies them), but one lost on
+  the way is not resent after a reload. Fix: keep `out` (signed commands with their seq) in the store and
+  resend the ones no block holds at start.
+- **The World: a closing keeper tab waits a fixed 250 ms (`client/main.js` `beforeunload`).** The wait cannot
+  end when the worker's save is done (its reply cannot arrive on a busy thread). Fix if it is noticed: a
+  shared-memory signal (needs cross-origin isolation: COOP/COEP headers) or a smaller bound measured on slow
+  devices.
 - **The World: a registered liar can hold off a returner's automatic start over for about 80 min**
   (`sim/world-node.js` `_backDecide`, branch path). By sending one fake block per page just under 4 s
   apart it keeps its state at `paging` until `MAX_FORK_BLOCKS`; meanwhile the honest returner keeps a
@@ -475,3 +554,15 @@ found while verifying go here too (see CONTRIBUTING.md).
   registered `notKept` starts a non-recent returner over even when another registered land answered
   `noMore` ("I hold your head"). Fix: bound the time a land may stay `paging` without a block that
   runs, and let a registered `noMore` outweigh a single registered `notKept`.
+- **The World: lands at a fork still count a claim in a cut, unsealed block** (`sim/world-node.js`
+  `_landsAt`, `sim/chain.js` `cut`). The open block's claims are dropped, but a block that was cut and
+  is being sealed (a few milliseconds per block) has left `open` and is not in `blocks` yet, while
+  `seqs` already holds its claims. Read only. Also there: the filter drops every `claim` entry, a
+  failed one included, so two claims queued by a registered land (or a lying keeper's block) can drop
+  a land that existed at the fork on one side only. Fix: drop the claims of the current epoch's
+  unsealed drafts too, and only claims whose land was not registered at the fork.
+- **`one-world` scenario: "B's move order is seen … within 5 s" failed 2 of 12 runs** (builder's runs;
+  0 of 3 in the re-check, measured 0.5 to 1.2 s; passed in the main session's full run). Cause
+  unknown. A guess: a fork right after B and C claim puts the order on the losing branch, and it is
+  resent after `RESEND_MS` (3 s). Fix: have the scenario record `info.diag.counts.reorgs` and
+  `lostCommands` of the three pages when this check fails, then decide.

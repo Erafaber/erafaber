@@ -9,7 +9,10 @@ import { NodeLayer } from './nodes.js';
 import { UnitLayer, ORDER_COLORS } from './units.js';
 import { Hud } from './hud.js';
 import { Net, storage } from './net.js';
-import { WebSocketTransport, LocalHost, LocalTransport, newLocalWorldId } from './transport.js';
+import { WebSocketTransport, LocalTransport, WorldHost } from './transport.js';
+import { WorldPanel } from './world-panel.js';
+import { TEST_PHASE_FACTS } from '../sim/world-node.js';
+import * as identity from './identity.js';
 import { detectMode } from './site.js';
 import { AiLink, savedPort, loopbackPermission } from './ai-link.js';
 import { relayStatus } from './relay-link.js';
@@ -23,6 +26,8 @@ const lands = new LandLayer(w3d.scene);
 const nodes = new NodeLayer(w3d.scene);
 const me = { id: null, plotId: null, name: '' };
 let joined = false;
+let homed = false;    // the first welcome as a player (the camera goes to the land once)
+const $id = (id) => document.getElementById(id);
 let land = null;
 let inspect = null;   // { kind, id, plotId } of a non-unit thing shown in the selection card
 let mode = null;      // { type: 'station', station, rot, text } | { type: 'guard' }
@@ -77,14 +82,20 @@ const hud = new Hud({
 hud.setupChat((text) => net.sendChat(text));
 
 function send(obj) {
-  if (!net.send(obj)) hud.toast(MODE === 'server' ? 'No connection to the server.' : 'The world is not running.', 'err');
+  if (watching) { hud.toast('You watch the World: you have no land yet.', 'warn'); return; }
+  if (!net.send(obj)) hud.toast(MODE === 'server' ? 'No connection to the server.' : 'Not connected to the World right now.', 'err');
 }
 
 // ---------- network ----------
 // 'server': the page comes from the Node development host, joined over a WebSocket.
-// 'static': the static site; the world runs in this tab (client/host-worker.js).
+// 'static': the static site; this browser's node of the ONE World runs in a worker of this tab
+// (client/world-host.js, delivery one-world): the page plays its land there, or watches the World
+// while it has none. The solo world is no longer offered on the static site (NOTES.md "One World on
+// the site": a solo save stays in this browser, untouched, and can be downloaded).
 const MODE = await detectMode();
-let local = null;   // the LocalHost of this tab (static mode)
+let local = null;   // the WorldHost of this tab (static mode)
+let watching = false;          // connected as a watcher of the World (no land)
+let want = 'none';             // the connection the World's state asks for: 'none' | 'watch' | 'player'
 hud.setAiMode(MODE === 'server' ? 'server' : 'local');
 
 function makeTransport() {
@@ -92,33 +103,73 @@ function makeTransport() {
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     return new WebSocketTransport(`${proto}//${location.host}/ws`);
   }
-  return new LocalTransport(local);
+  return new LocalTransport(local, { watch: want === 'watch' });
 }
 
-/** Starts (or resumes) the world hosted in this browser. */
-function startLocal() {
+const worldPanel = MODE === 'static' ? new WorldPanel({
+  confirm: (o) => account.confirm(o),
+  startOver: () => local.startOver(),
+  takeBack: () => local.takeBack(),
+  found: () => local.found(),
+}, TEST_PHASE_FACTS) : null;
+
+/** Starts this browser's node of the World (once). */
+function startLocal(name) {
   if (local) return local;
-  if (!storage.localWorld) storage.localWorld = newLocalWorldId();
-  local = new LocalHost(storage.localWorld);
+  local = new WorldHost();
   local.onStatus = (status, detail) => {
     hud.loginBusy(status === 'busy');
+    if (status === 'ready') {
+      // the World runs here: its panel is the page until this tab watches or plays
+      $id('login').classList.add('hidden');
+      worldPanel.setBig(!joined);
+      worldPanel.open();
+    }
     if (status === 'error') {
-      if (!joined) hud.loginError(detail);
+      if (!joined) { $id('login').classList.remove('hidden'); hud.loginError(detail); }
       else hud.showBanner(detail);
     }
   };
-  local.onSaveError = (message) => hud.toast(`Could not save the world in this browser: ${message}`, 'err');
-  local.start();
+  local.onSaveError = (message) => hud.toast(`Could not save the World in this browser: ${message}`, 'err');
+  local.onWorld = (m) => { worldPanel.render(m); follow(m.info); };
+  local.onFounded = (block1) => hud.toast(`You founded the World. Block 1: ${block1.slice(0, 16)}…`);
+  local.start(name);
   return local;
 }
 
-/** Saves the world of this tab (if any) before the page goes away. */
+/** Plays the land when the World holds one for this key, watches while it does not, nothing while it is not here. */
+function follow(info) {
+  const next = info && info.phase === 'live' && info.height !== null ? (info.land ? 'player' : 'watch') : 'none';
+  if (next === want) return;
+  want = next;
+  // no World in this tab now (a start over, a World taken back): its panel is the page again
+  worldPanel.setBig(next === 'none' || !joined);
+  if (next === 'none') { net.disconnect(); hud.setConnected(true); return; }
+  net.connect(storage.name);
+}
+
+/** Saves the World's chain of this tab (if any) before the page goes away. */
 const saveLocal = () => (local && local.status === 'ready' ? local.save() : Promise.resolve(true));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveLocal(); });
-// beforeunload comes first on a reload or a closed tab: the worker (another thread) saves while the
-// page unloads; pagehide is the last chance (it may come too late for the worker to finish)
-window.addEventListener('beforeunload', () => { saveLocal(); });
-window.addEventListener('pagehide', () => { saveLocal(); });
+// beforeunload comes first on a reload or a closed tab: the worker (another thread) saves while the page
+// unloads; pagehide is the last chance: the node leaves (a keeper seals and publishes its last block)
+// A tab that keeps the World: a closing tab's worker is stopped within milliseconds, and the World's
+// chain never restores an unsealed block (sim/chain.js: only sealed blocks), so the ticks and orders of
+// its open block would be lost. The page holds its thread for at most UNLOAD_SAVE_MS while the worker
+// (another thread) cuts, seals, publishes and writes that block (WorldNode.save); nothing else waits.
+const UNLOAD_SAVE_MS = 250;
+window.addEventListener('beforeunload', () => {
+  const keeping = local?.status === 'ready' && local.info?.role === 'keeper';
+  saveLocal();
+  if (!keeping) return;
+  // (its reply cannot arrive while this thread waits: the wait is a fixed bound, measured at about
+  // 10 to 30 ms of work in Chromium and Firefox)
+  const end = performance.now() + UNLOAD_SAVE_MS;
+  while (performance.now() < end) { /* the worker saves meanwhile */ }
+});
+window.addEventListener('pagehide', () => { if (local && local.status === 'ready') local.leave(); });
+// a page brought back from the back-forward cache: its node left the World at pagehide; start again
+window.addEventListener('pageshow', (e) => { if (e.persisted && local) location.reload(); });
 
 let aiLink = null;   // the link to the player's AI through the stdio helper (static site)
 
@@ -144,6 +195,8 @@ function onChain(msg) {
 const net = new Net({
   welcome(msg) {
     setRules(msg.rules);
+    watching = !!msg.you.watching;
+    document.body.classList.toggle('watching', watching);
     me.id = msg.you.id; me.plotId = msg.you.plotId; me.name = storage.name;
     setWorldGeometry(msg.world.worldSize, msg.world.plots.length);
     w3d.buildGround();
@@ -161,9 +214,17 @@ const net = new Net({
     if (!joined) {
       joined = true;
       hud.hideLogin();
+      worldPanel?.setBig(false);
+      w3d.zoom = w3d.zoomTarget = watching ? 70 : 32;
+      if (watching) w3d.lookAt(96, 96, true);
+    }
+    if (MODE === 'static') storage.flag('worldJoined', true);
+    if (watching) return;
+    if (!homed) {
+      homed = true;
       w3d.zoom = w3d.zoomTarget = 32;
       goHome(true);
-      hud.toast(`Welcome! This is your land. Select your settlers and right-click a tree to gather.`);
+      hud.toast(MODE === 'static' ? 'Welcome to the World! This is your land. Select your settlers and right-click a tree to gather.' : 'Welcome! This is your land. Select your settlers and right-click a tree to gather.');
     }
     storage.flag('keyless', false);
     account.landClaimed();
@@ -197,13 +258,19 @@ const net = new Net({
     else hud.toast(text, 'err');
   },
   status(ok) {
-    if (joined) hud.setConnected(ok);
+    if (joined) hud.setConnected(ok || (MODE === 'static' && want === 'none'));
     if (!ok) aiLink?.hostDown();
   },
   toolResult(msg) { aiLink?.onToolResult(msg); },
   chain(msg) { onChain(msg); },
   closed(code) {
     aiLink?.gameStopped();   // for good (net.js does not retry): the AI link ends with it
+    if (MODE === 'static') {
+      // the World's join was refused (no land for this key any more, the key changed in another tab):
+      // the World's next state (each second) decides again whether this tab plays or watches
+      want = 'none';
+      return;
+    }
     if (code === 4000) hud.showBanner('Connection closed: you joined from another tab. Reload the page to play here.');
     else if (!joined) hud.loginError(hud.lastLoginError || 'Could not join.');
     else hud.showBanner(MODE === 'server' ? 'Connection refused by the server. Reload the page.' : 'The world stopped. Reload the page.');
@@ -243,7 +310,7 @@ const account = new Account({
   joinMessage: (text, kind) => hud.loginError(text, kind === 'err' ? '' : 'info'),
   async onImported(pub, { inGame }) {
     storage.flag('keyless', false);
-    if (inGame) {
+    if (inGame || local) {
       // play the imported key's land: save this tab's world, then come back joined with the new key
       net.disconnect();
       await saveLocal();
@@ -258,6 +325,9 @@ const account = new Account({
     net.disconnect();
     await saveLocal();
     storage.joined = false;
+    // the World is not resumed by itself either: the reload shows the join screen with no key (import-key);
+    // a key is created only when the player enters the World again (onJoin)
+    storage.flag('worldJoined', false);
     storage.flag('keyless', true);
     location.reload();
   },
@@ -279,17 +349,54 @@ function goHome(instant = false) {
 setWorldGeometry(192, 25);
 w3d.buildGround();
 for (let i = 0; i < 25; i++) lands.build({ id: i, ownerId: null, parts: [], stations: [] });
-function onJoin(name) {
+async function onJoin(name) {
   storage.name = name;
-  if (MODE === 'static') startLocal();
+  if (MODE === 'static') {
+    // the node signs with the player's key from the worker: it must exist first
+    try { await identity.loadOrCreate(); } catch {
+      hud.loginError('This browser could not create or read your player identity (it needs WebCrypto Ed25519 and IndexedDB).');
+      return;
+    }
+    startLocal(name);
+    return;   // the World's state decides when to connect (follow)
+  }
   net.connect(name);
 }
-const loginOpts = () => ({ mode: MODE, hasLocalWorld: !!storage.localWorld, keyless: storage.flag('keyless') });
-hud.showLogin(storage.name, storage.joined, onJoin, loginOpts());
-// back to a world this browser already plays: resume it at once
-if (storage.name && storage.joined && (MODE === 'server' || storage.localWorld)) {
-  hud.loginError(MODE === 'server' ? 'Connecting…' : 'Opening your world…', 'busy');
+const loginOpts = () => ({ mode: MODE, world: MODE === 'static', hasLocalWorld: false, keyless: storage.flag('keyless') });
+// the static site: the test phase's facts, readable before joining; a solo world of an earlier version, kept
+if (MODE === 'static') {
+  $id('login-facts-list').innerHTML = TEST_PHASE_FACTS.map((f) => `<li>${esc(f)}</li>`).join('');
+  $id('login-facts').classList.remove('hidden');
+  if (storage.localWorld) {
+    $id('solo-kept').classList.remove('hidden');
+    $id('solo-download').onclick = () => downloadSolo().catch((err) => hud.loginError(`The solo world could not be read: ${err.message}`));
+  }
+}
+const resumed = MODE === 'server' ? storage.joined : storage.flag('worldJoined');
+hud.showLogin(storage.name, resumed, onJoin, loginOpts());
+// back to the World (or the server) this browser already plays: resume it at once
+if (storage.name && resumed) {
+  hud.loginError(MODE === 'server' ? 'Connecting…' : 'Opening the World…', 'busy');
   onJoin(storage.name);
+}
+
+/** The solo world an earlier version of the site saved in this browser, as a file (it stays saved here too). */
+async function downloadSolo() {
+  const { openChainStore } = await import('./idb-storage.js');
+  const id = storage.localWorld;
+  const st = await openChainStore(id);
+  const { head, blocks, checkpoints } = st.loaded;
+  await st.close();
+  const file = { format: 'erafaber-solo-world', version: 1, worldId: id, note: 'A solo world of an earlier version of Erafaber, as this browser saved it (client/idb-storage.js openChainStore).', head, blocks, checkpoints };
+  const blob = new Blob([JSON.stringify(file) + '\n'], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `erafaber-solo-world-${id}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 // ---------- helpers ----------
@@ -772,12 +879,20 @@ function freshInspect(i) {
 
 // ---------- main loop ----------
 let prev = performance.now();
+let panelAt = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - prev) / 1000);
   prev = now;
   const t = now / 1000;
 
+  if (worldPanel && now - panelAt > 300) {
+    // the compact World panel sits under the land card, which grows and shrinks with the stockpile
+    panelAt = now;
+    const card = $id('land-card');
+    const top = joined && !watching && card.offsetParent ? card.offsetTop + card.offsetHeight + 10 : 14;
+    if ($id('world-panel').style.top !== `${top}px`) $id('world-panel').style.top = `${top}px`;
+  }
   if (joined) {
     // camera pan: keys + screen edges (only while the pointer is over the 3D view)
     let px = 0, pz = 0;
@@ -816,6 +931,13 @@ document.title = GAME_NAME;
 // debug/test hook (read-only views)
 window.__game = { w3d, lands, nodes, units, hud, me, select, resolveTarget, placementCheck, mode: MODE, net, account, get aiLink() { return aiLink; },
   get land() { return land; }, get local() { return local; },
+  // the World in this tab (static site, read only): info (WorldNode.info() with `diag`), asides (chains
+  // kept aside), canFound, watching, and stats() (the worker's figures)
+  world: {
+    get info() { return local?.info ?? null; }, get asides() { return local?.asides ?? []; }, get canFound() { return !!local?.canFound; },
+    get watching() { return watching; }, get want() { return want; },
+    stats: () => (local ? local.stats().then((s) => s?.world ?? null) : Promise.resolve(null)),
+  },
   // the chain (read only): height, last block hash, genesis id, alarms; exportBlocks() resolves to
   // the kept chain ({format: 'erafaber-chain', genesis, base, blocks, ...}: SPEC.md "Chain"), or
   // null when this page does not run its world (Node development host)

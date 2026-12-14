@@ -24,7 +24,13 @@
 // The proof of work of open rooms (sim/relay-work.js; NOTES.md "Proof of work"): site-config.js gets
 // `relayWork: {bits}`, the fixed difficulty, the same for every tab (WORK.BITS unless --work-bits N or
 // ERAFABER_WORK_BITS say otherwise); the page reads it with siteWork(SITE).
-//   node scripts/build-site.mjs [--out dir] [--own-relay wss://... | --no-own-relay] [--reserve-relay wss://...] [--work-bits 21]
+// Founding (delivery one-world; NOTES.md "One World on the site"): with no pin the page never founds the
+// World by itself; it offers "found the World" only when site-config.js says `worldFounding: true`.
+// --dev-founding (or ERAFABER_DEV_FOUNDING=1) writes that: a DEV or TEST site, never to publish (the
+// build says so). Such a build also leaves out the public reserve relays unless --reserve-relay (or
+// ERAFABER_RESERVE_RELAYS) names relays, so a World founded for development never reaches the public
+// relays, where other tabs of the site's genesis would meet it. A production build writes `worldFounding: false`.
+//   node scripts/build-site.mjs [--out dir] [--own-relay wss://... | --no-own-relay] [--reserve-relay wss://...] [--work-bits 21] [--dev-founding]
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -106,10 +112,13 @@ const OWN_RELAY_PATH = '/relay';
 // --no-own-relay (or ERAFABER_OWN_RELAYS=none): a site with the reserve only (tests of the reserve)
 const noOwn = process.argv.includes('--no-own-relay') || process.env.ERAFABER_OWN_RELAYS === 'none';
 if (noOwn && argList('--own-relay').length) fail('--no-own-relay and --own-relay exclude each other');
+// the dev/test switch: a tab may found the World (with no pin); the public reserve left out unless named
+const devFounding = process.argv.includes('--dev-founding') || process.env.ERAFABER_DEV_FOUNDING === '1';
 const relays = {
   own: noOwn ? [] : pick(argList('--own-relay'), envList('ERAFABER_OWN_RELAYS'), SOURCE_SITE.relays?.own || [OWN_RELAY_PATH]),
-  reserve: pick(argList('--reserve-relay'), envList('ERAFABER_RESERVE_RELAYS'), SOURCE_SITE.relays?.reserve || DEFAULT_RELAYS.reserve),
+  reserve: pick(argList('--reserve-relay'), envList('ERAFABER_RESERVE_RELAYS'), devFounding ? [] : (SOURCE_SITE.relays?.reserve || DEFAULT_RELAYS.reserve)),
 };
+if (relays.own.length + relays.reserve.length === 0) fail('no relay at all: give --own-relay or --reserve-relay');
 function relayOrigin(u) {
   // a path on the site's own origin: connect-src 'self' covers it (no host to add)
   if (u.startsWith('/')) {
@@ -143,6 +152,7 @@ export const SITE = {
   mode: 'static',
   genesis: { seed: ${g.seed}, t0: ${g.t0}, rules: '${g.rules}' },
   worldBlock1: ${JSON.stringify(worldBlock1)},
+  worldFounding: ${devFounding ? 'true,   // a DEV/TEST site (--dev-founding): a tab may found the World; never publish this build' : 'false,'}
   relays: ${JSON.stringify(relays)},
   relayWork: ${JSON.stringify(relayWork)},
   relayOpenRooms: ${JSON.stringify(openRooms)},
@@ -254,3 +264,4 @@ for (const f of listFiles(OUT)) {
 
 const n = listFiles(OUT).length;
 console.log(`build-site: ${n} files in ${rel(OUT) || '.'} (${seen.size} modules checked, ${inline.length} inline script hash, relays: ${relays.own.join(' ') || 'no'} own, ${relays.reserve.length} reserve, no WebRTC)`);
+if (devFounding) console.log('build-site: a DEV/TEST site (--dev-founding): a tab may found the World while block 1 is not pinned. Never publish this build.');

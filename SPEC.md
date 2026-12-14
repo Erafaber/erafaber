@@ -64,6 +64,8 @@ are in `NOTES.md` ("Determinism"); `test/determinism.test.js` enforces them. In 
 | `sim/storage.js`, `server/storage.js` | `memoryStorage()` (portable, in `sim/`) and `fileStorage(path)` (node:fs, atomic write, in `server/`, re-exports `memoryStorage`): `{read, write, backup}`. Only index.js and tests import fileStorage. |
 | `sim/market.js` | `Market`: offers with escrow, blueprints. |
 | `sim/chain.js` | The chain: genesis, signed commands, blocks, re-execution, one-chain rule, `ChainNode` (keeper/follower), `replayChain`. See "Chain". |
+| `sim/world-chain.js`, `sim/world-node.js` | The World's chain rules (a policy of `sim/chain.js`) and its node (rooms, keepers, sync, returning). See "Chain" and `docs/plan/stage2.md` "The World's node". |
+| `client/world-host.js`, `client/world-store.js`, `client/world-panel.js` | The static site's World: the node in a worker with a GameHost for the page, its IndexedDB store, the World panel. |
 | `sim/commands.js` | What players do, as data: `COMMANDS` (WebSocket commands), `applyLandCommand`, `applyKeeperInput`, read-only tools. |
 | `sim/rule-versions.js` | Rules versions (`RULE_VERSIONS`), the rules version in force (`rulesVersion(world)`), switches without reset. |
 | `sim/world.js` (+ `sim/units.js` if split) | `World`: state, simulation, land editing, persistence. |
@@ -350,7 +352,9 @@ hex), keys Ed25519 raw public keys (64 hex), signatures Ed25519 (128 hex), all t
   (a world of one browser). The site carries `seed`, `t0`, `rules` (`client/site-config.js`
   `SITE.genesis`, copied by the site build), and the World's pin `SITE.worldBlock1`: the hash of the
   World's block 1, or `null` before the World is founded (copied by the site build; with it no node
-  writes block 1 or accepts another). Genesis id = SHA-256 of
+  writes block 1 or accepts another), and `SITE.worldFounding`: `true` only on a dev or test site
+  (`build-site --dev-founding`, `serve-site --relay`, `npm run cloud:dev`), where with no pin the page
+  offers "found the World"; `false` in a production build. Genesis id = SHA-256 of
   `"erafaber-genesis:v1\n" + canonical({v: 1, seed, t0, rules, name})`.
 - **Rules version id** = SHA-256 of `"erafaber-rules:v1\n" + v + "\n" + rulesFingerprint()`
   (canonical JSON of `CONFIG`, `RULES`, `RECLAIM`, `STOCKPILE_MOVE`), pinned in `RULE_VERSIONS`.
@@ -433,7 +437,17 @@ hex), keys Ed25519 raw public keys (64 hex), signatures Ed25519 (128 hex), all t
   aside in `aside-<ms>-<n>/` (the same three, and `why.json` `{at, block1, height, why, kind, hash?,
   failed?}`, `kind`: `'otherBlock1'` (another block 1 than the pin), `'tooFarBehind'` (beyond every land's
   history: the node started over), `'startOver'` (the player's button), `'replaced'` (no pin: given up whole
-  for a World founded apart)); the newest 3 are kept.
+  for a World founded apart), `'unreadable'` (the saved chain could not be loaded at start: kept aside,
+  never pruned, reported)); the newest 3 are kept.
+  The page's store (`client/world-store.js`, delivery `one-world`): IndexedDB database `erafaber-world`,
+  object store `kv`, string keys (heights zero-padded to 12 digits, so key ranges sort by height):
+  `w|<gid>|head` (the head above), `w|<gid>|b|<h>` (a block), `w|<gid>|s|<h>` (a checkpoint); a chain set
+  aside under `a|<gid>|<id>|meta` `{id, why, height, at}` (`why` as `why.json` above; `id` = `<ms, 13
+  digits>-<n, 4 digits>`, sorting by age) with `a|<gid>|<id>|head`, `a|<gid>|<id>|b|<h>`,
+  `a|<gid>|<id>|s|<h>`; `t|<gid>|<land>` `{secret}`: the land's relay transport key in that World. Solo
+  worlds stay in the database `erafaber-worlds` ("saves", `world:<id>` and `chain:<id>:...`); the static
+  site no longer opens them and never deletes them; the join screen offers one as a file `{format:
+  'erafaber-solo-world', version: 1, worldId, head, blocks, checkpoints}`.
 - **Export** (`ChainNode.exportChain()`, `window.__game.chain.exportBlocks()`):
   `{format: 'erafaber-chain', v: 1, genesis, id, keepers, upgrades: [{v, height}], base: {height, hash,
   tick, state, seqs, rules, snapshot: JSON text without AI secrets, or null for the genesis world},

@@ -1433,7 +1433,7 @@ the page on it. Nothing was published; no WebRTC anywhere (the node talks only t
     pool and of the draw. Nothing in this phase prevents it.
   - *Branches*: a competing keeper can copy another branch's signed commands into its own (BACKLOG
     "Commands not bound to a branch"), so the activity count can be gamed within the kept history.
-- **What `one-world` must still do.** The page on this node: create it in the tab's worker with the
+- **What `one-world` must still do** (done: "One World on the site" below). The page on this node: create it in the tab's worker with the
   player's land key (`client/identity.js`) and a transport key kept with the World, an IndexedDB store with
   this shape (`openChainStore` plus `head.first`), and one node per land per browser (a Web Lock); route
   the player's commands and the AI helper's tool calls to `node.submit` (through `GameHost({ledger})`,
@@ -1688,8 +1688,8 @@ the page on it. Nothing was published; no WebRTC anywhere (the node talks only t
   as when that land is the only one heard (the liar residual below); unknown keys add nothing either way.
   A report also needs that no land of the chain answered `noMore` (it keeps our newest block: we are in
   its World). **Not built**: an automatic restore of the set-aside chain when a start over by hand finds
-  nobody holding the World: that is the player's choice; the page should offer "take my set-aside World
-  back" (BACKLOG). The price: an honest return to a World whose lands all joined after the returner left
+  nobody holding the World: that is the player's choice; the page offers "take my set-aside World
+  back" (built in `one-world`). The price: an honest return to a World whose lands all joined after the returner left
   (none on its chain) no longer starts over by itself; the player presses the button the report shows.
 - **The lone keeper's rule.** Before `chooseBranch`, from a block f >= 1: a branch whose every block one
   land signed and whose only commands are that land's loses to a longer branch that is not such, on both
@@ -1699,8 +1699,9 @@ the page on it. Nothing was published; no WebRTC anywhere (the node talks only t
   can already win `chooseBranch` by activity: no new exposure.
 - **A frozen tab.** No pulse for 30 s (a laptop asleep, a frozen tab): the node comes back as a returner
   (a keeper steps down), with the start wait. Otherwise a tab that slept for hours took over at once on
-  waking (3 s of silence) and kept a private branch. Not tested (a test cannot freeze the event loop of a
-  node without freezing the others in the same process); BACKLOG.
+  waking (3 s of silence) and kept a private branch. Tested in `one-world` (the pulse of one node stopped and
+  its messages held, `testOnly.frozenMs`), which found that a frozen keeper did not step down: "One World on
+  the site".
 - **Newcomers (R5).** A fresh sync never consults an old chain (minor 10 is gone by construction: the old
   check required the snapshot's signer to be registered on the returner's old chain). Cheap and sound:
   among the best-named lands, a land whose roster head is on the chain whose live blocks the newcomer is
@@ -1772,7 +1773,7 @@ the page on it. Nothing was published; no WebRTC anywhere (the node talks only t
   - *A stranger's `notKept`* (or any key its chain does not know) only makes a returner report and offer
     the player "start over" (closed: before, it made the sole holder of a sleeping World start over and
     nobody held the World). A player who presses it while nobody holding the World is online is left with
-    the chain set aside and a waiting tab (BACKLOG: the page's "take my set-aside World back").
+    the chain set aside and a waiting tab, which offers "take my set-aside World back" (built in `one-world`).
   - *A returner whose World's lands all joined after it left* is told so only by keys its chain does not
     know: it keeps its own chain (a lone branch beside the World) until the player starts over (tested:
     the World's lands are not moved meanwhile).
@@ -1784,3 +1785,348 @@ the page on it. Nothing was published; no WebRTC anywhere (the node talks only t
   World's tabs keep: about 6 hours of the World running), your tab starts over like a new one: your land
   comes back with your key, your old chain is kept aside." Then, with "too far behind only by lands of its
   chain": "(when none of the lands it knew is there, it asks you first)" after "like a new one".
+
+## One World on the site (`client/world-host.js`, `client/world-store.js`, `client/world-panel.js`; delivery `one-world`)
+
+The contract is `docs/plan/stage2.md` "The World on the site" and "The World's node" ("For the page",
+"Returning to the World" item 8); the decisions behind it, `docs/DESIGN.md` "One world, one continuous map"
+and "The test phase of the World". Nothing was published; no WebRTC (the build's guard and the CSP
+unchanged; the CSP lists exactly the relay hosts of the build).
+
+- **The static site has only the World.** "Enter the World" (`start-local-world`) starts this browser's node
+  in a module worker, `client/world-host.js`, where the solo game's in-tab host ran. `client/host-worker.js`
+  and `LocalHost` stay (solo saves, their tests and scenarios) but the site no longer starts them. The Node
+  development host (`npm start`) is unchanged: the page detects it (`/api/health`) and joins it as before.
+- **A solo save already in a player's browser** is never deleted and never opened by the World: it stays in
+  the database `erafaber-worlds` as it was (the World uses its own database, `erafaber-world`). What the
+  player sees: on the join screen, above the test phase's facts, a notice (`solo-kept`): "This browser keeps
+  a solo world from an earlier version of the game. The site now has only the World, shared by everyone, so
+  the solo world no longer opens here; it stays saved in this browser, unchanged.", with "Download my solo
+  world" (`solo-download`: a JSON file `erafaber-solo-world-<id>.json`, the saved head, blocks and
+  checkpoints; nothing removed). The player's key is the same: in the World it gets a land of its own, drawn
+  by lot (the solo land does not move into the World). Such a browser is not sent into the World at once on
+  its next visit (the solo game's "joined" flag does not count: a World flag `erafaber.worldJoined` does), so
+  the notice is seen once at least.
+- **One node per land per browser**: the Web Lock `erafaber:world-node:<land key>` (two links of one land key
+  would make each other's events replays at every receiver: NOTES "The World's node", Rooms). Another tab of
+  the browser shows `single-host` ("Your land is open in another tab of this browser") and takes over when the
+  first closes. The transport key is made once per land and World and kept in the store (`t|<gid>|<land>`).
+- **The page on the node: a GameHost whose ledger is the node.** `sim/host.js` is not this delivery's and did
+  not change: the worker gives `GameHost` a ledger object over the node's chain (`WorldLedger`): `isKeeper` is
+  always false, so `GameHost.advance` never steps the chain (the node keeps or follows by itself) and only
+  sends what changed (called every 100 ms when the world's tick moved: a keeper's world moves tick by tick, a
+  follower's by a block of 10 ticks a second, so a follower's units move in steps of a second; BACKLOG);
+  `join` resolves to the land the World already holds for the key (the node registers its transport key and
+  sends heartbeats itself; a join command per connection would only add entries); `touch` never fails a
+  read-only tool (it is refused while the tab is held); `cmd` and `tool` go to `node.submit` (refused while
+  held: the toast "This tab is catching up with the World: send it again in a moment."); a follower's tool
+  call answers `{sent: true}` (its result is applied by the keeper a second later; `ai-in-world` may wait for
+  the block); `offline` inputs are not made (the World's presence rule, heartbeats, does it). When the node's
+  chain OBJECT changes (a snapshot followed, a start over, a World taken back; a branch move keeps the object
+  and reloads its world, which GameHost handles with 'reorg'), the GameHost is made again and every page
+  connection is closed with 4001; `Net` reconnects.
+- **A player without a land watches.** The page decides from `info()` each second: no chain here (looking,
+  waiting, syncing) → no connection, the World panel is the page; a chain and a land → a player connection;
+  a chain and no land → a `watch` connection: the World's static state, state frames, public events (not the
+  per-player notices) and the chain height, `you.id` null; the land card, toolbar and key warning are hidden
+  (`body.watching`), the camera shows the whole map. A tool call through a watcher is answered "no land yet".
+  When the claim lands in a block, the page switches to a player connection (the welcome, the toast, the key
+  warning: `account.landClaimed`). The second player of a World waits up to 10 minutes of world time for a
+  land (one new land per 10 minutes, `LAND_INTERVAL_TICKS`): watching is what it does meanwhile.
+- **The store** (`client/world-store.js`): the contract's interface over a two-method transactional
+  key-value backend, so the same code runs on IndexedDB in a browser (`idbKv`: one object store, a
+  transaction per operation, its reads awaited inside it) and in Node's tests (`memoryKv`: a copy replaced
+  when the transaction ends, a test hook to make transactions fail). Decisions: every commit is ONE
+  transaction and commits are written one after the other (not merged: two commits with different
+  `blocksBelow` cannot be merged without changing what survives); a failed commit rejects, is reported to the
+  page (`saveError`: a toast) and stays first in the queue, written with the next commit or flush (nothing
+  dropped; while writes keep failing every save is reported); `setAside` writes the waiting commits first,
+  then in ONE transaction copies head, blocks and checkpoints under a new aside id, empties the chain and
+  removes asides beyond `ASIDE_MAX` (when anything fails it rejects and nothing changed, so the node keeps its
+  chain); pruning is by key range (heights padded to 12 digits), never by listing (BACKLOG noted the
+  directory store's listing). `loaded` is read once at open and freed once the node started
+  (`forgetLoaded`): the node holds what it needs. Unit tests: `test/world-store.test.js` (the same results as
+  `memoryChainStore` for a sequence of commits, a failing write kept and written, set-aside bounded and
+  atomic, take-back, the transport key; and nodes on it through a dev relay). The IndexedDB backend itself
+  was checked in Chromium and Firefox through the page (found, play, reload, start over, take back) and is
+  left to the verification suite.
+- **The pin and founding.** The page passes `SITE.worldBlock1` as `pin`. With a pin nobody founds (the node's
+  rule). With none, the page's node is made with `founding: 'never'` (a small option of `sim/world-node.js`):
+  it looks, then WAITS like a pinned node (its `waiting.why`: `NOT_FOUNDED_WHY`), and the page says the World
+  has not been founded. "Found the World" (`world-found`, after a confirmation) calls `node.found()`, which
+  writes block 1 as an `'auto'` node would, only while it waits and heard no World in the last 2 minutes;
+  the page offers it only when `SITE.worldFounding` is true. That switch is a DEV/TEST site's:
+  `node scripts/build-site.mjs --dev-founding` writes it (and says "never publish this build"),
+  `npm run serve:site -- --relay` serves `site-config.js` with it, `npm run cloud:dev` builds such a site into
+  a temporary folder (dist/ is left alone; `--dist` serves a production build of dist/); a production build
+  writes `false`. **Such dev sites leave out the public reserve relays** (unless relays are named): a World
+  founded for development has the site's genesis, and on the public relays it would be met by every other
+  tab of that genesis (the maintainer's founding node included, which would then sync into it instead of
+  founding). For the founding ceremony (NOTES "Block 1 is pinned"): a tab of a dev site shows block 1 in
+  "About the World" (`world-block1`) and a toast when it founds; `scripts/world-node.mjs` stays the other way.
+- **What the page shows** (`client/world-panel.js`, each with a `data-testid`; text in plain words): the
+  phase and role; a newcomer's progress (`info().sync`, added to `info()`: lands that answered, tried, one
+  being asked, blocks heard meanwhile) and, while looking, whether a relay serves; lands taken and the next
+  land; why the player watches; the reserve notice in four cases (the tab on the reserve; keeping and
+  bridging; waiting and listening there; another reserve link) and "no relay answers"; `behind` (with the
+  target height and, while held, that orders wait); `tooFarBehind` in its forms (started over, by itself or by
+  the player; recent and kept; `playerMayStartOver`; failed) with each land heard and whether it is a land of
+  the tab's chain; `setAside`; the take-back; `deepFork` with `peerIsLand`; a move to another branch and what
+  it lost (closable); block 1; the test phase's facts (also on the join screen, before joining); refused
+  counters, counts, links and the store's writes only in "Diagnostics". The panel is a centred card while the
+  World is not here (looking, waiting, syncing, after a start over), and a strip under the land card
+  otherwise. "Start over…" is shown whenever the tab holds a chain, inside "About the World", and moves next
+  to the notice when `tooFarBehind.playerMayStartOver` or a `deepFork` recommends it; it asks for a
+  confirmation that says what is lost and the new-tab residual, then shows `startOver()`'s result.
+- **Take my set-aside World back** (was BACKLOG): offered only while the node waits (nobody holding the World
+  heard) and the store keeps a chain set aside by a start over by hand (`kind: 'startOver'`; the newest). After
+  a confirmation the worker stops the node, `store.takeBack(id)` makes that chain the saved chain in one
+  transaction (refused if the store holds a chain), and a node starts on it: a returner from its saved
+  chain, which takes over when nobody holds the World and otherwise re-runs the World's blocks that connect
+  (or the branch rule decides). The player's choice, never automatic (the maintainer's decision). Checked in
+  Chromium and Firefox (start over alone, waiting, take back, keeping again with the land), and in
+  `test/world-store.test.js` with nodes.
+- **The partition** (stage2 "Transports"): the node already resends a claim with no answer (0, 3, 6 s, then
+  every 30 s) and the keeper bridges the reserve; the page tells a tab on the reserve, a bridging keeper and a
+  waiting tab that the reserve's operators see their address (`world-relay`). Nothing else was needed.
+- **Leaving.** Hidden page and `beforeunload`: the node saves (`node.save()`); `pagehide`: the node stops (a
+  keeper cuts, seals and publishes its open block, then saves); a page restored from the back-forward cache
+  reloads. (Fix round below for what the first version lost.)
+- **A keeper's save seals its open block** (fix round: a reload lost the last second and the order given
+  just before it; the `site` scenario: Firefox "reload: tick not lower" 257 → 250 and the order not in the
+  chain). `save()` runs in the node's queue and, for a keeper, first cuts, seals and publishes the open
+  block (the step a stopping keeper already took, shared as `_sealOpen`: an order at the current tick gets
+  its tick first; a step that ends the term hands over instead), then writes. The keeper keeps the World
+  afterwards; the block is only shorter than a second. Test: "a keeper's save() cuts, seals and saves its
+  open block ...".
+- **A closing keeper tab waits up to 250 ms in `beforeunload`** (fix round: closing the keeper's tab lost 2 to
+  4 s; measured in Chromium, three runs: restored tick 90 for ticks 123, 117, 132 at the close). A closing
+  tab's worker is stopped within milliseconds, so the save asked in `beforeunload` never finished; the solo
+  host survived this by writing unsealed drafts at once, but the World's chain restores no unsealed block
+  (`sim/chain.js`: "a World chain does not restore unsealed blocks", a rule not changed here). The page
+  therefore holds its main thread for a fixed `UNLOAD_SAVE_MS` (250 ms) while the worker (another thread)
+  seals and writes; only when this tab keeps the World (a follower's chain comes back from the World). The
+  wait cannot end early: the worker's reply cannot arrive on a busy thread, and a shared-memory signal
+  needs cross-origin isolation, which the site does not have. Measured after the fix (keeper tab closed with
+  `runBeforeUnload` while a second tab waited on the lock): lost 0 ticks in 3 of 3 runs in Chromium and in
+  Firefox. Checked by the `site` scenario's "takeover: same land, tick not lower".
+- **A final save writes a world only at its chain's head** (fix round: `save()`/`stop()` right after a
+  hand-over wrote the world of the block just cut, not sealed yet, under the previous head; the next start
+  failed with "the world is not at the head of its chain" and dropped the saved chain without a word).
+  `_save(true)` re-snapshots a follower's world only when `cutHeight` = head height and the world's tick is
+  the head's (also covers a frozen keeper before its rewind); `stop()` waits for a hand-over's last block to
+  be sealed first. Tests: "save() and stop() right after a hand-over ...".
+- **A saved chain that cannot be loaded is kept aside, kind `unreadable`** (fix round): `start()` sets it
+  aside (`store.setAside`, so nothing prunes it; a store with no `setAside` is then not written in that
+  session) and reports it in `info().setAside` (the page: "your saved chain of the World, which could not be
+  loaded"). It is not offered for take-back (it cannot be loaded). Test: "a saved chain that cannot be loaded
+  ...".
+- **The World paused** (fix round: with the only keeper gone, spectators sat on a frozen block number and a
+  frozen "next land in about 8 min" with no word). `info().quietMs` (ms since the last block) and
+  `info().paused` (live, not keeper, no block for `WORLD_NODE.PAUSED_MS`, 10 s); the panel shows
+  `world-paused` ("The World is paused: no player with a land has it open right now ... until one of them
+  comes back") and says the next-land countdown is in the World's time and waits while paused. A follower
+  with a land is told it takes over in a moment if nobody else does. Test: "a World nobody keeps is paused
+  ...".
+- **Forget-key leaves the World too** (fix round: after forget-key the page resumed the World by itself,
+  `worldJoined` still set, so a new key was made at once and the join screen with import-key never showed).
+  `onForgotten` clears `erafaber.worldJoined`; a key is made only when the player enters the World again.
+  Checked by the `site` scenario's key flow.
+- **Found by the frozen-tab test, fixed in `sim/world-node.js` `_frozen`** (item 7; the rule unchanged): a
+  keeper whose timers were silent for `FROZEN_MS` did not step down when its open block held a command at the
+  current tick (`ChainNode.setKeeper(null)` refuses to cut such a block and `_frozen` swallowed the error), and
+  otherwise it would cut its never-published open block into a block of its own beside the new keeper's (a
+  fork). Now it steps down without cutting: the open block is dropped and the world rewound to the head
+  (`adoptBranch(head, [])`, a re-run from a checkpoint, queued before anything else of the chain runs); blocks
+  already cut are still sealed and published. Its own commands in the dropped block are lost (others' are
+  resent by their nodes); BACKLOG. Test: `test/world-node.test.js` "a frozen tab ...": a keeper with its pulse
+  stopped and its messages held for 5 s (`testOnly.frozenMs` 4.5 s): on waking it is a returner, not the
+  keeper, takes over nothing, re-runs the new keeper's blocks, no branch, no state hash alarm, one chain.
+- **Two waits that timed out under the whole suite's load** (fix round): the frozen-tab test's "B takes over
+  the silent keeper" (20 s → 60 s) and "no pin: start: ... three lands" (60 s → 120 s). Both are back at
+  20 s and 60 s: the "load" was the test file's own (next entry) and one real defect (the entry after it).
+- **`test/world-node.test.js` failed one or two tests at random per `npm test`** (a different one each run:
+  "answers only `busy`", "save() and stop() right after a hand-over", "mixed", "no pin: start", ...). Cause:
+  the file stopped the nodes of a test only in its `after` hook at the end of the file, so every node of
+  every finished test kept running: measured in one process (`process.cpuUsage`, live nodes counted each
+  5 s), 26 live nodes at 30 s, 63 at 120 s, 113 (48 keepers) at 270 s, the process over 100 % CPU, the
+  event loop lag p99 from 21 ms to 90 ms. The late tests' messages then took seconds through their links
+  (a page answered 2.5 s after it was asked, then refused `unasked` by a returner whose request had timed
+  out after `REQUEST_TIMEOUT_MS`), followers fell tens of blocks behind, and `until` waits ran out. Four
+  copies of the file side by side failed 11 to 13 tests each. Now each test stops what it registered (nodes,
+  links, timers, relays, processes, directories) when it ends, passed or failed (`AsyncLocalStorage`: the
+  `cleanup` list is the running test's); at most 14 nodes are live at once, about 25 % CPU, and four
+  copies side by side pass. Nothing asserted changed.
+- **Found that way, fixed in `sim/world-node.js` `_decide`** (no pin only; the young-chain rule unchanged):
+  a node that joined a young World by a snapshot, whose World was then given up whole for an older one (the
+  founding race of "no pin: start": A and B both found, C syncs A's World, A moves to B's), was sent pages of
+  the winner that part at the genesis, below its snapshot. `_decide` could not compare them (its `_hashAt(0)`
+  is unknown below its base) and refused each (`badBranch`, 141 times in 2 minutes): it stayed alone at
+  height 2 of a World nobody kept, a spectator for ever. Now a branch from another block 1 met by a node
+  whose base is above 0 makes it ask that land for its snapshot (`_askSnap`, as a `notKept` of another
+  block 1 does), and `_onSnap`'s young-chain rule decides; an older chain still keeps its own and reports
+  `deepFork`. A real player could meet it only without a pin (a dev or test site), when two tabs found at
+  once and a third joined the losing one. Test: "no pin: a node that joined a young World by a snapshot
+  follows ..." (two relays; without the fix it fails each time with `badBranch` 64 times).
+- **Two races in the tests themselves, seen once the load was gone** (nothing asserted changed): that new
+  test read `first` (set by `_useSnap` before the snapshot's later blocks run) before the `branch` event
+  (emitted after them): it now waits for both. "pin: the runner founds with no pin and prints block 1" read
+  the runner's stderr line as soon as its stdout `founded` event came; they are two pipes with no order
+  between them: it now waits up to 5 s for the line.
+- **The two slow tests** (was BACKLOG "World node test near its time limit"): `testOnly.snapPerAskerMs` (and
+  `snapEveryMs`) shorten the snapshot budgets of a test's nodes; "mixed: a registered land that lies
+  `notKept`..." now runs in about 38 s (was about 72 s against its 90 s wait: after its start over the
+  returner asks L, which served it a snapshot when it first joined, and waits out the per-asker minute);
+  it asserts what it asserted. The "answers only `busy`" test does not need it (its returner moves back by
+  pages, `synced` 0, never by a snapshot): its failures were the load of the previous entry ("one chain",
+  heights apart; pages that came after `REQUEST_TIMEOUT_MS` refused `unasked`), and it runs in about 27 s.
+- **Checked by hand in a browser** (Playwright, scripts in the session's scratchpad): on `serve-site --relay`
+  and on `npm run cloud:dev`'s Worker (wrangler local), two browser profiles: the first waits ("not
+  founded", a dev site), founds, gets a land and keeps; the second joins the same World (same block 1,
+  same height) and watches with "the next new land in about 9 min"; no console error. One profile: an order
+  through the page (gather) raises the stock, `chain-height` shows the World's height; a reload comes back
+  with the land; start over alone waits, the take-back brings the same chain back as keeper with the land;
+  Chromium and Firefox (Firefox logs WebGL warnings only). A browser with an earlier solo save shows
+  `solo-kept`, is not sent into the World, and downloads the save, which stays in the browser.
+
+## Simulated time for the World node's tests (`test/lib/sim-clock.js`, `sim-net.js`, `sim-world.js`, `sim-fixtures.js`, `test/world-sim*.test.js`; tooling)
+
+The maintainer's instruction: the World node's tests must not spend real-time waits. `test/world-node.test.js`
+(about 55 tests, five minutes, failures at random) starts real nodes on real relays and waits wall-clock
+time; its tests are ported, same names and assertions, onto real `WorldNode`s on a virtual clock and an
+in-memory network (`test/world-sim.test.js`, `-core`, `-liars`, `-return`: 50 ports and 5 tests of the
+harness and its findings, each file a few seconds). The real-time tests that had a port were then removed
+(below, "Stays on real relays"); entries above that name `test/world-node.test.js` mean those tests, now
+in the four files under the same names.
+
+- **The clock** (`SimClock`): `now()` and the `timers` the node takes (`WorldNode({now, timers, random})`),
+  timers in a heap on (due time, creation number): a total order. Delays follow Node's rule (whole
+  milliseconds; below 1 or above 2^31-1 → 1), so the clock reads whole milliseconds like `Date.now()`: a
+  fractional time once made a restarted node drop its saved `liveAt` (`Number.isSafeInteger`). Time moves
+  only in `run(cond | promise, {maxMs})` and `advance(ms)`: the earliest timer fires, then the clock
+  **settles**: (1) no WebCrypto call pending, (2) no `track()`ed promise pending, (3) one macrotask turn
+  (`setImmediate`) passed in which neither started. Every continuation of the node's work is a microtask,
+  a WebCrypto promise, a tracked promise or a virtual timer, so once settled only timers are left. Bounds
+  in tests are virtual milliseconds ("within this much World time"), whatever the machine's load.
+- **What an open clock replaces, process-wide** (given back by `close()`; one clock per process, so a
+  file's tests run one after the other): `setTimeout/setInterval/clearTimeout/clearInterval` (the relay
+  link's own timers: `relayProvider`'s spread, back-off and tick, `RelayLink`'s pacing and sweep; that
+  code takes no timers option; node:test does not use the globals), `crypto.getRandomValues` (seeded: AES
+  nonces, subscription ids) and `crypto.subtle`'s methods: each call settles after the previous one, in a
+  macrotask of its own, so calls settle in call order whatever the thread pool finishes first. With the
+  fast path (default) SHA-256, Ed25519 sign/verify/import, HKDF and AES-GCM are computed with `node:crypto`
+  (same bytes: a test compares; `SIM_CRYPTO=webcrypto` turns it off).
+- **Determinism**: keys from seeds, every random choice from `rng(seed)` (sfc32), the epoch fixed
+  (2026-07-01). The trace (deliveries, relay events, role changes, with virtual times) has one digest per
+  test on every run: 20 runs of the four files, identical outcomes and digests. `SIM_SEED=k` gives every
+  test another, as deterministic, history: a sweep over k explores keeper orders, spreads and choices.
+- **The network** (`SimNet`): per relay URL a real `RelayCore` (filters, sizes, rates, the open-room
+  budget per source: each endpoint is its own address, so the product's `RELAY_LIMITS` are kept) behind
+  in-memory sockets (20 ms one way, in order, never lost while both ends are up). The provider is
+  `relayProvider` itself (a fake WebSocket class, the clock's `now`, a seeded `random`); the link is
+  `RelayLink` itself (a subclass) but for one line: `_send` publishes an event with its real id and a zero
+  transport signature (Schnorr costs about 3 ms per event in pure JavaScript, more than all else a test
+  does); a test fails if the copy of `_send` drifts from the real one. Relays accept any signature; the
+  link does not check it by default (`LINK_LIMITS.verifyTransport`: the land signature, checked, binds the
+  transport key). The proof of work is real at 8 bits. Controls: `relay.down()/up()`, `relay.refuse`,
+  `relay.delayMs`, `relay.dropClients()`, `net.cut(owner)/restore`, an unknown URL never connects,
+  `W.stranger(name)`, `W.trackedStore(store)` for a store on disk.
+- **Not exercised** (the real-relay tests and the `world` verification scenario keep it): the transport
+  signature, WebSockets and the ws server, latency jitter and loss, a socket that hangs (the connect
+  timeout), CPU time (computation takes no virtual time: a keeper slowed by load, timers firing late, are
+  not modelled; each seed is one interleaving), a frozen tab's link (only its pulse stops, as before).
+- **Constants**: the node's time constants and the relays' timing are the product's unless a test is
+  about a shortened one or needs an order the product does not have (each says why); the World's rules
+  keep their speed-ups (`SIM_TEST`: a term of 5 blocks, a land every second), which cost simulated blocks,
+  not waiting. So the holds (150 s), the freeze (30 s), `HEARD_BLOCK_MS` (4 min), `WAIT_HELLO_MS` (30 s)
+  are tested at their real values. A wait bound the old file sized for a shortened constant is written
+  from the product's (a lone node with a reserve founds after `2 * FIND_WAIT_MS + FIND_JITTER_MS`: 16.5 to
+  20.1 s over ten seeds, past the old 20 s bound; a land's first command after its claim is its beat).
+- **Stays on real relays** (`test/world-runner.test.js`, the old file renamed, about 5 s): 'rules: ...' (it
+  spawns `scripts/world-node.mjs`), 'pin: the runner founds with no pin and prints block 1; ...',
+  'scripts/world-node.mjs runs a node in its own process ...'. Every other test of the old file was deleted
+  once its port was compared with it assertion by assertion; where a port asserted less it was made to
+  assert as much: `W.foundAndPin` checks again `info().block1`, `worldBlock1(chain.seqs)` and the saved
+  store's `savedBlock1`; four waits sized from a product constant keep the old test's margin beyond it
+  ('answers only `busy`': the hold + 19 s; 'finds the World by its own hellos': `2 * FIND_WAIT_MS +
+  FIND_JITTER_MS` + 6.5 s; 'a probe's reserve link closes': `RESERVE_FOLLOW_MS` + 12 s; 'rosters from a
+  stranger ...': `HEARD_BLOCK_MS` + 36 s; 'forged, oversized, ...': `BEAT_MS` + 9 s). All pass for
+  `SIM_SEED` 1 to 12.
+- **Findings** (the node was not changed with the harness; 1 is fixed since, "Lands at the fork"):
+  1. `WorldNode._landsAt(f)` counted a land whose claim the keeper has run in its open, unsealed block as
+     a land that existed at the fork (it removes only lands claimed in sealed blocks after f). Found by
+     'no pin: a node that joined a young World by a snapshot ...' (`world-sim-core`): L joins the
+     older World and claims; 130 ms later its keeper A weighs the fork at block 0 with L counted, L's
+     commands in the young World give that branch the activity (1 to 0), and A gives up its older World
+     (31 blocks) for a branch nobody keeps any more: no keeper on either World. Deterministic with the
+     product's constants; with the old speed-ups the two Worlds meet before L claims.
+  2. With the product's relay timing an outage of the own relay longer than `SILENCE_MS` makes followers
+     take over (`reserveAfterMs` 5000 > `SILENCE_MS` 3000): B at +3.0 s, C at +4.0 s, the reserve at
+     +5.2 s, A loses 4 blocks. 'the own relay goes down and comes back ... nobody takes over' keeps the
+     old shortened timing and says so.
+  3. When nobody gives a command during a split, the branch rule's activity ties and the rank decides:
+     a keeper cut off within its term keeps its branch and the two lands that took over lose theirs (no
+     command is lost). The scenario 'a keeper cut off from the network' now has the two lands act.
+  4. In `test/world-node.test.js`, assertions inside a `_enqueue` callback cannot fail a test
+     (`_enqueue` logs and swallows the error); the ports rethrow them.
+  5. Two preconditions of the old tests hold only by timing (seed sweeps found them; likely sources of
+     that file's random failures): 'a returner whose World's lands all joined after it left ...' needs
+     the newcomers to hold none of R's blocks, but the keeper serves the snapshot of its last save (every
+     `SAVE_EVERY_MS`), which can be below R's head; 'forged, oversized, ...' needs a land open when the
+     forged claim arrives, else it is refused as `claim:wait` before its signature is checked. The ports
+     wait for the precondition; the assertions are unchanged.
+- **Hooks that would make the harness smaller**: `relayProvider({ timers })` and `RelayLink({ timers,
+  signEvent })` (no global timers to replace, no copy of `_send`); `WorldNode._enqueue` returning the
+  rejection to its caller.
+
+## Lands at the fork (`sim/world-node.js` `_landsAt`; the defect simulated time found)
+
+The branch rule weighs the activity of the lands that existed at the fork (`chooseBranch(..., {lands})`).
+`_landsAt(f)` took the registry from `chain.seqs` and removed the lands whose claim is in a sealed block
+after f; but a keeper applies a claim to `chain.seqs` when it runs it in its open block, before the block
+is sealed, so a land that claimed a moment ago counted as a land of the fork. In 'no pin: a node that
+joined a young World by a snapshot ...' (`test/world-sim-core.test.js`, deterministic with the product's
+time constants) the older World's keeper ran L's claim, heard J's last block of the young World, weighed
+the fork at block 0 with L counted, gave L's activity in the young World to that branch and gave up its
+older World for a branch nobody kept: three spectators, no keeper.
+
+- **Fix**: `_landsAt(f)` also drops the lands whose claim is in the keeper's open block
+  (`chain.open.entries`). The registry minus every claim after f, sealed or not, is the registry at f
+  for the lands' existence; no rule of `docs/plan/stage2.md` changes (the rule always meant the lands
+  of the fork). Chosen over reading the state at f (`wAt`): `wAt` holds the states of the last
+  `MAX_FORK_BLOCKS + 16` blocks only and has no state at the genesis for a founder, so it would need a
+  fallback that is this same computation.
+- **Test**: the port is no longer `todo`; the four `world-sim*` files pass for `SIM_SEED` 1 to 12.
+
+## The verification suite in parallel (`scripts/verify/run.mjs`; tooling)
+
+`npm run verify` ran its 15 scenarios one after another in one process (about 1000 s). Each scenario now
+runs in a process of its own (`run.mjs --child NAME`, IPC for the result, a process group of its own:
+a time limit kills the group, a crash or a throw fails that scenario alone), and `--jobs N` lets N heavy
+scenarios run at a time with the light ones beside them, the longest first. With several jobs a
+scenario's output is held and printed when it ends; the table and the summary keep the usual order
+(`seconds` still adds up the scenarios' times; `wallSeconds` and `jobs` are new).
+
+- **What cannot share the machine.** Ports: every scenario takes ports from the OS (port 0) except
+  `helper`, which fills the AI helper's fixed range 47800-47809 that the pages of `site` scan: a lock
+  keeps them apart. Folders: every scenario builds and serves from temporary folders of its own (the
+  Worker's `wrangler dev` with its own config, state and inspector port). Browsers: each launch has its
+  own profile. CPU: measured alone with the machine's busy time (`/proc/stat`), the browser scenarios
+  keep about 11.5 of the 24 threads busy (browser 11.5, helper 11.0, site 11.5, relay 11.8, cloud 11.6;
+  one-world 6.3 on average, 14.6 at its peak), `world` 0.2, chain 1.4, determinism 1.8.
+- **Measured, every scenario free to run beside any other** (one run each): `--jobs 1` 1006 s (the
+  old runner; one-world failed "B's move order ... within 5 s"); 2: 544 s, site failed "chromium: second
+  tab shows single-host" (beside cloud); 3: 432 s, site (same) and world ("the liar served the fresh node
+  a snapshot": the honest land answered first); 4: 351 s, site, world (same) and one-world (no RTC check
+  of the World worker; "Enter the World" not clickable within 10 s). These are timing checks that a
+  loaded machine fails; none was loosened.
+- **The rules chosen**: heavy = browser, site, helper, relay, cloud, one-world, and world (it waits, but
+  three heavy scenarios at once made its liar race fail twice; beside one it passed); `site` runs with no
+  other heavy scenario (it failed beside one at every job count). Default `--jobs 2`. Measured at the
+  default: 584 s and 602 s, 0 failures (the third proof run and the final run are the main
+  session's). `--jobs 1` keeps the old order, one at a time.
+- **What would make it faster**: the browsers' CPU. The scenarios' pages render continuously (WebGL in
+  software in headless browsers); a test switch that renders only when a check looks at the scene, or a
+  smaller viewport, would let more heavy scenarios share the machine. Then `site`'s 8 s single-host bound
+  is the next limit (BACKLOG "Site scenario timing under load").
+

@@ -13,13 +13,22 @@ npm install
 npm start          # http://localhost:3000 (PORT, DATA_FILE and the limits: see README)
 npm run dev        # same, restarted on every change
 npm test           # node --test test/ : unit and integration suites
-npm run verify     # node scripts/verify/run.mjs : end-to-end verification suite
+npm run verify     # node scripts/verify/run.mjs : end-to-end verification suite, 2 heavy scenarios at a time (--jobs N)
 ```
 
 Syntax check for a single file: `node --check sim/world.js`.
 
 Do not commit `node_modules/` or `data/world.json` (both are in `.gitignore`). Point `DATA_FILE`
 at a scratch file and use your own `PORT` when you run the server for experiments.
+
+Tests of the World's node run in simulated time (`test/world-sim*.test.js`, harness in `test/lib/`,
+NOTES.md "Simulated time for the World node's tests"): real `WorldNode`s and the real relay link on a
+virtual clock and an in-memory network of `RelayCore` relays, so a 150 s hold costs a fraction of a
+second and every run is the same history. Write a new node test with `simTest(name, async (W) => ...)`;
+never wait wall-clock time in one: drive the clock (`W.until`, `W.run(promise)`, `W.advance`). Bounds
+are virtual milliseconds; time constants are the product's unless the test is about a shortened one.
+Only what needs a real process or a real relay stays on real time (`test/world-runner.test.js`: the
+policy's rules and `scripts/world-node.mjs`).
 
 `npm test` checks the rules and the simulation directly. `npm run verify` drives a real server and
 a real browser. It finds elements only by their `data-testid` attributes and never by visible

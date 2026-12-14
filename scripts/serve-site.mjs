@@ -8,10 +8,15 @@
 // built page lists first (SITE.relays.own = ["/relay"]). Without it /relay answers nothing and the
 // page uses the reserve, as when the relay function is down. The Worker itself, locally:
 // npm run cloud:dev (cloud/README.md).
+// --relay also makes this a local TEST site of the World (delivery one-world): /site-config.js is served
+// with `worldFounding: true` (with no pin a tab may found the World, as a build with --dev-founding
+// writes it) and without the public reserve relays (a reserve on this machine is kept), so two tabs here
+// join one local World and nothing of it reaches the public relays. --dev-founding does the same without
+// --relay; --no-dev-founding serves dist/site-config.js as it is.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1] : d; };
@@ -26,6 +31,17 @@ for (const line of fs.readFileSync(path.join(DIR, '_headers'), 'utf8').split('\n
   if (!line.trim() || line.startsWith('#')) continue;
   if (/^\S/.test(line)) { cur = { pattern: line.trim(), headers: [] }; rules.push(cur); }
   else if (cur) { const i = line.indexOf(':'); cur.headers.push([line.slice(0, i).trim(), line.slice(i + 1).trim()]); }
+}
+// the dev/test switch (above): site-config.js rewritten once at start
+const devFounding = (process.argv.includes('--relay') || process.argv.includes('--dev-founding')) && !process.argv.includes('--no-dev-founding');
+let devConfig = null;
+if (devFounding) {
+  const { SITE } = await import(pathToFileURL(path.join(DIR, 'site-config.js')).href);
+  const loopback = (u) => { try { return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(u).hostname); } catch { return false; } };
+  const site = { ...SITE, worldFounding: true, relays: { own: SITE.relays?.own || [], reserve: (SITE.relays?.reserve || []).filter(loopback) } };
+  // no relay left: the page would fall back to the public relays (siteRelays) with founding on; never
+  if (!site.relays.own.length && !site.relays.reserve.length) { console.error('serve-site: --relay / --dev-founding on a build with no own relay and only public reserve relays: no relay at all for a test World (build without --no-own-relay)'); process.exit(1); }
+  devConfig = `// served by scripts/serve-site.mjs (--relay / --dev-founding): a local TEST site of the World; never publish it\nexport const SITE = ${JSON.stringify(site, null, 2)};\n`;
 }
 const toRe = (p) => new RegExp('^' + p.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$');
 for (const r of rules) r.re = toRe(r.pattern);
@@ -46,6 +62,7 @@ const server = http.createServer((req, res) => {
   for (const r of rules) if (r.re.test(url)) for (const [k, v] of r.headers) h[k] = h[k] ? `${h[k]}, ${v}` : v;
   h['Content-Type'] = TYPES[path.extname(file)] || 'application/octet-stream';
   res.writeHead(200, h);
+  if (devConfig && url === '/site-config.js') { res.end(devConfig); return; }
   fs.createReadStream(file).pipe(res);
 });
 let relayNote = '';
@@ -66,4 +83,5 @@ if (process.argv.includes('--relay')) {
   });
   relayNote = ', relay at /relay';
 }
+if (devConfig) relayNote += ', a local test World: a tab may found it, no public reserve';
 server.listen(PORT, HOST, () => console.log(`serve-site: http://${HOST.includes(':') ? `[${HOST}]` : HOST}:${server.address().port}/ (${path.relative(ROOT, DIR) || '.'}${relayNote})`));

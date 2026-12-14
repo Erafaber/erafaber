@@ -17,7 +17,12 @@ pages only through `data-testid`, never visible text.
   and report the bug as a problem. A fixer runs after you.
 - Document the scenario in the table of `scripts/verify/README.md`, and add the new
   `data-testid`s the builder lists to its browser contract.
-- Run `npm test` and the full `npm run verify`. Set `passes` to true for a feature only
+- While you write, run only your scenario and the ones you changed
+  (`npm run verify -- --only a,b`). When you are done, run the full `npm run verify` once (it is
+  the gate for `passes`; this is the only full run inside the workflow) and the test files you
+  touched; not the full `npm test`, which the launching session runs before the commit. A
+  scenario waits on conditions, never on fixed sleeps, and no longer than what it checks needs.
+  Set `passes` to true for a feature only
   if the suite covers it and passes; otherwise leave it false and say why.
 
 Final message: what the scenario checks, the result table of the full run, the value you left

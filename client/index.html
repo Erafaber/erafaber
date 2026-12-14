@@ -142,6 +142,16 @@
         <button id="start-local" class="btn btn-accent btn-big hidden" type="submit" data-testid="start-local-world">Start a world in this browser</button>
       </form>
       <p id="local-explain" class="login-note hidden">The whole world runs in this tab and is saved in this browser. Playing with other people arrives soon.</p>
+      <!-- a solo world saved by an earlier version of the site: kept, never deleted -->
+      <div id="solo-kept" class="login-note notice hidden" data-testid="solo-kept">
+        <span>This browser keeps a solo world from an earlier version of the game. The site now has only the World, shared by everyone, so the solo world no longer opens here; it stays saved in this browser, unchanged.</span>
+        <button type="button" class="btn btn-small" id="solo-download" data-testid="solo-download">Download my solo world</button>
+      </div>
+      <!-- the static site: the World's test phase, readable before joining (sim/world-node.js TEST_PHASE_FACTS) -->
+      <details id="login-facts" class="login-facts hidden" open>
+        <summary>The World is in its test phase: what to know</summary>
+        <ul id="login-facts-list" data-testid="world-facts"></ul>
+      </details>
       <div id="login-error" class="error" role="status"></div>
       <div id="login-busy" class="login-busy hidden" data-testid="single-host" role="alert">
         <b>This world is open in another tab.</b>
@@ -153,6 +163,42 @@
         <span class="muted">to play your land from another device</span>
       </div>
     </div>
+  </div>
+
+  <!-- The World (static site, delivery one-world): what this tab's node says, and the player's choices (client/world-panel.js) -->
+  <div id="world-panel" class="panel world-panel hidden" data-testid="world-panel">
+    <div class="wp-head"><span id="wp-dot" class="wp-dot"></span><span id="wp-phase" data-testid="world-phase"></span></div>
+    <div id="wp-progress" class="wp-line muted hidden" data-testid="world-progress"></div>
+    <div id="wp-lands" class="wp-line hidden" data-testid="world-lands"></div>
+    <div id="wp-spectator" class="wp-note hidden" data-testid="world-spectator"></div>
+    <div id="wp-paused" class="wp-note warn hidden" data-testid="world-paused" role="status"></div>
+    <div id="wp-not-founded" class="wp-note hidden" data-testid="world-not-founded"></div>
+    <button id="wp-found" class="btn btn-accent btn-small hidden" data-testid="world-found">Found the World here</button>
+    <div id="wp-found-result" class="wp-result hidden" data-testid="world-found-result" role="status"></div>
+    <div id="wp-relay" class="wp-note warn hidden" data-testid="world-relay"></div>
+    <div id="wp-behind" class="wp-note hidden" data-testid="world-behind" role="status"></div>
+    <div id="wp-too-far" class="wp-note warn hidden" data-testid="world-too-far" role="alert"></div>
+    <div id="wp-deep-fork" class="wp-note warn hidden" data-testid="world-deep-fork" role="alert"></div>
+    <div id="wp-branch" class="wp-note hidden" data-testid="world-branch" role="alert"><span id="wp-branch-text"></span> <button class="close" id="wp-branch-close" aria-label="Close">×</button></div>
+    <div id="wp-set-aside" class="wp-note hidden" data-testid="world-set-aside"></div>
+    <div id="wp-take-back-box" class="wp-note hidden">
+      <span id="wp-take-back-text"></span>
+      <button id="wp-take-back" class="btn btn-small" data-testid="world-take-back">Take my set-aside World back</button>
+    </div>
+    <div id="wp-take-back-result" class="wp-result hidden" data-testid="world-take-back-result" role="status"></div>
+    <div id="wp-acts-main" class="wp-acts"></div>
+    <div id="wp-start-over-result" class="wp-result hidden" data-testid="world-start-over-result" role="status"></div>
+    <details id="wp-more" class="wp-more">
+      <summary data-testid="world-more">About the World</summary>
+      <div id="wp-block1" class="wp-line mono" data-testid="world-block1"></div>
+      <div class="wp-line muted">The World's test phase, in plain words:</div>
+      <ul id="wp-facts" data-testid="world-facts"></ul>
+      <div id="wp-acts-more" class="wp-acts"><button id="wp-start-over" class="btn btn-small hidden" data-testid="world-start-over">Start over…</button></div>
+      <details id="wp-details" data-testid="world-details">
+        <summary>Diagnostics</summary>
+        <pre id="wp-diag" class="code" data-testid="world-diagnostics"></pre>
+      </details>
+    </details>
   </div>
 
   <!-- Connect my AI panel -->

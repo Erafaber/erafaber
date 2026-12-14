@@ -1,26 +1,58 @@
 #!/usr/bin/env node
 // Erafaber verification suite. Usage: see scripts/verify/README.md.
-//   node scripts/verify/run.mjs [--only a,b] [--no-browser] [--out DIR] [--list]
+//   node scripts/verify/run.mjs [--only a,b] [--no-browser] [--jobs N] [--out DIR] [--list]
 // Prints a table and a JSON summary; exits 1 when any scenario fails.
+//
+// Each scenario runs in a process of its own (this file with --child NAME, in a process group of its
+// own): a scenario's global state (the shared live server, process-wide handlers, a crash, a hang)
+// never reaches another, and a timed-out scenario is stopped with everything it started. --jobs N:
+// up to N heavy scenarios at a time, the light ones beside them; --jobs 1 runs everything one after
+// the other. With more than one job, a scenario's output is buffered and printed when it ends.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { stopLiveServer } from './lib/live.mjs';
+import { fork } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const ORDER = ['economy', 'production', 'building', 'combat', 'market', 'determinism', 'chain', 'live', 'browser', 'site', 'helper', 'relay', 'cloud', 'world'];
-const TIMEOUT_S = { browser: 120, live: 90, chain: 150, site: 300, helper: 180, relay: 240, cloud: 240, world: 300 };   // per scenario; everything else gets 90 s
+const SELF = fileURLToPath(import.meta.url);
+const ORDER = ['economy', 'production', 'building', 'combat', 'market', 'determinism', 'chain', 'live', 'browser', 'site', 'helper', 'relay', 'cloud', 'world', 'one-world'];
+const TIMEOUT_S = { browser: 120, live: 90, chain: 150, site: 300, helper: 180, relay: 240, cloud: 240, world: 300, 'one-world': 420 };   // per scenario; everything else gets 90 s
 const BROWSER_ONLY = ['browser', 'site', 'helper'];   // skipped by --no-browser
+// What may run together, measured on the maintainer's machine (12 cores, 24 threads; NOTES.md "The
+// verification suite in parallel"). A HEAVY scenario's browsers keep about 11.5 of the 24 threads busy
+// (browser, site, helper, relay, cloud, one-world); `world` waits most of the time (0.2 threads) but its
+// liar check is a race that a loaded machine decides the other way, so it counts as heavy too. Three
+// heavy scenarios at once failed checks (one-world, world, site); two at once failed only site's.
+// --jobs N: at most N heavy scenarios at a time (default 2); the light ones (under 1.5 threads, quick)
+// run beside them.
+const DEFAULT_JOBS = 2;
+const HEAVY = ['browser', 'site', 'helper', 'relay', 'cloud', 'world', 'one-world'];
+// Heavy scenarios that run with no other heavy one: site ("second tab shows single-host" within 8 s
+// failed whenever another heavy scenario ran beside it: --jobs 2, 3 and 4).
+const ALONE = ['site'];
+// Seconds a scenario takes alone (measured): with several jobs the longest start first, so the
+// suite's wall time is close to its heavy scenarios' time divided by the jobs.
+const EXPECTED_S = { 'one-world': 215, world: 209, cloud: 172, site: 155, relay: 130, helper: 50, browser: 37, chain: 27, determinism: 6 };
+// Scenarios that hold the same resource never run at the same time: the AI helper's fixed ports
+// (127.0.0.1:47800-47809, helper/link.js DEFAULT_PORTS) are filled by `helper` (helpers and impostors)
+// and scanned by the pages of `site` (its "Connect my AI" checks).
+const LOCKS = { helper: ['helper-ports'], site: ['helper-ports'] };
 
 function parseArgs(argv) {
-  const o = { only: null, browser: true, out: null, list: false };
+  const o = { only: null, browser: true, out: null, list: false, jobs: DEFAULT_JOBS, child: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => { const v = a.includes('=') ? a.split('=').slice(1).join('=') : argv[++i]; if (!v) throw new Error(`${a} needs a value`); return v; };
     if (a === '--only' || a.startsWith('--only=')) o.only = val().split(',').map((s) => s.trim()).filter(Boolean);
     else if (a === '--no-browser') o.browser = false;
     else if (a === '--out' || a.startsWith('--out=')) o.out = val();
+    else if (a === '--jobs' || a.startsWith('--jobs=') || a === '-j') {
+      const v = val();
+      if (!/^[1-9][0-9]*$/.test(v)) throw new Error(`--jobs needs a whole number of 1 or more, not ${v}`);
+      o.jobs = Number(v);
+    }
+    else if (a === '--child') o.child = val();
     else if (a === '--list') o.list = true;
     else if (a === '-h' || a === '--help') { o.help = true; }
     else throw new Error(`unknown argument ${a}`);
@@ -28,24 +60,84 @@ function parseArgs(argv) {
   return o;
 }
 
-function withTimeout(promise, s, label) {
-  let t;
-  return Promise.race([promise, new Promise((_, j) => { t = setTimeout(() => j(new Error(`${label} timed out after ${s} s`)), s * 1000); t.unref?.(); })])
-    .finally(() => clearTimeout(t));
+const pad = (s, n) => String(s).padEnd(n).slice(0, n);
+const ranToEnd = (detail) => ({ metrics: {}, checks: [{ name: 'scenario ran to the end', pass: false, detail }] });
+
+/** --child NAME: runs one scenario in this process and sends its result to the parent. */
+async function child(args) {
+  const { stopLiveServer } = await import('./lib/live.mjs');
+  const n = args.child;
+  const ctx = { outDir: args.out, browser: args.browser, log: (...a) => console.log('   ', ...a) };
+  let res;
+  try {
+    const mod = await import(pathToFileURL(path.join(HERE, 'scenarios', `${n}.mjs`)).href);
+    res = await mod.run(ctx);
+  } catch (e) {
+    res = ranToEnd(e?.stack?.split('\n').slice(0, 4).join(' | ') || String(e));
+  }
+  try { await stopLiveServer(); } catch { /* the result is what matters */ }
+  let msg;
+  try { msg = JSON.parse(JSON.stringify({ result: res })); } catch (e) { msg = { result: ranToEnd(`its result is not JSON: ${e.message}`) }; }
+  process.send(msg, () => process.exit(0));
 }
 
-const pad = (s, n) => String(s).padEnd(n).slice(0, n);
+/** Kills a scenario's process group (the child and what it started that stayed in its group). */
+function killGroup(pid) {
+  try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ }
+}
+
+/**
+ * Runs scenario `n` in a child process. onOutput(chunk): its stdout and stderr as they come.
+ * → { res, seconds }
+ */
+function runScenario(n, args, outDir, onOutput, running) {
+  const t0 = performance.now();
+  const limit = TIMEOUT_S[n] || 90;
+  return new Promise((resolve) => {
+    const cp = fork(SELF, ['--child', n, '--out', outDir, ...(args.browser ? [] : ['--no-browser'])], {
+      stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: true,
+    });
+    running.add(cp.pid);
+    let result = null, tail = '', timedOut = false;
+    const keep = (d) => { tail = (tail + d).slice(-2000); onOutput(d); };
+    cp.stdout.on('data', keep);
+    cp.stderr.on('data', keep);
+    cp.on('message', (m) => { if (m && m.result) result = m.result; });
+    const timer = setTimeout(() => { timedOut = true; killGroup(cp.pid); }, limit * 1000);
+    let done = false;
+    const finish = (code, signal) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      killGroup(cp.pid);   // whatever it left behind in its group
+      running.delete(cp.pid);
+      const seconds = +((performance.now() - t0) / 1000).toFixed(1);
+      let res = result;
+      if (timedOut && !res) res = ranToEnd(`${n} timed out after ${limit} s`);
+      if (!res) res = ranToEnd(`its process ended (code ${code}, signal ${signal}) without a result: ${tail.split('\n').slice(-6).join(' | ')}`);
+      resolve({ res, seconds });
+    };
+    cp.on('error', (e) => { tail += `\n${e.message}`; finish(null, null); });
+    // 'close': the process ended and its stdout and stderr are read to the end
+    cp.on('close', finish);
+  });
+}
 
 async function main() {
   let args;
   try { args = parseArgs(process.argv.slice(2)); } catch (e) { console.error(e.message); process.exit(2); }
+  if (args.child) return child(args);
   if (args.help) {
-    console.log('node scripts/verify/run.mjs [--only economy,production,...] [--no-browser] [--out DIR] [--list]');
+    console.log(`node scripts/verify/run.mjs [--only economy,production,...] [--no-browser] [--jobs N (default ${DEFAULT_JOBS})] [--out DIR] [--list]`);
     process.exit(0);
   }
-  const mods = {};
-  for (const n of ORDER) mods[n] = await import(path.join(HERE, 'scenarios', `${n}.mjs`));
-  if (args.list) { for (const n of ORDER) console.log(`${pad(n, 11)} ${mods[n].description || ''}`); process.exit(0); }
+  if (args.list) {
+    for (const n of ORDER) {
+      const mod = await import(pathToFileURL(path.join(HERE, 'scenarios', `${n}.mjs`)).href);
+      console.log(`${pad(n, 11)} ${mod.description || ''}`);
+    }
+    process.exit(0);
+  }
 
   let names = args.only || ORDER;
   const unknown = names.filter((n) => !ORDER.includes(n));
@@ -56,36 +148,71 @@ async function main() {
   const outDir = path.resolve(args.out || process.env.ERAFABER_VERIFY_OUT
     || path.join(os.tmpdir(), 'erafaber-verify', new Date().toISOString().replace(/[:.]/g, '-')));
   fs.mkdirSync(outDir, { recursive: true });
-  const ctx = { outDir, browser: args.browser, log: (...a) => console.log('   ', ...a) };
-  console.log(`Erafaber verify: ${names.join(', ')}\noutput folder: ${outDir}\n`);
+  const jobs = args.jobs;
+  console.log(`Erafaber verify: ${names.join(', ')}\noutput folder: ${outDir}\njobs: ${jobs}\n`);
 
-  const results = [];
-  for (const n of names) {
-    const t0 = performance.now();
-    let res;
-    try {
-      res = await withTimeout(Promise.resolve(mods[n].run(ctx)), TIMEOUT_S[n] || 90, n);
-    } catch (e) {
-      res = { metrics: {}, checks: [{ name: 'scenario ran to the end', pass: false, detail: e?.stack?.split('\n').slice(0, 4).join(' | ') || String(e) }] };
-    }
-    const seconds = +((performance.now() - t0) / 1000).toFixed(1);
-    const failed = res.checks.filter((c) => !c.pass);
-    const pass = res.checks.length > 0 && failed.length === 0;
-    results.push({ name: n, pass, seconds, checks: res.checks.length, failed, metrics: res.metrics });
-    console.log(`${pad(n, 11)} ${pass ? 'PASS' : 'FAIL'} ${String(seconds).padStart(5)} s  ${res.checks.length - failed.length}/${res.checks.length} checks`);
-    for (const f of failed) console.log(`      x ${f.name}${f.detail ? ` -- ${f.detail}` : ''}`);
-  }
-  await stopLiveServer();
+  // stop every running scenario's group when this process is interrupted
+  const running = new Set();
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { for (const pid of running) killGroup(pid); process.exit(130); });
 
+  // one job: the given order, output as it comes; several: the longest first, output when it ends
+  const queue = jobs > 1 ? [...names].sort((a, b) => (EXPECTED_S[b] || 1) - (EXPECTED_S[a] || 1) || ORDER.indexOf(a) - ORDER.indexOf(b)) : [...names];
+  const held = new Set();
+  const heavy = new Set();   // the heavy scenarios running
+  const byName = new Map();
+  const wall0 = performance.now();
+  await new Promise((allDone) => {
+    let active = 0;
+    const startNext = () => {
+      for (;;) {
+        // one job: one scenario at a time. Several: a heavy one while fewer than `jobs` heavy ones run
+        // (one of ALONE only when no other heavy one runs, and none beside it), a light one any time
+        const fits = (n) => !(LOCKS[n] || []).some((l) => held.has(l)) && (jobs === 1 ? active === 0
+          : !HEAVY.includes(n) || (heavy.size < jobs && ![...heavy].some((h) => ALONE.includes(h)) && (!ALONE.includes(n) || heavy.size === 0)));
+        const i = queue.findIndex(fits);
+        if (i < 0) break;
+        const [n] = queue.splice(i, 1);
+        active++;
+        if (HEAVY.includes(n)) heavy.add(n);
+        for (const l of LOCKS[n] || []) held.add(l);
+        const chunks = [];
+        const onOutput = jobs > 1 ? (d) => chunks.push(d) : (d) => process.stdout.write(d);
+        if (jobs > 1) console.log(`  started ${n}`);
+        runScenario(n, args, outDir, onOutput, running).then(({ res, seconds }) => {
+          const failed = res.checks.filter((c) => !c.pass);
+          const pass = res.checks.length > 0 && failed.length === 0;
+          byName.set(n, { name: n, pass, seconds, checks: res.checks.length, failed, metrics: res.metrics });
+          let text = '';
+          if (jobs > 1) {
+            const out = Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
+            text += out ? `\n--- ${n} ---\n${out}${out.endsWith('\n') ? '' : '\n'}` : '\n';
+          }
+          text += `${pad(n, 11)} ${pass ? 'PASS' : 'FAIL'} ${String(seconds).padStart(5)} s  ${res.checks.length - failed.length}/${res.checks.length} checks\n`;
+          for (const f of failed) text += `      x ${f.name}${f.detail ? ` -- ${f.detail}` : ''}\n`;
+          process.stdout.write(text);
+          for (const l of LOCKS[n] || []) held.delete(l);
+          heavy.delete(n);
+          active--;
+          if (!queue.length && !active) allDone();
+          else startNext();
+        });
+      }
+    };
+    startNext();
+  });
+  const wallSeconds = +((performance.now() - wall0) / 1000).toFixed(1);
+
+  const results = names.filter((n) => byName.has(n)).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).map((n) => byName.get(n));
   const total = results.reduce((s, r) => s + r.seconds, 0);
   console.log('\n' + ['scenario   ', 'result', 'time s', 'checks'].join(' | '));
   console.log('-'.repeat(40));
   for (const r of results) console.log([pad(r.name, 11), pad(r.pass ? 'PASS' : 'FAIL', 6), String(r.seconds).padStart(6), `${r.checks - r.failed.length}/${r.checks}`].join(' | '));
+  console.log(`\nwall time ${wallSeconds} s with ${jobs} job${jobs > 1 ? 's' : ''} (the scenarios' times add up to ${total.toFixed(1)} s)`);
   const ok = results.every((r) => r.pass);
-  const summary = { ok, seconds: +total.toFixed(1), outDir, scenarios: results };
+  const summary = { ok, seconds: +total.toFixed(1), wallSeconds, jobs, outDir, scenarios: results };
   fs.writeFileSync(path.join(outDir, 'summary.json'), JSON.stringify(summary, null, 2));
   console.log('\nJSON summary (also in ' + path.join(outDir, 'summary.json') + '):');
-  console.log(JSON.stringify({ ok, seconds: summary.seconds, outDir, scenarios: results.map((r) => ({ name: r.name, pass: r.pass, seconds: r.seconds, failed: r.failed.map((f) => f.name), metrics: r.metrics })) }));
+  console.log(JSON.stringify({ ok, seconds: summary.seconds, wallSeconds, jobs, outDir, scenarios: results.map((r) => ({ name: r.name, pass: r.pass, seconds: r.seconds, failed: r.failed.map((f) => f.name), metrics: r.metrics })) }));
   process.exit(ok ? 0 : 1);
 }
 

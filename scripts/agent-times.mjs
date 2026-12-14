@@ -1,0 +1,121 @@
+#!/usr/bin/env node
+// Where the time of a multi-agent run went: per agent, its wall time, the time inside tools and
+// its slowest commands, plus how often the test suites were run and what that cost.
+//
+//   node scripts/agent-times.mjs [DIR] [--top N] [--min SECONDS] [--json]
+//
+// DIR: a folder of agent transcripts (agent-*.jsonl, as Claude Code writes them for a workflow run
+// or for a session's subagents). Default: the newest workflow run of this project found under
+// ~/.claude/projects/<this folder>/*/subagents/workflows/. Read-only; prints commands truncated
+// to 140 characters and no tool output. A command run in the background shows only the time until
+// it was put there (the transcript does not hold its end): such commands are marked "(bg)".
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const argv = process.argv.slice(2);
+const flag = (n, d) => { const i = argv.indexOf(n); if (i < 0) return d; const v = argv[i + 1]; argv.splice(i, 2); return v; };
+const top = Number(flag('--top', 8));
+const min = Number(flag('--min', 20));
+const asJson = argv.includes('--json') && argv.splice(argv.indexOf('--json'), 1).length > 0;
+
+function newestRun() {
+  const slug = process.cwd().replace(/[^A-Za-z0-9]/g, '-');
+  const base = path.join(os.homedir(), '.claude', 'projects', slug);
+  let best = null;
+  for (const s of fs.existsSync(base) ? fs.readdirSync(base) : []) {
+    const w = path.join(base, s, 'subagents', 'workflows');
+    if (!fs.existsSync(w)) continue;
+    for (const r of fs.readdirSync(w)) {
+      const d = path.join(w, r);
+      const m = fs.statSync(d).mtimeMs;
+      if (!best || m > best.m) best = { d, m };
+    }
+  }
+  return best && best.d;
+}
+
+const dir = argv[0] || newestRun();
+if (!dir || !fs.existsSync(dir)) { console.error('agent-times: no transcript folder found; pass one'); process.exit(2); }
+
+const labels = new Map();
+const journal = path.join(dir, 'journal.jsonl');
+if (fs.existsSync(journal)) {
+  for (const line of fs.readFileSync(journal, 'utf8').split('\n')) {
+    if (!line) continue;
+    try { const j = JSON.parse(line); if (j.type === 'started' && j.agentId) labels.set(j.agentId, j.label || j.phase || ''); } catch { /* a partial last line */ }
+  }
+}
+
+const SUITES = [
+  ['npm test (all)', /\bnpm (run )?test\b(?!.*--test-name-pattern)|node --test [^|;&]*\btest\/(\s|$)/],
+  ['verify (all)', /\bnpm run verify\b(?![^|;&]*--only)|verify\/run\.mjs(?![^|;&]*--only)/],
+  ['verify --only', /\bnpm run verify\b[^|;&]*--only|verify\/run\.mjs[^|;&]*--only/],
+  ['node --test (part)', /\bnode --test\b/],
+];
+const suiteOf = (cmd) => { for (const [name, re] of SUITES) if (re.test(cmd)) return name; return null; };
+
+const agents = [];
+for (const f of fs.readdirSync(dir).filter((n) => /^agent-.*\.jsonl$/.test(n)).sort()) {
+  const id = f.slice(6, -6);
+  let first = null, last = null;
+  const open = new Map();
+  const calls = [];
+  for (const line of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) {
+    if (!line) continue;
+    let row; try { row = JSON.parse(line); } catch { continue; }
+    const t = row.timestamp ? Date.parse(row.timestamp) : NaN;
+    if (!Number.isFinite(t)) continue;
+    if (first == null) first = t;
+    last = t;
+    const content = row.message && Array.isArray(row.message.content) ? row.message.content : [];
+    for (const c of content) {
+      if (c.type === 'tool_use') {
+        const input = c.input || {};
+        const what = c.name === 'Bash' ? String(input.command || '') : c.name === 'Agent' ? String(input.description || '') : String(input.file_path || input.path || input.pattern || input.query || '');
+        open.set(c.id, { tool: c.name, what: what.replace(/\s+/g, ' ').trim(), at: t, bg: Boolean(input.run_in_background) });
+      } else if (c.type === 'tool_result' && open.has(c.tool_use_id)) {
+        const u = open.get(c.tool_use_id); open.delete(c.tool_use_id);
+        calls.push({ ...u, s: (t - u.at) / 1000 });
+      }
+    }
+  }
+  if (first == null) continue;
+  const byTool = {};
+  for (const c of calls) byTool[c.tool] = (byTool[c.tool] || 0) + c.s;
+  const suites = {};
+  for (const c of calls) {
+    if (c.tool !== 'Bash') continue;
+    const s = suiteOf(c.what); if (!s) continue;
+    suites[s] = suites[s] || { runs: 0, s: 0, bg: 0 };
+    suites[s].runs += 1; suites[s].s += c.s; if (c.bg) suites[s].bg += 1;
+  }
+  const toolS = calls.reduce((a, c) => a + c.s, 0);
+  agents.push({
+    id, label: labels.get(id) || '', wallS: (last - first) / 1000, toolS, calls: calls.length, byTool, suites,
+    slow: calls.filter((c) => c.s >= min).sort((a, b) => b.s - a.s).slice(0, top)
+      .map((c) => ({ s: Math.round(c.s), tool: c.tool, bg: c.bg, what: c.what.slice(0, 140) })),
+  });
+}
+agents.sort((a, b) => b.wallS - a.wallS);
+
+if (asJson) { console.log(JSON.stringify({ dir, agents }, null, 1)); process.exit(0); }
+
+const mm = (s) => { const r = Math.round(s); return `${Math.floor(r / 60)}m${String(r % 60).padStart(2, '0')}s`; };
+console.log(`agent-times: ${dir}\n`);
+const total = {};
+for (const a of agents) {
+  console.log(`${a.label || a.id}  wall ${mm(a.wallS)}  in tools ${mm(a.toolS)} (${a.calls} calls)  thinking and writing ${mm(Math.max(0, a.wallS - a.toolS))}`);
+  const tools = Object.entries(a.byTool).sort((x, y) => y[1] - x[1]).slice(0, 5).map(([n, s]) => `${n} ${mm(s)}`).join(', ');
+  if (tools) console.log(`  by tool: ${tools}`);
+  for (const [n, v] of Object.entries(a.suites)) {
+    console.log(`  ${n}: ${v.runs} run(s), ${mm(v.s)}${v.bg ? ` (${v.bg} in the background, time not counted)` : ''}`);
+    total[n] = total[n] || { runs: 0, s: 0 }; total[n].runs += v.runs; total[n].s += v.s;
+  }
+  for (const c of a.slow) console.log(`  ${String(c.s).padStart(5)} s  ${c.tool}${c.bg ? ' (bg)' : ''}  ${c.what}`);
+  console.log('');
+}
+if (Object.keys(total).length) {
+  console.log('suites over the whole run:');
+  for (const [n, v] of Object.entries(total)) console.log(`  ${n}: ${v.runs} run(s), ${mm(v.s)}`);
+}

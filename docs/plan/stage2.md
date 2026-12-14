@@ -246,7 +246,9 @@ takes over when the first closes).
 
 The page knows how it is served from `site-config.js` (`client/site-config.js` says `mode: null`
 and the page asks `/api/health`; the site build writes `mode: 'static'`): on the Node host it
-joins the server, on the static site it hosts its world in the tab.
+joins the server, on the static site it runs this browser's node of the ONE World in the tab
+(`one-world`: "The World on the site" below; the solo world is no longer offered there, and
+`LocalHost`/`client/host-worker.js` stay for solo saves and their tests).
 
 ## The AI helper (`helper/`)
 
@@ -299,13 +301,18 @@ exactly the relay hosts of the configuration (no blanket `wss:`; the project's o
 `/relay` on the site's origin and needs no host; see RelayLink above) and `ws://127.0.0.1:*` /
 `ws://localhost:*` for the helper, `object-src 'none'`,
 `base-uri 'none'`, `frame-ancestors 'none'`, `worker-src 'self'`). It also writes
-`site-config.js` (`mode: 'static'`, the genesis constants, `relays`, `relayWork`, `relayOpenRooms`; the
-relay function reads the same file) and walks the module graph of the page and of every module
+`site-config.js` (`mode: 'static'`, the genesis constants, `worldBlock1`, `worldFounding`, `relays`, `relayWork`,
+`relayOpenRooms`; the relay function reads the same file) and walks the module graph of the page and of every module
 worker it starts (`new Worker(new URL('./x.js', import.meta.url))`; a worker sees no import
 map, so a bare import there fails the build). The build needs nothing outside `client/`, `sim/` and
 `scripts/`. `--own-relay URL|PATH` replaces the own relay, `--no-own-relay` leaves it out (a site with
-the reserve only), `--reserve-relay URL` replaces the reserve. `node scripts/serve-site.mjs` serves `dist/` locally with the same headers (`--relay`: also a
-RelayCore at `/relay`); `npm run cloud:dev` runs the Worker itself locally. No bundler for the site
+the reserve only), `--reserve-relay URL` replaces the reserve. `--dev-founding` (`one-world`) writes
+`worldFounding: true` (with no pin a tab may found the World: a dev or test site, never published) and
+leaves out the public reserve unless `--reserve-relay` names relays; a production build writes `false`. `node scripts/serve-site.mjs` serves `dist/` locally with the same headers (`--relay`: also a
+RelayCore at `/relay`, and `site-config.js` served as a local test site of the World: `worldFounding:
+true`, no public reserve; `--no-dev-founding` serves it as built); `npm run cloud:dev` runs the Worker
+itself locally, on a test site built into a temporary folder (`--dev-founding`; `--dist`: a production
+build of `dist/`). No bundler for the site
 (Wrangler bundles the Worker).
 
 ## The chain (`sim/chain.js`, delivery `chain-core`)
@@ -409,13 +416,16 @@ node = new WorldNode({ genesis,            // worldGenesis(SITE.genesis): SITE.g
   bridge?: 'keeper' | 'never',             // default 'keeper'
   autoClaim?: true, now?, timers?, random?, log?,
   pin?: null | hash,                       // SITE.worldBlock1: the hash of the World's block 1 (below, "Block 1 is pinned")
+  founding?: 'auto' | 'never',             // NO PIN only: 'never' waits as with a pin (the page); found() founds when asked
   testOnly?: {termBlocks, landIntervalTicks, findWaitMs, beatMs, beaconMs, silenceMs, closeTicks, reserveFollowMs, wholeSwitchTicks, waitHelloMs,
-    recentMs, heardBlockMs, historyBlocks, backWaitMs} })   // tests ONLY
+    recentMs, heardBlockMs, historyBlocks, backWaitMs, holdMs, snapEveryMs, snapPerAskerMs, frozenMs} })   // tests ONLY
 await node.start() / await node.stop({save?, abrupt?})
 node.submit(k, a) → Promise                // a land command (cmd, tool, touch, join, beat); claims are the node's
                                            // (refused while a returning node catches up: "Returning to the World")
 node.claim()                               // claim now if the World allows (autoClaim does it by itself)
 await node.startOver() → {ok, why}         // the page's "start over" ("Returning to the World")
+await node.found() → {ok, why, block1?}    // no pin, founding 'never', waiting: the page's "found the World" (a dev or test site)
+await node.save()                          // writes what is not saved yet (the page hidden or closing)
 node.setRelays({own, reserve})             // other relays (a relay gone; tests make a split this way)
 node.info() / node.stats()                 // plain data, below
 // events: 'status' (info()), 'role', 'block', 'claim' {ok, plotId, id, height}, 'branch' (lastBranch),
@@ -729,7 +739,8 @@ savedBlock1(store.loaded) → hash | null    // the block 1 a saved chain descen
      `playerMayStartOver`, that only keys its chain does not know (lands that joined after it left, or
      strangers) say it is too far behind and that the player may start over, next to the "start over"
      button; a "start over" button (`startOver()`), with its result; after a start over by hand that found
-     nobody holding the World, a way to take the set-aside World back (not built: BACKLOG); `info().setAside` (what was set aside, `kind`,
+     nobody holding the World, a way to take the set-aside World back (built in `one-world`: "The World on the
+     site"); `info().setAside` (what was set aside, `kind`,
      `height`, `why`, and `failed` when the store could not); `deepFork` with `peerIsLand`; the
      `TEST_PHASE_FACTS` line about starting over.
 - **The partition the cloud relay can cause** (a tab refused or reclaimed goes to the reserve, where
@@ -747,12 +758,17 @@ savedBlock1(store.loaded) → hash | null    // the block 1 a saved chain descen
   lists at most 24 lands' and a few provisional transport keys).
 - **For the page** (`info()`): `phase` ('looking', 'waiting', 'syncing', 'live', 'stopped'), `role` ('looking',
   'waiting', 'syncing', 'keeper', 'follower', 'spectator', 'stopped'), `pin`, `block1` (the hash of the
-  block 1 this node's chain descends from), `waiting` (above, or null), `setAside` (above, or null), `behind`,
+  block 1 this node's chain descends from), `waiting` (above, or null; with no pin and `founding: 'never'`
+  its `why` is `NOT_FOUNDED_WHY`), `founding` ('pinned', 'auto', 'never'), `sync` (a newcomer's progress
+  while syncing: `{since, lands, tried, asking, buffered}`, else null), `setAside` (above, or null), `behind`,
   `tooFarBehind` and `history` ("Returning to the World", or null), `via {primary: 'own' | 'reserve', serving,
   reserveLink, reserveWhy}` (`serving`: a relay serves the primary link now), `height`, `hash`, `tick`, `land {id, plotId, name}`, `lands {taken, max}`, `nextLand {tick,
   inMs}`, `full`, `spectator`, `keeper {pub, termStart, termEnd, next}`, `lastBranch`, `deepFork`, `alarms`,
-  `testPhase` (`TEST_PHASE_FACTS`: the facts DESIGN says the player must be told).
-- **Test-only speed-ups** (`testOnly`): a shorter term, land interval and waits. They change the chain's
+  `testPhase` (`TEST_PHASE_FACTS`: the facts DESIGN says the player must be told), `quietMs` (live: ms since
+  the last block) and `paused` (live, not keeper, no block for `PAUSED_MS`: nobody keeps the World).
+- **Test-only speed-ups** (`testOnly`): a shorter term, land interval and waits (`one-world` added
+  `snapEveryMs` and `snapPerAskerMs`, the snapshot budgets, and `frozenMs`, FROZEN_MS, so the tests that wait
+  on them end far from their limits). They change the chain's
   rules, so all nodes of a test use the same; nothing reads them from the site configuration;
   `scripts/world-node.mjs` runs a node given any of them on another genesis (seed `--test-seed`, never the
   site's), with no pin unless one is given.
@@ -798,3 +814,72 @@ savedBlock1(store.loaded) → hash | null    // the block 1 a saved chain descen
   node joining the pinned World fresh (and a store without `setAside` emptied); the runner founding with
   no pin and printing block 1, a runner with `--pin-from` waiting, bad pins refused. Every test checks one chain (the same block at a common height)
   and no state hash alarm; followers at one height have one world state.
+
+## The World on the site (`client/world-host.js`, `client/world-store.js`, `client/world-panel.js`; delivery `one-world`)
+
+The static site has only the World (`docs/DESIGN.md` "One world, one continuous map", "The test phase of the
+World"). Decisions and what was measured: `NOTES.md` "One World on the site".
+
+```js
+// client/transport.js
+local = new WorldHost()                    // the page's node of the World, in a module worker (client/world-host.js)
+local.start(name)                          // name: the name of a new land; onStatus('starting' | 'busy' | 'ready' | 'error')
+local.onWorld = ({info, asides, canFound}) => ...   // WorldNode.info() (+ diag: refused, counts, links, store), the chains kept aside
+await local.startOver() / local.found() / local.takeBack() → {ok, why}
+local.save() / local.leave() / local.stats() / local.stall(ms)
+new LocalTransport(local, {watch})         // a player's connection (GameHost) or a watcher's (no land)
+// client/world-store.js
+store = await openWorldStore(gid, {onError?})   // the store contract of "The World's node", in IndexedDB
+store.loaded / commit(op) / flush() / close() / setAside(why) / asides() / takeBack(id) / reload() / transportKey(land, make)
+```
+
+- **The node in the tab.** The worker runs `WorldNode` with the player's land key (`client/identity.js`
+  `signAs`), a transport key kept with the World (`store.transportKey`), the relays of `siteRelays(SITE)` (own
+  first, the reserve as fallback), `siteWork(SITE)`, `pin: SITE.worldBlock1` and `founding: 'never'`. One node
+  per land per browser: the Web Lock `erafaber:world-node:<land key>` (another tab with the same key says so,
+  `single-host`, and takes over when the first closes).
+- **The page on the node.** A `GameHost` on the node's chain (`ledger`: the node; it never steps the chain:
+  the node keeps or follows) serves the page's connections as the in-tab host did (HUD, scene, orders, tools,
+  market, raids, the AI helper); its `join` is the land the World holds for the key, a `touch` never fails a
+  read-only tool, a command goes to `node.submit` (refused while the tab is held: "catching up"). When the
+  node's chain object changes (a snapshot followed, a start over, a World taken back) the GameHost is made
+  again and the page's connections are closed with 4001 and reconnect. A player with no land watches: a
+  `watch` connection gets the World's static state, state frames, public events and the chain height, never
+  a land, and sends nothing (a tool call is answered: no land yet).
+- **The store** (`client/world-store.js`; layout: `SPEC.md` "Chain"): the contract of "The World's node"
+  ("Store") in one IndexedDB object store: every commit, set-aside and take-back is ONE transaction; `commit`
+  drops checkpoints below `pruneBelow` and blocks at or below `blocksBelow` (default `pruneBelow`) by key
+  range; a failed commit rejects (reported to the page: a toast) and stays queued, written first with the next
+  one; `setAside(why)` moves the whole chain under a new id (`why` the node's `{at, block1, height, hash?, why,
+  kind}`), empties the store, keeps the newest `ASIDE_MAX`, and rejects with nothing changed when it fails.
+  Tested in Node over the same code with a memory backend (`test/world-store.test.js`); in a browser by the
+  verification suite.
+- **Founding.** With a pin nobody founds. With none (before the maintainer founds the World, dev and tests)
+  the page's node waits like a pinned one (`waiting.why` = `NOT_FOUNDED_WHY`) and the page says the World has
+  not been founded; it offers "found the World" (`node.found()`, after a confirmation) only when
+  `SITE.worldFounding` is true: `build-site --dev-founding`, `serve-site --relay`, `npm run cloud:dev`; a
+  production build writes false. Such dev sites leave out the public reserve, so a World founded for
+  development never reaches the public relays.
+- **What the page shows** (each with a `data-testid`, `scripts/verify/README.md`): the phase and role, the
+  newcomer's progress, lands taken and the next land, why the player watches, the test phase's facts (on the
+  join screen and in the panel), the reserve notice (the tab on the reserve, the keeper's bridge, a waiting
+  tab listening there), `behind` (orders wait while held), `tooFarBehind` in its forms next to "start over"
+  (`startOver()` after a confirmation, with its result), `setAside`, the take-back (below), `deepFork` with
+  `peerIsLand`, a move to another branch and what it lost, block 1, that the World is paused (`paused`:
+  nobody with a land has it open; its clock and the next land wait), and the refused counters only in a
+  details panel.
+- **Saving.** `save()` (the page hidden or closing) runs in the node's queue; a keeper first cuts, seals and
+  publishes its open block, so a reload loses none of the ticks and orders it ran. A final save writes a
+  follower's world as the head only when it stands at the chain's head (not while a hand-over's last block
+  is being sealed or a frozen keeper's dropped block is rewound). A saved chain that cannot be loaded at
+  start is kept aside (kind `unreadable`) and reported, never pruned.
+- **Take my set-aside World back.** Only while the node waits (nobody holding the World heard) and the store
+  keeps a chain set aside by a start over by hand: after a confirmation the node stops, `store.takeBack(id)`
+  makes that chain the saved chain again (one transaction, only while the store holds none) and a node starts
+  on it as a returner (it takes over when nobody holds the World; it re-runs the World's blocks when they
+  connect, or the branch rule decides).
+- **The partition** ("Transports", "The World's node"): a claim with no answer is resent by the node (0, 3,
+  6 s, then every 30 s); a tab the own relay refuses is on the reserve, where the keeper's bridge reaches it;
+  the page says so (`world-relay`).
+- **A solo world saved by an earlier site** stays in this browser untouched (database `erafaber-worlds`); the
+  join screen says so and offers it as a file (`solo-download`). Nothing deletes it.

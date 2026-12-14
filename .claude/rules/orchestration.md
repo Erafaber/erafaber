@@ -55,8 +55,9 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
    | `code-reviewer` | fable ($8 / $40) | high | Read-only and bounded; Fable finds more defects than Opus at high, and a missed takeover or save loss costs the most. |
    | `fixer` | opus ($4 / $20) | medium | Targeted changes with the diagnosis and evidence already written. |
    | `re-checker` | opus ($4 / $20) | medium | A narrow second look at what the fixer touched; the main session runs the suites after. |
+   | `timekeeper` | opus ($4 / $20) | medium | Reads durations and changes instructions and test tooling; a wrong speed-up costs a false pass, so not a smaller model. |
 
-   One delivery is about 6 agents, 0.8M tokens, 45 to 50 minutes and $6 to $8 at list prices
+   One delivery is about 8 agents (two of them timekeeper checkpoints), 0.8M tokens, 45 to 50 minutes and $6 to $8 at list prices
    (estimate from earlier runs, no cache discount). Change a role's model or effort in its file.
    The one override is `reviewModel: 'opus'` in the workflow args, for deliveries that do not
    touch `sim/`, identity, saves or the network, or for an account without Fable. Precedence
@@ -80,6 +81,20 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
 12. **Do not edit a workflow script between a run and its resume** unless you mean to: the
     first changed `agent()` call and every call after it run again. Scripts cannot use
     `Date.now()` or `Math.random()`.
+13. **A timekeeper watches the time of every run.** `node scripts/agent-times.mjs` prints, from the
+    agents' transcripts, each agent's wall time, its time inside tools, its slowest commands and
+    how often the suites were run. The `timekeeper` role runs it at two checkpoints of the delivery
+    workflow: after the build, beside the verifiers (it may change only the roles' instructions,
+    which the fixer and the re-checker read when they start), and as the last step (it may also
+    change the test tooling). It never weakens or removes a check, never touches the game, and
+    proves a tooling change with the duration before and after. Its reports come back in `timing`;
+    its edits are uncommitted and reviewed like every other.
+14. **Not everything is tested every time.** While a delivery is being built, verified and fixed,
+    an agent runs the tests and scenarios its change affects (`node --test FILE`,
+    `npm run verify -- --only a,b`). The full `npm test` and the full `npm run verify` are run once,
+    by the launching session, before the commit. Tests of logic that depends on time use simulated
+    time (`test/lib/sim-*.js`); real time belongs to the verification scenarios that need a real
+    network, browser or process.
 
 ## Running a delivery
 

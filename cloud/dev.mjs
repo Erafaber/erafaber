@@ -3,9 +3,14 @@
 // and its Durable Object; nothing is sent to a Cloudflare account and nothing is published. Builds
 // dist/ first (the Worker serves it and reads dist/site-config.js).
 //
-//   npm run cloud:dev [-- --port 8787] [-- --no-build] [-- --test]
+//   npm run cloud:dev [-- --port 8787] [-- --no-build] [-- --test] [-- --dist]
 //
 // --test sets the variable ERAFABER_TEST=1 (the test controls of cloud/worker.js; test/cloud.test.js).
+// The World (delivery one-world): `npm run cloud:dev` builds a local TEST site of the World
+// (build-site --dev-founding: with no pin a tab may found the World, no public reserve relays) into a
+// temporary folder, so dist/ is never left holding a site that must not be published; two tabs (two
+// browser profiles) on it join one local World. --dist builds and serves dist/ as `npm run build:site`
+// makes it (a production build: nobody founds; --no-build serves dist/ as it is).
 // Telemetry of wrangler is switched off (WRANGLER_SEND_METRICS=false); local state goes to a
 // temporary folder (the relay stores nothing, but Miniflare keeps its Durable Object files there).
 //
@@ -107,8 +112,13 @@ export async function startCloudDev({ port = 0, test = false, build = true, site
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
-  const dev = await startCloudDev({ port: Number(arg('--port', 8787)), test: process.argv.includes('--test'), build: !process.argv.includes('--no-build'), quiet: false });
+  const build = !process.argv.includes('--no-build');
+  const testSite = build && !process.argv.includes('--dist');
+  const siteDir = testSite ? fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-cloud-dev-site-')) : null;
+  if (siteDir) process.once('exit', () => fs.rmSync(siteDir, { recursive: true, force: true }));
+  const dev = await startCloudDev({ port: Number(arg('--port', 8787)), test: process.argv.includes('--test'), build, siteDir, buildArgs: testSite ? ['--dev-founding'] : [], quiet: false });
   console.log(`cloud:dev: the site and its relay at ${dev.url}/ (relay: ${dev.url.replace('http:', 'ws:')}/relay), local mode; Ctrl-C stops it`);
+  if (testSite) console.log('cloud:dev: a local TEST site of the World (a tab may found it while block 1 is not pinned; no public reserve relays), built in a temporary folder; --dist serves a production build of dist/ instead');
   const stop = () => dev.close().then(() => process.exit(0));
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);

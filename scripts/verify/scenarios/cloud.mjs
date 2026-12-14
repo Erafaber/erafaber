@@ -58,6 +58,7 @@ import { RELAY_PROTO } from '../../../sim/relay-proto.js';
 import { WORK, workWindow, workBits, landCommit, solveWork, stampTag } from '../../../sim/relay-work.js';
 import { genesisId } from '../../../sim/chain.js';
 import { CONFIG } from '../../../sim/config.js';
+import { enterAndFound, enterWorld } from '../lib/world-page.mjs';
 
 export const name = 'cloud';
 export const description = 'Cloud relay: the Worker in wrangler local mode serves the site (headers) and /relay (RelayCore); work, per-address /64 and new-key limits answer rate-limited; two tabs talk via the same-origin relay, reserve while the Worker is down, back after; solo game plays; Chromium + Firefox';
@@ -113,6 +114,30 @@ function parseHeaders(text) {
   return rules;
 }
 
+/**
+ * Accepted events of an in-process relay core per room (the event's room tag): the pages' World nodes
+ * use the same relays (the keeper's bridge publishes on the reserve: one-world), so what the scenario's
+ * own links did is counted by their rooms. → {of(roomIds)}
+ */
+function roomCounter(core) {
+  const room = new Map();
+  const counts = new Map();
+  const handle = core._handle.bind(core);
+  core._handle = (c, text) => {
+    try { const m = JSON.parse(text); if (m[0] === 'EVENT' && m[1]?.id) room.set(m[1].id, (m[1].tags || []).find((t) => t[0] === RELAY_PROTO.TAG)?.[1] ?? null); } catch { /* not JSON */ }
+    return handle(c, text);
+  };
+  const out = core._out.bind(core);
+  core._out = (c, msg) => {
+    if (Array.isArray(msg) && msg[0] === 'OK' && room.has(msg[1])) {
+      if (msg[2] === true && !/^duplicate/.test(String(msg[3] || ''))) { const k = room.get(msg[1]); counts.set(k, (counts.get(k) || 0) + 1); }
+      room.delete(msg[1]);
+    }
+    return out(c, msg);
+  };
+  return { of: (ids) => ids.reduce((s, id) => s + (counts.get(id) || 0), 0), counts };
+}
+
 // ---------- Node clients of the relay ----------
 
 /** A WebSocket to the relay; address: sent as CF-Connecting-IP. → {ws, got, status, error, open} */
@@ -151,6 +176,7 @@ async function playCloud(r, engine, browser, x) {
   const ownWs = `${base.replace(/^http/, 'ws')}${RELAY_PATH}`;
   const resUrl = x.reserve.url.replace(/\/$/, '');
   const ROOM = `verify-cloud-${hex(6)}`;
+  x.scenarioRooms.push((await roomFromName(ROOM)).id);
   const problems = [];
   const ignored = [];
   const network = [];
@@ -241,13 +267,17 @@ async function playCloud(r, engine, browser, x) {
     m.documentHeaders = { csp: hA['content-security-policy']?.slice(0, 80) };
     r.ok(P('the game document from the Worker carries the security headers of _headers (CSP, nosniff, referrer, permissions)'),
       Object.entries(want).every(([k, v]) => hA[k] === v), { want, got: Object.fromEntries(Object.keys(want).map((k) => [k, hA[k]])) });
-    for (const [label, page] of [['A', A], ['B', B]]) {
-      // the join screen of a software-WebGL page can take long on a loaded machine: not a threshold here
-      await page.getByTestId('join-name').waitFor({ timeout: LOAD_MS });
-      await page.getByTestId('join-name').fill(`Cl${label}${engine.slice(0, 2)}`);
-      await visible(page, 'start-local-world').click();
-      r.ok(P(`page ${label}: in game after start-local-world (served by the Worker)`), await inGame(page, 30000));
-    }
+    // the site has only the World (one-world): on this dev site (--dev-founding) A founds it and plays its land;
+    // B enters the same World (it watches until a new land opens: one every 10 minutes of world time)
+    for (const page of [A, B]) await page.getByTestId('join-name').waitFor({ timeout: LOAD_MS });   // a software-WebGL page can take long: not a threshold
+    const eA = await enterAndFound(A, `ClA${engine.slice(0, 2)}`);
+    r.ok(P('page A: in game after start-local-world and world-found (served by the Worker): A founds the World and plays its land'), eA.ok && await inGame(A, 30000), eA);
+    const eB = await enterWorld(B, `ClB${engine.slice(0, 2)}`);
+    r.ok(P('page B: in the same World after start-local-world (served by the Worker): live, block 1 = A\'s'), eB.ok
+      && await B.evaluate(() => window.__game.world.info.block1) === await A.evaluate(() => window.__game.world.info.block1), eB);
+    // the World's own traffic on the reserve: only A's bridge while it keeps the World, and the page says so
+    const bridgeA = await A.waitForFunction(() => { const e = document.querySelector('[data-testid="world-relay"]'); return !!e && e.getClientRects().length > 0 && e.dataset.kind === 'bridge'; }, null, { timeout: 10000 }).then(() => true, () => false);
+    r.ok(P('page A keeps the World and shows the bridge notice (world-relay bridge: its World node also publishes on the reserve, by design)'), bridgeA && await A.evaluate(() => window.__game.world.info.role) === 'keeper');
     r.ok(P('page A: chain-height shown'), await visible(A, 'chain-height').waitFor({ timeout: 5000 }).then(() => true, () => false));
     const clock0 = await gameClock(A);
 
@@ -263,7 +293,7 @@ async function playCloud(r, engine, browser, x) {
     r.ok(P(`A and B connected and subscribed on the Worker's relay within ${SUB_MS / 1000} s, NOT on the reserve (__game.relay)`), subs.every(Boolean), await relaysOf(A));
     const h0 = await hook(A);
     r.ok(P('__game.relay: usingReserve false, the reserve relay off'), h0 && h0.usingReserve === false && h0.relays.find((y) => y.role === 'reserve')?.state === 'off', h0?.relays);
-    const resAccepted0 = x.reserve.srv.core.counts.accepted;
+    const resAccepted0 = x.reserveRooms.of(x.scenarioRooms);
 
     // ---- A ↔ B through the Worker ----
     await Promise.all([send(A, 'a1', N_MSGS), send(B, 'b1', N_MSGS)]);
@@ -277,9 +307,10 @@ async function playCloud(r, engine, browser, x) {
     const lat = [...bGot, ...aGot].map((y) => y.at - y.body.sentAt).sort((a, b) => a - b);
     m.latencyMs = { median: lat[Math.floor(lat.length / 2)], worst: lat[lat.length - 1] };
     r.atMost(P('worst send → receive time through the Worker (ms)'), m.latencyMs.worst ?? NaN, LATENCY_WORST_MS);
-    r.equal(P('the reserve relay accepted nothing while the Worker served'), x.reserve.srv.core.counts.accepted - resAccepted0, 0);
-    const before = network.filter((n) => !(n.kind === 'http' ? originOf(n.url) === base || /^(data|blob):/.test(n.url) : n.url === ownWs));
-    r.equal(P('network log while the Worker serves: every request to the Worker\'s origin, every WebSocket to its /relay'), before.map((n) => `${n.page} ${n.kind} ${n.url}`), []);
+    r.equal(P('the reserve relay accepted nothing of the pages\' links while the Worker served (the scenario\'s rooms; the World\'s bridge apart)'), x.reserveRooms.of(x.scenarioRooms) - resAccepted0, 0);
+    // the reserve's WebSocket is allowed for the World's worker (the keeper's bridge, shown above), not for the pages' links (checked by the reserve's counts per room)
+    const before = network.filter((n) => !(n.kind === 'http' ? originOf(n.url) === base || /^(data|blob):/.test(n.url) : n.url === ownWs || (bridgeA && n.url.replace(/\/$/, '') === resUrl)));
+    r.equal(P('network log while the Worker serves: every request to the Worker\'s origin, every WebSocket to its /relay (or the reserve for the World\'s bridge)'), before.map((n) => `${n.page} ${n.kind} ${n.url}`), []);
 
     // ---- the Worker stops: the reserve ----
     workerDown = true;
@@ -350,7 +381,7 @@ async function playCloud(r, engine, browser, x) {
     const ratio = (clock1.tick - clock0.tick) / secs / TICK_HZ;
     const blocks = (clock1.height - clock0.height) / secs;
     m.game = { seconds: +secs.toFixed(1), tickRatio: +ratio.toFixed(3), blocksPerS: +blocks.toFixed(3), shown: clock1.shown, height: clock1.height, alarms: clock1.alarms, stock: [clock0.stock, clock1.stock] };
-    r.ok(P(`the solo game ticks at real time across the Worker's stop and restart (ratio within 1 ± ${RATE_TOL})`), Number.isFinite(ratio) && Math.abs(ratio - 1) <= RATE_TOL, m.game);
+    r.ok(P(`the World's game in A (its keeper) ticks at real time across the Worker's stop and restart (ratio within 1 ± ${RATE_TOL})`), Number.isFinite(ratio) && Math.abs(ratio - 1) <= RATE_TOL, m.game);
     r.ok(P(`its block height rises about one per second (within 1 ± ${BLOCK_RATE_TOL})`), Number.isFinite(blocks) && Math.abs(blocks - 1) <= BLOCK_RATE_TOL, m.game);
     r.ok(P('chain-height shows the chain\'s height (within 1), no chain alarm'), Math.abs(clock1.shown - clock1.height) <= 1 && clock1.alarms === 0, m.game);
 
@@ -358,20 +389,20 @@ async function playCloud(r, engine, browser, x) {
     const left = await Promise.all([A, B].map((p) => waitHook(p, 'leftReserve', Math.max(1000, LEAVE_RESERVE_MS - (Date.now() - tBack)))));
     m.leftReserveMs = Date.now() - tBack;
     r.ok(P(`A and B leave the reserve within ${LEAVE_RESERVE_MS / 1000} s of reconnecting (ownSteadyMs ${RELAY_TIMING.ownSteadyMs / 1000} s): usingReserve false, reserve closed`), left.every(Boolean), { ms: m.leftReserveMs, A: await relaysOf(A) });
-    const resAccepted1 = x.reserve.srv.core.counts.accepted;
+    const resAccepted1 = x.reserveRooms.of(x.scenarioRooms);
     await send(A, 'a3', 5);
     const ok3 = await got(B, 'a3', 5);
     await sleep(300);
     const bGot3 = await msgs(B, 'a3');
     r.ok(P('back on the Worker: B receives A\'s messages through the same-origin relay only'), ok3 && bGot3.length === 5 && bGot3.every((y) => y.relay === ownWs), bGot3.map((y) => y.relay));
-    r.equal(P('the reserve relay accepted nothing once the page left it'), x.reserve.srv.core.counts.accepted - resAccepted1, 0);
+    r.equal(P('the reserve relay accepted nothing of the pages\' links once the page left it (the scenario\'s rooms)'), x.reserveRooms.of(x.scenarioRooms) - resAccepted1, 0);
     await A.screenshot({ path: path.join(shotDir, 'page-A.png') }).catch(() => {});
 
     // ---- network log, console, CSP ----
     const foreign = network.filter((n) => {
       if (n.kind === 'http') return !(originOf(n.url) === base || /^(data|blob):/.test(n.url));
       if (n.url === ownWs) return false;
-      return !(n.url.replace(/\/$/, '') === resUrl && n.at >= tStop);
+      return !(n.url.replace(/\/$/, '') === resUrl && (n.at >= tStop || bridgeA));
     });
     m.network = { requests: network.filter((n) => n.kind === 'http').length, websockets: [...new Set(network.filter((n) => n.kind === 'ws').map((n) => n.url))] };
     r.equal(P('network log: only the Worker\'s origin, and the reserve relay only after the Worker stopped'), foreign.map((n) => `${n.page} ${n.kind} ${n.url}`), []);
@@ -579,6 +610,7 @@ export async function run(ctx) {
     // ---- the reserve relay, the builds ----
     x.reserve = { srv: await startDevRelay({ port: 0 }) };
     x.reserve.url = x.reserve.srv.url;
+    x.reserveRooms = roomCounter(x.reserve.srv.core);
     // the default build: the same-origin relay first, then the public reserve
     const dirD = path.join(tmp, 'site-default');
     const bD = build(dirD);
@@ -597,7 +629,7 @@ export async function run(ctx) {
     const cfgSrc = fs.readFileSync(cfgFile, 'utf8');
     fs.writeFileSync(cfgFile, cfgSrc.replace(/relayOpenRooms:\s*\[[^\]]*\]/, `relayOpenRooms: [${JSON.stringify(OPEN_ROOM)}]`));
     const siteDir = path.join(tmp, 'site');
-    const bS = build(siteDir, ['--reserve-relay', x.reserve.url, '--work-bits', String(BITS)], copy);
+    const bS = build(siteDir, ['--dev-founding', '--reserve-relay', x.reserve.url, '--work-bits', String(BITS)], copy);
     r.ok('build-site of the scenario\'s site (an open room named, the local reserve, difficulty ' + BITS + ')', bS.status === 0, bS.stderr.slice(0, 300));
     if (bS.status !== 0) return r.result();
     const { SITE } = await import(pathToFileURL(path.join(siteDir, 'site-config.js')).href);
@@ -605,6 +637,7 @@ export async function run(ctx) {
       { relays: { own: [RELAY_PATH], reserve: [x.reserve.url] }, openRooms: [OPEN_ROOM], work: { bits: BITS } });
     x.gid = await genesisId({ ...SITE.genesis, name: 'world' });
     x.openId = (await roomFromName(OPEN_ROOM.split('{genesis}').join(x.gid))).id;
+    x.scenarioRooms = [x.openId];   // + each engine's message room (playCloud)
     const rules = parseHeaders(fs.readFileSync(path.join(siteDir, '_headers'), 'utf8'));
     x.siteHeaders = rules.find((y) => y.pattern === '/*')?.headers || {};
     r.ok('_headers has a /* rule with a Content-Security-Policy', !!x.siteHeaders['content-security-policy'], Object.keys(x.siteHeaders));

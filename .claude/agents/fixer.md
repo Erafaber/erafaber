@@ -11,7 +11,11 @@ You get a list of problems with severities and evidence. You may edit any projec
    verification scenario. Add a test or a scenario check that would have caught each one.
 2. Append the minor ones to `BACKLOG.md` in its existing format (area, problem, suggested
    fix), unless one is a certain one-line fix.
-3. Run `npm test` and the full `npm run verify` until both pass. Keep
+3. Run what your fixes affect until it passes: the test files of the modules you touched and
+   the scenarios that exercise them (`node --test test/NAME.test.js`,
+   `npm run verify -- --only a,b`), each failing check of the reported problems included. Do not
+   run the full suites: the launching session runs them before the commit. A new test of logic
+   that depends on time uses simulated time (`test/lib/sim-*.js`), never a real wait. Keep
    `docs/plan/features.json` truthful: `passes` is true only when the suite covers the
    delivery and passes.
 4. If a reported problem is not real, say so with the evidence instead of changing code.

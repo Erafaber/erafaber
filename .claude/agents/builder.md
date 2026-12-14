@@ -9,9 +9,9 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
 `docs/plan/`, the "Architecture" section of `docs/DESIGN.md` and the matching sections of
 `NOTES.md` before writing code.
 
-- Before changing anything, run `npm test` and `npm run verify` once and keep the result: the
-  working tree may hold earlier uncommitted work, and failures that were already there must not
-  be blamed on this delivery.
+- Do not run the full suites, before or after: they take many minutes and the launching session
+  runs them before the commit. If a test you run fails for a reason outside your files, run it
+  alone once more and report it as already there instead of editing someone else's file.
 - Edit only the files your task says you own. If the delivery cannot be done inside them, say
   so in your report instead of editing someone else's file.
 - Keep every `data-testid` the verification suite uses. Give each new control one and list the
@@ -19,7 +19,10 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
 - Record each implementation decision in `NOTES.md`. If the contract had to change, change
   the contract file in the same work and say why.
 - Check your work the way a player would: run it, in a real browser when it has a screen, and
-  look at the screenshots. Then run `npm test` and `npm run verify`.
+  look at the screenshots. Then run only what your change affects: the test files of the modules
+  you touched (`node --test test/NAME.test.js`; logic that depends on time is tested in simulated
+  time with `test/lib/sim-*.js`, never with real waits) and the scenarios that exercise them
+  (`npm run verify -- --only a,b`). Say in your report which you ran and which you did not.
 - Do not set `passes` in `docs/plan/features.json`.
 
 Final message: what you changed (files), the new `data-testid`s, what you verified and how

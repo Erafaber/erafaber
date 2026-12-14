@@ -104,6 +104,7 @@ export const WORLD_NODE = Object.freeze({
   }),
   PULSE_MS: 50,
   FROZEN_MS: 30000,            // no pulse for 30 s: the tab was frozen (asleep); it comes back like a returning node
+  PAUSED_MS: 10000,            // a node in the World that is not keeper and heard no block this long: the World is paused (info().paused)
 });
 
 /** What the page must tell the player about the World's test phase (docs/DESIGN.md "The test phase of the World"). */
@@ -121,6 +122,8 @@ export const TEST_PHASE_FACTS = Object.freeze([
 
 /** Why a node with a pin waits (info().waiting.why). */
 export const WAITING_WHY = 'the World is asleep: waiting for a player who holds it';
+/** Why a node with no pin and `founding: 'never'` waits (the page before the World is founded). */
+export const NOT_FOUNDED_WHY = 'nobody holds a World here: it has not been founded yet, or every player who holds it is away';
 
 /**
  * The hash of block 1 a saved chain (a store's `loaded`) descends from, from everything the save
@@ -210,15 +213,17 @@ export function memoryChainStore() {
  *             and publishes on the reserve, so tabs that the own relay refused stay in the World;
  *             'never': it does not (then such tabs fork off and lose their minutes when they return)
  *  autoClaim  claim a land as soon as the World allows (default true)
+ *  founding   NO PIN only: 'auto' (default: a node that finds nobody writes block 1) or 'never' (it waits
+ *             as with a pin; found() writes block 1 when the player asks: the page of a dev or test site)
  *  now, timers, random   wall clock (ms), {setInterval, clearInterval, setTimeout, clearTimeout}, () → [0, 1)
  *  testOnly   speed-ups for tests ONLY (never read from the site): {termBlocks, landIntervalTicks,
  *             findWaitMs, beatMs, beaconMs, silenceMs, closeTicks, reserveFollowMs, wholeSwitchTicks, waitHelloMs,
- *             recentMs, heardBlockMs, historyBlocks, backWaitMs, holdMs}.
+ *             recentMs, heardBlockMs, historyBlocks, backWaitMs, holdMs, snapEveryMs, snapPerAskerMs, frozenMs, pausedMs}.
  *             Every node of a test uses the same.
  *  log(text)  optional
  */
 export class WorldNode extends Emitter {
-  constructor({ genesis, land, transport, name = '', relays, net, store = null, bridge = 'keeper', autoClaim = true, pin = null,
+  constructor({ genesis, land, transport, name = '', relays, net, store = null, bridge = 'keeper', autoClaim = true, pin = null, founding = 'auto',
     now = () => globalThis.Date.now(), timers = globalThis, random = null, testOnly = null, log = null }) {
     super();
     if (!land || !isPublicKeyHex(land.pub) || typeof land.sign !== 'function') throw new Error('WorldNode: land must be {pub, sign}');
@@ -227,7 +232,9 @@ export class WorldNode extends Emitter {
     if (!relays || !Array.isArray(relays.own) || !Array.isArray(relays.reserve) || relays.own.length + relays.reserve.length === 0) throw new Error('WorldNode: relays {own, reserve}');
     if (!['keeper', 'never'].includes(bridge)) throw new Error('WorldNode: bridge is \'keeper\' or \'never\'');
     if (pin !== null && !isHex64(pin)) throw new Error('WorldNode: pin is the hash of block 1 (64 hex) or null');
+    if (!['auto', 'never'].includes(founding)) throw new Error('WorldNode: founding is \'auto\' or \'never\'');
     this.pin = pin;
+    this.founding = founding;
     this.genesis = worldGenesis(genesis);
     this.land = land;
     this.me = land.pub;
@@ -260,6 +267,10 @@ export class WorldNode extends Emitter {
       HISTORY_BLOCKS: t.historyBlocks ?? WORLD_NODE.HISTORY_BLOCKS,
       BACK_WAIT_MS: t.backWaitMs ?? WORLD_NODE.BACK_WAIT_MS,
       BACK_HOLD_MS: t.holdMs ?? WORLD_NODE.BACK_HOLD_MS,
+      SNAP_EVERY_MS: t.snapEveryMs ?? WORLD_NODE.SNAP_EVERY_MS,
+      SNAP_PER_ASKER_MS: t.snapPerAskerMs ?? WORLD_NODE.SNAP_PER_ASKER_MS,
+      FROZEN_MS: t.frozenMs ?? WORLD_NODE.FROZEN_MS,
+      PAUSED_MS: t.pausedMs ?? WORLD_NODE.PAUSED_MS,
     };
     if (!(Number.isInteger(this.T.HISTORY_BLOCKS) && this.T.HISTORY_BLOCKS >= 1)) throw new Error('WorldNode: testOnly.historyBlocks is a whole number >= 1');
     this.testOnly = testOnly ? { ...testOnly } : null;
@@ -316,7 +327,14 @@ export class WorldNode extends Emitter {
       const b1 = this.pin ? savedBlock1(saved) : null;
       if (this.pin && b1 !== this.pin) await this._setAside(saved, b1);
       else {
-        try { await this._restore(saved); } catch (err) { this._log(`the saved World could not be loaded: ${err.message}`); this.chain = null; }
+        try { await this._restore(saved); } catch (err) {
+          // never dropped in silence: kept aside (nothing prunes it), reported to the page
+          this._log(`the saved World could not be loaded: ${err.message}`);
+          this.chain = null;
+          let b1 = null;
+          try { b1 = savedBlock1(saved); } catch { /* unknown */ }
+          await this._setAside(saved, b1, { kind: 'unreadable', why: `the saved chain could not be loaded (${String(err.message || err).slice(0, 160)})` });
+        }
       }
     }
     this.links.primary = await this._openLink('primary', this.relays);
@@ -348,13 +366,13 @@ export class WorldNode extends Emitter {
     const c = this.chain;
     if (c && c.isKeeper && !abrupt) {
       try {
-        await c.sealed();
-        if (c.open.entries.length && c.open.entries[c.open.entries.length - 1].at >= c.world.tickCount && this._mayKeep(c.cutHeight + 1)) c.step();
-        await c.sealed();
-        if (c.world.tickCount > c.open.from) { c.cut({ snapshot: true }); await c.sealed(); }
+        await this._sealOpen(c);
         await this._flushSends();
       } catch (err) { this._log(`stop: ${err.message}`); }
     }
+    // a node that has just handed over: the block it cut last is sealed before the final save (_save
+    // writes a world only when it stands at the chain's head)
+    if (c && !abrupt) await c.sealed().catch(() => {});
     if (save && !abrupt) await this._save(true).catch((err) => this._log(`save failed: ${err.message}`));
     for (const k of ['primary', 'reserve']) { try { this.links[k]?.close(); } catch { /* closed */ } this.links[k] = null; }
     this.phase = 'stopped';
@@ -381,6 +399,57 @@ export class WorldNode extends Emitter {
   startOver() {
     if (this.phase !== 'live' || !this.chain) return Promise.resolve({ ok: false, why: 'This node holds no chain.' });
     return this._enqueue(() => this._startOver('startOver', 'asked by the player'));
+  }
+
+  /**
+   * NO PIN, `founding: 'never'` (the page of a dev or test site whose configuration allows founding): the
+   * player asks to found the World. Only a node that waits, having found nobody, writes block 1 (its own
+   * claim in it, itself the keeper), as a node with `founding: 'auto'` does by itself. → Promise of {ok, why, block1?}.
+   */
+  found() {
+    if (this.pin) return Promise.resolve({ ok: false, why: 'Block 1 is pinned in the site: nobody founds the World.' });
+    if (this.chain || this.phase !== 'waiting') return Promise.resolve({ ok: false, why: 'Only a tab that found nobody holding a World, and waits, can found one.' });
+    if (this.now() - (this.worldHeardAt ?? -Infinity) < this.T.PROVISIONAL_MS) return Promise.resolve({ ok: false, why: 'A World was heard a moment ago: this tab joins it instead.' });
+    return this._enqueue(async () => {
+      if (this.chain || this.phase !== 'waiting') return { ok: false, why: 'This tab is no longer waiting.' };
+      this.phase = 'looking';
+      this.waiting = null;
+      await this._found(true);
+      if (!this.chain) { if (this.phase === 'looking') this._wait(this.now()); return { ok: false, why: 'The World could not be founded.' }; }
+      return { ok: true, why: 'founded by the player', block1: this._block1() };
+    }).then((r) => r || { ok: false, why: 'The node stopped.' });
+  }
+
+  /**
+   * Writes what is not saved yet to the store now (the page is hidden or closing). A keeper first cuts,
+   * seals and publishes its open block (the ticks and orders it ran since its last block are then in
+   * the saved chain: a reload loses none of them); it keeps the World afterwards. Runs in the node's
+   * queue, so the saved world is always at the head of its chain. → Promise of true / false (never rejects).
+   */
+  save() {
+    if (this.phase === 'stopped' || this.stopping) return Promise.resolve(false);
+    return this._enqueue(async () => {
+      const c = this.chain;
+      if (c && c.isKeeper) await this._sealOpen(c);
+      else if (c) await c.sealed().catch(() => {});
+      await this._save(true);
+      return true;
+    }).then((ok) => ok === true, (err) => { this._log(`save failed: ${err && err.message}`); return false; });
+  }
+
+  /**
+   * A keeper's open block, cut, sealed and published now (stop, save). An order recorded at the current
+   * tick needs the next tick in its block: that tick runs first (when this node may still sign that
+   * block; when the step cut a block that ends its term, it hands over instead).
+   */
+  async _sealOpen(c) {
+    await c.sealed();
+    if (!c.isKeeper || this.chain !== c) return;
+    const before = c.cutHeight;
+    if (c.open.entries.length && c.open.entries[c.open.entries.length - 1].at >= c.world.tickCount && this._mayKeep(c.cutHeight + 1)) c.step();
+    if (c.cutHeight !== before && !this._mayKeep(c.cutHeight + 1)) { this._handOver(); await c.sealed(); return; }
+    await c.sealed();
+    if (c.isKeeper && c.world.tickCount > c.open.from) { c.cut({ snapshot: true }); await c.sealed(); }
   }
 
   /** The outstanding request for blocks or a snapshot, if any (for tests and the page's details). */
@@ -414,11 +483,19 @@ export class WorldNode extends Emitter {
       alarms: c ? c.alarms.length : 0, testPhase: TEST_PHASE_FACTS,
       pin: this.pin, block1: this._block1(),
       waiting: this.phase === 'waiting' && this.waiting ? { why: this.waiting.why, since: this.waiting.since, hellos: this.waiting.hellos } : null,
+      founding: this.pin ? 'pinned' : this.founding,
+      // a newcomer's progress (the page's "syncing"): lands that answered, tried, one being asked now, blocks heard meanwhile
+      sync: this.phase === 'syncing' && this.sync ? { since: this.sync.firstAt, lands: this.sync.candidates.size, tried: this.sync.tried.size, asking: !!this.sync.current, buffered: this.buffer.size } : null,
       setAside: this.setAside,
       behind: this._behindInfo(),
       tooFarBehind: this.tooFar,
       history: c && this.hist.length ? { from: this.hist[0].h, to: this.hist[this.hist.length - 1].h, chars: this.histChars } : null,
+      // the World runs only while a tab with a land keeps it: a node in it that keeps nothing and heard no
+      // block for PAUSED_MS says so (the page: "paused"; the World's clock and the next land wait meanwhile)
+      quietMs: c && this.phase === 'live' ? Math.max(0, this.now() - this.lastBlockAt) : null,
+      paused: false,
     };
+    out.paused = !!c && this.phase === 'live' && !c.isKeeper && out.quietMs >= this.T.PAUSED_MS;
     if (c) {
       const p = c.world.getPlayerByPub(this.me);
       if (p) out.land = { id: p.id, plotId: p.plotId, name: p.name };
@@ -621,7 +698,7 @@ export class WorldNode extends Emitter {
       // that sends rosters and never a snapshot that holds together cannot stop the founding for ever);
       // after that a looking node does not go back to syncing for a roster (it founds; a real World
       // met later settles by the young-chain rule)
-      if (!this.pin && this.heardSince !== undefined && this.now() - this.heardSince >= this.T.HEARD_BLOCK_MS) {
+      if (!this._neverFounds() && this.heardSince !== undefined && this.now() - this.heardSince >= this.T.HEARD_BLOCK_MS) {
         if (this.phase === 'looking') return;
       }
       this.worldHeardAt = this.now();
@@ -716,8 +793,10 @@ export class WorldNode extends Emitter {
   /** NO PIN: whether rosters heard hold this node back from founding (a moment ago, and for at most HEARD_BLOCK_MS in all). */
   _heardWorld(t) {
     if (t - (this.worldHeardAt ?? -Infinity) >= this.T.PROVISIONAL_MS) return false;
-    return !!this.pin || t - this.heardSince < this.T.HEARD_BLOCK_MS;
+    return this._neverFounds() || t - this.heardSince < this.T.HEARD_BLOCK_MS;
   }
+  /** A node that never writes block 1 by itself: a pin, or (no pin) `founding: 'never'` (it waits instead). */
+  _neverFounds() { return !!this.pin || this.founding === 'never'; }
 
   _onClaim(msg, from) {
     const c = this.chain;
@@ -1152,10 +1231,16 @@ export class WorldNode extends Emitter {
     this._backAnswer(from.land, moved ? 'offered' : 'noMore', moved ? {} : { retryAt: this.now() + this.T.BACK_RETRY_MS });
   }
 
-  /** Lands that existed at height f: the registry now, without lands whose claim is in our blocks after f. */
+  /**
+   * Lands that existed at height f: the registry now, without lands whose claim is in our blocks after f
+   * or in the keeper's open block (the registry, chain.seqs, already holds the claims it applied there:
+   * a land that claimed a moment ago is no land of the fork; NOTES.md "Lands at the fork").
+   */
   _landsAt(f) {
     const later = new Set();
-    for (const b of this.chain.blocks) if (b.h > f) for (const e of b.cmds) if (e.c && e.c.k === 'claim') later.add(e.c.land);
+    const claims = (entries) => { for (const e of entries) if (e.c && e.c.k === 'claim') later.add(e.c.land); };
+    for (const b of this.chain.blocks) if (b.h > f) claims(b.cmds);
+    claims(this.chain.open?.entries || []);
     return this.policy.lands(this.chain.seqs).map((l) => l.land).filter((l) => !later.has(l));
   }
 
@@ -1196,6 +1281,15 @@ export class WorldNode extends Emitter {
     while (i < theirs.length && this._hashAt(theirs[i].h) === theirs[i].hash) i++;
     if (i > 0) { f = theirs[i - 1].h; theirs = theirs.slice(i); }
     if (!theirs.length) return false;   // they hold a part of our chain: nothing to decide
+    // NO PIN: their branch starts at another block 1 (a World founded apart) and this node holds no block of
+    // its chain below its snapshot (it joined by one): nothing here can be weighed block by block (refused,
+    // it stayed alone on a World its founder gave up). That land's snapshot is asked for and the young-chain
+    // rule decides (_onSnap), as on a `notKept` of another block 1
+    const ours1 = this._block1();
+    if (f === 0 && !this.pin && c.base.height > 0 && theirs[0].h === 1 && ours1 && theirs[0].hash !== ours1) {
+      this._askSnap(peer, 'another block 1');
+      return false;
+    }
     if (theirs[0].prev !== this._hashAt(f)) { this._refuse('badBranch'); return false; }
     // pin: our chain holds the pinned block 1, so a fork at the genesis is another block 1: never followed
     if (f === 0 && this.pin) { this._refuse('otherBlock1'); return false; }
@@ -1354,13 +1448,7 @@ export class WorldNode extends Emitter {
     if (msg.why === 'noMore') { if (this.back) this._backAnswer(from.land, 'noMore', { head: msg.head, retryAt: t + this.T.BACK_RETRY_MS }); return; }
     // notKept. NO PIN: a land of another block 1 (a World founded apart): its snapshot, for the young-chain rule
     const ours = this._block1();
-    if (!this.pin && isHex64(msg.b1) && ours && msg.b1 !== ours) {
-      if (!this.asks.has(from.land)) {
-        this.asks.set(from.land, { peer: from.land, at: t, why: 'another block 1', kind: 'snap' });
-        this._send(this.rooms.open, { t: 'syncReq', to: from.land, from: null, loc: null });
-      }
-      return;
-    }
+    if (!this.pin && isHex64(msg.b1) && ours && msg.b1 !== ours) return this._askSnap(from.land, 'another block 1');
     // a land of our chain that keeps the heights of our head but none of our blocks: a deep fork (its
     // oldest kept block checked first: it holds together, its keeper a land at the fork, it differs from ours)
     if (msg.kept <= c.head.height && isObj(msg.block) && msg.block.h === msg.kept && this._hashAt(msg.kept) !== msg.block.hash
@@ -1390,6 +1478,13 @@ export class WorldNode extends Emitter {
     return null;
   }
 
+  /** NO PIN: asks `land` for its snapshot (a World founded apart: the young-chain rule decides, _onSnap); one ask per land at a time. */
+  _askSnap(land, why) {
+    if (this.asks.has(land)) return;
+    this.asks.set(land, { peer: land, at: this.now(), why, kind: 'snap' });
+    this._send(this.rooms.open, { t: 'syncReq', to: land, from: null, loc: null });
+  }
+
   /** The hash of the block 1 this node's chain descends from, as far as it knows (null without a chain). */
   _block1() {
     const c = this.chain;
@@ -1402,16 +1497,20 @@ export class WorldNode extends Emitter {
    * node starts fresh. When the store cannot set it aside, this node does not write to that store in this
    * session (its blocks would mix with the World's): reported in setAside.failed.
    */
-  async _setAside(saved, b1) {
+  async _setAside(saved, b1, as = null) {
     this.setAside = {
-      at: this.now(), block1: b1, height: isObj(saved.head.chain) && isInt(saved.head.chain.height) ? saved.head.chain.height : null,
+      at: this.now(), block1: b1, height: isObj(saved.head?.chain) && isInt(saved.head.chain.height) ? saved.head.chain.height : null,
       why: b1 ? 'the saved chain descends from another block 1 than the one the site pins' : 'the saved chain does not say which block 1 it descends from',
       kind: 'otherBlock1',
+      ...(as || {}),
     };
     this._log(`saved chain not continued: ${this.setAside.why}`);
     try {
       if (typeof this.store.setAside === 'function') await this.store.setAside(this.setAside);
-      else await this.store.commit({ pruneBelow: Number.MAX_SAFE_INTEGER });   // a store that cannot keep it aside: its blocks never mix with the World's
+      // a store that cannot keep it aside: a chain of another block 1 is dropped (its blocks never mix with
+      // the World's); one that could not be loaded is left where it is, and this session writes nothing
+      else if (this.setAside.kind === 'unreadable') this.storeOff = true;
+      else await this.store.commit({ pruneBelow: Number.MAX_SAFE_INTEGER });
     } catch (err) {
       this._log(`set aside failed: ${err.message}; the store is not written in this session`);
       this.setAside = { ...this.setAside, failed: String(err.message || err).slice(0, 200) };
@@ -1943,7 +2042,27 @@ export class WorldNode extends Emitter {
   _frozen(t, gap) {
     const c = this.chain;
     this._log(`no pulse for ${Math.round(gap / 1000)} s: back like a returning node`);
-    if (c.isKeeper) { try { c.setKeeper(null); } catch { /* follows */ } this._closeReserveUnlessNeeded(); }
+    if (c.isKeeper) {
+      // it steps down WITHOUT cutting its open block: that block was never published and others kept the
+      // World meanwhile, so cut now it would be a block of its own beside theirs (a fork), and
+      // ChainNode.setKeeper(null) refuses to cut it at all while it holds a command at the current tick
+      // (found by the frozen-tab test: the keeper stayed keeper). The open block is dropped and the world
+      // rewound to the head (re-run from a checkpoint) before anything else of the chain runs; blocks
+      // already cut are still sealed and published. Its own commands in that block are lost (the
+      // others' come back: their nodes resend what no block holds).
+      c.keeper = null;
+      c.open = c._newOpen();
+      this._enqueue(async () => {
+        await c.sealed().catch(() => {});
+        // always: the dropped block's commands may have been applied at the head's own tick
+        if (this.chain === c && !c.isKeeper) {
+          const r = await c.adoptBranch(c.head.height, []);
+          if (!r.ok) this._log(`frozen: the open block could not be dropped: ${r.error}`);
+        }
+        this._afterChange();
+      });
+      this._closeReserveUnlessNeeded();
+    }
     this.returner = true;
     this.startedAt = t;
     this.lastBlockAt = t;
@@ -2006,8 +2125,8 @@ export class WorldNode extends Emitter {
       const gaveUp = t - L.probeAt >= wait + this.T.PROBE_GIVE_UP_MS;   // the reserve did not serve long enough: it is down
       if (L.probeWaited < wait && !gaveUp) return;
     }
-    // pin: this node never writes block 1; nobody holds the World here: it waits
-    if (this.pin) return this._wait(t);
+    // pin (or founding 'never'): this node never writes block 1 by itself; nobody holds the World here: it waits
+    if (this._neverFounds()) return this._wait(t);
     // the World was heard a moment ago (its lands were asked, or refused a lie): not nobody
     if (this._heardWorld(t)) return;
     if (!this._founding) this._enqueue(() => this._found());
@@ -2025,11 +2144,12 @@ export class WorldNode extends Emitter {
    */
   _wait(t, { helloNow = false } = {}) {
     this.phase = 'waiting';
-    this.waiting = { why: WAITING_WHY, since: t, hellos: 0, nextAt: helloNow ? t : t + this.T.WAIT_HELLO_MS };
+    const why = this.pin ? WAITING_WHY : NOT_FOUNDED_WHY;
+    this.waiting = { why, since: t, hellos: 0, nextAt: helloNow ? t : t + this.T.WAIT_HELLO_MS };
     if (this.relays.own.length && this.relays.reserve.length) this._openReserve('waiting').catch((err) => this._log(`reserve: ${err.message}`));
     this.lastRole = 'waiting';
     this.emit('role', 'waiting');
-    this.emit('waiting', { why: WAITING_WHY, since: t });
+    this.emit('waiting', { why, since: t });
     this._announceStatus();
   }
   _waitPulse(t) {
@@ -2068,7 +2188,7 @@ export class WorldNode extends Emitter {
         }
         return;
       }
-      if (this.pin && this.look && this.look.probeAt !== null) { this._wait(t, { helloNow: true }); return; }   // it looked already: wait
+      if (this._neverFounds() && this.look && this.look.probeAt !== null) { this._wait(t, { helloNow: true }); return; }   // it looked already: wait
       this.phase = 'looking';
       this.look = this._newLook(0);
       this._announceStatus();
@@ -2093,8 +2213,9 @@ export class WorldNode extends Emitter {
   }
 
   /** No pin, nobody is there and nothing is saved: this node writes block 1 of the World (its own claim in it). */
-  async _found() {
-    if (this.pin || this.chain || this.phase !== 'looking' || this._heardWorld(this.now())) return;
+  async _found(asked = false) {
+    if (this.pin || this.chain || this.phase !== 'looking' || (this.founding === 'never' && !asked)) return;
+    if (asked ? this.now() - (this.worldHeardAt ?? -Infinity) < this.T.PROVISIONAL_MS : this._heardWorld(this.now())) return;
     this._founding = true;
     try {
       const world = this._makeWorld();
@@ -2321,7 +2442,10 @@ export class WorldNode extends Emitter {
   async _save(final) {
     if (!this.store || !this.chain || this.storeOff) return;
     const c = this.chain;
-    if (final && !c.isKeeper) this.headSnap = { text: JSON.stringify(c.world.snapshot()), chain: c.headData() };
+    // a follower's world at its head (a final save): written as the head. Not while the world runs ahead
+    // of the chain's head (a hand-over whose last block is still being sealed, a frozen keeper's dropped
+    // block before the rewind): that world is not the head's, and a restart could not load it
+    if (final && !c.isKeeper && c.cutHeight === c.head.height && c.world.tickCount === c.head.tick) this.headSnap = { text: JSON.stringify(c.world.snapshot()), chain: c.headData() };
     // liveAt: when this node last ran a block of the World (wall clock), so that after a restart it knows
     // whether it ran the World a moment ago (_recent)
     const head = this.headSnap && this.headSnap.chain.height !== this.savedHeadHeight ? { ...this.headSnap, first: this.first || null, liveAt: this.liveAt ?? this.restoredLiveAt ?? null } : null;

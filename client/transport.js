@@ -10,7 +10,9 @@
 // - onMessage receives parsed message objects.
 //
 // WebSocketTransport: the Node development host. LocalTransport: a GameHost in a Web Worker of
-// this tab (client/host-worker.js), through a LocalHost that owns the worker.
+// this tab, through the host that owns the worker: a WorldHost (client/world-host.js: this browser's
+// node of the ONE World, the static site since delivery one-world) or a LocalHost
+// (client/host-worker.js: a solo world, no longer started by the site; kept for its tests and saves).
 
 /** The Node development host (or any WebSocket host speaking the SPEC.md protocol). */
 export class WebSocketTransport {
@@ -80,9 +82,11 @@ export const newLocalWorldId = () => randomHex(8);
  */
 export class LocalHost {
   constructor(worldId) {
-    if (!/^[0-9a-f]{8,64}$/.test(worldId)) throw new Error('LocalHost: bad world id');
-    this.worldId = worldId;
-    this.hostId = `local:${worldId}`;   // what our joins sign; the worker answers only to it
+    if (worldId !== null) {
+      if (!/^[0-9a-f]{8,64}$/.test(worldId)) throw new Error('LocalHost: bad world id');
+      this.worldId = worldId;
+      this.hostId = `local:${worldId}`;   // what our joins sign; the worker answers only to it
+    }
     this.status = 'idle';
     this.onStatus = null;
     this.onSaveError = null;
@@ -99,7 +103,7 @@ export class LocalHost {
     this._set('starting');
     let w;
     try {
-      w = new Worker(new URL('./host-worker.js', import.meta.url), { type: 'module', name: `erafaber-host-${this.worldId}` });
+      w = this._spawn();
     } catch (err) {
       this._fatal(`This browser cannot run the world in a worker (${err.message || err}).`);
       return this.ready;
@@ -111,9 +115,12 @@ export class LocalHost {
       this._fatal(`The world stopped: ${ev.message || 'the host worker failed to load'}.`);
     };
     w.onmessageerror = () => {};
-    w.postMessage({ k: 'start', worldId: this.worldId, hostId: this.hostId });
+    w.postMessage(this._startMessage());
     return this.ready;
   }
+  // each worker's URL is written out literally in _spawn: the site build finds worker entries that way
+  _spawn() { return new Worker(new URL('./host-worker.js', import.meta.url), { type: 'module', name: `erafaber-host-${this.worldId}` }); }
+  _startMessage() { return { k: 'start', worldId: this.worldId, hostId: this.hostId }; }
 
   _set(status, detail) {
     this.status = status;
@@ -148,6 +155,8 @@ export class LocalHost {
       }
       case 'busy': this._set('busy'); break;
       case 'ready': this._set('ready', { tick: m.tick, created: m.created }); this._ready(); break;
+      case 'world': this.info = m.info; this.asides = m.asides || []; this.canFound = !!m.canFound; try { this.onWorld?.(m); } catch (err) { console.error('world handler failed', err); } break;
+      case 'founded': try { this.onFounded?.(m.block1); } catch (err) { console.error(err); } break;
       case 'error': this._fatal(m.message || 'The world could not start.'); break;
       case 'saveError': try { this.onSaveError?.(m.message); } catch (err) { console.error(err); } break;
       case 'reply': { const r = this.requests.get(m.id); this.requests.delete(m.id); r?.(m.value); break; }
@@ -172,19 +181,55 @@ export class LocalHost {
   /** Test hook: blocks the worker for `ms` (as a frozen or throttled tab would); resolves after. */
   stall(ms) { return this._request('stall', { ms }); }
 
-  /** Opens a connection for a LocalTransport; → its number. */
-  _connect(t) {
+  /** Opens a connection for a LocalTransport (watch: a watcher of the World, no land); → its number. */
+  _connect(t, watch = false) {
     const c = ++this._n;
     this.conns.set(c, t);
-    this._post({ k: 'open', c });
+    this._post(watch ? { k: 'open', c, watch: true } : { k: 'open', c });
     return c;
   }
 }
 
+/** What the page's joins sign for the World in this tab (client/world-host.js WORLD_HOST_ID). */
+export const WORLD_HOST_ID = 'local:world';
+
+/**
+ * This browser's node of the ONE World (client/world-host.js), in a module Web Worker; one per page.
+ * start(name) starts it (the name of a new land). onWorld({info, asides, canFound}): what the World
+ * panel shows (WorldNode.info() and more), on every change and each second; `info`, `asides`, `canFound`
+ * keep the latest. onFounded(block1). The player's choices: startOver(), found(), takeBack() → {ok, why}.
+ * save() writes the chain now; leave() stops the node (a keeper seals and publishes its last block).
+ * LocalTransport(worldHost, {watch: true}) watches the World without a land.
+ */
+export class WorldHost extends LocalHost {
+  constructor() {
+    super(null);
+    this.worldId = 'world';
+    this.hostId = WORLD_HOST_ID;
+    this.name = '';
+    this.info = null;
+    this.asides = [];
+    this.canFound = false;
+    this.onWorld = null;
+    this.onFounded = null;
+  }
+  start(name = '') {
+    if (!this.worker) this.name = String(name || '').slice(0, 20);
+    return super.start();
+  }
+  _spawn() { return new Worker(new URL('./world-host.js', import.meta.url), { type: 'module', name: 'erafaber-world' }); }
+  _startMessage() { return { k: 'start', name: this.name, hostId: this.hostId }; }
+  startOver() { return this._request('startOver'); }
+  found() { return this._request('found'); }
+  takeBack() { return this._request('takeBack'); }
+  leave() { return this.status === 'ready' ? this._request('leave') : Promise.resolve(false); }
+}
+
 /** A connection to the LocalHost of this tab. */
 export class LocalTransport {
-  constructor(local) {
+  constructor(local, { watch = false } = {}) {
     this.local = local;
+    this.watch = watch;
     this.hostId = local.hostId;
     this.c = null;
     this.onMessage = null;
@@ -199,7 +244,7 @@ export class LocalTransport {
       throw err;
     }
     if (this._closed) throw new Error('closed');
-    this.c = this.local._connect(this);
+    this.c = this.local._connect(this, this.watch);
   }
 
   _ended(code, reason) {
