@@ -38,7 +38,7 @@ let devConfig = null;
 if (devFounding) {
   const { SITE } = await import(pathToFileURL(path.join(DIR, 'site-config.js')).href);
   const loopback = (u) => { try { return ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(u).hostname); } catch { return false; } };
-  const site = { ...SITE, worldFounding: true, relays: { own: SITE.relays?.own || [], reserve: (SITE.relays?.reserve || []).filter(loopback) } };
+  const site = { ...SITE, worldBlock1: null, worldFounding: true, relays: { own: SITE.relays?.own || [], reserve: (SITE.relays?.reserve || []).filter(loopback) } };
   // no relay left: the page would fall back to the public relays (siteRelays) with founding on; never
   if (!site.relays.own.length && !site.relays.reserve.length) { console.error('serve-site: --relay / --dev-founding on a build with no own relay and only public reserve relays: no relay at all for a test World (build without --no-own-relay)'); process.exit(1); }
   devConfig = `// served by scripts/serve-site.mjs (--relay / --dev-founding): a local TEST site of the World; never publish it\nexport const SITE = ${JSON.stringify(site, null, 2)};\n`;

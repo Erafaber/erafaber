@@ -267,8 +267,7 @@ them):
   first); `--ports A-B` changes the range (tests); `--port 0` any free port. All ports taken: exit 1
   with a message naming the range.
 - **Origin.** The WebSocket upgrade is refused (HTTP 403) unless `Origin` is one of the allowed
-  origins: `DEFAULT_ORIGINS` = `https://erafaber.pages.dev` (the expected Cloudflare Pages name; the
-  `deploy` delivery must confirm it or change it here), `--origin URL` (repeatable) and
+  origins: `DEFAULT_ORIGINS` = `https://erafaber.gmvale.workers.dev` (the published site, delivery `deploy`), `--origin URL` (repeatable) and
   `ERAFABER_ORIGINS` (comma list), plus, only with `--dev-origins`, `http(s)://localhost`,
   `127.0.0.1` and `[::1]` on any port. Development origins are off by default (until 2026-12-12 they
   were on, so any local web page, say another project's dev server or a notebook, could open the
@@ -2421,3 +2420,22 @@ time matters). Contract: `docs/plan/stage2.md` ("GameHost", "Tools", "The chain"
   subdomain (public, in every address) and lists where to put the printed address afterwards. The docs it
   named already point at `test/real/`; `cloud/test/relay-fixture.mjs`'s header still names the old files
   (not this delivery's file).
+
+### Published (delivery `deploy`, 2026-12-15)
+
+- **Address.** `https://erafaber.gmvale.workers.dev` (one Worker `erafaber`: the site and the relay at
+  `/relay`). It replaced the placeholder `erafaber.pages.dev` in `helper/link.js` `DEFAULT_ORIGINS`.
+- **Order of the founding.** (1) First `deploy` with `SITE.worldBlock1: null` and `worldFounding: false`:
+  the page only says the World is not founded, so nobody can found one. (2) `scripts/world-node.mjs
+  --relay wss://erafaber.gmvale.workers.dev/relay` (no `--test-*` flag, a throwaway key) found nobody
+  and wrote block 1 = `1bb4a218dca5c0c46792c0a946ddbbe0ec13a76194823286cbee2bd9ea27e89c`. (3) That
+  hash went into `client/site-config.js`, the site was rebuilt and published again. The founding node
+  keeps running until a player's tab holds the World; its land (land 1) belongs to the throwaway key.
+- **A dev or test site never carries the pin.** `build-site --dev-founding` and `serve-site --relay`
+  write `worldBlock1: null` whatever the source says: with the published World's pin in the source,
+  they would otherwise wait for the real World and never let a tab found a local one. The scenarios'
+  copies with a test seed clear the pin the same way before they found their own World.
+- **Checked after publishing** (`cloud/README.md`, checks 1 to 4): the headers and CSP, `/_headers`
+  404, the NIP-11 document, `measure-relays` (40/40 commands, 10/10 blocks, none refused, median
+  about 0.25 s). Checks 5 to 8 (browsers, forged address headers, a client that never reads, the
+  dashboard) are still to do.

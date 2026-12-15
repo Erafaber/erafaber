@@ -269,8 +269,7 @@ sees the player's key, and refuses anything that is not a known tool.
 
 - Ports: 47800, else the next free one up to 47809 (the page scans that range); `--port N` for
   exactly N (the player enters N in the panel), `--ports A-B` for another range.
-- Origins: the published site (`https://erafaber.pages.dev` in the code today; the `deploy`
-  delivery replaces it with the real `workers.dev` address),
+- Origins: the published site (`https://erafaber.gmvale.workers.dev`),
   `--origin URL` / `ERAFABER_ORIGINS`, and loopback development pages only with `--dev-origins`.
 - Link protocol v3 (JSON text frames; `client/link-crypto.js` is the one module both sides import
   for the protocol's numbers, the code, the key exchange and the sealed channel): helper → tab

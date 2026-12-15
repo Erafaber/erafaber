@@ -469,7 +469,7 @@ async function playAiWorld(r, engine, browser, x) {
     const siteP = path.join(x.tmp, `site-pinned-${engine}`);
     const cfgFile = path.join(x.copy, 'client/site-config.js');
     const cfgSrc = fs.readFileSync(cfgFile, 'utf8');
-    fs.writeFileSync(cfgFile, cfgSrc.replace(/worldBlock1:\s*null/, `worldBlock1: '${block1}'`));
+    fs.writeFileSync(cfgFile, cfgSrc.replace(/worldBlock1:\s*(null|'[0-9a-f]{64}')/, `worldBlock1: '${block1}'`));
     const bP = build(siteP, ['--reserve-relay', x.reserve.url, '--work-bits', String(BITS)], x.copy);
     fs.writeFileSync(cfgFile, cfgSrc);
     const sP = bP.status === 0 ? await siteOf(siteP) : null;
@@ -845,7 +845,8 @@ export async function run(ctx) {
     fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(x.copy, 'node_modules'), 'dir');
     const cfgFile = path.join(x.copy, 'client/site-config.js');
     const cfg = fs.readFileSync(cfgFile, 'utf8');
-    const cfg2 = cfg.replace(/(genesis:\s*\{\s*seed:\s*)\d+/, `$1${TEST_SEED}`);
+    const cfg2 = cfg.replace(/(genesis:\s*\{\s*seed:\s*)\d+/, `$1${TEST_SEED}`)
+      .replace(/worldBlock1:\s*'[0-9a-f]{64}'/, 'worldBlock1: null');   // a test World has no pin until this scenario founds it (the source holds the published World's)
     const hostFile = path.join(x.copy, 'client/world-host.js');
     const host = fs.readFileSync(hostFile, 'utf8');
     const host2 = host.replace(/founding: 'never',/, `founding: 'never', testOnly: ${JSON.stringify(TEST_ONLY)},`);

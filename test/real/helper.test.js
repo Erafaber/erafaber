@@ -222,8 +222,8 @@ test('Origin check: the published site, and loopback dev pages only with --dev-o
   assert.equal(originAllowed('http://localhost:4173', { dev: true }), true);
   assert.equal(originAllowed('https://127.0.0.1:8443', { dev: true }), true);
   assert.equal(originAllowed('http://[::1]:3000', { dev: true }), true);
-  for (const bad of [undefined, '', 'null', 'https://evil.example', 'https://erafaber.pages.dev.evil.example', 'http://localhost.evil.example',
-    'https://erafaber.pages.dev/path', 'http://192.168.1.5:4173', 'file://', 'chrome-extension://abc']) {
+  for (const bad of [undefined, '', 'null', 'https://evil.example', 'https://erafaber.gmvale.workers.dev.evil.example', 'http://localhost.evil.example',
+    'https://erafaber.gmvale.workers.dev/path', 'https://erafaber.pages.dev', 'https://erafaber.workers.dev', 'https://gmvale.workers.dev', 'http://192.168.1.5:4173', 'file://', 'chrome-extension://abc']) {
     assert.equal(originAllowed(bad, { dev: true }), false, String(bad));
   }
   assert.equal(originAllowed('https://play.example.org', { origins: ['https://play.example.org'] }), true);

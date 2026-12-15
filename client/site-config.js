@@ -36,7 +36,7 @@ export const SITE = {
     t0: 1767225600000,   // 2026-01-01T00:00:00Z
     rules: 'c808b471a7d2e70908ec1f64c49a9de61cf19879d1969778ea4bd5b8cd52618d',
   },
-  worldBlock1: null,
+  worldBlock1: '1bb4a218dca5c0c46792c0a946ddbbe0ec13a76194823286cbee2bd9ea27e89c',
   // worldFounding: the page offers "found the World" (with no pin only). false here and in a production
   // build; true only in a dev or test site (scripts/build-site.mjs --dev-founding, serve-site --relay,
   // npm run cloud:dev). With a pin nobody founds, whatever this says.

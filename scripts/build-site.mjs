@@ -98,9 +98,10 @@ for (const d of ['client', 'sim']) {
 const { SITE: SOURCE_SITE } = await import(new URL('../client/site-config.js', import.meta.url).href);
 const g = SOURCE_SITE.genesis;
 if (!g || !Number.isSafeInteger(g.seed) || !Number.isSafeInteger(g.t0) || !/^[0-9a-f]{64}$/.test(g.rules)) fail('client/site-config.js: bad genesis constants');
-// the pin of the World's block 1 (null until the World is founded): copied as it is
-const worldBlock1 = SOURCE_SITE.worldBlock1 ?? null;
-if (worldBlock1 !== null && !(typeof worldBlock1 === 'string' && /^[0-9a-f]{64}$/.test(worldBlock1))) fail('client/site-config.js: worldBlock1 is the hash of block 1 (64 hex) or null');
+// the pin of the World's block 1: copied as it is into a production build. A DEV/TEST site (--dev-founding)
+// gets none: it is a World of its own, founded by a tab, never the published World.
+const sourceBlock1 = SOURCE_SITE.worldBlock1 ?? null;
+if (sourceBlock1 !== null && !(typeof sourceBlock1 === 'string' && /^[0-9a-f]{64}$/.test(sourceBlock1))) fail('client/site-config.js: worldBlock1 is the hash of block 1 (64 hex) or null');
 // the relays: own first, then the public reserve
 const { DEFAULT_RELAYS } = await import(new URL('../client/relay-link.js', import.meta.url).href);
 const argList = (name) => process.argv.flatMap((a, i) => (a === name && process.argv[i + 1] ? [process.argv[i + 1]] : []));
@@ -114,6 +115,7 @@ const noOwn = process.argv.includes('--no-own-relay') || process.env.ERAFABER_OW
 if (noOwn && argList('--own-relay').length) fail('--no-own-relay and --own-relay exclude each other');
 // the dev/test switch: a tab may found the World (with no pin); the public reserve left out unless named
 const devFounding = process.argv.includes('--dev-founding') || process.env.ERAFABER_DEV_FOUNDING === '1';
+const worldBlock1 = devFounding ? null : sourceBlock1;
 const relays = {
   own: noOwn ? [] : pick(argList('--own-relay'), envList('ERAFABER_OWN_RELAYS'), SOURCE_SITE.relays?.own || [OWN_RELAY_PATH]),
   reserve: pick(argList('--reserve-relay'), envList('ERAFABER_RESERVE_RELAYS'), devFounding ? [] : (SOURCE_SITE.relays?.reserve || DEFAULT_RELAYS.reserve)),

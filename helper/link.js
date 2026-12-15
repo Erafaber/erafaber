@@ -48,8 +48,8 @@ export const PROTOCOL = LINK_PROTOCOL;
 export const DEFAULT_PORT = HELPER_PORT;
 export const PORT_COUNT = HELPER_PORT_COUNT;            // 47800..47809
 export const DEFAULT_PORTS = Array.from({ length: PORT_COUNT }, (_, i) => DEFAULT_PORT + i);
-/** The published site (the deploy delivery confirms it) — more with --origin / ERAFABER_ORIGINS. */
-export const DEFAULT_ORIGINS = ['https://erafaber.pages.dev'];
+/** The published site — more with --origin / ERAFABER_ORIGINS. */
+export const DEFAULT_ORIGINS = ['https://erafaber.gmvale.workers.dev'];
 
 export const LOCK_MS = 60_000;           // after MAX_WRONG wrong codes in a row pair refuses for this long
 export const MAX_TABS = 4;               // unpaired tab connections at once (the oldest gives way)

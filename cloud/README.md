@@ -64,11 +64,10 @@ The first `deploy` creates the Worker `erafaber`, its Durable Object namespace (
 SQLite-backed, storing nothing) and the address `https://erafaber.<your subdomain>.workers.dev`.
 Each later `deploy` uploads a new version (site and Worker together) and makes it live at once.
 
-**After the first `deploy`:** put the address it printed everywhere the old placeholder
-`https://erafaber.pages.dev` still stands, in one change (the `deploy` delivery): `helper/link.js`
-`DEFAULT_ORIGINS` (the helper accepts only the published site's pages), `test/real/helper.test.js`
-(the default origin it expects), the NOTES.md line about the helper's published origin, and
-`docs/plan/stage2.md` ("The AI helper"); then run the tests and publish again.
+**The published address is `https://erafaber.gmvale.workers.dev`** (first `deploy`, 2026-12-15). It stands in `helper/link.js`
+`DEFAULT_ORIGINS` (the helper accepts only the published site's pages), in the NOTES.md line about the
+helper's published origin and in `docs/plan/stage2.md` ("The AI helper"): if the address ever changes,
+change them in one change, run the tests and publish again.
 
 ### What to check after publishing
 

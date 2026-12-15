@@ -59,6 +59,7 @@ import { startDevRelay } from '../../dev-relay.mjs';
 import { startCloudDev } from '../../../cloud/dev.mjs';
 import { RELAY_PATH } from '../../../cloud/relay-config.js';
 import { DEFAULT_RELAYS } from '../../../client/relay-link.js';
+import { SITE as SOURCE_SITE } from '../../../client/site-config.js';
 import { TEST_PHASE_FACTS, WAITING_WHY, NOT_FOUNDED_WHY, WORLD_NODE, worldGenesis } from '../../../sim/world-node.js';
 import { worldPolicy, drawPlot } from '../../../sim/world-chain.js';
 import * as chainMod from '../../../sim/chain.js';
@@ -368,7 +369,7 @@ async function playWorld(r, engine, browser, x) {
     const siteP = path.join(x.tmp, `site-pinned-${engine}`);
     const cfgFile = path.join(x.copy, 'client/site-config.js');
     const cfgSrc = fs.readFileSync(cfgFile, 'utf8');
-    fs.writeFileSync(cfgFile, cfgSrc.replace(/worldBlock1:\s*null/, `worldBlock1: '${block1}'`));
+    fs.writeFileSync(cfgFile, cfgSrc.replace(/worldBlock1:\s*(null|'[0-9a-f]{64}')/, `worldBlock1: '${block1}'`));
     const bP = build(siteP, ['--reserve-relay', x.reserve.url, '--work-bits', String(BITS)], x.copy);
     fs.writeFileSync(cfgFile, cfgSrc);
     const sP = bP.status === 0 ? await siteOf(siteP) : null;
@@ -783,7 +784,7 @@ async function builds(r, x) {
   const dirD = path.join(x.tmp, 'site-default');
   const bD = build(dirD);
   const sD = bD.status === 0 ? await siteOf(dirD) : null;
-  r.ok('default build (production): worldFounding false, worldBlock1 = client/site-config.js\'s (null), the public reserve', bD.status === 0 && sD.worldFounding === false && sD.worldBlock1 === null
+  r.ok('default build (production): worldFounding false, worldBlock1 = client/site-config.js\'s (the published World\'s pin, or null before the founding), the public reserve', bD.status === 0 && sD.worldFounding === false && sD.worldBlock1 === (SOURCE_SITE.worldBlock1 ?? null)
     && JSON.stringify(sD.relays) === JSON.stringify({ own: [RELAY_PATH], reserve: [...DEFAULT_RELAYS.reserve] }), bD.stderr.slice(0, 300) || { founding: sD?.worldFounding, relays: sD?.relays });
   if (bD.status === 0) r.ok('default build: connect-src = \'self\' + the reserve hosts + the helper (unchanged)', sameSet(connectSrc(headersCsp(dirD)), ["'self'", ...DEFAULT_RELAYS.reserve.map(originOf), ...HELPER]), connectSrc(headersCsp(dirD)));
   // --dev-founding with no relay named: the public reserve left out (and its hosts from the CSP)
@@ -824,7 +825,8 @@ export async function run(ctx) {
     fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(x.copy, 'node_modules'), 'dir');
     const cfgFile = path.join(x.copy, 'client/site-config.js');
     const cfg = fs.readFileSync(cfgFile, 'utf8');
-    const cfg2 = cfg.replace(/(genesis:\s*\{\s*seed:\s*)\d+/, `$1${TEST_SEED}`);
+    const cfg2 = cfg.replace(/(genesis:\s*\{\s*seed:\s*)\d+/, `$1${TEST_SEED}`)
+      .replace(/worldBlock1:\s*'[0-9a-f]{64}'/, 'worldBlock1: null');   // a test World has no pin until this scenario founds it (the source holds the published World's)
     const hostFile = path.join(x.copy, 'client/world-host.js');
     const host = fs.readFileSync(hostFile, 'utf8');
     const host2 = host.replace(/founding: 'never',/, `founding: 'never', testOnly: ${JSON.stringify(TEST_ONLY)},`);
