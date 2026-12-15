@@ -219,7 +219,7 @@ const net = new Net({
     updatePile();
     if (!joined) {
       joined = true;
-      hud.hideLogin();
+      hud.hideLogin({ watching });
       worldPanel?.setBig(false);
       w3d.zoom = w3d.zoomTarget = watching ? 70 : 32;
       if (watching) w3d.lookAt(96, 96, true);
@@ -228,6 +228,7 @@ const net = new Net({
     if (watching) return;
     if (!homed) {
       homed = true;
+      hud.helpOnce();   // a spectator who now plays its land: "How to play" (it was not shown while watching)
       w3d.zoom = w3d.zoomTarget = 32;
       goHome(true);
       hud.toast(MODE === 'static' ? 'Welcome to the World! This is your land. Select your settlers and right-click a tree to gather.' : 'Welcome! This is your land. Select your settlers and right-click a tree to gather.');
@@ -315,6 +316,7 @@ if (MODE !== 'server') {
     setPort: (n) => savedPort.set(n),
     port: savedPort.get(),
   });
+  aiLink.onCall = (c) => hud.renderAiActivity(c);
   hud.renderAiLink(aiLink.view());
 }
 

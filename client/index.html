@@ -57,6 +57,9 @@
       <button class="tb" data-tab="market" data-testid="btn-market">Market <span id="market-count" class="pill hidden">0</span></button>
       <span class="tb-sep"></span>
       <button id="btn-ai" class="btn btn-accent" data-testid="btn-connect-ai">✦ Connect my AI</button>
+      <!-- while an AI is linked: what it did last (live), and Unlink in one click (client/hud.js renderAiActivity) -->
+      <span id="ai-activity" class="ai-activity hidden" data-testid="ai-activity" data-tool="" title="The last game tool your AI used">AI: no call yet</span>
+      <button id="ai-quick-unlink" class="tb ai-quick-unlink hidden" data-testid="ai-quick-unlink" title="Unlink your AI now: its game tools fail until you link it again">Unlink</button>
       <button id="btn-help" class="tb" data-testid="btn-help" title="How to play">?</button>
     </div>
     <div id="mode-hint" class="hidden"></div>

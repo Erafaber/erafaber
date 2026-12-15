@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { World } from '../sim/world.js';
-import { GameHost, DEFAULT_LIMITS } from '../sim/host.js';
+import { GameHost, DEFAULT_LIMITS, retryWait } from '../sim/host.js';
 import { createAuth, toHex, joinText } from '../sim/auth.js';
 
 const HOST = 'h.test:3000';   // the name the signing host answers to in these tests
@@ -386,6 +386,40 @@ test('tool calls run through callTool for the connection\'s player, with a per-p
   host.advance(CONFIG.TICK_HZ);
   a.send({ t: 'tool', id: 'later', name: 'market_list' });
   assert.equal(a.last('toolResult').ok, true);
+});
+
+test('every rate refusal of the tool bucket names the wait, rounded up to 0.1 s; with `clock` the windows run on it while the world stands still', async () => {
+  assert.deepEqual(retryWait(1), { ms: 100, text: '0.1 s' });
+  assert.deepEqual(retryWait(0), { ms: 100, text: '0.1 s' });
+  assert.deepEqual(retryWait(101), { ms: 200, text: '0.2 s' });
+  assert.deepEqual(retryWait(2000), { ms: 2000, text: '2.0 s' });
+  let t = 1000;   // seconds of a real-time clock; the world never ticks in this test
+  const { world, host } = setup({ clock: () => t });
+  const a = await joined(host, 'Ana');
+  const time0 = world.time;
+  const answers = [];
+  for (let i = 0; i < DEFAULT_LIMITS.toolBurst + 3; i++) { a.send({ t: 'tool', id: i, name: 'market_list' }); answers.push(a.last('toolResult')); }
+  const refused = answers.filter((r) => !r.ok);
+  assert.equal(refused.length, 3, 'the burst, then refused');
+  for (const r of refused) {
+    const m = /^Rate limit: .* wait (\d+\.\d) s, then send it again/.exec(r.error);
+    assert.ok(m, r.error);
+    assert.ok(Number(m[1]) >= 0.1 && Number(m[1]) <= 1 / DEFAULT_LIMITS.toolsPerSecond + 1e-9, `one call's refill: ${m[1]} s`);
+  }
+  // the clock moves, the world does not (a World tab held while it catches up): the bucket refills
+  t += 1 / DEFAULT_LIMITS.toolsPerSecond;
+  a.send({ t: 'tool', id: 'later', name: 'market_list' });
+  assert.equal(a.last('toolResult').ok, true, 'refilled on the clock');
+  // the message window too: 3 x 50 messages over three seconds of the clock, none dropped
+  const before = a.of('error').length;
+  for (let s2 = 0; s2 < 3; s2++) {
+    t += 1;
+    for (let i = 0; i < 50; i++) a.send({ t: 'chat', text: '' });   // empty chat: no answer, but counted
+    a.send({ t: 'no_such_message' });
+  }
+  a.send({ t: 'craft', recipe: 'plank' });
+  assert.ok(a.of('error').length > before, 'a command after 150 messages is still answered (an error: no workbench)');
+  assert.equal(world.time, time0, 'the world did not move');
 });
 
 test('dispose stops forwarding world events', async () => {

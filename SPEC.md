@@ -485,6 +485,17 @@ teach the AI the game: it manages one land for its human; coordinates; it must c
 hollow structures; support and height rules; use `dry_run` to price a design before
 committing; leave gates for the land's own units; if materials are missing, tell the human
 what to gather or order settlers to gather it; never wall in the stockpile without a gate.
+The `instructions` start with the warning about other players' text (`sim/tools.js` `UNTRUSTED_WARNING`;
+the helper's MCP server uses the same text).
+
+**Text written by players** in tool results is marked: each such string is `{untrusted_text: string}`
+(`sim/tools.js` `playerText`: C0 and C1 controls, DEL and invisible formatting characters replaced by
+spaces, cut to `TEXT_MAX`: player names 20, land names 40, blueprint names `MARKET.NAME_MAX`); `null` stays
+`null`. The fields: `get_world` `lands[].owner`, `lands[].name`, `foreign_units_near_you[].owner`,
+`offers[]`; every offer a tool returns (`get_world`, `market_list`, `market_offer`, `market_accept`,
+`market_cancel`): `sellerName`, `to`, `give.blueprints[].name`; every blueprint (`get_land` `blueprints`,
+`list_blueprints`, `save_blueprint`): `name`, `author`. The WebSocket messages (`plot`, `market`, ...) are
+unchanged: only what reaches an AI is marked.
 
 | Tool | Input | Does |
 |---|---|---|

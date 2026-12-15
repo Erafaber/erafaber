@@ -31,7 +31,9 @@ export class GameHost {
   // world: a World. auth: see sim/auth.js (null = accept any join, for tests).
   // hostIds: required with auth: the names this host answers to, as clients sign them
   // (array, or a function returning one). limits: { maxMsgPerSecond, ... }.  log(text): optional.
-  constructor({ world, auth = null, hostIds = null, limits = {}, log = null })
+  // clock(): optional, seconds, the clock of the rate windows (default world.time; delivery pre-publish-fixes:
+  // the World's tab gives real time, its world stands still while the tab is held or hears no block)
+  constructor({ world, auth = null, hostIds = null, limits = {}, log = null, clock = null })
 
   // A connection is anything that can deliver JSON messages to one client.
   // send(msg) delivers a message object to that client; close(code, reason) drops it.
@@ -41,8 +43,9 @@ export class GameHost {
   closed(connId)                                 // the client went away
 
   advance(ticks = 1)                             // world.tick() `ticks` times, then flush outgoing messages
-  // The caller owns real time: it calls advance() from its own loop. GameHost never uses a clock.
+  // The caller owns real time: it calls advance() from its own loop. GameHost never reads a clock of its own.
 }
+export function retryWait(ms) → {ms, text}      // a wait an AI can obey: rounded up to 0.1 s, at least 0.1 s
 ```
 
 - The client/host protocol is the WebSocket protocol in `SPEC.md`, unchanged, plus:
@@ -53,7 +56,10 @@ export class GameHost {
   - `welcome.you` carries `aiSecret`: a random secret for this player, used as the bearer
     token of the Node server's HTTP MCP endpoint. Never sent to anyone else.
 - `GameHost` keeps the per-connection rate limits and validation that `index.js` has today.
-  Per-IP limits stay in `server/index.js` (they need the socket).
+  Per-IP limits stay in `server/index.js` (they need the socket). Every rate refusal an AI can get says
+  how long to wait (`retryWait`): GameHost's tool bucket, the helper's own bucket and calls in flight
+  (`helper/link.js`), the page's calls in flight (`client/ai-link.js`), the World's share and its calls
+  waiting (`sim/world-node.js`).
 
 ## Tools (`sim/tools.js`)
 
@@ -64,7 +70,9 @@ export function callTool(world, playerId, name, args)   // → result; throws Er
 ```
 
 The handlers are today's `mcp.js` tool bodies (including `analyze`, `worldOverview`,
-`needsReport`). Argument *shapes* are validated where zod is available
+`needsReport`). Text written by players reaches the AI marked, bounded and cleaned:
+`{untrusted_text}` (`playerText`, `TEXT_MAX`; the fields: `SPEC.md` "MCP"), and `INSTRUCTIONS` starts
+with `UNTRUSTED_WARNING` (both MCP servers). Argument *shapes* are validated where zod is available
 (`server/tool-schemas.js`, used by `server/mcp.js` and by `helper/`); the handlers and the
 `World` validate values, as they do today.
 
@@ -348,6 +356,7 @@ class ChainNode extends Emitter {
   receiveBlock(block) → {ok, error?, alarm?}   // follower: checked, re-run, alarm on a state mismatch
   adoptBranch(forkHeight, blocks, {onBlock?, onApplied?}) → {ok, discardedTicks, ...}   // move to the winning branch (onBlock(block, seqs) after each re-run block)
   onApplied = (entry, {ok, result | error}) => ...   // read only: after each land command this node applies (keeper) or re-runs (ai-in-world)
+  onSigned = ({c, s}) => ...      // read only: one of this node's own commands (submit) is signed, before it is sent or applied (pre-publish-fixes)
   setKeeper(keeper | null)       // the keeper changes; a follower keeps re-running blocks
   scheduleUpgrade(v)             // a solo chain switches rules at its next block
   exportChain() / headData()
@@ -777,18 +786,23 @@ savedBlock1(store.loaded) → hash | null    // the block 1 a saved chain descen
   is `submit` whose caller waits: the result, or the command's error, is the one recorded for it in the first
   block of this node's chain that holds it, as this node computed it by applying it (keeper) or re-running
   that block (follower): `ChainNode.onApplied`, read only, nothing added to the chain, the same on every
-  node. Matched by the land's sequence number and the command's signature; answered once. A command no block
-  kept (a keeper change: resent as before; a move to another branch, and a frozen keeper's dropped open block:
-  its own commands of the discarded blocks, open and unsealed ones included, and those on their way go back
-  to `out`, are resent, and the next command is numbered after them) is still answered once, from the block
-  that holds it; one whose number another command took, or that a later command of the land overtook, or that
+  node. Matched by the land's sequence number and the command's signature (known from `ChainNode.onSigned`
+  before the command is sent or applied: an entry under its number with any other signature, or held before
+  its own was signed, answers "not applied"); answered once. A command no block kept (a keeper change: resent
+  as before; a move to another branch, and a frozen keeper's dropped open block: its own commands of the
+  discarded blocks, open and unsealed ones included, those on their way, and those signed or applied while
+  the move is awaited, go back to `out`, are resent, and the next command is numbered after every one of
+  them) is still answered once, from the block that holds it; one whose number another command took, or that a later command of the land overtook, or that
   expired, is answered "not applied". Bounded by `ANSWER_MS` (20 s: "it may still be applied"); a chain object
   replaced (start over, snapshot, take-back) or a stop answers what waits ("whether it was applied is not
   known"). Refused at once (`callRefusal`, `callProblem`): no World here (looking, waiting, syncing, stopped),
   catching up (held), no land (spectator), a command over `MAX_COMMAND_CHARS`, and, for kind `tool` (only the
   AI sends tool calls), beyond `AI_SHARE` (calls 8 at once and 4 a second, arguments 256 KiB at once and 128
   KiB a second; the error gives the time to wait): the player's own commands never wait behind the AI's,
-  which stay well under the relay link's sending pace and the chain's per-land budget.
+  which stay well under the relay link's sending pace and the chain's per-land budget. The keeper hands a
+  land's commands to its chain in sequence order, waiting `GAP_WAIT_MS` only for a number it has neither
+  applied nor already handed on (being checked, or in the chain's inbox): calls sent together are answered
+  together, from one block.
 - **Test-only speed-ups** (`testOnly`): a shorter term, land interval and waits (`one-world` added
   `snapEveryMs` and `snapPerAskerMs`, the snapshot budgets, and `frozenMs`, FROZEN_MS, so the tests that wait
   on them end far from their limits). They change the chain's
@@ -867,7 +881,9 @@ store.loaded / commit(op) / flush() / close() / setAside(why) / asides() / takeB
   read-only tool, a command goes to `node.submit` (refused while the tab is held: "catching up"); since
   `ai-in-world` a tool call that may change the land and an order go to `node.call` and are answered from the
   block that holds them (keeper or follower), a read-only tool sends no command and answers from the tab's
-  World unless the tab has no World, no land or is held (then the reason, at once). When the
+  World unless the tab has no World, no land or is held (then the reason, at once: the worker answers such a
+  tool call itself, `receiveFromPage`, before the GameHost, whose rate windows run on real time, `clock`, so a
+  held tab or one that hears no block never runs out of them; delivery `pre-publish-fixes`). When the
   node's chain object changes (a snapshot followed, a start over, a World taken back) the GameHost is made
   again and the page's connections are closed with 4001 and reconnect. A player with no land watches: a
   `watch` connection gets the World's static state, state frames, public events and the chain height, never
@@ -913,6 +929,10 @@ store.loaded / commit(op) / flush() / close() / setAside(why) / asides() / takeB
   reconnects) and a move between watching and playing: calls in flight are answered at once with a retryable
   error (`AiLink.hostDown`), calls made while there is no game connection are told why (`callRefusal`),
   a watcher's connection answers every tool call with the reason. Sizes of the largest call (200 parts):
-  `NOTES.md` "The AI in the World".
+  `NOTES.md` "The AI in the World". While an AI is linked the toolbar shows its last tool call and how long
+  ago (`ai-activity`, updated each second) and an Unlink in one click (`ai-quick-unlink`).
+- **A follower's units move smoothly**: its page gets one state frame a block; `client/units.js` draws frames
+  that come about a block apart that much later and walks each unit from its place at one block to its place
+  at the next (the state at each block is the chain's; only the drawing between is interpolated).
 - **A solo world saved by an earlier site** stays in this browser untouched (database `erafaber-worlds`); the
   join screen says so and offers it as a file (`solo-download`). Nothing deletes it.

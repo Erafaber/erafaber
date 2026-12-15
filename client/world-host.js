@@ -79,7 +79,7 @@ if (IN_WORKER) self.onmessage = (ev) => {
         const x = conns.get(m.c);
         if (x?.kind === 'watch') { watchMessage(m.c, m.data); return; }
         if (!x || x.kind !== 'player' || !host) return;
-        const p = host.receive(x.id, typeof m.data === 'string' ? m.data : '');
+        const p = receiveFromPage(host, x.id, typeof m.data === 'string' ? m.data : '', node, (out) => post({ k: 'msg', c: m.c, data: out }));
         if (p) p.catch((err) => log(`message: ${err && err.message}`));
         break;
       }
@@ -338,12 +338,33 @@ function watchMessage(c, data) {
 
 /** The answer to what a watcher sent (data: the raw text), from info(): a toolResult refusal for a tool call, else null. */
 export function watchAnswer(data, info) {
-  if (typeof data !== 'string' || data.length > 200000 || !data.startsWith('{"t":"tool"')) return null;
+  return refusalAnswer(data, callRefusal(info && info.land ? { ...info, land: null } : info));
+}
+
+/** A tool call (data: the raw text) refused with `why` ({message}): the toolResult text; null for any other message. */
+function refusalAnswer(data, why) {
+  if (!why || typeof data !== 'string' || data.length > 200000 || !data.startsWith('{"t":"tool"')) return null;
   let msg;
   try { msg = JSON.parse(data); } catch { return null; }
+  if (!msg || typeof msg !== 'object') return null;
   const id = (typeof msg.id === 'string' && msg.id.length <= 64) || Number.isFinite(msg.id) ? msg.id : null;
-  const why = callRefusal(info && info.land ? { ...info, land: null } : info);
   return JSON.stringify({ t: 'toolResult', id, ok: false, error: why.message });
+}
+
+/**
+ * A message of the page's player connection (data: the raw text) to its GameHost. A tool call while the
+ * node refuses every call (callRefusal: held while it catches up, or no World or no land here) is answered
+ * at once with that reason (reply(text)) and never reaches the GameHost: its rate windows would count it,
+ * and the AI polling a held tab would use them up (BACKLOG "a held tab's tool calls run into GameHost's
+ * frozen rate windows"; the GameHost's windows also run on real time, `clock` in syncHost). → what
+ * host.receive returns.
+ */
+export function receiveFromPage(h, id, data, n, reply) {
+  if (typeof data === 'string' && data.startsWith('{"t":"tool"')) {
+    const out = refusalAnswer(data, n ? n.callProblem('touch') : callRefusal(null));
+    if (out) { reply(out); return undefined; }
+  }
+  return h.receive(id, data);
 }
 
 /** The node's chain object changed (or went): every page connection starts again on the new one. */
@@ -369,6 +390,8 @@ function syncHost() {
     random: (buf) => crypto.getRandomValues(buf),
     log: (...a) => log(`[host] ${a.map((x) => (x && x.message) || String(x)).join(' ')}`),
     ledger,
+    // its rate windows on real time: the World's time stands still while this tab is held or hears no block
+    clock: () => performance.now() / 1000,
   });
   watchers = new Watchers(chain);
 }
@@ -423,7 +446,7 @@ async function startOver() {
   const r = await node.startOver();
   infoDirty = true;
   await refreshAsides();
-  return r.ok ? { ok: true, why: 'this tab set its chain aside (kept in this browser) and joins the World again like a new tab' } : r;
+  return r.ok ? { ok: true, why: 'this tab put its copy of the World aside (kept in this browser) and joins again like a new tab' } : r;
 }
 
 /** "Found the World" (no pin, a site whose configuration allows it). → {ok, why, block1?} */
@@ -452,5 +475,5 @@ async function takeBack() {
   try { r = await store.takeBack(a.id); } catch (err) { r = { ok: false, why: `The World could not be taken back: ${err.message}` }; }
   await startNode();
   syncHost();
-  return r.ok ? { ok: true, why: `Your World is back (block ${a.height}): this tab continues it as a returning tab.`, height: a.height } : r;
+  return r.ok ? { ok: true, why: 'Your World is back: this tab goes on from it.', height: a.height } : r;
 }

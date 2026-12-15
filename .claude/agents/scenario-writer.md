@@ -23,7 +23,10 @@ pages only through `data-testid`, never visible text.
   you are working on is engine-specific; reproduce a failure with a throwaway script of the failing
   step rather than the whole scenario.
   When you are done, run once more, in both engines (no `--engine`), the scenarios you added or
-  changed together with the ones that exercise the delivered files, and the test files you touched. Do not run the full
+  changed together with the ones that exercise the delivered files, and the test files you touched:
+  one `--only a,b,c` call (the runner schedules them in parallel; two calls in sequence cost
+  733 s in `pre-publish-fixes`), once (no second final run unless you changed a file after it).
+  A scheduling experiment (a lock in `run.mjs`) takes at most two runs per setting. Do not run the full
   `npm run verify`, `npm test` or `npm run test:real`: the launching session runs each once before
   the commit and it is the final gate for `passes`. A
   scenario waits on conditions, never on fixed sleeps, and no longer than what it checks needs.

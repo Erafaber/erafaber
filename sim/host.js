@@ -5,7 +5,9 @@
 //
 // Portable: no Node, no DOM, no clock. Time limits (message rate, chat pace, join timeout, join
 // and tool rates) are measured in game time (world.time), which the caller advances in real time
-// through advance(). Join nonces come from an injected random source (default WebCrypto's
+// through advance(); a caller whose world can stand still while its connections stay open (the
+// World's tab: held while it catches up, or a follower with no blocks) gives `clock` instead, a
+// real-time clock in seconds for the rate windows (message rate, chat pace, tool and join rates). Join nonces come from an injected random source (default WebCrypto's
 // getRandomValues, present in Node and browsers). Per-address limits that need the socket
 // (connections and new players per IP) stay with the caller, through the optional `gate`.
 import { RULES } from './rules.js';
@@ -30,6 +32,16 @@ export const DEFAULT_LIMITS = {
   toolsPerSecond: 10,        // ... and refill rate
   keyframeS: 10,             // a full state frame every this many seconds
 };
+
+/**
+ * A wait an AI can obey (every rate refusal it can get says one: GameHost, the helper, the World's share):
+ * ms rounded UP to a tenth of a second, at least 0.1 s. → {ms, text} ('0.3 s'); ms is what retryMs says.
+ * Rounded down or to the nearest, "wait 0.0 s" made an obedient AI retry at once and be refused again.
+ */
+export function retryWait(ms) {
+  const r = Math.max(100, Math.ceil((Number(ms) || 0) / 100) * 100);
+  return { ms: r, text: `${(r / 1000).toFixed(1)} s` };
+}
 
 /** Error message for the player: world and market errors are already written for players. */
 export const playerMessage = (e) => String(e?.message || 'Something went wrong.');
@@ -75,8 +87,12 @@ export class GameHost {
    *   player makes (join, WebSocket commands, tool calls, going offline) goes through it as a
    *   signed command of the land, recorded in a block, and advance() steps the chain. Players
    *   need a public key. Without a ledger (the Node development host) commands act directly.
+   * clock(): optional, seconds: the clock of the rate windows (default world.time, game time). The
+   *   World's tab gives real time: its world stands still while the tab is held or has no blocks, and
+   *   windows on game time then never refill (every message dropped from the 60th, every tool call
+   *   refused from the 20th). The join timeout stays on game time.
    */
-  constructor({ world, auth = null, limits = {}, log = null, gate = null, random = null, hostIds = null, ledger = null }) {
+  constructor({ world, auth = null, limits = {}, log = null, gate = null, random = null, hostIds = null, ledger = null, clock = null }) {
     if (!world) throw new Error('GameHost needs a world');
     if (auth && !(Array.isArray(hostIds) || typeof hostIds === 'function')) throw new Error('GameHost: auth needs hostIds (the names this host answers to)');
     this.hostIds = hostIds;
@@ -87,6 +103,7 @@ export class GameHost {
     this.log = typeof log === 'function' ? log : (...a) => console.error(...a);
     this.gate = gate;
     this.random = random || defaultRandom;
+    this._clock = typeof clock === 'function' ? clock : () => this.world.time;
     this.conns = new Map();        // connId -> connection record
     this.byPlayer = new Map();     // playerId -> connection record (one connection per player)
     this._nextConn = 0;
@@ -165,7 +182,7 @@ export class GameHost {
       id, sendFn: send, closeFn: close, remote,
       player: null, joining: false, closing: false, gone: false,
       nonce: this._newNonce(), openedAt: now,
-      winStart: now, winCount: 0, lastChat: -Infinity,
+      winStart: this._clock(), winCount: 0, lastChat: -Infinity,
     };
     this.conns.set(id, c);
     this._send(c, { t: 'hello', nonce: c.nonce });
@@ -181,7 +198,7 @@ export class GameHost {
     const c = this.conns.get(connId);
     if (!c || c.closing) return undefined;
     const L = this.limits;
-    const now = this.world.time;
+    const now = this._clock();
     if (now - c.winStart >= 1) { c.winStart = now; c.winCount = 0; }   // fixed 1 s window: O(1) per message
     c.winCount++;
     if (c.winCount > L.floodPerSecond) {
@@ -256,10 +273,11 @@ export class GameHost {
     for (const c of this.conns.values()) {
       if (!c.player && !c.joining && !c.closing && now - c.openedAt >= this.limits.joinTimeoutS) this._close(c, 1008, 'join timeout');
     }
-    if (now - this._sweepAt >= 60) {
-      this._sweepAt = now;
-      this._keyJoins.sweep(now);
-      for (const [pid, b] of this._toolBuckets) if (now - b.at > 10) this._toolBuckets.delete(pid);
+    const rt = this._clock();
+    if (rt - this._sweepAt >= 60) {
+      this._sweepAt = rt;
+      this._keyJoins.sweep(rt);
+      for (const [pid, b] of this._toolBuckets) if (rt - b.at > 10) this._toolBuckets.delete(pid);
     }
     if (this.byPlayer.size) this._broadcast(this.encoder.next(this.world.dynamicState()));
     else this.encoder.last.clear();   // nobody listening: the next one to join gets the full frame
@@ -336,7 +354,7 @@ export class GameHost {
         pub = msg.pub;
       }
       const world = this.world;
-      const now = world.time;
+      const now = this._clock();
       // an old save's player is claimed only with its old token (names are public), never by name
       const legacyToken = pub && typeof msg.legacyToken === 'string' && msg.legacyToken.length <= 200 ? msg.legacyToken : null;
       const isNew = !(pub && (world.getPlayerByPub(pub) || (legacyToken !== null && world.findClaimable(legacyToken))));
@@ -390,23 +408,26 @@ export class GameHost {
     if (this.ledger) this._send(c, { t: 'chain', ...this._chainStatus() });
   }
 
+  /** One call from the player's tool bucket: → 0 (taken), or the ms until one is there again. */
   _takeTool(playerId, now) {
     const L = this.limits;
     let b = this._toolBuckets.get(playerId);
     if (!b) { b = { tokens: L.toolBurst, at: now }; this._toolBuckets.set(playerId, b); }
-    b.tokens = Math.min(L.toolBurst, b.tokens + (now - b.at) * L.toolsPerSecond);
+    b.tokens = Math.min(L.toolBurst, b.tokens + Math.max(0, now - b.at) * L.toolsPerSecond);
     b.at = now;
-    if (b.tokens < 1) return false;
+    if (b.tokens < 1) return Math.max(1, Math.ceil(((1 - b.tokens) / L.toolsPerSecond) * 1000));
     b.tokens -= 1;
-    return true;
+    return 0;
   }
 
   /** {t:'tool', id, name, args} → {t:'toolResult', id, ok, result | error} for the connection's player. */
   _tool(c, msg) {
     const id = (typeof msg.id === 'string' && msg.id.length <= 64) || Number.isFinite(msg.id) ? msg.id : null;
     const pid = c.player.id;
-    if (!this._takeTool(pid, this.world.time)) {
-      this._send(c, { t: 'toolResult', id, ok: false, error: `Rate limit: at most ${this.limits.toolsPerSecond} tool calls per second. Wait a moment, then use fewer, larger calls (place_parts takes up to 200 parts).` });
+    const waitMs = this._takeTool(pid, this._clock());
+    if (waitMs) {
+      const w = retryWait(waitMs);
+      this._send(c, { t: 'toolResult', id, ok: false, error: `Rate limit: at most ${this.limits.toolsPerSecond} tool calls per second (${this.limits.toolBurst} at once). Nothing was done: wait ${w.text}, then send it again (fewer, larger calls are better: place_parts takes up to 200 parts).` });
       return;
     }
     if (this.ledger) return this._ledgerTool(c, id, msg);

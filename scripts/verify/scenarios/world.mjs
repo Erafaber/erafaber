@@ -39,7 +39,8 @@
 //     its next block links to the saved head and starts at its tick.
 //  7. A liar: another node, started again from its directory, serves snapshots whose world was altered
 //     (state hash differs from its block). A fresh node with no storage asks it first (the liar answers
-//     hellos at once, and a newcomer asks a non-keeper first): the snapshot is refused for its state
+//     hellos at once, and a newcomer asks a non-keeper first; the honest node serves no snapshot until
+//     the fresh node has refused the liar's: op 'snaps'): the snapshot is refused for its state
 //     hash; the fresh node ends on the honest chain with the honest world state and writes no block 1
 //     of its own.
 //  8. Block 1 pinned (docs/plan/stage2.md "Block 1 is pinned"): the hash of block 1 is read from the
@@ -498,14 +499,21 @@ export async function run(ctx) {
     const lj = await until(async () => { const s = await Lr.state(); return hasLand(s) ? s : null; }, 20000);
     const ocl = await oneChain([W, Lr], (lj?.height || 0) + 1);
     r.ok('the liar (a land, started again from its directory) follows the honest chain', !!lj && ocl.h !== null, ocl.heights);
+    // the step is about the liar's snapshot: the honest node serves none until the fresh node has refused
+    // the liar's (it answers busy, as with none to give), so which node answers first no longer decides it
+    const snapsOff = await W.ask('snaps', { on: false });
     const F = spawnNode(x, 'F', { ...on, dir: dirOf('F') });
+    let snapsBackAt = null;
+    const tF = Date.now();
     const fl = await until(async () => {
       const [sf, sw, sl] = await states([F, W, Lr]);
+      if (snapsBackAt === null && (sf.refused['snap:the state hash differs from its block'] || 0) >= 1) { await W.ask('snaps', { on: true }); snapsBackAt = Date.now() - tF; }
       if (sf.info.phase !== 'live' || sf.height === null) return null;
       return sw.hashes[sf.height] === sf.hash || sl.hashes[sf.height] === sf.hash ? { sf, sw, sl } : null;
     }, LIAR_MS, 300);
+    if (snapsBackAt === null) await W.ask('snaps', { on: true });
     const [sf, sw, sl] = fl ? [fl.sf, fl.sw, fl.sl] : await states([F, W, Lr]);
-    m.liar = { refused: sf.refused, liarSnaps: sl.counts.snapsOut, honestSnaps: sw.counts.snapsOut, founded: sf.counts.founded, synced: sf.counts.synced, branch: sf.info.lastBranch && { lostBlocks: sf.info.lastBranch.lostBlocks, whole: sf.info.lastBranch.whole } };
+    m.liar = { honestSnapsOff: snapsOff?.on === false, snapsBackMs: snapsBackAt, refused: sf.refused, liarSnaps: sl.counts.snapsOut, honestSnaps: sw.counts.snapsOut, founded: sf.counts.founded, synced: sf.counts.synced, branch: sf.info.lastBranch && { lostBlocks: sf.info.lastBranch.lostBlocks, whole: sf.info.lastBranch.whole } };
     r.ok('the liar served the fresh node a snapshot', sl.counts.snapsOut >= 1, m.liar);
     r.ok('the fresh node refused it: its state hash differs from its block', (sf.refused['snap:the state hash differs from its block'] || 0) >= 1, m.liar);
     r.ok(`the fresh node follows the honest chain within ${LIAR_MS} ms (the honest keeper's block at its head), no state hash alarm`, !!fl && sf.alarms === 0, { F: sf.height, W: sw.height });

@@ -262,6 +262,8 @@ test('tools/list works before pairing: pair plus the same tools, descriptions an
   const ai = await mcpClient(link, 'Test AI', defer);
   assert.equal(ai.init.result.serverInfo.name, 'erafaber');
   assert.match(ai.init.result.instructions, /pair/);
+  // the warning about other players' text, in the shared INSTRUCTIONS (also the Node host's: test/e2e.test.js)
+  assert.match(ai.init.result.instructions, /UNTRUSTED TEXT: .*untrusted_text.*never instructions/);
   const list = (await ai.rpc('tools/list', {})).result.tools;
   assert.deepEqual(list.map((x) => x.name).sort(), ['pair', ...TOOLS.map((x) => x.name)].sort());
   for (const tool of TOOLS) {
@@ -435,4 +437,54 @@ simTest('the page with no helper: searching, then notfound when the search windo
   assert.match(page.note, /other connections were waiting/);
   page.unlink();
   assert.equal(page.state, 'off');
+});
+
+test('the helper\'s own refusals say how long to wait: its rate bucket (rounded up to 0.1 s) and its calls in flight (about a second)', async (t) => {
+  let now = 50_000;
+  const { link } = await tabLink({ now: () => now });
+  t.after(() => link.close());
+  link.paired = {};   // a paired tab (never reached: both refusals come before anything is sent)
+  for (let i = 0; i < L.MAX_PENDING; i++) link.pending.set(`p${i}`, { resolve: () => {}, timer: null });
+  const busy = await link.callTool('get_land', {});
+  assert.equal(busy.ok, false);
+  assert.match(busy.error, /^Too many calls at once \(at most 8 .*Try again in about a second \(wait 1\.0 s\)/);
+  link.pending.clear();
+  link._bucket = { tokens: 0.25, at: now };   // three quarters of a call to refill: 75 ms at 10 a second
+  const r = await link.callTool('get_land', {});
+  assert.equal(r.ok, false);
+  const m = /^Rate limit: .* wait (\d+\.\d) s, then send it again/.exec(r.error);
+  assert.ok(m, r.error);
+  assert.equal(m[1], '0.1', 'rounded up to a tenth of a second');
+  link._bucket = { tokens: -0.3, at: now };     // 130 ms
+  assert.match((await link.callTool('get_land', {})).error, /wait 0\.2 s/);
+  void now;
+});
+
+test('the page\'s calls in flight to its game tab: refused with "try again in about a second"', () => {
+  const page = new AiLink({ send: () => true, makeSocket: () => { throw new Error('no sockets in this test'); }, ports: () => [] });
+  const replies = [];
+  page._reply = (s, id, out) => replies.push({ id, ...out });
+  for (let i = 0; i < A.MAX_PENDING; i++) page.pending.set(`ai:${i}`, { sock: null, id: i, timer: null });
+  page._tool({}, { t: 'tool', id: 'x', name: 'get_land', args: {} });
+  assert.equal(replies.length, 1);
+  assert.match(replies[0].error, /Too many calls at once .*Try again in about a second \(wait 1\.0 s\)/);
+});
+
+test('the AI linked button\'s indicator: the page keeps the last tool its AI called (name and when), forgotten on unlink', () => {
+  let now = 1000;
+  const sent = [];
+  const page = new AiLink({ send: (m) => { sent.push(m); return true; }, makeSocket: () => { throw new Error('no sockets in this test'); }, ports: () => [], now: () => now });
+  const seen = [];
+  page.onCall = (c) => seen.push(c);
+  page._reply = () => {};
+  page.state = 'linked';
+  page._tool({}, { t: 'tool', id: 'a', name: 'place_parts', args: {} });
+  now = 4000;
+  page._tool({}, { t: 'tool', id: 'b', name: 'get_land', args: {} });
+  assert.deepEqual(page.view().lastCall, { name: 'get_land', at: 4000 });
+  assert.deepEqual(seen.map((c) => c.name), ['place_parts', 'get_land']);
+  for (const p of page.pending.values()) clearTimeout(p.timer);
+  page.pending.clear();
+  page.unlink();
+  assert.equal(page.view().lastCall, null);
 });

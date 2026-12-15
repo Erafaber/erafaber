@@ -95,11 +95,6 @@ found while verifying go here too (see CONTRIBUTING.md).
   requests too. Fix: say so, say the free plan is itself the hard cap (no bill, at worst a day on the
   reserve), and that before the paid plan the owner sets a Workers spending limit and a billing
   notification, with the amount.
-- **Cloud relay: publishing steps (`cloud/README.md`).** They do not warn that the first `wrangler deploy`
-  asks interactively to register the account's workers.dev subdomain when there is none (the name is public
-  and in every URL), nor list the places to update with the printed address (`helper/` `DEFAULT_ORIGINS`
-  still `https://erafaber.pages.dev`, `test/real/helper.test.js`, NOTES.md line about it, `docs/plan/stage2.md`).
-  Fix: one sentence before the first deploy and one step after it.
 - **Cloud relay: closed non-readers hold places (`cloud/worker.js` `_drop`, `_release`).** workerd cannot
   abort a socket, so a socket closed while it still holds unread frames keeps its place until its client
   reads them or drops the connection; 256 of them (16 IPv4 addresses) answer 503 to everyone for as long
@@ -257,15 +252,6 @@ found while verifying go here too (see CONTRIBUTING.md).
   a stderr line with no rate limit, so a local program can fill the AI client's log; nothing tells the AI that
   more than one tab was waiting when it paired. Fix: rate-limit refusal and eviction lines per origin (one per
   10 s with a count), and add "N tabs were waiting" to the `pair` answer when more than one offered.
-- **Untrusted text in tool results (`helper/mcp.js`, `server/mcp.js`, `sim/tools.js`).** The only warning that
-  results carry other players' free text (land names and descriptions, owner names, signs, offers) is one sentence
-  in the helper's MCP server instructions; some MCP clients never show instructions to the model, the Node host's
-  `/mcp` does not have the sentence at all, and the results return those fields verbatim with nothing marking them.
-  With peer play a whole result may come from another player's tab. No test checks the warning. Fix: put the
-  warning in a shared place both servers use (the first line of `INSTRUCTIONS` and the descriptions of
-  `get_world`, `get_land`, `market_list`), wrap player-written strings in results under one marked key (e.g.
-  `untrusted_text`) with a length cap, test that both servers' instructions carry the warning, and when
-  PeerTransport lands say that results from a world another player hosts can be wholly forged.
 - **Exit delay (`helper/index.js`).** When the AI client exits and the linked tab does not answer the close frame
   (frozen tab), the process lingers up to 30 s (`ws` close timeout); the port is freed at once. Fix:
   `ws.terminate()` each socket about 500 ms after `close()`, or race `link.close()` against a 1 s timer.
@@ -278,49 +264,6 @@ found while verifying go here too (see CONTRIBUTING.md).
   command is resent and applied again on the winner, possibly with another result (materials spent meanwhile),
   and the AI is not told. Fix if it matters: after a move, send the AI a notice (or a second, marked answer)
   for calls whose recorded result changed.
-- **Rate messages without a wait time (`sim/host.js` `_tool`, `helper/link.js` `callTool`, the World's in-flight cap).**
-  GameHost's and the helper's own buckets (20 at once, then 10 a second) both answer "Rate limit: at most 10 tool
-  calls per second. Wait a moment ..."; a flood of 12 changing calls through the real helper gets "Too many calls at
-  once (at most 8): wait for the answers first." for calls 9 to 12. None says how long to wait; only the World's
-  own share (`WORLD_NODE.AI_SHARE`) does, and an AI flooding meets the in-flight cap first. Fix: compute the wait
-  from each bucket (`(1 - tokens) / toolsPerSecond`, rounded up to 0.1 s) and say it; word the in-flight refusal as
-  "try again in about a second".
-- **The World: a held tab's tool calls run into GameHost's frozen rate windows (`client/world-host.js` `recv`,
-  `sim/host.js` lines 192 and 397).** GameHost counts its tool bucket and per-connection message window in
-  `world.time`, which stands still while a returner is held (up to `BACK_HOLD_MS`) or a follower has no blocks. An AI
-  polling twice a second gets 20 "catching up" refusals, then "Rate limit", and from the 60th message no answer
-  at all (each call hangs until the AiLink's 30 s timeout); the player's orders on the connection are dropped too.
-  Fix: in the worker's `recv` answer a `{"t":"tool"` message with `callRefusal(node.info())` when it is not null,
-  before `host.receive` (as `watchMessage` does); for the general case give GameHost a real-time `now()` for its
-  rate windows on a ledger that does not step.
-- **The World: a call made while the node adopts a branch (`sim/world-node.js` `_decide`).** `ownLost` is collected
-  before `await c.adoptBranch(...)`, then `out.clear()` and `_resendOwn(ownLost)` run: a follower's command that
-  entered `out` during the await is dropped and its number reused by the next command; a keeper's command applied
-  in the old open block during the await is never resent. The call gets the 20 s timeout although the command
-  may be applied, and the next call may be told "lost". NOTES "The AI in the World" says no new command reuses a
-  number, which is not true in this window. Fix: take `[...this.out.values()]` after the await and resend them
-  with `ownLost`, and have `adoptBranch` return the own entries of the blocks it discards at the switch; or refuse
-  `call()`/`submit()` with a retryable error while a move is in progress. Add the case to `test/world-ai.test.js`.
-- **The World: a call matched by number only while its signature is unknown (`sim/world-node.js` `_applied`,
-  `_answerBlock`).** `w.s` is set only in `_outgoing`, so it is null on a follower until signing resolves and always
-  null on a keeper; a block holding another command of the land under the call's number (the same identity open in
-  a second tab) settles the call with that command's result. Rare (the window is the signing time). Fix: let
-  `ChainNode.submit` expose the built command (or an `onSigned` hook before 'outgoing' and `_applyRecorded`) and
-  accept an entry only when its signature equals the call's; otherwise answer "lost".
-- **The World: parallel AI calls are answered 3 to 4 blocks apart (`sim/world-node.js`).** Eight changing calls sent
-  at once: the first answered in about 1 s, the other seven together at about 3.4 s; single `set_land_info` calls
-  showed 2.5 to 4.9 s outliers. Inside the 20 s bound, nothing lost or doubled. Cause not established (the chain's
-  per-land per-block budget or machine load). Fix: measure on a quiet machine; if it is the per-block limit, say in
-  NOTES that parallel calls take 1 to 3.5 s and tell AIs to send fewer, larger calls.
-- **Tests: no successful 200-part call through a block (`test/world-ai.test.js` "the largest call").** Its parts use
-  `y` above the maximum height, so keeper and Node host both answer a validation error; the size case of the rate
-  test also only produces errors. Fix: keep the size measurement and add one valid 200-part call (on the ground,
-  inside the land, its cost earned through the chain) asserting 200 ids, the Node host's equal answer, 200 parts on
-  keeper and follower, and no alarm.
-- **The World page: the player cannot see what the AI does, and stopping it takes three steps (`client/hud.js`,
-  `client/index.html`).** After pairing the only signs are one toast and the "AI linked" button; Unlink needs
-  "AI linked", "Unlink", then closing the full-screen modal. Fix: a small last-call indicator (tool name and time)
-  by the AI linked button, and an Unlink control reachable without the modal.
 
 ## Chain
 
@@ -510,7 +453,11 @@ found while verifying go here too (see CONTRIBUTING.md).
   only about 5.6 s later; the scenario's later one-state check passes). 2 of 6 runs with the `_landsAt`
   fix (both alone; it passed twice alone and twice beside world), 0 of 4 without it (two alone runs
   here, two earlier). No mechanism found: `_landsAt` is read only at a fork. Fix: record the followers'
-  `lastBranch`, `refused` and block arrival times in the check's metrics, then decide.
+  `lastBranch`, `refused` and block arrival times in the check's metrics, then decide. Since pre-publish-fixes
+  the scenario records them (`metrics.<engine>.order`: per tab when it saw the order, `reorgs`, `lostCommands`,
+  `resentCommands`, `lastBranch`, `refused`, `out`, every block's arrival time and the order block's); in the eight
+  runs since (chromium and firefox, two of them beside ai-world) the check passed (seen in 0.15 to 1.1 s, no
+  reorg, no lost command), so no cause yet. Next: read those metrics on the next failure.
 
 - **Cloud relay: one address can hold most of the shared unread budget** (`cloud/worker.js` `out`).
   Closing sockets of one address can keep up to `maxUnreadTotal` (24 MiB) unread for as long as
@@ -519,26 +466,10 @@ found while verifying go here too (see CONTRIBUTING.md).
   only (locally 3 to 6 MiB of headroom always remained). Fix: cap the unread bytes and the
   places one source's closing sockets may hold (for example 4 MiB and 2 to 4 places); this also
   covers the "closed non-reader holds its place for free" item.
-- **The World: a follower's units move once a second (`client/world-host.js`, `client/units.js`).** A
-  follower's world moves by a block of 10 ticks a second, so the page gets one state frame a second and its
-  units step (the keeper's move tick by tick). Fix: interpolate over a second when frames come a second
-  apart, or send the block's ticks as frames as the follower re-runs them.
 - **The World: the solo in-tab host is no longer started by the site (`client/host-worker.js`,
   `client/transport.js` `LocalHost`).** Kept for solo saves and the scenarios that run it; dead code for the
   static site. Fix: remove it (and `idb-storage.js` `openChainStore`) once no scenario needs it, keeping the
   solo save download of the join screen (it reads the save directly).
-- **The World page: a stalled tab says two things at once (`client/world-panel.js` `_phaseText`).** While
-  `behind` is shown, the role line still reads "your tab keeps it now" (35 s in a stall test while another
-  tab had taken over). Fix: while `behind` is set, show the role as "Catching up" instead of the stale role.
-- **The World page: a returning tab alone reads "your tab follows the keeper" for 6 to 10 s
-  (`client/world-panel.js`).** There is no keeper until it takes over. Fix: say "Resuming the World..." (or "no
-  keeper heard yet: this tab takes over in a few seconds") until a keeper is heard.
-- **The World page: wording is jargon-heavy (`client/world-panel.js`).** "chain", "blocks", "branch",
-  "snapshot", "set its chain aside"; "holds", "keeps", "follows" used loosely; the start-over dialog does not
-  say in game terms what is lost; "Your orders wait" means they are refused and must be given again. Fix:
-  define "holds" once ("someone with the World's copy and a land is online"), say what a start over costs
-  ("orders given since your tab last synced"), say "orders are not sent while catching up; give them again
-  afterwards".
 - **The World page: the dev "not founded" notice beside a take-back (`client/world-panel.js`).** On a dev site
   a browser that holds a World set aside sees "has not been founded yet ... a tab may found one (below)"
   next to the take-back offer, and the found button is not directly below. Fix: hide or reword the notice
@@ -550,9 +481,6 @@ found while verifying go here too (see CONTRIBUTING.md).
 - **The World page: "About the World" runs past the viewport (`client/style.css`).** At 1400x860 the open
   panel ends 6 px below the window (max-height 560 px from y 306) over the minimap column; the join screen's
   facts list makes the login card scroll. Fix: `max-height: calc(100vh - <top> - 16px)`.
-- **The World page: "How to play" addresses a spectator as a land owner (`client/index.html`, `client/hud.js`).**
-  "You command a land..." shows to a watcher; for an owner it covers the craft panel until dismissed
-  (likely older behaviour). Fix: skip or adapt the overlay while watching.
 - **The World page: the solo-world file has no stated use (`client/index.html` `solo-kept`).** The notice says
   the solo world no longer opens here and does not say where the download can be used. Fix: say it opens in
   the Node development host (README) or what the file is for.
@@ -601,25 +529,29 @@ found while verifying go here too (see CONTRIBUTING.md).
   0 of 3 in the re-check, measured 0.5 to 1.2 s; passed in the main session's full run). Cause
   unknown. A guess: a fork right after B and C claim puts the order on the losing branch, and it is
   resent after `RESEND_MS` (3 s). Fix: have the scenario record `info.diag.counts.reorgs` and
-  `lostCommands` of the three pages when this check fails, then decide.
+  `lostCommands` of the three pages when this check fails, then decide. Recorded since pre-publish-fixes (see the item above).
 - **World node: a keeper stopped right as it cut a block leaves the store's head behind
   (`sim/world-node.js` `_sealOpen`, `_save`).** `stop()` cuts a final block with a snapshot only when the
   world ran a tick since the last cut; otherwise the head written is the last periodic snapshot (up to
   `SAVE_EVERY_MS` old; the blocks after it are saved). Seen in the simulated port of the store test
   (NOTES.md "Tests split: pure and real", finding 2). Fix, if a restart should find the head as it was:
   in a final save, write the keeper's world as the head when it stands at the chain's head.
-- **Tests: `cloud/test/use-cloud-relay.mjs` is no longer used, and three docs name the old test files.**
-  `test/real/relay.test.js` picks the cloud relay itself (`ERAFABER_RELAY_TEST=cloud`); the hook matched
-  the importer path `/test/relay.test.js`. `cloud/README.md` (lines 22, 38, 83) and `docs/plan/stage2.md`
-  (217) still say `test/cloud.test.js` / `test/relay.test.js`. Fix: delete the hook, and point the docs at
-  `test/real/cloud.test.js`, `test/real/cloud-shared.test.js`, `test/real/relay.test.js`.
-- **Verification: `world` step 7 failed once in 5 full runs ("the liar served the fresh node a snapshot",
-  "the fresh node refused it").** The fresh node took the honest node's snapshot and the liar served none
-  (`liarSnaps: 0, honestSnaps: 1`), so the refusal the step is about never happened. The step depends on
-  which node answers the fresh node's request first. Fix: make the scenario force the liar's answer (the
-  honest node not serving snapshots for that step), keeping both checks.
-- **Verification: `one-world` and `ai-world` cannot run side by side (`scripts/verify/run.mjs` `LOCKS`
-  `world-tabs`).** With both running, chromium never showed `world-behind` to the 150 ms poll of
-  one-world's "the reopened holder is catching up" in 2 of 2 full runs; apart, it passed every time. The
-  notice lasts under 4 s and the panel renders once a second. Fix, to drop the lock: have the page keep
-  what it last showed in a way the scenario can read (or render the notice on the state change).
+
+## From the pre-publish-fixes verification
+
+- **`client/main.js`.** Jargon a new player sees on the World page: the founding toast says "Block 1: fb44c8...", and the HUD toast after a branch move says "The world moved to another branch. What happened in the last 26 seconds on this side was discarded." (client/hud.js:117). The minimap says "Block N". The builder's NOTES say the branch and block words are gone from the panel; they remain in toasts and the minimap. Fix: Reword the toast in hud.js ("Two versions of the World met: your tab took the other one and lost the last N s of play"), drop or reword the block id in the founding toast, and label the minimap counter in plain words or keep it only in details.
+- **`client/world-host.js`.** The notice "Done: the World is founded in this tab; its block 1 is being written." stays on the keeper's panel indefinitely (still there at block 150+, many minutes later) and says "block 1". It was written for the moment of founding. Fix: Make this result text transient (clear it after a few seconds or when the next block arrives), and say "the World is founded in this tab" without block 1.
+- **`client/world-panel.js`.** A tab that returns alone (nobody else has the World open) still says "In the World · another player's tab runs it now; yours plays along" for about 3 s before it takes over, which is false. The "resuming" wording only appears after 2.5 s of quiet, and the panel never showed it in that window. The BACKLOG item about a returning tab alone is only partly fixed. Fix: While the tab has heard no block yet since it opened (no keeper seen), show a neutral line such as "Getting back in step with the World..." and use the follower line only after a block has arrived from another tab.
+- **`sim/world-node.js`.** The branch notice can report more orders sent again than undone: "(11 of your orders). 12 orders were sent again." (and 18 undone, 17 resent in another run). The two numbers are counted from different sets (lostOwnCommands vs the resend list that includes commands from the move and the out queue), so the sentence reads as inconsistent. Fix: Count both numbers over the same set of commands (or say only the resent count), and add a case with a keeper that stalled and returned to the test of the notice.
+- **`sim/world-node.js`.** Some of the test-phase facts shown on the join screen are still hard for a new player: "can leave out or delay orders, and sway whose turn comes after the next one and which free plot a new land gets" and "the reserve relays' operators see its address" use words (sway, reserve relays) that are not plain. Fix: Rewrite the two facts in plain words ("the tab whose turn it is can hold back or reorder your orders"; "the relay servers can see your internet address while you wait") and keep the technical wording only under About the World.
+- **`client/ai-link.js`.** Console noise that predates this change but counts as console errors in Chromium: the pairing scan opens WebSockets to 47800-47809 and each free port logs `WebSocket connection to 'ws://127.0.0.1:478xx/' failed: net::ERR_CONNECTION_REFUSED` (about 8 per tab per link attempt, 16 in Firefox runs counted). Fix: None needed for this delivery; if wanted, scan fewer ports first or try the last port that worked, and note it in BACKLOG.
+- **`client/hud.js`.** The indicator's relative time counts from when the call arrived, and says "just now" for about 3 s, so "order_units · 5 s ago" appears about 3 s after the answer (the call waits for its block). Fix: Optional: stamp the call when its answer is sent, or show the tool name with a spinner while it is in flight.
+- **`sim/world-node.js`.** A6, new with `_nextFor`: three hardening gaps in the keeper's per-land queue. (1) `_admit` creates the land's entry in `held` before the `seq < q.next` check and returns without removing it. A duplicate of a command that already waits in the chain's inbox (an ordinary resend) leaves an empty entry behind. It goes away at that land's next command, but for a key that sends nothing more (a stranger's claim) it stays until this node's next term. `held` is capped at 256 lands and then refuses every land without an entry (`tooMany`). Filling it needs 256 distinct keys each admitted twice while a land is claimable, which the relay's new-key limit throttles. (2) Line 1091: the `.then` after `receiveCommand` calls `this.verifying.get(land)` with no null check, while `_detach` (start over, line 1993) sets `this.verifying = null`. A signature check still pending at that moment throws a TypeError in an unhandled promise callback. (3) The same `.then` has no rejection branch. If `receiveCommand` rejects (the keeper's draw signature for a claim fails), the number stays in `verifying`, which `_keeperStart` does not reset, so a resend of that same claim is ignored by this node from then on. Fix: In `_admit`, look up or compute `next` first and create the queue only when the command is kept (or delete an empty `q` before the early return). In `_release`, use `this.verifying?.get(land)` and clear the number in a `finally`/second `.then` argument so a rejection also removes it. Reset `this.verifying` in `_keeperStart` next to `this.held = new Map()`.
+- **`client/world-panel.js`.** B10, "a returning tab alone reads 'your tab follows the keeper'": shortened, not removed. "resuming" is shown only once `quietMs >= 2500`, and `quietMs` counts from the node's start, so for its first 2.5 s (up to about 3.5 s with the panel's 1 s refresh) a tab that returns alone reads "another player's tab runs it now; yours plays along", which is false. Before the change the wrong line stood for 6 to 10 s. Fix: Have `info()` say whether the node has run a block of the World since it started (it already keeps `returner`), and show "resuming" at once for a follower that has not; keep the 2.5 s rule for a tab whose keeper went silent.
+- **`cloud/test/relay-fixture.mjs`.** Housekeeping C: the header of this file still names `test/relay.test.js`, `test/cloud.test.js` and the now deleted `cloud/test/use-cloud-relay.mjs`. The builder disclosed it (the file is not in its ownership list), but the BACKLOG entry that tracked the stale names was removed, so nothing tracks it now. Fix: Correct the three header lines to `test/real/relay.test.js` and `test/real/cloud.test.js` (the relay is chosen with `ERAFABER_RELAY_TEST=cloud`), or add a BACKLOG line for it.
+- **`BACKLOG.md`.** Already there on HEAD, not caused by this delivery: the kept entry "an AI's answer from a branch that then lost" says the command "is resent and applied again on the winner". That understates it. After a split heals, many commands the losing side applied and answered OK are never applied on the winner, and nobody is told. Two causes: (a) A newer command of the land reaches the winning keeper before the node moves and is forced in after `GAP_WAIT_MS` (2.5 s, shorter than `RESEND_MS`, 3 s). Every discarded command with a lower number is then skipped by `_resendOwn` (`seq <= mine`). (b) Resent commands whose `tk` is ahead of the winner's tick (the winner started late after a takeover wait) are dropped by `_drainInbox` as from the future (sim/chain.js line 664), and a newer command then overtakes them. This matches the published fact "the smaller side loses its last minutes when it heals", but the AI was told OK. Calls still waiting are answered "skipped" honestly; only calls already answered are affected. Fix: Correct the BACKLOG entry: the command may not be applied at all, with the two causes. If it should be fixed: keep a future-`tk` command in the inbox until its tick comes instead of dropping it, make the keeper's gap wait longer than `RESEND_MS`, and after a move tell the page (a notice to the AI) which already answered calls the winning branch does not hold.
+- **Tests: two real-time tests of `test/real/` failed once while other tests ran beside them**
+  (`test/real/cloud-shared.test.js` "a split payload (1.4 MB) reassembles": timed out waiting for the
+  snapshot; `test/real/cloud.test.js` "limits outlive connections and quiet time": the 12 s refill gave a
+  full budget). 1 of 3 runs, the one that shared the machine with a `node --test` of four files; 71 of 71
+  twice alone. Fix: look at whether the second measures real time across a stalled process.

@@ -27,6 +27,8 @@ untracked files). Check that every numbered item of the brief is implemented. Al
 
 Confirm each suspicion before reporting it: read the code path end to end or reproduce it with
 a throwaway script (written with a Bash heredoc into the scratchpad: you have no Write tool).
+Run the test files you need in one `node --test A B` call; never the full `npm test`, `npm run
+test:real` or `npm run verify` (the launching session runs them).
 For each problem give file and line, a concrete scenario, and the fix.
 
 Severity: data loss, a takeover, a freeze or broken determinism is major (blocker if it makes

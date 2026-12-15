@@ -2234,10 +2234,11 @@ site" ("The player's AI"). Before this delivery a follower's tool call answered 
   branch (`_decide`) used to drop `out` and the own commands of the discarded blocks; now every own command
   of the discarded blocks (sealed, cut and unsealed, the open block) and of `out` whose number the winning
   branch does not hold goes back to `out` and is resent, claims excepted (the node claims again by itself);
-  `ChainNode.issued` is set past them, so no new command reuses a number (except one signed while the move
-  is awaited: BACKLOG "a call made while the node adopts a branch"; the next sign would otherwise
-  start from the winning branch's numbers: two commands under one number, and a waiting call answered with
-  another command's result). The frozen keeper's dropped open block (NOTES "One World on the site") does the
+  `ChainNode.issued` is set past every one of them (resent or not: an expired one too), so no new command
+  reuses the number of an own command the move discarded (claims excepted: the node claims again, and no
+  call waits for a claim); the next sign would otherwise start from the winning branch's numbers: two
+  commands under one number, and a waiting call answered with another command's result. Commands made while
+  the move is awaited count too (pre-publish-fixes, below). The frozen keeper's dropped open block (NOTES "One World on the site") does the
   same (was BACKLOG). `counts.resentCommands`, `lastBranch.resentOwnCommands` (the panel: "N orders were sent
   again").
 - **Not applied, said so.** A block that holds another signature under the call's number, a later command
@@ -2269,8 +2270,8 @@ site" ("The player's AI"). Before this delivery a follower's tool call answered 
   at about half of the sending pace at most, and far under the chain's per-land budget (300 entries, 4 MiB a
   block). The player's own orders are never counted in it (a share, not a queue: simpler, and the link sends
   in order, so an order waits at most behind one burst of the AI's: 256 KiB, about 0.4 s). GameHost's own
-  bucket (20, then 10 a second, for every tool call) still applies first; its message has no wait time
-  (BACKLOG).
+  bucket (20, then 10 a second, for every tool call) still applies first; its message now says the wait too
+  (pre-publish-fixes, below).
 - **The page's orders** (`cmd`) go through `call()` too: on a follower their errors now come back (a second
   later) as they did at once on a keeper; a late one times out quietly (`quiet`: no toast).
 - **Sizes of the largest call** (`test/world-ai.test.js`, 200 parts of the longest names and 17-digit
@@ -2304,3 +2305,119 @@ site" ("The player's AI"). Before this delivery a follower's tool call answered 
   by size); the AI link through a GameHost made again (paired throughout, in flight and meanwhile retryable,
   then working); a start over answering what waited. Without `_resendOwn` the branch and frozen tests fail.
 
+## Before the World is published (delivery `pre-publish-fixes`)
+
+The BACKLOG items that would hurt real players, fixed at their root, each with a test (simulated time where
+time matters). Contract: `docs/plan/stage2.md` ("GameHost", "Tools", "The chain", "Calls and their answers",
+"The World on the site").
+
+- **A call made while the node moves to another branch** (`sim/world-node.js` `_decide`). The page's calls go
+  on while `adoptBranch` is awaited. Now the node collects, after the await, the own commands that entered
+  `out` meanwhile (a follower's, signed and on their way) and, through `chain.onApplied` while `this.moving`
+  is set, the ones a keeper applied in the open block the switch discards; they join the discarded blocks'
+  own commands (deduplicated by number) and are resent; `_resendOwn` sets `issued` past every own non-claim
+  command it was given, resent or not. Refusing `call()` while a move runs was the other option; it would
+  still lose a command signed just before the move began, and give the AI an error it did not need. Test:
+  `test/world-ai.test.js` "a call made while the node moves ..." (a follower's call cut off from the relays
+  during the move, a keeper's applied in the discarded open block; each applied once under its own number,
+  answered once, the next command numbered after it). Without the fix the follower's call is answered "lost"
+  (its number was taken by the next command).
+- **An answer only for the call's own signed command** (`sim/chain.js` `onSigned`, `sim/world-node.js`
+  `_applied`, `_answerBlock`). `ChainNode.onSigned({c, s})` is called once the node's own command is signed,
+  before it is emitted as 'outgoing' or applied (read only; no rule of the chain changes). The waiting call
+  learns its signature there, keeper and follower alike (before, only a follower's `_outgoing` set it, so a
+  keeper's call never had one). A block entry under the call's number is its answer only with that very
+  signature; any other, or one held while the call's own command is not signed yet, answers "lost" (the
+  real command, sent later, is refused as a replay). Test: "a call is answered only from a block entry with
+  its own signature".
+- **A held tab's tool calls** (`client/world-host.js` `receiveFromPage`, `sim/host.js` `clock`). Two causes,
+  both fixed: (1) the worker answers a tool call itself, at once, while `node.callProblem('touch')` refuses
+  every call (held while catching up, no World, no land), before the GameHost sees it; (2) GameHost's rate
+  windows (per-connection message window, chat pace, tool bucket, join window) take an optional `clock` in
+  seconds; the worker gives `performance.now() / 1000`. The join timeout stays on game time (it is about
+  the world, and `advance` runs only when the world moved). Rate windows decide only what a connection may
+  send, nothing that a later tick depends on: determinism is unaffected. Test: "a held tab answers each of
+  its AI's tool calls at once ... (40 s of polling twice a second)": 80 calls each answered at the virtual
+  millisecond it was made, 40 orders each reaching the node and answered "catching up", the world's time
+  unchanged; and `test/host.test.js` (150 messages over three seconds of the clock with the world still).
+- **Every rate refusal says how long to wait** (`sim/host.js` `retryWait`: rounded up to a tenth of a
+  second, at least 0.1 s, as the World's share already did). GameHost's tool bucket and the helper's own
+  bucket compute it from their tokens (`(1 - tokens) / perSecond`); the helper's and the page's calls in
+  flight (8) say "try again in about a second (wait 1.0 s)"; the World's calls waiting (`MAX_CALLS`) "wait
+  2.0 s". Not changed: the Node host's HTTP endpoint (`server/mcp.js`; this delivery owns only its text
+  marking there), whose 429 already carries `Retry-After`. Tests: `test/host.test.js`, `test/helper.test.js`.
+- **A valid 200-part call through a block** (`test/world-ai.test.js`). 200 floor tiles (0.1 tall, so not
+  solid: nodes and stations are not in the way) of one wood each, through a follower: 200 ids, the Node
+  host's answer, 200 parts on keeper and follower, no alarm. Every part costs at least one unit and a land
+  starts with 10 wood, so the test raises `START.STOCK.wood` for itself (restored after): the rules module is
+  shared by every node of the process, so the cost is paid from what the chain's claim gave the land on every
+  node alike. Its command is 28 101 characters.
+- **Parallel AI calls answered 3 to 4 blocks apart: a defect, fixed** (`sim/world-node.js` `_admit`,
+  `_release`, `_nextFor`). Established in simulated time: eight `set_land_info` calls sent at once by a
+  follower reached the keeper in order within 0.2 s; the first was applied in the next block, the seven
+  others two blocks later (1.08 s, then 3.13 s). The keeper's gap rule ("a land's command whose number skips
+  one waits up to `GAP_WAIT_MS`, 2.5 s, for the missing one") counted only what the chain had APPLIED: the
+  second command came while the first was having its signature checked (`receiveCommand` is async) or waited
+  in the chain's inbox for the next tick, so it looked like a gap; and the land's queue was dropped once
+  empty, forgetting what it had handed on. Now the next number is after what the chain applied, what waits in
+  its inbox and what is being checked (`verifying`, per land), and a finished check releases what waited
+  behind it. Not the per-block budget (300 entries, 4 MiB a land) and not machine load. After: all eight
+  answered together, from one block (0.5 to 1.1 s). Test: "eight changing calls sent at once from a follower
+  are answered together". The tool instructions now say that calls sent together are answered together and
+  that fewer, larger calls are better.
+- **Text written by other players reaches the AI as marked data** (`sim/tools.js` `playerText`,
+  `UNTRUSTED_WARNING`; `helper/mcp.js`). Each such string in a tool result is `{untrusted_text: "..."}`: C0
+  and C1 controls, DEL, soft hyphen, zero-width, bidirectional and other invisible formatting characters
+  (U+061C, U+180E, U+200B-U+200F, U+2028-U+202E, U+2060-U+206F, U+FEFF, U+FFF9-U+FFFB) replaced by spaces,
+  then cut to a bound; `null` (a free land's owner, an offer to nobody) stays `null`. The bounds are what the
+  World sets on input (a save, or a tab that lies, could carry more), and hold whatever the input was:
+
+  | Field | Where | Bound |
+  |---|---|---|
+  | player name: `lands[].owner`, `foreign_units_near_you[].owner` | `get_world` | 20 (`TEXT_MAX.player`, world.js `NAME_MAX`) |
+  | land name: `lands[].name` | `get_world` | 40 (`TEXT_MAX.land`, `set_land_info`) |
+  | offer: `sellerName`, `to` | `get_world` `offers`, `market_list`, `market_offer`, `market_accept`, `market_cancel` | 20 each |
+  | offer: `give.blueprints[].name` | the same | 40 (`MARKET.NAME_MAX`) |
+  | blueprint: `name`, `author` | `get_land` `blueprints`, `list_blueprints`, `save_blueprint` | 40, 20 |
+
+  Not marked, and why: the player's own land's name, description and sign texts in `get_land` and
+  `set_land_info` (the player's or its AI's own words); unit names (the game picks them from fixed lists);
+  notices and chat (never in a tool result: WebSocket only); errors (they echo the AI's own arguments). The
+  WebSocket messages the page draws are unchanged. The warning is the first paragraph of `INSTRUCTIONS`, which
+  both MCP servers use (the helper adds a line pointing to it), and the descriptions of `get_world`,
+  `get_land`, `list_blueprints` and `market_list` say it. Results from a World another player's tab serves
+  could be wholly forged: in the World every tab computes its own results from its own copy of the chain, so
+  a result is never another tab's text. Tests: `test/tools.test.js` (a name with controls, bidi and 200
+  characters), `test/helper.test.js` and `test/e2e.test.js` (both servers' instructions start with it).
+- **What the AI does, on the World page** (`client/ai-link.js` `lastCall`, `onCall`; `client/hud.js`
+  `renderAiActivity`; `client/index.html`). Next to "AI linked" in the toolbar: `ai-activity` ("AI:
+  place_parts · 4 s ago", "AI: no call yet"; `data-tool` the last tool's name), redrawn on each call and every
+  second; and `ai-quick-unlink`, Unlink in one click (the same `unlink()` as the panel's). Both only while
+  linked and while the tab plays a land (`body.ai-off` hides them with the button).
+- **A follower's units move smoothly** (`client/units.js`). A follower's page gets one state frame a block
+  (its world moves by a block of ten ticks a second). The layer measures how far apart frames come (rising at
+  once, falling slowly); frames about a block apart (more than 400 ms on average) are drawn that much later
+  (the gap plus 150 ms, at most 1.4 s), so each unit walks in a straight line from its place at one block to
+  its place at the next during the second between; the keeper's tab, with a frame a tick, keeps 150 ms. The
+  drawn time never goes back (a growing delay pauses the view) and catches up at most twice as fast (a
+  shrinking one), and the "jump, not a walk" distance scales with the gap (a dog runs 5 a second). Chosen over
+  sending the block's ticks as frames from the worker as it re-runs them: those frames would also have to be
+  spread over the next second, the same delay with more messages. The state at each block is exactly the
+  chain's: only the drawing between blocks is interpolated, in the page.
+- **Plain words on the World page** (`client/world-panel.js`, `sim/world-node.js` `TEST_PHASE_FACTS`,
+  `client/world-host.js` results). "Has the World" (a copy of it in the browser, and a land) is said once,
+  where the World is asleep; the tab whose turn it is "runs the World" (turns of 60 s); "chain", "block",
+  "branch", "snapshot" and "keeper" are left to Diagnostics (block 1 stays under "About the World", as the
+  World's fingerprint). While `behind` is shown the phase line says "catching up" whatever the role (a
+  stalled keeper's role was stale); a follower that heard nothing for 2.5 s says "resuming: no tab runs the
+  World right now; yours takes over in a few seconds if nobody else does" (a returning tab alone said "your
+  tab follows the keeper" for 6 to 10 s); the start-over dialog says what is lost in game terms ("the orders
+  you gave since this tab was last in step with them"); a held tab says "Orders are not sent while it catches
+  up: give them again afterwards". "How to play" (it speaks to a land owner) is not shown while the player
+  only watches; it is shown the first time the page plays a land. Every `data-testid` and `data-*` attribute
+  is kept.
+- **Housekeeping.** `cloud/test/use-cloud-relay.mjs` deleted (nothing loaded it since `test/real/`);
+  `cloud/README.md` warns that the first `wrangler deploy` asks to register the account's `workers.dev`
+  subdomain (public, in every address) and lists where to put the printed address afterwards. The docs it
+  named already point at `test/real/`; `cloud/test/relay-fixture.mjs`'s header still names the old files
+  (not this delivery's file).

@@ -98,10 +98,14 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     by the launching session, before the commit; no agent of the workflow runs them (the scenario
     writer runs its own and the affected scenarios, and the launching session's full run is the
     gate for `passes`). Several test files go in one `node --test A B` call (parallel), never a
-    shell loop; scenarios run in the foreground, never in the background with a `sleep` poll.
+    shell loop; scenarios run in the foreground (one Bash call, `timeout: 600000`), never in
+    the background with a `sleep` or `until grep` poll (a builder lost 235 s that way in
+    `pre-publish-fixes`). The builder's scenario run is one engine (`--engine chromium`).
     While iterating, a two-engine scenario runs in one engine (`npm run verify -- --only NAME
     --engine chromium`, about half the time: `ai-world` 145 s instead of 275 s); the scenario
-    writer's final run and the re-checker's run use both engines. The
+    writer's final run and the re-checker's run use both engines; the final run is one
+    `--only a,b,c` call, once (two sequential calls cost 733 s). The play-tester keeps to about
+    15 min in tools and does not wait minutes on the AI helper's shared ports. The
     builder's own browser check is one engine on the changed screens; the two-engine play is the
     play-tester's. Tests of logic that depends on time use simulated
     time (`test/lib/sim-*.js`); real time belongs to the verification scenarios that need a real

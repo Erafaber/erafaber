@@ -90,13 +90,16 @@ export class Hud {
     $('login-resume').classList.toggle('hidden', on);
     if (on) $('login-error').textContent = '';
   }
-  hideLogin() {
+  /** watching: the player has no land yet (the World's spectator): "How to play" waits until it plays one. */
+  hideLogin({ watching = false } = {}) {
     $('login').classList.add('hidden');
     $('login-error').textContent = '';
     this.loginBusy(false);
     $('hud').classList.remove('hidden');
-    if (!storage.flag('helpSeen')) this.toggleHelp(true);
+    if (!watching) this.helpOnce();
   }
+  /** "How to play" (it speaks to a land owner), the first time this browser plays a land. */
+  helpOnce() { if (!storage.flag('helpSeen') && !this.helpOpen) this.toggleHelp(true); }
   get loginVisible() { return !$('login').classList.contains('hidden'); }
   setConnected(ok) { $('conn').textContent = 'Reconnecting…'; $('conn').classList.toggle('hidden', ok); }
 
@@ -779,6 +782,9 @@ export class Hud {
     this.aiLinkActions = actions;
     $('ai-link-start').onclick = () => actions.start();
     $('ai-unlink').onclick = () => actions.unlink();
+    $('ai-quick-unlink').onclick = () => actions.unlink();
+    // "AI: get_land · 3 s ago", kept current while an AI is linked
+    if (!this._aiTicker) this._aiTicker = setInterval(() => this.renderAiActivity(), 1000);
     const input = $('ai-port');
     if (actions.port) input.value = String(actions.port);
     input.onchange = () => {
@@ -814,6 +820,8 @@ export class Hud {
     const btn = $('btn-ai');
     btn.classList.toggle('linked', view.state === 'linked');
     btn.textContent = view.state === 'linked' ? '✦ AI linked' : '✦ Connect my AI';
+    $('ai-quick-unlink').classList.toggle('hidden', view.state !== 'linked');
+    this.renderAiActivity(view.lastCall ?? null);
     if (prev && prev !== view.state) {
       if (view.state === 'linked') {
         storage.flag('aiLinkedOnce', true);
@@ -821,6 +829,24 @@ export class Hud {
       }
       else if (prev === 'linked' && view.state === 'lost') this.toast('Your AI is no longer linked: its helper stopped.', 'warn');
     }
+  }
+  /**
+   * By the AI linked button: the last game tool the linked AI used and how long ago ("AI: place_parts · 4 s
+   * ago"), or that it has not called one yet. lastCall: AiLink's {name, at} (undefined: keep the last one).
+   */
+  renderAiActivity(lastCall) {
+    if (lastCall !== undefined) this._aiLast = lastCall;
+    const el = $('ai-activity');
+    const linked = this.aiLinkState === 'linked';
+    el.classList.toggle('hidden', !linked);
+    if (!linked) return;
+    const c = this._aiLast;
+    el.dataset.tool = c ? c.name : '';
+    if (!c) { el.textContent = 'AI: no call yet'; el.classList.remove('fresh'); return; }
+    const s = Math.max(0, Math.floor((Date.now() - c.at) / 1000));
+    const ago = s < 2 ? 'just now' : s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+    el.innerHTML = `AI: <b>${esc(c.name)}</b> · ${ago}`;
+    el.classList.toggle('fresh', s < 3);
   }
   /** A line about the browser's permission to reach the helper (null = none). */
   setAiBlocked(text) { this.aiBlocked = text; if (this._aiView) this.renderAiLink(this._aiView); }

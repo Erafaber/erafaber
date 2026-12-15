@@ -97,6 +97,8 @@ export class AiLink {
     this.codeAt = 0;           // when the code was made (this page's clock)
     this.codesShown = 0;       // codes made in this search
     this.client = null;        // the AI client's name, when its helper knows it
+    this.lastCall = null;      // the linked AI's last tool call: {name, at} (this page's clock), shown by the AI linked button
+    this.onCall = null;        // (lastCall): set by the page to show it at once
     this.port = null;          // the linked helper's port
     this.socks = new Map();    // port -> { ws, port, helper: bool, timer, ... }
     this.linked = null;        // the sock of the linked helper
@@ -116,7 +118,7 @@ export class AiLink {
   }
 
   view() {
-    return { state: this.state, note: this.note, code: this.state === 'waiting' ? formatCode(this.code) : '', client: this.client, port: this.port };
+    return { state: this.state, note: this.note, code: this.state === 'waiting' ? formatCode(this.code) : '', client: this.client, port: this.port, lastCall: this.state === 'linked' ? this.lastCall : null };
   }
 
   _set(state, note = this.note) {
@@ -151,6 +153,7 @@ export class AiLink {
     this.code = null;
     this.client = null;
     this.port = null;
+    this.lastCall = null;
     this._set('off', was === 'linked' ? 'Your AI was unlinked: its game tools now fail until you link it again.' : '');
   }
 
@@ -475,6 +478,7 @@ export class AiLink {
         this.port = s.port;
         this.code = null;
         this.client = typeof msg.client === 'string' ? msg.client.slice(0, 60) : null;
+        this.lastCall = null;
         for (const o of [...this.socks.values()]) if (o !== s) this._closeSock(o, 4001, 'another helper paired', true);
         this._set('linked', '');
         return;
@@ -510,7 +514,10 @@ export class AiLink {
       this._reply(s, msg.id, { ok: false, error: 'Invalid tool call.' });
       return;
     }
-    if (this.pending.size >= MAX_PENDING) { this._reply(s, msg.id, { ok: false, error: 'Too many calls at once: wait for the answers first.' }); return; }
+    // what the player sees by the AI linked button: the last tool the AI used, and when
+    this.lastCall = { name: msg.name, at: this.now() };
+    try { this.onCall?.(this.lastCall); } catch { /* drawn on the next change */ }
+    if (this.pending.size >= MAX_PENDING) { this._reply(s, msg.id, { ok: false, error: `Too many calls at once (at most ${MAX_PENDING} waiting for the game's answers): nothing was sent. Try again in about a second (wait 1.0 s), once some are answered.` }); return; }
     const hostId = `ai:${++this._n}`;
     const call = { t: 'tool', id: hostId, name: msg.name, args: msg.args ?? {} };
     if (JSON.stringify(call).length > HOST_MAX_CHARS) {

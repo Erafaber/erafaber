@@ -261,7 +261,27 @@ async function playWorld(r, engine, browser, x) {
           const pr = document.querySelector('[data-testid="world-progress"]');
           if (pr) new MutationObserver(note).observe(pr, { attributes: true, childList: true, characterData: true, subtree: true });
           note();
+          // every time the catching-up notice is drawn (shown or hidden, held or not): read later, so a check
+          // does not depend on polling while a short notice is up
+          const bh = document.querySelector('[data-testid="world-behind"]');
+          if (bh) {
+            const noteB = () => {
+              const last = window.__behind[window.__behind.length - 1];
+              const cur = { shown: bh.getClientRects().length > 0, held: bh.dataset.held ?? null };
+              if (!last || last.shown !== cur.shown || last.held !== cur.held) window.__behind.push({ ...cur, at: Date.now() });
+            };
+            new MutationObserver(noteB).observe(bh, { attributes: true, childList: true, characterData: true, subtree: true });
+            noteB();
+          }
         };
+        window.__behind = [];
+        // the heights the page reached, with the time each arrived (read when an order check fails)
+        window.__heights = [];
+        setInterval(() => {
+          const h = window.__game?.chain?.height;
+          const last = window.__heights[window.__heights.length - 1];
+          if (typeof h === 'number' && (!last || last.h !== h)) { window.__heights.push({ h, at: Date.now() }); if (window.__heights.length > 400) window.__heights.shift(); }
+        }, 50);
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watch); else watch();
       });
       if (routeConfig) await context.route('**/site-config.js', routeConfig);
@@ -286,7 +306,10 @@ async function playWorld(r, engine, browser, x) {
   }
   const enter = async (page, label) => {
     await page.getByTestId('join-name').fill(`${label}${engine.slice(0, 2)}`);
-    await visible(page, 'start-local-world').click();
+    // visible first, then force (as ai-world): Chromium's actionability wait on a page that draws one frame
+    // a second sometimes did not end within the 10 s default on a loaded machine (the button was there)
+    await visible(page, 'start-local-world').first().waitFor({ timeout: LOAD_MS });
+    await visible(page, 'start-local-world').first().click({ force: true });
   };
   /** What every check at the end reads from a page before it closes. */
   async function collect(k) {
@@ -361,7 +384,7 @@ async function playWorld(r, engine, browser, x) {
     try { await x.startWorker(siteP); } catch (e) { r.ok(P('the Worker restarts on the pinned site'), false, e.message); return; }
     await sleep(500);
     workerDown = false;
-    await A.reload({ waitUntil: 'load' });
+    await A.reload({ waitUntil: 'load', timeout: LOAD_MS });
     const backA = await playing(A, RESUME_MS);
     const iA2 = await info(A);
     const metaA2 = await me(A);
@@ -417,9 +440,18 @@ async function playWorld(r, engine, browser, x) {
     const target = { x: o.x + 7, z: o.z + 9 };
     const tOrder = Date.now();
     const sent = unitB !== null && await B.evaluate(({ u, t }) => window.__game.net.send({ t: 'order', unitIds: [u], order: { type: 'move', x: t.x, z: t.z } }), { u: unitB, t: target });
-    const seenOrder = (page) => wait(page, ({ u, t }) => { const x = [...window.__game.units.latest.units.values()].find((y) => y.id === u); return x?.order?.type === 'move' && Math.abs(x.order.x - t.x) < 0.01 && Math.abs(x.order.z - t.z) < 0.01; }, { u: unitB, t: target }, ORDER_MS);
-    const seen = await Promise.all([A, B, C].map(seenOrder));
-    m.order = { unit: unitB, sent, seen, ms: Date.now() - tOrder };
+    const seenAt = {};
+    const seenOrder = (page, k) => wait(page, ({ u, t }) => { const x = [...window.__game.units.latest.units.values()].find((y) => y.id === u); return x?.order?.type === 'move' && Math.abs(x.order.x - t.x) < 0.01 && Math.abs(x.order.z - t.z) < 0.01; }, { u: unitB, t: target }, ORDER_MS)
+      .then((ok) => { if (ok) seenAt[k] = Date.now() - tOrder; return ok; });
+    const seen = await Promise.all([[A, 'A'], [B, 'B'], [C, 'C']].map(([p, k]) => seenOrder(p, k)));
+    m.order = { unit: unitB, sent, seen, ms: Date.now() - tOrder, seenMs: seenAt };
+    // what each tab went through meanwhile (BACKLOG "B's move order ... within 5 s"): branch moves, lost and
+    // resent commands, refusals, its role, and when each block arrived (ms after the order was sent)
+    m.order.diag = Object.fromEntries(await Promise.all([[A, 'A'], [B, 'B'], [C, 'C']].map(async ([p, k]) => [k, await p.evaluate((t0) => {
+      const i = window.__game?.world?.info, c = i?.diag?.counts || {};
+      return { role: i?.role, height: i?.height, reorgs: c.reorgs, lostCommands: c.lostCommands, resentCommands: c.resentCommands, lastBranch: i?.lastBranch ?? null, refused: i?.diag?.refused ?? null, out: i?.diag?.out ?? null,
+        blocks: (window.__heights || []).filter((y) => y.at >= t0 - 2000).map((y) => [y.h, y.at - t0]) };
+    }, tOrder).catch((e) => String(e))])));
     r.ok(P(`B's move order (the page's own connection) is seen on the unit in A, B and C within ${ORDER_MS / 1000} s`), !!sent && seen.every(Boolean), m.order);
     let orderCmd = null;
     for (const t0 = Date.now(); !orderCmd && Date.now() - t0 < ORDER_MS + 3000; await sleep(400)) {
@@ -431,6 +463,11 @@ async function playWorld(r, engine, browser, x) {
       }
     }
     m.order.cmd = orderCmd;
+    // when each tab reached the block holding the order (ms after it was sent)
+    if (orderCmd) for (const [p, k] of [[A, 'A'], [B, 'B'], [C, 'C']]) {
+      const at = await p.evaluate((h) => (window.__heights || []).find((y) => y.h >= h)?.at ?? null, orderCmd.h).catch(() => null);
+      if (m.order.diag[k] && typeof m.order.diag[k] === 'object') m.order.diag[k].reachedOrderBlockMs = at === null ? null : at - tOrder;
+    }
     r.ok(P('the order is a command of B\'s land in a block, signed by B\'s key (checked in Node)'), !!orderCmd && orderCmd.sigOk, orderCmd);
     // one chain, one state: the same block (hash, state digest) at a common height on every tab, no alarm
     const sameBlock = async (pages, minH) => {
@@ -454,6 +491,66 @@ async function playWorld(r, engine, browser, x) {
     m.oneState.replays = rep.map((y) => y.detail);
     r.ok(P('each tab\'s exported chain re-runs in Node with the World\'s policy: no rejection, no alarm, the same head'), rep.length === 3 && rep.every((y) => y.ok), m.oneState.replays);
     mark('oneState');
+
+    // ---- a follower draws a walking unit smoothly between blocks (one frame of state a block) ----
+    {
+      const rolesNow = Object.fromEntries(await Promise.all([['A', A], ['B', B], ['C', C]].map(async ([k, p]) => [k, (await info(p))?.role])));
+      const fk = ['C', 'B'].find((k) => rolesNow[k] === 'follower');
+      const kk = Object.keys(rolesNow).find((k) => rolesNow[k] === 'keeper');
+      const fp = fk && pageOf(fk), kp = kk && pageOf(kk);
+      // a long walk across B's land (about 18 units: some 5 s at a settler's speed)
+      const far = { x: o.x + 21, z: o.z + 21 };
+      const from = await B.evaluate((u) => { const y = window.__game.units.latest.units.get(u); return y ? { x: y.x, z: y.z } : null; }, unitB);
+      await B.evaluate(({ u, t }) => window.__game.net.send({ t: 'order', unitIds: [u], order: { type: 'move', x: t.x, z: t.z } }), { u: unitB, t: far });
+      // the follower's state has the walk under way (the order on the unit, a unit or more from where it stood)
+      const walking = fp && from ? await wait(fp, ({ u, t, f }) => { const y = window.__game.units.latest.units.get(u); return y?.order?.type === 'move' && Math.abs(y.order.x - t.x) < 0.01 && Math.hypot(y.x - f.x, y.z - f.z) > 1; }, { u: unitB, t: far, f: from }, ORDER_MS + 3000) : false;
+      // the scene of these pages draws one frame a second (the init script), so the scenario runs the unit
+      // layer's own per-frame step (UnitLayer.update, what each frame of the page does) every 50 ms and reads
+      // the drawn position: once it moves, for one second
+      const STEP_MS = 50, SAMPLES = 20;
+      const drawn = fp && walking ? await fp.evaluate(async ({ u, step, n, ms, t }) => {
+        const g = window.__game, L = g.units;
+        const trace = [];
+        const frame = () => {
+          L.update(step / 1000, performance.now() / 1000, g.w3d);
+          const v = L.units.get(u), sn = L.snaps, now = performance.now();
+          trace.push([Math.round(now), Math.round(L.viewAt?.[1] ?? 0), sn.map((q) => [Math.round(q.time), q.units.get(u) ? +q.units.get(u).x.toFixed(2) : null, q.units.get(u) ? +q.units.get(u).z.toFixed(2) : null])]);
+          if (trace.length > 60) trace.shift();
+          return v ? [v.bx, v.bz] : null;
+        };
+        const p0 = frame();
+        const tick = () => new Promise((res) => setTimeout(res, step));
+        const toT = (p) => Math.hypot(p[0] - t.x, p[1] - t.z);
+        let start = null;
+        // the drawing is behind the state: wait until it draws the unit walking toward the far target
+        for (const end = Date.now() + ms; Date.now() < end && !start; await tick()) {
+          const p = frame();
+          if (p && p0 && toT(p) < toT(p0) - 0.05) start = p;
+        }
+        if (!start) return { started: false, delay: L.delay, gap: L.gap ?? null };
+        const pts = [start];
+        const t0 = performance.now();
+        for (let i = 0; i < n; i++) { await tick(); pts.push(frame()); }
+        return { started: true, pts, trace: trace.filter((_, i) => i % 4 === 0), spanMs: Math.round(performance.now() - t0), delay: Math.round(L.delay), gap: L.gap === undefined ? null : Math.round(L.gap) };
+      }, { u: unitB, step: STEP_MS, n: SAMPLES, ms: 8000, t: far }).catch((e) => ({ error: String(e) })) : null;
+      const pts = (drawn?.pts || []).filter(Boolean);
+      const steps = pts.slice(1).map((p, i) => Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]));
+      const changes = steps.filter((d) => d > 0.01).length;
+      const total = steps.reduce((a, b) => a + b, 0);
+      const maxStep = steps.length ? Math.max(...steps) : 0;
+      m.smooth = { follower: fk, keeper: kk, walking, started: drawn?.started ?? null, error: drawn?.error, spanMs: drawn?.spanMs, delay: drawn?.delay, gap: drawn?.gap, samples: pts.length, changes, total: +total.toFixed(2), maxStep: +maxStep.toFixed(2), steps: steps.map((d) => +d.toFixed(2)), trace: drawn?.trace };
+      // thresholds: at least 10 of 20 frames (50 ms apart, about one second) draw the unit somewhere new, it
+      // walks at least half a unit in that second, and no frame carries more than a third of that second's
+      // walk (one jump a block would carry nearly all of it)
+      r.ok(P(`a follower (${fk}) draws B's walking settler smoothly: within one second (${SAMPLES} frames ${STEP_MS} ms apart) the drawn position changes at least 10 times, covers at least 0.5 unit, and no frame carries more than a third of it`),
+        !!fp && walking && drawn?.started === true && changes >= 10 && total >= 0.5 && maxStep <= total / 3, m.smooth);
+      // the state stays the chain's: at the next block the follower holds the keeper's block (hash and state digest), no alarm
+      const hNow = (await info(fp))?.height ?? 0;
+      const same = fp && kp ? await sameBlock([kp, fp], hNow + 1) : { ok: false };
+      const al = fp ? (await info(fp))?.alarms : null;
+      m.smooth.next = { h: same.h, hashes: same.hashes, states: same.states, alarms: al };
+      r.ok(P('... and at the next block the follower holds the keeper\'s block (the same hash and state digest), no state alarm'), same.ok && same.h >= hNow + 1 && al === 0, m.smooth.next);
+    }
 
     // ======== 5. the keeper's tab closes: another takes over ========
     const roles = Object.fromEntries(await Promise.all(['A', 'B', 'C'].map(async (k) => [k, (await info(pageOf(k)))?.role])));
@@ -490,7 +587,7 @@ async function playWorld(r, engine, browser, x) {
     await rp.evaluate(() => window.__game.local.save());
     const expR0 = await exportChain(rp);
     const lastR0 = expR0?.blocks?.[expR0.blocks.length - 1] || null;
-    await rp.reload({ waitUntil: 'load' });
+    await rp.reload({ waitUntil: 'load', timeout: LOAD_MS });
     const backR = await playing(rp, RESUME_MS);
     await wait(rp, (h) => (window.__game?.world?.info?.height ?? 0) > h + 2, lastR0?.h ?? 0, 15000);
     const iR = await info(rp);
@@ -586,8 +683,12 @@ async function playWorld(r, engine, browser, x) {
       return null;
     })();
     const iH = await info(hp2);
+    // what the notice showed, as drawn (the page's MutationObserver), not only what the 150 ms poll caught
+    const behindLog = await hp2.evaluate(() => window.__behind || []).catch(() => []);
+    const behindDrawn = behindLog.find((y) => y.shown && y.held === 'true') || null;
+    if (!behindSeen && behindDrawn) behindSeen = behindDrawn.held;
     const strangerStats = await S.ask('stats');
-    m.stranger = { form: tooFar, ms: Date.now() - tReopen, behindHeld: behindSeen, tooFar: iH?.tooFarBehind && { startedOver: iH.tooFarBehind.startedOver, playerMayStartOver: iH.tooFarBehind.playerMayStartOver, heard: iH.tooFarBehind.heard }, stranger: strangerStats && { sent: strangerStats.sent, asked: strangerStats.asked, nacks: strangerStats.nacks } };
+    m.stranger = { form: tooFar, ms: Date.now() - tReopen, behindHeld: behindSeen, behindLog: behindLog.slice(0, 8).map((y) => ({ ...y, at: y.at - tReopen })), tooFar: iH?.tooFarBehind && { startedOver: iH.tooFarBehind.startedOver, playerMayStartOver: iH.tooFarBehind.playerMayStartOver, heard: iH.tooFarBehind.heard }, stranger: strangerStats && { sent: strangerStats.sent, asked: strangerStats.asked, nacks: strangerStats.nacks } };
     r.ok(P('the reopened holder is catching up while it hears the stranger (world-behind, data-held true)'), behindSeen === 'true', m.stranger);
     r.ok(P(`only the stranger says notKept: world-too-far data-form playerMayStartOver within ${TOO_FAR_MS / 1000} s, the stranger heard as not a land of its chain`),
       tooFar === 'playerMayStartOver' && iH?.tooFarBehind?.playerMayStartOver === true && iH?.tooFarBehind?.startedOver === false

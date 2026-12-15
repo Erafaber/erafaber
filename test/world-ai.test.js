@@ -12,11 +12,11 @@ import assert from 'node:assert/strict';
 import { World } from '../sim/world.js';
 import { GameHost } from '../sim/host.js';
 import { callTool } from '../sim/tools.js';
-import { PART, PART_MATERIALS, SHAPES } from '../sim/rules.js';
+import { PART, PART_MATERIALS, SHAPES, START } from '../sim/rules.js';
 import { CONFIG } from '../sim/config.js';
 import { MAX_COMMAND_CHARS, MAX_BLOCK_CHARS, MAX_LAND_CHARS, blockText, blockBody, commandText } from '../sim/chain.js';
 import { WORLD_NODE, callRefusal, memoryChainStore } from '../sim/world-node.js';
-import { WorldLedger, watchAnswer } from '../client/world-host.js';
+import { WorldLedger, watchAnswer, receiveFromPage } from '../client/world-host.js';
 import { AiLink, HOST_MAX_CHARS } from '../client/ai-link.js';
 import { LINK_PROTOCOL, randomB64, startPake } from '../client/link-crypto.js';
 import { RELAY_PROTO } from '../sim/relay-proto.js';
@@ -29,28 +29,31 @@ const TWO = 'wss://two.sim';
 const on = (url) => ({ own: [url], reserve: [] });
 
 /**
- * The page of node `n`: a GameHost on its chain through WorldLedger (as client/world-host.js syncHost makes
- * it), one connection joined as the node's land. call(name, args) sends a tool call and waits (virtual
- * time) for its toolResult; fire() sends one without waiting. results/counts: every toolResult by id.
+ * The page of node `n`: a GameHost on its chain through WorldLedger, its rate windows on the (virtual) real
+ * clock, and the worker's receiveFromPage in front of it (as client/world-host.js syncHost and its 'recv'
+ * make them), one connection joined as the node's land. call(name, args) sends a tool call and waits
+ * (virtual time) for its toolResult; fire() sends one without waiting. results/counts: every toolResult by
+ * id; at: when each was answered.
  */
 async function pageOf(W, n) {
   const ledger = new WorldLedger(n, n.chain);
-  const host = new GameHost({ world: n.chain.world, ledger, log: () => {} });
-  const P = { n, ledger, host, chain: n.chain, results: new Map(), counts: new Map(), errors: [], n2: 0 };
+  const host = new GameHost({ world: n.chain.world, ledger, log: () => {}, clock: () => W.now() / 1000 });
+  const P = { n, ledger, host, chain: n.chain, results: new Map(), counts: new Map(), at: new Map(), errors: [], n2: 0 };
+  const take = (x) => {
+    if (x.t === 'toolResult') { P.results.set(x.id, x); P.counts.set(x.id, (P.counts.get(x.id) || 0) + 1); P.at.set(x.id, W.now()); }
+    if (x.t === 'error') P.errors.push(x.message);
+  };
   P.conn = host.open({
-    send: (m) => {
-      const x = JSON.parse(JSON.stringify(m));   // as the page receives it (JSON text)
-      if (x.t === 'toolResult') { P.results.set(x.id, x); P.counts.set(x.id, (P.counts.get(x.id) || 0) + 1); }
-      if (x.t === 'error') P.errors.push(x.message);
-    },
+    send: (m) => take(JSON.parse(JSON.stringify(m))),   // as the page receives it (JSON text)
     close: () => {},
   });
   await W.run(host.receive(P.conn, { t: 'join', name: n.label, pub: n.me }));
   assert.equal(host.playerCount, 1, `${n.label}'s page joined its land`);
-  P.fire = (name, args = {}) => { const id = `ai:${++P.n2}`; host.receive(P.conn, JSON.stringify({ t: 'tool', id, name, args })); return id; };
+  const send = (text) => receiveFromPage(host, P.conn, text, n, (out) => take(JSON.parse(out)));
+  P.fire = (name, args = {}) => { const id = `ai:${++P.n2}`; send(JSON.stringify({ t: 'tool', id, name, args })); return id; };
   P.wait = async (id, ms = 30000) => { await W.until(() => P.results.has(id), ms, `${n.label}: answer to ${id}`); return P.results.get(id); };
   P.call = async (name, args = {}, ms) => P.wait(P.fire(name, args), ms);
-  P.order = (msg) => host.receive(P.conn, JSON.stringify(msg));
+  P.order = (msg) => send(JSON.stringify(msg));
   P.dispose = () => { host.dispose(); ledger.dispose(); };
   return P;
 }
@@ -502,6 +505,184 @@ simTest('a keeper left alone under an AI flood at its share: the player\'s order
   assert.equal(A.chain.world.units.get(settler.id).order?.nodeId, tree.id);
   t.diagnostic(`flood: ${sent} sent, ${res.filter((r) => r.ok).length} ok; the order in block ${held()[0]} (head ${order.h} when sent)`);
   PA.dispose();
+});
+
+// ---------- pre-publish-fixes ----------
+
+simTest('eight changing calls sent at once from a follower are answered together, from one block (the keeper does not hold a burst behind its first command)', async (W, t) => {
+  // was: the first answered in about 1 s, the seven others two blocks later: the keeper counted only what it
+  // had APPLIED of the land's commands, so the second, arriving while the first was still being checked,
+  // looked like a gap and waited GAP_WAIT_MS (NOTES.md "The AI in the World", parallel calls)
+  const [A, B] = await world(W, ['A', 'B']);
+  const PB = await pageOf(W, B);
+  await W.sleep(1500);
+  for (const [label, P, keeper] of [['follower', PB, A]]) {
+    const t0 = W.now();
+    const ids = Array.from({ length: WORLD_NODE.AI_SHARE.callsBurst }, (_, i) => P.fire('set_land_info', { description: `parallel ${i}` }));
+    await W.until(() => ids.every((id) => P.results.has(id)), 20000, 'every call answered');
+    const ms = ids.map((id) => P.at.get(id) - t0);
+    assert.ok(ids.every((id) => P.results.get(id).ok), 'all applied');
+    const hs = new Set(toolEntries(keeper, P.n.me, (a) => a.name === 'set_land_info' && /^parallel /.test(a.args.description || '')).map((x) => x.h));
+    assert.equal(hs.size, 1, `all in one block (${[...hs]})`);
+    assert.ok(Math.max(...ms) <= 2000 && Math.max(...ms) - Math.min(...ms) <= 100, `answered together within about a block (${ms.join(', ')} ms)`);
+    t.diagnostic(`${label}: ${ms.join(', ')} ms`);
+  }
+  PB.dispose();
+});
+
+simTest('a valid 200-part call (the largest the schemas allow: on the ground, inside the land, paid from the land\'s stock) through a follower: 200 ids, the Node host\'s answer, 200 parts on keeper and follower, no alarm', async (W, t) => {
+  // every part costs at least one unit: the land's start stock is raised for this test, in every node alike (the
+  // rules module is shared in this process), so the cost is paid from what the chain's claim gave the land
+  const wood0 = START.STOCK.wood;
+  START.STOCK.wood = PART.MAX_PER_CALL + 10;
+  try {
+    const [A, B] = await world(W, ['A', 'B']);
+    const PB = await pageOf(W, B);
+    const S = CONFIG.PLOT_SIZE;
+    // floor tiles (0.1 tall: not solid, so nodes, stations and units on the land are not in the way), one wood each
+    const parts = Array.from({ length: PART.MAX_PER_CALL }, (_, i) => ({
+      shape: 'box', material: 'wood', x: 0.6 + (i % 20) * ((S - 1.2) / 19), y: 0, z: 0.6 + Math.floor(i / 20) * ((S - 1.2) / 9), sx: 0.5, sy: 0.1, sz: 0.5, rot: 0, gate: false, color: '#abcdef',
+    }));
+    const args = { parts, dry_run: false };
+    const p0 = partsOf(B, B.me);
+    const want = nodeHost(B, 'place_parts', args);
+    assert.equal(want.ok, true, `the Node host places them: ${want.error}`);
+    const got = await PB.call('place_parts', args);
+    assert.equal(got.ok, true, got.error);
+    assert.equal(got.result.ids.length, PART.MAX_PER_CALL, '200 ids');
+    assert.deepEqual(answerOf(got), want, 'the Node host\'s answer');
+    await W.oneChain([A, B], { minHeight: A.chain.head.height });   // no state hash alarm on either
+    assert.equal(partsOf(A, B.me), p0 + PART.MAX_PER_CALL, '200 parts on the keeper');
+    assert.equal(partsOf(B, B.me), p0 + PART.MAX_PER_CALL, '200 parts on the follower');
+    const [{ e }] = toolEntries(A, B.me, (a) => a.name === 'place_parts');
+    t.diagnostic(`200 valid parts: command ${commandText(e.c).length} characters, cost ${JSON.stringify(got.result.cost)}`);
+    PB.dispose();
+  } finally { START.STOCK.wood = wood0; }
+});
+
+/**
+ * Makes the next adoptBranch of `n`'s chain run with a call of its page made while it is awaited: the call is
+ * fired and signed (a follower's is on its way, cut off from the relays; a keeper's is applied in the open
+ * block the move discards), then the move goes on. → {id, seq} of that call, once it was made.
+ */
+function callDuringMove(W, n, P, args) {
+  const x = { id: null, seq: null };
+  const c = n.chain;
+  const orig = c.adoptBranch.bind(c);
+  c.adoptBranch = async (...a) => {
+    c.adoptBranch = orig;
+    const cut = !c.isKeeper;
+    if (cut) W.net.cut(n.label);   // the follower's command reaches nobody before the move
+    x.id = P.fire('place_parts', args);
+    x.seq = c.issued.get(n.me);
+    await c._local;                // signed: in `out` (follower) or applied in the open block (keeper)
+    x.applied = c.open.entries.some((e) => e.c && e.c.land === n.me && e.c.seq === x.seq);
+    try { return await orig(...a); } finally { if (cut) W.net.restore(n.label); }
+  };
+  return x;
+}
+
+simTest('a call made while the node moves to another branch is not dropped: sent again, applied once, answered once, and its number is never used again (follower and keeper)', async (W, t) => {
+  W.net.relay(TWO);
+  const ns = await world(W, ['A', 'B', 'C', 'D', 'E'], { relays: on('wss://own.sim') });
+  const K = keeperOf(ns);
+  const far = ns.filter((n) => n !== K).slice(-2);
+  const h0 = Math.min(...ns.map((n) => n.chain.head.height));
+  for (const n of far) await W.run(n.setRelays(on(TWO)));
+  await W.until(() => far.some((n) => n.chain.isKeeper) && far.every((n) => n.chain.head.height > h0 + 4), 30000, 'the far side keeps its own branch');
+  const FK = far.find((n) => n.chain.isKeeper), FF = far.find((n) => n !== FK);
+  const PK = await pageOf(W, FK), PF = await pageOf(W, FF);
+  // the follower moves first; its page's call is made while the move is awaited
+  const xF = callDuringMove(W, FF, PF, smallWall(9));
+  await W.run(FF.setRelays(on('wss://own.sim')));
+  await W.until(() => FF.events.branch.length > 0, 40000, 'FF moves to the near branch');
+  assert.ok(xF.id, 'the call was made during the move');
+  const gotF = await PF.wait(xF.id, 30000);
+  assert.equal(gotF.ok, true, gotF.error);
+  assert.equal(gotF.result.placed, 2);
+  const nextF = PF.fire('set_land_info', { description: 'after the move' });
+  assert.ok(FF.chain.issued.get(FF.me) > xF.seq, `the next command is numbered after it (${FF.chain.issued.get(FF.me)} > ${xF.seq})`);
+  assert.equal((await PF.wait(nextF)).ok, true);
+  // then the far keeper: its call is applied in the open block its move discards
+  const xK = callDuringMove(W, FK, PK, smallWall(10));
+  await W.run(FK.setRelays(on('wss://own.sim')));
+  await W.until(() => FK.events.branch.length > 0, 40000, 'FK moves to the near branch');
+  assert.ok(xK.id && xK.applied, 'the keeper\'s call was applied in the open block the move discards');
+  const gotK = await PK.wait(xK.id, 30000);
+  assert.equal(gotK.ok, true, gotK.error);
+  assert.equal(gotK.result.placed, 2);
+  const nextK = PK.fire('set_land_info', { description: 'after the move' });
+  assert.ok(FK.chain.issued.get(FK.me) > xK.seq, `the next command is numbered after it (${FK.chain.issued.get(FK.me)} > ${xK.seq})`);
+  assert.equal((await PK.wait(nextK)).ok, true);
+  await W.oneChain(ns, { minHeight: Math.max(...ns.map((n) => n.chain.head.height)) });
+  const near = ns[0];
+  for (const [n, x] of [[FF, xF], [FK, xK]]) {
+    const held = toolEntries(near, n.me, (a) => a.name === 'place_parts' && a.args.parts[0].x === smallWall(x === xF ? 9 : 10).parts[0].x);
+    assert.equal(held.length, 1, `${n.label}'s call is in the World's chain once`);
+    assert.equal(held[0].e.c.seq, x.seq, 'under its own number');
+  }
+  await W.sleep(3000);
+  assert.equal(PF.counts.get(xF.id), 1, 'FF\'s call answered once');
+  assert.equal(PK.counts.get(xK.id), 1, 'FK\'s call answered once');
+  t.diagnostic(`FF: resent ${FF.events.branch[0].resentOwnCommands}; FK: resent ${FK.events.branch[0].resentOwnCommands}`);
+  PK.dispose(); PF.dispose();
+});
+
+simTest('a call is answered only from a block entry with its own signature: another command under its number (a second tab of the same land key) answers "lost", also before its own is signed', async (W) => {
+  const [, B] = await world(W, ['A', 'B']);
+  W.net.cut(B.label);
+  const other = (seq) => ({ at: B.chain.world.tickCount, c: { land: B.me, seq, k: 'tool', a: { name: 'set_land_info', args: { description: 'theirs' } } }, s: 'f'.repeat(128) });
+  // before the call's own command is signed
+  const p1 = B.call('tool', { name: 'set_land_info', args: { description: 'mine' } }).then((v) => ({ v }), (err) => ({ err }));
+  const seq1 = B.chain.issued.get(B.me);
+  assert.equal(B.calls.get(seq1).s, null, 'not signed yet');
+  const e1 = other(seq1);
+  B._applied(e1, { ok: true, result: { theirs: true } });
+  B._answerBlock({ cmds: [e1] });
+  const r1 = await W.run(p1);
+  assert.equal(r1.err?.code, 'lost', `not the other command's result: ${JSON.stringify(r1.v ?? r1.err?.message)}`);
+  // once signed: the same
+  const p2 = B.call('tool', { name: 'set_land_info', args: { description: 'mine again' } }).then((v) => ({ v }), (err) => ({ err }));
+  const seq2 = B.chain.issued.get(B.me);
+  await W.until(() => !!B.calls.get(seq2)?.s, 2000, 'signed');
+  const e2 = other(seq2);
+  B._applied(e2, { ok: true, result: { theirs: true } });
+  B._answerBlock({ cmds: [e2] });
+  assert.equal((await W.run(p2)).err?.code, 'lost');
+  W.net.restore(B.label);
+});
+
+simTest('a held tab answers each of its AI\'s tool calls at once with the refusal (40 s of polling twice a second), and the player\'s orders on the connection are not dropped', async (W, t) => {
+  // its world stands still while it is held: GameHost's windows on game time never refilled (from the 20th
+  // call "Rate limit", from the 60th message nothing at all, orders included)
+  const F = await W.foundAndPin({ testOnly: KEEP });
+  const spam = await strangerRosters(W, F.pin, 1, 1000);
+  await W.until(() => spam.sent >= 1, 5000, 'the stranger sends');
+  const R = await W.node('F2', { testOnly: KEEP, pin: F.pin, store: F.store, land: F.land, transport: F.transport, owner: 'Founder' });
+  await W.run(R.start());
+  await W.until(() => R.info().behind?.held, 20000, 'R is held while it catches up');
+  const P = await pageOf(W, R);
+  const time0 = R.chain.world.time;
+  const sent = [];
+  let orders = 0;
+  const errors0 = P.errors.length;
+  const t0 = W.now();
+  while (W.now() - t0 < 40000) {
+    sent.push([P.fire('get_land'), W.now()]);
+    sent.push([P.fire('place_parts', smallWall(0)), W.now()]);
+    P.order({ t: 'craft', recipe: 'stone_tools' });
+    orders++;
+    await W.sleep(1000);
+  }
+  assert.ok(R.info().behind?.held, 'still held after 40 s');
+  assert.equal(R.chain.world.time, time0, 'its world stood still');
+  const late = sent.filter(([id, at]) => !P.results.has(id) || P.at.get(id) !== at);
+  assert.equal(late.length, 0, `every call answered at once (${late.length} of ${sent.length} not)`);
+  assert.ok(sent.every(([id]) => /catching up/.test(P.results.get(id).error)), 'with the refusal');
+  const orderErrors = P.errors.slice(errors0).filter((m) => /catching up/.test(m)).length;
+  assert.equal(orderErrors, orders, `every order reached the World's node and was answered (${orderErrors} of ${orders})`);
+  t.diagnostic(`${sent.length} calls, ${orders} orders, all answered`);
+  P.dispose();
 });
 
 void memoryChainStore;

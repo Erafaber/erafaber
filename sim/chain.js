@@ -358,6 +358,7 @@ export class ChainNode extends Emitter {
     // when it re-runs a block: a node's own commands' recorded results (sim/world-node.js call()).
     // Read only: nothing it does reaches the chain.
     this.onApplied = null;
+    this.onSigned = null;        // ({c, s}): one of this node's own commands (submit) is signed, before it is sent or applied
   }
 
   async _init({ base = null, head = null, blocks = [], checkpoints = [], pending = null }) {
@@ -568,6 +569,8 @@ export class ChainNode extends Emitter {
     // applied in the order submitted (sequence numbers), each as soon as its signature is ready
     const p = this._local.then(() => signed).then(async (s) => {
       if (epoch !== this._epoch) throw new Error('The world moved to another branch; send it again.');
+      // the node learns the signature of its own command before it is sent or applied (onSigned)
+      if (this.onSigned) { try { this.onSigned({ c, s }); } catch { /* a listener never changes the chain */ } }
       if (!this.keeper) { this.emit('outgoing', { c, s }); return { sent: true }; }
       // a World keeper's own claim (the founder's): its draw signature first
       const d = this.policy && k === 'claim' ? await this.keeper.sign(enc.encode(drawText(this.gid, s))) : undefined;

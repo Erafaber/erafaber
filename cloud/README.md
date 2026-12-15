@@ -54,12 +54,21 @@ npx wrangler deploy --config cloud/wrangler.jsonc --dry-run --outdir /tmp/erafab
 npx wrangler deploy --config cloud/wrangler.jsonc
 ```
 
+**Before the first `deploy`:** when the account has no `workers.dev` subdomain yet, the first `deploy`
+stops and asks, interactively, for one to register. Choose it with care: it is public, it is part of
+every address of the site and the relay (`https://erafaber.<your subdomain>.workers.dev`), and the
+helper's origin list and the players' saved links depend on it (look at it, or set it, beforehand in
+the dashboard: Workers & Pages, Settings, Subdomain).
+
 The first `deploy` creates the Worker `erafaber`, its Durable Object namespace (`WorldRelay`,
 SQLite-backed, storing nothing) and the address `https://erafaber.<your subdomain>.workers.dev`.
 Each later `deploy` uploads a new version (site and Worker together) and makes it live at once.
 
-After the first publication, the `deploy` delivery replaces the helper's published origin
-(`https://erafaber.pages.dev` in `helper/`) with that address.
+**After the first `deploy`:** put the address it printed everywhere the old placeholder
+`https://erafaber.pages.dev` still stands, in one change (the `deploy` delivery): `helper/link.js`
+`DEFAULT_ORIGINS` (the helper accepts only the published site's pages), `test/real/helper.test.js`
+(the default origin it expects), the NOTES.md line about the helper's published origin, and
+`docs/plan/stage2.md` ("The AI helper"); then run the tests and publish again.
 
 ### What to check after publishing
 

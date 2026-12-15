@@ -33,7 +33,7 @@
 // tool result or a log line.
 import { WebSocketServer } from 'ws';
 import { TOOLS } from '../sim/tools.js';
-import { DEFAULT_LIMITS } from '../sim/host.js';
+import { DEFAULT_LIMITS, retryWait } from '../sim/host.js';
 import { inputSchema } from '../server/tool-schemas.js';
 import {
   LINK_PROTOCOL, HELPER_PORT, HELPER_PORT_COUNT, CODE_ALPHABET, CODE_LENGTH, CODE_TTL_MS, CODES_PER_SEARCH,
@@ -428,13 +428,14 @@ export class TabLink {
     return { ok: false, message: MESSAGES.locked(Math.ceil(this.lockMs / 1000)) };
   }
 
+  /** One call from the bucket: → 0 (taken), or the ms until one is there again. */
   _takeCall(now) {
     const b = this._bucket;
-    b.tokens = Math.min(CALLS_BURST, b.tokens + ((now - b.at) / 1000) * CALLS_PER_S);
+    b.tokens = Math.min(CALLS_BURST, b.tokens + (Math.max(0, now - b.at) / 1000) * CALLS_PER_S);
     b.at = now;
-    if (b.tokens < 1) return false;
+    if (b.tokens < 1) return Math.max(1, Math.ceil(((1 - b.tokens) / CALLS_PER_S) * 1000));
     b.tokens -= 1;
-    return true;
+    return 0;
   }
 
   /**
@@ -448,8 +449,9 @@ export class TabLink {
     if (!parsed.success) return Promise.resolve({ ok: false, error: `Invalid arguments for ${name}: ${parsed.error.message}` });
     const tab = this.paired;
     if (!tab) return Promise.resolve({ ok: false, error: this.unpairedWhy });
-    if (this.pending.size >= MAX_PENDING) return Promise.resolve({ ok: false, error: `Too many calls at once (at most ${MAX_PENDING}): wait for the answers first.` });
-    if (!this._takeCall(this.now())) return Promise.resolve({ ok: false, error: `Rate limit: at most ${CALLS_PER_S} tool calls per second. Wait a moment, then use fewer, larger calls.` });
+    if (this.pending.size >= MAX_PENDING) return Promise.resolve({ ok: false, error: `Too many calls at once (at most ${MAX_PENDING} waiting for the game tab's answers): nothing was sent. Try again in about a second (wait ${retryWait(1000).text}), once some are answered.` });
+    const waitMs = this._takeCall(this.now());
+    if (waitMs) return Promise.resolve({ ok: false, error: `Rate limit: at most ${CALLS_PER_S} tool calls per second (${CALLS_BURST} at once). Nothing was sent: wait ${retryWait(waitMs).text}, then send it again (fewer, larger calls are better).` });
     const id = `h${++this._n}`;
     const msg = { t: 'tool', id, name, args: parsed.data };
     // the tab sends {t:'tool', id:'ai:<n>', name, args} to its host, which closes the whole game

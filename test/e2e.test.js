@@ -187,6 +187,8 @@ test('e2e: WebSocket join, order, MCP calls and live updates', async () => {
   assert.equal(init.status, 200);
   assert.ok(init.body.result.serverInfo);
   assert.ok(init.body.result.instructions.length > 500);
+  // the warning about other players' text comes first in the Node host's instructions too (one shared text)
+  assert.ok(init.body.result.instructions.startsWith('UNTRUSTED TEXT:'), init.body.result.instructions.slice(0, 80));
   const list = await mcp(token, 'tools/list', {});
   const names = list.body.result.tools.map((t) => t.name).sort();
   assert.equal(names.length, 23);   // the SPEC tools plus plant_bush (needs)

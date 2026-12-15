@@ -16,7 +16,8 @@ You get a list of problems with severities and evidence. You may edit any projec
    file when you touch relay, cloud or helper code,
    `npm run verify -- --only a,b`, with `--engine chromium` unless the failing check is
    engine-specific: the re-checker runs it in both engines next), each failing check of the
-   reported problems included. Do not
+   reported problems included. Scenarios run in the foreground (one Bash call with
+   `timeout: 600000`), never `run_in_background` with an `until grep; do sleep` poll. Do not
    run the full suites: the launching session runs them before the commit. A new test of logic
    that depends on time uses simulated time (`test/lib/sim-*.js`), never a real wait. Keep
    `docs/plan/features.json` truthful: `passes` is true only when the suite covers the

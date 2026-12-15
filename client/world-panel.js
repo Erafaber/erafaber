@@ -15,13 +15,17 @@ const mins = (ms) => {
   const m = Math.round(s / 60);
   return m < 90 ? `${m} min` : `${Math.round(m / 6) / 10} h`;
 };
+const RESUMING_MS = 2500;   // a follower that heard nothing for this long (2.5 blocks): nobody runs the World yet
 const show = (id, on) => $(id).classList.toggle('hidden', !on);
+// Plain words on the panel; the technical ones (chain, block, branch, snapshot, keeper) only in Diagnostics.
+// "Has the World": has a copy of the World in its browser and a land in it (the panel says so once, when the
+// World is asleep). "Runs the World": the one tab, among those with a land, whose turn it is (60 s at a time).
 const KIND_WHAT = {
-  otherBlock1: 'a chain of another World than the one this site pins',
-  tooFarBehind: 'your chain of the World, too far behind it',
-  startOver: 'your chain of the World, set aside when you started over',
-  replaced: 'a young World founded apart, which this tab left for an older one',
-  unreadable: 'your saved chain of the World, which could not be loaded',
+  otherBlock1: 'a copy of another World than the one this site plays',
+  tooFarBehind: 'your old copy of the World, from before you were away too long',
+  startOver: 'your old copy of the World, from before you started over',
+  replaced: 'a World started apart, which this tab left for an older one',
+  unreadable: 'your saved copy of the World, which could not be opened',
 };
 
 export class WorldPanel {
@@ -61,8 +65,8 @@ export class WorldPanel {
     let state = '', text = '';
     if (!playing) {
       state = this.aiLinked ? 'linked-waiting' : 'unavailable';
-      const now = i.phase === 'live' ? 'this tab only watches the World until it has a land'
-        : i.phase === 'waiting' ? 'the World is asleep, waiting for a player who holds it'
+      const now = i.phase === 'live' ? 'you only watch the World until you have a land'
+        : i.phase === 'waiting' ? 'the World is asleep until a player who has it comes back'
           : i.phase === 'syncing' ? 'this tab is still downloading the World'
             : 'this tab is not in the World yet';
       text = this.aiLinked
@@ -70,7 +74,7 @@ export class WorldPanel {
         : `Connect my AI: your AI can run your land once this tab is in the World with a land of its own (now: ${now}).`;
     } else if (held && this.aiLinked) {
       state = 'linked-held';
-      text = 'Your AI stays linked: while this tab catches up its calls are refused with the reason, and work again in a moment.';
+      text = 'Your AI stays linked: while this tab catches up its calls are refused with the reason, and they work again in a moment.';
     }
     el.dataset.state = state;
     el.textContent = text;
@@ -101,10 +105,10 @@ export class WorldPanel {
     let progress = '';
     if (i.phase === 'syncing' && i.sync) {
       progress = i.sync.lands
-        ? `${i.sync.asking ? 'Downloading the World from' : 'Asking'} one of ${i.sync.lands} player${i.sync.lands === 1 ? '' : 's'} who answered (${i.sync.tried} tried so far)${i.sync.buffered ? `, ${i.sync.buffered} new block${i.sync.buffered === 1 ? '' : 's'} heard meanwhile` : ''}.`
-        : 'Waiting for the players who hold the World to answer.';
+        ? `${i.sync.asking ? 'Downloading the World from' : 'Asking'} one of ${i.sync.lands} player${i.sync.lands === 1 ? '' : 's'} who answered (${i.sync.tried} tried so far)${i.sync.buffered ? `; ${i.sync.buffered} new second${i.sync.buffered === 1 ? '' : 's'} of play heard meanwhile` : ''}.`
+        : 'Waiting for the players who have the World to answer.';
     } else if (i.phase === 'looking') {
-      progress = i.via?.serving ? 'Asking the relays whether anyone holds the World…' : 'Connecting to a relay…';
+      progress = i.via?.serving ? 'Asking whether any player has the World open…' : 'Connecting to the game\'s relay (the server that passes messages between players\' tabs)…';
     }
     $('wp-progress').textContent = progress;
     show('wp-progress', !!progress);
@@ -132,7 +136,7 @@ export class WorldPanel {
         ? 'You watch the World: all its lands are taken. You can claim one as soon as a land is free (a land left for long returns to the draw).'
         : i.spectator.code === 'wait'
           ? `You watch the World until a new land opens: one new land every 10 minutes of the World's time, the next in about ${mins(i.spectator.inMs ?? 0)}. Your tab claims it for you; the plot is drawn by lot.`
-          : 'Your claim for a land is on its way to the keeper; the plot is drawn by lot.';
+          : 'Your request for a land is on its way; the plot is drawn by lot.';
     } else if (i.phase === 'live' && !i.land) {
       sp.dataset.code = 'none';
       sp.textContent = 'You watch the World; your tab claims a land for you as soon as it may.';
@@ -145,8 +149,8 @@ export class WorldPanel {
       pz.dataset.role = i.role;
       const quiet = mins(i.quietMs ?? 0);
       pz.textContent = i.role === 'follower'
-        ? `The World is paused: no new block for ${quiet}. If nobody else keeps it, your tab takes it over in a moment.`
-        : `The World is paused: no player with a land has it open right now (no new block for ${quiet}). Nothing moves, and the next new land waits, until one of them comes back; then it goes on by itself.`;
+        ? `The World is paused: nothing has moved for ${quiet}. If no other tab runs it, yours takes over in a moment.`
+        : `The World is paused: no player with a land has it open right now (nothing has moved for ${quiet}). Nothing moves, and the next new land waits, until one of them comes back; then it goes on by itself.`;
     }
     show('wp-paused', !!i.paused);
 
@@ -156,8 +160,8 @@ export class WorldPanel {
     // not founded (no pin), founding (a dev or test site only)
     const notFounded = !i.pin;
     $('wp-not-founded').textContent = canFound
-      ? 'This site has not pinned the World\'s block 1: the World has not been founded yet. This is a development site: a tab may found one (below).'
-      : 'This site has not pinned the World\'s block 1: the World has not been founded yet. This tab joins it as soon as someone who holds it is online.';
+      ? 'The World has not been founded on this site yet. This is a development site: a tab may found one.'
+      : 'The World has not been founded on this site yet (or everyone who has it is away). This tab joins it as soon as someone who has it is online.';
     show('wp-not-founded', notFounded && i.phase !== 'live');
     show('wp-found', notFounded && canFound && i.phase === 'waiting');
 
@@ -166,13 +170,13 @@ export class WorldPanel {
     let rk = null, rt = '';
     if (i.via?.primary === 'reserve') {
       rk = 'reserve';
-      rt = 'The game\'s own relay does not answer, so this tab reaches the World through public reserve relays: their operators see your IP address.';
+      rt = 'The game\'s own relay (the server that passes messages between players\' tabs) does not answer, so this tab reaches the World through public reserve relays: their operators see your IP address.';
     } else if (i.via?.reserveLink && i.role === 'keeper') {
       rk = 'bridge';
-      rt = 'While your tab keeps the World it also relays it through public reserve relays, for players who reach only those: their operators see your IP address.';
+      rt = 'While your tab runs the World it also passes it on through public reserve relays, for players who reach only those: their operators see your IP address.';
     } else if (i.via?.reserveLink && i.phase === 'waiting') {
       rk = 'waiting';
-      rt = 'While it waits, this tab also listens on public reserve relays (a player who holds the World may be there): their operators see your IP address.';
+      rt = 'While it waits, this tab also listens on public reserve relays (a player who has the World may be there): their operators see your IP address.';
     } else if (i.via?.reserveLink) {
       rk = 'probe';
       rt = 'This tab is also listening on public reserve relays: their operators see your IP address.';
@@ -189,8 +193,9 @@ export class WorldPanel {
     const behind = $('wp-behind');
     if (b) {
       behind.dataset.held = String(!!b.held);
-      const target = Number.isInteger(b.target) && b.target > (i.height ?? 0) ? ` (block ${i.height} of about ${b.target})` : '';
-      behind.textContent = `This tab is catching up with the World${target}: it re-runs the blocks it missed, asking the players it hears${b.asking ? ` (${b.asking} asked now)` : ''}.${b.held ? ' Your orders wait: they can be sent again once it has caught up.' : ''}`;
+      const left = Number.isInteger(b.target) && b.target > (i.height ?? 0) ? b.target - i.height : 0;
+      const target = left ? ` (about ${mins(left * 1000)} of play still to replay)` : '';
+      behind.textContent = `This tab is catching up with the World${target}: it replays what happened while it was away, asking the players it hears${b.asking ? ` (${b.asking} asked now)` : ''}.${b.held ? ' Orders are not sent while it catches up: give them again afterwards.' : ''}`;
     }
     show('wp-behind', !!b);
 
@@ -201,15 +206,15 @@ export class WorldPanel {
     if (tf) {
       const form = tf.failed ? 'failed' : tf.startedOver ? 'startedOver' : tf.playerMayStartOver ? 'playerMayStartOver' : tf.recent ? 'recent' : 'reported';
       tooFar.dataset.form = form;
-      const heard = (tf.heard || []).map((h) => `<li>${esc(short(h.land))}: ${h.answer === 'notKept' ? 'keeps none of your blocks' : esc(h.answer)} · ${h.registered ? 'a land of your chain' : 'not a land of your chain'}</li>`).join('');
+      const heard = (tf.heard || []).map((h) => `<li>${esc(short(h.land))}: ${h.answer === 'notKept' ? 'no longer has what your tab last saw' : esc(h.answer)} · ${h.registered ? 'a land you knew' : 'not a land you knew'}</li>`).join('');
       let head;
-      if (form === 'failed') head = `This tab is too far behind the World, but its chain could not be kept aside, so nothing changed (${esc(tf.failed)}). It tries again in a minute.`;
+      if (form === 'failed') head = `This tab was away too long to catch up with the World, but its old copy could not be put aside, so nothing changed (${esc(tf.failed)}). It tries again in a minute.`;
       else if (form === 'startedOver') head = tf.startedBy === 'player'
-        ? 'You started over: this tab joins the World like a new tab. Your land comes back with your key; your old chain is kept aside in this browser.'
-        : 'This tab was too far behind the World (the players it heard keep none of its blocks) and started over like a new tab. Your land comes back with your key; your old chain is kept aside in this browser.';
-      else if (form === 'playerMayStartOver') { head = 'Only keys your chain does not know (lands that joined after you left, or strangers) say this tab is too far behind the World. It keeps its chain. If you believe them, you may start over: your land comes back with your key, and your chain is kept aside.'; recommend = true; }
-      else if (form === 'recent') head = 'The players this tab heard keep none of its blocks, but it ran the World a moment ago, so it kept its chain. It decides again later.';
-      else head = 'This tab was found too far behind the World.';
+        ? 'You started over: this tab joins the World like a new tab. Your land comes back with your key; your old copy of the World is kept in this browser.'
+        : 'This tab was away too long to catch up (the players it heard no longer have what it last saw) and started over like a new tab. Your land comes back with your key; your old copy of the World is kept in this browser.';
+      else if (form === 'playerMayStartOver') { head = 'Only players your tab did not know (lands that joined after you left, or strangers) say this tab was away too long to catch up. It keeps its copy of the World. If you believe them, you may start over: your land comes back with your key, and your old copy is kept in this browser.'; recommend = true; }
+      else if (form === 'recent') head = 'The players this tab heard no longer have what it last saw, but it played a moment ago, so it keeps its copy. It decides again later.';
+      else head = 'This tab was away too long to catch up with the World.';
       tooFar.innerHTML = `<div>${head}</div>${heard ? `<div class="muted">Players heard:</div><ul class="wp-heard">${heard}</ul>` : ''}`;
     }
     show('wp-too-far', !!tf);
@@ -219,8 +224,8 @@ export class WorldPanel {
     const dfe = $('wp-deep-fork');
     if (df) {
       dfe.dataset.peerIsLand = String(!!df.peerIsLand);
-      const at = Number.isInteger(df.forkHeight) ? `parts from it at block ${df.forkHeight}` : 'shares none of the blocks this tab and that player both still keep';
-      dfe.textContent = `Another chain of the World, shown by ${df.peerIsLand ? 'a land of your chain' : 'a key your chain does not know'} (${short(df.peer)}), ${at}: too far back to follow. This tab keeps its own chain. If you believe the other is the real World, start over.`;
+      const at = Number.isInteger(df.forkHeight) ? 'went another way a long time ago' : 'has nothing in common with what this tab still keeps';
+      dfe.textContent = `Another player (${df.peerIsLand ? 'a land you know' : 'not a land you know'}, ${short(df.peer)}) shows a version of the World that ${at}: too far back for this tab to switch. This tab keeps its own. If you believe the other is the real World, start over.`;
       recommend = true;
     }
     show('wp-deep-fork', !!df);
@@ -229,8 +234,8 @@ export class WorldPanel {
     const br = i.lastBranch;
     if (br && this._branchKey() !== this.branchSeen) {
       $('wp-branch-text').textContent = br.whole
-        ? 'This tab moved to an older World founded apart: everything since its block 1 was lost.'
-        : `The World moved to another branch: this tab lost its last ${Math.round(br.lostSeconds ?? 0)} s (${br.lostBlocks} block${br.lostBlocks === 1 ? '' : 's'}${br.lostOwnCommands ? `, ${br.lostOwnCommands} of your orders` : ''}).${br.resentOwnCommands ? ` ${br.resentOwnCommands === 1 ? 'One order was' : `${br.resentOwnCommands} orders were`} sent again.` : ''}`;
+        ? 'This tab moved to an older World started apart: everything it played before was lost.'
+        : `Two versions of the World met and this tab took the other one: its last ${Math.round(br.lostSeconds ?? 0)} s of play were undone${br.lostOwnCommands ? ` (${br.lostOwnCommands} of your orders)` : ''}.${br.resentOwnCommands ? ` ${br.resentOwnCommands === 1 ? 'One order was' : `${br.resentOwnCommands} orders were`} sent again.` : ''}`;
       $('wp-branch').dataset.whole = String(!!br.whole);
     }
     show('wp-branch', !!br && this._branchKey() !== this.branchSeen);
@@ -242,15 +247,15 @@ export class WorldPanel {
       sae.dataset.kind = sa.kind || '';
       sae.dataset.failed = String(!!sa.failed);
       sae.textContent = sa.failed
-        ? `A saved chain could not be kept aside (${sa.failed}): this tab does not write the World in this browser until it is reloaded.`
-        : `Kept aside in this browser: ${KIND_WHAT[sa.kind] || 'a chain'}${Number.isInteger(sa.height) ? ` (block ${sa.height})` : ''}${sa.kind === 'startOver' ? '' : ` (${sa.why})`}.`;
+        ? `An old copy of the World could not be put aside (${sa.failed}): this tab does not save the World in this browser until it is reloaded.`
+        : `Kept in this browser: ${KIND_WHAT[sa.kind] || 'an old copy of the World'}.`;
     }
     show('wp-set-aside', !!sa);
 
     // take my set-aside World back: only while waiting with nobody holding the World, after a start over by hand
     const back = [...asides].reverse().find((x) => x.kind === 'startOver');
     const canTake = i.phase === 'waiting' && !!back;
-    if (canTake) $('wp-take-back-text').textContent = `Nobody holding the World is online. You can take back the World you set aside when you started over (block ${back.height ?? '?'}): this tab then continues it as a returning tab.`;
+    if (canTake) $('wp-take-back-text').textContent = 'Nobody who has the World is online. You can take back the copy you had before you started over: this tab then goes on from it.';
     show('wp-take-back-box', canTake);
 
     // start over: at any time while this tab holds a chain; next to the notices that recommend it
@@ -260,7 +265,7 @@ export class WorldPanel {
     $(recommend ? 'wp-acts-main' : 'wp-acts-more').appendChild(so);
 
     // about the World: block 1, the facts, diagnostics
-    $('wp-block1').textContent = i.block1 ? `Block 1 of this World: ${i.block1}${i.pin ? ' (pinned by the site)' : ''}` : (i.pin ? `Block 1 pinned by the site: ${i.pin}` : 'Block 1: not known yet');
+    $('wp-block1').textContent = i.block1 ? `This World's fingerprint (block 1): ${i.block1}${i.pin ? ' (the site\'s)' : ''}` : (i.pin ? `The site's World (block 1): ${i.pin}` : 'This World\'s fingerprint (block 1): not known yet');
     if ($('wp-details').open) $('wp-diag').textContent = this._diag(i);
   }
 
@@ -270,12 +275,16 @@ export class WorldPanel {
     switch (i.phase) {
       case 'looking': return 'Looking for the World…';
       case 'waiting': return i.pin
-        ? 'The World is asleep: waiting for a player who holds it. You can play as soon as one opens the game.'
-        : 'Nobody holds a World here right now: waiting for a player who holds it.';
-      case 'syncing': return 'Joining the World: downloading it from a player\'s tab…';
+        ? 'The World is asleep: no player who has it (a copy of it in their browser, and a land) is online. You can play as soon as one of them opens the game.'
+        : 'Nobody has a World here right now: waiting for a player who has one.';
+      case 'syncing': return 'Joining the World: downloading it from another player\'s tab…';
       case 'live':
-        if (i.role === 'keeper') return 'In the World · your tab keeps it now (it orders the blocks, 60 s at a time)';
-        if (i.role === 'follower') return 'In the World · your tab follows the keeper';
+        // catching up: what the tab shows is old, whatever its role says (the stalled keeper's role is stale)
+        if (i.behind) return 'In the World · catching up (replaying what this tab missed)';
+        if (i.role === 'keeper') return 'In the World · your tab runs it now (tabs with a land take turns, 60 s each)';
+        // a returning tab alone, or the tab that ran the World went silent: nobody runs it yet
+        if (i.role === 'follower' && (i.quietMs ?? 0) >= RESUMING_MS) return 'In the World · resuming: no tab runs the World right now; yours takes over in a few seconds if nobody else does';
+        if (i.role === 'follower') return 'In the World · another player\'s tab runs it now; yours plays along';
         return 'In the World · watching (you have no land yet)';
       default: return 'Not connected to the World.';
     }
@@ -310,7 +319,7 @@ export class WorldPanel {
   _startOver() {
     return this._choice($('wp-start-over'), 'wp-start-over-result', () => this.a.startOver(), {
       title: 'Start over in the World?',
-      text: 'This tab sets its chain of the World aside (kept in this browser) and joins the World again like a new tab, from another player\'s copy. Your land comes back with your key. Whatever this tab ran that the World does not have is lost. A new tab can be shown a false World by whoever sends it its first copy.',
+      text: 'This tab puts its copy of the World aside (kept in this browser) and joins again like a new tab, from another player\'s copy. Your land comes back with your key, as the other players\' World has it: the orders you gave since this tab was last in step with them are lost. A new tab can be shown a false World by whoever sends it its first copy.',
       ok: 'Start over', danger: true,
     });
   }
@@ -318,7 +327,7 @@ export class WorldPanel {
   _takeBack() {
     return this._choice($('wp-take-back'), 'wp-take-back-result', () => this.a.takeBack(), {
       title: 'Take your set-aside World back?',
-      text: 'Nobody who holds the World is online now. This tab takes back the chain it set aside when you started over and continues it as a returning tab: if nobody else holds the World it keeps it; when players who hold it return, the World\'s rules decide which chain goes on.',
+      text: 'Nobody who has the World is online now. This tab takes back the copy it had before you started over and goes on from it: if nobody else has the World, your tab runs it; when players who have it return, the World\'s rules decide which version goes on.',
       ok: 'Take it back',
     });
   }
@@ -326,7 +335,7 @@ export class WorldPanel {
   _found() {
     return this._choice($('wp-found'), 'wp-found-result', () => this.a.found(), {
       title: 'Found the World here?',
-      text: 'This writes block 1 of a new World in this tab. Only a development site allows it: the published site pins its block 1. Keep this browser\'s data: until others join, this tab is the only one that holds the World.',
+      text: 'This starts a new World in this tab (its block 1). Only a development site allows it: the published site has its World already. Keep this browser\'s data: until others join, this tab is the only one that has the World.',
       ok: 'Found the World',
     });
   }

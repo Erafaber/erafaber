@@ -9,6 +9,7 @@
 //   {id, op: 'rank', skip}            → this node's place among the takeover candidates other than `skip`
 //   {id, op: 'claims'}                → the claims in the kept blocks: draw signature verified, plot drawn vs held
 //   {id, op: 'block', h}              → {h, hash, prev, from, to, keeper} of a kept block
+//   {id, op: 'snaps', on}             → on false: this node serves no snapshot (answers busy, as with none to give)
 //
 // ERAFABER_VERIFY_WORLD (JSON) sets: address and workerOrigin (below), timing (relay link timing for the test, the scenario's
 // speed-up like the --test-* flags), liar (true: this node serves snapshots whose world was altered,
@@ -39,6 +40,7 @@ const sent = [];              // sequence numbers of orders that were handed to 
 const failed = [];            // submit errors
 const hellos = [];            // [{land, which, at}] hellos this node received (a newcomer's first contact)
 let pump = null;
+let noSnaps = false;          // op 'snaps' {on: false}: this node serves no snapshot (busy) until it is on again
 
 const origStart = WorldNode.prototype.start;
 WorldNode.prototype.start = async function start(...args) {
@@ -55,6 +57,10 @@ WorldNode.prototype.start = async function start(...args) {
       return { ...s, base: { ...s.base, snapshot: JSON.stringify(w) } };
     };
   }
+  // the scenario may stop this node serving snapshots for a while (op 'snaps'): it answers a newcomer's
+  // request as the product does when it has none to give (busy, try later), so the newcomer takes another's
+  const snapPayload = this._snapPayload.bind(this);
+  this._snapPayload = () => (noSnaps ? null : snapPayload());
   const onHello = this._onHello.bind(this);
   this._onHello = (msg, from) => {
     hellos.push({ land: from.land, which: from.which, at: Date.now() });
@@ -117,6 +123,7 @@ async function handle(m) {
         links: n ? n.stats().links : null, hellos: hellos.slice(),
       };
     }
+    case 'snaps': noSnaps = !m.on; return { on: !noSnaps };
     case 'orders': if (m.on) startOrders(m.everyMs || 250); else { clearInterval(pump); pump = null; } return { on: !!pump };
     case 'sent': return { sent: sent.slice(), failed: failed.slice(), pending: n ? n.out.size : 0 };
     case 'cmds': {

@@ -40,7 +40,7 @@ const PROBLEM = { type: 'object', required: ['file', 'severity', 'description', 
 const VERDICT = { type: 'object', required: ['summary', 'notChecked', 'problems'], properties: {
   summary: { type: 'string' }, notChecked: { type: 'string' }, problems: { type: 'array', items: PROBLEM } } }
 const COVERAGE = { type: 'object', required: ['summary', 'passes', 'problems'], properties: {
-  summary: { type: 'string', description: 'What the scenario checks and the result table of the full run' },
+  summary: { type: 'string', description: 'What the scenario checks and the result table of the scenarios run' },
   passes: { type: 'boolean', description: 'The value you left in docs/plan/features.json' },
   problems: { type: 'array', items: PROBLEM } } }
 

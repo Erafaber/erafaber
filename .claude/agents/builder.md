@@ -27,8 +27,13 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
   matching `test/real/` file when you touch
   relay, cloud or helper code; logic that depends on time is tested in simulated
   time with `test/lib/sim-*.js`, never with real waits) and the scenarios that exercise them
-  (`npm run verify -- --only a,b`), in the foreground: no background run with a
-  `sleep` polling loop. Say in your report which you ran and which you did not.
+  (`npm run verify -- --only a,b --engine chromium`: the scenario writer runs both engines
+  right after you), in the foreground: one Bash call with `timeout: 600000`, never
+  `run_in_background` followed by an `until grep ...; do sleep` loop or Monitor (the poll adds
+  nothing and hides the duration). Say in your report which you ran and which you did not.
+- Browser look: build the site once, then one Playwright script that takes every screenshot
+  you need (all viewports and states in one run); do not rebuild or rerun it for each viewport.
+  Run each test file set again only after changing what it tests.
 - Do not set `passes` in `docs/plan/features.json`.
 
 Final message: what you changed (files), the new `data-testid`s, what you verified and how

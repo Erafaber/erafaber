@@ -39,10 +39,13 @@ const EXPECTED_S = { 'ai-world': 240, 'one-world': 215, world: 209, cloud: 172, 
 // Scenarios that hold the same resource never run at the same time: the AI helper's fixed ports
 // (127.0.0.1:47800-47809, helper/link.js DEFAULT_PORTS) are filled by `helper` (helpers and impostors)
 // and scanned by the pages of `site` (its "Connect my AI" checks).
-// `one-world` and `ai-world` each run several tabs of the World with software 3D (about half the
-// machine each): side by side, one-world's "reopened holder is catching up" notice (shown for under
-// 4 s) was missed in chromium in 2 of 2 full runs, and seen in every run where they did not overlap.
-const LOCKS = { helper: ['helper-ports'], site: ['helper-ports'], 'ai-world': ['helper-ports', 'world-tabs'], 'one-world': ['world-tabs'] };
+// `one-world` and `ai-world` (several World tabs with software 3D each, about half the machine) run side
+// by side again: one-world's "reopened holder is catching up" check, which missed a notice shown for under
+// 4 s with its 150 ms poll in 2 of 2 side-by-side runs, now reads what the page drew (a MutationObserver
+// records every draw of world-behind; one run saw it up for 5 ms). Two side-by-side runs in both engines
+// passed at load 6 to 12; two earlier ones at load 20 to 37 (other work on the machine) failed other
+// timing checks, as any heavy scenario does on a machine that loaded.
+const LOCKS = { helper: ['helper-ports'], site: ['helper-ports'], 'ai-world': ['helper-ports'] };
 
 function parseArgs(argv) {
   const o = { only: null, browser: true, engine: null, out: null, list: false, jobs: DEFAULT_JOBS, child: null };

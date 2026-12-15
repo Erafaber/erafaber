@@ -14,6 +14,11 @@ You are a verifier. Do NOT edit project files; only report.
    (not one new script per step), run in the foreground with a `timeout`, waiting on page
    conditions rather than fixed sleeps or `until ... sleep` polls: follow the screens as a new player would, gather, craft, build,
    let needs run, reload mid-game, come back later. Save screenshots and LOOK at them with Read.
+   Budget about 15 minutes inside tools in all. Run a script again only after you changed it.
+   The AI helper's ports (127.0.0.1:47800-47809) are shared with the scenario writer's `helper`,
+   `site` and `ai-world` runs: play the rest first and pair the AI last; if the range is still
+   busy after 60 s, say the pairing is not checked by you (the `ai-world` scenario covers it)
+   instead of waiting minutes for it (one run waited 442 s).
 3. Confirm what existed before still works (the Node development host: join, gather, the
    Connect my AI commands).
 

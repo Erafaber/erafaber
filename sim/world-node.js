@@ -29,6 +29,7 @@ import { CONFIG } from './config.js';
 import { World } from './world.js';
 import { Emitter } from './emitter.js';
 import { isPublicKeyHex } from './auth.js';
+import { retryWait } from './host.js';
 import {
   ChainNode, checkGenesis, genesisId, blockHash, blockBody, blockText, verifySig, stateDigest, chooseBranch, normalize, withoutSecrets,
   BLOCK_TICKS, EXPIRY_TICKS, MAX_COMMAND_CHARS,
@@ -122,9 +123,9 @@ export const WORLD_NODE = Object.freeze({
 export const TEST_PHASE_FACTS = Object.freeze([
   'This is the World\'s test phase: one World of 24 lands, kept by the players\' own tabs.',
   'One person can take many lands.',
-  'The keeper of the moment (one tab, 60 s at a time) can leave out or delay orders, and bias who keeps after the next keeper and which free plot a new land gets.',
-  'A new tab can be shown a false World by whoever sends it its first snapshot.',
-  'After a very long absence (longer than the history the World\'s tabs keep: about 6 hours of the World running), your tab starts over like a new one (when none of the lands it knew is there, it asks you first): your land comes back with your key, your old chain is kept aside.',
+  'The tab that runs the World at the moment (the players\' tabs with a land take turns, 60 s each) can leave out or delay orders, and sway whose turn comes after the next one and which free plot a new land gets.',
+  'A new tab can be shown a false World by whoever sends it its first copy.',
+  'After a very long absence (longer than the history the World\'s tabs keep: about 6 hours of the World running), your tab starts over like a new one (when none of the lands it knew is there, it asks you first): your land comes back with your key, your old copy is kept in this browser.',
   'While a tab waits for the World, the reserve relays\' operators see its address.',
   'Orders take effect about a second late.',
   'If the World splits (relays down), the smaller side loses its last minutes when it heals.',
@@ -476,7 +477,7 @@ export class WorldNode extends Emitter {
     const r = callRefusal(i);
     if (r) return r;
     if (k === 'touch') return null;
-    if (this.calls.size >= this.T.MAX_CALLS) return { code: 'busy', retryMs: 2000, message: 'This game tab has too many calls waiting for the World: wait for their answers, then try again.' };
+    if (this.calls.size >= this.T.MAX_CALLS) return { code: 'busy', retryMs: 2000, message: `This game tab has too many calls waiting for the World (${this.T.MAX_CALLS}): nothing was sent. Wait ${retryWait(2000).text} (for some answers), then send it again.` };
     let chars = 0;
     try { chars = JSON.stringify(normalize(a ?? {})).length; } catch { return { code: 'invalid', retryMs: null, message: 'Invalid call.' }; }
     // the command's other fields: version, genesis, land key, sequence number, tick, kind (about 220 characters)
@@ -487,8 +488,8 @@ export class WorldNode extends Emitter {
         this.counts.aiRateLimited++;
         const S = this.T.AI_SHARE;
         // rounded up to a tenth of a second, at least 0.1 s: the wait printed is one the AI can obey and is retryMs
-        const ms = Math.max(100, Math.ceil(wait / 100) * 100);
-        return { code: 'rate', retryMs: ms, message: `Rate limit: in the World your AI may send at most ${S.callsPerSecond} calls that change things a second (${S.callsBurst} at once) and ${Math.round(S.charsPerSecond / 1024)} KiB of arguments a second, so the player's own orders always get through. Nothing was sent: wait ${(ms / 1000).toFixed(1)} s, then send it again (fewer, larger calls are better; read-only tools do not count).` };
+        const w = retryWait(wait);
+        return { code: 'rate', retryMs: w.ms, message: `Rate limit: in the World your AI may send at most ${S.callsPerSecond} calls that change things a second (${S.callsBurst} at once) and ${Math.round(S.charsPerSecond / 1024)} KiB of arguments a second, so the player's own orders always get through. Nothing was sent: wait ${w.text}, then send it again (fewer, larger calls are better; read-only tools do not count).` };
       }
     }
     return null;
@@ -527,7 +528,7 @@ export class WorldNode extends Emitter {
   /** chain onApplied: what one of our own commands gave on this node, kept until a block holds it. */
   _applied(e, r) {
     const w = this.calls.get(e.c.seq);
-    if (!w || w.done) return;
+    if (!w || w.done || w.s !== e.s) return;   // another command under its number (or one whose signature it does not know yet): not its result
     let result = r.result;
     if (r.ok && result !== undefined) { try { result = JSON.parse(JSON.stringify(result)); } catch { /* sent as it is */ } }   // as it was when applied
     this.applied.set(e.c.seq, { s: e.s, ok: r.ok, result: r.ok ? result : undefined, error: r.ok ? null : r.error });
@@ -545,8 +546,9 @@ export class WorldNode extends Emitter {
       this.applied.delete(seq);
       const w = this.calls.get(seq);
       if (!w || w.done) continue;
-      if ((w.s && w.s !== e.s) || !r || r.s !== e.s) {
-        // another command under its number (signed before this node knew it had moved on): never applied
+      if (!w.s || w.s !== e.s || !r || r.s !== e.s) {
+        // another command under its number (signed before this node knew it had moved on, or by a second tab
+        // of the same land key), or one held before this call's own command was even signed: never applied
         this._settle(w, callError({ code: 'lost', retryMs: 0, message: 'This call was lost on the way (the World moved to another branch) and was not applied. Send it again if it is still needed.' }));
         continue;
       }
@@ -582,7 +584,10 @@ export class WorldNode extends Emitter {
     const mine = c.seqs.get(this.me) || 0;
     let n = 0, top = mine;
     for (const x of [...entries].sort((p, q) => p.c.seq - q.c.seq)) {
-      if (x.c.land !== this.me || x.c.seq <= mine || x.c.k === 'claim' || this.out.has(x.c.seq)) continue;
+      if (x.c.land !== this.me || x.c.seq <= mine || x.c.k === 'claim') continue;
+      // no later command reuses its number, even when it is not sent again (expired): a call may wait for it
+      if (x.c.seq > top) top = x.c.seq;
+      if (this.out.has(x.c.seq)) continue;
       if (c.world.tickCount - x.c.tk >= EXPIRY_TICKS) continue;
       this.out.set(x.c.seq, { c: x.c, s: x.s, room: x.c.k === 'join' && !this._tpOk() ? 'open' : 'main', sends: 0, nextAt: 0 });
       n++;
@@ -1045,24 +1050,50 @@ export class WorldNode extends Emitter {
       q = { next: 0, items: new Map(), since: null };
       this.held.set(land, q);
     }
-    q.next = Math.max(q.next, (c.seqs.get(land) || 0) + 1);
+    q.next = Math.max(q.next, this._nextFor(land));
     if (seq < q.next || q.items.has(seq)) return;
     if (q.items.size >= 300) return this._refuse('tooMany');
     q.items.set(seq, cmd);
     this._release(land, false);
   }
+  /**
+   * The land's next sequence number the keeper waits for: after what it applied AND what it already handed
+   * to the chain (its signature being checked, or waiting in the chain's inbox for the next tick). Counting
+   * only what was applied held every command sent in a burst behind the first one for GAP_WAIT_MS: eight
+   * calls of an AI sent at once were answered one block, then the seven others two blocks later (BACKLOG
+   * "parallel AI calls are answered 3 to 4 blocks apart"; NOTES.md "The AI in the World").
+   */
+  _nextFor(land) {
+    const c = this.chain;
+    let top = c.seqs.get(land) || 0;
+    for (const e of c._inbox) if (e.c.land === land && e.c.seq > top) top = e.c.seq;
+    const v = this.verifying && this.verifying.get(land);
+    if (v) for (const s of v) if (s > top) top = s;
+    return top + 1;
+  }
   _release(land, force) {
     const c = this.chain;
     const q = this.held.get(land);
     if (!q) return;
-    q.next = Math.max(q.next, (c.seqs.get(land) || 0) + 1);
+    q.next = Math.max(q.next, this._nextFor(land));
     for (const k of [...q.items.keys()]) if (k < q.next) q.items.delete(k);
     if (force && q.items.size && !q.items.has(q.next)) q.next = Math.min(...q.items.keys());
+    this.verifying = this.verifying || new Map();
     while (q.items.has(q.next)) {
       const cmd = q.items.get(q.next);
+      const seq = q.next;
       q.items.delete(q.next);
       q.next++;
-      c.receiveCommand(cmd).then((ok) => { if (!ok) this._refuse('badCommand'); else this.counts.cmdsIn++; });
+      let v = this.verifying.get(land);
+      if (!v) { v = new Set(); this.verifying.set(land, v); }
+      v.add(seq);
+      c.receiveCommand(cmd).then((ok) => {
+        const x = this.verifying.get(land);
+        if (x) { x.delete(seq); if (!x.size) this.verifying.delete(land); }
+        if (!ok) this._refuse('badCommand'); else this.counts.cmdsIn++;
+        // a later command of the land that came while this one was checked may follow it now
+        if (this.chain === c && c.isKeeper && this.held && this.held.has(land)) this._release(land, false);
+      });
     }
     q.since = q.items.size ? (q.since ?? this.now()) : null;
     if (!q.items.size) this.held.delete(land);
@@ -1530,14 +1561,21 @@ export class WorldNode extends Emitter {
     const lostOwn = ours.reduce((n, b) => n + b.cmds.filter((e) => e.c && e.c.land === this.me).length, 0);
     const wasKeeper = c.isKeeper;
     // our own commands the move discards (in our blocks after the fork, cut or open, or still on their
-    // way): sent again on the winning branch unless it holds them (_resendOwn)
+    // way): sent again on the winning branch unless it holds them (_resendOwn). The move is awaited, and
+    // the page's calls go on meanwhile: what a keeper applies in the open block it discards is caught
+    // (this.moving, from chain.onApplied), and what a follower signs meanwhile is in `out`, read after
     const ownLost = this._ownSince(c, ours);
     const states = new Map();
     const heard = [];
-    const r = await c.adoptBranch(f, theirs, {
-      onBlock: (b, seqs) => states.set(b.h, this.policy.state(seqs)),
-      onApplied: (e, x) => { if (e.c.land === this.me) heard.push([e, x]); },
-    });
+    const moving = this.moving = { chain: c, list: [] };
+    let r;
+    try {
+      r = await c.adoptBranch(f, theirs, {
+        onBlock: (b, seqs) => states.set(b.h, this.policy.state(seqs)),
+        onApplied: (e, x) => { if (e.c.land === this.me) heard.push([e, x]); },
+      });
+    } finally { if (this.moving === moving) this.moving = null; }
+    for (const x of [...moving.list, ...this.out.values()]) if (!ownLost.some((y) => y.c.seq === x.c.seq)) ownLost.push({ c: x.c, s: x.s });
     if (!r.ok) { this._refuse('badBranch'); this._log(`branch refused: ${r.error}`); return false; }
     // the chain state after each block is the adopted branch's from now on (the branch rule's rank at a
     // later fork must be computed alike by every node: a state kept from the abandoned branch would not)
@@ -1952,7 +1990,7 @@ export class WorldNode extends Emitter {
     this.chain = null;
     this.wAt = null; this.first = null; this.baseBlock = null;
     this.headSnap = null; this.headSnapAt = 0; this.savedHeadHeight = null; this.unsaved = []; this.newCheckpoints = [];
-    this.out.clear(); this.claimState = null; this.held = null; this.asks.clear(); this.buffer.clear();
+    this.out.clear(); this.claimState = null; this.held = null; this.verifying = null; this.asks.clear(); this.buffer.clear();
     this._histReset();
     this.lastKeeper = undefined; this.hadLand = false; this.publishedH = 0;
     this.back = null; this.returner = false; this.liveAt = undefined; this.restoredLiveAt = null;
@@ -2076,7 +2114,19 @@ export class WorldNode extends Emitter {
       this._failCalls('The World changed in this game tab (it started over, followed another copy of the World, or took a World back) while this call was in flight: whether it was applied is not known. Check (get_land), then send it again if needed.', 'changed');
     }
     this.chain = chain;
-    chain.onApplied = (e, r) => { if (this.chain === chain && e.c.land === this.me) this._applied(e, r); };
+    chain.onApplied = (e, r) => {
+      if (this.chain !== chain || e.c.land !== this.me) return;
+      // a move to another branch is being awaited (_decide): this command was applied in the open block it discards
+      if (this.moving && this.moving.chain === chain) this.moving.list.push({ c: e.c, s: e.s });
+      this._applied(e, r);
+    };
+    // our own command is signed (before it is sent or applied): a waiting call knows its signature from now on,
+    // so only a block entry with that very signature answers it (_answerBlock)
+    chain.onSigned = ({ c, s }) => {
+      if (this.chain !== chain || c.land !== this.me) return;
+      const w = this.calls.get(c.seq);
+      if (w && w.chain === chain && !w.done && !w.s) w.s = s;
+    };
     this.unsaved = this.unsaved || [];
     this.newCheckpoints = [];
     chain.on('block', (ev) => { if (this.chain === chain) this._onChainBlock(ev); });
@@ -2217,8 +2267,6 @@ export class WorldNode extends Emitter {
     const room = c.k === 'claim' || (c.k === 'join' && !this._tpOk()) ? 'open' : 'main';
     const o = { c, s, room, sends: 0, nextAt: 0 };
     this.out.set(c.seq, o);
-    const w = this.calls.get(c.seq);
-    if (w) w.s = s;
     this._sendOut(o, this.now());
   }
   _sendOut(o, t) {

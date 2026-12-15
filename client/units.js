@@ -6,7 +6,14 @@ import { glowTexture } from './textures.js';
 import { yawFromAngle, itemColor, bagTotal, rules, needKinds, needLevel, NEED_ICON } from './util.js';
 
 const INTERP_DELAY = 150;   // ms behind the newest snapshot (10 Hz → one and a half intervals)
-const TELEPORT = 4;
+// A tab that follows the World gets one frame a block (its world moves by a block of ticks a second: the
+// keeper's tab gets one a tick). Shown at INTERP_DELAY units would stand still most of the second, then
+// step: frames that come about a block apart are shown that much later, so a unit walks from where it was
+// at one block to where it is at the next over the second between (the state at each block is the chain's;
+// only the drawing between is interpolated). NOTES.md "The AI in the World" (pre-publish-fixes).
+const SLOW_FRAMES_MS = 400;  // frames this far apart on average: a follower's
+const MAX_DELAY = 1400;      // ... shown at most this far behind
+const TELEPORT = 4;          // a move longer than this between two frames 100 ms apart is a jump, not a walk (scaled by the gap)
 const lerp = (a, b, t) => a + (b - a) * t;
 function lerpAngle(a, b, t) {
   let d = b - a;
@@ -233,6 +240,8 @@ export class UnitLayer {
     this.labelsEl = labelsEl;
     this.ctx = ctx;   // { colorOf(plotId), nodeType(nodeId), targetPos(order, unit) }
     this.snaps = [];
+    this.delay = INTERP_DELAY;   // how far behind the newest frame the scene is drawn (push)
+    this.viewAt = null;          // the time drawn ([wall ms, frame-clock ms]): never goes back, catches up at most twice as fast
     this.units = new Map();
     this.shots = new Map();
     this.loot = new Map();
@@ -271,7 +280,18 @@ export class UnitLayer {
     for (const l of this.loot.values()) this.scene.remove(l.obj);
     this.units.clear(); this.shots.clear(); this.loot.clear();
     this.snaps = [];
+    this.viewAt = null;
     this.selected.clear();
+  }
+
+  /** The frame-clock time to draw: now - delay, but never back in time (the delay grew) and at most twice real speed forward (it shrank). */
+  _viewTime(now) {
+    const want = now - this.delay;
+    if (!this.viewAt || now - this.viewAt[0] > 2000) { this.viewAt = [now, want]; return want; }
+    const dt = Math.max(0, now - this.viewAt[0]);
+    const rt = Math.min(Math.max(want, this.viewAt[1]), this.viewAt[1] + 2 * dt);
+    this.viewAt = [now, rt];
+    return rt;
   }
 
   // `msg` is a delta (see sim/state-delta.js): full unit objects for new/changed units,
@@ -281,6 +301,13 @@ export class UnitLayer {
     const now = performance.now();
     const last = this.snaps[this.snaps.length - 1];
     const time = last ? Math.max(now, last.time + 20) : now;
+    // how far apart frames come (rises at once, falls slowly), and from it how far behind they are shown
+    if (this._pushedAt !== undefined) {
+      const gap = Math.min(5000, now - this._pushedAt);
+      this.gap = this.gap === undefined ? gap : gap > this.gap ? 0.5 * this.gap + 0.5 * gap : 0.9 * this.gap + 0.1 * gap;
+      this.delay = this.gap > SLOW_FRAMES_MS ? Math.min(MAX_DELAY, this.gap + INTERP_DELAY) : INTERP_DELAY;
+    }
+    this._pushedAt = now;
     const snap = {
       time,
       units: mergeUnits(this.latest.units, msg),
@@ -288,7 +315,7 @@ export class UnitLayer {
       loot: new Map((msg.loot || []).map((l) => [l.id, l])),
     };
     this.snaps.push(snap);
-    while (this.snaps.length > 3 && this.snaps[1].time < now - INTERP_DELAY - 300) this.snaps.shift();
+    while (this.snaps.length > 3 && this.snaps[1].time < now - this.delay - 300) this.snaps.shift();
     this.latest = snap;
     for (const id of this.selected) if (!snap.units.has(id)) this.selected.delete(id);
   }
@@ -316,7 +343,7 @@ export class UnitLayer {
       this.particles.emit(evt.x, y, evt.z, '#ff5a3a', 5, { speed: 3, up: 2, life: 0.5, size: 0.9 });
       this.fx.flash(evt.x, y, evt.z, '#ffb347', 1.5, 0.16);
       if (evt.amount) this._floater(evt.x, (best?.model.headY || 1.2) + 0.2, evt.z, `-${Math.round(evt.amount)}`);
-    }, INTERP_DELAY);
+    }, this.delay);
   }
   poof(x, z, color = '#d8d2c4', n = 14) {
     this.particles.emit(x, 0.5, z, color, n, { speed: 3, up: 3.5, life: 0.7, size: 1.1 });
@@ -355,7 +382,7 @@ export class UnitLayer {
 
   // ---------- per frame ----------
   update(dt, t, w3d) {
-    const smp = this._sample(performance.now() - INTERP_DELAY);
+    const smp = this._sample(this._viewTime(performance.now()));
     if (smp) {
       this._units(smp, dt, t);
       this._shots(smp, dt);
@@ -370,6 +397,7 @@ export class UnitLayer {
   _units(smp, dt, t) {
     const { a, b } = smp;
     const seen = new Set();
+    const jump = TELEPORT * Math.max(1, (b.time - a.time) / 100);
     for (const [id, ub] of b.units) {
       seen.add(id);
       const ua = a.units.get(id);
@@ -377,7 +405,7 @@ export class UnitLayer {
       if (!view) { view = new UnitView(this, ub); this.units.set(id, view); }
       view.sync(ub);
       let x = ub.x, z = ub.z, ang = ub.angle || 0;
-      if (ua && (ua.x - ub.x) ** 2 + (ua.z - ub.z) ** 2 < TELEPORT ** 2) {
+      if (ua && (ua.x - ub.x) ** 2 + (ua.z - ub.z) ** 2 < jump ** 2) {
         x = lerp(ua.x, ub.x, smp.t); z = lerp(ua.z, ub.z, smp.t);
         ang = lerpAngle(ua.angle || 0, ub.angle || 0, smp.t);
       }
