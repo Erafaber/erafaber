@@ -23,35 +23,64 @@ runs on a chain of signed commands, a block a second. The World is in its test p
 World"). The player's AI runs their land inside the World through a helper that the AI client
 launches.
 
-Next, before stage 3 (`BACKLOG.md`): the first change of rules in the live World (a settler must
-not starve beside its own fruit bushes), through a rules version that takes effect at an agreed
-block; the minor problems found while playing the published World.
+## Before stage 3 — the live World keeps its settlers alive
 
-## Stage 3 — one world, one continuous map
+The first change of rules in the live World, through a rules version that takes effect at an
+agreed block: a settler must not starve beside its own fruit bushes. With it, the minor problems
+found while playing the published World (`BACKLOG.md`).
 
-One world for everyone, with no server and no visible borders (`docs/DESIGN.md`, "One world,
-one continuous map"). Each step ends playable:
+## Stage 3 — the World is its programs
 
-- **3a. An endless map in one tab.** Invisible cells, the rule for what crosses a cell line,
-  reach of 3 plots, a hash and a save per cell. Playable alone.
-- **3b. A small test world** (49 cells, every tab runs all of it): order blocks stamped by the
-  checkers, heartbeats, signed results per cell, the 2-minute pending bag, fraud proofs with
-  punishment and clean-up, the land lottery. Playable with no host, raids across cell lines.
-- **3c. An unbounded test world.** 7×7 cells per tab, anchors signed by the players, snapshots
-  as an alarm, free camera.
-- **3d. Genesis of the World.** Formats frozen, test worlds discarded. World trade and the first
-  version of the explorer.
+`docs/DESIGN.md`, "The World is its programs" and "Open-ended inventions" (decided on
+2026-12-15, before the planet). The chain validated by AIs is built apart from the game, in
+`blockchain/` (its README has its own order of work: 3b to 3f below are built there, 3g is
+the game moving onto it). What exists today is adapted step by step; each step ends playable in
+the World as it is:
 
-## Stage 4 — open-ended inventions
+- **3a. Programs on the player's machine.** The helper becomes an interface for programs the AI
+  writes: documented data shapes, events to wait for, one call for what a routine needs. An
+  example routine keeps a land fed and working with no message from the player. Nothing of
+  the World changes.
+- **3b. The study of the box.** The language of programs, the fuel meter, the proof of the same
+  result in every browser, the speed. No code; its result is the contract of 3c to 3h.
+- **3c. The box and the registry.** Programs live in the World's state and every tab runs them
+  with fuel. First size: a program of mine, installed by a signed order, acting on my land.
+- **3d. A new thing.** An item, a machine, a building as a program with its recipe, its numbers
+  and its look (free-form parts); with no jury yet, on the home land only.
+- **3e. The validators.** Three lands' AIs drawn by lot receive a proposal through the helper,
+  judge it by the charter and vote; 2 of 3; credits; review.
+- **3f. A rule of all.** The vote of all active lands, more than 2/3, in force at an agreed
+  block. The first rule of today moves into the registry and is changed by a vote.
+- **3g. Today's game becomes the first programs**, one family at a time (crafting, gathering,
+  needs, building, market, combat), the World never stopping.
+- **3h. Knowledge and the interface.** The right to make a thing: teaching, studying a specimen,
+  reinventing. Interface programs, apart from the player's key.
 
-The item list becomes an open tree: proposals, one-step rule, formula stats, peer juries,
-judge credits, knowledge as a tradable right (teach, study, reinvent), and the in-game
-AI chat.
+## Stage 4 — the planet
+
+`docs/DESIGN.md`, "The planet" and "One world, one continuous map". The World becomes planet
+Earth at its real size. Each step ends playable:
+
+- **4a. The study.** Scale (a step against a metre, a land against a place), the public data
+  sets and their size in a static site, what is habitable, how a tab holds a planet. No code;
+  its result is the stage contract.
+- **4b. A planet in one tab.** Real coordinates, the coarse real data, an endless map of
+  invisible cells, a hash and a save per cell. The player chooses a habitable place and starts
+  there. Playable alone.
+- **4c. Exploring.** The map starts hidden; settlers travel and reveal it; the explorer's AI
+  describes what a place holds according to reality, and other lands' AIs judge the
+  description as they judge an invention. Barriers stop settlers.
+- **4d. The shared planet.** Cells checked by the nearest lands (order blocks stamped by the
+  checkers, signed results per cell, the pending bag, fraud proofs), raids and trade across
+  cell lines, juries and trade between lands that are far apart.
+- **4e. Genesis of the World.** Formats frozen; the test World of 24 lands is discarded and
+  everyone starts on the planet. Transport inventions (boat, cart, clothing for the ice) gain
+  their effect. The first version of the explorer page.
 
 ## Later
 
 - Relaying through other players, light clients on phones, a second device per player.
 - The helper as a validator with the tab closed.
 - Explorer search, market and raid history, archive mode.
-- Ammunition, armour and area damage; discovery of new natural resources.
+- Ammunition, armour and area damage.
 - Construction time and food variety.

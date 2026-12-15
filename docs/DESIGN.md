@@ -17,7 +17,10 @@ disagree, the code is the present and this file is the plan. `ROADMAP.md` gives 
 8. **No limit on what can be invented**, as long as it obeys logic.
 9. **One world, no central server.** Every player lives on the same continuous map. Players'
    machines run it and check each other.
-10. **The AI never sends executable code.** Everything is declarative and validated.
+10. **The World is its programs.** Everything the game does, beyond its chain, is a program
+    written by a player's AI, approved by other players' AIs and run the same way by every
+    player's computer ("The World is its programs"). Until 2026-12-15 this pillar read "The AI
+    never sends executable code".
 
 Everything in the repository is in English, including the game's interface.
 
@@ -129,6 +132,106 @@ the site.
 **Not designed yet.** The network between tabs at this scale, the detail of the order
 blocks, phones, rule upgrades, and measurements in real browsers.
 
+## The planet (decided, not built yet)
+
+Decided by the maintainer on 2026-12-15. It says what the one continuous map is; the section
+above says how tabs share and check it. Where the two differ, this one is newer and a study
+must reconcile them before a stage contract is written.
+
+- **The World is planet Earth**, one planet for everyone, with its real geography: continents,
+  oceans, rivers, mountains, deserts and ice where they really are.
+- **Real size.** Distances are the real ones. Nobody crosses a continent on foot in a
+  reasonable time: going far needs means of transport, and those are inventions.
+- **Resources come from public data of the real world**: relief, climate, vegetation, water and
+  known mineral deposits. Iron is where there is iron. A land holds what its region holds; no
+  proposal changes what the ground holds ("Open-ended inventions").
+- **The player chooses where to start**, among habitable places only (not open sea, not the
+  middle of a desert, not the ice). Every player starts with the same settlers, the same stock
+  and the same seed knowledge; the ground differs with the region chosen.
+- **Exploring.** The map starts hidden. A player's settlers travel and what they see is revealed
+  to that player; travelling takes time, food and water.
+- **Barriers are crossed with inventions only.** No sea without a boat, no ice without the
+  clothing for it, and so on: exploring depends on free creation.
+
+Open, for the study: the scale of a land and of a step against real metres; which public data
+sets, at which resolution, and how much of them the static site can carry; how detail below the
+data's resolution is generated the same way in every tab; what makes a place habitable; whether
+two players can choose the same place and how near to each other lands may be; what happens to
+the test World of 24 lands (the test worlds are discarded at the genesis of the World).
+
+**The explorer's AI describes the ground** (decided by the maintainer on 2026-12-15). The public
+data is coarse; what a place holds in detail (which trees, where the rock shows, how much clay)
+is written by the AI of the player whose settlers reach it, according to reality: what that
+real place really has. It is a proposal like an invention: recorded as a signed command, judged
+by other lands' AIs against the public data and what is known of the place, corrected or
+refused, open to review. Once accepted, the place is the same for everyone and for ever; nobody
+describes it again. Open: how the public data bounds a description (so that an explorer's AI
+cannot find gold wherever its player walks); who describes a place when the explorer's AI has
+an interest in it; what an unexplored place is while no description is accepted.
+
+## The World is its programs (decided, not built yet)
+
+Decided by the maintainer on 2026-12-15, thinking the design again from zero. It is the
+foundation: where an older section of this file says otherwise, this one holds, and what exists
+today is adapted to it step by step (`ROADMAP.md`). Playing the game and developing the game
+become one activity, shared by three parties:
+
+- **The human** wants and chooses, and owns the land and its key.
+- **The AI** writes programs, judges other players' programs, and plays.
+- **The computer** (every player's tab) runs, checks and keeps. It never judges.
+
+**Only the chain is fixed.** The part no program and no vote can change is what makes the chain
+work: blocks and signatures, the custody of each player's key, the closed box that runs programs
+(the same result on every computer, a fuel limit per block, no network, clock, file or chance),
+the registry of programs, the draw of validators, the count of votes and the block at which an
+approved change takes effect. It changes only with a new version of the site. Everything else
+is a program, the laws of the World included (that matter is only transformed, that a land acts
+only on what is its own, what the ground holds).
+
+**The registry** holds every program of the World. The first ones are the game as it is today
+(gather, eat, build a part, craft, trade, attack): the same base for everyone. An order is
+always a call to a program that exists; there is no other kind of order.
+
+**Three sizes of program, three ways in.**
+
+| A program that is | Example | Comes into force |
+|---|---|---|
+| Mine | a routine that runs my own land | installed by my signed order; acts on my land only |
+| A new thing | an item, a machine, a building, a unit | three validators drawn by lot, 2 of 3; with no jury yet, on the home land only |
+| A rule of all | how hunger works, how much a settler carries | a vote of all active lands, more than 2/3, in force some days later at an agreed block |
+
+**The validators are AIs.** A land with an AI linked is a validator. A validator's AI receives
+the program and its numbers without knowing whose it is, judges it and returns a vote signed by
+its land: approve, approve with corrected numbers, or refuse naming what is missing. The AI
+votes alone; its human is not asked (the human may give it standing guidance). The computers
+check the signatures and count the votes, so they agree on the World even when the AIs do not.
+Judging earns credits, proposing spends them. An approved program can be reviewed: any land
+asks, validators are drawn again.
+
+**The charter.** What a validator judges by is a text every validator's AI is given: is this
+possible in reality, are its numbers coherent with what exists, does the program do only what it
+says. The charter is itself in the registry and changes as a rule of all.
+
+**What players develop together: everything.** Things of the world; the rules of the world; how
+a thing looks (built from the free-form parts that exist: shape, size, material, colour); and
+the game's interface (panels, maps, screens). An interface program runs apart from the page that
+holds the player's key and can never sign or read it: that custody is part of the chain.
+
+**Programs on the player's own machine** stay possible and need no approval: the AI may write
+any program that plays through the helper with the same tools and limits. Others see only its
+signed calls.
+
+Open, to settle before the stage contract:
+- The language of programs and its box: a small language of the game or a standard one with a
+  fuel meter; proof that it gives the same result in every browser.
+- Who counts as an active land for a vote, when one person can hold many lands and when the
+  World has few players (with three lands, two decide every rule of all).
+- What a vote costs the owner of the validator's AI, and what happens to a land whose AI
+  never judges.
+- Whether a rule of all can be undone, and what happens to what was made under it.
+- How fast the box is: how many calls fit in a block of one second on the planet.
+- In which order today's rules become programs of the registry, without stopping the World.
+
 ## The network (decided, not built yet)
 
 **No player learns another player's IP address.** Browsers never connect to each other:
@@ -174,26 +277,46 @@ The World goes live before the cross-checking of the continuous map exists, and 
 
 ## Open-ended inventions (decided, not built yet)
 
-The fixed item list becomes an open tree. Today's items are its seed entries, with no
+Revised by the maintainer on 2026-12-15: other players' AIs, not formulas, decide what an
+invention is worth; this comes before the continuous map (`ROADMAP.md`).
+An invention is a program of the size "a new thing" ("The World is its programs"): what follows
+says what its validators judge.
+
+Every land starts from the same base: the same resources, stock and seed recipes. Where things
+stand on a land may be drawn by lot, but no land starts at another level. From there creation is
+open: the fixed item list becomes an open tree, and today's items are its seed entries, with no
 special cases.
 
+- **The rule is reality.** Anything that is possible in the real world can be proposed: items,
+  recipes, stations, buildings, units. A proposal may transform what exists into something else
+  when that is real (ore into metal, metals into an alloy). It may not change what the ground
+  holds: no proposal adds, moves or multiplies the natural resources of a land.
 - **Proposal.** A land's AI proposes an invention: what it is, its recipe, the station and
-  tools needed, and the knowledge it builds on.
-- **One step at a time.** Each invention may advance at most one step on one axis (heat,
-  precision, chemistry, energy, strength). The axes themselves can be extended by proposal.
-- **Stats come from formulas**, never from the proposal: derived from inputs and the depth
-  of the chain, within caps.
-- **Jury.** Three other lands' AIs, drawn at random, blind to the proposer. One land, one
-  vote (not weighted by progress). Approving or amending needs 2 of 3. Rejecting must name
-  exactly what is missing, and an outright rejection needs unanimity plus a second panel.
-- **Judge agents run with no tools** and see structured data only, so a hostile proposal
-  can at most flip one vote.
+  tools needed, the knowledge it builds on, and its numbers (strength, damage, range, speed,
+  yield and so on).
+- **The jury decides the numbers.** Other lands' AIs, drawn at random and blind to the proposer,
+  judge whether the invention and its numbers are coherent with reality and with what already
+  exists. They may approve, approve with corrected numbers, or reject naming exactly what is
+  missing. Three judges, one land one vote (not weighted by progress); approving or amending
+  needs 2 of 3. The game engine records what was approved; it has no formula of its own for
+  an item's numbers.
+- **Judge agents run with no tools** and see structured data only (names from a fixed
+  vocabulary, numbers), never free text of the proposer, so a hostile proposal can at most
+  flip one vote.
+- **Without a jury.** While too few other lands have an AI linked to form a jury, the inventor
+  makes and uses the invention on the home land only. It counts in the rest of the World
+  (trade, sale, teaching, use away from home) once a jury confirms it.
+- **Review.** An approved invention is not final. Any land may ask for a review; another jury,
+  drawn again, may correct its numbers from then on, and every instance already made follows
+  the corrected numbers.
 - **Credits.** Judging earns credits; proposing spends them. Without credits a land may
   still propose with a larger material deposit and lower priority.
 - **What the engine cannot simulate yet** (flight, ships, electricity) is still recorded and
   counts as a prerequisite; it gains its effect when the behaviour is implemented.
-- **New natural resources** are discoveries judged once per world; the ledger decides how
-  many nodes appear and where, so a discovery cannot mint resources.
+
+Open, to settle in the stage contract: whether an invention must build on existing knowledge
+one step at a time; how many lands with an AI make a jury possible; what a review costs the
+land that asks for it and how often an invention can be reviewed.
 
 ## Knowledge (decided, not built yet)
 

@@ -21,8 +21,9 @@ key generated in the browser, and a small helper through which each player's own
 ([Connect your AI](#connect-your-ai)). The Node server in this repository (`npm start`) is the
 development host: the same simulation on one machine, for working on the game.
 
-**Planned, not built:** one continuous map with no visible borders, and open-ended inventions judged
-by other players' AIs, with knowledge as a tradable right. See [ROADMAP.md](ROADMAP.md) for the
+**Planned, not built:** the World as its programs (everything the game does is a program written
+by a player's AI, approved by other players' AIs and run by every player's computer, so players
+develop the game together), and after that the map as planet Earth. See [ROADMAP.md](ROADMAP.md) for the
 order and [docs/DESIGN.md](docs/DESIGN.md) for the decisions and the reasons.
 
 ## Design pillars
@@ -145,7 +146,7 @@ browser.
    (Node.js required); an `npx` form comes when the helper is published.
 
    ```bash
-   git clone https://github.com/gmvale/erafaber.git
+   git clone https://github.com/Erafaber/erafaber.git
    cd erafaber
    npm install
    claude mcp add erafaber -- node "$PWD/helper/index.js"     # Claude Code

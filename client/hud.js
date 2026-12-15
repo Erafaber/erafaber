@@ -864,7 +864,7 @@ export class Hud {
       const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
       const dev = local ? ' --dev-origins' : '';
       this.copyTexts = {
-        clone: 'git clone https://github.com/gmvale/erafaber.git\ncd erafaber\nnpm install',
+        clone: 'git clone https://github.com/Erafaber/erafaber.git\ncd erafaber\nnpm install',
         claude: `claude mcp add erafaber -- node ${helper}${dev}`,
         codex: `codex mcp add erafaber -- node ${helper}${dev}`,
         json: JSON.stringify({ mcpServers: { erafaber: { command: 'node', args: ['/path/to/erafaber/helper/index.js', ...(local ? ['--dev-origins'] : [])] } } }, null, 2),
