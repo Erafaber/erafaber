@@ -14,15 +14,18 @@ Each stage ends playable. The reasons behind the choices are in `docs/DESIGN.md`
 
 ## Stage 2 — static site, the tab is the node
 
-Done: the game is a static site; the whole simulation runs in the tab and is saved in the
-browser; the player's key is generated in the browser and can be exported; the player's AI
-reaches the tab through a helper that the AI client launches.
+Done and published at <https://erafaber.gmvale.workers.dev> (2026-12-15). The game is a static
+site; the whole simulation runs in the tab and is saved in the browser; the player's key is
+generated in the browser and can be exported. Tabs exchange signed messages through relays, never
+directly: the project's own relay function on Cloudflare, with public relays as a reserve. The game
+runs on a chain of signed commands, a block a second. The World is in its test phase: one world of
+24 lands for everyone, kept by its players' tabs in turns (`docs/DESIGN.md`, "The test phase of the
+World"). The player's AI runs their land inside the World through a helper that the AI client
+launches.
 
-Left, in this order (`docs/plan/features.json`): the link between tabs through relays, with
-no direct connection; the relay function on Cloudflare with public relays as a reserve; the
-solo game running on its own chain of signed commands; the World in its test phase (one world
-of 24 lands for everyone, `docs/DESIGN.md`, "The test phase of the World"); the player's AI
-inside the World; the site published.
+Next, before stage 3 (`BACKLOG.md`): the first change of rules in the live World (a settler must
+not starve beside its own fruit bushes), through a rules version that takes effect at an agreed
+block; the minor problems found while playing the published World.
 
 ## Stage 3 — one world, one continuous map
 

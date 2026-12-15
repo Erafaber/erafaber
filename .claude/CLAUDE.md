@@ -30,8 +30,9 @@ node --check FILE    # syntax check of one file
 
 `sim/` the simulation, shared by Node and the browser (no Node imports, no DOM) · `server/` the
 Node development host · `client/` the browser client and the in-tab host worker · `helper/`
-(planned, `ai-helper` delivery) the stdio MCP helper · `scripts/` the verification suite and the
-site build · `dist/` git-ignored build output.
+the stdio MCP helper of the player's AI · `cloud/` the Cloudflare Worker (site and relay) · `test/`
+the fast suites, `test/real/` the real-network ones · `scripts/` the verification suite and the
+site build · `dist/` git-ignored build output. Published at `https://erafaber.gmvale.workers.dev`.
 
 ## Rules
 

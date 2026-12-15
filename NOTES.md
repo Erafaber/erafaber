@@ -2451,6 +2451,11 @@ time matters). Contract: `docs/plan/stage2.md` ("GameHost", "Tools", "The chain"
   again it received 7.98 MiB and then close 1008 "not reading"; Cloudflare had not ended its TCP
   connection 20 s after the close frame; after the client ended it, a new socket opened. The Durable
   Object's memory in Metrics was not looked at. Check 8 (the dashboard) is the maintainer's.
+- **Second version over the live World (2026-12-15, delivery `live-cleanup`, commit `fa390ba`).**
+  Version `463b3ca1-e60e-488c-a871-02098101051b`, published while one tab held the World; no rule,
+  state or format changed. Checks 1 to 4 repeated after it: headers and CSP, `/_headers` 404, the
+  NIP-11 document, `measure-relays` 40/40 commands and 10/10 blocks, none refused, median about 0.2 s;
+  the served `site-config.js` carries the same block 1 and `worldFounding: false`.
 
 ## What a real player reads (delivery `live-cleanup`, 2026-12-15)
 

@@ -8,17 +8,22 @@ a kiln, a furnace, iron). The view is top-down 3D (Three.js) in the browser.
 
 ## Where the project stands
 
-**Built today:** a Node server that runs the world (24 lands around a public crater), settlers
-with hunger, thirst and tiredness, free-form parts, stations and crafting, a market with escrow and
-blueprints, raids, walls, gates, ballistas and truce, a Three.js client, and an MCP server so each
-player's own AI can run a land.
+**Play it:** <https://erafaber.gmvale.workers.dev>. There is one World for everyone, in its test
+phase: 24 lands around a public crater. It has no game server. The page is a static site, the whole
+simulation runs in each player's browser tab, the players' tabs take turns writing a chain of signed
+orders that every tab re-executes, and they talk only through a relay that stores nothing. The World
+lives in its players' tabs: while every tab that holds it is closed, it sleeps. The join screen
+lists what the test phase means for a player.
 
-**Planned, not built:** the game is not yet serverless. The decided direction is a static site
-where every player's browser tab is a node, a ledger of signed commands that every node re-executes,
-and open-ended inventions judged by other players' AIs, with knowledge as a tradable right. None of
-that exists in the code yet. See [ROADMAP.md](ROADMAP.md) for the order and
-[docs/DESIGN.md](docs/DESIGN.md) for the decisions and the reasons. Today the game runs on the
-single Node server in this repository.
+**Built today:** settlers with hunger, thirst and tiredness, free-form parts, stations and crafting,
+a market with escrow and blueprints, raids, walls, gates, ballistas and truce, a Three.js client, a
+key generated in the browser, and a small helper through which each player's own AI runs their land
+([Connect your AI](#connect-your-ai)). The Node server in this repository (`npm start`) is the
+development host: the same simulation on one machine, for working on the game.
+
+**Planned, not built:** one continuous map with no visible borders, and open-ended inventions judged
+by other players' AIs, with knowledge as a tradable right. See [ROADMAP.md](ROADMAP.md) for the
+order and [docs/DESIGN.md](docs/DESIGN.md) for the decisions and the reasons.
 
 ## Design pillars
 
@@ -32,6 +37,8 @@ single Node server in this repository.
 7. **The AI never sends executable code.** Everything is declarative, validated and limited by the server.
 
 ## Quick start
+
+To play, open the published address above. To work on the game, run the development host.
 
 Requirements: Node.js with ES modules support (the project uses `"type": "module"`).
 
@@ -318,15 +325,21 @@ sim/              the simulation: runs unchanged in Node and in a browser (no No
   world-geom.js   geometry helpers shared by world and units
   state-delta.js  compact state messages for the WebSocket
   dmath.js, emitter.js, storage.js   deterministic math, event emitter, memoryStorage
+  chain.js        the chain of signed commands: blocks, one-chain rule, rule versions (rule-versions.js)
+  world-node.js   the World's node: rotating keeper, newcomer sync, land draw, sleep and wake
+  relay-proto.js  the relay protocol (a Nostr subset) shared by the page, the dev relay and the Worker
+  tools.js        the AI's tools, shared by the development host and the tab
 server/           Node development host
   mcp.js          MCP server (tools and instructions for the AI)
   storage.js      fileStorage (node:fs); re-exports memoryStorage
   index.js        Express, WebSocket and tick loop
-client/           Three.js client (no bundler; HTML, CSS and ES modules)
+client/           Three.js client and the in-tab host of the World (no bundler; HTML, CSS and ES modules)
+helper/           stdio MCP helper: links the player's AI client to their open game tab
+cloud/            the Cloudflare Worker: the static site and the relay at /relay (cloud/README.md)
 test/             node:test suites (npm test); test/real/ needs real relays, the local Worker or the helper (npm run test:real)
 scripts/verify/   end-to-end verification suite (npm run verify)
 docs/DESIGN.md    design decisions and the reasons behind them
-data/             saved world (data/world.json, created on first run)
+data/             the development host's saved world (data/world.json, created on first run)
 SPEC.md           contract between modules
 NOTES.md          implementation decisions
 BACKLOG.md        known minor problems
@@ -370,7 +383,8 @@ Cloudflare's static assets with `dist/_headers`) and, on the same origin at `/re
 function through which players' tabs exchange signed messages. It only passes messages: it stores
 nothing, decides nothing about the game and logs nothing. Public Nostr relays are the reserve when it
 cannot be reached; the page tells the player when it uses them, because their operators then see the
-player's address. The address is the free `workers.dev` one for now.
+player's address. It is published at `https://erafaber.gmvale.workers.dev`, the free `workers.dev`
+address, for now.
 
 ```bash
 npm run cloud:dev    # the Worker on this machine (wrangler dev --local): http://127.0.0.1:8787/
