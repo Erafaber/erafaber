@@ -26,6 +26,10 @@ pages only through `data-testid`, never visible text.
   changed together with the ones that exercise the delivered files, and the test files you touched:
   one `--only a,b,c` call (the runner schedules them in parallel; two calls in sequence cost
   733 s in `pre-publish-fixes`), once (no second final run unless you changed a file after it).
+  That call must finish in one foreground Bash call (`timeout: 600000`): if the set would take
+  every scenario, or would not fit in 600 s, run only the scenarios you added or changed and name
+  the others for the launching session's full run (`live-cleanup`: a background run of all eight
+  scenarios, 657 s, watched by two `until grep; do sleep` polls that took 1201 s).
   A scheduling experiment (a lock in `run.mjs`) takes at most two runs per setting. Do not run the full
   `npm run verify`, `npm test` or `npm run test:real`: the launching session runs each once before
   the commit and it is the final gate for `passes`. A

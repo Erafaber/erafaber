@@ -2437,5 +2437,116 @@ time matters). Contract: `docs/plan/stage2.md` ("GameHost", "Tools", "The chain"
   copies with a test seed clear the pin the same way before they found their own World.
 - **Checked after publishing** (`cloud/README.md`, checks 1 to 4): the headers and CSP, `/_headers`
   404, the NIP-11 document, `measure-relays` (40/40 commands, 10/10 blocks, none refused, median
-  about 0.25 s). Checks 5 to 8 (browsers, forged address headers, a client that never reads, the
-  dashboard) are still to do.
+  about 0.25 s).
+- **Checks 5 to 7, 2026-12-15, from the maintainer's machine while his tab held the World.**
+  (5) Headless Chromium 153 and Firefox 155 on the published address: HTTP 200, no CSP error, no page
+  error, no failed request; only WebGL performance warnings. The page stops at the name screen and
+  opens no WebSocket before "Enter the World", so "one WebSocket to our relay, none to the reserve
+  relays" is not checked yet (entering takes a land of the real World). (6) With the address's 40
+  places taken (39 sockets and the tab's), one more with a forged `X-Real-IP`, `X-Forwarded-For`,
+  `CF-Connecting-IPv6` or `True-Client-IP` got 429 each; with a forged `CF-Connecting-IP` Cloudflare
+  itself answered 403. (7) A raw TLS socket that subscribed and stopped reading, 720 events of 30 KB
+  (20.9 MiB) published to its room in 65 s from another connection: all accepted, the reader got all
+  720; the non-reader's place stayed taken (the 41st socket of the address got 429); once it read
+  again it received 7.98 MiB and then close 1008 "not reading"; Cloudflare had not ended its TCP
+  connection 20 s after the close frame; after the client ended it, a new socket opened. The Durable
+  Object's memory in Metrics was not looked at. Check 8 (the dashboard) is the maintainer's.
+
+## What a real player reads (delivery `live-cleanup`, 2026-12-15)
+
+BACKLOG items of the pre-publish-fixes verification and of playing the published World, fixed at their cause
+with no change of rules: the simulation, the saved state, the state digest, the block and command formats,
+the relay wire format and every message between World nodes are as before (a tab with this code keeps the
+same World beside a tab with the published one). Tests: `test/world-node-cleanup.test.js` (simulated time),
+`test/world-ai.test.js` (the pairing scan, the AI indicator), `test/tools.test.js` (get_land).
+
+- **Plain words.** No "block" or "branch" left in what a new player meets: the founding toast ("You founded
+  the World: it runs in this tab now"; the block 1 hash stays under "About the World"), the founding result
+  ("the World is founded in this tab, which runs it now"), the minimap ("World time N s": the chain's height
+  is seconds of the World's time, a block a second; the first number is still the height the scenarios
+  read), the notice of a move ("Two versions of the World met. Your tab took the other one and lost the last
+  N seconds of play on this side"), the state alarm's "(block N)" ("at N s of World time"). The join
+  screen's two hard facts are plain (`TEST_PHASE_FACTS`: "can hold back or reorder your orders, and can
+  influence whose turn comes later and which free plot a new land gets"; "public relay servers run by other
+  people can see your internet address"); their exact technical wording is `TEST_PHASE_DETAILS`, shown only
+  under About the World (`world-facts-details`). `info().testPhase` and both `world-facts` lists stay equal to
+  `TEST_PHASE_FACTS` (the one-world scenario compares them).
+- **The founding result is news for a moment** (`client/world-panel.js` `FOUND_NOTICE_MS`, 8 s): a successful
+  founding's `world-found-result` hides itself; a failed one stays, and so do the start-over and take-back
+  results (they say what the player's choice changed). A timer rather than "until the next block": the next
+  block comes within a second, before the player has read it.
+- **A returning tab never says who runs the World before it knows** (`sim/world-node.js` `blockSinceStart`,
+  `info().blockSinceStart`). False from `start()` (and from a freeze, which comes back like a start) until
+  the node runs or hears a block (`_onChainBlock` outside a restore, a snapshot installed, a move to another
+  branch). The panel says "In the World · getting back in step with the World…" for a follower without one,
+  then the follower line once a block came, or the keeper line once it took over; the 2.5 s "resuming" rule
+  stays for a follower whose keeper went silent after blocks came. Measured in Chromium on a local site: a
+  tab reloaded alone said "getting back in step" from the first draw until it took over (5.8 s), never
+  "another player's tab runs it".
+- **The branch notice counts over one set** (`sim/world-node.js` `_decide`, `branchNotice`). Before, "undone"
+  counted the own commands of the discarded sealed blocks and "sent again" what `_resendOwn` resent from
+  those blocks, the unsealed and open ones, `out` and the commands made during the move: a keeper that
+  stalled and returned read "(11 of your orders). 12 orders were sent again". Now both come from one set,
+  the own commands the move discarded that the winning branch does not hold (claims excepted, one per
+  number): `lostOwnCommands`/`resentOwnCommands` of every kind, `lostOrders`/`resentOrders` of the player's
+  and the AI's orders (kinds `cmd` and `tool`; beats and joins are not orders), resent never more than
+  undone (the difference: expired). The page says one number when all were sent again ("Your 4 orders from
+  that time were sent again"), else both ("3 of your orders were undone with it: 2 sent again, 1 was too old
+  to send again (give it again if needed)"). `counts.lostCommands` adds the expired ones of that set (claims
+  no longer counted: the node claims again by itself). Test: a keeper cut off from the relays, with four orders (three
+  in its sealed blocks, one in its open block) returns: undone 4, sent again 4, each applied once.
+- **The keeper's per-land queue, three gaps closed (BACKLOG A6)**, local bookkeeping only. (1) `_admit`
+  removes the entry it created when the command is a duplicate it ignores (an entry now exists only while
+  it holds a command, so a stranger's resent claim no longer takes one of the 256 places until the next
+  term). (2) The end of a signature check removes its number from the set it was added to, captured when
+  the check began, and from the map only if that set is still the map's: `_detach` (null) and
+  `_keeperStart` (a new map) no longer make it throw. (3) A check that rejects (the keeper's draw signature
+  of a claim) ends like one that failed: its number leaves the set, `refused.badCommand` counts it, the
+  land's queue is released, and a resend of that command is admitted again (before, the number stayed in
+  `verifying` and the resend was ignored for good). `_keeperStart` starts each term with an empty
+  `verifying`. Tests: one each; all three fail without the change (the last two with an unhandled rejection).
+- **The AI indicator counts from the answer** (`client/ai-link.js` `_answered`, `client/hud.js`). `lastCall`
+  stays `{name, at}` while the call waits (the HUD shows "AI: name · working…", `data-in-flight` true) and
+  becomes `{name, at, answeredAt}` when its answer goes back: the host's result, the 30 s timeout, a
+  refusal at once, or `hostDown`; an older call's answer does not touch it. The time shown counts from
+  `answeredAt`, so "5 s ago" means 5 s after the AI got its answer (it counted from the call, which in the
+  World waits about a second for its block).
+- **The pairing scan opens fewer ports** (`client/ai-link.js` `_scan`, `lastPortStore`). The port of the
+  helper this page last paired with is kept in `localStorage` (`erafaber.aiLastPort`, set at `paired`). A
+  search opens it alone first: a helper greets there → the code is offered and the rest of the range is
+  opened `REST_AFTER_MS` (10 s) later unless it pairs first (so a second helper, of another AI client, is
+  still found, later); nothing there (refused, busy, not a helper) → the rest at once, in the range's order
+  (a few ms later); no answer within `FIRST_PORT_WAIT_MS` (1.5 s, a connect left pending) → the rest too.
+  No port kept (a fresh browser): the whole range at once, as before. The usual case (one AI client,
+  re-linking) opens one port while it pairs within 10 s; a pairing that takes longer (a player who copies
+  the code and tells the AI) still opens the other nine at 10 s, so the noise is often only delayed (BACKLOG).
+  The helper there greeting then leaving cancels the 10 s timer: the usual rescan chain covers the range
+  (one chain, not two; test). Not changed: the rescans while searching, and BACKLOG "Pending connects on
+  closed ports".
+- **one-world: "B's move order ... seen in A, B and C within 5 s" (the long-standing intermittent failure).**
+  Cause: the check, not the World. A follower's page gets one state a block (the state at the block's end;
+  the scenario's "follower draws a walking unit smoothly" relies on it). The order's target, local (7, 9),
+  was 2.8 to 8.8 units from a new settler (spawned 2 to 3 units around the stockpile, at 3.5 units a
+  second): a near spawn walked there and went idle (`move` ends in `idle` on arrival) before the block that
+  holds the order ended, so on the followers the unit never carried the order, while the keeper, which draws
+  every tick, saw it (the failing run: order applied about 0.26 s into block 48, B and C at block 48 with no
+  reorg, lost command or refusal, the later one-state check passing). The scenario now picks the first of
+  (7, 9), (3, 3), (3, 21), (21, 3) at least two blocks of a settler's walk (`UNITS.settler.speed`,
+  `BLOCK_TICKS`) from the unit, and records the unit's position, the target and the walk in
+  `metrics.<engine>.order`. Nothing in the product changed.
+- **get_land: food and room** (`sim/tools.js` `needsReport`). Checked first: a read-only tool in the World is
+  answered by GameHost's ledger path from the tab's own world (`tool.handler`, after a `touch` command at
+  most once a tick), never recorded in a block, and its result is no part of the hashed state (results
+  are derived by re-running, NOTES "The AI in the World"); `needsReport` only reads. So both additions are
+  safe: (1) a `problems` line when the stockpile has room for less than a settler's load (`UNITS.settler.carry`)
+  while food in stock lasts under `FOOD_WARN_MIN` (60) minutes at the working pace (hunger
+  `decayPerS` x `WORK_MULT` / `perFood`, about 0.46 food a minute per unit that eats), and the no-food line
+  says when the stockpile is full; (2) `needs.fruit_bushes[].regrows_in_s` for an empty or newly planted
+  bush, read from `world.regrow` (game seconds). `needsReport(world, plot, units, stock, room?)`: without
+  `room` it answers as before. Test: `world.stateHash()` unchanged by get_land. The rule itself (a hungry
+  settler feeding itself, room for food) needs a rules version: left in BACKLOG.
+- **Housekeeping.** `cloud/test/relay-fixture.mjs`'s header names `test/real/relay.test.js` and
+  `test/real/cloud-shared.test.js` (with `ERAFABER_RELAY_TEST=cloud`); the BACKLOG entry "an AI's answer from
+  a branch that then lost" says the command may not be applied at all, with its two causes.
+- **Contract.** `docs/plan/stage2.md` "For the page (info())" does not list `blockSinceStart`, and its
+  `lastBranch` has the new `lostOrders`/`resentOrders`; that file was not this delivery's to edit (reported).

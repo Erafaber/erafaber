@@ -55,7 +55,7 @@ import { verifyCommand } from '../../../sim/chain.js';
 import { UNTRUSTED, UNTRUSTED_WARNING, TEXT_MAX } from '../../../sim/tools.js';
 
 export const name = 'ai-world';
-export const description = 'The AI in the World (local Worker, pinned World): two tabs each paired with a real helper; reads = page, acting calls answered with the chain\'s result as keeper and as follower, Node host error texts, foreign land refused, keeper closed mid-call, rate limit vs a click, unlink, reload; Chromium + Firefox';
+export const description = 'The AI in the World (local Worker, pinned World): two tabs each paired with a real helper; reads = page, acting calls answered with the chain\'s result as keeper and as follower, Node host error texts, foreign land refused, keeper closed mid-call, rate limit vs a click, unlink, reload; the indicator in flight and from the answer, the pairing scan\'s kept port first; Chromium + Firefox';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const VIEWPORT = { width: 1200, height: 760 };
@@ -83,6 +83,7 @@ const FLOOD_MS = 6000;         // the flood lasts at least this long, and until 
 const FLOOD_MAX_MS = 25000;
 const FLOOD_EVERY_MS = 150;    // one call each this, at most 8 in flight (the helper's MAX_PENDING): ~6.7 a second, over AI_SHARE, under the helper's and GameHost's 10
 const CLICK_MS = 5000;         // the click's order is on the unit within this
+const INDICATOR_FROM_ANSWER_MS = [1950, 3400];   // live-cleanup: "2 s ago" first drawn this long after the answer (the indicator redraws each second)
 
 const visible = (page, id) => page.getByTestId(id).filter({ visible: true });
 const shown = (page, id) => visible(page, id).count().then((n) => n > 0, () => false);
@@ -176,6 +177,9 @@ async function clickGather(page, avoidUnit) {
   }
   return { ok: false };
 }
+
+/** live-cleanup: the draws of the toolbar's AI indicator (the init script's MutationObserver) between two times (ms, this machine's clock). */
+const drawsOf = (page, from, to) => page.evaluate(([f, t]) => (window.__aiDraws || []).filter((d) => d.at >= f && d.at <= t), [from, to]).catch(() => []);
 
 /** The land's commands of kind `k` in an exported chain matching pred(c.a), with their signature checked. */
 async function commandsIn(exp, land, k, pred) {
@@ -282,6 +286,20 @@ async function playAiWorld(r, engine, browser, x) {
         document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
         // the World's phase, role and land as they change, with times (read when a check fails)
         window.__phases = [];
+        // live-cleanup: every draw of the toolbar's AI indicator (its tool, whether the call is in flight, its text)
+        window.__aiDraws = [];
+        const watchAi = () => {
+          const e = document.querySelector('[data-testid="ai-activity"]');
+          if (!e) { setTimeout(watchAi, 50); return; }
+          const note = () => {
+            const last = window.__aiDraws[window.__aiDraws.length - 1];
+            const cur = { tool: e.dataset.tool ?? null, inFlight: e.dataset.inFlight ?? null, text: e.textContent.trim() };
+            if (!last || last.tool !== cur.tool || last.inFlight !== cur.inFlight || last.text !== cur.text) { window.__aiDraws.push({ ...cur, at: Date.now() }); if (window.__aiDraws.length > 600) window.__aiDraws.shift(); }
+          };
+          new MutationObserver(note).observe(e, { attributes: true, childList: true, characterData: true, subtree: true });
+          note();
+        };
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchAi); else watchAi();
         const t0 = Date.now();
         setInterval(() => {
           const i = window.__game?.world?.info;
@@ -302,7 +320,7 @@ async function playAiWorld(r, engine, browser, x) {
     page.on('response', (res) => { if (res.status() >= 400) problems.push(`${k} HTTP ${res.status()}: ${res.url()}`); });
     page.on('worker', (w) => w.on?.('console', onConsole(k, ' worker')));
     page.on('websocket', (ws) => {
-      network.push({ page: k, kind: 'ws', url: ws.url() });
+      network.push({ page: k, kind: 'ws', url: ws.url(), at: Date.now() });
       if (/^ws:\/\/127\.0\.0\.1:/.test(ws.url()) && RANGE.includes(Number(new URL(ws.url()).port))) ws.on('framesent', (f) => frames[k].push({ url: ws.url(), text: String(f.payload) }));
     });
     await page.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: LOAD_MS });
@@ -339,13 +357,17 @@ async function playAiWorld(r, engine, browser, x) {
   /**
    * Connect my AI → Link my AI → the code → (a wrong code) → helper h pairs with it. → {ok, code, ms}
    * `wrongFirst`: a wrong code is tried first and must be refused with the page still waiting.
+   * `lastPort`: the port the page keeps as the one that last paired (null: none) is set to this first.
+   * → out.scan: the helper-range ports the search opened until linked, in order ({port, ms after the click})
    */
-  async function pairTab(k, h, { wrongFirst = false } = {}) {
+  async function pairTab(k, h, { wrongFirst = false, lastPort = undefined } = {}) {
     const page = pageOf(k);
     const out = { ok: false };
     if (!(await openAi(page))) { out.why = 'ai-local not shown'; return out; }
-    await visible(page, 'ai-link-start').first().click();
+    if (lastPort !== undefined) await page.evaluate((v) => { if (v === null) localStorage.removeItem('erafaber.aiLastPort'); else localStorage.setItem('erafaber.aiLastPort', String(v)); }, lastPort);
+    out.keptPort = await page.evaluate(() => localStorage.getItem('erafaber.aiLastPort')).catch(() => null);
     const t0 = Date.now();
+    await visible(page, 'ai-link-start').first().click();
     if (!(await waitState(page, 'waiting', FIND_MS))) { out.why = `no code: ${await linkState(page)}`; return out; }
     out.findMs = Date.now() - t0;
     await wait(page, () => /\S/.test(document.querySelector('[data-testid="ai-pair-code"]')?.textContent || ''), null, 3000);
@@ -361,6 +383,11 @@ async function playAiWorld(r, engine, browser, x) {
     out.paired = !ok.isError && ok.json?.paired === true;
     out.ok = out.paired && await waitState(page, 'linked', LINK_MS);
     out.ms = Date.now() - t0;
+    // live-cleanup: the helper ports this search opened, in order, until it linked (ms after ai-link-start)
+    const tLinked = Date.now();
+    out.scan = network.filter((y) => y.page === k && y.kind === 'ws' && y.at >= t0 && y.at <= tLinked && /^ws:\/\/127\.0\.0\.1:\d+\/?$/.test(y.url) && RANGE.includes(Number(new URL(y.url).port)))
+      .map((y) => ({ port: Number(new URL(y.url).port), ms: y.at - t0 }));
+    out.lastPortAfter = await page.evaluate(() => localStorage.getItem('erafaber.aiLastPort')).catch(() => null);
     await closeAi(page);
     return out;
   }
@@ -395,9 +422,20 @@ async function playAiWorld(r, engine, browser, x) {
     // place_parts
     const spot = await freeSpot((a) => HA.call('place_parts', a), salt);
     if (spot) {
+      const tCall = Date.now();
       const pp = await timed(HA, 'place_parts', { parts: spot.parts });
+      const tAnswer = Date.now();
       const ids = pp.json?.ids || [];
       mm.place = { ms: pp.ms, isError: pp.isError, ids, text: pp.text.slice(0, 120) };
+      // live-cleanup: the toolbar's indicator while the call waits for its block, then from its answer
+      {
+        const draws = await drawsOf(A, tCall, tAnswer + 500);   // from the call on (the dry runs before it draw the same tool)
+        const fl = draws.findIndex((d) => d.tool === 'place_parts' && d.inFlight === 'true' && /working/i.test(d.text) && !/ago|just now/i.test(d.text));
+        const an = fl < 0 ? -1 : draws.findIndex((d, i) => i > fl && d.tool === 'place_parts' && d.inFlight === 'false');
+        mm.indicator = { draws: draws.map((d) => ({ ...d, at: d.at - tCall })), callMs: tAnswer - tCall };
+        r.ok(Q('while place_parts waits for its answer the toolbar\'s ai-activity says it is in flight (data-tool place_parts, data-in-flight true, "working…", no time)'), fl >= 0 && draws[fl].at <= tAnswer, mm.indicator);
+        r.ok(Q('once the answer went back it says data-in-flight false and "just now", drawn by the time the helper had the answer (+ 500 ms)'), an >= 0 && /just now/i.test(draws[an].text) && draws[an].at <= tAnswer + 500, mm.indicator);
+      }
       r.ok(Q(`place_parts answers its result within ${ACT_MS / 1000} s (2 placed, their ids, the Node host's fields)`), !pp.isError && ids.length === 2 && pp.ms <= ACT_MS && JSON.stringify(keysOf(pp.json)) === JSON.stringify(x.ref.keys.place_parts), mm.place);
       const seenP = await Promise.all([A, B].map((p) => wait(p, ([pl, list]) => { const have = new Set((window.__game.lands.lands.get(pl)?.plot?.parts || []).map((q) => q.id)); return list.length > 0 && list.every((i) => have.has(i)); }, [metaA.plotId, ids], SHOWS_MS)));
       r.ok(Q('the placed parts show on A\'s land in tab A and in tab B'), seenP.every(Boolean), seenP);
@@ -514,6 +552,10 @@ async function playAiWorld(r, engine, browser, x) {
     m.pairA = { ok: pairA.ok, findMs: pairA.findMs, ms: pairA.ms, wrongRefused: pairA.wrongRefused, why: pairA.why };
     r.ok(P(`tab A pairs with helper A by code (a code within ${FIND_MS / 1000} s, a wrong code refused, linked within ${LINK_MS / 1000} s)`), pairA.ok && pairA.wrongRefused === true, m.pairA);
     r.equal(P('the page knows helper A\'s client by name'), await A.evaluate(() => window.__game.aiLink?.client), x.clientNames.A);
+    // live-cleanup: no port kept in a fresh browser: the whole range opened; then the helper's port is kept
+    m.scan = { fresh: { kept: pairA.keptPort, ports: [...new Set((pairA.scan || []).map((y) => y.port))], after: pairA.lastPortAfter } };
+    r.ok(P('pairing scan, fresh browser (no port kept): every port of the range 47800-47809 is opened, helper A is found on its port; then that port is kept (erafaber.aiLastPort)'),
+      pairA.keptPort === null && RANGE.every((q) => m.scan.fresh.ports.includes(q)) && pairA.lastPortAfter === String(HA.port), { ...m.scan.fresh, helper: HA.port });
     // the toolbar, without opening the panel: the AI indicator (no call yet) and Unlink in one click
     m.activity = { linked: await activity(A) };
     r.ok(P('linked: the toolbar shows ai-activity (data-tool \'\', no call yet) and ai-quick-unlink, with the AI panel closed'), !!m.activity.linked && m.activity.linked.shown && m.activity.linked.tool === '' && m.activity.linked.unlink && !(await shown(A, 'ai-local')), m.activity.linked);
@@ -598,6 +640,7 @@ async function playAiWorld(r, engine, browser, x) {
       const fo = await HA.call('order_units', { unit_ids: [bSettler?.id], order: { type: 'idle' } });
       const expected = x.ref.foreign.split('<id>').join(String(bSettler?.id));
       r.ok(P('helper A ordering B\'s settler is refused with the Node host\'s text'), fo.isError && fo.text === expected, { got: fo.text.slice(0, 120), expected: expected.slice(0, 120) });
+      const tFr = Date.now();
       const fr = bPart ? await HA.call('remove_parts', { ids: [bPart] }) : { isError: false, text: '' };
       const tLast = Date.now();
       r.ok(P('helper A removing B\'s part is refused ("not on your land")'), fr.isError && /not on your land/i.test(fr.text), fr.text.slice(0, 120));
@@ -606,6 +649,17 @@ async function playAiWorld(r, engine, browser, x) {
       const actLive = await waitActivity(A, 'remove_parts', 'remove_parts .*\\b[2-9] s ago', 6000);
       m.activity.live = { ...(await activity(A)), sinceCallMs: Date.now() - tLast };
       r.ok(P('ai-activity is redrawn with no new call: it names the last tool (remove_parts) and "N s ago" (2 to 9 s) within 6 s of the call'), actLive, m.activity.live);
+      // live-cleanup: the time counts from the answer: "2 s ago" is first drawn 2 to 3 s (+ the 1 s redraw's slack) after
+      // the draw that ended the call (data-in-flight false), and never "N s ago" while it was in flight
+      {
+        const draws = await drawsOf(A, tFr, Date.now());
+        const ans = draws.find((d) => d.tool === 'remove_parts' && d.inFlight === 'false');
+        const two = ans ? draws.find((d) => d.at >= ans.at && d.tool === 'remove_parts' && /\b2 s ago/.test(d.text)) : null;
+        const agoInFlight = draws.filter((d) => d.tool === 'remove_parts' && d.inFlight === 'true' && /ago|just now/i.test(d.text));
+        m.activity.fromAnswer = { answerAfterCallMs: ans ? ans.at - tFr : null, twoAfterAnswerMs: ans && two ? two.at - ans.at : null, agoInFlight: agoInFlight.length, draws: draws.slice(0, 8).map((d) => ({ ...d, at: d.at - tFr })) };
+        r.ok(P(`ai-activity counts from the answer: "2 s ago" first drawn ${INDICATOR_FROM_ANSWER_MS[0]} to ${INDICATOR_FROM_ANSWER_MS[1]} ms after the answer's draw (data-in-flight false); no "ago" while in flight`),
+          !!ans && !!two && two.at - ans.at >= INDICATOR_FROM_ANSWER_MS[0] && two.at - ans.at <= INDICATOR_FROM_ANSWER_MS[1] && agoInFlight.length === 0, m.activity.fromAnswer);
+      }
       const bParts = await plotParts(B, metaB.plotId);
       r.ok(P('B\'s land unchanged by A\'s refused calls (its part, its settler\'s order, in tab B)'), !!bPart && bParts.includes(bPart) && JSON.stringify(await unitOrder(B, bSettler?.id)) === JSON.stringify(bOrder0), { part: bParts.includes(bPart) });
       // text written by another player reaches A's AI as data: B names its land with an instruction-like text
@@ -653,6 +707,9 @@ async function playAiWorld(r, engine, browser, x) {
     r.equal(P('the reopened tab is not linked (a new page): ai-link-state off'), await (async () => { await openAi(A2); const s = await linkState(A2); await closeAi(A2); return s; })(), 'off');
     const pairA2 = await pairTab('A', HA);
     r.ok(P('the reopened tab pairs with helper A again with a new code'), pairA2.ok && pairA2.code !== pairA.code, { ok: pairA2.ok, why: pairA2.why });
+    m.scan.reopened = { kept: pairA2.keptPort, scan: pairA2.scan };
+    r.ok(P('pairing scan with the last port kept: it opens that port first and alone, and links there with no other port of the range opened'),
+      pairA2.ok && pairA2.keptPort === String(HA.port) && pairA2.scan?.[0]?.port === HA.port && pairA2.scan.every((y) => y.port === HA.port), { ...m.scan.reopened, helper: HA.port });
     const round2 = await actingRound('follower', A2, B, metaA, { cancel: round1.offerId, salt: 1 });
     r.equal(P('A still follows the World after the second round'), await roleOf(A2), 'follower');
     void round2;
@@ -763,8 +820,13 @@ async function playAiWorld(r, engine, browser, x) {
     await sleep(300);
     const afterUnlink = await HA.call('get_land');
     r.ok(P('after unlink helper A\'s next call fails saying the player unlinked'), afterUnlink.isError && /unlink/i.test(afterUnlink.text), afterUnlink.text.slice(0, 160));
-    const pairA3 = await pairTab('A', HA);
+    // live-cleanup: the port kept is one where no helper answers (another app greets there): the rest of the range is scanned and helper A found
+    const notHelper = RANGE.find((q) => q !== HA.port && q !== HB.port && !x.foreignPorts.includes(q));
+    const pairA3 = await pairTab('A', HA, { lastPort: notHelper });
     const l3 = await HA.call('get_land');
+    m.scan.elsewhere = { kept: pairA3.keptPort, scan: pairA3.scan, after: pairA3.lastPortAfter };
+    r.ok(P('pairing scan with a kept port where no helper answers: that port first, then the rest of the range, helper A found on its own port and kept'),
+      pairA3.ok && pairA3.keptPort === String(notHelper) && pairA3.scan?.[0]?.port === notHelper && pairA3.scan.some((y) => y.port === HA.port) && pairA3.lastPortAfter === String(HA.port), { ...m.scan.elsewhere, helper: HA.port, notHelper });
     r.ok(P('linked again with a new code: get_land works'), pairA3.ok && !codes.slice(0, -1).includes(pairA3.code) && !l3.isError && l3.json?.land?.id === metaA.plotId, { ok: pairA3.ok, why: pairA3.why });
     // Unlink in one click from the toolbar, the AI panel closed
     {
@@ -793,6 +855,8 @@ async function playAiWorld(r, engine, browser, x) {
     const pairA4 = await pairTab('A', HA);
     const l4 = await HA.call('get_land');
     r.ok(P('after the reload the tab pairs again with a new code and get_land works (same plot)'), pairA4.ok && !codes.slice(0, -1).includes(pairA4.code) && !l4.isError && l4.json?.land?.id === metaA.plotId, { ok: pairA4.ok, why: pairA4.why });
+    m.scan.reloaded = { kept: pairA4.keptPort, scan: pairA4.scan };
+    r.ok(P('pairing scan after the reload: the kept port first and alone, linked there'), pairA4.ok && pairA4.keptPort === String(HA.port) && pairA4.scan?.[0]?.port === HA.port && pairA4.scan.every((y) => y.port === HA.port), { ...m.scan.reloaded, helper: HA.port });
     await shot(A2, 'linked-after-reload');
     mark('reload');
 

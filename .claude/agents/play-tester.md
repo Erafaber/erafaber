@@ -18,7 +18,9 @@ You are a verifier. Do NOT edit project files; only report.
    The AI helper's ports (127.0.0.1:47800-47809) are shared with the scenario writer's `helper`,
    `site` and `ai-world` runs: play the rest first and pair the AI last; if the range is still
    busy after 60 s, say the pairing is not checked by you (the `ai-world` scenario covers it)
-   instead of waiting minutes for it (one run waited 442 s).
+   instead of waiting minutes for it (one run waited 442 s). "After 60 s" is one wait in all:
+   look once with `ss -ltn`, try again once at the end of play, and never run a `sleep` loop
+   watching the ports (`live-cleanup`: three such 60 s loops, 180 s).
 3. Confirm what existed before still works (the Node development host: join, gather, the
    Connect my AI commands).
 

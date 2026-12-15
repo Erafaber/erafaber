@@ -96,16 +96,16 @@
     <div id="minimap-wrap" class="panel">
       <canvas id="minimap" width="360" height="360" data-testid="minimap"></canvas>
       <!-- the chain of this world (sim/chain.js): read only -->
-      <div id="chain-info" class="chain-info hidden" data-testid="chain-height" title="This world runs on its own chain of signed blocks: one per second of world time.">Block <span id="chain-height" class="mono">0</span></div>
+      <div id="chain-info" class="chain-info hidden" data-testid="chain-height" title="How long the World has run, in seconds of its own time: it moves only while a player's tab runs it.">World time <span id="chain-height" class="mono">0</span> s</div>
     </div>
 
-    <!-- chain notices: the state hash alarm, and minutes discarded by a move to another branch -->
+    <!-- chain notices: the state hash alarm, and the play discarded by a move to another branch (plain words: live-cleanup) -->
     <div id="chain-alarm" class="chain-notice panel hidden" data-testid="chain-alarm" role="alert">
       <div class="cn-body"><b>World check failed.</b> <span id="chain-alarm-text"></span></div>
       <button class="close" data-chain-close="chain-alarm" aria-label="Close">×</button>
     </div>
     <div id="chain-discarded" class="chain-notice panel hidden" data-testid="chain-discarded" role="alert">
-      <div class="cn-body"><b>The world moved to another branch.</b> <span id="chain-discarded-text"></span></div>
+      <div class="cn-body"><b>Two versions of the World met.</b> <span id="chain-discarded-text"></span></div>
       <button class="close" data-chain-close="chain-discarded" aria-label="Close">×</button>
     </div>
 
@@ -197,6 +197,8 @@
       <div id="wp-block1" class="wp-line mono" data-testid="world-block1"></div>
       <div class="wp-line muted">The World's test phase, in plain words:</div>
       <ul id="wp-facts" data-testid="world-facts"></ul>
+      <div class="wp-line muted">Two of them in technical terms:</div>
+      <ul id="wp-facts-details" data-testid="world-facts-details"></ul>
       <div id="wp-acts-more" class="wp-acts"><button id="wp-start-over" class="btn btn-small hidden" data-testid="world-start-over">Start over…</button></div>
       <details id="wp-details" data-testid="world-details">
         <summary>Diagnostics</summary>
@@ -328,7 +330,7 @@
   <div id="confirm" class="overlay hidden">
     <div class="ai-card confirm-card" role="alertdialog" aria-labelledby="confirm-title">
       <h3 id="confirm-title"></h3>
-      <p id="confirm-text"></p>
+      <p id="confirm-text" data-testid="confirm-text"></p>
       <div class="confirm-acts">
         <button id="confirm-cancel" class="btn" data-testid="confirm-cancel">Cancel</button>
         <button id="confirm-ok" class="btn btn-accent" data-testid="confirm-ok">OK</button>

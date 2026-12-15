@@ -104,7 +104,7 @@ export class Hud {
   setConnected(ok) { $('conn').textContent = 'Reconnecting…'; $('conn').classList.toggle('hidden', ok); }
 
   // ---------- the chain (read only) ----------
-  /** Block height under the minimap. */
+  /** Under the minimap: the chain's height, shown as the World's time in seconds (a block a second; plain words, live-cleanup). */
   setChain(height) {
     $('chain-height').textContent = String(height);
     $('chain-info').classList.remove('hidden');
@@ -114,7 +114,7 @@ export class Hud {
     $('chain-alarm-text').textContent = text;
     $('chain-alarm').classList.remove('hidden');
   }
-  /** The world moved to another branch of its chain: what this player saw last was discarded. */
+  /** The world moved to another branch of its chain: what this player saw last was discarded ("Two versions of the World met"). */
   chainDiscarded(text) {
     $('chain-discarded-text').textContent = text;
     $('chain-discarded').classList.remove('hidden');
@@ -831,8 +831,11 @@ export class Hud {
     }
   }
   /**
-   * By the AI linked button: the last game tool the linked AI used and how long ago ("AI: place_parts · 4 s
-   * ago"), or that it has not called one yet. lastCall: AiLink's {name, at} (undefined: keep the last one).
+   * By the AI linked button: the last game tool the linked AI used and how long ago its answer went back
+   * ("AI: place_parts · 4 s ago"), "working…" while that call waits for its answer (in the World, for its
+   * block: about a second), or that it has not called one yet. lastCall: AiLink's {name, at, answeredAt?}
+   * (undefined: keep the last one). The time counts from the answer (live-cleanup: it counted from the
+   * call, so "just now" stood while the call waited and "5 s ago" came 3 s after the answer).
    */
   renderAiActivity(lastCall) {
     if (lastCall !== undefined) this._aiLast = lastCall;
@@ -843,7 +846,9 @@ export class Hud {
     const c = this._aiLast;
     el.dataset.tool = c ? c.name : '';
     if (!c) { el.textContent = 'AI: no call yet'; el.classList.remove('fresh'); return; }
-    const s = Math.max(0, Math.floor((Date.now() - c.at) / 1000));
+    el.dataset.inFlight = String(!Number.isFinite(c.answeredAt));
+    if (!Number.isFinite(c.answeredAt)) { el.innerHTML = `AI: <b>${esc(c.name)}</b> · working…`; el.classList.add('fresh'); return; }
+    const s = Math.max(0, Math.floor((Date.now() - c.answeredAt) / 1000));
     const ago = s < 2 ? 'just now' : s < 90 ? `${s} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
     el.innerHTML = `AI: <b>${esc(c.name)}</b> · ${ago}`;
     el.classList.toggle('fresh', s < 3);

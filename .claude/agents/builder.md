@@ -30,10 +30,17 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
   (`npm run verify -- --only a,b --engine chromium`: the scenario writer runs both engines
   right after you), in the foreground: one Bash call with `timeout: 600000`, never
   `run_in_background` followed by an `until grep ...; do sleep` loop or Monitor (the poll adds
-  nothing and hides the duration). Say in your report which you ran and which you did not.
+  nothing and hides the duration). Run the scenario set once, after your last change to the code
+  it exercises; while fixing, rerun only the scenario that failed, not the set (in `live-cleanup`
+  the set before a fix and `ai-world` again after cost 342 s + 177 s). Say in your report which
+  you ran and which you did not.
 - Browser look: build the site once, then one Playwright script that takes every screenshot
   you need (all viewports and states in one run); do not rebuild or rerun it for each viewport.
-  Run each test file set again only after changing what it tests.
+  Write the script with the `data-testid`s of `scripts/verify/README.md` and the scenarios'
+  helpers (`scripts/verify/lib/`) so it runs right the first time; let each phase save its
+  screenshot and catch its own error, so one run tells you every broken phase, and if one fails
+  rerun that phase alone (three edit-and-rerun cycles of a whole script cost 302 s in
+  `live-cleanup`). Run each test file set again only after changing what it tests.
 - Do not set `passes` in `docs/plan/features.json`.
 
 Final message: what you changed (files), the new `data-testid`s, what you verified and how

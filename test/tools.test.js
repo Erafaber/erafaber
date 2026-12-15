@@ -2,10 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../sim/world.js';
-import { TOOLS, INSTRUCTIONS, UNTRUSTED, TEXT_MAX, callTool } from '../sim/tools.js';
+import { TOOLS, INSTRUCTIONS, UNTRUSTED, TEXT_MAX, FOOD_WARN_MIN, callTool, needsReport } from '../sim/tools.js';
 import { TOOL_SCHEMAS, inputSchema } from '../server/tool-schemas.js';
 import { plotOrigin } from '../sim/config.js';
-import { START, PART } from '../sim/rules.js';
+import { START, PART, NODES, UNITS } from '../sim/rules.js';
 
 const SPEC_TOOLS = ['get_land', 'get_rules', 'get_world', 'place_parts', 'remove_parts', 'build_station', 'remove_station', 'craft',
   'recruit', 'dismiss_unit', 'equip_unit', 'order_units', 'plant_tree', 'plant_bush', 'remove_node', 'set_land_info', 'save_blueprint',
@@ -144,4 +144,62 @@ test('playerText: invisible tag characters and variation selectors are replaced,
   assert.equal(out.trimEnd(), 'Farm');
   assert.ok(!/[\u{e0000}-\u{e0fff}︀-️]/u.test(out));
   for (const v of [{ a: 'free text' }, ['x'], 5, true, null, undefined]) assert.equal(playerText(v, 40), null);
+});
+
+// ---------- get_land: food and room (delivery live-cleanup; BACKLOG "From playing the published World") ----------
+
+const getLandOnly = (w, pid) => TOOLS.find((t) => t.name === 'get_land').handler(w, pid, {});   // as the World's ledger answers it (no touch)
+
+test('get_land gives an empty fruit bush\'s regrow time, read only (the world\'s state hash is unchanged)', () => {
+  const { w, a } = setup();
+  w.tick(5);
+  const bush = [...w.nodes.values()].find((n) => n.plotId === a.plotId && n.type === 'bush');
+  assert.ok(bush, 'the land starts with fruit bushes');
+  let fb = getLandOnly(w, a.id).needs.fruit_bushes;
+  assert.equal(fb.find((b) => b.id === bush.id).regrows_in_s, undefined, 'a full bush has no regrow time');
+  // emptied, as a harvest leaves it (sim/units.js): it regrows in NODES.bush.regrowS
+  bush.amount = 0;
+  w.regrow.set(bush.id, NODES.bush.regrowS);
+  const h0 = w.stateHash();
+  fb = getLandOnly(w, a.id).needs.fruit_bushes;
+  assert.equal(w.stateHash(), h0, 'reading get_land changes nothing of the hashed state');
+  assert.deepEqual(fb.find((b) => b.id === bush.id), { id: bush.id, x: fb.find((b) => b.id === bush.id).x, z: fb.find((b) => b.id === bush.id).z, amount: 0, max: bush.max, regrows_in_s: NODES.bush.regrowS });
+  w.tick(30);
+  const left = getLandOnly(w, a.id).needs.fruit_bushes.find((b) => b.id === bush.id).regrows_in_s;
+  assert.ok(left < NODES.bush.regrowS && left > 0, `counts down (${left} s)`);
+  assert.match(TOOLS.find((t) => t.name === 'get_land').description, /regrows_in_s/);
+});
+
+test('get_land warns when the stockpile has no room for food while food runs low, before anyone starves', () => {
+  const { w, a } = setup();
+  w.tick(5);
+  const p = w.players.get(a.id);
+  const fill = (free) => {
+    const l = getLandOnly(w, a.id);
+    p.stock.stone = (p.stock.stone || 0) + (l.cap - l.used) - free;
+  };
+  const roomLine = (l) => l.problems.find((t) => /stockpile is (nearly )?full/.test(t));
+  // enough room: no warning, whatever the food
+  p.stock.food = 20;
+  assert.equal(roomLine(getLandOnly(w, a.id)), undefined);
+  // nearly full (less than a settler's load free) and 20 food for 3 settlers: about 14 minutes
+  fill(UNITS.settler.carry - 1);
+  let l = getLandOnly(w, a.id);
+  const line = roomLine(l);
+  assert.ok(line, l.problems.join(' | '));
+  assert.match(line, new RegExp(`^the stockpile is nearly full \\(${l.used} of ${l.cap}\\) while food runs low: 20 food lasts about \\d+ min for 3 units that eat`));
+  const min = Number(line.match(/about (\d+) min/)[1]);
+  assert.ok(min > 5 && min < FOOD_WARN_MIN, `${min} min`);
+  assert.equal(l.problems.some((t) => /starving/.test(t)), false, 'nobody starves yet');
+  // plenty of food: no warning even when full
+  p.stock.food += 200;
+  fill(0);
+  assert.equal(roomLine(getLandOnly(w, a.id)), undefined);
+  // no food and full: the no-food line says why no food can come in
+  p.stock.food = 0;
+  fill(0);
+  l = getLandOnly(w, a.id);
+  assert.match(l.problems.find((t) => /^no food in stock/.test(t)), /the stockpile is full \(\d+ of \d+\), so no food can come in: make room first/);
+  // needsReport alone (no room given) keeps its earlier answer
+  assert.equal(needsReport(w, w.getPlot(a.plotId), w.dynamicState().units.filter((u) => u.plotId === a.plotId), p.stock).problems.some((t) => /stockpile is/.test(t)), false);
 });

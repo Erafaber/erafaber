@@ -132,7 +132,8 @@ function startLocal(name) {
   };
   local.onSaveError = (message) => hud.toast(`Could not save the World in this browser: ${message}`, 'err');
   local.onWorld = (m) => { worldPanel.render(m); follow(m.info); worldPanel.setAi(aiLink?.state === 'linked'); };
-  local.onFounded = (block1) => hud.toast(`You founded the World. Block 1: ${block1.slice(0, 16)}…`);
+  // plain words (live-cleanup): the World's fingerprint (block 1) is under "About the World", not in a toast
+  local.onFounded = () => hud.toast('You founded the World: it runs in this tab now.');
   local.start(name);
   return local;
 }
@@ -189,12 +190,13 @@ function onChain(msg) {
   if (Number.isInteger(msg.alarms) && msg.alarms > chain.alarms && msg.alarm) {
     chain.alarms = msg.alarms;
     chain.lastAlarm = msg.alarm;
-    hud.chainAlarm(`${msg.alarm.why ? msg.alarm.why.charAt(0).toUpperCase() + msg.alarm.why.slice(1) : 'The world state differs from its chain'}${msg.alarm.height != null ? ` (block ${msg.alarm.height})` : ''}. The game goes on; this is reported so it can be looked into.`);
+    // the height stays in window.__game.chain.lastAlarm and the World panel's Diagnostics, not in the notice
+    hud.chainAlarm(`${msg.alarm.why ? msg.alarm.why.charAt(0).toUpperCase() + msg.alarm.why.slice(1) : 'The world state differs from its chain'}${msg.alarm.height != null ? ` (at ${msg.alarm.height} s of World time)` : ''}. The game goes on; this is reported so it can be looked into.`);
   }
   if (msg.reorg) {
     chain.discarded.push(msg.reorg);
     const s = Math.round(msg.reorg.discardedS);
-    hud.chainDiscarded(`What happened in the last ${s >= 120 ? `${Math.round(s / 60)} minutes` : `${s} seconds`} on this side was discarded.`);
+    hud.chainDiscarded(`Your tab took the other one and lost the last ${s >= 120 ? `${Math.round(s / 60)} minutes` : `${s} seconds`} of play on this side.`);
   }
 }
 

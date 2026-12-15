@@ -2,7 +2,8 @@
 // the HUD draws `view()` (client/hud.js).
 //
 // On "Link my AI" the page opens a WebSocket to ws://127.0.0.1:<port> for every port of the
-// helper's range (and a port the player entered), keeps those that greet it as an Erafaber helper,
+// helper's range (and a port the player entered; the port that last paired is tried alone first, and
+// when a helper answers there the rest waits REST_AFTER_MS), keeps those that greet it as an Erafaber helper,
 // makes ONE pairing code and offers each of them a pairing run (a fresh salt and the page's CPace
 // share for that code, never the code itself: client/link-crypto.js). The player tells their AI
 // the code; the AI calls `pair` on its own helper; that helper answers with its own share and a tag
@@ -47,6 +48,12 @@ export const HELLO_TIMEOUT_MS = 3000;
 export const HOST_TIMEOUT_MS = 30_000;
 export const MAX_PENDING = 8;
 const PORT_KEY = 'erafaber.aiPort';
+const LAST_PORT_KEY = 'erafaber.aiLastPort';
+// A helper answered on the port that last worked: the rest of the range waits this long for a pairing
+// before it is scanned too (a second helper, of another AI client, is still found). Each port of the range
+// with nothing listening is a console error in the browser (live-cleanup).
+export const REST_AFTER_MS = 10_000;
+export const FIRST_PORT_WAIT_MS = 1500;
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const validId = (id) => (typeof id === 'string' && id.length <= 64) || Number.isFinite(id);
@@ -55,6 +62,15 @@ const validId = (id) => (typeof id === 'string' && id.length <= 64) || Number.is
 export const savedPort = {
   get() { try { const v = Number(localStorage.getItem(PORT_KEY)); return Number.isInteger(v) && v > 0 && v < 65536 ? v : null; } catch { return null; } },
   set(v) { try { v ? localStorage.setItem(PORT_KEY, String(v)) : localStorage.removeItem(PORT_KEY); } catch {} },
+};
+
+/**
+ * The port of the helper this page last paired with (null = none), kept in this browser: a search tries it
+ * first. The page's localStorage only (Node has none to read without a warning: tests pass their own).
+ */
+export const lastPortStore = {
+  get() { try { const v = Number(globalThis.window?.localStorage?.getItem(LAST_PORT_KEY)); return Number.isInteger(v) && v > 0 && v < 65536 ? v : null; } catch { return null; } },
+  set(v) { try { globalThis.window?.localStorage?.setItem(LAST_PORT_KEY, String(v)); } catch { /* not kept */ } },
 };
 
 /**
@@ -76,8 +92,9 @@ export class AiLink {
    *   looking, waiting, syncing; sim/world-node.js callRefusal), else the generic "not connected".
    * onChange(): the state changed (draw view()). makeSocket(url): a WebSocket (tests pass one).
    * ports(): the ports to scan. random: for the code (tests). codeTtlMs: a code's life (tests).
+   * lastPort: {get() → port | null, set(port)}, the port that last paired (default: this browser's).
    */
-  constructor({ send, unavailable = null, onChange = () => {}, makeSocket = (url) => new WebSocket(url), ports = null, random, now = () => Date.now(), codeTtlMs = CODE_TTL_MS }) {
+  constructor({ send, unavailable = null, onChange = () => {}, makeSocket = (url) => new WebSocket(url), ports = null, random, now = () => Date.now(), codeTtlMs = CODE_TTL_MS, lastPort = lastPortStore }) {
     this.send = send;
     this.unavailable = typeof unavailable === 'function' ? unavailable : () => null;
     this.onChange = onChange;
@@ -91,19 +108,22 @@ export class AiLink {
     this.random = random;
     this.now = now;
     this.codeTtlMs = codeTtlMs;
+    this.lastPort = lastPort;
+    this._firstPort = null;    // a search's first scan tries only this port (the one that last paired), then the rest
+    this._restTimer = null;
     this.state = 'off';
     this.note = '';            // a line under the state (why a code changed, a busy helper...)
     this.code = null;
     this.codeAt = 0;           // when the code was made (this page's clock)
     this.codesShown = 0;       // codes made in this search
     this.client = null;        // the AI client's name, when its helper knows it
-    this.lastCall = null;      // the linked AI's last tool call: {name, at} (this page's clock), shown by the AI linked button
+    this.lastCall = null;      // the linked AI's last tool call: {name, at, answeredAt?} (this page's clock), shown by the AI linked button
     this.onCall = null;        // (lastCall): set by the page to show it at once
     this.port = null;          // the linked helper's port
     this.socks = new Map();    // port -> { ws, port, helper: bool, timer, ... }
     this.linked = null;        // the sock of the linked helper
     this.proving = null;       // the sock we sent our proof to, until it confirms (sealed 'paired')
-    this.pending = new Map();  // host call id -> { sock, id, timer }
+    this.pending = new Map();  // host call id -> { sock, id, timer, shown }
     this._n = 0;
     this._searchStart = 0;
     this._scans = 0;
@@ -141,6 +161,9 @@ export class AiLink {
     this._newCode();
     this._searchStart = this.now();
     this._scans = 0;
+    let first = null;
+    try { first = this.lastPort?.get() ?? null; } catch { first = null; }
+    this._firstPort = first;
     this._set('searching', '');
     this._scan();
   }
@@ -170,6 +193,9 @@ export class AiLink {
   _stopSearch() {
     clearTimeout(this._rescan);
     this._rescan = null;
+    clearTimeout(this._restTimer);
+    this._restTimer = null;
+    this._firstPort = null;
     clearTimeout(this._codeTimer);
     this._codeTimer = null;
     for (const t of this._retryTimers) clearTimeout(t);
@@ -264,13 +290,37 @@ export class AiLink {
     this._set('searching', this.note);
     this._searchStart = this.now();
     this._scans = 0;
+    clearTimeout(this._restTimer); this._restTimer = null;   // the rescan below covers the rest of the range: one scan chain
     if (!this._rescan) this._rescan = setTimeout(() => this._scan(), RESCAN_MS);
   }
 
   _scan() {
     this._rescan = null;
     if (this.state !== 'searching' && this.state !== 'waiting') return;
-    const ports = this.portsFn().filter((p) => !this.socks.has(p) && !this.refused.has(p));
+    const all = this.portsFn().filter((p) => !this.socks.has(p) && !this.refused.has(p));
+    // the port that last paired, alone first (live-cleanup): a helper there is usually the player's, and
+    // then no other port of the range is opened for REST_AFTER_MS. Nothing there: the rest at once; no
+    // answer within FIRST_PORT_WAIT_MS (a connect that stays pending): the rest too, as before.
+    const first = this._firstPort;
+    if (first !== null) {
+      this._firstPort = null;
+      if (all.includes(first)) {
+        let decided = false;
+        const rest = (helperThere) => {
+          if (decided) return;
+          decided = true;
+          clearTimeout(this._restTimer);
+          this._restTimer = null;
+          if (this.state !== 'searching' && this.state !== 'waiting') return;
+          if (helperThere) this._restTimer = setTimeout(() => { this._restTimer = null; this._scan(); }, REST_AFTER_MS);
+          else this._scan();
+        };
+        this._restTimer = setTimeout(() => rest(false), FIRST_PORT_WAIT_MS);
+        this._try(first, () => rest(!!this.socks.get(first)?.helper));
+        return;
+      }
+    }
+    const ports = all;
     let left = ports.length;
     const settled = () => {
       if (--left > 0) return;
@@ -476,6 +526,7 @@ export class AiLink {
         this.proving = null;
         this.linked = s;
         this.port = s.port;
+        try { this.lastPort?.set(s.port); } catch { /* not kept */ }
         this.code = null;
         this.client = typeof msg.client === 'string' ? msg.client.slice(0, 60) : null;
         this.lastCall = null;
@@ -514,25 +565,29 @@ export class AiLink {
       this._reply(s, msg.id, { ok: false, error: 'Invalid tool call.' });
       return;
     }
-    // what the player sees by the AI linked button: the last tool the AI used, and when
-    this.lastCall = { name: msg.name, at: this.now() };
+    // what the player sees by the AI linked button: the last tool the AI used, and when its answer went
+    // back (answeredAt, set by _answered; until then the call is in flight)
+    const shown = this.lastCall = { name: msg.name, at: this.now() };
     try { this.onCall?.(this.lastCall); } catch { /* drawn on the next change */ }
-    if (this.pending.size >= MAX_PENDING) { this._reply(s, msg.id, { ok: false, error: `Too many calls at once (at most ${MAX_PENDING} waiting for the game's answers): nothing was sent. Try again in about a second (wait 1.0 s), once some are answered.` }); return; }
+    if (this.pending.size >= MAX_PENDING) { this._answered(shown); this._reply(s, msg.id, { ok: false, error: `Too many calls at once (at most ${MAX_PENDING} waiting for the game's answers): nothing was sent. Try again in about a second (wait 1.0 s), once some are answered.` }); return; }
     const hostId = `ai:${++this._n}`;
     const call = { t: 'tool', id: hostId, name: msg.name, args: msg.args ?? {} };
     if (JSON.stringify(call).length > HOST_MAX_CHARS) {
+      this._answered(shown);
       this._reply(s, msg.id, { ok: false, error: `This call is too large for the game's connection (at most ${HOST_MAX_CHARS} characters): split it into smaller calls.` });
       return;
     }
     // registered before sending: a host may answer synchronously
     const timer = setTimeout(() => {
       if (!this.pending.delete(hostId)) return;
+      this._answered(shown);
       this._reply(s, msg.id, { ok: false, error: `The game tab did not answer within ${HOST_TIMEOUT_MS / 1000} s. If the call changes your land it may still be applied: check (get_land) before sending it again.` });
     }, HOST_TIMEOUT_MS);
-    this.pending.set(hostId, { sock: s, id: msg.id, timer });
+    this.pending.set(hostId, { sock: s, id: msg.id, timer, shown });
     if (!this.send(call)) {
       clearTimeout(timer);
       this.pending.delete(hostId);
+      this._answered(shown);
       let why = null;
       try { why = this.unavailable(); } catch { why = null; }
       this._reply(s, msg.id, { ok: false, error: why || 'The game tab is not connected to its world right now (it may be starting or reconnecting): nothing was sent. Try again in a few seconds.' });
@@ -545,6 +600,7 @@ export class AiLink {
     if (!p) return false;
     this.pending.delete(msg.id);
     clearTimeout(p.timer);
+    this._answered(p.shown);
     if (p.sock === this.linked) this._reply(p.sock, p.id, msg.ok ? { ok: true, result: msg.result ?? null } : { ok: false, error: String(msg.error || 'The game refused the call.') });
     return true;
   }
@@ -556,7 +612,15 @@ export class AiLink {
     for (const [hid, p] of [...this.pending]) {
       clearTimeout(p.timer);
       this.pending.delete(hid);
+      this._answered(p.shown);
       this._reply(p.sock, p.id, { ok: false, error });
     }
+  }
+
+  /** The answer to the call `shown` (a lastCall) goes back now: the indicator counts from here, if it is still the last call. */
+  _answered(shown) {
+    if (!shown || shown !== this.lastCall || Number.isFinite(shown.answeredAt)) return;
+    this.lastCall = { ...shown, answeredAt: this.now() };
+    try { this.onCall?.(this.lastCall); } catch { /* drawn on the next change */ }
   }
 }

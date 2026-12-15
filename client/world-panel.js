@@ -7,6 +7,7 @@
 // allows it: a dev or test site). Refused counters and other diagnostics are only in the details.
 // Every element the verification suite reads has a data-testid (scripts/verify/README.md).
 import { $, esc } from './util.js';
+import { branchNotice, TEST_PHASE_DETAILS } from '../sim/world-node.js';
 
 const short = (h) => (typeof h === 'string' ? `${h.slice(0, 8)}…` : '?');
 const mins = (ms) => {
@@ -16,6 +17,7 @@ const mins = (ms) => {
   return m < 90 ? `${m} min` : `${Math.round(m / 6) / 10} h`;
 };
 const RESUMING_MS = 2500;   // a follower that heard nothing for this long (2.5 blocks): nobody runs the World yet
+const FOUND_NOTICE_MS = 8000;   // "the World is founded in this tab" is news for a moment, not a lasting line
 const show = (id, on) => $(id).classList.toggle('hidden', !on);
 // Plain words on the panel; the technical ones (chain, block, branch, snapshot, keeper) only in Diagnostics.
 // "Has the World": has a copy of the World in its browser and a land in it (the panel says so once, when the
@@ -40,6 +42,9 @@ export class WorldPanel {
     this.busy = false;
     this.aiLinked = false;
     $('wp-facts').innerHTML = facts.map((f) => `<li>${esc(f)}</li>`).join('');
+    // two of the facts in their technical terms: only here, under "About the World" (live-cleanup)
+    $('wp-facts-details').innerHTML = TEST_PHASE_DETAILS.map((f) => `<li>${esc(f)}</li>`).join('');
+    this._foundTimer = null;
     $('wp-start-over').onclick = () => this._startOver();
     $('wp-take-back').onclick = () => this._takeBack();
     $('wp-found').onclick = () => this._found();
@@ -233,9 +238,7 @@ export class WorldPanel {
     // a move to another branch, and what it lost
     const br = i.lastBranch;
     if (br && this._branchKey() !== this.branchSeen) {
-      $('wp-branch-text').textContent = br.whole
-        ? 'This tab moved to an older World started apart: everything it played before was lost.'
-        : `Two versions of the World met and this tab took the other one: its last ${Math.round(br.lostSeconds ?? 0)} s of play were undone${br.lostOwnCommands ? ` (${br.lostOwnCommands} of your orders)` : ''}.${br.resentOwnCommands ? ` ${br.resentOwnCommands === 1 ? 'One order was' : `${br.resentOwnCommands} orders were`} sent again.` : ''}`;
+      $('wp-branch-text').textContent = branchNotice(br);
       $('wp-branch').dataset.whole = String(!!br.whole);
     }
     show('wp-branch', !!br && this._branchKey() !== this.branchSeen);
@@ -282,7 +285,10 @@ export class WorldPanel {
         // catching up: what the tab shows is old, whatever its role says (the stalled keeper's role is stale)
         if (i.behind) return 'In the World · catching up (replaying what this tab missed)';
         if (i.role === 'keeper') return 'In the World · your tab runs it now (tabs with a land take turns, 60 s each)';
-        // a returning tab alone, or the tab that ran the World went silent: nobody runs it yet
+        // a tab that has heard no block since it started (a returning tab, alone or not): it does not know
+        // yet who runs the World, so it says neither "another tab runs it" nor "nobody does" (live-cleanup)
+        if (i.role === 'follower' && i.blockSinceStart === false) return 'In the World · getting back in step with the World…';
+        // the tab that ran the World went silent: nobody runs it yet
         if (i.role === 'follower' && (i.quietMs ?? 0) >= RESUMING_MS) return 'In the World · resuming: no tab runs the World right now; yours takes over in a few seconds if nobody else does';
         if (i.role === 'follower') return 'In the World · another player\'s tab runs it now; yours plays along';
         return 'In the World · watching (you have no land yet)';
@@ -314,6 +320,12 @@ export class WorldPanel {
     out.textContent = r.ok ? `Done: ${r.why}.`.replace('..', '.') : `Nothing changed: ${r.why}`;
     btn.disabled = false;
     this.busy = false;
+    // founding is news for a moment: its result goes away by itself (it stayed on the keeper's panel for
+    // good; live-cleanup). The other results stay: they say what the player's choice changed.
+    if (resultId === 'wp-found-result' && r.ok) {
+      clearTimeout(this._foundTimer);
+      this._foundTimer = setTimeout(() => { if (out.dataset.ok === 'true') show(resultId, false); }, FOUND_NOTICE_MS);
+    }
   }
 
   _startOver() {
@@ -335,7 +347,7 @@ export class WorldPanel {
   _found() {
     return this._choice($('wp-found'), 'wp-found-result', () => this.a.found(), {
       title: 'Found the World here?',
-      text: 'This starts a new World in this tab (its block 1). Only a development site allows it: the published site has its World already. Keep this browser\'s data: until others join, this tab is the only one that has the World.',
+      text: 'This starts a new World in this tab. Only a development site allows it: the published site has its World already. Keep this browser\'s data: until others join, this tab is the only one that has the World.',
       ok: 'Found the World',
     });
   }

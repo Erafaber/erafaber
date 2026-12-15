@@ -455,7 +455,9 @@ async function found() {
   if (!node) return { ok: false, why: 'The World is not running in this tab.' };
   const r = await node.found();
   infoDirty = true;
-  return r.ok ? { ...r, why: `the World is founded in this tab; its block 1 is ${r.block1 || 'being written'}` } : r;
+  // plain words (live-cleanup): the World's fingerprint (block 1) is under "About the World"; the panel
+  // shows this result for a moment only (client/world-panel.js FOUND_NOTICE_MS)
+  return r.ok ? { ...r, why: 'the World is founded in this tab, which runs it now' } : r;
 }
 
 /**

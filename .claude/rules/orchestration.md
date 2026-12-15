@@ -107,7 +107,14 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     `--only a,b,c` call, once (two sequential calls cost 733 s). The play-tester keeps to about
     15 min in tools and does not wait minutes on the AI helper's shared ports. The
     builder's own browser check is one engine on the changed screens; the two-engine play is the
-    play-tester's. Tests of logic that depends on time use simulated
+    play-tester's. The builder runs its scenario set once, after its last change, and while
+    fixing reruns only the failing scenario; its look script runs once, each phase catching its
+    own error (`live-cleanup`: 519 s of scenarios and 302 s of look-script reruns in a 31 min
+    build). The scenario writer's final run fits one foreground call: when the affected set
+    would be every scenario or over 600 s, it runs the ones it added or changed and leaves the
+    rest to the full run (`live-cleanup`: a background all-scenario run polled for 1201 s). The
+    fixer puts its scenarios in one `--only a,b` call; the play-tester never loops on `sleep`
+    watching ports. Tests of logic that depends on time use simulated
     time (`test/lib/sim-*.js`); real time belongs to the verification scenarios that need a real
     network, browser or process.
 

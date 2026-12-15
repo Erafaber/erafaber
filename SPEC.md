@@ -499,7 +499,7 @@ unchanged: only what reaches an AI is marked.
 
 | Tool | Input | Does |
 |---|---|---|
-| `get_land` | `{include_parts?}` | Land, stock and cap, tool tier, housing, units and orders, stations, nodes on the land, part count; what can be crafted now and what is missing for the rest. |
+| `get_land` | `{include_parts?}` | Land, stock and cap, tool tier, housing, units and orders, stations, nodes on the land, part count; what can be crafted now and what is missing for the rest; `needs` (water sources, `food_in_stock`, `fruit_bushes[]` `{id, x, z, amount, max, regrows_in_s?}`: `regrows_in_s` while a bush is empty or newly planted, game seconds until it bears fruit, from `world.regrow`) and `problems` (plain-language lines; among them a stockpile with no room for a settler's load while food lasts under `FOOD_WARN_MIN` minutes). Read only: computed from the world, never part of its hashed state. |
 | `get_rules` | `{}` | `RULES` plus short explanations. |
 | `get_world` | `{}` | All lands (owner, name, era, truce), wild and crater nodes with world coords, open offers. |
 | `place_parts` | `{parts:[...], dry_run?}` | Atomic placement; returns cost and what is missing. |

@@ -119,18 +119,46 @@ export const WORLD_NODE = Object.freeze({
   AI_SHARE: Object.freeze({ callsBurst: 8, callsPerSecond: 4, charsBurst: 256 * 1024, charsPerSecond: 128 * 1024 }),
 });
 
-/** What the page must tell the player about the World's test phase (docs/DESIGN.md "The test phase of the World"). */
+/**
+ * What the page must tell the player about the World's test phase (docs/DESIGN.md "The test phase of the
+ * World"), in plain words: shown on the join screen and under "About the World" (delivery live-cleanup).
+ */
 export const TEST_PHASE_FACTS = Object.freeze([
   'This is the World\'s test phase: one World of 24 lands, kept by the players\' own tabs.',
   'One person can take many lands.',
-  'The tab that runs the World at the moment (the players\' tabs with a land take turns, 60 s each) can leave out or delay orders, and sway whose turn comes after the next one and which free plot a new land gets.',
+  'The players\' tabs with a land take turns running the World, 60 s each. The tab whose turn it is can hold back or reorder your orders, and can influence whose turn comes later and which free plot a new land gets.',
   'A new tab can be shown a false World by whoever sends it its first copy.',
   'After a very long absence (longer than the history the World\'s tabs keep: about 6 hours of the World running), your tab starts over like a new one (when none of the lands it knew is there, it asks you first): your land comes back with your key, your old copy is kept in this browser.',
-  'While a tab waits for the World, the reserve relays\' operators see its address.',
+  'While your tab waits for the World, public relay servers run by other people can see your internet address.',
   'Orders take effect about a second late.',
   'If the World splits (relays down), the smaller side loses its last minutes when it heals.',
   'The World lives only in its players\' tabs: when every player who holds it is away, a newcomer waits until one returns.',
 ]);
+/** Two of the facts above in their exact, technical terms: shown only under "About the World". */
+export const TEST_PHASE_DETAILS = Object.freeze([
+  'The tab that runs the World at the moment (the keeper of a 60 s term) can leave out or delay commands, and sway the lot that picks the keeper after the next one and the plot drawn for a new land.',
+  'While a tab waits for the World, it also listens on the public reserve relays (Nostr relays run by third parties), whose operators see its IP address.',
+]);
+
+/**
+ * The page's notice of a move to another branch (info().lastBranch), in plain words. The two numbers are
+ * counted over one set (_decide): `lostOrders`, the player's and the AI's orders of the discarded part that
+ * the winning branch does not hold; `resentOrders`, those of them sent again (the rest were too old).
+ */
+export function branchNotice(br) {
+  if (!br || typeof br !== 'object') return '';
+  if (br.whole) return 'This tab moved to an older World started apart: everything it played before was lost.';
+  const s = Math.round(br.lostSeconds ?? 0);
+  let t = `Two versions of the World met and this tab took the other one: its last ${s} s of play were undone.`;
+  const lost = Number.isInteger(br.lostOrders) ? br.lostOrders : 0;
+  const resent = Math.min(lost, Number.isInteger(br.resentOrders) ? br.resentOrders : 0);
+  if (lost && resent === lost) t += lost === 1 ? ' Your order from that time was sent again.' : ` Your ${lost} orders from that time were sent again.`;
+  else if (lost) {
+    const old = lost - resent;
+    t += ` ${lost === 1 ? 'One of your orders was' : `${lost} of your orders were`} undone with it: ${resent ? `${resent} sent again, ` : ''}${old === lost ? (lost === 1 ? 'it was' : 'they were') : `${old} ${old === 1 ? 'was' : 'were'}`} too old to send again (give ${old === 1 ? 'it' : 'them'} again if needed).`;
+  }
+  return t;
+}
 
 /** Why a node with a pin waits (info().waiting.why). */
 export const WAITING_WHY = 'the World is asleep: waiting for a player who holds it';
@@ -321,6 +349,7 @@ export class WorldNode extends Emitter {
     this.setAside = null;             // {at, block1, height, hash?, why, kind}: the last chain this node kept aside
     this.back = null;                 // returning to the World: evidence, the lands asked and their answers (_backPulse)
     this.returner = false;            // ran no block of the World since it started (R3: no takeover while the World is heard)
+    this.blockSinceStart = false;     // ran or heard a block of the World since it started (info(): the page's "getting back in step")
     this.tooFar = null;               // the last "too far behind" finding: {at, height, hash, heard, startedOver, recent, playerMayStartOver, why}
     this.links = { primary: null, reserve: null };
     this.peers = new Map();           // provisional: land -> {tp, until}
@@ -362,6 +391,7 @@ export class WorldNode extends Emitter {
     this.rooms.mine = this.rooms.sync(this.me);
     this.startedAt = this.now();
     this.lastBlockAt = this.startedAt;
+    this.blockSinceStart = false;
     this.phase = 'looking';
     const saved = this.store?.loaded;
     if (saved && saved.head) {
@@ -704,6 +734,9 @@ export class WorldNode extends Emitter {
       // the World runs only while a tab with a land keeps it: a node in it that keeps nothing and heard no
       // block for PAUSED_MS says so (the page: "paused"; the World's clock and the next land wait meanwhile)
       quietMs: c && this.phase === 'live' ? Math.max(0, this.now() - this.lastBlockAt) : null,
+      // whether this node ran or heard a block of the World since it started (or came back from a freeze):
+      // until then a returning tab says it is getting back in step, not who runs the World (live-cleanup)
+      blockSinceStart: !!this.blockSinceStart,
       paused: false,
     };
     out.paused = !!c && this.phase === 'live' && !c.isKeeper && out.quietMs >= this.T.PAUSED_MS;
@@ -1051,7 +1084,10 @@ export class WorldNode extends Emitter {
       this.held.set(land, q);
     }
     q.next = Math.max(q.next, this._nextFor(land));
-    if (seq < q.next || q.items.has(seq)) return;
+    // a duplicate (an ordinary resend of a command being checked or waiting in the chain's inbox) is
+    // ignored as before, and leaves no empty entry behind: an entry exists only while it holds a command
+    // (one left behind counted toward the 256 lands until this node's next term; live-cleanup, BACKLOG A6)
+    if (seq < q.next || q.items.has(seq)) { if (!q.items.size) this.held.delete(land); return; }
     if (q.items.size >= 300) return this._refuse('tooMany');
     q.items.set(seq, cmd);
     this._release(land, false);
@@ -1087,13 +1123,18 @@ export class WorldNode extends Emitter {
       let v = this.verifying.get(land);
       if (!v) { v = new Set(); this.verifying.set(land, v); }
       v.add(seq);
-      c.receiveCommand(cmd).then((ok) => {
-        const x = this.verifying.get(land);
-        if (x) { x.delete(seq); if (!x.size) this.verifying.delete(land); }
+      // the check's end, whatever it gives: its number leaves the set it was added to (a start over or
+      // a new term may have replaced the map meanwhile: `_detach` sets it to null, `_keeperStart` anew),
+      // and a check that throws (the keeper's draw signature of a claim failed) counts as one that failed,
+      // so a resend of that command is admitted again (live-cleanup, BACKLOG A6)
+      const done = (ok) => {
+        v.delete(seq);
+        if (!v.size && this.verifying?.get(land) === v) this.verifying.delete(land);
         if (!ok) this._refuse('badCommand'); else this.counts.cmdsIn++;
         // a later command of the land that came while this one was checked may follow it now
         if (this.chain === c && c.isKeeper && this.held && this.held.has(land)) this._release(land, false);
-      });
+      };
+      c.receiveCommand(cmd).then(done, (err) => { this._log(`command check failed: ${err?.message || err}`); done(false); });
     }
     q.since = q.items.size ? (q.since ?? this.now()) : null;
     if (!q.items.size) this.held.delete(land);
@@ -1558,7 +1599,6 @@ export class WorldNode extends Emitter {
     const choice = (f >= 1 ? this._lonelyChoice(ours, theirs) : null)
       || chooseBranch(ours, theirs, { nowMs: this.now(), t0: this.genesis.t0, lands: this._landsAt(f), closeTicks: this.T.CLOSE_TICKS, rankOf });
     if (choice === 'a') return false;
-    const lostOwn = ours.reduce((n, b) => n + b.cmds.filter((e) => e.c && e.c.land === this.me).length, 0);
     const wasKeeper = c.isKeeper;
     // our own commands the move discards (in our blocks after the fork, cut or open, or still on their
     // way): sent again on the winning branch unless it holds them (_resendOwn). The move is awaited, and
@@ -1594,12 +1634,25 @@ export class WorldNode extends Emitter {
     for (const [e, x] of heard) this._applied(e, x);
     for (const b of theirs) this._answerBlock(b);
     this.out.clear();
+    // the notice's numbers, over ONE set (live-cleanup; before, "undone" counted only the discarded sealed
+    // blocks and "sent again" also the open block and `out`, so more could be sent again than undone): own
+    // commands the move discarded that the winning branch does not hold, claims excepted (the node claims
+    // again by itself), one per number; `out` now holds exactly those of them sent again (the rest expired)
+    const mine = c.seqs.get(this.me) || 0;
+    const undone = new Map();
+    for (const x of ownLost) if (x.c.land === this.me && x.c.k !== 'claim' && x.c.seq > mine) undone.set(x.c.seq, x);
     const resent = this._resendOwn(ownLost);
-    this.counts.lostCommands += Math.max(0, ownLost.filter((x) => x.c.seq > (c.seqs.get(this.me) || 0)).length - resent);
+    const isOrder = (x) => x.c.k === 'cmd' || x.c.k === 'tool';
+    const lostOrders = [...undone.values()].filter(isOrder).length;
+    const resentOrders = [...this.out.values()].filter((o) => undone.has(o.c.seq) && isOrder(o)).length;
+    this.counts.lostCommands += Math.max(0, undone.size - resent);
     this.claimState = null;
     this.lastBlockAt = this.now();
+    this.blockSinceStart = true;
     this._resaveAll();
-    this.lastBranch = { at: this.now(), forkHeight: f, lostBlocks: r.discardedBlocks, lostTicks: r.discardedTicks, lostSeconds: r.discardedTicks / HZ, lostOwnCommands: lostOwn, resentOwnCommands: resent, winner: peer, whole: false };
+    // lostOwnCommands / resentOwnCommands: every kind (beats and joins too); lostOrders / resentOrders: the
+    // player's and the AI's orders only (kinds cmd and tool), what the page says (branchNotice)
+    this.lastBranch = { at: this.now(), forkHeight: f, lostBlocks: r.discardedBlocks, lostTicks: r.discardedTicks, lostSeconds: r.discardedTicks / HZ, lostOwnCommands: undone.size, resentOwnCommands: resent, lostOrders, resentOrders, winner: peer, whole: false };
     this._afterChange();
     this.emit('branch', this.lastBranch);
     return true;
@@ -2091,6 +2144,7 @@ export class WorldNode extends Emitter {
     this.counts.synced++;
     this.phase = 'live';
     this.lastBlockAt = this.now();
+    this.blockSinceStart = true;
     // in the World now (a snapshot of it): not a returner, and saved at once (a store just emptied by a
     // set-aside holds the new chain right away)
     this.returner = false;
@@ -2191,6 +2245,7 @@ export class WorldNode extends Emitter {
     this._histPush(block);
     if (!this._restoring) {
       this.lastBlockAt = this.now();
+      this.blockSinceStart = true;
       // liveAt: when this node last ran a block of the World (saved: after a restart it knows whether it
       // is recent). A returner's own blocks after a lone takeover do not count until another land acts
       // in the World it keeps (then it is the World: back in it)
@@ -2345,6 +2400,7 @@ export class WorldNode extends Emitter {
     this.returner = true;
     this.startedAt = t;
     this.lastBlockAt = t;
+    this.blockSinceStart = false;
     this.asks.clear();
     this.back = null;
     this._backStart('frozen');
@@ -2526,6 +2582,9 @@ export class WorldNode extends Emitter {
       try { c._applyRecorded({ c: o.c, s: o.s }); } catch { /* applied already, expired, or its error is recorded */ }
     }
     this.held = new Map();
+    // what an earlier term handed to the chain is not this term's: its checks end in the sets they added
+    // to (_release), and a stale number no longer makes this term skip a land's command (BACKLOG A6)
+    this.verifying = new Map();
     this.fastCut = true;
     if (this.bridgeMode === 'keeper' && this.relays.own.length && this.relays.reserve.length) this._openReserve('keeper');
     this._afterChange();

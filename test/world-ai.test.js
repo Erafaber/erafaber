@@ -8,6 +8,7 @@
 // World here), the AI's share of the land's budget (a rate error with the time to wait; the player's own
 // orders are not limited), the largest call the schemas allow (200 parts: sizes measured), and the page's
 // AI link (client/ai-link.js) across a GameHost made again.
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../sim/world.js';
 import { GameHost } from '../sim/host.js';
@@ -17,7 +18,7 @@ import { CONFIG } from '../sim/config.js';
 import { MAX_COMMAND_CHARS, MAX_BLOCK_CHARS, MAX_LAND_CHARS, blockText, blockBody, commandText } from '../sim/chain.js';
 import { WORLD_NODE, callRefusal, memoryChainStore } from '../sim/world-node.js';
 import { WorldLedger, watchAnswer, receiveFromPage } from '../client/world-host.js';
-import { AiLink, HOST_MAX_CHARS } from '../client/ai-link.js';
+import { AiLink, HOST_MAX_CHARS, REST_AFTER_MS, FIRST_PORT_WAIT_MS } from '../client/ai-link.js';
 import { LINK_PROTOCOL, randomB64, startPake } from '../client/link-crypto.js';
 import { RELAY_PROTO } from '../sim/relay-proto.js';
 import { simTest, SIM_TEST, GENESIS, live, hasLand, keeperOf } from './lib/sim-world.js';
@@ -686,3 +687,122 @@ simTest('a held tab answers each of its AI\'s tool calls at once with the refusa
 });
 
 void memoryChainStore;
+
+// ---------- the page's AI link: what the player sees, and the pairing scan (delivery live-cleanup) ----------
+
+simTest('the pairing scan tries the port that last paired alone first; the rest of the range follows (at once when nothing answers there)', async (W) => {
+  const ports = new MemPorts(W.clock);
+  const range = [47960, 47961, 47962, 47963];
+  const H = memHelper(ports, 47962);
+  const store = (v) => ({ v, sets: [], get() { return this.v; }, set(p) { this.v = p; this.sets.push(p); } });
+  const opened = [];
+  const make = (lastPort) => new AiLink({
+    send: () => true, ports: () => range, now: W.clock.now, lastPort,
+    makeSocket: (url) => { opened.push({ port: Number(new URL(url).port), at: W.now() }); return ports.socket(url); },
+  });
+  // the helper is on the port that last paired: no other port is opened while the player pairs
+  const last = store(47962);
+  let page = make(last);
+  const t0 = W.now();
+  page.start();
+  await W.until(() => page.state === 'waiting' && H.conn?.msgs.some((m) => m.t === 'offer'), 5000, 'the code is offered to the helper');
+  assert.deepEqual(opened.map((o) => o.port), [47962], 'only the port that last paired');
+  await W.sleep(REST_AFTER_MS - 1000 - (W.now() - t0));
+  assert.deepEqual(opened.map((o) => o.port), [47962], `the rest waits ${REST_AFTER_MS} ms`);
+  await W.until(() => opened.length === range.length, 3000, 'then the rest of the range is scanned too (a second helper is still found)');
+  assert.deepEqual(opened.map((o) => o.port).sort(), [...range].sort(), 'every port once');
+  await H.pair(page.code);
+  await W.until(() => H.conn.msgs.some((m) => m.t === 'proof'), 5000, 'proof');
+  await H.confirm();
+  await W.until(() => page.state === 'linked', 5000, 'linked');
+  assert.deepEqual(last.sets, [47962], 'the port is kept for the next search');
+  page.unlink();
+  // nothing on the port that last paired: the rest at once (within a few ms), and the helper is found
+  opened.length = 0;
+  const other = store(47960);
+  page = make(other);
+  const t1 = W.now();
+  page.start();
+  await W.until(() => page.state === 'waiting', 5000, 'the helper is found');
+  assert.equal(opened[0].port, 47960, 'the remembered port first');
+  assert.deepEqual(opened.slice(1).map((o) => o.port), [47961, 47962, 47963], 'then the rest, in the range\'s order');
+  assert.ok(opened[1].at - t1 < 100, `the rest right after it failed (${opened[1].at - t1} ms)`);
+  page.unlink();
+  // no remembered port: the whole range at once, as before
+  opened.length = 0;
+  page = make(store(null));
+  page.start();
+  await W.until(() => page.state === 'waiting', 5000, 'found');
+  assert.deepEqual(opened.map((o) => o.port), range);
+  assert.ok(opened.every((o) => o.at === opened[0].at), 'in one scan');
+  page.unlink();
+  // a connect that stays pending on the remembered port does not hold the rest back
+  opened.length = 0;
+  page = new AiLink({
+    send: () => true, ports: () => range, now: W.clock.now, lastPort: store(47961),
+    makeSocket: (url) => { const port = Number(new URL(url).port); opened.push({ port, at: W.now() }); return port === 47961 ? { readyState: 0, close() {}, send() {} } : ports.socket(url); },
+  });
+  const t2 = W.now();
+  page.start();
+  await W.until(() => page.state === 'waiting', 5000, 'found past a pending connect');
+  assert.ok(opened[1].at - t2 >= FIRST_PORT_WAIT_MS && opened[1].at - t2 < FIRST_PORT_WAIT_MS + 100, `the rest after ${FIRST_PORT_WAIT_MS} ms`);
+  page.unlink();
+});
+
+simTest('the pairing scan: a helper on the port that last paired greets and goes away; one scan chain follows (the rest timer does not start a second)', async (W) => {
+  const ports = new MemPorts(W.clock);
+  const range = [47960, 47961, 47962, 47963];
+  const srv = ports.listen(47962, (ws) => ws.send(JSON.stringify({ t: 'hello', v: LINK_PROTOCOL, app: 'erafaber-helper', version: 'x', nonce: randomB64() })));
+  const opened = [];
+  const page = new AiLink({
+    send: () => true, ports: () => range, now: W.clock.now, lastPort: { get: () => 47962, set() {} },
+    makeSocket: (url) => { opened.push({ port: Number(new URL(url).port), at: W.now() }); return ports.socket(url); },
+  });
+  const t0 = W.now();
+  page.start();
+  await W.until(() => page.state === 'waiting', 5000, 'the helper on the remembered port greets');
+  await W.sleep(2000 - (W.now() - t0));
+  srv.close();   // the helper quits
+  await W.sleep(40000);
+  const at = opened.filter((o) => o.port === 47960).map((o) => o.at - t0);
+  const gaps = at.slice(1).map((v, i) => v - at[i]);
+  assert.ok(at.length >= 3, `the search goes on (${at})`);
+  assert.ok(gaps.every((g, i) => i === 0 || g >= gaps[i - 1]), `one chain, each wait as long as the one before or longer (scans at ${at.join(' ')} ms)`);
+  page.unlink();
+});
+
+test('the AI indicator counts from the answer: a call in flight has no answeredAt; the answer, a timeout or a refusal sets it', () => {
+  let now = 1000;
+  const seen = [];
+  const page = new AiLink({ send: () => true, makeSocket: () => { throw new Error('no sockets in this test'); }, ports: () => [], now: () => now, lastPort: { get: () => null, set() {} } });
+  page.onCall = (c) => seen.push({ ...c });
+  page._reply = () => {};
+  page.state = 'linked';
+  page._tool({}, { t: 'tool', id: 'a', name: 'order_units', args: {} });
+  assert.deepEqual(page.view().lastCall, { name: 'order_units', at: 1000 }, 'in flight: no answer yet (the HUD shows "working…")');
+  now = 2200;   // its block holds it about a second later
+  assert.equal(page.onToolResult({ id: 'ai:1', ok: true, result: {} }), true);
+  assert.deepEqual(page.view().lastCall, { name: 'order_units', at: 1000, answeredAt: 2200 }, 'the time counts from here');
+  assert.deepEqual(seen.map((c) => c.answeredAt ?? null), [null, 2200], 'drawn at once on the answer too');
+  // an older call's answer does not move the newer one's
+  now = 3000;
+  page._tool({}, { t: 'tool', id: 'b', name: 'get_land', args: {} });
+  page._tool({}, { t: 'tool', id: 'c', name: 'craft', args: {} });
+  now = 3500;
+  page.onToolResult({ id: 'ai:2', ok: true, result: {} });
+  assert.equal(page.view().lastCall.name, 'craft');
+  assert.equal(page.view().lastCall.answeredAt, undefined, 'craft still in flight');
+  // the game connection goes away: the calls in flight are answered (retryable), the indicator too
+  now = 4000;
+  page.hostDown();
+  assert.equal(page.view().lastCall.answeredAt, 4000);
+  // refused at once (no game connection): answered at once
+  page.send = () => false;
+  now = 5000;
+  page._tool({}, { t: 'tool', id: 'd', name: 'get_rules', args: {} });
+  assert.deepEqual(page.view().lastCall, { name: 'get_rules', at: 5000, answeredAt: 5000 });
+  for (const p of page.pending.values()) clearTimeout(p.timer);
+  page.pending.clear();
+  page.unlink();
+  assert.equal(page.view().lastCall, null);
+});

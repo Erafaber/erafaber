@@ -45,13 +45,17 @@
 //      set-aside shown (kind startOver), the land back by a snapshot.
 //  11. D closes; the tab starts over alone: it waits (nobody holds the World), "take my set-aside World
 //      back" → confirm → result, it keeps the World again from that chain, same land.
+//  Plain words (delivery live-cleanup): the join screen, the founding's toast and result (which goes away by
+//  itself), the minimap, the branch-move notice, every toast and World panel line: no "block N" or "branch"; a
+//  tab that returns alone never says another player's tab runs the World. Mixed versions (Node part, beside
+//  the Chromium part): nodes of the published commit and of the working tree keep one World (mixedVersions).
 //  Throughout: no WebRTC global in pages and workers, zero console errors (except the browser's
 //  WebSocket errors to the Worker while the scenario restarts it), page errors, failed requests, HTTP
 //  >= 400, CSP violations; network log: the Worker's origin, its /relay and the reserve relay only.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Report, sleep, engineOn } from '../lib/check.mjs';
 import { launch } from './browser.mjs';
@@ -60,14 +64,15 @@ import { startCloudDev } from '../../../cloud/dev.mjs';
 import { RELAY_PATH } from '../../../cloud/relay-config.js';
 import { DEFAULT_RELAYS } from '../../../client/relay-link.js';
 import { SITE as SOURCE_SITE } from '../../../client/site-config.js';
-import { TEST_PHASE_FACTS, WAITING_WHY, NOT_FOUNDED_WHY, WORLD_NODE, worldGenesis } from '../../../sim/world-node.js';
+import { TEST_PHASE_FACTS, TEST_PHASE_DETAILS, branchNotice, WAITING_WHY, NOT_FOUNDED_WHY, WORLD_NODE, worldGenesis } from '../../../sim/world-node.js';
 import { worldPolicy, drawPlot } from '../../../sim/world-chain.js';
 import * as chainMod from '../../../sim/chain.js';
 import { World } from '../../../sim/world.js';
-import { plotOrigin } from '../../../sim/config.js';
+import { plotOrigin, CONFIG } from '../../../sim/config.js';
+import { UNITS } from '../../../sim/rules.js';
 
 export const name = 'one-world';
-export const description = 'The World on the site (local Worker): found, pin, three tabs join by the draw, orders, one state, keeper closed, reload, reserve notice, sleep and wake, a stranger\'s notKept, start over, take back; Chromium + Firefox';
+export const description = 'The World on the site (local Worker): found, pin, three tabs join by the draw, orders, one state, keeper closed, reload, reserve notice, sleep and wake, a stranger\'s notKept, start over, take back; plain words for a new player; the published code beside the working tree; Chromium + Firefox';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const PRELOAD = path.join(ROOT, 'scripts/verify/lib/world-proc.mjs');
@@ -92,6 +97,18 @@ const NOTICE_MS = 25000;        // a notice the node's state calls for is shown 
 const QUIET_MS = 6000;          // a waiting tab is watched this long more: it founds nothing
 const TOO_FAR_MS = 30000;       // the reopened holder reports "too far behind" (stranger only) within this
 const WAKE_MS = TEST_ONLY.holdMs + 20000;   // ... and keeps the World again within this (the hold, then the takeover)
+// live-cleanup, mixed versions: the published code beside the working tree (mixedVersions)
+const PUBLISHED_REF = '029e92e';   // the commit the published site runs (NOTES.md "Published")
+const MIXED_FLAGS = ['--test-term-blocks', '5', '--test-land-interval-ticks', '10', '--test-beat-ms', '1000', '--test-seed', String(TEST_SEED), '--work-bits', '10', '--test-find-wait-ms', '1500'];
+const MIXED_TIMING = { backoffMs: 200, maxBackoffMs: 1500, reserveAfterMs: 400, ownSteadyMs: 3000, spreadMs: 30, tickMs: 100, connectTimeoutMs: 3000 };   // the world scenario's relay-link timing
+const MIXED_FOUND_MS = 15000;   // the published node founds within this
+const MIXED_JOIN_MS = 30000;    // each joiner holds a land within this
+const MIXED_BLOCKS = 12;        // the three run at least this many blocks together (terms of 5: both codes keep)
+const MIXED_RUN_MS = 40000;     // ... within this
+const MIXED_SETTLE_MS = 3000;   // the orders' last blocks are sealed
+const MIXED_ORDERS = 20;        // at least this many orders handed to the chain over the run
+const FOUND_GONE_MS = 12000;    // live-cleanup: the founding result hides itself within this of being shown (FOUND_NOTICE_MS 8 s in client/world-panel.js)
+const FOUND_SHOWN_MIN_MS = 3000;   // ... after being shown at least this long (long enough to read)
 
 const visible = (page, id) => page.getByTestId(id).filter({ visible: true });
 const shown = (page, id) => visible(page, id).count().then((n) => n > 0, () => false);
@@ -128,18 +145,44 @@ const factsOf = (page) => page.evaluate(() => {
   const el = [...document.querySelectorAll('[data-testid="world-facts"]')].filter((e) => e.getClientRects().length > 0);
   return el.map((e) => [...e.querySelectorAll('li')].map((li) => li.textContent.trim()));
 }).catch(() => []);
+// live-cleanup: the chain's words a new player must not meet (toasts, the founding result, the minimap, the
+// branch-move notice, the World panel's line, the join screen): "Block 1", "block N", "branch"
+const TECH_WORDS = /\bblocks?\s+(\d+|N)\b|\bbranch(es)?\b/i;
+// the join screen also keeps the technical wording of the test-phase facts out (TEST_PHASE_DETAILS: only under About the World)
+const JOIN_TECH = /\bblocks?\s+(\d+|N)\b|\bbranch(es)?\b|\bkeeper\b|\bNostr\b|\bIP address\b/i;
+// the follower's line: another player's tab runs the World (wrong for a tab that returned alone)
+const FOLLOWER_LINE = /another player'?s tab runs/i;
+/** The join screen's visible text: the card that holds join-name and the test-phase facts. */
+const joinText = (page) => page.evaluate(() => {
+  let e = document.querySelector('[data-testid="join-name"]');
+  while (e && !e.querySelector('[data-testid="world-facts"]')) e = e.parentElement;
+  return e ? e.innerText : null;
+}).catch(() => null);
+const detailsOf = (page) => page.evaluate(() => [...document.querySelectorAll('[data-testid="world-facts-details"]')].filter((e) => e.getClientRects().length > 0)
+  .map((e) => [...e.querySelectorAll('li')].map((li) => li.textContent.trim()))).catch(() => []);
+/** The World panel's lines (world-phase) the page drew up to the first one with role `role` (all when never). */
+const linesUntil = async (page, role) => {
+  const ph = await page.evaluate(() => window.__phases || []).catch(() => []);
+  const i = ph.findIndex((p) => p.role === role);
+  return { lines: (i < 0 ? ph : ph.slice(0, i)).map((p) => ({ role: p.role, text: p.text })), reached: i >= 0 };
+};
 const dismissKeyWarning = async (page) => { if (await shown(page, 'key-later')) await visible(page, 'key-later').first().click().catch(() => {}); };
 /** Opens "About the World" (world-more) when it is closed. */
 const openMore = async (page) => {
   const open = await page.evaluate(() => document.querySelector('[data-testid="world-more"]')?.parentElement?.open === true).catch(() => false);
   if (!open) await visible(page, 'world-more').first().click();
 };
+/** The question of the last confirmation each choice asked (`confirm-text`), by the choice's test id. */
+const confirmTexts = new Map();
 /** Clicks a choice of the World panel and answers its confirmation (ok or cancel). */
 async function choose(page, id, answer = 'ok') {
   if (!(await shown(page, id))) await openMore(page).catch(() => {});
   await visible(page, id).first().click();
   const asked = await visible(page, `confirm-${answer}`).first().waitFor({ timeout: 5000 }).then(() => true, () => false);
-  if (asked) await visible(page, `confirm-${answer}`).first().click();
+  if (asked) {
+    confirmTexts.set(id, await visible(page, 'confirm-text').first().textContent({ timeout: 2000 }).catch(() => null));
+    await visible(page, `confirm-${answer}`).first().click();
+  }
   return asked;
 }
 /** The result element of a choice once it says done or not: → {ok: 'true' | 'false' | null} */
@@ -217,6 +260,8 @@ async function playWorld(r, engine, browser, x) {
   const network = [];
   const cspSeen = [];
   const rtc = [];
+  const words = { toasts: [], lines: [] };   // live-cleanup: what every page said (noteWords)
+  m.words = {};
   const contexts = new Map();   // player -> {context, page, label}
   let workerDown = false;
   let n = 0;
@@ -247,18 +292,42 @@ async function playWorld(r, engine, browser, x) {
         window.requestAnimationFrame = (cb) => setTimeout(() => raf(cb), 1000);
         window.__csp = [];
         document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
-        // the phases and roles the World panel showed, and whether the progress line was up meanwhile
+        // every toast the page shows (live-cleanup: the words a new player reads), through the page's own
+        // Hud instance (window.__game.hud.toast: the toasts box has no data-testid)
+        window.__toasts = [];
+        const wrapToast = () => {
+          const h = window.__game?.hud;
+          if (!h) { setTimeout(wrapToast, 20); return; }
+          const orig = h.toast.bind(h);
+          h.toast = (text, kind) => { window.__toasts.push({ text: String(text), at: Date.now() }); return orig(text, kind); };
+        };
+        wrapToast();
+        // every draw of the founding result (shown or hidden, its text): it must go away by itself
+        window.__foundLog = [];
+        const watchFound = () => {
+          const fr = document.querySelector('[data-testid="world-found-result"]');
+          if (!fr) { setTimeout(watchFound, 50); return; }
+          const noteF = () => {
+            const last = window.__foundLog[window.__foundLog.length - 1];
+            const cur = { shown: fr.getClientRects().length > 0, ok: fr.dataset.ok ?? null, text: fr.textContent };
+            if (!last || last.shown !== cur.shown || last.text !== cur.text || last.ok !== cur.ok) window.__foundLog.push({ ...cur, at: Date.now() });
+          };
+          new MutationObserver(noteF).observe(fr, { attributes: true, childList: true, characterData: true, subtree: true });
+          noteF();
+        };
+        // the phases, roles and lines the World panel showed, and whether the progress line was up meanwhile
         window.__phases = [];
         const watch = () => {
           const el = document.querySelector('[data-testid="world-phase"]');
           if (!el) { setTimeout(watch, 50); return; }
+          watchFound();
           const note = () => {
             const pr = document.querySelector('[data-testid="world-progress"]');
             const last = window.__phases[window.__phases.length - 1];
-            const cur = { phase: el.dataset.phase || '', role: el.dataset.role || '', progress: !!pr && pr.getClientRects().length > 0 && pr.textContent.length > 0 };
-            if (!last || last.phase !== cur.phase || last.role !== cur.role || last.progress !== cur.progress) window.__phases.push(cur);
+            const cur = { phase: el.dataset.phase || '', role: el.dataset.role || '', progress: !!pr && pr.getClientRects().length > 0 && pr.textContent.length > 0, text: el.textContent, at: Date.now() };
+            if (!last || last.phase !== cur.phase || last.role !== cur.role || last.progress !== cur.progress || last.text !== cur.text) window.__phases.push(cur);
           };
-          new MutationObserver(note).observe(el, { attributes: true });
+          new MutationObserver(note).observe(el, { attributes: true, childList: true, characterData: true, subtree: true });
           const pr = document.querySelector('[data-testid="world-progress"]');
           if (pr) new MutationObserver(note).observe(pr, { attributes: true, childList: true, characterData: true, subtree: true });
           note();
@@ -312,12 +381,21 @@ async function playWorld(r, engine, browser, x) {
     await visible(page, 'start-local-world').first().waitFor({ timeout: LOAD_MS });
     await visible(page, 'start-local-world').first().click({ force: true });
   };
+  /** live-cleanup: every toast and every line of the World panel the page drew (before it closes or reloads), for the words check at the end. */
+  async function noteWords(k) {
+    const page = contexts.get(k)?.page;
+    if (!page || page.isClosed()) return;
+    const said = await page.evaluate(() => ({ toasts: (window.__toasts || []).map((t) => t.text), lines: (window.__phases || []).map((p) => p.text) })).catch(() => ({ toasts: [], lines: [] }));
+    for (const t of said.toasts) words.toasts.push(`${k}: ${t}`);
+    for (const t of new Set(said.lines)) words.lines.push(`${k}: ${t}`);
+  }
   /** What every check at the end reads from a page before it closes. */
   async function collect(k) {
     const c = contexts.get(k);
     const page = c?.page;
     if (!page || page.isClosed()) return;
     cspSeen.push(...(await page.evaluate(() => window.__csp || []).catch(() => [])).map((y) => `${k}: ${y}`));
+    await noteWords(k);
     const w = await page.evaluate(async () => ({ page: window.__game?.webrtc?.gone ?? null, removed: window.__game?.webrtc?.removed ?? [], worker: (await window.__game?.local?.stats())?.webrtc?.gone ?? null })).catch(() => null);
     const rtcNames = await page.evaluate(() => Object.getOwnPropertyNames(globalThis).filter((g) => /^(webkit|moz)?RTC[A-Z]/.test(g))).catch(() => ['(could not read)']);
     rtc.push({ tab: k, ...w, names: rtcNames });
@@ -340,6 +418,11 @@ async function playWorld(r, engine, browser, x) {
     const facts0 = await factsOf(A);
     r.ok(P('the test-phase facts are on the join screen before joining (world-facts, one visible: TEST_PHASE_FACTS)'), facts0.length === 1 && JSON.stringify(facts0[0]) === JSON.stringify(TEST_PHASE_FACTS), facts0);
     r.equal(P('join-button hidden on the static site'), await visible(A, 'join-button').count(), 0);
+    // live-cleanup: the join screen in plain words; the technical wording of two facts only under About the World
+    const join0 = await joinText(A);
+    const details0 = await detailsOf(A);
+    m.words.join = { tech: (join0 || '').match(JOIN_TECH)?.[0] ?? null, details: details0.length };
+    r.ok(P('the join screen says none of "block N", "branch", "keeper", "Nostr", "IP address" (its visible text), and world-facts-details is not shown there'), typeof join0 === 'string' && join0.length > 0 && !JOIN_TECH.test(join0) && details0.length === 0, m.words.join);
     await enter(A, 'Ann');
     const waitedA = await phaseIs(A, 'waiting', WAITING_MS);
     const iA0 = await info(A);
@@ -363,6 +446,27 @@ async function playWorld(r, engine, browser, x) {
     r.ok(P('after founding: world-found and world-not-founded hidden'), !(await shown(A, 'world-found')) && !(await shown(A, 'world-not-founded')));
     if (!landA || !block1) { await shot(A, 'found-failed'); return; }
     await dismissKeyWarning(A);
+    // live-cleanup: the founding's toast and result in plain words; the result goes away by itself; the minimap
+    {
+      const gone = await wait(A, () => { const e = document.querySelector('[data-testid="world-found-result"]'); return !e || e.getClientRects().length === 0; }, null, FOUND_GONE_MS + 1000);
+      const log = await A.evaluate(() => window.__foundLog || []).catch(() => []);
+      const shownAt = log.find((y) => y.shown && y.ok === 'true')?.at ?? null;
+      const hiddenAt = shownAt === null ? null : log.find((y) => y.at >= shownAt && !y.shown)?.at ?? null;
+      const resultText = log.find((y) => y.shown && y.ok === 'true')?.text ?? '';
+      const toasts = await A.evaluate((t0) => (window.__toasts || []).filter((y) => y.at >= t0).map((y) => y.text), tFound - 500).catch(() => []);
+      const mini = await A.evaluate(() => { const e = document.querySelector('[data-testid="chain-height"]'); return e ? { text: e.textContent.trim(), title: e.title || '', shown: e.getClientRects().length > 0 } : null; }).catch(() => null);
+      const hNow = (await info(A))?.height ?? null;
+      m.words.founding = { result: resultText, upMs: shownAt !== null && hiddenAt !== null ? hiddenAt - shownAt : null, gone, toasts, minimap: mini, height: hNow };
+      const askText = confirmTexts.get('world-found') ?? null;
+      m.words.founding.confirm = askText;
+      r.ok(P('the founding confirmation (confirm-text) says none of "block N", "Block 1", "branch"'), !!askText && !TECH_WORDS.test(askText), askText);
+      r.ok(P('the founding result says none of "block N", "branch" (its text when shown)'), resultText.length > 0 && !TECH_WORDS.test(resultText), resultText);
+      r.ok(P(`the founding result goes away by itself: shown at least ${FOUND_SHOWN_MIN_MS / 1000} s, hidden within ${FOUND_GONE_MS / 1000} s of being shown (the panel's FOUND_NOTICE_MS 8 s)`), gone && shownAt !== null && hiddenAt !== null && hiddenAt - shownAt >= FOUND_SHOWN_MIN_MS && hiddenAt - shownAt <= FOUND_GONE_MS, m.words.founding);
+      r.ok(P('the toasts of the founding (and the welcome) say none of "block N", "branch", and at least one was shown'), toasts.length >= 1 && toasts.every((t) => !TECH_WORDS.test(t)), toasts);
+      // "World time N s": the first number is the height (the page shows the height in plain words)
+      const nums = (mini?.text || '').match(/\d+/g) || [];
+      r.ok(P('the minimap line (chain-height) and its title say none of "block N", "branch"; its first number is the World\'s height (within 2)'), !!mini?.shown && !TECH_WORDS.test(mini.text) && !TECH_WORDS.test(mini.title) && nums.length >= 1 && hNow !== null && Math.abs(Number(nums[0]) - hNow) <= 2, m.words.founding.minimap);
+    }
     mark('founded');
 
     // ======== 2. the site rebuilt with block 1 pinned; A reloads ========
@@ -385,8 +489,16 @@ async function playWorld(r, engine, browser, x) {
     try { await x.startWorker(siteP); } catch (e) { r.ok(P('the Worker restarts on the pinned site'), false, e.message); return; }
     await sleep(500);
     workerDown = false;
+    await noteWords('A');
     await A.reload({ waitUntil: 'load', timeout: LOAD_MS });
     const backA = await playing(A, RESUME_MS);
+    // live-cleanup: alone, the returning tab never says another player's tab runs the World before it keeps it
+    {
+      const kept = await roleIs(A, 'keeper', RESUME_MS);
+      const seen = await linesUntil(A, 'keeper');
+      m.words.returnA = { kept, lines: [...new Set(seen.lines.map((y) => `${y.role}: ${y.text}`))] };
+      r.ok(P('A reloaded alone: until it keeps the World again its World panel never shows the follower line ("another player\'s tab runs it") (every draw of world-phase recorded)'), kept && seen.reached && !seen.lines.some((y) => FOLLOWER_LINE.test(y.text)), m.words.returnA);
+    }
     const iA2 = await info(A);
     const metaA2 = await me(A);
     const expA1 = await exportChain(A);
@@ -436,16 +548,24 @@ async function playWorld(r, engine, browser, x) {
     mark('joined');
 
     // ======== 4. an order in B, seen everywhere; one state ========
-    const unitB = await B.evaluate(() => [...window.__game.units.latest.units.values()].find((u) => u.ownerId === window.__game.me.id && u.kind === 'settler')?.id ?? null);
+    const unitB0 = await B.evaluate(() => { const u = [...window.__game.units.latest.units.values()].find((y) => y.ownerId === window.__game.me.id && y.kind === 'settler'); return u ? { id: u.id, x: u.x, z: u.z } : null; });
+    const unitB = unitB0?.id ?? null;
     const o = plotOrigin(metas.B.plotId);
-    const target = { x: o.x + 7, z: o.z + 9 };
+    // A follower's page gets one state a block (the state at the block's end): a move that ends within the
+    // rest of the block holding it is never on a follower's unit (the unit is idle at the target there).
+    // The target is at least MIN_WALK from the unit, a walk longer than two blocks, so the order is still on
+    // the unit at the end of its block. (7, 9) was 2.8 to 8.8 units from a new settler (spawned 2 to 3 units
+    // around the stockpile): a near spawn reached it before the block ended (BACKLOG "B's move order")
+    const MIN_WALK = UNITS.settler.speed * 2 * chainMod.BLOCK_TICKS / CONFIG.TICK_HZ;
+    const target = [[7, 9], [3, 3], [3, 21], [21, 3]].map(([x, z]) => ({ x: o.x + x, z: o.z + z }))
+      .find((t) => !unitB0 || Math.hypot(t.x - unitB0.x, t.z - unitB0.z) >= MIN_WALK) || { x: o.x + 3, z: o.z + 3 };
     const tOrder = Date.now();
     const sent = unitB !== null && await B.evaluate(({ u, t }) => window.__game.net.send({ t: 'order', unitIds: [u], order: { type: 'move', x: t.x, z: t.z } }), { u: unitB, t: target });
     const seenAt = {};
     const seenOrder = (page, k) => wait(page, ({ u, t }) => { const x = [...window.__game.units.latest.units.values()].find((y) => y.id === u); return x?.order?.type === 'move' && Math.abs(x.order.x - t.x) < 0.01 && Math.abs(x.order.z - t.z) < 0.01; }, { u: unitB, t: target }, ORDER_MS)
       .then((ok) => { if (ok) seenAt[k] = Date.now() - tOrder; return ok; });
     const seen = await Promise.all([[A, 'A'], [B, 'B'], [C, 'C']].map(([p, k]) => seenOrder(p, k)));
-    m.order = { unit: unitB, sent, seen, ms: Date.now() - tOrder, seenMs: seenAt };
+    m.order = { unit: unitB, from: unitB0, target, walk: unitB0 ? +Math.hypot(target.x - unitB0.x, target.z - unitB0.z).toFixed(2) : null, minWalk: MIN_WALK, sent, seen, ms: Date.now() - tOrder, seenMs: seenAt };
     // what each tab went through meanwhile (BACKLOG "B's move order ... within 5 s"): branch moves, lost and
     // resent commands, refusals, its role, and when each block arrived (ms after the order was sent)
     m.order.diag = Object.fromEntries(await Promise.all([[A, 'A'], [B, 'B'], [C, 'C']].map(async ([p, k]) => [k, await p.evaluate((t0) => {
@@ -588,6 +708,7 @@ async function playWorld(r, engine, browser, x) {
     await rp.evaluate(() => window.__game.local.save());
     const expR0 = await exportChain(rp);
     const lastR0 = expR0?.blocks?.[expR0.blocks.length - 1] || null;
+    await noteWords(rk);
     await rp.reload({ waitUntil: 'load', timeout: LOAD_MS });
     const backR = await playing(rp, RESUME_MS);
     await wait(rp, (h) => (window.__game?.world?.info?.height ?? 0) > h + 2, lastR0?.h ?? 0, 15000);
@@ -627,6 +748,17 @@ async function playWorld(r, engine, browser, x) {
     const order = live().map((k) => ({ k, role: null }));
     for (const t of order) t.role = (await info(pageOf(t.k)))?.role;
     order.sort((a, b) => (a.role === 'keeper') - (b.role === 'keeper'));
+    // live-cleanup: the branch-move notice in plain words. A move to another branch is not staged here: the
+    // page's own chain handler (window.__game.net.h.chain, what the World worker's 'chain' message reaches) is
+    // given a reorg of the worker's shape (sim/host.js: {discardedS, forkHeight}) on a tab about to close
+    {
+      const tp = pageOf(order[0].k);
+      await tp.evaluate(() => window.__game.net.h.chain({ reorg: { discardedS: 7.4, forkHeight: 12 } })).catch(() => {});
+      const ok = await wait(tp, () => { const e = document.querySelector('[data-testid="chain-discarded"]'); return !!e && e.getClientRects().length > 0; }, null, 3000);
+      const text = ok ? ((await visible(tp, 'chain-discarded').first().innerText().catch(() => '')) || '') : '';
+      m.words.branchToast = { tab: order[0].k, shown: ok, text };
+      r.ok(P('the branch-move notice (chain-discarded) says none of "block N", "branch" and gives the seconds lost (7)'), ok && !TECH_WORDS.test(text) && /\b7 seconds\b/.test(text), m.words.branchToast);
+    }
     for (const t of order.slice(0, -1)) await close(t.k);
     const H = order[order.length - 1].k;   // the last holder: the newest saved head
     const hp = pageOf(H);
@@ -655,6 +787,8 @@ async function playWorld(r, engine, browser, x) {
     await openMore(D).catch(() => {});
     const factsP = await factsOf(D);
     r.ok(P('the test-phase facts before joining and in the World panel (world-more → world-facts)'), factsD.length === 1 && JSON.stringify(factsD[0]) === JSON.stringify(TEST_PHASE_FACTS) && factsP.length === 1 && JSON.stringify(factsP[0]) === JSON.stringify(TEST_PHASE_FACTS), { before: factsD.length, panel: factsP.length });
+    const detailsP = await detailsOf(D);
+    r.ok(P('About the World (world-more) shows world-facts-details: TEST_PHASE_DETAILS, the technical wording of two facts (only there: not on the join screen)'), detailsP.length === 1 && JSON.stringify(detailsP[0]) === JSON.stringify(TEST_PHASE_DETAILS), detailsP);
     r.ok(P('world-block1 names the pinned block 1'), ((await visible(D, 'world-block1').first().textContent().catch(() => '')) || '').includes(block1));
     const diagHidden = !(await shown(D, 'world-diagnostics'));
     await visible(D, 'world-details').first().locator('summary').click().catch(() => {});
@@ -704,6 +838,12 @@ async function playWorld(r, engine, browser, x) {
     r.ok(P(`it does not start over: after the hold it keeps the World again within ${WAKE_MS / 1000} s, from its own chain (same block at its saved head, block 1 the pin), the same land, nothing set aside`),
       woke && !!lastH0 && blockAt(expH1, lastH0.h)?.hash === lastH0.hash && iH2?.height > lastH0.h && iH2?.block1 === block1 && iH2?.diag?.counts?.startedOver === 0
       && iH2?.diag?.counts?.synced === 0 && iH2?.setAside === null && metaH2?.plotId === metaH.plotId && metaH2?.pub === metaH.pub, m.stranger.wake);
+    {
+      // live-cleanup: alone (D only waits, it has no land), the reopened holder never says another player's tab runs the World before it keeps it
+      const seen = await linesUntil(hp2, 'keeper');
+      m.words.returnH = { lines: [...new Set(seen.lines.map((y) => `${y.role}: ${y.text}`))] };
+      r.ok(P('the reopened holder, alone: until it keeps the World its World panel never shows the follower line ("another player\'s tab runs it")'), woke && seen.reached && !seen.lines.some((y) => FOLLOWER_LINE.test(y.text)), m.words.returnH);
+    }
     r.ok(P('the stranger was asked and answered notKept'), (strangerStats?.asked ?? 0) >= 1 && (strangerStats?.nacks ?? 0) >= 1, m.stranger.stranger);
     const dIn = await playing(D, JOIN_MS);
     const iD3 = await info(D);
@@ -769,11 +909,127 @@ async function playWorld(r, engine, browser, x) {
     const foreign = network.filter((y) => (y.kind === 'http' ? !(originOf(y.url) === base || /^(data|blob):/.test(y.url)) : !allowedWs(y.url)));
     m.network = { requests: network.filter((y) => y.kind === 'http').length, websockets: [...new Set(network.filter((y) => y.kind === 'ws').map((y) => y.url))] };
     r.equal(P('network log: the Worker\'s origin, its /relay and the reserve relay only'), foreign.map((y) => `${y.page} ${y.kind} ${y.url}`).slice(0, 10), []);
+    // live-cleanup: every toast and every World panel line any tab drew, in plain words
+    const badToasts = words.toasts.filter((t) => TECH_WORDS.test(t));
+    const badLines = [...new Set(words.lines)].filter((t) => TECH_WORDS.test(t));
+    m.words.all = { toasts: words.toasts.length, lines: new Set(words.lines).size, badToasts: badToasts.slice(0, 5), badLines: badLines.slice(0, 5) };
+    if (words.toasts.length || words.lines.length) r.ok(P('every toast and every line of the World panel (world-phase) any tab drew says none of "block N", "branch"'), badToasts.length === 0 && badLines.length === 0, m.words.all);
     m.ignoredConsole = ignored.slice(0, 6);
     m.problems = problems.slice(0, 15);
     m.csp = cspSeen.slice(0, 10);
     r.equal(P('console errors, page errors, failed requests, HTTP >= 400 (pages and workers)'), problems.length, 0);
     r.equal(P('CSP violations'), cspSeen.length + problems.filter((y) => / csp: /.test(y)).length, 0);
+  }
+}
+
+// ---------- the published code beside the working tree (Node part; live-cleanup) ----------
+
+/**
+ * Nodes of the published code (PUBLISHED_REF, from git) and of this tree keep ONE World together: an old
+ * node founds it, a new node joins it by the old one's snapshot, an old node joins by the new one's (the
+ * founder serves none meanwhile: world-proc.mjs op 'snaps'); all three send signed move orders while the
+ * keeper role passes between the two codes. Each node is `node --import <its tree>/scripts/verify/lib/
+ * world-proc.mjs <its tree>/scripts/world-node.mjs` (the `world` scenario's runner and preload) on a
+ * scripts/dev-relay.mjs of its own (a test World of its own: no Worker, nothing shared with the tabs).
+ */
+export async function mixedVersions(r, x) {
+  const m = {};
+  r.metric('mixed', m);
+  const t0 = Date.now();
+  const old = path.join(x.tmp, 'published');
+  fs.mkdirSync(old, { recursive: true });
+  try {
+    execFileSync('sh', ['-c', `git -C "${ROOT}" archive ${PUBLISHED_REF} client sim scripts | tar -x -C "${old}"`], { stdio: 'pipe' });
+    fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(old, 'node_modules'), 'dir');
+  } catch (e) { r.ok(`mixed versions: the published code (${PUBLISHED_REF}) comes out of git`, false, String(e.stderr || e.message).slice(0, 300)); return; }
+  const relay = await startDevRelay({ port: 0, limits: { openBurst: 10000, openPerSecond: 1000 } });
+  const procs = [];
+  const until = async (fn, ms, every = 200) => { for (const end = Date.now() + ms; ; await sleep(every)) { let v = null; try { v = await fn(); } catch { v = null; } if (v) return v; if (Date.now() > end) return null; } };
+  const spawnNode = (label, root) => {
+    const dir = path.join(x.tmp, `mixed-${label}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const args = ['--import', pathToFileURL(path.join(root, 'scripts/verify/lib/world-proc.mjs')).href, path.join(root, 'scripts/world-node.mjs'),
+      '--dir', dir, '--name', label, ...MIXED_FLAGS, '--relay', relay.url];
+    const env = { ...process.env, ERAFABER_VERIFY_WORLD: JSON.stringify({ timing: MIXED_TIMING }) };
+    const proc = spawn(process.execPath, args, { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+    const n = { label, proc, err: '', calls: new Map(), seq: 0, exited: false };
+    proc.stdout.on('data', () => {});
+    proc.stderr.on('data', (d) => { n.err = (n.err + d).slice(-4000); });
+    proc.on('message', (mm) => { const c = n.calls.get(mm?.id); if (c) { n.calls.delete(mm.id); if (mm.ok) c.resolve(mm.value); else c.reject(new Error(mm.error)); } });
+    n.exit = new Promise((resolve) => proc.on('exit', () => { n.exited = true; for (const c of n.calls.values()) c.reject(new Error('exited')); n.calls.clear(); resolve(); }));
+    n.ask = (op, a = {}) => new Promise((resolve, reject) => {
+      if (n.exited) { reject(new Error(`${label} exited`)); return; }
+      const id = ++n.seq;
+      const t = setTimeout(() => { n.calls.delete(id); reject(new Error(`${label}: no answer to ${op}`)); }, 5000);
+      n.calls.set(id, { resolve: (v) => { clearTimeout(t); resolve(v); }, reject: (e) => { clearTimeout(t); reject(e); } });
+      try { proc.send({ id, op, ...a }); } catch (e) { clearTimeout(t); n.calls.delete(id); reject(e); }
+    });
+    n.state = () => n.ask('state');
+    n.stop = async () => { if (n.exited) return; try { process.kill(proc.pid, 'SIGTERM'); } catch { return; } await Promise.race([n.exit, sleep(8000)]); if (!n.exited) { try { process.kill(proc.pid, 'SIGKILL'); } catch { /* gone */ } await n.exit; } };
+    procs.push(n);
+    return n;
+  };
+  const hasLand = (s) => s?.info?.phase === 'live' && s.info.land !== null && s.height !== null;
+  try {
+    // 1. the published code founds; the working tree joins by its snapshot; the published code joins by the working tree's
+    const O = spawnNode('old1', old);
+    const sO = await until(async () => { const s = await O.state(); return hasLand(s) && s.counts.founded === 1 ? s : null; }, MIXED_FOUND_MS);
+    r.ok(`mixed versions: a node of the published code (${PUBLISHED_REF}) founds a test World and holds a land within ${MIXED_FOUND_MS / 1000} s`, !!sO, sO ? { h: sO.height } : O.err.slice(-400));
+    if (!sO) return;
+    const N = spawnNode('new1', ROOT);
+    const sN = await until(async () => { const s = await N.state(); return hasLand(s) ? s : null; }, MIXED_JOIN_MS);
+    r.ok(`mixed versions: a node of the working tree joins it (a snapshot of the published node, a land) within ${MIXED_JOIN_MS / 1000} s`, !!sN && sN.counts.synced === 1 && sN.counts.founded === 0, sN ? { synced: sN.counts.synced, founded: sN.counts.founded } : N.err.slice(-400));
+    if (!sN) return;
+    await O.ask('snaps', { on: false });
+    const O2 = spawnNode('old2', old);
+    const sO2 = await until(async () => { const s = await O2.state(); return hasLand(s) ? s : null; }, MIXED_JOIN_MS);
+    await O.ask('snaps', { on: true });
+    r.ok(`mixed versions: a second node of the published code joins by the working tree's snapshot (the founder serves none meanwhile) within ${MIXED_JOIN_MS / 1000} s`, !!sO2 && sO2.counts.synced === 1 && sO2.counts.founded === 0, sO2 ? { synced: sO2.counts.synced } : O2.err.slice(-400));
+    if (!sO2) return;
+    const all = [O, N, O2];
+    m.joinedS = +((Date.now() - t0) / 1000).toFixed(1);
+    // 2. orders on every node while the keeper role passes between the two codes
+    const lands = { [sO.me]: 'old', [sN.me]: 'new', [sO2.me]: 'old' };
+    const s0 = await Promise.all(all.map((n) => n.state()));
+    const h0 = Math.max(...s0.map((s) => s.height));
+    await Promise.all(all.map((n) => n.ask('orders', { on: true, everyMs: 250 })));
+    const terms = await until(async () => {
+      const s = await N.state();
+      const ks = (s.blockLog || []).filter((b) => b.h > h0).map((b) => lands[b.keeper] || '?');
+      return ks.includes('old') && ks.includes('new') && (s.height - h0) >= MIXED_BLOCKS ? ks : null;
+    }, MIXED_RUN_MS, 500);
+    await Promise.all(all.map((n) => n.ask('orders', { on: false }).catch(() => null)));
+    m.keepers = terms ? [...new Set(terms)] : null;
+    r.ok(`mixed versions: the keeper role passes between the two codes (blocks kept by the published code and by the working tree) over at least ${MIXED_BLOCKS} blocks within ${MIXED_RUN_MS / 1000} s`, !!terms, m.keepers || (await N.state().then((s) => (s.blockLog || []).slice(-8).map((b) => lands[b.keeper] || b.keeper?.slice(0, 8))).catch(() => null)));
+    // 3. every order handed to the chain is in a block once; one chain; one state; no alarm, no branch move
+    await sleep(MIXED_SETTLE_MS);
+    const sent = await Promise.all(all.map((n) => n.ask('sent')));
+    const ss = await Promise.all(all.map((n) => n.state()));
+    const low = Math.min(...ss.map((s) => s.height));
+    const cmds = await N.ask('cmds', { fromH: 0 });
+    const inChain = new Map();
+    for (const [land, seq] of cmds) { const k = `${land}:${seq}`; inChain.set(k, (inChain.get(k) || 0) + 1); }
+    const missing = [], twice = [...inChain.entries()].filter(([, v]) => v > 1).map(([k]) => k.slice(0, 12));
+    ss.forEach((s, i) => { for (const q of sent[i].sent) if (!inChain.has(`${s.me}:${q}`)) missing.push(`${all[i].label}:${q}`); });
+    const orders = sent.reduce((a, y) => a + y.sent.length, 0);
+    m.orders = { sent: sent.map((y) => y.sent.length), failed: sent.map((y) => y.failed.length), missing: missing.slice(0, 6), twice: twice.slice(0, 6) };
+    r.ok(`mixed versions: every order handed to the chain on each node is in a block of the working tree's node, none twice (at least ${MIXED_ORDERS} orders)`, orders >= MIXED_ORDERS && missing.length === 0 && twice.length === 0, m.orders);
+    // the same block hash at a common height on the three, and the same world state digest wherever two followers recorded one
+    let common = null;
+    for (let h = low; h >= Math.max(1, low - 5) && common === null; h--) { const hs = ss.map((s) => s.hashes[h]); if (hs.every((y) => y && y === hs[0])) common = h; }
+    const stateHs = Object.keys(ss[0].stateAt).filter((h) => ss.slice(1).some((s) => s.stateAt[h] !== undefined));
+    const stateDiff = stateHs.filter((h) => { const v = ss.map((s) => s.stateAt[h]).filter((y) => y !== undefined); return v.some((y) => y !== v[0]); });
+    const crossStates = Object.keys(ss[1].stateAt).filter((h) => ss[0].stateAt[h] !== undefined || ss[2].stateAt[h] !== undefined).length;
+    m.oneChain = { heights: ss.map((s) => s.height), common, crossStates, stateDiff: stateDiff.slice(0, 5), alarms: ss.map((s) => s.alarms), reorgs: ss.map((s) => s.counts.reorgs), refused: ss.map((s) => s.refused) };
+    r.ok('mixed versions: one chain (the same block hash at a common height on the three nodes), the same world state digest at every height a published and a working-tree follower both recorded (at least 3), no state alarm, no branch move',
+      common !== null && common >= h0 + MIXED_BLOCKS && crossStates >= 3 && stateDiff.length === 0 && ss.every((s) => s.alarms === 0 && (s.counts.reorgs || 0) === 0), m.oneChain);
+    m.seconds = +((Date.now() - t0) / 1000).toFixed(1);
+  } catch (e) {
+    r.ok('mixed versions: ran to the end', false, String(e?.stack || e).split('\n').slice(0, 3).join(' | '));
+  } finally {
+    for (const n of procs) await n.stop().catch(() => {});
+    m.stderr = procs.filter((n) => /error|refused|alarm/i.test(n.err)).map((n) => `${n.label}: ${n.err.slice(-300)}`).slice(0, 3);
+    await relay.close().catch(() => {});
   }
 }
 
@@ -859,7 +1115,17 @@ export async function run(ctx) {
     r.ok('served connect-src = \'self\' + the reserve relay + the helper (no WebRTC, no blanket ws:/wss:)', sameSet(connectSrc(servedCsp), ["'self'", originOf(x.reserve.url), ...HELPER]), connectSrc(servedCsp));
     r.metric('worker', { url: x.dev.url, reserve: x.reserve.url, genesis: x.gid.slice(0, 16), testOnly: TEST_ONLY });
 
-    if (ctx && ctx.browser === false) { r.metric('browser', 'skipped (--no-browser)'); return r.result(); }
+    // live-cleanup: the plain words of the branch notice of the World panel (world-branch), for each form
+    {
+      const forms = [{ lostSeconds: 12.4, lostOrders: 3, resentOrders: 3 }, { lostSeconds: 12, lostOrders: 3, resentOrders: 1 }, { lostSeconds: 4, lostOrders: 1, resentOrders: 0 }, { lostSeconds: 4, lostOrders: 0, resentOrders: 0 }, { whole: true }];
+      const texts = forms.map((f) => branchNotice(f));
+      r.metric('branchNotice', texts);
+      r.ok('the World panel\'s branch notice (sim/world-node.js branchNotice) says none of "block N", "branch" in each form, and never more orders sent again than undone', texts.every((t) => t.length > 0 && !TECH_WORDS.test(t)) && /Your 3 orders/.test(texts[0]) && /3 of your orders.*1 sent again.*2 were too old/.test(texts[1]), texts);
+    }
+    // live-cleanup: the published code and the working tree on one World (Node processes, beside the browsers)
+    const mixed = mixedVersions(r, x);
+    x.mixed = mixed;
+    if (ctx && ctx.browser === false) { await mixed; r.metric('browser', 'skipped (--no-browser)'); return r.result(); }
     let pw;
     try { pw = await import('playwright-core'); } catch (e) { r.ok('playwright-core is installed (npm install)', false, e.message); return r.result(); }
     const engines = [];
@@ -872,6 +1138,7 @@ export async function run(ctx) {
       try { await playWorld(r, 'chromium', chromium.browser, x); } catch (e) { r.ok('chromium: ran to the end', false, e?.stack?.split('\n').slice(0, 4).join(' | ')); } finally { await chromium.browser.close(); }
       r.metric('chromiumSeconds', +((Date.now() - t1) / 1000).toFixed(1));
     }
+    await mixed;
     let firefox = null;
     if (engineOn('firefox')) try { firefox = await pw.firefox.launch({ headless: true }); } catch (e) { r.metric('firefox', `skipped: ${String(e.message).split('\n')[0]}`); }
     if (firefox) {
@@ -883,6 +1150,7 @@ export async function run(ctx) {
       r.metric('firefoxSeconds', +((Date.now() - t1) / 1000).toFixed(1));
     }
   } finally {
+    if (x.mixed) await x.mixed.catch(() => {});
     for (const p of x.procs) await p.stop().catch(() => {});
     if (x.dev && !x.dev.stopped) await x.dev.close().catch(() => {});
     if (x.reserve?.srv) await x.reserve.srv.close().catch(() => {});

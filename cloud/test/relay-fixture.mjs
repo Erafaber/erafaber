@@ -1,7 +1,7 @@
 // The cloud relay in the shape of scripts/dev-relay.mjs startDevRelay, so the protocol tests of
-// test/relay.test.js run UNCHANGED against the Worker in local mode (test/cloud.test.js runs them
-// with cloud/test/use-cloud-relay.mjs, which makes relay.test.js import this file instead of the dev
-// relay). Each startDevRelay() is a relay of its own: a Durable Object of the Worker (a "test relay",
+// test/real/relay.test.js run UNCHANGED against the Worker in local mode (test/real/cloud-shared.test.js
+// runs that file in a child `node --test` with ERAFABER_RELAY_TEST=cloud, which makes it import this
+// file instead of the dev relay). Each startDevRelay() is a relay of its own: a Durable Object of the Worker (a "test relay",
 // /__test/relay/<name>, test mode only) with the limits the test gives on top of RELAY_LIMITS, the
 // same defaults as the dev relay, behind the Worker's own bounds (cloud/relay-config.js CLOUD).
 //

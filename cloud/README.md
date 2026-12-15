@@ -82,15 +82,17 @@ change them in one change, run the tests and publish again.
 5. Open the site in Chrome and Firefox: the game starts; in the developer tools, no CSP error in the
    console, and (once the game opens its link, delivery `one-world`) one WebSocket to
    `wss://erafaber.<subdomain>.workers.dev/relay` and none to the reserve relays.
-6. Addresses cannot be forged. From one machine, open 16 WebSockets to `/relay` and keep them open,
-   then a 17th that sends forged `CF-Connecting-IP`, `CF-Connecting-IPv6` and `X-Real-IP` headers
-   (another address in each). The 17th must be refused with HTTP 429. If it opens, Cloudflare passes
+6. Addresses cannot be forged. From one machine, open WebSockets to `/relay` and keep them open until
+   one is refused with 429 (`CLOUD.maxConnectionsPerSource` places an address, 40; an open game tab
+   behind the same address holds one), then one more that sends forged `CF-Connecting-IP`, `CF-Connecting-IPv6` and `X-Real-IP` headers
+   (another address in each). It must be refused (429 from the relay; Cloudflare itself answers 403 to a client-sent
+   `CF-Connecting-IP`). If it opens, Cloudflare passes
    client-sent address headers through, every per-address limit is void, and the relay must not stay
    live: roll back (below) and report it.
 7. A client that never reads. From one machine, open a raw WebSocket to `/relay` that subscribes to
    kind 25910 and then never reads (as `test/real/cloud.test.js` `rawNonReader`), and publish about 20 MB
    of events it matches from another connection over a minute. Expected: it is closed (1008), and its
-   place stays taken (with 15 more sockets open from that address, one more gets 429) until its TCP connection ends. Note how
+   place stays taken (with the address's other places filled, one more gets 429) until its TCP connection ends. Note how
    long Cloudflare keeps such a connection open (the relay frees nothing on a deadline; `NOTES.md`
    "Cloud relay", Unread frames) and whether the Durable Object's memory in Metrics grows with it.
 8. In the dashboard (Workers & Pages, `erafaber`): Settings shows Observability off; Metrics shows

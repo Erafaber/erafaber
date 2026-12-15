@@ -259,11 +259,20 @@ found while verifying go here too (see CONTRIBUTING.md).
   where a connect stays pending (WSL2 `networkingMode=Mirrored`) the scan never settles and a helper started later
   is found only by luck. Fix: give each attempt its own 3 s connect timeout when no permission prompt can be
   pending (`loopbackPermission()` `granted` or null), or run the rescan timers independently of settled sockets.
-- **The World: an AI's answer from a branch that then lost (`sim/world-node.js` `_answerBlock`, `_decide`).**
-  A call is answered from the first block of the tab's chain that holds it; when that branch later loses, the
-  command is resent and applied again on the winner, possibly with another result (materials spent meanwhile),
-  and the AI is not told. Fix if it matters: after a move, send the AI a notice (or a second, marked answer)
-  for calls whose recorded result changed.
+- **The World: an AI's answer from a branch that then lost (`sim/world-node.js` `_answerBlock`, `_decide`,
+  `sim/chain.js` `_drainInbox`).** A call is answered from the first block of the tab's chain that holds it.
+  When that branch later loses, the command is sent again, but it may NOT be applied on the winner at all,
+  and the AI, already told OK, is not told; when it is applied, its result there may differ (materials spent
+  meanwhile). Two causes of a command never applied: (a) a newer command of the land reaches the winning
+  keeper before the node moves and is forced in after `GAP_WAIT_MS` (2.5 s, shorter than `RESEND_MS`, 3 s),
+  so `_resendOwn` skips every discarded command with a lower number (`seq <= mine`); (b) a resent command
+  whose `tk` is ahead of the winner's tick (the winner started late after a takeover wait) is dropped by
+  `_drainInbox` as from the future, and a newer command then overtakes it. This matches the published fact
+  "the smaller side loses its last minutes when it heals"; calls still waiting are answered "skipped"
+  honestly, only calls already answered are affected. Fix if it matters (both causes touch what the keeper
+  accepts: a rules version, not a cleanup): keep a future-`tk` command in the inbox until its tick comes,
+  make the keeper's gap wait longer than `RESEND_MS`, and after a move tell the page (a notice to the AI)
+  which already answered calls the winning branch does not hold.
 
 ## Chain
 
@@ -448,16 +457,7 @@ found while verifying go here too (see CONTRIBUTING.md).
 - **Verification: the browser scenarios each keep about 11.5 of 24 threads busy** (measured alone; pages
   render continuously, WebGL in software). This caps `npm run verify` at two heavy scenarios at a time.
   Fix: a test switch that renders only when a check looks at the scene (or a smaller viewport).
-- **One-world scenario: "B's move order ... seen on the unit in A, B and C within 5 s" fails at times on
-  a quiet machine** (`seen: [true, false, false]`, 5005 ms: the keeper has it, the followers B and C
-  only about 5.6 s later; the scenario's later one-state check passes). 2 of 6 runs with the `_landsAt`
-  fix (both alone; it passed twice alone and twice beside world), 0 of 4 without it (two alone runs
-  here, two earlier). No mechanism found: `_landsAt` is read only at a fork. Fix: record the followers'
-  `lastBranch`, `refused` and block arrival times in the check's metrics, then decide. Since pre-publish-fixes
-  the scenario records them (`metrics.<engine>.order`: per tab when it saw the order, `reorgs`, `lostCommands`,
-  `resentCommands`, `lastBranch`, `refused`, `out`, every block's arrival time and the order block's); in the eight
-  runs since (chromium and firefox, two of them beside ai-world) the check passed (seen in 0.15 to 1.1 s, no
-  reorg, no lost command), so no cause yet. Next: read those metrics on the next failure.
+
 
 - **Cloud relay: one address can hold most of the shared unread budget** (`cloud/worker.js` `out`).
   Closing sockets of one address can keep up to `maxUnreadTotal` (24 MiB) unread for as long as
@@ -525,11 +525,6 @@ found while verifying go here too (see CONTRIBUTING.md).
   failed one included, so two claims queued by a registered land (or a lying keeper's block) can drop
   a land that existed at the fork on one side only. Fix: drop the claims of the current epoch's
   unsealed drafts too, and only claims whose land was not registered at the fork.
-- **`one-world` scenario: "B's move order is seen … within 5 s" failed 2 of 12 runs** (builder's runs;
-  0 of 3 in the re-check, measured 0.5 to 1.2 s; passed in the main session's full run). Cause
-  unknown. A guess: a fork right after B and C claim puts the order on the losing branch, and it is
-  resent after `RESEND_MS` (3 s). Fix: have the scenario record `info.diag.counts.reorgs` and
-  `lostCommands` of the three pages when this check fails, then decide. Recorded since pre-publish-fixes (see the item above).
 - **World node: a keeper stopped right as it cut a block leaves the store's head behind
   (`sim/world-node.js` `_sealOpen`, `_save`).** `stop()` cuts a final block with a snapshot only when the
   world ran a tick since the last cut; otherwise the head written is the last periodic snapshot (up to
@@ -539,19 +534,60 @@ found while verifying go here too (see CONTRIBUTING.md).
 
 ## From the pre-publish-fixes verification
 
-- **`client/main.js`.** Jargon a new player sees on the World page: the founding toast says "Block 1: fb44c8...", and the HUD toast after a branch move says "The world moved to another branch. What happened in the last 26 seconds on this side was discarded." (client/hud.js:117). The minimap says "Block N". The builder's NOTES say the branch and block words are gone from the panel; they remain in toasts and the minimap. Fix: Reword the toast in hud.js ("Two versions of the World met: your tab took the other one and lost the last N s of play"), drop or reword the block id in the founding toast, and label the minimap counter in plain words or keep it only in details.
-- **`client/world-host.js`.** The notice "Done: the World is founded in this tab; its block 1 is being written." stays on the keeper's panel indefinitely (still there at block 150+, many minutes later) and says "block 1". It was written for the moment of founding. Fix: Make this result text transient (clear it after a few seconds or when the next block arrives), and say "the World is founded in this tab" without block 1.
-- **`client/world-panel.js`.** A tab that returns alone (nobody else has the World open) still says "In the World · another player's tab runs it now; yours plays along" for about 3 s before it takes over, which is false. The "resuming" wording only appears after 2.5 s of quiet, and the panel never showed it in that window. The BACKLOG item about a returning tab alone is only partly fixed. Fix: While the tab has heard no block yet since it opened (no keeper seen), show a neutral line such as "Getting back in step with the World..." and use the follower line only after a block has arrived from another tab.
-- **`sim/world-node.js`.** The branch notice can report more orders sent again than undone: "(11 of your orders). 12 orders were sent again." (and 18 undone, 17 resent in another run). The two numbers are counted from different sets (lostOwnCommands vs the resend list that includes commands from the move and the out queue), so the sentence reads as inconsistent. Fix: Count both numbers over the same set of commands (or say only the resent count), and add a case with a keeper that stalled and returned to the test of the notice.
-- **`sim/world-node.js`.** Some of the test-phase facts shown on the join screen are still hard for a new player: "can leave out or delay orders, and sway whose turn comes after the next one and which free plot a new land gets" and "the reserve relays' operators see its address" use words (sway, reserve relays) that are not plain. Fix: Rewrite the two facts in plain words ("the tab whose turn it is can hold back or reorder your orders"; "the relay servers can see your internet address while you wait") and keep the technical wording only under About the World.
-- **`client/ai-link.js`.** Console noise that predates this change but counts as console errors in Chromium: the pairing scan opens WebSockets to 47800-47809 and each free port logs `WebSocket connection to 'ws://127.0.0.1:478xx/' failed: net::ERR_CONNECTION_REFUSED` (about 8 per tab per link attempt, 16 in Firefox runs counted). Fix: None needed for this delivery; if wanted, scan fewer ports first or try the last port that worked, and note it in BACKLOG.
-- **`client/hud.js`.** The indicator's relative time counts from when the call arrived, and says "just now" for about 3 s, so "order_units · 5 s ago" appears about 3 s after the answer (the call waits for its block). Fix: Optional: stamp the call when its answer is sent, or show the tool name with a spinner while it is in flight.
-- **`sim/world-node.js`.** A6, new with `_nextFor`: three hardening gaps in the keeper's per-land queue. (1) `_admit` creates the land's entry in `held` before the `seq < q.next` check and returns without removing it. A duplicate of a command that already waits in the chain's inbox (an ordinary resend) leaves an empty entry behind. It goes away at that land's next command, but for a key that sends nothing more (a stranger's claim) it stays until this node's next term. `held` is capped at 256 lands and then refuses every land without an entry (`tooMany`). Filling it needs 256 distinct keys each admitted twice while a land is claimable, which the relay's new-key limit throttles. (2) Line 1091: the `.then` after `receiveCommand` calls `this.verifying.get(land)` with no null check, while `_detach` (start over, line 1993) sets `this.verifying = null`. A signature check still pending at that moment throws a TypeError in an unhandled promise callback. (3) The same `.then` has no rejection branch. If `receiveCommand` rejects (the keeper's draw signature for a claim fails), the number stays in `verifying`, which `_keeperStart` does not reset, so a resend of that same claim is ignored by this node from then on. Fix: In `_admit`, look up or compute `next` first and create the queue only when the command is kept (or delete an empty `q` before the early return). In `_release`, use `this.verifying?.get(land)` and clear the number in a `finally`/second `.then` argument so a rejection also removes it. Reset `this.verifying` in `_keeperStart` next to `this.held = new Map()`.
-- **`client/world-panel.js`.** B10, "a returning tab alone reads 'your tab follows the keeper'": shortened, not removed. "resuming" is shown only once `quietMs >= 2500`, and `quietMs` counts from the node's start, so for its first 2.5 s (up to about 3.5 s with the panel's 1 s refresh) a tab that returns alone reads "another player's tab runs it now; yours plays along", which is false. Before the change the wrong line stood for 6 to 10 s. Fix: Have `info()` say whether the node has run a block of the World since it started (it already keeps `returner`), and show "resuming" at once for a follower that has not; keep the 2.5 s rule for a tab whose keeper went silent.
-- **`cloud/test/relay-fixture.mjs`.** Housekeeping C: the header of this file still names `test/relay.test.js`, `test/cloud.test.js` and the now deleted `cloud/test/use-cloud-relay.mjs`. The builder disclosed it (the file is not in its ownership list), but the BACKLOG entry that tracked the stale names was removed, so nothing tracks it now. Fix: Correct the three header lines to `test/real/relay.test.js` and `test/real/cloud.test.js` (the relay is chosen with `ERAFABER_RELAY_TEST=cloud`), or add a BACKLOG line for it.
-- **`BACKLOG.md`.** Already there on HEAD, not caused by this delivery: the kept entry "an AI's answer from a branch that then lost" says the command "is resent and applied again on the winner". That understates it. After a split heals, many commands the losing side applied and answered OK are never applied on the winner, and nobody is told. Two causes: (a) A newer command of the land reaches the winning keeper before the node moves and is forced in after `GAP_WAIT_MS` (2.5 s, shorter than `RESEND_MS`, 3 s). Every discarded command with a lower number is then skipped by `_resendOwn` (`seq <= mine`). (b) Resent commands whose `tk` is ahead of the winner's tick (the winner started late after a takeover wait) are dropped by `_drainInbox` as from the future (sim/chain.js line 664), and a newer command then overtakes them. This matches the published fact "the smaller side loses its last minutes when it heals", but the AI was told OK. Calls still waiting are answered "skipped" honestly; only calls already answered are affected. Fix: Correct the BACKLOG entry: the command may not be applied at all, with the two causes. If it should be fixed: keep a future-`tk` command in the inbox until its tick comes instead of dropping it, make the keeper's gap wait longer than `RESEND_MS`, and after a move tell the page (a notice to the AI) which already answered calls the winning branch does not hold.
 - **Tests: two real-time tests of `test/real/` failed once while other tests ran beside them**
   (`test/real/cloud-shared.test.js` "a split payload (1.4 MB) reassembles": timed out waiting for the
   snapshot; `test/real/cloud.test.js` "limits outlive connections and quiet time": the 12 s refill gave a
   full budget). 1 of 3 runs, the one that shared the machine with a `node --test` of four files; 71 of 71
   twice alone. Fix: look at whether the second measures real time across a stalled process.
+
+## From playing the published World (2026-12-15)
+
+- **A land starves beside its own fruit bushes.** The maintainer's land, run through the AI helper: three
+  settlers were ordered to gather wood, stone and fiber and left for some hours. The stockpile filled
+  (190 of 190) with materials, food went from 38 to 0, and the settlers died (12 losses in `stats`),
+  with four full bushes on the land. Two causes: (1) a full stockpile takes no food; (2) a settler with a
+  standing gather order does not go and pick food for itself when it is hungry and the stock has none.
+  Done in `live-cleanup` (no rule changed): `get_land` `problems` now says, before anyone starves, that
+  the stockpile has no room for a settler's load while food lasts under an hour, and the no-food line
+  says the stockpile is full. Still to do, with a rules version (`sim/rule-versions.js`, a version 2 at
+  an agreed World height): decide the rule in `docs/DESIGN.md` terms (a hungry settler eats from a bush;
+  or food has its own room in the stockpile; or gathering a material stops while the stock has no room);
+  and a toast for the player (the page sees the land's stock and cap: it could warn without a rule).
+
+## From the live-cleanup verification
+
+- **Toasts of a lost click order still say "branch" and "keeper"** (`sim/world-node.js` `_answerBlock`,
+  `client/world-host.js` `WorldLedger.submit`). A player's click order (`cmd`) that was lost or overtaken
+  on a move is answered with the AI's text, "This call was lost on the way (the World moved to another
+  branch) ..." or "... (a keeper change or a move to another branch) ...", which `client/main.js` shows as
+  a toast. Fix: in `WorldLedger.submit` for kind `cmd`, replace errors with code `lost` or `skipped` by a
+  plain line ("Your order was lost when two versions of the World met: give it again."), and leave the
+  AI's messages as they are; add the case to the one-world plain-words toasts.
+- **The minimap's "World time N s" is the height, not seconds** (`client/index.html` `chain-height`,
+  `client/main.js` the state alarm "at N s of World time"). Every keeper change cuts an early block
+  (`fastCut`), so N runs ahead of the World's time by about one a keeper change (1821 against 1800 s after
+  30 min with 20 changes, two tabs in simulated time). Fix: show the World's time from the tick
+  (`tick / CONFIG.TICK_HZ`, as hours and minutes) and keep the height in a data attribute for the
+  scenarios; or keep the number and stop calling it seconds ("World step N", title "about one a second").
+  In the alarm, keep the height as a height (a maintainer's locator).
+- **The pairing scan's console noise is often only delayed** (`client/ai-link.js` `REST_AFTER_MS`). With a
+  helper on the remembered port, the other nine ports are opened 10 s later unless the pairing is done; a
+  player who copies the code and tells the AI usually takes longer. Fix: open the rest only on evidence
+  that the remembered helper is not the player's (a wrong proof, an expired code, the helper leaving, a
+  click by the player), or after a much longer wait.
+- **Join screen facts still lean on terms a new player may not know** (`sim/world-node.js`
+  `TEST_PHASE_FACTS`): "relays down", "public relay servers", and the long sentence "can hold back or
+  reorder your orders, and can influence whose turn comes later and which free plot a new land gets".
+  Fix: wording polish ("if the connection between players breaks"; a shorter turn-taking sentence); the
+  one-world check that both lists equal `TEST_PHASE_FACTS` follows by itself.
+- **A tab reloaded alone says "getting back in step" for 5 to 12 s** (`client/world-panel.js`, the node's
+  takeover wait): Chromium +5.1 s to +11.7 s before "your tab runs it now", Firefox 0.5 s to 8.4 s, with a
+  spectator tab 9.5 s to 17.6 s; on a first load the phase is blank for 1 to 5 s. Never wrong, but long for
+  a lone player. Fix: in a delivery allowed to change timing, shorten the takeover wait of a tab that hears
+  no peer.
+- **`docs/plan/stage2.md` does not list what `live-cleanup` added to `info()`** (lines 650, 781):
+  `blockSinceStart`, `lastBranch.lostOrders` and `resentOrders`; `lastBranch.lostOwnCommands` now counts the
+  own commands of any kind but claims that the move discarded and the winner does not hold (on a whole
+  switch (`sim/world-node.js`, a young chain given up whole for a World founded apart) the field keeps its old meaning, every own entry of every
+  block, claims included, with no `lostOrders`); `counts.lostCommands` no longer counts claims. Fix: the
+  maintainer adds these to "For the page (info())" and the `branch` event.

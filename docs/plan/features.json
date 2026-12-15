@@ -16,6 +16,7 @@
     { "id": "one-world", "title": "The World in its test phase: one world of 24 lands for everyone, started by the first player, kept by rotating keepers", "dependsOn": ["world-node"], "passes": true },
     { "id": "ai-in-world", "title": "The player's AI runs its land inside the World through the helper", "dependsOn": ["one-world", "ai-helper"], "passes": true },
     { "id": "pre-publish-fixes", "title": "Problems that would hurt real players are fixed before the World is published", "dependsOn": ["ai-in-world"], "passes": true },
-    { "id": "deploy", "title": "The site and the relay function are published on Cloudflare", "dependsOn": ["one-world", "cloud-relay", "pre-publish-fixes"], "passes": true }
+    { "id": "deploy", "title": "The site and the relay function are published on Cloudflare", "dependsOn": ["one-world", "cloud-relay", "pre-publish-fixes"], "passes": true },
+    { "id": "live-cleanup", "title": "What a real player reads and meets in the published World is plain and correct, with no change of rules", "dependsOn": ["deploy"], "passes": true }
   ]
 }
