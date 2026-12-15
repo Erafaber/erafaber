@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Erafaber verification suite. Usage: see scripts/verify/README.md.
-//   node scripts/verify/run.mjs [--only a,b] [--no-browser] [--jobs N] [--out DIR] [--list]
+//   node scripts/verify/run.mjs [--only a,b] [--no-browser] [--engine chromium|firefox] [--jobs N] [--out DIR] [--list]
 // Prints a table and a JSON summary; exits 1 when any scenario fails.
 //
 // Each scenario runs in a process of its own (this file with --child NAME, in a process group of its
@@ -13,12 +13,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { fork } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { ENGINE_ENV } from './lib/check.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SELF = fileURLToPath(import.meta.url);
-const ORDER = ['economy', 'production', 'building', 'combat', 'market', 'determinism', 'chain', 'live', 'browser', 'site', 'helper', 'relay', 'cloud', 'world', 'one-world'];
-const TIMEOUT_S = { browser: 120, live: 90, chain: 150, site: 300, helper: 180, relay: 240, cloud: 240, world: 300, 'one-world': 420 };   // per scenario; everything else gets 90 s
-const BROWSER_ONLY = ['browser', 'site', 'helper'];   // skipped by --no-browser
+const ENGINES = ['chromium', 'firefox'];
+const ORDER = ['economy', 'production', 'building', 'combat', 'market', 'determinism', 'chain', 'live', 'browser', 'site', 'helper', 'relay', 'cloud', 'world', 'one-world', 'ai-world'];
+const TIMEOUT_S = { browser: 120, live: 90, chain: 150, site: 300, helper: 180, relay: 240, cloud: 240, world: 300, 'one-world': 420, 'ai-world': 420 };   // per scenario; everything else gets 90 s
+const BROWSER_ONLY = ['browser', 'site', 'helper', 'ai-world'];   // skipped by --no-browser
 // What may run together, measured on the maintainer's machine (12 cores, 24 threads; NOTES.md "The
 // verification suite in parallel"). A HEAVY scenario's browsers keep about 11.5 of the 24 threads busy
 // (browser, site, helper, relay, cloud, one-world); `world` waits most of the time (0.2 threads) but its
@@ -27,25 +29,33 @@ const BROWSER_ONLY = ['browser', 'site', 'helper'];   // skipped by --no-browser
 // --jobs N: at most N heavy scenarios at a time (default 2); the light ones (under 1.5 threads, quick)
 // run beside them.
 const DEFAULT_JOBS = 2;
-const HEAVY = ['browser', 'site', 'helper', 'relay', 'cloud', 'world', 'one-world'];
+const HEAVY = ['browser', 'site', 'helper', 'relay', 'cloud', 'world', 'one-world', 'ai-world'];
 // Heavy scenarios that run with no other heavy one: site ("second tab shows single-host" within 8 s
 // failed whenever another heavy scenario ran beside it: --jobs 2, 3 and 4).
 const ALONE = ['site'];
 // Seconds a scenario takes alone (measured): with several jobs the longest start first, so the
 // suite's wall time is close to its heavy scenarios' time divided by the jobs.
-const EXPECTED_S = { 'one-world': 215, world: 209, cloud: 172, site: 155, relay: 130, helper: 50, browser: 37, chain: 27, determinism: 6 };
+const EXPECTED_S = { 'ai-world': 240, 'one-world': 215, world: 209, cloud: 172, site: 155, relay: 130, helper: 50, browser: 37, chain: 27, determinism: 6 };
 // Scenarios that hold the same resource never run at the same time: the AI helper's fixed ports
 // (127.0.0.1:47800-47809, helper/link.js DEFAULT_PORTS) are filled by `helper` (helpers and impostors)
 // and scanned by the pages of `site` (its "Connect my AI" checks).
-const LOCKS = { helper: ['helper-ports'], site: ['helper-ports'] };
+// `one-world` and `ai-world` each run several tabs of the World with software 3D (about half the
+// machine each): side by side, one-world's "reopened holder is catching up" notice (shown for under
+// 4 s) was missed in chromium in 2 of 2 full runs, and seen in every run where they did not overlap.
+const LOCKS = { helper: ['helper-ports'], site: ['helper-ports'], 'ai-world': ['helper-ports', 'world-tabs'], 'one-world': ['world-tabs'] };
 
 function parseArgs(argv) {
-  const o = { only: null, browser: true, out: null, list: false, jobs: DEFAULT_JOBS, child: null };
+  const o = { only: null, browser: true, engine: null, out: null, list: false, jobs: DEFAULT_JOBS, child: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => { const v = a.includes('=') ? a.split('=').slice(1).join('=') : argv[++i]; if (!v) throw new Error(`${a} needs a value`); return v; };
     if (a === '--only' || a.startsWith('--only=')) o.only = val().split(',').map((s) => s.trim()).filter(Boolean);
     else if (a === '--no-browser') o.browser = false;
+    else if (a === '--engine' || a.startsWith('--engine=')) {
+      const v = val();
+      if (!ENGINES.includes(v)) throw new Error(`--engine needs one of ${ENGINES.join(', ')}, not ${v}`);
+      o.engine = v;
+    }
     else if (a === '--out' || a.startsWith('--out=')) o.out = val();
     else if (a === '--jobs' || a.startsWith('--jobs=') || a === '-j') {
       const v = val();
@@ -128,7 +138,7 @@ async function main() {
   try { args = parseArgs(process.argv.slice(2)); } catch (e) { console.error(e.message); process.exit(2); }
   if (args.child) return child(args);
   if (args.help) {
-    console.log(`node scripts/verify/run.mjs [--only economy,production,...] [--no-browser] [--jobs N (default ${DEFAULT_JOBS})] [--out DIR] [--list]`);
+    console.log(`node scripts/verify/run.mjs [--only economy,production,...] [--no-browser] [--engine chromium|firefox] [--jobs N (default ${DEFAULT_JOBS})] [--out DIR] [--list]`);
     process.exit(0);
   }
   if (args.list) {
@@ -149,7 +159,9 @@ async function main() {
     || path.join(os.tmpdir(), 'erafaber-verify', new Date().toISOString().replace(/[:.]/g, '-')));
   fs.mkdirSync(outDir, { recursive: true });
   const jobs = args.jobs;
-  console.log(`Erafaber verify: ${names.join(', ')}\noutput folder: ${outDir}\njobs: ${jobs}\n`);
+  // --engine NAME: the two-engine scenarios run in that engine only (for iterating on one; not a gate run)
+  if (args.engine) process.env[ENGINE_ENV] = args.engine; else delete process.env[ENGINE_ENV];   // never one engine by accident
+  console.log(`Erafaber verify: ${names.join(', ')}\noutput folder: ${outDir}\njobs: ${jobs}${args.engine ? `\nengine: ${args.engine} only (not a gate run)` : ''}\n`);
 
   // stop every running scenario's group when this process is interrupted
   const running = new Set();
@@ -209,7 +221,7 @@ async function main() {
   for (const r of results) console.log([pad(r.name, 11), pad(r.pass ? 'PASS' : 'FAIL', 6), String(r.seconds).padStart(6), `${r.checks - r.failed.length}/${r.checks}`].join(' | '));
   console.log(`\nwall time ${wallSeconds} s with ${jobs} job${jobs > 1 ? 's' : ''} (the scenarios' times add up to ${total.toFixed(1)} s)`);
   const ok = results.every((r) => r.pass);
-  const summary = { ok, seconds: +total.toFixed(1), wallSeconds, jobs, outDir, scenarios: results };
+  const summary = { ok, seconds: +total.toFixed(1), wallSeconds, jobs, ...(args.engine ? { engine: args.engine } : {}), outDir, scenarios: results };
   fs.writeFileSync(path.join(outDir, 'summary.json'), JSON.stringify(summary, null, 2));
   console.log('\nJSON summary (also in ' + path.join(outDir, 'summary.json') + '):');
   console.log(JSON.stringify({ ok, seconds: summary.seconds, wallSeconds, jobs, outDir, scenarios: results.map((r) => ({ name: r.name, pass: r.pass, seconds: r.seconds, failed: r.failed.map((f) => f.name), metrics: r.metrics })) }));

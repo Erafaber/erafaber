@@ -18,7 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { Report } from '../lib/check.mjs';
+import { Report, engineOn } from '../lib/check.mjs';
 import { launch } from './browser.mjs';
 import { checkIdentity, staticServer } from '../lib/identity-browser.mjs';
 import * as chainMod from '../../../sim/chain.js';
@@ -605,7 +605,7 @@ export async function run(ctx) {
 
     // Chromium: required
     let chromium = null;
-    try { chromium = await launch(pw.chromium); } catch (e) { r.ok('a cached Chromium starts', false, e.message); }
+    if (engineOn('chromium')) try { chromium = await launch(pw.chromium); } catch (e) { r.ok('a cached Chromium starts', false, e.message); }
     if (chromium) {
       engines.push(`chromium ${chromium.browser.version()}`);
       try {
@@ -615,7 +615,7 @@ export async function run(ctx) {
     }
     // Firefox: when cached
     let firefox = null;
-    try { firefox = await pw.firefox.launch({ headless: true }); } catch (e) { r.metric('firefox', `skipped: ${String(e.message).split('\n')[0]}`); }
+    if (engineOn('firefox')) try { firefox = await pw.firefox.launch({ headless: true }); } catch (e) { r.metric('firefox', `skipped: ${String(e.message).split('\n')[0]}`); }
     if (firefox) {
       engines.push(`firefox ${firefox.version()}`);
       try { await playSite(r, 'firefox', firefox, srv.base, outDir); } finally { await firefox.close(); }

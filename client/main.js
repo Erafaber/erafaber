@@ -11,7 +11,7 @@ import { Hud } from './hud.js';
 import { Net, storage } from './net.js';
 import { WebSocketTransport, LocalTransport, WorldHost } from './transport.js';
 import { WorldPanel } from './world-panel.js';
-import { TEST_PHASE_FACTS } from '../sim/world-node.js';
+import { TEST_PHASE_FACTS, callRefusal } from '../sim/world-node.js';
 import * as identity from './identity.js';
 import { detectMode } from './site.js';
 import { AiLink, savedPort, loopbackPermission } from './ai-link.js';
@@ -131,7 +131,7 @@ function startLocal(name) {
     }
   };
   local.onSaveError = (message) => hud.toast(`Could not save the World in this browser: ${message}`, 'err');
-  local.onWorld = (m) => { worldPanel.render(m); follow(m.info); };
+  local.onWorld = (m) => { worldPanel.render(m); follow(m.info); worldPanel.setAi(aiLink?.state === 'linked'); };
   local.onFounded = (block1) => hud.toast(`You founded the World. Block 1: ${block1.slice(0, 16)}…`);
   local.start(name);
   return local;
@@ -142,6 +142,12 @@ function follow(info) {
   const next = info && info.phase === 'live' && info.height !== null ? (info.land ? 'player' : 'watch') : 'none';
   if (next === want) return;
   want = next;
+  // the AI's calls in flight went with the old connection (net.connect/disconnect close it without a
+  // word): answered now, retryable; the AI stays paired (delivery ai-in-world)
+  aiLink?.hostDown();
+  // "Connect my AI" only while this tab plays a land (the World panel says why not, world-ai)
+  document.body.classList.toggle('ai-off', next !== 'player');
+  if (next !== 'player' && hud.aiOpen) hud.toggleAi(false);
   // no World in this tab now (a start over, a World taken back): its panel is the page again
   worldPanel.setBig(next === 'none' || !joined);
   if (next === 'none') { net.disconnect(); hud.setConnected(true); return; }
@@ -264,13 +270,15 @@ const net = new Net({
   toolResult(msg) { aiLink?.onToolResult(msg); },
   chain(msg) { onChain(msg); },
   closed(code) {
-    aiLink?.gameStopped();   // for good (net.js does not retry): the AI link ends with it
     if (MODE === 'static') {
       // the World's join was refused (no land for this key any more, the key changed in another tab):
-      // the World's next state (each second) decides again whether this tab plays or watches
+      // the World's next state (each second) decides again whether this tab plays or watches. The AI
+      // stays paired: its calls in flight fail (retryable) and the next ones are told why (ai-in-world)
+      aiLink?.hostDown();
       want = 'none';
       return;
     }
+    aiLink?.gameStopped();   // for good (net.js does not retry): the AI link ends with it
     if (code === 4000) hud.showBanner('Connection closed: you joined from another tab. Reload the page to play here.');
     else if (!joined) hud.loginError(hud.lastLoginError || 'Could not join.');
     else hud.showBanner(MODE === 'server' ? 'Connection refused by the server. Reload the page.' : 'The world stopped. Reload the page.');
@@ -280,10 +288,16 @@ const net = new Net({
 // ---------- the player's AI (static site: the stdio helper, client/ai-link.js) ----------
 // On the Node host the panel shows the HTTP MCP commands instead.
 if (MODE !== 'server') {
-  aiLink = new AiLink({ send: (m) => net.send(m), onChange: () => {
-    hud.renderAiLink(aiLink.view());
-    if (aiLink.state === 'notfound') checkLoopback();
-  } });
+  aiLink = new AiLink({
+    send: (m) => net.send(m),
+    // with no game connection (the World not here yet, waiting, syncing): why, in words the AI can act on
+    unavailable: () => (local && want === 'none' ? callRefusal(local.info)?.message || null : null),
+    onChange: () => {
+      hud.renderAiLink(aiLink.view());
+      worldPanel?.setAi(aiLink.state === 'linked');
+      if (aiLink.state === 'notfound') checkLoopback();
+    },
+  });
   // Local Network Access (Chromium 147+, Firefox 153+): a public https page needs the player's
   // permission to reach 127.0.0.1. Refused, every attempt fails like a closed port: say so.
   const checkLoopback = async () => {

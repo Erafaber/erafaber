@@ -30,30 +30,27 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import net from 'node:net';
-import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { WebSocket, WebSocketServer } from 'ws';
-import { Report } from '../lib/check.mjs';
+import { WebSocket } from 'ws';
+import { Report, engineOn } from '../lib/check.mjs';
 import { launch } from './browser.mjs';
 import { buildSite, serveSite } from './site.mjs';
 import { enterAndFound } from '../lib/world-page.mjs';
 import { liveServer, wsClient, mcpCall } from '../lib/live.mjs';
 import { TOOLS } from '../../../sim/tools.js';
 import { verifyCommand } from '../../../sim/chain.js';
+import { RANGE, spawnHelper, waitRangeFree, impostor, scanSettled, otherCode, privateKeyHex } from '../lib/ai-helper.mjs';
 
 export const name = 'helper';
 export const description = 'AI helper: two stdio helpers + static site; pair by code from the page, tools = Node host, forward, origin refusal, unlink; Chromium + Firefox';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const VIEWPORT = { width: 1400, height: 860 };
-const RANGE = Array.from({ length: 10 }, (_, i) => 47800 + i);   // helper/link.js DEFAULT_PORTS, client/ai-link.js
 // thresholds
 const FIND_MS = 15000;       // the page shows a pairing code within this after ai-link-start
 const LINK_MS = 5000;        // the page shows `linked` within this after pair succeeds
 const PAGE_SHOWS_MS = 5000;  // a tool's effect shows in the page within this
-const CALL_MS = 10000;       // an MCP call answers within this
 const RANGE_WAIT_MS = 10000;
-const SETTLE_MS = 8000;      // at most this long for the page's scan to settle before pairing (a human reads the code)
 const BULK_PARTS = 200;      // one place_parts call through the helper: the schema's maximum
 const SQUAT = 4;             // helper/link.js MAX_TABS: silent connections that hold every slot of helper A
 
@@ -73,88 +70,6 @@ const pageLand = (page) => page.evaluate(() => {
     .map((u) => ({ id: u.id, kind: u.kind, order: u.order || null }));
   return { id: g.me.id, plotId: g.me.plotId, stock: { ...(g.land?.stock || {}) }, units, aiSecret: g.me.aiSecret || null };
 });
-
-/** The real helper as an AI client starts it: stdio MCP (newline-delimited JSON-RPC), logs on stderr. */
-function spawnHelper(label) {
-  // --dev-origins: the scenario serves the game from http://127.0.0.1 (the published helper refuses local pages)
-  const child = spawn(process.execPath, [path.join(ROOT, 'helper/index.js'), '--ports', `${RANGE[0]}-${RANGE.at(-1)}`, '--dev-origins'], { cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'] });
-  const h = { label, child, stderr: '', port: null, waiting: new Map(), id: 0, exited: null };
-  let buf = '';
-  child.stdout.on('data', (d) => {
-    buf += d;
-    let i;
-    while ((i = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, i).trim();
-      buf = buf.slice(i + 1);
-      if (!line) continue;
-      let m;
-      try { m = JSON.parse(line); } catch { h.stdoutJunk = (h.stdoutJunk || '') + line + '\n'; continue; }
-      const w = h.waiting.get(m.id);
-      if (w) { h.waiting.delete(m.id); w(m); }
-    }
-  });
-  child.stderr.on('data', (d) => { h.stderr += d; });
-  child.on('exit', (code) => { h.exited = code; });
-  h.ready = new Promise((resolve, reject) => {
-    const t0 = Date.now();
-    const poll = setInterval(() => {
-      const m = /listening for the game tab on 127\.0\.0\.1:(\d+)/.exec(h.stderr);
-      if (m) { clearInterval(poll); h.port = Number(m[1]); resolve(h.port); }
-      else if (h.exited != null || Date.now() - t0 > 10000) { clearInterval(poll); reject(new Error(`${label} did not start: ${h.stderr.slice(0, 300)}`)); }
-    }, 20);
-  });
-  h.rpc = (method, params = {}) => new Promise((resolve) => {
-    const n = ++h.id;
-    const t = setTimeout(() => { h.waiting.delete(n); resolve({ error: { message: `no answer to ${method} within ${CALL_MS} ms` } }); }, CALL_MS);
-    h.waiting.set(n, (m) => { clearTimeout(t); resolve(m); });
-    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: n, method, params }) + '\n');
-  });
-  h.notify = (method, params = {}) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
-  /** tools/call → { isError, text, json } */
-  h.call = async (tool, args = {}) => {
-    const r = await h.rpc('tools/call', { name: tool, arguments: args });
-    if (r.error) return { isError: true, protocol: true, text: String(r.error.message), json: null };
-    const text = r.result?.content?.map((c) => c.text || '').join('\n') ?? '';
-    let json = null;
-    if (!r.result?.isError) try { json = JSON.parse(text); } catch { /* text */ }
-    return { isError: !!r.result?.isError, text, json };
-  };
-  h.stop = () => new Promise((resolve) => {
-    if (h.exited != null) return resolve();
-    child.once('exit', () => resolve());
-    child.stdin.end();   // the AI client closing stdin ends the helper
-    setTimeout(() => { child.kill('SIGKILL'); resolve(); }, 3000).unref();
-  });
-  return h;
-}
-
-/** Waits until every port of RANGE can be bound on 127.0.0.1 (or `ms` passes). → { ms, busy } */
-async function waitRangeFree(ms) {
-  const free = (p) => new Promise((res) => {
-    const s = net.createServer();
-    s.once('error', () => res(false));
-    s.listen(p, '127.0.0.1', () => s.close(() => res(true)));
-  });
-  const t0 = Date.now();
-  for (;;) {
-    const busy = [];
-    for (const p of RANGE) if (!(await free(p))) busy.push(p);
-    if (!busy.length || Date.now() - t0 >= ms) return { ms: Date.now() - t0, busy };
-    await sleep(500);
-  }
-}
-
-/** A WebSocket server on a port of the range that is not a helper (it greets as another app). */
-function impostor(port) {
-  return new Promise((resolve) => {
-    const wss = new WebSocketServer({ host: '127.0.0.1', port });
-    wss.once('error', (err) => resolve({ port, error: err.code || err.message }));
-    wss.once('listening', () => {
-      wss.on('connection', (ws) => { ws.on('error', () => {}); ws.send(JSON.stringify({ t: 'hello', v: 1, app: 'something-else' })); });
-      resolve({ port, wss });
-    });
-  });
-}
 
 /** Opens a WebSocket from Node with chosen headers. → 'open' | 'HTTP <status>' | error code */
 function rawSocket(port, headers) {
@@ -208,40 +123,6 @@ const tryFromPage = (page, port) => page.evaluate((p) => new Promise((resolve) =
   ws.onclose = (e) => { out.closeCode = e.code; resolve(out); };
   setTimeout(() => resolve(out), 4000);
 }), port);
-
-/**
- * Waits until the page's scan has settled (every socket it still holds greeted as a helper), as
- * the seconds a player takes to tell the AI the code. Firefox opens one WebSocket to an address at
- * a time, so without this a quick pair makes the page close sockets that are still connecting,
- * which Firefox logs as console errors. → ms waited
- */
-const scanSettled = async (page) => {
-  const t0 = Date.now();
-  await page.waitForFunction(() => [...(window.__game.aiLink?.socks?.values() || [])].every((x) => x.helper), null, { timeout: SETTLE_MS }).catch(() => {});
-  return Date.now() - t0;
-};
-
-/** A code of the same form that differs from `code` in every character. */
-const otherCode = (code) => code.replace(/[A-Z0-9]/g, (c) => (c === 'Z' ? 'Y' : 'Z'));
-
-/** The private key of this browser's identity as PKCS8 hex (to prove it never crosses the link). */
-const privateKeyHex = (page) => page.evaluate(() => new Promise((resolve) => {
-  const req = indexedDB.open('erafaber', 1);
-  req.onerror = () => resolve(null);
-  req.onsuccess = () => {
-    try {
-      const tx = req.result.transaction('identity', 'readonly');
-      const get = tx.objectStore('identity').get('pair');
-      get.onsuccess = async () => {
-        try {
-          const bytes = new Uint8Array(await crypto.subtle.exportKey('pkcs8', get.result.priv));
-          resolve([...bytes].map((b) => b.toString(16).padStart(2, '0')).join(''));
-        } catch { resolve(null); }
-      };
-      get.onerror = () => resolve(null);
-    } catch { resolve(null); }
-  };
-}));
 
 /** The Node host's tools/list over HTTP MCP (server/mcp.js): what the helper must match. */
 async function nodeHostTools() {
@@ -612,13 +493,13 @@ export async function run(ctx) {
     const engines = [];
     r.metric('engines', engines);
     let chromium = null;
-    try { chromium = await launch(pw.chromium); } catch (e) { r.ok('a cached Chromium starts', false, e.message); }
+    if (engineOn('chromium')) try { chromium = await launch(pw.chromium); } catch (e) { r.ok('a cached Chromium starts', false, e.message); }
     if (chromium) {
       engines.push(`chromium ${chromium.browser.version()}`);
       try { await playHelper(r, 'chromium', chromium.browser, srv.base, helpers, hostTools, outDir, foreign, r.metrics.foreignPorts); } finally { await chromium.browser.close(); }
     }
     let firefox = null;
-    try { firefox = await pw.firefox.launch({ headless: true }); } catch (e) { r.metric('firefox', `skipped: ${String(e.message).split('\n')[0]}`); }
+    if (engineOn('firefox')) try { firefox = await pw.firefox.launch({ headless: true }); } catch (e) { r.metric('firefox', `skipped: ${String(e.message).split('\n')[0]}`); }
     if (firefox) {
       engines.push(`firefox ${firefox.version()}`);
       try { await playHelper(r, 'firefox', firefox, srv.base, helpers, hostTools, outDir, foreign, r.metrics.foreignPorts); } finally { await firefox.close(); }

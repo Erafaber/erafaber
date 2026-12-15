@@ -55,4 +55,8 @@ export function stable(v) {
   return JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x));
 }
 
+// run.mjs --engine NAME sets this: the two-engine scenarios then run in that engine only
+export const ENGINE_ENV = 'ERAFABER_VERIFY_ENGINE';
+export const engineOn = (name) => !process.env[ENGINE_ENV] || process.env[ENGINE_ENV] === name;
+
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -338,6 +338,17 @@ alarm?: {height, why}, reorg?: {discardedS, forkHeight}}`: after the welcome, af
 (`height`, `hash` only), on an alarm, and when the world moved to another branch (then a new
 `welcome` and full state follow). With a chain, commands and tool calls are signed commands of
 the land (see "Chain"); their answers and errors may come a moment later than without one.
+In the World (the site's page, `client/world-host.js`) a `tool` call that may change the world and a
+command are answered once the first block of the tab's chain that holds them has run on the tab:
+`toolResult` carries the result or error recorded for the command in that block (as every node computes
+it by re-running the block: the same content the Node host returns at once), keeper or follower alike,
+about a second later; within 20 s (`WORLD_NODE.ANSWER_MS`) or an error says it may still be applied; a
+command's error is an `error` message, a late command none. A read-only tool call (the `touch` list
+below) sends no command there and answers at once from the tab's World. Refused at once, with the state
+and when to try again (`sim/world-node.js` `callRefusal`): no World in the tab yet (looking, waiting,
+syncing), catching up, no land (a `watch` connection answers every `tool` call so), and changing calls
+beyond the AI's share of the land's budget (`WORLD_NODE.AI_SHARE`: 4 a second, 8 at once, 128 KiB of
+arguments a second, 256 KiB at once; the error gives the time to wait).
 
 ## Chain (`sim/chain.js`)
 
@@ -370,7 +381,8 @@ hex), keys Ed25519 raw public keys (64 hex), signatures Ed25519 (128 hex), all t
   - `tool {name, args}`: an MCP tool call that may change the world (`callTool`).
   - `touch {}`: a read-only tool call (`get_land`, `get_rules`, `get_world`, `list_blueprints`,
     `market_list`, `place_parts`/`place_blueprint` with `dry_run: true`): the player is present.
-    Not sent when the player was already touched at that tick.
+    Not sent when the player was already touched at that tick, nor in the World (its heartbeat, `beat`,
+    keeps the land present there).
   - The World only (genesis name `'world'`, rules in `sim/world-chain.js`; elsewhere these fail):
     `claim {name?, tp}`: a new land for this key, on the plot drawn from the entry's `d` (below), `tp` the
     land's relay transport key (64 hex); fails when the key has a land, the World has 24 lands or the last

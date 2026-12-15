@@ -34,11 +34,47 @@ export class WorldPanel {
     this.view = null;
     this.branchSeen = null;
     this.busy = false;
+    this.aiLinked = false;
     $('wp-facts').innerHTML = facts.map((f) => `<li>${esc(f)}</li>`).join('');
     $('wp-start-over').onclick = () => this._startOver();
     $('wp-take-back').onclick = () => this._takeBack();
     $('wp-found').onclick = () => this._found();
     $('wp-branch-close').onclick = () => { this.branchSeen = this._branchKey(); show('wp-branch', false); };
+  }
+
+  /** Whether the player's AI is linked (client/ai-link.js): the panel says what it can do while this tab has no land. */
+  setAi(linked) {
+    if (this.aiLinked === !!linked) return;
+    this.aiLinked = !!linked;
+    if (this.view) this._renderAi(this.view.info);
+  }
+
+  /**
+   * "Connect my AI" (in the toolbar) is there only while this tab plays a land of its own; before that
+   * (looking, waiting, syncing, catching up, watching) this line says why it is not available yet and,
+   * when an AI is already linked, that it stays linked and what its calls are told meanwhile.
+   */
+  _renderAi(i) {
+    const el = $('wp-ai');
+    const playing = i.phase === 'live' && !!i.land;
+    const held = playing && !!i.behind?.held;
+    let state = '', text = '';
+    if (!playing) {
+      state = this.aiLinked ? 'linked-waiting' : 'unavailable';
+      const now = i.phase === 'live' ? 'this tab only watches the World until it has a land'
+        : i.phase === 'waiting' ? 'the World is asleep, waiting for a player who holds it'
+          : i.phase === 'syncing' ? 'this tab is still downloading the World'
+            : 'this tab is not in the World yet';
+      text = this.aiLinked
+        ? `Your AI stays linked: ${now}, so its calls are refused for now with the reason, and work again once you have a land.`
+        : `Connect my AI: your AI can run your land once this tab is in the World with a land of its own (now: ${now}).`;
+    } else if (held && this.aiLinked) {
+      state = 'linked-held';
+      text = 'Your AI stays linked: while this tab catches up its calls are refused with the reason, and work again in a moment.';
+    }
+    el.dataset.state = state;
+    el.textContent = text;
+    show('wp-ai', !!text);
   }
 
   /** big: the panel is the page (before the World runs here); else a compact strip over the game. */
@@ -113,6 +149,9 @@ export class WorldPanel {
         : `The World is paused: no player with a land has it open right now (no new block for ${quiet}). Nothing moves, and the next new land waits, until one of them comes back; then it goes on by itself.`;
     }
     show('wp-paused', !!i.paused);
+
+    // the player's AI: not available before this tab plays a land
+    this._renderAi(i);
 
     // not founded (no pin), founding (a dev or test site only)
     const notFounded = !i.pin;
@@ -191,7 +230,7 @@ export class WorldPanel {
     if (br && this._branchKey() !== this.branchSeen) {
       $('wp-branch-text').textContent = br.whole
         ? 'This tab moved to an older World founded apart: everything since its block 1 was lost.'
-        : `The World moved to another branch: this tab lost its last ${Math.round(br.lostSeconds ?? 0)} s (${br.lostBlocks} block${br.lostBlocks === 1 ? '' : 's'}${br.lostOwnCommands ? `, ${br.lostOwnCommands} of your orders` : ''}).`;
+        : `The World moved to another branch: this tab lost its last ${Math.round(br.lostSeconds ?? 0)} s (${br.lostBlocks} block${br.lostBlocks === 1 ? '' : 's'}${br.lostOwnCommands ? `, ${br.lostOwnCommands} of your orders` : ''}).${br.resentOwnCommands ? ` ${br.resentOwnCommands === 1 ? 'One order was' : `${br.resentOwnCommands} orders were`} sent again.` : ''}`;
       $('wp-branch').dataset.whole = String(!!br.whole);
     }
     show('wp-branch', !!br && this._branchKey() !== this.branchSeen);

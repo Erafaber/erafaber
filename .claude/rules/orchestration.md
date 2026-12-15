@@ -95,7 +95,15 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     the cloud Worker or the AI helper also runs the matching file of `test/real/`
     (`node --test test/real/NAME.test.js`; each file names the sources it covers). The full `npm test`,
     `npm run test:real` and the full `npm run verify` are run once,
-    by the launching session, before the commit. Tests of logic that depends on time use simulated
+    by the launching session, before the commit; no agent of the workflow runs them (the scenario
+    writer runs its own and the affected scenarios, and the launching session's full run is the
+    gate for `passes`). Several test files go in one `node --test A B` call (parallel), never a
+    shell loop; scenarios run in the foreground, never in the background with a `sleep` poll.
+    While iterating, a two-engine scenario runs in one engine (`npm run verify -- --only NAME
+    --engine chromium`, about half the time: `ai-world` 145 s instead of 275 s); the scenario
+    writer's final run and the re-checker's run use both engines. The
+    builder's own browser check is one engine on the changed screens; the two-engine play is the
+    play-tester's. Tests of logic that depends on time use simulated
     time (`test/lib/sim-*.js`); real time belongs to the verification scenarios that need a real
     network, browser or process.
 

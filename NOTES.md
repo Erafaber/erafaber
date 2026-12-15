@@ -1820,8 +1820,8 @@ unchanged; the CSP lists exactly the relay hosts of the build).
   sends heartbeats itself; a join command per connection would only add entries); `touch` never fails a
   read-only tool (it is refused while the tab is held); `cmd` and `tool` go to `node.submit` (refused while
   held: the toast "This tab is catching up with the World: send it again in a moment."); a follower's tool
-  call answers `{sent: true}` (its result is applied by the keeper a second later; `ai-in-world` may wait for
-  the block); `offline` inputs are not made (the World's presence rule, heartbeats, does it). When the node's
+  call answered `{sent: true}` until `ai-in-world` (now: "The AI in the World", every call is answered from
+  the block that holds it); `offline` inputs are not made (the World's presence rule, heartbeats, does it). When the node's
   chain OBJECT changes (a snapshot followed, a start over, a World taken back; a branch move keeps the object
   and reloads its world, which GameHost handles with 'reorg'), the GameHost is made again and every page
   connection is closed with 4001; `Net` reconnects.
@@ -1938,8 +1938,8 @@ unchanged; the CSP lists exactly the relay hosts of the build).
   otherwise it would cut its never-published open block into a block of its own beside the new keeper's (a
   fork). Now it steps down without cutting: the open block is dropped and the world rewound to the head
   (`adoptBranch(head, [])`, a re-run from a checkpoint, queued before anything else of the chain runs); blocks
-  already cut are still sealed and published. Its own commands in the dropped block are lost (others' are
-  resent by their nodes); BACKLOG. Test: `test/world-node.test.js` "a frozen tab ...": a keeper with its pulse
+  already cut are still sealed and published. Its own commands in the dropped block were lost (others' are
+  resent by their nodes) until `ai-in-world`, which sends them again ("The AI in the World"). Test: `test/world-node.test.js` "a frozen tab ...": a keeper with its pulse
   stopped and its messages held for 5 s (`testOnly.frozenMs` 4.5 s): on waking it is a returner, not the
   keeper, takes over nothing, re-runs the new keeper's blocks, no branch, no state hash alarm, one chain.
 - **Two waits that timed out under the whole suite's load** (fix round): the frozen-tab test's "B takes over
@@ -2210,3 +2210,97 @@ each file of `test/real/` says at its top which sources it covers).
   interval costs 'an unpaired connection ...' 2 s; an injectable server would let most helper tests run
   in memory, about 4 s); running `cloud-shared.test.js`'s 16 child runs in one child (about 2.5 s of
   start-ups; no product change, not done: a failing test's output is then harder to show apart).
+
+## The AI in the World (`sim/world-node.js` `call`, `client/world-host.js` `WorldLedger`, `client/ai-link.js`; delivery `ai-in-world`)
+
+The contract is `docs/plan/stage2.md` "The World's node" ("Calls and their answers") and "The World on the
+site" ("The player's AI"). Before this delivery a follower's tool call answered `{sent: true}`.
+
+- **Results are derived by re-running, not recorded in the chain.** `ChainNode.onApplied(entry, {ok,
+  result | error})` (`sim/chain.js`) is called for every land command entry the node applies as keeper
+  (`_applyRecorded`) or re-runs (`runBlock`, and `adoptBranch({onApplied})` for a branch's blocks). It only
+  reads; nothing is added to the chain, so every format, hash and the determinism suite are unchanged. Every
+  node computes the same result for the same entry (same code, same state, same tick: that is what the state
+  hash checks), so the follower's own re-run gives the keeper's answer. Recording results would have put
+  bytes in every block for one tab's benefit and proved nothing a re-run does not (a keeper can write any
+  result; a re-run cannot be lied to). `WorldNode` keeps what its OWN calls gave (a copy, as it was when
+  applied: the Node host serializes at once too) until a block of its chain holds the entry.
+- **The answer is the first block of this tab's chain that holds the command**, matched by the land's
+  sequence number AND the command's signature (an Ed25519 signature is unique to the command text), keeper
+  or follower alike; a keeper also waits for its block to be sealed (at most a second: the answer then means
+  what a follower's means). Answered once: a later move to another branch that re-applies the command (it is
+  resent, below) gives no second answer, even if the result differs there (rare: BACKLOG).
+- **Commands lost on the way are sent again.** A keeper change already resent `out`. New: a move to another
+  branch (`_decide`) used to drop `out` and the own commands of the discarded blocks; now every own command
+  of the discarded blocks (sealed, cut and unsealed, the open block) and of `out` whose number the winning
+  branch does not hold goes back to `out` and is resent, claims excepted (the node claims again by itself);
+  `ChainNode.issued` is set past them, so no new command reuses a number (except one signed while the move
+  is awaited: BACKLOG "a call made while the node adopts a branch"; the next sign would otherwise
+  start from the winning branch's numbers: two commands under one number, and a waiting call answered with
+  another command's result). The frozen keeper's dropped open block (NOTES "One World on the site") does the
+  same (was BACKLOG). `counts.resentCommands`, `lastBranch.resentOwnCommands` (the panel: "N orders were sent
+  again").
+- **Not applied, said so.** A block that holds another signature under the call's number, a later command
+  of the land in a block while the call waits (it can never be applied: sequence numbers only grow), and an
+  `out` entry that expired (60 s of world time) answer "not applied, send it again if needed"
+  (`code` `lost`, `skipped`, `expired`).
+- **Bounds.** `WORLD_NODE.ANSWER_MS` 20 s: "No block of the World held this call within 20 s ... It may still
+  be applied within the next minute: check (get_land) before sending it again" (`code` `timeout`). Below the
+  page's `HOST_TIMEOUT_MS` (30 s, whose text now says the same) and the helper's 60 s, so the AI gets the
+  node's words. A chain object replaced (start over, a snapshot followed, a take-back) or `stop()` answers
+  what waits ("whether it was applied is not known", `changed`, `stopped`): such a chain cannot answer it.
+  At most `MAX_CALLS` (2000) waiting.
+- **Refused at once, with what to do** (`callRefusal(info)`, shared by the node and the page): looking (10 s),
+  syncing (10 s), waiting ("the World is asleep ... tell the player"), stopped, catching up (held, 10 s:
+  read-only calls too, because what the tab shows is old), no land (why: full, the next land in N min, a claim
+  on its way). Each error has `code` and `retryMs`. The page uses it while it has no game connection
+  (`AiLink({unavailable})`, `want` `none`) and a watcher's connection answers every tool call with it
+  (`watchAnswer`); a node refuses `call()` with it.
+- **Read-only tools send no command in the World.** GameHost (not this delivery's) awaits a `touch` before a
+  read-only tool; `WorldLedger` answers it at once (or with the refusal). The land's `beat` every 10 s keeps
+  it present; a touch per read would have used the land's per-block budget and the link for nothing.
+- **The AI's share of the land's budget** (`WORLD_NODE.AI_SHARE`, kind `tool`: only the AI sends tool calls):
+  8 calls at once and 4 a second, 256 KiB of arguments at once and 128 KiB a second; beyond, "Rate limit: ...
+  wait 0.3 s, then send it again" (`code` `rate`, `retryMs`), nothing signed. The wait is rounded up to a
+  tenth of a second, at least 0.1 s, and `retryMs` is the same value: the refill of one call can be 1 ms
+  away, and "wait 0.0 s" made an obedient AI retry at once and be refused again. Why these: the relay link sends
+  at most 25 events and 640 KiB a second per tab (`LINK_LIMITS`), a command is one event per 16 KiB piece
+  (`RELAY_PROTO.PIECE_BYTES`), receivers take 40 events and 1 MiB a second per sender; the share keeps the AI
+  at about half of the sending pace at most, and far under the chain's per-land budget (300 entries, 4 MiB a
+  block). The player's own orders are never counted in it (a share, not a queue: simpler, and the link sends
+  in order, so an order waits at most behind one burst of the AI's: 256 KiB, about 0.4 s). GameHost's own
+  bucket (20, then 10 a second, for every tool call) still applies first; its message has no wait time
+  (BACKLOG).
+- **The page's orders** (`cmd`) go through `call()` too: on a follower their errors now come back (a second
+  later) as they did at once on a keeper; a late one times out quietly (`quiet`: no toast).
+- **Sizes of the largest call** (`test/world-ai.test.js`, 200 parts of the longest names and 17-digit
+  numbers, measured): tool message 41 747 characters (GameHost's limit 131 072), arguments 41 687, signed
+  command 41 921 (`MAX_COMMAND_CHARS` 163 840), its `cmd` message 42 052 (the node's limit 164 864; about 3
+  pieces of 16 KiB on the relay link), its block 42 415 (`MAX_BLOCK_CHARS` 8 MiB, a land's share 4 MiB a
+  block). Every call the schemas allow fits; a larger one (only a future schema) is refused before anything is
+  signed: "too large for one command of the World (N characters; at most 163 328)" (`code` `tooBig`).
+- **The link survives what the World does to the page.** When the GameHost is made again (4001, `Net`
+  reconnects) `Net.status(false)` fails the calls in flight (`hostDown`: "... being made again ... may still
+  be applied: check (get_land) in a few seconds"); when the page switches between playing, watching and
+  nothing, `net.connect`/`disconnect` close the old transport without a word, so `follow()` calls `hostDown`
+  itself; a join the World refuses (`Net.closed` 1008) no longer ends the link on the World page
+  (`gameStopped` stays for the Node host). The AI stays paired throughout.
+- **Shown only with a land.** `body.ai-off` hides "Connect my AI" (and closes its panel) unless the page plays
+  a land; `world-ai` in the World panel says why it is not available yet and, with an AI linked, that it
+  stays linked and its calls are told why.
+- **Tool descriptions.** `INSTRUCTIONS` ends with a "THE WORLD" paragraph (answers about a second later,
+  other lands cannot be edited, the World pauses, errors say when to try again); `place_parts` and
+  `get_world` have one sentence each. The Node host shows the same text (one `TOOLS` list): it is worded
+  "In the World".
+- **Also:** the page's frame-rate window of a helper socket reads the AiLink's `now`, not `Date.now()` (was
+  BACKLOG: on a virtual clock the window was wall time).
+- **Tests** (`test/world-ai.test.js`, simulated time; GameHost + WorldLedger on real nodes): keeper and
+  follower answers equal the Node host's (`callTool` on a copy of the World) for five calls, within about a
+  second, read-only at once with no command; the 200-part call (sizes above) and a too-large one; a call in
+  flight when the keeper goes silent answered once by the next keeper; a move to another branch (a call in
+  flight resent and answered once from the winning branch; a call answered on the losing branch resent,
+  applied once, not answered again); a frozen keeper's dropped call; the timeout; no land, watcher, no World
+  here and catching up refused at once; the AI's share (burst, wait time, the player's orders not limited,
+  by size); the AI link through a GameHost made again (paired throughout, in flight and meanwhile retryable,
+  then working); a start over answering what waited. Without `_resendOwn` the branch and frozen tests fail.
+

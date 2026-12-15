@@ -19,11 +19,16 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
 - Record each implementation decision in `NOTES.md`. If the contract had to change, change
   the contract file in the same work and say why.
 - Check your work the way a player would: run it, in a real browser when it has a screen, and
-  look at the screenshots. Then run only what your change affects: the test files of the modules
-  you touched (`node --test test/NAME.test.js`, and the matching `test/real/` file when you touch
+  look at the screenshots. One engine and the screens you changed are enough: the play-tester
+  plays the delivery at length in two engines right after you. Then run only what your change
+  affects: the test files of the modules you touched, in one call
+  (`node --test test/A.test.js test/B.test.js`, which runs the files in parallel; not a shell loop
+  of one file at a time, and not a file again unless you changed what it tests since), and the
+  matching `test/real/` file when you touch
   relay, cloud or helper code; logic that depends on time is tested in simulated
   time with `test/lib/sim-*.js`, never with real waits) and the scenarios that exercise them
-  (`npm run verify -- --only a,b`). Say in your report which you ran and which you did not.
+  (`npm run verify -- --only a,b`), in the foreground: no background run with a
+  `sleep` polling loop. Say in your report which you ran and which you did not.
 - Do not set `passes` in `docs/plan/features.json`.
 
 Final message: what you changed (files), the new `data-testid`s, what you verified and how

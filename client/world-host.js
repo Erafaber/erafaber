@@ -25,6 +25,11 @@
 // - A player with no land (looking, syncing, or a spectator of a full World or before its next land
 //   opens) watches: a connection opened with `watch` gets the World's static state, state frames and
 //   public events, never a player's land, and sends nothing.
+// - The player's AI (client/ai-link.js, through the stdio helper) calls tools over the page's player
+//   connection, as on the solo page; a call that changes the land is a command of the land and is
+//   answered with the result or error recorded for it in the block that holds it (WorldNode.call),
+//   keeper or follower alike; a read-only call answers from this tab's World as it is, with no command
+//   (delivery ai-in-world; NOTES.md "The AI in the World").
 //
 // Page → worker: {k:'start', name, hostId} | {k:'open', c, watch?} | {k:'recv', c, data} | {k:'close', c}
 //   | {k:'save', id} | {k:'leave', id} | {k:'stats', id} | {k:'chain', id} | {k:'stall', id, ms}
@@ -40,7 +45,7 @@ import { createAuth } from '../sim/auth.js';
 import { Emitter } from '../sim/emitter.js';
 import { StateEncoder } from '../sim/state-delta.js';
 import { genesisId } from '../sim/chain.js';
-import { WorldNode, worldGenesis } from '../sim/world-node.js';
+import { WorldNode, worldGenesis, callRefusal } from '../sim/world-node.js';
 import { RelayLink, relayProvider, siteRelays, siteWork } from './relay-link.js';
 import { newTransportKey, transportKeyFrom } from './relay-crypto.js';
 import { openWorldStore } from './world-store.js';
@@ -61,7 +66,9 @@ let infoAt = 0, infoDirty = true;
 const logLines = [];
 const stats = { rebuilds: 0, maxPumpMs: 0 };
 
-self.onmessage = (ev) => {
+// a module Web Worker; imported elsewhere (Node's tests of WorldLedger) it only exports
+const IN_WORKER = typeof WorkerGlobalScope !== 'undefined' && typeof self !== 'undefined' && self instanceof WorkerGlobalScope;
+if (IN_WORKER) self.onmessage = (ev) => {
   const m = ev.data;
   if (!m || typeof m !== 'object') return;
   try {
@@ -205,12 +212,21 @@ async function refreshAsides() {
 // ---------- the page's connections ----------
 
 /**
- * The GameHost's ledger: the node's chain, seen from the page's connections. Commands of this tab's
- * land go to node.submit (signed with the land key; the keeper applies them, a follower sends them to
- * the keeper); a join is the land the World already holds (the node registers its transport key and
- * keeps it present); a touch never fails a read-only tool. It never steps the chain: the node does.
+ * The GameHost's ledger: the node's chain, seen from the page's connections. It never steps the chain:
+ * the node does.
+ * - 'tool' (the AI's calls that change the land) and 'cmd' (the page's orders): WorldNode.call, a
+ *   command of this tab's land signed with its key, answered with the result or error recorded for it in
+ *   the block that holds it, whether this tab keeps the World or follows it (GameHost answers the AI with
+ *   it, as the Node host answers at once). A tool call within the AI's share of the land's budget
+ *   (WORLD_NODE.AI_SHARE) or it is refused with the time to wait; an order of the page is never limited
+ *   by the AI's calls (they take only that share), and a late order times out quietly (no toast).
+ * - 'touch' (a read-only tool): no command (the land's heartbeat keeps it present, and the call costs
+ *   none of the land's budget); the tool answers from this tab's World as it is, unless the tab has no
+ *   World, no land or is catching up (callRefusal: the AI is told why and when to try again).
+ * - 'join': the land the World already holds for the key (the node registers its transport key and keeps
+ *   it present); other kinds go to node.submit.
  */
-class WorldLedger extends Emitter {
+export class WorldLedger extends Emitter {
   constructor(n, chain) {
     super();
     this.node = n;
@@ -230,7 +246,12 @@ class WorldLedger extends Emitter {
       const p = this.chain.world.getPlayerByPub(pub);
       return p ? Promise.resolve(p) : Promise.reject(new Error('You have no land in the World yet.'));
     }
-    if (k === 'touch') return this.node.submit('touch', {}).catch(() => undefined);
+    if (k === 'touch') {
+      const why = this.node.callProblem('touch');
+      return why ? Promise.reject(Object.assign(new Error(why.message), { code: why.code, retryMs: why.retryMs })) : Promise.resolve(undefined);
+    }
+    if (k === 'tool') return this.node.call('tool', a);
+    if (k === 'cmd') return this.node.call('cmd', a, { quiet: true });
     return this.node.submit(k, a);
   }
   input() { /* going offline: the World's presence rule (heartbeats) does it */ }
@@ -309,13 +330,20 @@ function openConn(c, watch) {
   conns.set(c, { kind: 'player', id });
 }
 
-/** A watcher sends nothing that acts; a tool call (the player's AI) is answered: there is no land yet. */
+/** A watcher sends nothing that acts; a tool call (the player's AI) is answered: why there is no land yet, and when to try again. */
 function watchMessage(c, data) {
-  if (typeof data !== 'string' || data.length > 200000 || !data.startsWith('{"t":"tool"')) return;
+  const out = watchAnswer(data, node ? node.info() : null);
+  if (out) post({ k: 'msg', c, data: out });
+}
+
+/** The answer to what a watcher sent (data: the raw text), from info(): a toolResult refusal for a tool call, else null. */
+export function watchAnswer(data, info) {
+  if (typeof data !== 'string' || data.length > 200000 || !data.startsWith('{"t":"tool"')) return null;
   let msg;
-  try { msg = JSON.parse(data); } catch { return; }
+  try { msg = JSON.parse(data); } catch { return null; }
   const id = (typeof msg.id === 'string' && msg.id.length <= 64) || Number.isFinite(msg.id) ? msg.id : null;
-  post({ k: 'msg', c, data: JSON.stringify({ t: 'toolResult', id, ok: false, error: 'This player has no land in the World yet: the tab watches the World until it can claim one.' }) });
+  const why = callRefusal(info && info.land ? { ...info, land: null } : info);
+  return JSON.stringify({ t: 'toolResult', id, ok: false, error: why.message });
 }
 
 /** The node's chain object changed (or went): every page connection starts again on the new one. */

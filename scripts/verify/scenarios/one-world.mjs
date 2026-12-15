@@ -53,7 +53,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Report, sleep } from '../lib/check.mjs';
+import { Report, sleep, engineOn } from '../lib/check.mjs';
 import { launch } from './browser.mjs';
 import { startDevRelay } from '../../dev-relay.mjs';
 import { startCloudDev } from '../../../cloud/dev.mjs';
@@ -101,13 +101,13 @@ const originOf = (u) => { const x = new URL(u); return `${x.protocol}//${x.host}
 const headersCsp = (dir) => (/Content-Security-Policy:\s*(.*)/.exec(fs.readFileSync(path.join(dir, '_headers'), 'utf8')) || [])[1];
 
 /** scripts/build-site.mjs (of `root`) into `out`; → {status, stderr, stdout}. */
-function build(out, args = [], root = ROOT) {
+export function build(out, args = [], root = ROOT) {
   const env = { ...process.env };
   for (const k of ['ERAFABER_OWN_RELAYS', 'ERAFABER_RESERVE_RELAYS', 'ERAFABER_WORK_BITS', 'ERAFABER_DEV_FOUNDING']) delete env[k];
   const res = spawnSync(process.execPath, [path.join(root, 'scripts/build-site.mjs'), '--out', out, ...args], { cwd: root, env, encoding: 'utf8' });
   return { status: res.status, stderr: res.stderr || '', stdout: res.stdout || '' };
 }
-const siteOf = async (dir) => (await import(`${pathToFileURL(path.join(dir, 'site-config.js')).href}?v=${Date.now()}`)).SITE;
+export const siteOf = async (dir) => (await import(`${pathToFileURL(path.join(dir, 'site-config.js')).href}?v=${Date.now()}`)).SITE;
 
 // ---------- the page's World ----------
 
@@ -762,7 +762,7 @@ export async function run(ctx) {
     const engines = [];
     r.metric('engines', engines);
     let chromium = null;
-    try { chromium = await launch(pw.chromium); } catch (e) { r.ok('a cached Chromium starts', false, e.message); }
+    if (engineOn('chromium')) try { chromium = await launch(pw.chromium); } catch (e) { r.ok('a cached Chromium starts', false, e.message); }
     if (chromium) {
       engines.push(`chromium ${chromium.browser.version()}`);
       const t1 = Date.now();
@@ -770,7 +770,7 @@ export async function run(ctx) {
       r.metric('chromiumSeconds', +((Date.now() - t1) / 1000).toFixed(1));
     }
     let firefox = null;
-    try { firefox = await pw.firefox.launch({ headless: true }); } catch (e) { r.metric('firefox', `skipped: ${String(e.message).split('\n')[0]}`); }
+    if (engineOn('firefox')) try { firefox = await pw.firefox.launch({ headless: true }); } catch (e) { r.metric('firefox', `skipped: ${String(e.message).split('\n')[0]}`); }
     if (firefox) {
       // a World of its own: the Worker serves the founding site again (the chromium World's tabs are gone)
       try { if (!x.dev.stopped) await x.stopWorker(); await x.startWorker(x.siteF); } catch (e) { r.ok('the local Worker restarts on the founding site for Firefox', false, e.message); await firefox.close(); return r.result(); }

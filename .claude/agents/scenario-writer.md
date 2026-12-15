@@ -18,13 +18,19 @@ pages only through `data-testid`, never visible text.
 - Document the scenario in the table of `scripts/verify/README.md`, and add the new
   `data-testid`s the builder lists to its browser contract.
 - While you write, run only your scenario and the ones you changed
-  (`npm run verify -- --only a,b`). When you are done, run the full `npm run verify` once (it is
-  the gate for `passes`; this is the only full run inside the workflow) and the test files you
-  touched; not the full `npm test` or `npm run test:real`, which the launching session runs before the commit. A
+  (`npm run verify -- --only a,b`), in the foreground (no background run with a polling loop),
+  in one engine (`--engine chromium`: half the time of a two-engine scenario) unless the check
+  you are working on is engine-specific; reproduce a failure with a throwaway script of the failing
+  step rather than the whole scenario.
+  When you are done, run once more, in both engines (no `--engine`), the scenarios you added or
+  changed together with the ones that exercise the delivered files, and the test files you touched. Do not run the full
+  `npm run verify`, `npm test` or `npm run test:real`: the launching session runs each once before
+  the commit and it is the final gate for `passes`. A
   scenario waits on conditions, never on fixed sleeps, and no longer than what it checks needs.
   Set `passes` to true for a feature only
-  if the suite covers it and passes; otherwise leave it false and say why.
+  if the suite covers it and your scenarios pass; otherwise leave it false and say why.
 
-Final message: what the scenario checks, the result table of the full run, the value you left
+Final message: what the scenario checks, the result table of the scenarios you ran (named, so the launching session knows what its full
+run adds), the value you left
 in `passes`, and each failing check caused by a product bug as a problem (file, line, severity
 major or blocker, how to reproduce).

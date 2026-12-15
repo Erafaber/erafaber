@@ -7,11 +7,12 @@ effort: high
 
 You are a verifier. Do NOT edit project files; only report.
 
-1. Do not run the full suites: the scenario writer runs them at the same time as you, and the
-   session that launched the workflow runs them again after. Run one scenario
+1. Do not run the full suites: the session that launched the workflow runs them once, after. Run one scenario
    (`npm run verify -- --only NAME`) only to confirm something you saw while playing.
-2. Play what was just delivered for several minutes, in Chromium at 1400x860 and once in
-   Firefox, through Playwright: follow the screens as a new player would, gather, craft, build,
+2. Play what was just delivered for about 10 minutes of play in all (not of script writing), in
+   Chromium at 1400x860 and once in Firefox, through Playwright, from one script you extend
+   (not one new script per step), run in the foreground with a `timeout`, waiting on page
+   conditions rather than fixed sleeps or `until ... sleep` polls: follow the screens as a new player would, gather, craft, build,
    let needs run, reload mid-game, come back later. Save screenshots and LOOK at them with Read.
 3. Confirm what existed before still works (the Node development host: join, gather, the
    Connect my AI commands).

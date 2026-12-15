@@ -8,6 +8,7 @@
 //   const node = new WorldNode({ genesis, land, transport, name, relays, net, store })
 //   await node.start()            // finds the World (or, with no pin, writes its block 1), then keeps or follows it
 //   await node.submit(k, a)       // a command of this node's land (sim/commands.js kinds)
+//   await node.call(k, a)         // ... and the result or error recorded for it in the block that holds it (the page's AI, its orders)
 //   node.info()                   // everything the page shows (role, relays, lands, next land, branch, ...)
 //   await node.startOver()        // the page's "start over": the chain is set aside, the land key kept, the node syncs as a new one
 //   node.on('status' | 'role' | 'block' | 'branch' | 'claim' | 'deepFork' | 'alarm' | 'waiting' | 'setAside' | 'founded' | 'tooFarBehind', fn)
@@ -41,6 +42,8 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isInt = (v) => Number.isSafeInteger(v);
 const isHex64 = (v) => typeof v === 'string' && HEX64.test(v);
 const MiB = 1024 * 1024;
+/** call()'s refusals and answers that are not the command's own: an Error with `code` and `retryMs` (ms, null: do not retry by itself). */
+const callError = ({ code, message, retryMs = null }) => Object.assign(new Error(message), { code, retryMs });
 
 /** The node's numbers (wall-clock milliseconds). testOnly options of WorldNode replace some for tests. */
 export const WORLD_NODE = Object.freeze({
@@ -105,6 +108,14 @@ export const WORLD_NODE = Object.freeze({
   PULSE_MS: 50,
   FROZEN_MS: 30000,            // no pulse for 30 s: the tab was frozen (asleep); it comes back like a returning node
   PAUSED_MS: 10000,            // a node in the World that is not keeper and heard no block this long: the World is paused (info().paused)
+  // call(): a command whose caller waits for its recorded result (delivery ai-in-world; NOTES.md "The AI in the World")
+  ANSWER_MS: 20000,            // no block of this node's chain held it this long: the caller is told it may still be applied
+  MAX_CALLS: 2000,             // calls waiting at once (beyond: answered at once that the tab is busy)
+  // the AI's share of its land's budget (kind 'tool': only the AI sends tool calls; read-only tools send nothing):
+  // well under what the relay link sends for one tab (client/relay-link.js LINK_LIMITS: 25 events and 640 KiB a
+  // second; a call is about one event per 16 KiB) and under the chain's per-land budget (MAX_LAND_ENTRIES,
+  // MAX_LAND_CHARS per block), so the player's own orders always find room
+  AI_SHARE: Object.freeze({ callsBurst: 8, callsPerSecond: 4, charsBurst: 256 * 1024, charsPerSecond: 128 * 1024 }),
 });
 
 /** What the page must tell the player about the World's test phase (docs/DESIGN.md "The test phase of the World"). */
@@ -124,6 +135,34 @@ export const TEST_PHASE_FACTS = Object.freeze([
 export const WAITING_WHY = 'the World is asleep: waiting for a player who holds it';
 /** Why a node with no pin and `founding: 'never'` waits (the page before the World is founded). */
 export const NOT_FOUNDED_WHY = 'nobody holds a World here: it has not been founded yet, or every player who holds it is away';
+
+/**
+ * Why this tab cannot act for its land right now, in words an AI can act on (what the state is, whether
+ * and when to try again), from what info() says: {phase, behind?: {held}, land, spectator?}. null when it
+ * can. The node refuses call() with it; the page answers its AI with it while no game connection exists
+ * (looking, waiting, syncing) and while it watches (no land).
+ */
+export function callRefusal(i) {
+  if (!i || typeof i !== 'object') return { code: 'stopped', retryMs: null, message: 'The World is not running in this game tab yet: nothing was sent. Try again once the tab shows the World.' };
+  switch (i.phase) {
+    case 'looking': return { code: 'looking', retryMs: 10000, message: 'This game tab is still looking for the World (it asks the relays who holds it): nothing was sent. Try again in about 10 seconds.' };
+    case 'syncing': return { code: 'syncing', retryMs: 10000, message: 'This game tab is downloading the World from another player\'s tab: nothing was sent. Try again in about 10 seconds.' };
+    case 'waiting': return { code: 'waiting', retryMs: 60000, message: 'The World is asleep: nobody who holds it is online, so this game tab waits for one of them (it may take minutes or longer). Nothing was sent; try again later and tell the player.' };
+    case 'live': break;
+    default: return { code: 'stopped', retryMs: null, message: 'The World is not running in this game tab (it stopped or is starting): nothing was sent. If it does not come back, the player should reload the game tab.' };
+  }
+  if (i.behind && i.behind.held) return { code: 'catchingUp', retryMs: 10000, message: 'This tab is catching up with the World (it re-runs what it missed while it was closed): nothing was sent, and what it shows is old. Try again in about 10 seconds.' };
+  if (!i.land) {
+    const sp = i.spectator;
+    const why = !sp ? 'it claims one by itself as soon as the World allows'
+      : sp.code === 'full' ? `the World is full (${WORLD_RULES.MAX_LANDS} lands); it claims one when a land is free`
+        : sp.code === 'wait' ? `new lands open one at a time, the next in about ${Math.max(1, Math.round((sp.inMs ?? 0) / 60000))} min; the tab claims it by itself`
+          : 'its claim for a land is on its way (the plot is drawn by lot)';
+    const retryMs = sp && sp.code === 'wait' ? Math.max(10000, sp.inMs ?? 0) : sp && sp.code === 'full' ? 600000 : 10000;
+    return { code: 'noLand', retryMs, message: `This player has no land in the World yet (${why}): nothing was sent, the tab only watches the World. Try again once the player has a land.` };
+  }
+  return null;
+}
 
 /**
  * The hash of block 1 a saved chain (a store's `loaded`) descends from, from everything the save
@@ -285,6 +324,9 @@ export class WorldNode extends Emitter {
     this.links = { primary: null, reserve: null };
     this.peers = new Map();           // provisional: land -> {tp, until}
     this.out = new Map();             // own commands not yet in a block: seq -> {c, s, room, nextAt, sends}
+    this.calls = new Map();           // call(): own commands whose caller waits for the block that holds them: seq -> {seq, chain, s, timer, done}
+    this.applied = new Map();         // ... what applying them gave on this node (chain onApplied), until a block holds them: seq -> {s, ok, result, error}
+    this.aiBudget = null;             // the AI's share of the land's budget (AI_SHARE), a token bucket of calls and characters
     this.served = new Map();          // asker land -> {roster, snap, blocks} (last answer times)
     this.rosterSeen = new Map();      // asker land -> when someone answered it
     this.asks = new Map();            // outstanding requests: peer land (or '*': whoever keeps) -> {peer, at, why, kind, branch?}
@@ -298,7 +340,7 @@ export class WorldNode extends Emitter {
     this.spectator = null;            // {code, why, nextAt?, inMs?} when this node has no land
     this.claimState = null;           // {seq, at}
     this.refused = {};
-    this.counts = { blocksIn: 0, blocksOut: 0, cmdsIn: 0, cmdsOut: 0, rostersOut: 0, snapsOut: 0, pagesOut: 0, nacksOut: 0, takeovers: 0, handovers: 0, founded: 0, synced: 0, reorgs: 0, lostCommands: 0, hellosOut: 0, startedOver: 0 };
+    this.counts = { blocksIn: 0, blocksOut: 0, cmdsIn: 0, cmdsOut: 0, rostersOut: 0, snapsOut: 0, pagesOut: 0, nacksOut: 0, takeovers: 0, handovers: 0, founded: 0, synced: 0, reorgs: 0, lostCommands: 0, resentCommands: 0, hellosOut: 0, startedOver: 0, calls: 0, answered: 0, callsRefused: 0, callTimeouts: 0, aiRateLimited: 0 };
     this.keeperLog = [];              // [{h, keeper}] of the keeper changes seen (for the page and tests)
     this._q = Promise.resolve();      // chain operations, one after the other
     this._busy = false;
@@ -375,6 +417,7 @@ export class WorldNode extends Emitter {
     if (c && !abrupt) await c.sealed().catch(() => {});
     if (save && !abrupt) await this._save(true).catch((err) => this._log(`save failed: ${err.message}`));
     for (const k of ['primary', 'reserve']) { try { this.links[k]?.close(); } catch { /* closed */ } this.links[k] = null; }
+    this._failCalls('The World stopped in this game tab while this call was in flight: whether it was applied is not known. Check (get_land) once the tab is back, then send it again if needed.', 'stopped');
     this.phase = 'stopped';
     this._announceStatus();
   }
@@ -385,6 +428,169 @@ export class WorldNode extends Emitter {
     if (this._catchingUp()) return Promise.reject(new Error('This tab is catching up with the World: send it again in a moment.'));
     if (k === 'claim') return Promise.reject(new Error('Claims are made by the node (autoClaim) or claim().'));
     return this.chain.submit(this.me, k, a);
+  }
+
+  /**
+   * A command of this node's land whose caller waits for its answer (delivery ai-in-world: the page's AI
+   * through the helper, and the page's orders): resolves with the result, or rejects with the error,
+   * recorded for it in the first block of this node's chain that holds it, as this node computed it by
+   * running that block (keeper or follower alike: ChainNode.onApplied; nothing is added to the chain). A
+   * command lost on the way (a keeper change, a move to another branch, a frozen keeper's dropped block)
+   * is resent by the node and still answered once; a block that holds another command under its number,
+   * or a later command of the land first, answers that it was not applied. Bounded: after `timeoutMs`
+   * (ANSWER_MS) it rejects saying the command may still be applied (quiet: resolves undefined instead).
+   * Refused at once (an Error with `code` and `retryMs`) when callProblem says so. kinds: cmd, tool, touch, beat.
+   */
+  call(k, a = {}, { timeoutMs = this.T.ANSWER_MS, quiet = false } = {}) {
+    const refused = this.callProblem(k, a);
+    if (refused) { this.counts.callsRefused++; return Promise.reject(callError(refused)); }
+    const c = this.chain;
+    const p = c.submit(this.me, k, a);
+    const seq = c.issued.get(this.me);
+    this.counts.calls++;
+    return new Promise((resolve, reject) => {
+      const w = { seq, k, chain: c, s: null, done: false, quiet, resolve, reject, timer: null };
+      this.calls.set(seq, w);
+      w.timer = this.timers.setTimeout(() => {
+        if (w.done) return;
+        this.counts.callTimeouts++;
+        this._settle(w, quiet ? { value: undefined } : callError({ code: 'timeout', retryMs: null,
+          message: `No block of the World held this call within ${Math.round(timeoutMs / 1000)} s (the World may be busy, changing keeper or paused). It may still be applied within the next minute: check (get_land) before sending it again.` }));
+      }, timeoutMs);
+      w.timer?.unref?.();
+      // refused before anything was recorded (never signed, the keeper's block full this second, the world
+      // moved to another branch while signing): answered now; recorded with an error: answered with its block
+      p.catch((err) => { if (!w.done && !this.applied.has(seq)) this._settle(w, err instanceof Error ? err : new Error(String(err))); });
+    });
+  }
+
+  /**
+   * Why call(k, a) would be refused now: null, or {code, message, retryMs} (callRefusal: no World here,
+   * catching up, no land; 'tooBig'; 'rate': the AI's share of the land's budget (k 'tool') is used, retryMs
+   * the time to wait; 'busy': too many calls waiting). Takes the AI's share when it allows the call.
+   */
+  callProblem(k, a = {}) {
+    const i = this.chain && this.phase === 'live'
+      ? { phase: 'live', behind: { held: this._catchingUp() }, land: this._registered(this.me) ? {} : null, spectator: this.spectator }
+      : { phase: this.phase };
+    const r = callRefusal(i);
+    if (r) return r;
+    if (k === 'touch') return null;
+    if (this.calls.size >= this.T.MAX_CALLS) return { code: 'busy', retryMs: 2000, message: 'This game tab has too many calls waiting for the World: wait for their answers, then try again.' };
+    let chars = 0;
+    try { chars = JSON.stringify(normalize(a ?? {})).length; } catch { return { code: 'invalid', retryMs: null, message: 'Invalid call.' }; }
+    // the command's other fields: version, genesis, land key, sequence number, tick, kind (about 220 characters)
+    if (chars + 512 > MAX_COMMAND_CHARS) return { code: 'tooBig', retryMs: null, message: `This call is too large for one command of the World (${chars} characters of arguments; at most ${MAX_COMMAND_CHARS - 512}): split it into smaller calls.` };
+    if (k === 'tool') {
+      const wait = this._aiTake(chars);
+      if (wait > 0) {
+        this.counts.aiRateLimited++;
+        const S = this.T.AI_SHARE;
+        // rounded up to a tenth of a second, at least 0.1 s: the wait printed is one the AI can obey and is retryMs
+        const ms = Math.max(100, Math.ceil(wait / 100) * 100);
+        return { code: 'rate', retryMs: ms, message: `Rate limit: in the World your AI may send at most ${S.callsPerSecond} calls that change things a second (${S.callsBurst} at once) and ${Math.round(S.charsPerSecond / 1024)} KiB of arguments a second, so the player's own orders always get through. Nothing was sent: wait ${(ms / 1000).toFixed(1)} s, then send it again (fewer, larger calls are better; read-only tools do not count).` };
+      }
+    }
+    return null;
+  }
+
+  /** The AI's share (AI_SHARE): → 0 and the share taken, or the ms to wait. */
+  _aiTake(chars) {
+    const S = this.T.AI_SHARE, t = this.now();
+    const b = this.aiBudget || (this.aiBudget = { calls: S.callsBurst, chars: S.charsBurst, at: t });
+    const dt = Math.max(0, t - b.at) / 1000;
+    b.at = t;
+    b.calls = Math.min(S.callsBurst, b.calls + dt * S.callsPerSecond);
+    b.chars = Math.min(S.charsBurst, b.chars + dt * S.charsPerSecond);
+    const need = Math.min(chars, S.charsBurst);
+    if (b.calls >= 1 && b.chars >= need) { b.calls -= 1; b.chars -= need; return 0; }
+    const wait = Math.max(b.calls >= 1 ? 0 : (1 - b.calls) / S.callsPerSecond, b.chars >= need ? 0 : (need - b.chars) / S.charsPerSecond);
+    return Math.max(1, Math.ceil(wait * 1000));
+  }
+
+  /** A call is answered: outcome {value} resolves; an Error rejects. Once. */
+  _settle(w, outcome) {
+    if (w.done) return;
+    w.done = true;
+    if (w.timer) this.timers.clearTimeout(w.timer);
+    if (this.calls.get(w.seq) === w) this.calls.delete(w.seq);
+    if (outcome instanceof Error) w.reject(outcome);
+    else { this.counts.answered++; w.resolve(outcome.value); }
+  }
+
+  /** Every call waiting is answered with this error (the chain it waits on is gone, or the node stops). */
+  _failCalls(message, code) {
+    for (const w of [...this.calls.values()]) this._settle(w, callError({ code, retryMs: null, message }));
+    this.applied.clear();
+  }
+
+  /** chain onApplied: what one of our own commands gave on this node, kept until a block holds it. */
+  _applied(e, r) {
+    const w = this.calls.get(e.c.seq);
+    if (!w || w.done) return;
+    let result = r.result;
+    if (r.ok && result !== undefined) { try { result = JSON.parse(JSON.stringify(result)); } catch { /* sent as it is */ } }   // as it was when applied
+    this.applied.set(e.c.seq, { s: e.s, ok: r.ok, result: r.ok ? result : undefined, error: r.ok ? null : r.error });
+  }
+
+  /** A block of this node's chain (sealed by it, re-run, or adopted with a branch): the calls it holds are answered. */
+  _answerBlock(block) {
+    if (!this.calls.size && !this.applied.size) return;
+    let top = 0;
+    for (const e of block.cmds) {
+      if (!e.c || e.c.land !== this.me) continue;
+      const seq = e.c.seq;
+      if (seq > top) top = seq;
+      const r = this.applied.get(seq);
+      this.applied.delete(seq);
+      const w = this.calls.get(seq);
+      if (!w || w.done) continue;
+      if ((w.s && w.s !== e.s) || !r || r.s !== e.s) {
+        // another command under its number (signed before this node knew it had moved on): never applied
+        this._settle(w, callError({ code: 'lost', retryMs: 0, message: 'This call was lost on the way (the World moved to another branch) and was not applied. Send it again if it is still needed.' }));
+        continue;
+      }
+      this._settle(w, r.ok ? { value: r.result } : (r.error instanceof Error ? r.error : new Error(String(r.error?.message || r.error || 'The call failed.'))));
+    }
+    if (!top) return;
+    // a later command of ours is in a block: an earlier one not answered by now can never be applied
+    for (const w of [...this.calls.values()]) {
+      if (w.seq < top) this._settle(w, callError({ code: 'skipped', retryMs: 0, message: 'This call was not applied: it was lost on the way (a keeper change or a move to another branch) and a later command of your land went first. Send it again if it is still needed.' }));
+    }
+    for (const seq of [...this.applied.keys()]) if (seq <= top) this.applied.delete(seq);
+  }
+
+  /** Our own commands of `blocks`, of the blocks cut and not sealed yet, of the open block and on their way: [{c, s}]. */
+  _ownSince(c, blocks) {
+    const list = [];
+    const add = (e) => { if (e && e.c && e.c.land === this.me) list.push({ c: e.c, s: e.s }); };
+    for (const b of blocks) for (const e of b.cmds) add(e);
+    for (const d of c._unsealed || []) if (d.epoch === c._epoch) for (const e of d.cmds) add(e);
+    for (const e of c.open?.entries || []) add(e);
+    for (const o of this.out.values()) add(o);
+    return list;
+  }
+
+  /**
+   * Own commands that no block of the chain kept (a move to another branch, a frozen keeper's dropped open
+   * block): sent again to the keeper of the moment, in order, unless the chain already holds their number
+   * or they are claims (the node claims again by itself). Our next command is numbered after them.
+   */
+  _resendOwn(entries) {
+    const c = this.chain;
+    if (!c) return 0;
+    const mine = c.seqs.get(this.me) || 0;
+    let n = 0, top = mine;
+    for (const x of [...entries].sort((p, q) => p.c.seq - q.c.seq)) {
+      if (x.c.land !== this.me || x.c.seq <= mine || x.c.k === 'claim' || this.out.has(x.c.seq)) continue;
+      if (c.world.tickCount - x.c.tk >= EXPIRY_TICKS) continue;
+      this.out.set(x.c.seq, { c: x.c, s: x.s, room: x.c.k === 'join' && !this._tpOk() ? 'open' : 'main', sends: 0, nextAt: 0 });
+      n++;
+    }
+    for (const seq of this.out.keys()) if (seq > top) top = seq;
+    if (top > (c.issued.get(this.me) || 0)) c.issued.set(this.me, top);
+    this.counts.resentCommands += n;
+    return n;
   }
 
   /** Claims a land now if the World allows it (autoClaim does it by itself). */
@@ -514,7 +720,7 @@ export class WorldNode extends Emitter {
   /** Counters for tests and the page's details. */
   stats() {
     const link = (l) => (l ? (({ counts, dropped, usingReserve, relays }) => ({ counts, dropped, usingReserve, relays: relays.map((r) => ({ url: r.url, role: r.role, state: r.state, subscribed: r.subscribed })) }))(l.stats()) : null);
-    return { counts: { ...this.counts }, refused: { ...this.refused }, out: this.out.size, links: { primary: link(this.links.primary), reserve: link(this.links.reserve) }, keepers: this.keeperLog.slice() };
+    return { counts: { ...this.counts }, refused: { ...this.refused }, out: this.out.size, calls: this.calls.size, links: { primary: link(this.links.primary), reserve: link(this.links.reserve) }, keepers: this.keeperLog.slice() };
   }
 
   // ---------- links ----------
@@ -1323,8 +1529,15 @@ export class WorldNode extends Emitter {
     if (choice === 'a') return false;
     const lostOwn = ours.reduce((n, b) => n + b.cmds.filter((e) => e.c && e.c.land === this.me).length, 0);
     const wasKeeper = c.isKeeper;
+    // our own commands the move discards (in our blocks after the fork, cut or open, or still on their
+    // way): sent again on the winning branch unless it holds them (_resendOwn)
+    const ownLost = this._ownSince(c, ours);
     const states = new Map();
-    const r = await c.adoptBranch(f, theirs, { onBlock: (b, seqs) => states.set(b.h, this.policy.state(seqs)) });
+    const heard = [];
+    const r = await c.adoptBranch(f, theirs, {
+      onBlock: (b, seqs) => states.set(b.h, this.policy.state(seqs)),
+      onApplied: (e, x) => { if (e.c.land === this.me) heard.push([e, x]); },
+    });
     if (!r.ok) { this._refuse('badBranch'); this._log(`branch refused: ${r.error}`); return false; }
     // the chain state after each block is the adopted branch's from now on (the branch rule's rank at a
     // later fork must be computed alike by every node: a state kept from the abandoned branch would not)
@@ -1337,12 +1550,18 @@ export class WorldNode extends Emitter {
     if (c.isKeeper) c.setKeeper(null);
     if (wasKeeper) this._closeReserveUnlessNeeded();
     this.counts.reorgs++;
-    this.counts.lostCommands += this.out.size;
+    // the calls the winning branch holds are answered with what it recorded; the rest are sent again
+    // (what this node had applied of them on the branch it left is forgotten)
+    this.applied.clear();
+    for (const [e, x] of heard) this._applied(e, x);
+    for (const b of theirs) this._answerBlock(b);
     this.out.clear();
+    const resent = this._resendOwn(ownLost);
+    this.counts.lostCommands += Math.max(0, ownLost.filter((x) => x.c.seq > (c.seqs.get(this.me) || 0)).length - resent);
     this.claimState = null;
     this.lastBlockAt = this.now();
     this._resaveAll();
-    this.lastBranch = { at: this.now(), forkHeight: f, lostBlocks: r.discardedBlocks, lostTicks: r.discardedTicks, lostSeconds: r.discardedTicks / HZ, lostOwnCommands: lostOwn, winner: peer, whole: false };
+    this.lastBranch = { at: this.now(), forkHeight: f, lostBlocks: r.discardedBlocks, lostTicks: r.discardedTicks, lostSeconds: r.discardedTicks / HZ, lostOwnCommands: lostOwn, resentOwnCommands: resent, winner: peer, whole: false };
     this._afterChange();
     this.emit('branch', this.lastBranch);
     return true;
@@ -1729,6 +1948,7 @@ export class WorldNode extends Emitter {
 
   /** Forgets the chain (it was set aside) and everything tied to it. */
   _detach() {
+    this._failCalls('The World changed in this game tab (it started over) while this call was in flight: whether it was applied is not known. Check (get_land) once the tab is back in the World, then send it again if needed.', 'changed');
     this.chain = null;
     this.wAt = null; this.first = null; this.baseBlock = null;
     this.headSnap = null; this.headSnapAt = 0; this.savedHeadHeight = null; this.unsaved = []; this.newCheckpoints = [];
@@ -1851,7 +2071,12 @@ export class WorldNode extends Emitter {
   _makeWorld() { return new World({ seed: this.genesis.seed }); }
 
   _attach(chain) {
+    // calls waiting on another chain object (a start over, a snapshot followed): that chain is gone
+    if (this.calls.size && this.calls.values().next().value.chain !== chain) {
+      this._failCalls('The World changed in this game tab (it started over, followed another copy of the World, or took a World back) while this call was in flight: whether it was applied is not known. Check (get_land), then send it again if needed.', 'changed');
+    }
     this.chain = chain;
+    chain.onApplied = (e, r) => { if (this.chain === chain && e.c.land === this.me) this._applied(e, r); };
     this.unsaved = this.unsaved || [];
     this.newCheckpoints = [];
     chain.on('block', (ev) => { if (this.chain === chain) this._onChainBlock(ev); });
@@ -1946,6 +2171,7 @@ export class WorldNode extends Emitter {
       this.headSnap = { text: JSON.stringify(c.world.snapshot()), chain: c.headData() };
       this.headSnapAt = this.now();
     }
+    this._answerBlock(block);
     this._afterChange(block);
     this.emit('block', block);
   }
@@ -1991,6 +2217,8 @@ export class WorldNode extends Emitter {
     const room = c.k === 'claim' || (c.k === 'join' && !this._tpOk()) ? 'open' : 'main';
     const o = { c, s, room, sends: 0, nextAt: 0 };
     this.out.set(c.seq, o);
+    const w = this.calls.get(c.seq);
+    if (w) w.s = s;
     this._sendOut(o, this.now());
   }
   _sendOut(o, t) {
@@ -2048,8 +2276,10 @@ export class WorldNode extends Emitter {
       // ChainNode.setKeeper(null) refuses to cut it at all while it holds a command at the current tick
       // (found by the frozen-tab test: the keeper stayed keeper). The open block is dropped and the world
       // rewound to the head (re-run from a checkpoint) before anything else of the chain runs; blocks
-      // already cut are still sealed and published. Its own commands in that block are lost (the
-      // others' come back: their nodes resend what no block holds).
+      // already cut are still sealed and published. The others' commands in that block come back (their
+      // nodes resend what no block holds); its own go back to its resend list (ai-in-world: a call made
+      // then is still answered once, from the block of whoever keeps the World now).
+      const dropped = c.open.entries.filter((e) => e.c && e.c.land === this.me).map((e) => ({ c: e.c, s: e.s }));
       c.keeper = null;
       c.open = c._newOpen();
       this._enqueue(async () => {
@@ -2058,6 +2288,7 @@ export class WorldNode extends Emitter {
         if (this.chain === c && !c.isKeeper) {
           const r = await c.adoptBranch(c.head.height, []);
           if (!r.ok) this._log(`frozen: the open block could not be dropped: ${r.error}`);
+          else { this.applied.clear(); this._resendOwn(dropped); }
         }
         this._afterChange();
       });
@@ -2369,7 +2600,13 @@ export class WorldNode extends Emitter {
     const mine = c.seqs.get(this.me) || 0;
     for (const [seq, o] of this.out) {
       if (seq <= mine) { this.out.delete(seq); continue; }
-      if (c.world.tickCount - o.c.tk >= EXPIRY_TICKS) { this.out.delete(seq); this.counts.lostCommands++; continue; }
+      if (c.world.tickCount - o.c.tk >= EXPIRY_TICKS) {
+        this.out.delete(seq);
+        this.counts.lostCommands++;
+        const w = this.calls.get(seq);
+        if (w) this._settle(w, callError({ code: 'expired', retryMs: 0, message: 'This call was not applied: no block held it within 60 s of the World\'s time (it expired on the way). Send it again if it is still needed.' }));
+        continue;
+      }
       if (t >= o.nextAt) {
         if (c.isKeeper) { c.receiveCommand({ c: o.c, s: o.s }); o.nextAt = t + this.T.RESEND_MS; } else this._sendOut(o, t);
       }

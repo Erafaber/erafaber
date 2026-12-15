@@ -72,11 +72,14 @@ export async function loopbackPermission() {
 export class AiLink {
   /**
    * send(msg) → bool: a message to this tab's game host (Net.send; false when not joined).
+   * unavailable() → string | null: why the tab has no game connection now, for the AI (the World page:
+   *   looking, waiting, syncing; sim/world-node.js callRefusal), else the generic "not connected".
    * onChange(): the state changed (draw view()). makeSocket(url): a WebSocket (tests pass one).
    * ports(): the ports to scan. random: for the code (tests). codeTtlMs: a code's life (tests).
    */
-  constructor({ send, onChange = () => {}, makeSocket = (url) => new WebSocket(url), ports = null, random, now = () => Date.now(), codeTtlMs = CODE_TTL_MS }) {
+  constructor({ send, unavailable = null, onChange = () => {}, makeSocket = (url) => new WebSocket(url), ports = null, random, now = () => Date.now(), codeTtlMs = CODE_TTL_MS }) {
     this.send = send;
+    this.unavailable = typeof unavailable === 'function' ? unavailable : () => null;
     this.onChange = onChange;
     this.makeSocket = makeSocket;
     this.portsFn = ports || (() => {
@@ -324,7 +327,7 @@ export class AiLink {
     };
     ws.onmessage = (ev) => {
       if (s.closed) return;
-      const t = Date.now();
+      const t = this.now();
       if (t - s.winStart >= 1000) { s.winStart = t; s.winCount = 0; }
       if (++s.winCount > MAX_MSGS_PER_S) {
         this._refuse(s, 4429, 'too many messages', `Something on port ${port} sent this page too many messages, so the page stopped talking to it.`);
@@ -517,13 +520,15 @@ export class AiLink {
     // registered before sending: a host may answer synchronously
     const timer = setTimeout(() => {
       if (!this.pending.delete(hostId)) return;
-      this._reply(s, msg.id, { ok: false, error: 'The game did not answer in time. Try again.' });
+      this._reply(s, msg.id, { ok: false, error: `The game tab did not answer within ${HOST_TIMEOUT_MS / 1000} s. If the call changes your land it may still be applied: check (get_land) before sending it again.` });
     }, HOST_TIMEOUT_MS);
     this.pending.set(hostId, { sock: s, id: msg.id, timer });
     if (!this.send(call)) {
       clearTimeout(timer);
       this.pending.delete(hostId);
-      this._reply(s, msg.id, { ok: false, error: 'The game tab is not connected to its world right now (it may be starting or reconnecting). Try again in a moment.' });
+      let why = null;
+      try { why = this.unavailable(); } catch { why = null; }
+      this._reply(s, msg.id, { ok: false, error: why || 'The game tab is not connected to its world right now (it may be starting or reconnecting): nothing was sent. Try again in a few seconds.' });
     }
   }
 
@@ -538,7 +543,7 @@ export class AiLink {
   }
 
   /** The game connection dropped: calls in flight will get no answer. */
-  hostDown() { this._failPending('The game tab lost its connection to its world. Try again in a moment.'); }
+  hostDown() { this._failPending('The game tab\'s connection to its world was closed and is being made again while this call was in flight (the World changed in the tab, or the tab reconnects). If the call changes your land it may still be applied: check (get_land) in a few seconds, then send it again if needed.'); }
 
   _failPending(error) {
     for (const [hid, p] of [...this.pending]) {

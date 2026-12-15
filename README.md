@@ -162,6 +162,14 @@ browser.
    K7MQ-2PXA." The code works once and changes every 5 minutes. The panel then says your AI is
    linked; **Unlink** (or closing the tab) cuts it off, and you can link again with a new code.
 
+In the World, **Connect my AI** appears once your tab has a land of its own (the World panel says why
+before that). A call that changes your land is an order of the land like your clicks: it is answered
+once the World's next block holds it, about a second later, whether your tab keeps the World or
+follows it; read-only calls answer at once. While the tab has no land, waits for the World or catches
+up, your AI is told so and when to try again; your AI may send a few changing calls a second (the
+rest of your land's budget is kept for your own orders), and it stays linked when the World changes
+in the tab.
+
 The helper listens on 127.0.0.1 only, on port 47800 or the next free one up to 47809 (several
 helpers on one computer each take their own port; the page tries them all). Options:
 `--port N` (exactly N: enter N in the panel under "The helper runs on another port"),

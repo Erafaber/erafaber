@@ -220,12 +220,22 @@ function applyEntry(world, e, seqs, policy = null) {
   return { ok: true };
 }
 
+/**
+ * Tells `onApplied` (a node's listener, ChainNode.onApplied) what a land command entry gave: how a
+ * node learns the recorded result of its own commands (sim/world-node.js call()). It only reads: what
+ * is applied, and every state, is the same with or without it; its errors are swallowed.
+ */
+function tell(onApplied, e, r) {
+  if (!onApplied || !e.c) return;
+  try { onApplied(e, r); } catch { /* a listener never changes the chain */ }
+}
+
 /** Runs the ticks of a block on the world, applying its entries at their ticks, then the policy's end of block. */
-function runBlock(world, block, seqs, policy = null) {
+function runBlock(world, block, seqs, policy = null, onApplied = null) {
   const cmds = block.cmds;
   let i = 0;
   for (let t = block.from; t < block.to; t++) {
-    while (i < cmds.length && cmds[i].at === t) applyEntry(world, cmds[i++], seqs, policy);
+    while (i < cmds.length && cmds[i].at === t) { const e = cmds[i++]; tell(onApplied, e, applyEntry(world, e, seqs, policy)); }
     world.tick();
   }
   policy?.endBlock(world, seqs, { h: block.h, keeper: block.keeper, prev: block.prev, from: block.from, to: block.to });
@@ -344,6 +354,10 @@ export class ChainNode extends Emitter {
     this._followQ = Promise.resolve();
     this._epoch = 0;             // bumped by a reorg: work started before it is dropped
     this.wantSnapshot = false;   // capture the world at the end of the next block cut (then reset)
+    // (entry, {ok, result | error}) after each land command entry this node applies, as keeper or
+    // when it re-runs a block: a node's own commands' recorded results (sim/world-node.js call()).
+    // Read only: nothing it does reaches the chain.
+    this.onApplied = null;
   }
 
   async _init({ base = null, head = null, blocks = [], checkpoints = [], pending = null }) {
@@ -593,6 +607,7 @@ export class ChainNode extends Emitter {
     o.lands.set(c.land, l);
     o.entries.push(entry);
     const r = applyEntry(this.world, entry, this.seqs, this.policy);
+    tell(this.onApplied, entry, r);
     if (!r.ok) throw r.error;
     return r.result;
   }
@@ -866,7 +881,7 @@ export class ChainNode extends Emitter {
 
   async _runVerified(block) {
     this._beginBlock(block.h);
-    runBlock(this.world, block, this.seqs, this.policy);
+    runBlock(this.world, block, this.seqs, this.policy, this.onApplied);
     const text = stateText(this.world, this.seqs);
     const checkpoint = block.h % SNAPSHOT_EVERY === 0;
     const snapshot = checkpoint ? { text: JSON.stringify(this.world.snapshot()), seqs: Object.fromEntries(this.seqs), rules: rulesVersion(this.world) } : null;
@@ -891,10 +906,12 @@ export class ChainNode extends Emitter {
    * blocks up to the fork, then through the branch (each block checked as a follower would).
    * The blocks of this node after the fork and its open block are discarded ('reorg' event).
    * onBlock (optional): (block, seqs) after each block of the branch is re-run (seqs: the sequence
-   * map at its end; the World's node keeps its chain state per block from it).
+   * map at its end; the World's node keeps its chain state per block from it). onApplied (optional):
+   * as ChainNode.onApplied, for the entries of the branch's blocks as they are re-run (also when the
+   * move then fails: the caller keeps what it heard until it succeeded).
    * → {ok, error?, discardedTicks, alarms}
    */
-  async adoptBranch(forkHeight, branch, { onBlock = null } = {}) {
+  async adoptBranch(forkHeight, branch, { onBlock = null, onApplied = null } = {}) {
     if (!this.makeWorld) return { ok: false, error: 'no world factory' };
     const cp = [...this.checkpoints].reverse().find((c) => c.height <= forkHeight);
     if (!cp || forkHeight > this.head.height) return { ok: false, error: 'the fork is not in the kept chain' };
@@ -905,6 +922,7 @@ export class ChainNode extends Emitter {
     await scratch._init({ base: cp, head: cp, blocks: [], checkpoints: [] });
     const own = this.blocks.filter((b) => b.h > cp.height && b.h <= forkHeight);
     for (const b of own) await scratch._runVerified(b);
+    scratch.onApplied = onApplied;   // the branch's blocks only: the ones up to the fork ran here before
     const alarms = [];
     for (const b of branch) {
       const error = await scratch.checkBlock(b);

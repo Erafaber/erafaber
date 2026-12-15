@@ -281,7 +281,9 @@ sees the player's key, and refuses anything that is not a known tool.
   60 s; nothing a helper connection sends changes the code on screen.
 - Tools: `pair` plus `sim/tools.js` `TOOLS` with the descriptions and `server/tool-schemas.js`
   schemas, validated before forwarding. The tab sends `{t:'tool', id:'ai:<n>', name, args}` to its
-  host over its existing game connection, so the call acts for the tab's player.
+  host over its existing game connection, so the call acts for the tab's player. On the World's page the
+  answer is the one recorded in the block that holds the call ("The World's node", "Calls and their
+  answers"; "The World on the site", "The player's AI").
 - Message size: GameHost accepts a `{t:'tool'}` message up to `maxToolMessageChars` (128 KiB;
   other messages stay at 8192), so every call the schemas allow (`place_parts` with 200 parts)
   is forwarded whole, as on the Node host.
@@ -344,7 +346,8 @@ class ChainNode extends Emitter {
   step()                         // keeper: one tick; a block is cut at every whole second
   cut({snapshot}) / sealed()     // close the open block now (null while its last entry is at the current tick) / wait for the signatures
   receiveBlock(block) → {ok, error?, alarm?}   // follower: checked, re-run, alarm on a state mismatch
-  adoptBranch(forkHeight, blocks, {onBlock?}) → {ok, discardedTicks, ...}   // move to the winning branch (onBlock(block, seqs) after each re-run block)
+  adoptBranch(forkHeight, blocks, {onBlock?, onApplied?}) → {ok, discardedTicks, ...}   // move to the winning branch (onBlock(block, seqs) after each re-run block)
+  onApplied = (entry, {ok, result | error}) => ...   // read only: after each land command this node applies (keeper) or re-runs (ai-in-world)
   setKeeper(keeper | null)       // the keeper changes; a follower keeps re-running blocks
   scheduleUpgrade(v)             // a solo chain switches rules at its next block
   exportChain() / headData()
@@ -422,6 +425,10 @@ node = new WorldNode({ genesis,            // worldGenesis(SITE.genesis): SITE.g
 await node.start() / await node.stop({save?, abrupt?})
 node.submit(k, a) → Promise                // a land command (cmd, tool, touch, join, beat); claims are the node's
                                            // (refused while a returning node catches up: "Returning to the World")
+node.call(k, a, {timeoutMs?, quiet?}) → Promise   // ... and its answer: the result or error recorded in the first block of
+                                           // this node's chain that holds it (ai-in-world; below "Calls and their answers")
+node.callProblem(k, a) → null | {code, message, retryMs}   // why call() would be refused now
+callRefusal(info) → null | {code, message, retryMs}        // the same from info(): the page's words for its AI
 node.claim()                               // claim now if the World allows (autoClaim does it by itself)
 await node.startOver() → {ok, why}         // the page's "start over" ("Returning to the World")
 await node.found() → {ok, why, block1?}    // no pin, founding 'never', waiting: the page's "found the World" (a dev or test site)
@@ -766,6 +773,22 @@ savedBlock1(store.loaded) → hash | null    // the block 1 a saved chain descen
   inMs}`, `full`, `spectator`, `keeper {pub, termStart, termEnd, next}`, `lastBranch`, `deepFork`, `alarms`,
   `testPhase` (`TEST_PHASE_FACTS`: the facts DESIGN says the player must be told), `quietMs` (live: ms since
   the last block) and `paused` (live, not keeper, no block for `PAUSED_MS`: nobody keeps the World).
+- **Calls and their answers** (delivery `ai-in-world`; decisions `NOTES.md` "The AI in the World"). `call(k, a)`
+  is `submit` whose caller waits: the result, or the command's error, is the one recorded for it in the first
+  block of this node's chain that holds it, as this node computed it by applying it (keeper) or re-running
+  that block (follower): `ChainNode.onApplied`, read only, nothing added to the chain, the same on every
+  node. Matched by the land's sequence number and the command's signature; answered once. A command no block
+  kept (a keeper change: resent as before; a move to another branch, and a frozen keeper's dropped open block:
+  its own commands of the discarded blocks, open and unsealed ones included, and those on their way go back
+  to `out`, are resent, and the next command is numbered after them) is still answered once, from the block
+  that holds it; one whose number another command took, or that a later command of the land overtook, or that
+  expired, is answered "not applied". Bounded by `ANSWER_MS` (20 s: "it may still be applied"); a chain object
+  replaced (start over, snapshot, take-back) or a stop answers what waits ("whether it was applied is not
+  known"). Refused at once (`callRefusal`, `callProblem`): no World here (looking, waiting, syncing, stopped),
+  catching up (held), no land (spectator), a command over `MAX_COMMAND_CHARS`, and, for kind `tool` (only the
+  AI sends tool calls), beyond `AI_SHARE` (calls 8 at once and 4 a second, arguments 256 KiB at once and 128
+  KiB a second; the error gives the time to wait): the player's own commands never wait behind the AI's,
+  which stay well under the relay link's sending pace and the chain's per-land budget.
 - **Test-only speed-ups** (`testOnly`): a shorter term, land interval and waits (`one-world` added
   `snapEveryMs` and `snapPerAskerMs`, the snapshot budgets, and `frozenMs`, FROZEN_MS, so the tests that wait
   on them end far from their limits). They change the chain's
@@ -841,7 +864,10 @@ store.loaded / commit(op) / flush() / close() / setAside(why) / asides() / takeB
 - **The page on the node.** A `GameHost` on the node's chain (`ledger`: the node; it never steps the chain:
   the node keeps or follows) serves the page's connections as the in-tab host did (HUD, scene, orders, tools,
   market, raids, the AI helper); its `join` is the land the World holds for the key, a `touch` never fails a
-  read-only tool, a command goes to `node.submit` (refused while the tab is held: "catching up"). When the
+  read-only tool, a command goes to `node.submit` (refused while the tab is held: "catching up"); since
+  `ai-in-world` a tool call that may change the land and an order go to `node.call` and are answered from the
+  block that holds them (keeper or follower), a read-only tool sends no command and answers from the tab's
+  World unless the tab has no World, no land or is held (then the reason, at once). When the
   node's chain object changes (a snapshot followed, a start over, a World taken back) the GameHost is made
   again and the page's connections are closed with 4001 and reconnect. A player with no land watches: a
   `watch` connection gets the World's static state, state frames, public events and the chain height, never
@@ -881,5 +907,12 @@ store.loaded / commit(op) / flush() / close() / setAside(why) / asides() / takeB
 - **The partition** ("Transports", "The World's node"): a claim with no answer is resent by the node (0, 3,
   6 s, then every 30 s); a tab the own relay refuses is on the reserve, where the keeper's bridge reaches it;
   the page says so (`world-relay`).
+- **The player's AI** (delivery `ai-in-world`; `client/ai-link.js`, "The AI helper"): "Connect my AI" works as on
+  the solo page and is shown only while the tab plays a land of its own; before that `world-ai` says why (and,
+  with an AI linked, that it stays linked). The link survives the GameHost being made again (4001, `Net`
+  reconnects) and a move between watching and playing: calls in flight are answered at once with a retryable
+  error (`AiLink.hostDown`), calls made while there is no game connection are told why (`callRefusal`),
+  a watcher's connection answers every tool call with the reason. Sizes of the largest call (200 parts):
+  `NOTES.md` "The AI in the World".
 - **A solo world saved by an earlier site** stays in this browser untouched (database `erafaber-worlds`); the
   join screen says so and offers it as a file (`solo-download`). Nothing deletes it.

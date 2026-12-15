@@ -14,7 +14,9 @@ You get a list of problems with severities and evidence. You may edit any projec
 3. Run what your fixes affect until it passes: the test files of the modules you touched and
    the scenarios that exercise them (`node --test test/NAME.test.js`, the matching `test/real/`
    file when you touch relay, cloud or helper code,
-   `npm run verify -- --only a,b`), each failing check of the reported problems included. Do not
+   `npm run verify -- --only a,b`, with `--engine chromium` unless the failing check is
+   engine-specific: the re-checker runs it in both engines next), each failing check of the
+   reported problems included. Do not
    run the full suites: the launching session runs them before the commit. A new test of logic
    that depends on time uses simulated time (`test/lib/sim-*.js`), never a real wait. Keep
    `docs/plan/features.json` truthful: `passes` is true only when the suite covers the
