@@ -1,0 +1,18 @@
+// needs tick: every unit's needs drop by their rate, never below 0; a unit with hunger 0 loses hp.
+// input: {units: [{hunger, thirst, energy, hp}], rates: {hunger, thirst, energy, starve}}
+// result: the list of units after one tick, in the same order.
+fn main(input) {
+  let rates = input.rates;
+  let after = [];
+  for unit in input.units {
+    let hunger = max(unit.hunger - rates.hunger, 0);
+    let thirst = max(unit.thirst - rates.thirst, 0);
+    let energy = max(unit.energy - rates.energy, 0);
+    let hp = unit.hp;
+    if hunger == 0 {
+      hp = max(hp - rates.starve, 0);
+    }
+    push(after, {hunger: hunger, thirst: thirst, energy: energy, hp: hp});
+  }
+  return after;
+}

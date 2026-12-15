@@ -1,0 +1,54 @@
+// path cost: breadth-first search on a grid of 0 (free) and 1 (wall), 4 neighbours,
+// from cell 0 (top left) to the last cell (bottom right).
+// input: {w, h, grid: [w * h cells, row by row]}
+// result: the number of steps of the shortest path, or -1 if there is none.
+fn main(input) {
+  let w = input.w;
+  let h = input.h;
+  let grid = input.grid;
+  let cells = w * h;
+  if len(grid) != cells or cells < 1 {
+    return -1;
+  }
+  if grid[0] == 1 or grid[cells - 1] == 1 {
+    return -1;
+  }
+  let dist = list(cells, -1);
+  let queue = list(cells, 0);
+  let head = 0;
+  let tail = 1;
+  dist[0] = 0;
+  while head < tail {
+    let cell = queue[head];
+    head = head + 1;
+    if cell == cells - 1 {
+      return dist[cell];
+    }
+    let x = cell % w;
+    let y = cell / w;
+    let d = dist[cell] + 1;
+    if x > 0 {
+      tail = visit(grid, dist, queue, tail, cell - 1, d);
+    }
+    if x < w - 1 {
+      tail = visit(grid, dist, queue, tail, cell + 1, d);
+    }
+    if y > 0 {
+      tail = visit(grid, dist, queue, tail, cell - w, d);
+    }
+    if y < h - 1 {
+      tail = visit(grid, dist, queue, tail, cell + w, d);
+    }
+  }
+  return -1;
+}
+
+// Puts a free cell not seen before at the end of the queue; returns the new end.
+fn visit(grid, dist, queue, tail, cell, d) {
+  if grid[cell] == 0 and dist[cell] == -1 {
+    dist[cell] = d;
+    queue[tail] = cell;
+    return tail + 1;
+  }
+  return tail;
+}

@@ -23,12 +23,6 @@ runs on a chain of signed commands, a block a second. The World is in its test p
 World"). The player's AI runs their land inside the World through a helper that the AI client
 launches.
 
-## Before stage 3 — the live World keeps its settlers alive
-
-The first change of rules in the live World, through a rules version that takes effect at an
-agreed block: a settler must not starve beside its own fruit bushes. With it, the minor problems
-found while playing the published World (`BACKLOG.md`).
-
 ## Stage 3 — the World is its programs
 
 `docs/DESIGN.md`, "The World is its programs" and "Open-ended inventions" (decided on
@@ -41,8 +35,9 @@ the World as it is:
   writes: documented data shapes, events to wait for, one call for what a routine needs. An
   example routine keeps a land fed and working with no message from the player. Nothing of
   the World changes.
-- **3b. The study of the box.** The language of programs, the fuel meter, the proof of the same
-  result in every browser, the speed. No code; its result is the contract of 3c to 3h.
+- **3b. The study of the box.** Done on 2026-12-15 (`blockchain/study/REPORT.md`): the game's own
+  language, interpreted first, a WebAssembly engine later if needed; everything runs in the box
+  from the first version. The contract is `blockchain/CONTRACT.md`.
 - **3c. The box and the registry.** Programs live in the World's state and every tab runs them
   with fuel. First size: a program of mine, installed by a signed order, acting on my land.
 - **3d. A new thing.** An item, a machine, a building as a program with its recipe, its numbers

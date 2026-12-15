@@ -33,23 +33,11 @@ work on it does not wait for, or block, the game.
 
 ## Order of work
 
-Each step is usable and tested alone. The first is a study, because the choice of the box
-decides whether the rest holds.
-
-1. **The study of the box.** The language of programs and how it is metered; proof of the same
-   result in Node, Chromium and Firefox; how many calls fit in a block of one second. Its result
-   is this folder's contract (`blockchain/CONTRACT.md`).
-2. **The box.** Run a program with fuel; out of fuel is a result, not a crash; nothing outside
-   the box is reachable.
-3. **The registry and calls.** Seed programs, a signed call, blocks, a state every node agrees
-   on. A program of mine, installed by a signed order.
-4. **Proposals and validators.** The draw from the block, the validator interface, signed votes,
-   the count; corrected numbers; with too few validators, a proposal works for its author only.
-5. **A rule of all.** The vote of all active participants, the delay, the activation block; the
-   charter as a program of the registry.
-6. **Review and credits.**
-7. **The game uses it.** Erafaber's chain (`sim/chain.js`) and rules move onto it, one family at
-   a time (`ROADMAP.md`, stage 3).
+The study of the box is done (`blockchain/study/REPORT.md`, 2026-12-15): three prototypes were
+built and attacked, and the maintainer chose the game's own language, interpreted first, with
+everything running in the box from the first version. What is built, in which order and what
+each delivery must prove is in [CONTRACT.md](CONTRACT.md). `blockchain/study/` is evidence: no
+product code imports from it.
 
 ## What is open
 

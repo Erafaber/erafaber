@@ -1,0 +1,21 @@
+// Prints the tables of REPORT.md from results/*.json.   node tables.mjs
+import fs from 'node:fs';
+const E = ['node', 'chromium', 'firefox'];
+const R = Object.fromEntries(E.map((e) => [e, JSON.parse(fs.readFileSync(new URL(`./results/${e}.json`, import.meta.url), 'utf8'))]));
+const n = (x) => (x >= 100 ? Math.round(x).toLocaleString('en-US') : x.toFixed(1));
+console.log(E.map((e) => `${e}: ${R[e].engine}, load ${R[e].load.map((x) => x.toFixed(2)).join(' ')}`).join('\n'));
+console.log('\n| Sample | Status | Fuel | Mem | Digest (first 16 of SHA-256) | Node | Chromium | Firefox |\n|---|---|---|---|---|---|---|---|');
+R.node.digests.forEach((d, i) => console.log(`| ${d.name} | ${d.status} | ${d.fuel} | ${d.mem} | \`${d.digest.slice(0, 16)}\` | ${E.map((e) => { const o = R[e].digests[i]; return o.digest === d.digest && o.fuel === d.fuel ? 'same' : 'DIFFERENT'; }).join(' | ')} |`));
+const hs = R.node.hostile;
+const same = hs.filter((h, i) => E.every((e) => R[e].hostile[i].digest === h.digest && R[e].hostile[i].fuel === h.fuel && R[e].hostile[i].status === h.status)).length;
+console.log(`\nP5: ${hs.length} rows, identical in the three engines: ${same}; as expected: ${hs.filter((h) => h.status === h.expect).length}`);
+console.log('\n| Attempt | What happened | Fuel | Detail |\n|---|---|---|---|');
+for (const h of hs) console.log(`| ${h.name} | ${h.status} | ${h.fuel} | ${h.detail.replace(/\|/g, '\\|').slice(0, 90)} |`);
+console.log('\n| Sample | Fuel per call | ' + E.map((e) => `${e} calls/s`).join(' | ') + ' | ' + E.map((e) => `${e} fuel/s`).join(' | ') + ' |\n|---|---|---|---|---|---|---|---|');
+R.node.bench.forEach((b, i) => console.log(`| ${b.name} | ${b.fuel} | ${E.map((e) => (R[e].bench[i].boxCallsPerSec ? n(R[e].bench[i].boxCallsPerSec) : '-')).join(' | ')} | ${E.map((e) => n(R[e].bench[i].fuelPerSec)).join(' | ')} |`));
+console.log('\n| Sample | ' + E.map((e) => `${e} plain JS calls/s (logic + JSON text) | ${e} overhead | ${e} overhead, logic only`).join(' | ') + ' |\n|---|---|---|---|---|---|---|---|---|---|');
+R.node.bench.forEach((b, i) => { if (b.overhead) console.log(`| ${b.name} | ${E.map((e) => { const x = R[e].bench[i]; return `${n(x.plainCallsPerSec)} | ${n(x.overhead)}x | ${n(x.overheadLogicOnly)}x`; }).join(' | ')} |`); });
+console.log('\n| Sample | ' + E.map((e) => `${e} compiles/s`).join(' | ') + ' |\n|---|---|---|---|');
+R.node.bench.forEach((b, i) => { if (b.compilesPerSec) console.log(`| ${b.name} | ${E.map((e) => n(R[e].bench[i].compilesPerSec)).join(' | ')} |`); });
+console.log('\nhost stack:'); for (const e of E) console.log(e, JSON.stringify(R[e].hostStack));
+console.log('\nrealm:'); for (const e of E) console.log(e, JSON.stringify(R[e].realm, null, 1));

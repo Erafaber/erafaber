@@ -1,0 +1,49 @@
+// market trade (candidate A, "Era"), written from ../../own-language/LANGUAGE.md alone.
+// input: {seller: {stock, coins}, buyer: {stock, coins}, goods: {item: count}, price}
+// The seller gives `goods` to the buyer and the buyer pays `price` coins to the seller, but only
+// if the seller holds every item and the buyer holds the coins. Returns the two parties after the
+// trade, or a refusal that says what is missing. Nothing else is touched.
+fn main(input) {
+  let seller = input.seller;
+  let buyer = input.buyer;
+  let goods = input.goods;
+  let price = input.price;
+  if price < 0 {
+    return {ok: false, reason: "price"};
+  }
+  let missing = {};
+  for item, count in goods {
+    if count < 1 {
+      return {ok: false, reason: "count", item: item};
+    }
+    let have = get(seller.stock, item, 0);
+    if have < count {
+      missing[item] = count - have;
+    }
+  }
+  if len(missing) > 0 {
+    return {ok: false, reason: "seller lacks goods", missing: missing};
+  }
+  if buyer.coins < price {
+    return {ok: false, reason: "buyer lacks coins", short: price - buyer.coins};
+  }
+  let sellerStock = copy(seller.stock);
+  let buyerStock = copy(buyer.stock);
+  for item, count in goods {
+    sellerStock[item] = sellerStock[item] - count;
+    buyerStock[item] = get(buyerStock, item, 0) + count;
+  }
+  return {
+    ok: true,
+    seller: {stock: sellerStock, coins: seller.coins + price},
+    buyer: {stock: buyerStock, coins: buyer.coins - price}
+  };
+}
+
+fn copy(r) {
+  let out = {};
+  for key, value in r {
+    out[key] = value;
+  }
+  return out;
+}

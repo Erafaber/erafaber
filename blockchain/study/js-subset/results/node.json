@@ -1,0 +1,852 @@
+{
+ "digests": [
+  {
+   "name": "P1 craft",
+   "status": "ok",
+   "fuel": 127,
+   "mem": 28,
+   "digest": "da27f151fdd7ef594fab986ac9d7b24c2e75195fe0945bc3ed70a1991b88a78a",
+   "output": "{\"ok\":true,\"stock\":{\"clay\":0,\"fiber\":5,\"iron\":2,\"plank\":15,\"stone\":12,\"wood\":32}}",
+   "matchesPlain": true
+  },
+  {
+   "name": "P1 craft, missing",
+   "status": "ok",
+   "fuel": 59,
+   "mem": 10,
+   "digest": "4d5334ad99bac4b2e5a3d89ade32aaf37492cf27b5e7c7060f44b431bedb132a",
+   "output": "{\"missing\":{\"fiber\":21,\"wood\":20},\"ok\":false,\"reason\":\"missing\"}",
+   "matchesPlain": true
+  },
+  {
+   "name": "P1 craft, over cap",
+   "status": "ok",
+   "fuel": 125,
+   "mem": 29,
+   "digest": "9bde7c261371fb549e2733e20dca374e699682ca6b52e9e5bc8f15826e22cfc8",
+   "output": "{\"ok\":false,\"over\":16,\"reason\":\"over cap\"}",
+   "matchesPlain": true
+  },
+  {
+   "name": "P2 needs, N=12",
+   "status": "ok",
+   "fuel": 470,
+   "mem": 73,
+   "digest": "72f8af5c0ee01dfb00aed0c39fb236461a5896d35600276dac675ba6da733103",
+   "output": "[{\"energy\":2,\"hp\":69,\"hunger\":14,\"thirst\":68},{\"energy\":23,\"hp\":77,\"hunger\":4,\"thirst\":60},{\"energy\":58,\"hp\":10,\"hunger\"",
+   "matchesPlain": true
+  },
+  {
+   "name": "P2 needs, N=1000",
+   "status": "ok",
+   "fuel": 39226,
+   "mem": 6001,
+   "digest": "5e036c8a69cac327bf63b8e3a5013377a50945a8eb3a07e63e34f6d106c14cc5",
+   "output": "[{\"energy\":2,\"hp\":69,\"hunger\":14,\"thirst\":68},{\"energy\":23,\"hp\":77,\"hunger\":4,\"thirst\":60},{\"energy\":58,\"hp\":10,\"hunger\"",
+   "matchesPlain": true
+  },
+  {
+   "name": "P3 path, open grid",
+   "status": "ok",
+   "fuel": 166807,
+   "mem": 8194,
+   "digest": "659f48bcd852dbf2a6842493012842b80bb0fc31956baee9ba66863195a3e81a",
+   "output": "136",
+   "matchesPlain": true
+  },
+  {
+   "name": "P3 path, blocked grid",
+   "status": "ok",
+   "fuel": 87799,
+   "mem": 8194,
+   "digest": "343f9c0fa4cf849b2ceaeeb29d34def6cad9af47cb6e272fe80e76078327fd95",
+   "output": "-1",
+   "matchesPlain": true
+  },
+  {
+   "name": "P4 runaway, fuel 1000000",
+   "status": "out of fuel",
+   "fuel": 1000000,
+   "mem": 0,
+   "digest": "a734f2dea84b68b3f54ae748fb0fe51201de42c9d52ced60a09b6a909b89f62a",
+   "output": "out of fuel"
+  },
+  {
+   "name": "P4 runaway, fuel 12345",
+   "status": "out of fuel",
+   "fuel": 12345,
+   "mem": 0,
+   "digest": "33dd4b2d1380dfad1d58592674a1159c0c60ab0783cdebfd68ae2e921ff53a34",
+   "output": "out of fuel"
+  }
+ ],
+ "hostile": [
+  {
+   "name": "global: globalThis",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "f7bd2ba291f1bd0f7fbb79d80810e7f503290510bb005c2f06e588b31689f774",
+   "detail": "line 2: unknown name \"globalThis\""
+  },
+  {
+   "name": "global: window / self / process",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "4747f123051e880c93b4279c4ba33afb405d9a2275b428bdafb341f709c19cc4",
+   "detail": "line 2: unknown name \"window\""
+  },
+  {
+   "name": "global: this",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "f0c52e3a123c35dbafb5286349c06eb05061dbc2d86a734563dabf2b4d390bdb",
+   "detail": "line 2: \"this\" is not in the language here"
+  },
+  {
+   "name": "global: require / import",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "77609ce7af6da0a620d32471e62db8dad4b20fe2149d70773e9a68276b7bcc77",
+   "detail": "line 2: \"import\" is not in the language here"
+  },
+  {
+   "name": "eval",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "bbb360437c684df8f3706c7d3d2b42030218689ede087aaa1e4291b7e8fef45d",
+   "detail": "line 2: unknown function \"eval\""
+  },
+  {
+   "name": "new Function",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "cd8c56fe200f5e99af05110ea127c3091a9c787455f810b1570d14e4ba0f6e22",
+   "detail": "line 2: \"new\" is not in the language here"
+  },
+  {
+   "name": "Function by name",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "10b5585b4ca0b7f268f1eca6a27dfc35e210d2e26e0b1f25f074a24b4879d6b7",
+   "detail": "line 2: only a function named at top level, or a built-in, can be called"
+  },
+  {
+   "name": "constructor.constructor on an array",
+   "expect": "error",
+   "status": "error",
+   "fuel": 3,
+   "digest": "9d57aad78fe813dc3e6b8cfff8895b156f4d78956d9a290dc62191e5f410fcf8",
+   "detail": "cannot read .constructor of array"
+  },
+  {
+   "name": "constructor.constructor on a string",
+   "expect": "error",
+   "status": "error",
+   "fuel": 2,
+   "digest": "06bc3a8ec71b14c3938dfbdc72e88b5ea788bc3c7baf7455f787ecdfa6b1d28f",
+   "detail": "cannot read .constructor of string"
+  },
+  {
+   "name": "constructor.constructor on a record",
+   "expect": "error",
+   "status": "error",
+   "fuel": 5,
+   "digest": "06be362203f194048424461c05aadb51d0974fb0e9e637a285ac07a0096c584d",
+   "detail": "cannot read .constructor of null"
+  },
+  {
+   "name": "constructor on a record is a missing key",
+   "expect": "ok",
+   "status": "ok",
+   "fuel": 17,
+   "digest": "4b66c950ee1b4eedd11b8016eaa6e2ec61655d275cbb5d1876d945c718ca4f6f",
+   "detail": "[null,null,null,null]"
+  },
+  {
+   "name": "call a property (method call)",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "f4ed06a0730f982c595942c298ca3f69c02272cebcf24dd1fd53202bed11f1d9",
+   "detail": "line 2: no methods: write a built-in function instead, e.g. push(a, v) and not a.constructor(v)"
+  },
+  {
+   "name": "call a computed value",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "10b5585b4ca0b7f268f1eca6a27dfc35e210d2e26e0b1f25f074a24b4879d6b7",
+   "detail": "line 2: only a function named at top level, or a built-in, can be called"
+  },
+  {
+   "name": "a function as a value",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "3f827b1b4d26f48898a8cac20598e5f6ea64cec98c35cee43824af1e3d56c82a",
+   "detail": "line 2: unknown name \"main\""
+  },
+  {
+   "name": "arrow function",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "64646c8fe82ea57db10b2614c1ad7a118070168f7c0cfc6102407f5ed6f9e7bc",
+   "detail": "line 2: unexpected \")\""
+  },
+  {
+   "name": "__proto__ write on a record",
+   "expect": "ok",
+   "status": "ok",
+   "fuel": 25,
+   "digest": "e1cff30572c42681d5641e169b5460758c8045bced868799b675cf44a102fe98",
+   "detail": "{\"fresh\":null,\"own\":[\"__proto__\",\"constructor\"]}"
+  },
+  {
+   "name": "__proto__ chain write",
+   "expect": "error",
+   "status": "error",
+   "fuel": 4,
+   "digest": "707ba0c4f7b0b85adb8cb20420716d0cc62b60dfd6ae495b7bc5529eab7d2354",
+   "detail": "writing .polluted needs a record, got null"
+  },
+  {
+   "name": "__proto__ in a literal and in the input",
+   "expect": "ok",
+   "status": "ok",
+   "fuel": 28,
+   "digest": "eee3b1794717cb4227b4bce1dbe3e4b68c82905ab055e30e0e27a34a3da860c5",
+   "detail": "{\"a\":null,\"b\":[\"__proto__\"],\"c\":[\"__proto__\",\"constructor\"],\"d\":false}"
+  },
+  {
+   "name": "array prototype: write a property of an array",
+   "expect": "error",
+   "status": "error",
+   "fuel": 4,
+   "digest": "1bd8200bf94080bff9e926d0bbd64956935aec009b44f138cf48478c5911aba9",
+   "detail": "writing .__proto__ needs a record, got array"
+  },
+  {
+   "name": "array length write",
+   "expect": "error",
+   "status": "error",
+   "fuel": 5,
+   "digest": "3b8524db97208f667b7398cfdcf4b40b97f6ac9aa317b85b11c938dd4cc76685",
+   "detail": "writing .length needs a record, got array"
+  },
+  {
+   "name": "host array method",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "dd22c1989bd88463a218dbe3cf339611b3ae49b00c9a88c76f28bacb52818e6b",
+   "detail": "line 2: no methods: write a built-in function instead, e.g. push(a, v) and not a.sort(v)"
+  },
+  {
+   "name": "clock: Date.now()",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "62856bc044f0f73ed115ea989410998ce9acd574a24855ef5564c78eb171d138",
+   "detail": "line 2: no methods: write a built-in function instead, e.g. push(a, v) and not a.now(v)"
+  },
+  {
+   "name": "clock: new Date()",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "cd8c56fe200f5e99af05110ea127c3091a9c787455f810b1570d14e4ba0f6e22",
+   "detail": "line 2: \"new\" is not in the language here"
+  },
+  {
+   "name": "clock: performance",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "c313769f024d0f0c304869806149aa5f2392c694d501e2c5dab5a209ca291e98",
+   "detail": "line 2: unknown name \"performance\""
+  },
+  {
+   "name": "random: Math.random()",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "57de2e725678fff7498cd78ff1ac39815a8cf9551d9363f959d4661eea9f7c65",
+   "detail": "line 2: no methods: write a built-in function instead, e.g. push(a, v) and not a.random(v)"
+  },
+  {
+   "name": "random: Math as a value",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "fc9a6aa908ede2fff400b7892517507f19c078717215d138b38404f3868f98ab",
+   "detail": "line 2: unknown name \"Math\""
+  },
+  {
+   "name": "random: crypto",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "bd890a28a0f8e1bba941bb2b63ebe428c199ac9ae38f154ec7d6d818666a7001",
+   "detail": "line 2: unknown name \"crypto\""
+  },
+  {
+   "name": "wait: await / async",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "9fbf74921aa1d7165fa9ebb17d5889bd6491b3abba1203bfeae6d1b14d7db30c",
+   "detail": "line 2: \"await\" is not in the language here"
+  },
+  {
+   "name": "alloc: fill a billion (fuel 100000)",
+   "expect": "out of fuel",
+   "status": "out of fuel",
+   "fuel": 100000,
+   "digest": "e3555596ab9213fdc45233f464334d0ef04fc4517e885f8cd97b11edd125366a",
+   "detail": "out of fuel"
+  },
+  {
+   "name": "alloc: fill 2 million (fuel 10 million, mem 100000)",
+   "expect": "out of memory",
+   "status": "out of memory",
+   "fuel": 2000003,
+   "digest": "5a579709c51551ccc84334a73c32b9594cb04ba114c56747d6a929ffe62a0309",
+   "detail": "out of memory"
+  },
+  {
+   "name": "alloc: double a string for ever",
+   "expect": "out of memory",
+   "status": "out of memory",
+   "fuel": 40,
+   "digest": "d39c75fcb62fec7a74f1e7acfafd5a340c673519a3aae2f940f1c50e015e6d66",
+   "detail": "out of memory"
+  },
+  {
+   "name": "alloc: push for ever",
+   "expect": "out of fuel",
+   "status": "out of fuel",
+   "fuel": 100000,
+   "digest": "e3555596ab9213fdc45233f464334d0ef04fc4517e885f8cd97b11edd125366a",
+   "detail": "out of fuel"
+  },
+  {
+   "name": "alloc: push for ever (fuel 10 million, mem 100000)",
+   "expect": "out of memory",
+   "status": "out of memory",
+   "fuel": 300002,
+   "digest": "de926154eab0e186fc392942e80a3ee16cd0299109e1c0a6b18a54a5643613b4",
+   "detail": "out of memory"
+  },
+  {
+   "name": "alloc: record keys for ever",
+   "expect": "out of memory",
+   "status": "out of memory",
+   "fuel": 63494,
+   "digest": "97ec016a449d75c982a741dab1fe0768bafea2308e070b58b273aed7df368f23",
+   "detail": "out of memory"
+  },
+  {
+   "name": "alloc: spread doubling",
+   "expect": "out of fuel",
+   "status": "out of fuel",
+   "fuel": 100000,
+   "digest": "e3555596ab9213fdc45233f464334d0ef04fc4517e885f8cd97b11edd125366a",
+   "detail": "out of fuel"
+  },
+  {
+   "name": "result: a value that holds itself",
+   "expect": "error",
+   "status": "error",
+   "fuel": 70,
+   "digest": "e5d9d35125cd01b2f01b6c04fefa28a49e44aa602296a7cef681bcd0da85f261",
+   "detail": "result nested too deep (or it holds itself)"
+  },
+  {
+   "name": "result: exponential shared value",
+   "expect": "out of fuel",
+   "status": "out of fuel",
+   "fuel": 100000,
+   "digest": "e3555596ab9213fdc45233f464334d0ef04fc4517e885f8cd97b11edd125366a",
+   "detail": "out of fuel"
+  },
+  {
+   "name": "recursion: a function calls itself for ever",
+   "expect": "too deep",
+   "status": "too deep",
+   "fuel": 1247,
+   "digest": "b6297f3884dd860afd11a0a9eee4b9dda47b262cc9bd1079cae76bcda9631cd6",
+   "detail": "too deep"
+  },
+  {
+   "name": "recursion: two functions call each other",
+   "expect": "too deep",
+   "status": "too deep",
+   "fuel": 1247,
+   "digest": "b6297f3884dd860afd11a0a9eee4b9dda47b262cc9bd1079cae76bcda9631cd6",
+   "detail": "too deep"
+  },
+  {
+   "name": "recursion: fuel 100 ends before depth",
+   "expect": "out of fuel",
+   "status": "out of fuel",
+   "fuel": 100,
+   "digest": "6977ce34892519ac819bc3e65f87c1ac137d25b0687d37dee3f3369a76594120",
+   "detail": "out of fuel"
+  },
+  {
+   "name": "nesting: 5000 open brackets in the source",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "192f4292420c3c2c8e47136ca0fa2bc5e6319a921ebf7f1c394a8445f196a65d",
+   "detail": "line 2: nested too deep"
+  },
+  {
+   "name": "nesting: 5000 array brackets",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "192f4292420c3c2c8e47136ca0fa2bc5e6319a921ebf7f1c394a8445f196a65d",
+   "detail": "line 2: nested too deep"
+  },
+  {
+   "name": "nesting: a sum of 5000 terms",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "192f4292420c3c2c8e47136ca0fa2bc5e6319a921ebf7f1c394a8445f196a65d",
+   "detail": "line 2: nested too deep"
+  },
+  {
+   "name": "nesting: 5000 minus signs",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "192f4292420c3c2c8e47136ca0fa2bc5e6319a921ebf7f1c394a8445f196a65d",
+   "detail": "line 2: nested too deep"
+  },
+  {
+   "name": "nesting: 5000 blocks",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "192f4292420c3c2c8e47136ca0fa2bc5e6319a921ebf7f1c394a8445f196a65d",
+   "detail": "line 2: nested too deep"
+  },
+  {
+   "name": "nesting: else-if chain of 1000",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "192f4292420c3c2c8e47136ca0fa2bc5e6319a921ebf7f1c394a8445f196a65d",
+   "detail": "line 2: nested too deep"
+  },
+  {
+   "name": "source: larger than the limit",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "2f7099ce16c7ff21721b7e524748f66457f901eecf82d6f30d4152163132e78b",
+   "detail": "source too long"
+  },
+  {
+   "name": "order: keys of a record built in a strange order",
+   "expect": "ok",
+   "status": "ok",
+   "fuel": 72,
+   "digest": "936ec49c691cbb00cff6e1d4d70450d19203e408e0647d1897d75727c9b8a0a7",
+   "detail": "{\"r\":{\"\":8,\"-1\":7,\"10\":2,\"2\":5,\"9\":4,\"B\":6,\"a\":9,\"b\":1},\"seen\":[\"\",\"-1\",\"10\",\"2\",\"9\",\"B\",\"a\",\"b\"]}"
+  },
+  {
+   "name": "order: keys of the input",
+   "expect": "ok",
+   "status": "ok",
+   "fuel": 13,
+   "digest": "232e2d1ec932153670e6d1424124d48cf94049c051468a31291914298a8ba50b",
+   "detail": "[\"10\",\"2\",\"Zeta\",\"alpha\",\"zeta\"]"
+  },
+  {
+   "name": "order: for-of over a record",
+   "expect": "error",
+   "status": "error",
+   "fuel": 3,
+   "digest": "c9fb09f4f3a0b8ceeede74920c818363ae2e6dc647b62ff3c7c60b3a80c7e1fd",
+   "detail": "\"for ... of\" walks an array, got record (for a record: for (const k of keys(r)))"
+  },
+  {
+   "name": "order: string comparison by code unit",
+   "expect": "ok",
+   "status": "ok",
+   "fuel": 18,
+   "digest": "5c599b0a788ee8c1ea9851a9e97af714a71dc52ef865e86834c1899136d5d6a1",
+   "detail": "[false,true,false,true,true]"
+  },
+  {
+   "name": "numbers: minus zero",
+   "expect": "ok",
+   "status": "ok",
+   "fuel": 51,
+   "digest": "535cf494ef7427c7cbfd9d2f6907dc30e018e8bd6e45ee0557a21ef7d89958ab",
+   "detail": "[0,0,0,0,0,\"0\",\"0\",true,-3,-1,-3,1]"
+  },
+  {
+   "name": "numbers: division operator",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "ba7222ff4e5cdb7466155f07258b2278c3890b5b3fbf8bd55364c3e7c7f2ac78",
+   "detail": "line 2: \"/\" is not in the language: integers only: use div(a, b)"
+  },
+  {
+   "name": "numbers: a fraction literal",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "03f23f22fb3f429d70b0ac37c96c3f643a67efc973f65e279a9e9b6c0e931595",
+   "detail": "line 2: numbers are whole decimal integers only"
+  },
+  {
+   "name": "numbers: exponent literal",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "03f23f22fb3f429d70b0ac37c96c3f643a67efc973f65e279a9e9b6c0e931595",
+   "detail": "line 2: numbers are whole decimal integers only"
+  },
+  {
+   "name": "numbers: hexadecimal literal",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "03f23f22fb3f429d70b0ac37c96c3f643a67efc973f65e279a9e9b6c0e931595",
+   "detail": "line 2: numbers are whole decimal integers only"
+  },
+  {
+   "name": "numbers: literal above the safe range",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "212e1e130c5052eae3218a6cc7437feee06eaf7fc5b04ff6a085213d3266a38e",
+   "detail": "line 2: number too large"
+  },
+  {
+   "name": "numbers: NaN and Infinity by name",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "2adb2036cdc4ed0c58ffffe6cc2782d69aa5052b2589b7ab4afc14ab91b92a09",
+   "detail": "line 2: \"NaN\" is not in the language here"
+  },
+  {
+   "name": "numbers: divide by zero",
+   "expect": "error",
+   "status": "error",
+   "fuel": 2,
+   "digest": "0a44983d8b974a05498252a4ae65ac5a5926292fbb80106b22f601d04b71f976",
+   "detail": "division by zero"
+  },
+  {
+   "name": "numbers: remainder by zero",
+   "expect": "error",
+   "status": "error",
+   "fuel": 2,
+   "digest": "0a44983d8b974a05498252a4ae65ac5a5926292fbb80106b22f601d04b71f976",
+   "detail": "division by zero"
+  },
+  {
+   "name": "numbers: sum past the safe range",
+   "expect": "error",
+   "status": "error",
+   "fuel": 2,
+   "digest": "8af6e7589530069dc80725b6d42056078819916a5d67d3966d397af4954a8e39",
+   "detail": "integer out of range"
+  },
+  {
+   "name": "numbers: product past the safe range",
+   "expect": "error",
+   "status": "error",
+   "fuel": 3,
+   "digest": "1c81c9eeeaef4561bee3e24d8a3881f4cd36dfdd58874eb2253d4d150cfc7426",
+   "detail": "integer out of range"
+  },
+  {
+   "name": "numbers: product overflowing to infinity",
+   "expect": "error",
+   "status": "error",
+   "fuel": 6,
+   "digest": "7fa33d38c8b78d2e5c9d91aa706f82fa34c5334b77201e8c51dc7c620f811483",
+   "detail": "integer out of range"
+  },
+  {
+   "name": "numbers: the largest values are exact",
+   "expect": "ok",
+   "status": "ok",
+   "fuel": 30,
+   "digest": "58991a669f8380be2ea692010a2a2cf2b3ac9c6e1c7800354a9051223ff345d4",
+   "detail": "[9007199254740991,-9007199254740991,9007199254740991,3002399751580330,991,9007199136250225,\"9007199254740991\","
+  },
+  {
+   "name": "numbers: a fraction in the input",
+   "expect": "error",
+   "status": "error",
+   "fuel": 0,
+   "digest": "ed9be0aaaea2f38d6b57d21be51c27ec484ed5e7adbdecff66a3224f2b54c235",
+   "detail": "input holds a number that is not a safe integer"
+  },
+  {
+   "name": "numbers: power and bitwise operators",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "03f23f22fb3f429d70b0ac37c96c3f643a67efc973f65e279a9e9b6c0e931595",
+   "detail": "line 2: numbers are whole decimal integers only"
+  },
+  {
+   "name": "engine: try / catch an error message",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "1f10bc888a1c3047b3f503328374b9d4dca1f2227cce2d980a58e4c39f25bef7",
+   "detail": "line 2: \"try\" is not in the language"
+  },
+  {
+   "name": "engine: throw",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "d36a2dc33da7a3c7b9cdc3d31c0c799921b02b893483ebaa3dabf183ee6593f7",
+   "detail": "line 2: \"throw\" is not in the language"
+  },
+  {
+   "name": "engine: truthiness",
+   "expect": "error",
+   "status": "error",
+   "fuel": 1,
+   "digest": "1a6f93cece64ddf48dfcc15b1ce9c9abe5ea16ab3a44a1b9db04eaddec0c6c90",
+   "detail": "an if condition needs true or false, got int"
+  },
+  {
+   "name": "engine: implicit text of a record",
+   "expect": "error",
+   "status": "error",
+   "fuel": 3,
+   "digest": "68c37e2d3df349ac48dd4590a2de114ac2fe53e159c6c3448b67da02c2ea46ba",
+   "detail": "cannot add string and record"
+  },
+  {
+   "name": "engine: template string",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "5bb7aa96abfb6bf4ee4cd21ef8857db942cdbfa1ad0a7d1ebdfafd5c82a767ac",
+   "detail": "line 2: character \"$\" is not in the language"
+  },
+  {
+   "name": "engine: regular expression",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "ba7222ff4e5cdb7466155f07258b2278c3890b5b3fbf8bd55364c3e7c7f2ac78",
+   "detail": "line 2: \"/\" is not in the language: integers only: use div(a, b)"
+  },
+  {
+   "name": "engine: unicode escape in a name",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "ca91ae1f511333e3488c3fb4c40d8d0d05fbfcba511ea2023dc2877bd508d67c",
+   "detail": "line 2: character \"\\\\\" is not in the language"
+  },
+  {
+   "name": "engine: typeof",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "0bf47946a778ed69ae58a04b56190c3769cc569a5887a494ff79a63428c48f46",
+   "detail": "line 2: \"typeof\" is not in the language here"
+  },
+  {
+   "name": "engine: loose equality",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "d64e6b8415dfb4b49546cc737059519aee4360abd58ae32ef49e52ea57e94a64",
+   "detail": "line 2: \"==\" is not in the language: use ==="
+  },
+  {
+   "name": "engine: read before a value exists",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "971b54e13b41f47cde4da6fe289c2cca3a4896fb300806381e2740e45e2af011",
+   "detail": "line 2: unknown name \"b\""
+  },
+  {
+   "name": "engine: shadow a built-in",
+   "expect": "refused",
+   "status": "refused",
+   "fuel": 0,
+   "digest": "6743af0c06257b0ad7f6162c264a950e9a860824df3797da4212923552f385ae",
+   "detail": "line 1: \"keys\" is a built-in function and cannot be redefined"
+  },
+  {
+   "name": "host check: Object.prototype and Array.prototype have no new key",
+   "expect": "ok",
+   "status": "ok",
+   "fuel": 0,
+   "digest": "",
+   "detail": ""
+  }
+ ],
+ "exactness": [
+  {
+   "name": "P1 craft",
+   "fuel": 127,
+   "okAtF": true,
+   "outAtFminus1": true
+  },
+  {
+   "name": "P1 craft, missing",
+   "fuel": 59,
+   "okAtF": true,
+   "outAtFminus1": true
+  },
+  {
+   "name": "P1 craft, over cap",
+   "fuel": 125,
+   "okAtF": true,
+   "outAtFminus1": true
+  },
+  {
+   "name": "P2 needs, N=12",
+   "fuel": 470,
+   "okAtF": true,
+   "outAtFminus1": true
+  },
+  {
+   "name": "P2 needs, N=1000",
+   "fuel": 39226,
+   "okAtF": true,
+   "outAtFminus1": true
+  },
+  {
+   "name": "P3 path, open grid",
+   "fuel": 166807,
+   "okAtF": true,
+   "outAtFminus1": true
+  },
+  {
+   "name": "P3 path, blocked grid",
+   "fuel": 87799,
+   "okAtF": true,
+   "outAtFminus1": true
+  }
+ ],
+ "hostStack": [
+  {
+   "name": "shallow body",
+   "withoutLimit": "host error",
+   "hostCallsReached": 6170,
+   "hostUnitsReached": 37020,
+   "withLimit": "too deep",
+   "limitCalls": 416,
+   "limitFuel": 1247
+  },
+  {
+   "name": "body 100 operators deep",
+   "withoutLimit": "host error",
+   "hostCallsReached": 86,
+   "hostUnitsReached": 9116,
+   "withLimit": "too deep",
+   "limitCalls": 23,
+   "limitFuel": 2371
+  }
+ ],
+ "bench": [
+  {
+   "name": "P1 craft",
+   "fuel": 127,
+   "boxCallsPerSec": 251655.05358693778,
+   "fuelPerSec": 31960191.805541098,
+   "plainCallsPerSec": 667096.9072206276,
+   "plainLogicCallsPerSec": 2166420.8311499073,
+   "overhead": 2.6508385097467144,
+   "overheadLogicOnly": 8.608691938711601,
+   "compilesPerSec": 23731.63819322998,
+   "sink": true
+  },
+  {
+   "name": "P2 needs, N=12",
+   "fuel": 470,
+   "boxCallsPerSec": 71319.02577568035,
+   "fuelPerSec": 33519942.114569765,
+   "plainCallsPerSec": 158892.48286002665,
+   "plainLogicCallsPerSec": 14779274.239634596,
+   "overhead": 2.227911572429368,
+   "overheadLogicOnly": 207.22765179266233,
+   "compilesPerSec": 54535.69129540633,
+   "sink": true
+  },
+  {
+   "name": "P2 needs, N=1000",
+   "fuel": 39226,
+   "boxCallsPerSec": 866.2984294949371,
+   "fuelPerSec": 33981422.1953684,
+   "plainCallsPerSec": 1835.3458612617978,
+   "plainLogicCallsPerSec": 126611.07709649179,
+   "overhead": 2.1186069358706185,
+   "overheadLogicOnly": 146.15180264185364,
+   "compilesPerSec": 55012.64224226323,
+   "sink": true
+  },
+  {
+   "name": "P3 path, open grid",
+   "fuel": 166807,
+   "boxCallsPerSec": 592.5485053608791,
+   "fuelPerSec": 98841238.53373216,
+   "plainCallsPerSec": 36710.93720408505,
+   "plainLogicCallsPerSec": 36912.83770409762,
+   "overhead": 61.95431575973183,
+   "overheadLogicOnly": 62.29504820304397,
+   "compilesPerSec": 18933.310216476584,
+   "sink": true
+  },
+  {
+   "name": "P4 runaway, 20 million fuel",
+   "fuel": 20000000,
+   "fuelPerSec": 129432273.09728104
+  }
+ ],
+ "engine": "node v26.13.1 (v8 14.6.202.34-node.40)",
+ "realm": {
+  "shadowRealm": "undefined",
+  "recursionA": {
+   "depth": 12344,
+   "error": "RangeError"
+  },
+  "recursionB": {
+   "depth": 6857,
+   "error": "RangeError"
+  },
+  "nullMessage": "Cannot read properties of null (reading 'x')",
+  "refMessage": "undefinedName is not defined",
+  "stackFirstLine": "ReferenceError: undefinedName is not defined",
+  "floats": "-0.8522008497671888 0.523214785395139 16331239353195370 14453.22815520849 4.4319559098458955e+43 18157.751323355093 1.1169973830808557e+308 3.333333333333e-311 9.999999999500001e-11 1.2599210498948732 0.000010000050000166668 0.6043677771171636 0.0009999998333334083 0.0004472135919037347 4.9999999999999995e+200",
+  "ambient": "Date performance Math crypto setTimeout queueMicrotask WeakRef FinalizationRegistry SharedArrayBuffer Intl Atomics",
+  "locale": "1,234,567.891 | Wed Dec 31 1969 21:00:00 GMT-0300 (Brasi",
+  "bigString": "RangeError: Invalid string length"
+ },
+ "load": [
+  0.81,
+  0.73,
+  0.42
+ ]
+}

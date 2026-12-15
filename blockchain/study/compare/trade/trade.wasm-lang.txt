@@ -1,0 +1,48 @@
+// market trade (candidate B, the language compiled to WebAssembly), written from ../../wasm/LANGUAGE.md alone.
+// input: {seller: {stock, coins}, buyer: {stock, coins}, goods: {item: count}, price}
+// The seller gives `goods` to the buyer and the buyer pays `price` coins to the seller, but only
+// if the seller holds every item and the buyer holds the coins. Returns the two parties after the
+// trade, or a refusal that says what is missing. ok is 1 or 0: the language has no booleans.
+fn copy(r) {
+  var out = {};
+  var ks = keys(r);
+  var i = 0;
+  while (i < len(ks)) { out[ks[i]] = r[ks[i]]; i = i + 1; }
+  return out;
+}
+fn main(inp) {
+  var seller = inp.seller;
+  var buyer = inp.buyer;
+  var goods = inp.goods;
+  var price = inp.price;
+  if (price < 0) { return {ok: 0, reason: "price"}; }
+  var missing = {};
+  var ks = keys(goods);
+  var i = 0;
+  while (i < len(ks)) {
+    var item = ks[i];
+    var count = goods[item];
+    if (count < 1) { return {ok: 0, reason: "count", item: item}; }
+    var have = 0;
+    if (has(seller.stock, item)) { have = seller.stock[item]; }
+    if (have < count) { missing[item] = count - have; }
+    i = i + 1;
+  }
+  if (len(missing) > 0) { return {ok: 0, reason: "seller lacks goods", missing: missing}; }
+  if (buyer.coins < price) { return {ok: 0, reason: "buyer lacks coins", short: price - buyer.coins}; }
+  var sellerStock = copy(seller.stock);
+  var buyerStock = copy(buyer.stock);
+  i = 0;
+  while (i < len(ks)) {
+    item = ks[i];
+    count = goods[item];
+    sellerStock[item] = sellerStock[item] - count;
+    if (has(buyerStock, item)) { buyerStock[item] = buyerStock[item] + count; } else { buyerStock[item] = count; }
+    i = i + 1;
+  }
+  return {
+    ok: 1,
+    seller: {stock: sellerStock, coins: seller.coins + price},
+    buyer: {stock: buyerStock, coins: buyer.coins - price}
+  };
+}

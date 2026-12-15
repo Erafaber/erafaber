@@ -542,6 +542,10 @@ found while verifying go here too (see CONTRIBUTING.md).
 
 ## From playing the published World (2026-12-15)
 
+Taken off the queue by the maintainer on 2026-12-15: today's rules are to become programs of the
+registry (`docs/DESIGN.md`, "The World is its programs"), so no rules version is planned for the
+first entry. The test World keeps this fault until then.
+
 - **A land starves beside its own fruit bushes.** The maintainer's land, run through the AI helper: three
   settlers were ordered to gather wood, stone and fiber and left for some hours. The stockpile filled
   (190 of 190) with materials, food went from 38 to 0, and the settlers died (12 losses in `stats`),

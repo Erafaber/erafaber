@@ -1,0 +1,47 @@
+// craft: turns the recipe's inputs into its outputs, `times` times, if the stock allows it.
+// input: {stock: {item: count}, recipe: {in: {item: count}, out: {item: count}}, times, cap}
+// result: {ok: true, stock: the new stock}
+//      or {ok: false, reason: "times" | "missing" | "cap", ...}
+fn main(input) {
+  let stock = input.stock;
+  let recipe = input.recipe;
+  let times = input.times;
+  if times < 1 {
+    return {ok: false, reason: "times"};
+  }
+
+  // Every input must be in stock, `times` over. Name everything that is short.
+  let missing = {};
+  for item, count in recipe.in {
+    let need = count * times;
+    let have = get(stock, item, 0);
+    if have < need {
+      missing[item] = need - have;
+    }
+  }
+  if len(missing) > 0 {
+    return {ok: false, reason: "missing", missing: missing};
+  }
+
+  // The new stock: a copy, minus the inputs, plus the outputs.
+  let next = {};
+  for item, count in stock {
+    next[item] = count;
+  }
+  for item, count in recipe.in {
+    next[item] = next[item] - count * times;
+  }
+  for item, count in recipe.out {
+    next[item] = get(next, item, 0) + count * times;
+  }
+
+  // The whole stock must fit under the cap.
+  let total = 0;
+  for item, count in next {
+    total = total + count;
+  }
+  if total > input.cap {
+    return {ok: false, reason: "cap", over: total - input.cap};
+  }
+  return {ok: true, stock: next};
+}
