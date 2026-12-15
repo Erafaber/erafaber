@@ -1,10 +1,11 @@
 // The conformance vectors in Node: every vector of blockchain/test/vectors/ gives exactly its
-// ending, reason, fuel, result and digest, in its order and in reverse order. (The same vectors
+// ending, reason, fuel, result, digest and (Era version 2) store after, in its order and in
+// reverse order. (The same vectors
 // run in Chromium and Firefox with engines.mjs.)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { run, ENDING_NAMES } from '../src/box.js';
+import { run, ENDING_NAMES, REASON_V2 } from '../src/box.js';
 import { VECTOR_FILES, runVectors } from './vectors.js';
 import { programFiles } from './build-vectors.mjs';
 import { faultDefs } from './vector-defs.js';
@@ -49,4 +50,29 @@ test('the digest covers the codes, the fuel and the result, not the reader\'s te
   const ra = run(a.source, 'null'), rb = run(b.source, 'null');
   assert.notEqual(ra.text, rb.text);
   assert.equal(ra.digest, rb.digest);
+});
+
+test('state.json holds the proof of delivery 2: trades through declared keys, both failures unchanged, reach, fuel and depth through calls', () => {
+  const state = load('state.json');
+  const byId = new Map(state.map((v) => [v.id, v]));
+  const ending = (id) => { const v = byId.get(id); assert.ok(v, id); return [ENDING_NAMES[v.ending], v.reason]; };
+  const same = (v) => JSON.stringify(Object.entries(v.storeAfter).sort()) === JSON.stringify(Object.entries(v.budget.store || {}).sort());
+  for (const v of state) {
+    assert.equal(v.budget && v.budget.version, v.id.startsWith('entries: in version 1') || v.id.startsWith('version 1 ') ? undefined : v.id.includes('version the box does not have') ? 3 : 2, v.id);
+    if (v.ending !== 0 && v.storeAfter) assert.ok(same(v), v.id + ': a run that does not end ok changes nothing');
+  }
+  const ok = byId.get('trade: 4 wood for 20 coins, both sides change');
+  assert.equal(ok.ending, 0);
+  assert.deepEqual([ok.storeAfter['goods/alice/wood'], ok.storeAfter['goods/bob/wood'], ok.storeAfter['coins/alice'], ok.storeAfter['coins/bob'], ok.storeAfter['goods/carol/wood']], ['6', '6', '70', '10', '7']);
+  for (const id of ['trade fails: the seller lacks the goods, the store is unchanged', 'trade fails: the buyer lacks the coins after the goods were written, the store is unchanged']) {
+    assert.deepEqual(ending(id), ['fault', REASON_V2.failed]);
+    assert.ok(same(byId.get(id)), id);
+  }
+  assert.deepEqual(ending('trade with a reach that lacks the buyer\'s coins: a write outside reach is a fault, nothing kept'), ['fault', REASON_V2.outsideReach]);
+  assert.deepEqual(ending('a market that may write only goods cannot lend coins to trade: fault, nothing kept'), ['fault', REASON_V2.outsideReach]);
+  const spin = byId.get('fuel passes through calls: a callee that loops for ever ends the run out of fuel at the budget');
+  assert.deepEqual([ENDING_NAMES[spin.ending], spin.fuel], ['out of fuel', spin.budget.fuel]);
+  assert.deepEqual(ending('depth passes through calls: 201 calls between programs inside one another end too deep'), ['too deep', 0]);
+  assert.deepEqual(ending('depth passes through calls: 200 calls between programs inside one another end ok'), ['ok', 0]);
+  assert.ok(state.length >= 100);
 });

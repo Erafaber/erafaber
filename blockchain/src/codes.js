@@ -70,3 +70,38 @@ export const REASON_TEXT = Object.freeze({
   207: 'the result is longer than the limit',
   208: 'bad argument',
 });
+
+/** The reasons Era version 2 adds (version 1 programs never end with them). */
+export const REASON_V2 = Object.freeze({
+  ...REASON,
+  // refused
+  entryShape: 111, // an entry beside main that does not take exactly one parameter
+  viewWrites: 112, // a reading entry (view fn) that reaches write or delete
+  noEntry: 113, // the host asked for an entry the program does not have
+  reachInvalid: 114, // a declaration of reach that is not valid
+  versionUnknown: 115, // a language version the box does not have, or not the program's
+  contextInvalid: 116, // the call's store, table of programs, caller, owner or name is not of the right shape
+  // fault
+  outsideReach: 209, // a read, write, delete or scan of a key outside the declared reach
+  readOnly: 210, // a write, delete or call of a writing entry where only reading is allowed
+  noProgram: 211, // a call whose name, version or entry does not resolve (or does not compile)
+  reentry: 212, // a call of a program that is already running in this run
+  storeValue: 213, // a value in the store that is not the text of an Era value
+  failed: 214, // the program ended itself with fail(text)
+});
+
+export const REASON_TEXT_V2 = Object.freeze({
+  ...REASON_TEXT,
+  111: 'an entry takes exactly one parameter',
+  112: 'a reading entry reaches write or delete',
+  113: 'the program has no such entry',
+  114: 'the declaration of reach is not valid',
+  115: 'the box has no such language version',
+  116: 'the context of the call is not valid',
+  209: 'outside the declared reach',
+  210: 'only reading is allowed here',
+  211: 'no such program',
+  212: 'the program is already running in this run',
+  213: 'a value in the store is not an Era value',
+  214: 'the program failed',
+});

@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { run, ENDING_NAMES, sha256 } from '../src/box.js';
-import { sampleDefs, attackDefs, faultDefs, languageDefs } from './vector-defs.js';
+import { sampleDefs, attackDefs, faultDefs, languageDefs, stateDefs } from './vector-defs.js';
 import { sourceOf, inputOf, observed, differences } from './vectors.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -36,7 +36,7 @@ function build(def, files) {
   const r = run(source, inputOf(v), v.budget);
   if (def.expect !== undefined && ENDING_NAMES[r.ending] !== def.expect) throw new Error(`${def.id}: expected ${def.expect}, the box says ${r.name} (${r.reason} ${r.text}, line ${r.line})`);
   if (def.reason !== undefined && r.reason !== def.reason) throw new Error(`${def.id}: expected reason ${def.reason}, the box says ${r.reason} (${r.text})`);
-  return { ...v, ...observed(r) };
+  return { ...v, ...observed(r, v) };
 }
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -44,7 +44,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const check = process.argv.includes('--check');
   const files = programFiles();
-  const sets = { 'samples.json': sampleDefs(files), 'attacks.json': attackDefs(files), 'faults.json': faultDefs(), 'language.json': languageDefs() };
+  const sets = { 'samples.json': sampleDefs(files), 'attacks.json': attackDefs(files), 'faults.json': faultDefs(), 'language.json': languageDefs(), 'state.json': stateDefs(files) };
   let changed = 0, errors = 0;
   for (const [name, defs] of Object.entries(sets)) {
     const file = path.join(dir, name);

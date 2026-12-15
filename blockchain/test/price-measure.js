@@ -1,5 +1,5 @@
-// The measurement of the price test: the time per unit of fuel of every case of price-cases.js,
-// the same code in Node and in a browser. A whole call is timed (the input copied in, the program,
+// The measurement of the price test: the time per unit of fuel of every case of price-cases.js
+// (versions 1 and 2), the same code in Node and in a browser. A whole call is timed (the input copied in, the program,
 // the result written out and its digest), because that is what a node spends for the fuel.
 //
 // Stable on a loaded machine: load only ever adds time, so each case keeps the smallest time per
@@ -7,8 +7,9 @@
 // way, before and after the worst cases, and its smallest value is used. A case over the factor is
 // measured again, up to `retries` times, before it counts as a failure.
 
-import { compile, run, PRICE_FACTOR } from '../src/box.js';
-import { ordinaryCases, WORST } from './price-cases.js';
+import { compile, run, PRICE_FACTOR, MemoryStore, declareReach } from '../src/box.js';
+import { TRADE_REACH } from './vector-defs.js';
+import { ordinaryCases, WORST, WORST_V2 } from './price-cases.js';
 import { P1_INPUT, p2Input, p3Input } from './samples.js';
 
 /** The samples the ordinary time is measured on, from the texts of the vectors' programs. */
@@ -23,10 +24,11 @@ const now = () => globalThis.performance.now();
 
 /** Nanoseconds per unit of one case: the smallest over `rounds` rounds of at least `ms` each. */
 export function perUnit(c, ms = 30, rounds = 3) {
-  const c0 = compile(c.source);
+  const c0 = compile(c.source, c.version || 1);
   if (!c0.ok) throw new Error(c.id + ': ' + c0.text);
   const p = c0.program, input = c.input ? c.input() : 'null';
-  const budget = { fuel: c.fuel || 2000000 };
+  // version 2: the options are made once; a run that does not end ok leaves its store as it was
+  const budget = { fuel: c.fuel || 2000000, ...(c.options ? c.options() : {}) };
   const first = run(p, input, budget);
   if (first.ending === 5) throw new Error(c.id + ': refused, ' + first.text);
   for (let i = 0; i < 3; i++) run(p, input, budget); // warm up
@@ -51,7 +53,7 @@ export function perUnit(c, ms = 30, rounds = 3) {
 export function priceTest(samples, { ms = 30, rounds = 3, retries = 2 } = {}) {
   const ordinaryRound = () => ordinaryCases(samples).map((c) => perUnit(c, ms, rounds));
   const before = ordinaryRound();
-  const rows = WORST.map((c) => ({ case: c, ...perUnit(c, ms, rounds) }));
+  const rows = [...WORST, ...WORST_V2].map((c) => ({ case: c, ...perUnit(c, ms, rounds) }));
   const after = ordinaryRound();
   const ordinaryRows = before.map((b, i) => (after[i].ns < b.ns ? after[i] : b));
   const sorted = ordinaryRows.map((r) => r.ns).sort((x, y) => x - y);
@@ -85,6 +87,29 @@ export function speed(files, { ms = 300, rounds = 5 } = {}) {
       if (perSecond > best) best = perSecond;
     }
     out[id] = { callsPerSecond: best, fuel: run(p, input).fuel };
+  }
+  // Era version 2: a trade (two reads and two writes for each party), run by the host and called
+  // by another program; the two directions alternate, so every call ends ok and is applied
+  const T = files['programs/trade.era'];
+  const trade = compile(T, 2).program, reach = declareReach(TRADE_REACH).reach;
+  const store = new MemoryStore({ 'goods/alice/wood': '100000', 'goods/bob/wood': '100000', 'coins/alice': '100000', 'coins/bob': '100000' });
+  const inputs = [JSON.stringify({ seller: 'alice', buyer: 'bob', item: 'wood', amount: 3, price: 2 }), JSON.stringify({ seller: 'bob', buyer: 'alice', item: 'wood', amount: 3, price: 2 })];
+  const market = compile('fn main(input) { return call("trade", input); }', 2).program;
+  const programs = { trade: { program: trade, reach: TRADE_REACH } };
+  for (const [id, p, options] of [['trade', trade, { store, reach }], ['trade called by another program', market, { store, reach: { write: ['goods/*', 'coins/*'] }, programs }]]) {
+    let k = 0;
+    const one = () => { const r = run(p, inputs[k & 1], options); k++; if (r.ending !== 0) throw new Error(id + ': ' + r.name + ' ' + r.text); return r; };
+    for (let i = 0; i < 50; i++) one();
+    let best = 0;
+    for (let r = 0; r < rounds; r++) {
+      let n = 0;
+      const t0 = now();
+      let t = t0;
+      while (t - t0 < ms) { one(); n++; t = now(); }
+      const perSecond = n / ((t - t0) / 1000);
+      if (perSecond > best) best = perSecond;
+    }
+    out[id] = { callsPerSecond: best, fuel: one().fuel };
   }
   return out;
 }

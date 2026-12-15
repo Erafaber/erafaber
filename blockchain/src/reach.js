@@ -1,0 +1,302 @@
+// Declared reach, Era version 2: what a program may read and write in the store, written beside
+// the program as data, canonical and hashable, for its validators to judge.
+//
+//   {"read": [pattern, ...], "write": [pattern, ...]}       both lists optional, at most LIMITS_V2.reach each
+//
+// A pattern is a key of the store, or a prefix of keys when it ends with `*`. It may hold
+// placeholders, filled when the program is run: {caller} the participant who signed the call
+// (the same at every depth of calls), {owner} the owner of the program, {input.NAME} the string
+// in field NAME of the program's input. A placeholder whose value is not a non-empty string
+// without `/` of at most LIMITS_V2.key characters, or a pattern longer than a key once filled, leaves its pattern out (the program reaches less, never more), and a placeholder is
+// never followed directly by `*` (write `{input.seller}/*`, so that "al" never reaches "alice").
+// A key that may be written may be read. The canonical text: both lists sorted by code unit,
+// without repeats, written as the box writes a result; its digest is SHA-256 of that text.
+//
+// When a program calls another, the callee acts within its own reach intersected with what the
+// caller may do at that moment: what it may read, within what the caller may read; what it may
+// write, within what the caller may write. A program never gains reach by calling another, and
+// never lends reach it does not have.
+
+import { LIMITS_V2 } from './limits.js';
+import { charCodeAt, sliceText, isArray, ownKeys, freeze, joinParts } from './capture.js';
+import { Rec, find, quote } from './values.js';
+import { sha256 } from './sha256.js';
+import { bits } from './prices.js';
+
+const L = LIMITS_V2;
+const add = (a, x) => { a[a.length] = x; };
+
+/** True when s starts with p. */
+export function startsWith(s, p) {
+  const n = p.length;
+  if (n > s.length) return false;
+  for (let i = 0; i < n; i++) if (charCodeAt(s, i) !== charCodeAt(p, i)) return false;
+  return true;
+}
+
+const isNameStart = (c) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
+const isNameChar = (c) => isNameStart(c) || (c >= 48 && c <= 57);
+
+/**
+ * Reads one pattern: {parts, prefix} where parts are strings and placeholders
+ * ({what: 'caller' | 'owner' | 'input', field}), or a string saying why it is not valid.
+ */
+function parsePattern(text) {
+  if (typeof text !== 'string') return 'a pattern is a string';
+  if (text.length > L.key + 1) return 'a pattern is longer than ' + (L.key + 1) + ' characters';
+  const parts = [];
+  let i = 0, from = 0, prefix = false;
+  const n = text.length;
+  while (i < n) {
+    const c = charCodeAt(text, i);
+    if (c === 42) { // *
+      if (i !== n - 1) return 'a * may only end a pattern: ' + text;
+      if (i > 0 && charCodeAt(text, i - 1) === 125) return 'a placeholder is never followed directly by *: write {...}/* in ' + text;
+      if (i > from) add(parts, sliceText(text, from, i));
+      prefix = true; i++; from = i; break;
+    }
+    if (c === 125) return 'a } without its { in ' + text;
+    if (c !== 123) { i++; continue; }
+    if (i > from) add(parts, sliceText(text, from, i));
+    let j = i + 1;
+    while (j < n && charCodeAt(text, j) !== 125) j++;
+    if (j >= n) return 'a { without its } in ' + text;
+    const name = sliceText(text, i + 1, j);
+    if (name === 'caller' || name === 'owner') add(parts, freeze({ what: name, field: '' }));
+    else if (startsWith(name, 'input.') && name.length > 6) {
+      const field = sliceText(name, 6, name.length);
+      for (let k = 0; k < field.length; k++) {
+        const d = charCodeAt(field, k);
+        if (!(k === 0 ? isNameStart(d) : isNameChar(d))) return 'not a field name: {' + name + '}';
+      }
+      add(parts, freeze({ what: 'input', field }));
+    } else return 'not a placeholder: {' + name + '} (there are {caller}, {owner} and {input.NAME})';
+    i = j + 1; from = i;
+  }
+  if (from < n) add(parts, sliceText(text, from, n));
+  return freeze({ parts: freeze(parts), prefix });
+}
+
+/** Sorts strings by UTF-16 code unit and drops repeats (n is at most LIMITS_V2.reach). */
+function sortedUnique(list) {
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    const x = list[i];
+    let j = out.length;
+    while (j > 0 && out[j - 1] > x) j--;
+    if (j > 0 && out[j - 1] === x) continue;
+    for (let k = out.length; k > j; k--) out[k] = out[k - 1];
+    out[j] = x;
+  }
+  return out;
+}
+
+const listText = (l) => { const q = []; for (let i = 0; i < l.length; i++) q[i] = quote(l[i]); return '[' + joinParts(q, ',') + ']'; };
+
+/** A declaration of reach checked and made canonical. Only declare() makes one. */
+export class Reach {
+  read; write; text; digest; parsedRead; parsedWrite;
+  constructor(read, write, parsedRead, parsedWrite) {
+    this.read = freeze(read); this.write = freeze(write);
+    this.parsedRead = freeze(parsedRead); this.parsedWrite = freeze(parsedWrite);
+    this.text = '{"read":' + listText(read) + ',"write":' + listText(write) + '}';
+    this.digest = sha256(this.text);
+    freeze(this);
+  }
+}
+const NOTHING = new Reach([], [], [], []);
+export { NOTHING as NO_REACH };
+
+/**
+ * Checks a declaration ({read, write}, lists of patterns; absent or null: nothing) and makes it
+ * canonical: {ok: true, reach} or {ok: false, text}.
+ */
+export function declare(data) {
+  if (data instanceof Reach) return { ok: true, reach: data };
+  if (data === undefined || data === null) return { ok: true, reach: NOTHING };
+  if (typeof data !== 'object' || isArray(data)) return { ok: false, text: 'a declaration of reach is a record {read: [...], write: [...]}' };
+  const names = ownKeys(data);
+  for (let i = 0; i < names.length; i++) if (names[i] !== 'read' && names[i] !== 'write') return { ok: false, text: 'a declaration of reach has only read and write, not ' + names[i] };
+  const lists = [];
+  for (let w = 0; w < 2; w++) {
+    const which = w === 0 ? 'read' : 'write';
+    const l = data[which] === undefined ? [] : data[which];
+    if (!isArray(l)) return { ok: false, text: which + ' is a list of patterns' };
+    if (l.length > L.reach) return { ok: false, text: which + ' has more than ' + L.reach + ' patterns' };
+    const parsed = [], texts = [];
+    for (let i = 0; i < l.length; i++) {
+      const p = parsePattern(l[i]);
+      if (typeof p === 'string') return { ok: false, text: p };
+      add(texts, l[i]);
+    }
+    const sorted = sortedUnique(texts);
+    for (let i = 0; i < sorted.length; i++) add(parsed, parsePattern(sorted[i]));
+    add(lists, sorted); add(lists, parsed);
+  }
+  return { ok: true, reach: new Reach(lists[0], lists[2], lists[1], lists[3]) };
+}
+
+// ---------------------------------------------------------------- reach in force
+//
+// A set of keys: patterns resolved (no placeholder left), sorted by text, none inside another.
+// t[i]: the text; p[i]: true when it is a prefix. n and chars price the checks against it.
+
+export class KeySet {
+  t; p; n; chars;
+  constructor(t, p) {
+    this.t = t; this.p = p; this.n = t.length;
+    let c = 0;
+    for (let i = 0; i < t.length; i++) c += t[i].length;
+    this.chars = c;
+  }
+}
+export const EMPTY_SET = new KeySet([], []);
+/** The set of every key: what a program run with no declared reach is NOT given (it is given EMPTY_SET). */
+export const ALL_KEYS = new KeySet([''], [true]);
+
+/** Is entry (t, p) inside entry (u, q)? */
+const inside = (t, p, u, q) => (q ? startsWith(t, u) : !p && t === u);
+
+/** Entry i before entry j: by text, and a prefix before the exact key of the same text. */
+const before = (ts, ps, i, j) => ts[i] < ts[j] || (ts[i] === ts[j] && ps[i] && !ps[j]);
+
+/**
+ * A KeySet of entries (texts and prefix marks): sorted (merge sort), then one pass drops repeats
+ * and entries inside a prefix kept before them (sorted, the keys under a prefix follow it).
+ */
+function keySet(ts, ps) {
+  const n = ts.length;
+  let idx = [], tmp = [];
+  for (let i = 0; i < n; i++) { idx[i] = i; tmp[i] = 0; }
+  for (let width = 1; width < n; width *= 2) {
+    for (let lo = 0; lo < n; lo += 2 * width) {
+      const mid = lo + width < n ? lo + width : n, hi = lo + 2 * width < n ? lo + 2 * width : n;
+      let a = lo, b = mid, o = lo;
+      while (a < mid && b < hi) tmp[o++] = before(ts, ps, idx[b], idx[a]) ? idx[b++] : idx[a++];
+      while (a < mid) tmp[o++] = idx[a++];
+      while (b < hi) tmp[o++] = idx[b++];
+    }
+    const t = idx; idx = tmp; tmp = t;
+  }
+  const t = [], p = [];
+  let cur = null, last = null, lastPrefix = false;
+  for (let k = 0; k < n; k++) {
+    const x = ts[idx[k]], px = ps[idx[k]];
+    if (cur !== null && startsWith(x, cur)) continue; // inside a prefix kept before it
+    if (last !== null && x === last && px === lastPrefix) continue; // a repeat
+    add(t, x); add(p, px); last = x; lastPrefix = px;
+    if (px) cur = x;
+  }
+  return new KeySet(t, p);
+}
+
+const isParty = (v) => {
+  if (typeof v !== 'string' || v.length === 0 || v.length > L.key) return false;
+  for (let i = 0; i < v.length; i++) if (charCodeAt(v, i) === 47) return false;
+  return true;
+};
+
+/** The value of a placeholder: a string, or null. */
+function valueOf(x, ctx) {
+  if (x.what === 'caller') return ctx.caller;
+  if (x.what === 'owner') return ctx.owner;
+  if (ctx.input instanceof Rec) { const at = find(ctx.input.k, x.field); return at >= 0 ? ctx.input.v[at] : null; }
+  return null;
+}
+
+/**
+ * The length of a parsed pattern once filled, or -1 when it cannot be filled: a placeholder that is
+ * not a party, or a filled pattern longer than a key (it could match no key: leaving it out takes
+ * nothing from the program, and the box never builds a string it has not charged for).
+ */
+function filledLength(parts, ctx) {
+  let len = 0;
+  for (let k = 0; k < parts.length; k++) {
+    const x = parts[k];
+    if (typeof x === 'string') len += x.length;
+    else { const v = valueOf(x, ctx); if (!isParty(v)) return -1; len += v.length; }
+    if (len > L.key) return -1;
+  }
+  return len;
+}
+
+/** Fills the placeholders of parsed patterns; those that cannot be filled are left out. */
+function fill(parsed, ctx, ts, ps) {
+  for (let i = 0; i < parsed.length; i++) {
+    const parts = parsed[i].parts;
+    if (parts.length === 1 && typeof parts[0] === 'string') { add(ts, parts[0]); add(ps, parsed[i].prefix); continue; } // as declared
+    if (filledLength(parts, ctx) < 0) continue;
+    const out = [];
+    for (let k = 0; k < parts.length; k++) { const x = parts[k]; add(out, typeof x === 'string' ? x : valueOf(x, ctx)); }
+    add(ts, joinParts(out, '')); add(ps, parsed[i].prefix);
+  }
+}
+
+/**
+ * The characters of the patterns with placeholders of a declaration once filled for ctx (those that
+ * cannot be filled count 0; each kept one at most LIMITS_V2.key): the strings filling makes. A
+ * pattern without placeholders is kept as declared, and its characters are already in resolveWork.
+ */
+export function filledChars(reach, ctx) {
+  let chars = 0;
+  const lists = [reach.parsedRead, reach.parsedWrite];
+  for (let w = 0; w < 2; w++) {
+    const l = lists[w];
+    for (let i = 0; i < l.length; i++) {
+      const parts = l[i].parts;
+      if (parts.length === 1 && typeof parts[0] === 'string') continue;
+      const n = filledLength(parts, ctx);
+      if (n > 0) chars += n;
+    }
+  }
+  return chars;
+}
+
+/**
+ * The work of resolving a declaration of n patterns of `chars` characters as written, `filled`
+ * once filled: n * (bits(n) + 2) + chars + filled (the caller charges it, and the memory of the
+ * filled strings).
+ */
+export function resolveWork(reach, filled) {
+  let n = 0, chars = 0;
+  const r = reach.read, w = reach.write;
+  for (let i = 0; i < r.length; i++) { n++; chars += r[i].length; }
+  for (let i = 0; i < w.length; i++) { n++; chars += w[i].length; }
+  return n * (bits(n) + 2) + chars + filled;
+}
+
+/**
+ * The reach of a declaration in force for one run of the program: {read, write}, two KeySets
+ * (read holds every key that may be read: the read patterns and the write patterns).
+ * ctx: {caller, owner, input}: the participant, the program's owner, the program's input value.
+ */
+export function resolve(reach, ctx) {
+  const rt = [], rp = [], wt = [], wp = [];
+  fill(reach.parsedRead, ctx, rt, rp);
+  fill(reach.parsedWrite, ctx, wt, wp);
+  for (let i = 0; i < wt.length; i++) { add(rt, wt[i]); add(rp, wp[i]); }
+  return { read: keySet(rt, rp), write: keySet(wt, wp) };
+}
+
+/** The keys in both sets. */
+export function meet(a, b) {
+  const ts = [], ps = [];
+  for (let i = 0; i < a.n; i++) {
+    for (let j = 0; j < b.n; j++) {
+      if (inside(a.t[i], a.p[i], b.t[j], b.p[j])) { add(ts, a.t[i]); add(ps, a.p[i]); } else if (inside(b.t[j], b.p[j], a.t[i], a.p[i])) { add(ts, b.t[j]); add(ps, b.p[j]); }
+    }
+  }
+  return keySet(ts, ps);
+}
+
+/** Is the key in the set? */
+export function holds(set, key) {
+  for (let i = 0; i < set.n; i++) if (set.p[i] ? startsWith(key, set.t[i]) : key === set.t[i]) return true;
+  return false;
+}
+
+/** Is every key that starts with `prefix` in the set (scan of a prefix)? */
+export function holdsPrefix(set, prefix) {
+  for (let i = 0; i < set.n; i++) if (set.p[i] && startsWith(prefix, set.t[i])) return true;
+  return false;
+}

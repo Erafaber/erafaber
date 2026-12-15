@@ -265,16 +265,17 @@ function writtenLength(s) {
  * ASCII (every character outside 0x20 .. 0x7e is written \uXXXX, lowercase). Charges fuel as it
  * goes and returns {text, fuelLeft}. Throws Stop: out of fuel, or the faults "result too deep"
  * (containers nested deeper than LIMITS.nesting) and "result too large" (more than LIMITS.result
- * characters); its fuelLeft says what was left.
+ * characters, or `limit`: Era version 2 writes stored values and the values passed between programs
+ * with their own limits); its fuelLeft says what was left.
  */
-export function writeResult(value, fuelLeft) {
+export function writeResult(value, fuelLeft, limit = LIMITS.result) {
   let fuel = fuelLeft, at = 0;
   const stop = (ending, reason, text) => { const s = new Stop(ending, reason, text); s.fuelLeft = ending === ENDING.outOfFuel ? 0 : fuel; throw s; };
   const charge = (units) => { if (units > fuel) stop(ENDING.outOfFuel, REASON.none, 'out of fuel while writing the result'); fuel -= units; };
   /** Checks that `length` more characters fit in the result, and makes room for them in the buffer. */
   const room = (length) => {
     const need = at + length;
-    if (need > LIMITS.result) stop(ENDING.fault, REASON.resultTooLarge, 'the result is longer than ' + LIMITS.result + ' characters');
+    if (need > limit) stop(ENDING.fault, REASON.resultTooLarge, 'the result is longer than ' + limit + ' characters');
     if (need <= buffer.length) return;
     let size = buffer.length * 2;
     while (size < need) size *= 2;
@@ -342,4 +343,23 @@ export function writeResult(value, fuelLeft) {
   // decoder writes as themselves), so that no block of it is made apart
   const bytes = subBytes(buffer, 0, at);
   return { text: at <= TEXT_BLOCK ? textOfBytes(bytes) : decodeBytes(bytes), fuelLeft: fuel };
+}
+
+/** The text of a string as the writer writes it (quoted, ASCII only): how a key enters a digest. */
+export function quote(s) {
+  const n = s.length, b = new Bytes(writtenLength(s));
+  let at = 0;
+  b[at++] = 34;
+  for (let i = 0; i < n; i++) {
+    const c = charCodeAt(s, i);
+    if (c >= 32 && c <= 126) {
+      if (c === 34 || c === 92) b[at++] = 92;
+      b[at++] = c;
+    } else {
+      b[at++] = 92; b[at++] = 117;
+      b[at++] = HEX[c >> 12]; b[at++] = HEX[(c >> 8) & 15]; b[at++] = HEX[(c >> 4) & 15]; b[at++] = HEX[c & 15];
+    }
+  }
+  b[at++] = 34;
+  return at <= TEXT_BLOCK ? textOfBytes(b) : decodeBytes(b);
 }

@@ -27,6 +27,11 @@ You are a verifier. Do NOT edit project files; only report.
 Other agents' servers and browsers share this machine: before you report the world running
 slow or fast, measure game time against wall time twice.
 
+Measurement scripts (`blockchain/test/engines.mjs --speed`) are the builder's: its report
+gives the final full run's numbers. Do not run the full measurement again. Check a claim
+with one engine on the cases you doubt (`--engines node`, `--no-price`). In `chain-state` a
+145 s rerun repeated the builder's 141 s run.
+
 Evidence for every claim: the command and its output, or the screenshot you read. Say what you
 did not check.
 

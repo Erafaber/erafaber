@@ -22,3 +22,17 @@ export const LIMITS = Object.freeze({
   input: 1048576, // characters of the input text
   result: 1048576, // characters (ASCII bytes) of the result text
 });
+
+/**
+ * The limits of Era version 2: every limit of version 1, unchanged, and those of the store, of
+ * declared reach and of calls between programs. Version 1 programs keep LIMITS.
+ */
+export const LIMITS_V2 = Object.freeze({
+  ...LIMITS,
+  version: 2,
+  key: 1024, // characters of a key of the store (and of a prefix given to scan)
+  value: 65536, // characters of a value kept in the store, in its canonical text
+  string: 1048576, // characters of a string the box makes (join, slice)
+  reach: 32, // patterns in each list of a declaration of reach (read, write)
+  target: 256, // characters of the name of a call: name, @version, :entry
+});

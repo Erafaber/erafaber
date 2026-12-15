@@ -1,5 +1,7 @@
-// The compiler of Era version 1: source text -> tokens -> a tree -> instructions of the register
-// machine (opcodes.js). The compiler is consensus code: which instructions it makes decides the
+// The compiler of Era, versions 1 and 2: source text -> tokens -> a tree -> instructions of the
+// register machine (opcodes.js). Version 2 has the built-ins of the store, of calls between
+// programs, of text and of sort, and entries beside main (`entry fn`, `view fn`); a version 1
+// program compiles to exactly the instructions it compiled to before version 2 existed. The compiler is consensus code: which instructions it makes decides the
 // fuel of every run. It recurses on the host's stack only as deep as the source nests, and the
 // source may nest at most LIMITS.nesting levels, so it never reaches the host's limit. Every
 // mistake of a source is a refusal with a reason code (codes.js); the reader's text and the line
@@ -26,11 +28,22 @@ export class CompileError {
 const KEYWORDS = dict();
 for (const w of ['fn', 'let', 'if', 'else', 'while', 'for', 'in', 'range', 'return', 'break', 'continue',
   'and', 'or', 'not', 'true', 'false', 'null']) KEYWORDS[w] = true;
-/** The nine built-ins: name -> [instruction, number of arguments]. */
+/** The nine built-ins of version 1: name -> [instruction, number of arguments]. */
 const BUILTINS = dict();
 BUILTINS.len = [OP.LEN, 1]; BUILTINS.push = [OP.PUSH, 2]; BUILTINS.has = [OP.HAS, 2];
 BUILTINS.get = [OP.GET, 3]; BUILTINS.keys = [OP.KEYS, 1]; BUILTINS.list = [OP.LIST, 2];
 BUILTINS.min = [OP.MIN, 2]; BUILTINS.max = [OP.MAX, 2]; BUILTINS.abs = [OP.ABS, 1];
+/** The built-ins of version 2: those of version 1 (len also of a string) and twelve more. */
+const BUILTINS_V2 = dict();
+for (const k of ['push', 'has', 'get', 'keys', 'list', 'min', 'max', 'abs']) BUILTINS_V2[k] = BUILTINS[k];
+BUILTINS_V2.len = [OP.LENS, 1];
+BUILTINS_V2.read = [OP.READ, 1]; BUILTINS_V2.write = [OP.WRITE, 2]; BUILTINS_V2.delete = [OP.DELETE, 1];
+BUILTINS_V2.scan = [OP.SCAN, 3]; BUILTINS_V2.call = [OP.XCALL, 2]; BUILTINS_V2.attempt = [OP.XTRY, 2];
+BUILTINS_V2.fail = [OP.FAIL, 1]; BUILTINS_V2.join = [OP.JOIN, 2]; BUILTINS_V2.slice = [OP.SLICE, 3];
+BUILTINS_V2.compare = [OP.COMPARE, 2]; BUILTINS_V2.sort = [OP.SORT, 1];
+/** The built-ins that change the store: none may be reached from a reading entry. */
+const WRITES = dict();
+WRITES[OP.WRITE] = true; WRITES[OP.DELETE] = true;
 
 // ---------------------------------------------------------------- tokens
 
@@ -104,7 +117,7 @@ function tokenize(src) {
 
 // ---------------------------------------------------------------- tree
 
-function parse(tokens) {
+function parse(tokens, BUILTINS, version) {
   const { T, V, L } = tokens;
   let p = 0, nest = 0;
   const fail = (reason, text, line) => { throw new CompileError(reason, text, line === undefined ? L[p] : line); };
@@ -304,6 +317,9 @@ function parse(tokens) {
   const fns = [];
   while (T[p] !== EOF) {
     const line = L[p];
+    // version 2: `entry fn name(x)` and `view fn name(x)` (a reading entry); words only here
+    let kind = 'fn';
+    if (version >= 2 && (isKw('entry') || isKw('view')) && T[p + 1] === ID && V[p + 1] === 'fn') { kind = V[p]; p++; }
     eatKw('fn');
     const fname = name();
     const params = [], paramLines = [];
@@ -311,7 +327,7 @@ function parse(tokens) {
     while (!isP(')')) { add(paramLines, L[p]); add(params, name()); if (!isP(')')) eat(','); }
     p++;
     if (params.length > LIMITS.params) fail(REASON.functionTooLarge, 'more than ' + LIMITS.params + ' parameters', line);
-    add(fns, { name: fname, params, paramLines, body: block(), line });
+    add(fns, { name: fname, params, paramLines, body: block(), line, kind });
   }
   return fns;
 }
@@ -329,7 +345,7 @@ function sortedOrder(keys) {
   return idx;
 }
 
-function generate(fns) {
+function generate(fns, BUILTINS, version) {
   const code = [], lines = [], K = [], shapes = [];
   const kIndex = dict();
   const fnIndex = dict();
@@ -340,6 +356,14 @@ function generate(fns) {
   }
   const main = fnIndex.main;
   if (main === undefined || fns[main].params.length !== 1) throw new CompileError(REASON.noMain, 'a program needs fn main(input)', 0);
+  // the entries: main, and in version 2 every `entry fn` and `view fn` (a view only reads)
+  const entryMap = dict(), entryNames = [], viewNames = [];
+  for (let i = 0; i < fns.length; i++) {
+    const f = fns[i];
+    if (i !== main && f.kind === 'fn') continue;
+    if (f.params.length !== 1) throw new CompileError(ENTRY_SHAPE, "the entry '" + f.name + "' must take exactly one parameter", f.line);
+    entryMap[f.name] = freeze({ fn: i, reads: f.kind === 'view' });
+  }
 
   let line = 0;
   const emit = (op, a, b, c) => { const at = code.length; code[at] = op; code[at + 1] = a; code[at + 2] = b; code[at + 3] = c; add(lines, line); return at; };
@@ -356,7 +380,7 @@ function generate(fns) {
   const isInt = (n) => n.k === 'const' && typeof n.v === 'number';
   const isScalarConst = (n) => n.k === 'const';
 
-  const entries = [], frameSizes = [], calls = [];
+  const entries = [], frameSizes = [], calls = [], writeLines = [];
   let usesWhile = false;
   // state of the function being generated
   let scopes, top, maxTop, loops, cur;
@@ -529,8 +553,9 @@ function generate(fns) {
       const r = [];
       for (let i = 0; i < node.args.length; i++) r[i] = any(node.args[i]);
       line = node.line;
-      if (b[0] === OP.GET) emit(OP.GET, dst, r[0], r[1] | (r[2] << 16));
+      if (b[1] === 3) emit(b[0], dst, r[0], r[1] | (r[2] << 16));
       else emit(b[0], dst, r[0] === undefined ? 0 : r[0], r[1] === undefined ? 0 : r[1]);
+      if (WRITES[b[0]] && cur.writes === 0) cur.writes = node.line || line || 1;
       return;
     }
     const f = fnIndex[node.name];
@@ -714,7 +739,7 @@ function generate(fns) {
 
   for (let i = 0; i < fns.length; i++) {
     const f = fns[i];
-    cur = { calls: [] };
+    cur = { calls: [], writes: 0 };
     add(calls, cur.calls);
     add(entries, code.length);
     scopes = [dict()];
@@ -727,7 +752,25 @@ function generate(fns) {
     emit(OP.LOADK, t, konst(null), 0);
     emit(OP.RET, t, 0, 0);
     add(frameSizes, maxTop);
+    add(writeLines, cur.writes);
   }
+
+  // A reading entry may not reach write or delete through any function it calls (functions are
+  // not values, so what a function can call is known here); a call of another program is checked
+  // when it runs (fault readOnly when its entry is not a reading one).
+  for (let i = 0; i < fns.length; i++) {
+    const e = entryMap[fns[i].name];
+    if (e === undefined || !e.reads || fns[i].kind === 'fn') continue;
+    const seen = new Int32(fns.length), stack = [i];
+    seen[i] = 1;
+    while (stack.length) {
+      const f = stack[stack.length - 1];
+      drop(stack);
+      if (writeLines[f]) throw new CompileError(VIEW_WRITES, "the reading entry '" + fns[i].name + "' reaches write or delete (in '" + fns[f].name + "')", writeLines[f]);
+      for (let k = 0; k < calls[f].length; k++) { const g = calls[f][k]; if (!seen[g]) { seen[g] = 1; add(stack, g); } }
+    }
+  }
+  for (let i = 0; i < fns.length; i++) if (entryMap[fns[i].name] !== undefined) add(fns[i].kind === 'view' ? viewNames : entryNames, fns[i].name);
 
   // Bounded: no while and no function that calls itself, directly or through others. Every for
   // runs over a range or a collection measured before the loop, on a counter the program cannot
@@ -753,12 +796,17 @@ function generate(fns) {
     code: ints(code), lines: ints(lines), K: freeze(K), shapes: freeze(shapes),
     entries: ints(entries), frames: ints(frameSizes), main,
     bounded: !usesWhile && !recursive, instructions: code.length / WIDTH,
+    version, entryMap: freeze(entryMap), entryNames: freeze(sortedNames(entryNames)), viewNames: freeze(sortedNames(viewNames)),
   };
 }
 
-/** Compiles a source text. Returns the parts of a program, or throws CompileError. */
-export function compileSource(source) {
+const sortedNames = (l) => { const out = []; for (let i = 0; i < l.length; i++) { let j = out.length; while (j > 0 && out[j - 1] > l[i]) { out[j] = out[j - 1]; j--; } out[j] = l[i]; } return out; };
+const ENTRY_SHAPE = 111, VIEW_WRITES = 112; // codes.js REASON_V2
+
+/** Compiles a source text in language `version` (1 or 2). Returns the parts of a program, or throws CompileError. */
+export function compileSource(source, version = 1) {
   if (typeof source !== 'string') throw new CompileError(REASON.sourceNotText, 'the source is not text', 0);
   if (source.length > LIMITS.source) throw new CompileError(REASON.sourceTooLong, 'the source is longer than ' + LIMITS.source + ' characters', 0);
-  return generate(parse(tokenize(source)));
+  const B = version >= 2 ? BUILTINS_V2 : BUILTINS;
+  return generate(parse(tokenize(source), B, version), B, version);
 }

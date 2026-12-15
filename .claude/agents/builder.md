@@ -47,7 +47,12 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
   once, after your last change, and do not rerun an identical command to average out noise
   (`chain-box`: `engines.mjs --speed` twice in a row, 72 s + 76 s, after a 57 s run). For a
   tuning loop, write the targets and the method down first (which cases, which bound, when to
-  stop), then iterate on them; most of a 51 min build (41 min) was thinking between runs.
+  stop), then iterate on them; most of a 51 min build (41 min) was thinking between runs, and
+  `chain-state` spent 121 of 128 min thinking for 6.5 min in tools. Settle open design questions
+  from the contract and `docs/DESIGN.md`, write each answer in `NOTES.md` once, and move on; a
+  question they do not settle goes into your report as a deviation, not into more deliberation.
+  A tuning run in two engines (`--engines chromium,firefox`, 82 s in `chain-state`) is the
+  final run's job, not the loop's.
 - `npm test` runs every game test file; for `blockchain/` changes run only
   `node --test blockchain/test/A.test.js ...` (not `npm test` or `npm run test:chain` as a
   routine check: `chain-box` ran `npm test` four times).

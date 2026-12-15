@@ -116,7 +116,13 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     fixer puts its scenarios in one `--only a,b` call; the play-tester never loops on `sleep`
     watching ports. Measurement scripts (`blockchain/test/engines.mjs`) are tests too: one
     engine and the changed cases while tuning, the full run once after the last change, never
-    the same command twice for noise (`chain-box`: 148 s of repeated `--speed` runs).
+    the same command twice for noise (`chain-box`: 148 s of repeated `--speed` runs;
+    `chain-state`: an 82 s two-engine tuning run before the 141 s final). The full `--speed`
+    run is done once per agent that changes the box: the builder runs it, and the fixer runs it
+    again only if it fixes something. The play-tester reuses the builder's numbers
+    (`chain-state`: three full runs, 141 s + 145 s + 139 s, plus a 113 s one). A builder's time goes
+    mostly to thinking, not tools (`chain-state`: 121 of 128 min): open design questions are
+    settled from the contract and DESIGN.md, or reported as deviations.
     Tests of logic that depends on time use simulated
     time (`test/lib/sim-*.js`); real time belongs to the verification scenarios that need a real
     network, browser or process.

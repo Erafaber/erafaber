@@ -2689,3 +2689,144 @@ Deviations from the contract: "fuel per block" is not yet a constant of `limits.
 delivery 3's blocks). `npm run test:chain` is the Node part, as the task says; the three engines run
 with `node blockchain/test/engines.mjs`, which no npm script calls (this delivery owns only
 `test:chain` and `test:all`).
+
+## Blockchain: state and calls (`blockchain/src/`, `blockchain/test/`; delivery `chain-state`, 2026-12-15)
+
+Delivery 2 of `blockchain/CONTRACT.md`: Era version 2. The three questions the contract left to this
+delivery are settled in its "Open" list; here, every decision and the measurement behind each price
+(AMD Ryzen 9 5900X, WSL2, Node v26.13.1, Chromium 159.0.8154.6, Firefox 155.0, load 0.4 to 1.3).
+
+- **A program is identified with its version.** `compile(source, version)` (1 when absent, so every
+  caller of delivery 1 is unchanged); a `Program` keeps its version, a source is compiled in
+  `options.version`, and asking a Program for another version is refused (115). Version 1 keeps its
+  compiler output, `LIMITS`, `PRICES` and the digest header `era 1 prices 1 limits 1`, and its results
+  have no `writes`: the 196 vectors of delivery 1 give the same endings, fuel, result bytes and digests
+  (their files are untouched). Version 2 has `LIMITS_V2` and `PRICES_V2` (every number of version 1 and
+  the new ones), the header `era 2 prices 2 limits 2`, the instructions 69 to 80 that only its compiler
+  makes, and the reasons 111 to 116 (refused) and 209 to 214 (fault) of `REASON_V2`. `len` of a string
+  is a new instruction (`LENS`), so version 1's `LEN` still faults on one. The names of the new
+  built-ins are taken in version 2 only (`fn read` compiles in version 1 and is refused in version 2).
+- **The store** (`store.js`): any object with `get`, `put`, `delete` and `scan(prefix, after, limit)`;
+  `MemoryStore` is the tests' (and what the box makes of data: a record of key -> value text). Keys
+  are strings of at most 1,024 characters; a value is kept as its canonical text (the result writer,
+  65,536 characters at most) and read back as a new value by the input reader, so a stored value
+  never shares anything with the run that wrote it. The store keeps no null: `read` gives null for a
+  key that is not there and `write(k, null)` is a fault (208), so absent has one meaning. `scan` pages
+  (`after`, `n`) rather than listing a whole prefix, so a host's work is bounded by fuel: the box asks
+  the host for at most min(n left, fuel left / 4 + 1, 1,024) keys at a time, merges the run's own
+  writes and deletes, and checks the host's answer (in order, under the prefix, no more than asked;
+  otherwise a box defect, never a result). A host value that is not an Era value is a fault (213).
+- **All or nothing** (`Overlay`): a run's writes are sorted arrays with an undo log; its reads and
+  scans see them; they are handed to the store (put or delete, in key order) only after the outermost
+  entry returned and its result was written, so a result too large discards them too. Any other
+  ending leaves the store byte-identical (a test for each of the six endings, and every vector of
+  `state.json` that does not end ok has `storeAfter` equal to its store before). The digest of version
+  2 is SHA-256 of the header, the codes, the fuel, the result, then `\n<count>\n` and one line a key:
+  the key quoted as the writer quotes strings, a space, and the value text or `-` for a delete. A
+  delete of a key that was not there is listed (it is in the run's writes).
+- **Declared reach** (`reach.js`): `{read: [...], write: [...]}`, at most 32 patterns a list; a pattern
+  is one key, or a prefix when it ends with `*`; placeholders `{caller}` (the participant who signed
+  the call, the same at every depth), `{owner}` (the program's owner), `{input.NAME}` (a string field
+  of the input). A placeholder whose value is not a non-empty string without `/` of at most 1,024
+  characters, or a pattern longer than a key (1,024) once filled, leaves its pattern out (a program
+  reaches less, never more; such a pattern could match no key, and the box never builds a string it
+  has not charged for: an input field of 1,048,568 characters filled into 64 patterns took 420 to 1,400
+  ms and 66 MB for 525,938 fuel before this bound), and `{x}*` is refused, so a party named "al" never reaches
+  "alice"'s keys; exact keys exist because `coins/{input.seller}` as a prefix would have reached
+  `coins/alice2` (vector "trade named alice2"). What may be written may be read; `scan(p)` needs `p`
+  inside a prefix pattern. The canonical text is both lists sorted by code unit without repeats, as
+  the writer writes them; its digest is SHA-256 of that text. An access outside is a fault (209); a
+  declaration that is not valid is refused (114). `{caller}` is the signer and not the calling
+  program: that is safe because of the rule of calls below (an intermediate program can only narrow it).
+- **Calls between programs** (`state.js`, `machine.js`): `call("name", v)`, `"name@3"` a fixed version,
+  `"name:entry"`, `"name@3:entry"`. The callee's frame is 256 registers above its caller's on the
+  machine's own stack, so the depth is counted across programs with the one limit of 200 and no host
+  recursion. Fuel and memory are the caller's counters, used as they go. The callee acts within its
+  own reach filled for this call, intersected with what the caller may do at that moment: reading
+  within the caller's reading, writing within its writing (a caller that only reads lends no writing;
+  `meet` keeps the narrower of two patterns, a set never grows past the patterns it was made of). The
+  input and the result are copied (written and read as text, charged as a result and an input), so
+  no list is shared between two programs. A table of programs is handed in as data (compiled before
+  the run starts, so nothing unmetered happens while a program runs: the BACKLOG entry "Compiling is
+  not metered" is not made worse) or as `resolve(name, version)`, which must give compiled programs.
+- **Soft failure: only `attempt`, only faults.** `call` ends the whole run with the callee's ending,
+  the simplest composition (all or nothing, as one program). `attempt` gives `{ok: true, value}` or,
+  for a fault, `{ending: 1, ok: false, reason}` and undoes the callee's writes (the overlay rolls back
+  to its mark); a call that cannot be made (no such name, version or entry; a callee that does not
+  compile; re-entry) is such a fault. Out of fuel, out of memory and too deep always end the whole
+  run: they are limits shared by caller and callee, so a caller given one back would go on with
+  nothing left, and an outcome would depend on how close to a limit a callee came. A fault is
+  different: it is the callee's decision (`fail`) or mistake, and a caller can act on it (try another
+  seller, record the refusal). `fail(text)` was added for that: a program that finds the buyer lacks
+  coins after it moved the goods ends itself, nothing kept (214; the text is the reader's).
+- **Recursion between programs is a fault** (212): a program already running in the run (by name,
+  whatever the version, the outermost one by `options.name`) cannot be called again. It closes
+  re-entry, a callee calling back into a program in the middle of its update, and keeps `bounded`
+  composable (calls end if the callees are bounded). A program called twice in a row is not re-entered.
+- **Named entries**: `entry fn name(x)` and `view fn name(x)` at the top level (the two words mean
+  nothing elsewhere, so `view fn view(state)` reads as the design wants); main is an entry unless it is
+  `view fn main`. Every entry takes one parameter (111). A view whose functions can reach `write` or
+  `delete` is refused when compiled (112): functions are not values, so the call graph is exact; a call
+  of another program's writing entry from a view is a fault when it runs (210). The host chooses the
+  entry (`options.entry`, main when absent; 113 when the program has no such entry).
+- **Text and sort**: `len` of a string (UTF-16 code units), `join(list, sep)` (strings and integers,
+  integers in decimal), `slice(s, a, b)` (0 <= a <= b <= len, else 202), `compare(a, b)` (-1, 0, 1;
+  two strings by code unit or two integers), `sort(list)` (a new list, the box's own merge sort; all
+  integers or all strings, else 205). Strings the box makes are at most 1,048,576 characters (207).
+- **`budget` of a vector holds the whole options of the run** (version, store, reach, table, caller,
+  owner, name, entry), so every runner passes them on unchanged: `engines.mjs`, the worker (it keys its
+  compiled programs by version and source) and the `chain-box` scenario's runner and fingerprints, with
+  no change to the scenario. `storeAfter` is the store after the run, compared as sorted pairs.
+
+Prices (`PRICES_V2`, version 2; the price test's worst ratio of each family, Node / Chromium / Firefox,
+ordinary 16.4 / 13.5 / 30.1 ns a unit; 46 new worst cases in `price-cases.js` `WORST_V2`):
+- a store access 20 + key/4 + the reach's patterns (n + characters/16); a write or a delete the key's
+  length more (it is hashed in the digest, escaped, and applied at the end): WRITE 2.40 / 3.33 / 2.13,
+  DELETE 2.34 / 3.20 / 1.58, both at 1,000 keys of 1,007 characters outside ASCII ending ok (6 bytes
+  a character in the digest); every write that does not end ok is below 0.8. The first list had 40 for
+  an access: the cheapest read measured 0.05, so 20.
+- a read pays its value as an input (4 a value, a character / 2, the sort of its records' keys): READ
+  1.50 / 1.77 / 1.04 (a record of 2,000 keys); a write pays its value as a result (3 a value, 1 a character).
+- scan 4 + key/4 for every key listed or passed over: SCAN 0.40 / 0.63 / 1.81 (pages of one key).
+- a call 120 + the copies; resolving a declaration n * (bits(n) + 2) + its characters as written + the
+  characters of its patterns with placeholders once filled (each at most 1,024, a longer one left out
+  unfilled), and 2 a filled character in memory, all charged before filling; intersecting n * m +
+  ((n * characters of the other + m * characters of the one) >> 4): XCALL 0.87 / 2.11 / 0.76, XTRY 0.59 /
+  0.51 / 0.57. Resolving (5 cases): 0.83 / 0.74 / 0.45 at worst, a party of 1,048,568 characters in 64
+  patterns (left out), and 0.46 / 0.61 / 0.35 for 64 patterns of 1,024 once filled, 0.43 / 0.57 / 0.27
+  for those through calls. Before the filled characters were charged and bounded, the 1,048,568 party ran
+  at 50 to 180 times the ordinary time a unit (420 to 1,400 ms, 66 MB for 525,938 fuel); with them, 6 ms.
+  The first list had 300 for a call.
+- join: a part 1, an integer 16 more, characters / 4: JOIN 0.87 / 1.04 / 0.30 (3.65 in Node for 1,000
+  large integers before the 16 a number, which writing it in decimal costs).
+- slice characters / 8: SLICE 0.74 / 0.80 / 1.62; compare the shorter length / 32, as `==`: COMPARE 1.09
+  / 1.34 / 1.11; sort n + bits(n) * (2n + characters / 16) / 8: SORT 0.93 / 1.62 / 0.88 (4 a step and
+  characters / 4 first: 0.32 and 0.10, too dear).
+- memory: 128 a key written or deleted (its overlay places and undo record), 768 a value written out
+  (to keep or to copy: the writer's closures and views are garbage the count does not otherwise see;
+  without it a program keeping values reached 1.85 bytes a unit of process memory, with it 1.06), and
+  32 + 2 a character for every string the box makes (join, slice, scan's keys). The memory test's nine
+  new shapes: 0.39 to 1.39 bytes a unit (values read from the store), under the bound of 2.
+The worst of all cases is still delivery 1's `HAS` case (6.63 in Node, 4.91 in Chromium; BACKLOG). The
+price test takes 28 s in Node (13 s before).
+
+Speed, calls a second of a whole call (input text in, result and digest out, writes applied to a
+`MemoryStore`), `engines.mjs --speed`, Node / Chromium / Firefox (a browser in a worker):
+- a trade (`test/vectors/programs/trade.era`: two reads and two writes for each party, 1,001 to 1,005
+  fuel by direction): 72,043 / 86,780 / 44,933;
+- the same trade called by another program (`call("trade", input)`, 1,541 to 1,550 fuel): 33,686 /
+  41,590 / 19,137;
+- the samples of delivery 1 in the same run: P1 126,137 / 157,447 / 68,607, P3 482 / 563 / 379 (as
+  before, within the noise of a loaded run).
+
+Vectors: `state.json`, 112 vectors (308 in all, 10,307 runs an order; the vectors run in their order
+and reversed in Node, Chromium and Firefox through `engines.mjs`, and through the `chain-box` scenario).
+The delivery's proof is in it: a trade that moves goods and coins between two owners only through the
+keys it declared; its two failures (the seller lacks the goods; the buyer lacks the coins after the goods
+were written) leave the store unchanged; a write outside reach is a fault; a market that may write only
+goods cannot lend coins; a callee that loops for ever ends the outer run out of fuel at exactly its
+budget, under `attempt` too; 200 calls between programs end ok and 201 end too deep.
+
+Deviations from the contract: none of the delivery's table. `blockchain/CONTRACT.md` changed only in
+the "Open" line of delivery 2 (what was settled). The trade call's speed comes from `engines.mjs
+--speed` (not `npm run test:chain`, which checks no speed).

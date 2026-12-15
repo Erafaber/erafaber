@@ -15,20 +15,29 @@
 //   4. Endless loops through the worker: 12 calls of programs that never end by themselves; each
 //      ends "out of fuel" with the chain's whole fuel and Node's digest, while the page's main
 //      thread keeps running (timer ticks inside every call, no long gap) and answers Playwright.
+//   5. Era version 2 (delivery "chain-state", blockchain/CONTRACT.md delivery 2): the vectors of
+//      state.json carry a store (before, and expected after), reach, a table of programs and an
+//      entry; their fingerprints also cover the keys written and deleted with their value bytes.
+//      All or nothing on a real store object (Node and each page): a run that did not end ok makes
+//      no put or delete and leaves the store byte-identical; a run that ended ok leaves exactly
+//      the vector's store after. Through each worker: no writes unless ok. The delivery's proof
+//      vectors are present. Version 1 is untouched: every vector file of delivery 1 (VECTORS_REF)
+//      is byte-identical in the working tree.
 // No speed is checked here: the price test is in npm run test:chain.
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { Report, engineOn } from '../lib/check.mjs';
-import { run as boxRun, sha256, ENDING, REASON, LIMITS } from '../../../blockchain/src/box.js';
+import { run as boxRun, sha256, ENDING, REASON, LIMITS, MemoryStore } from '../../../blockchain/src/box.js';
 import { VECTOR_FILES, sourceOf, inputOf, runVectors } from '../../../blockchain/test/vectors.js';
-import { calls, fingerprints, compare } from '../lib/box-probe.mjs';
+import { calls, fingerprints, compare, storeChecks } from '../lib/box-probe.mjs';
 import { launch } from './browser.mjs';
 
 export const name = 'chain-box';
-export const description = 'The box (blockchain/src, Era v1): every vector in Node, Chromium and Firefox workers, tampered host functions, endless loops';
+export const description = 'The box (blockchain/src, Era v1 and v2): every vector, stores included, in Node, Chromium and Firefox workers, all or nothing on a store, v1 vectors untouched, tampered host functions, endless loops';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
@@ -37,6 +46,28 @@ const VDIR = path.join(BOX, 'test', 'vectors');
 const PROBE = path.join(HERE, '..', 'lib', 'box-probe.mjs');
 
 const MIN_VECTORS = 196;          // the delivery's count: the suite must not silently lose vectors
+const MIN_V1_VECTORS = 196;       // version 1 (delivery chain-box): samples, attacks, faults, language
+const MIN_V2_VECTORS = 108;       // version 2 (delivery chain-state): state.json
+const MIN_V2_RUNS = 105;          // of them, those run in version 2 (the others test version 1 and an unknown version)
+const MIN_V2_NOT_OK = 50;         // version 2 runs that do not end ok, each checked for all or nothing
+const VECTORS_REF = '9492732';    // the commit of delivery 1 (the box): its vector files must stay byte-identical
+const V1_FILES = ['samples.json', 'attacks.json', 'faults.json', 'language.json'];
+// the delivery's proof (blockchain/CONTRACT.md, delivery 2): [id prefix, ending, reason]
+const PROOF = [
+  ['trade: 4 wood for 20 coins, both sides change', ENDING.ok, REASON.none],
+  ['trade fails: the seller lacks the goods, the store is unchanged', ENDING.fault, 214],
+  ['trade fails: the buyer lacks the coins', ENDING.fault, 214],
+  ['trade with a reach that lacks the buyer\'s coins: a write outside reach is a fault', ENDING.fault, 209],
+  ['reach: a write where only reading is declared is a fault', ENDING.fault, 209],
+  ['a market that may write only goods cannot lend coins to trade', ENDING.fault, 209],
+  ['a program that may write all coins gains nothing by calling trade', ENDING.fault, 209],
+  ['fuel passes through calls: a callee that loops for ever', ENDING.outOfFuel, REASON.none],
+  ['depth passes through calls: 201 calls between programs inside one another end too deep', ENDING.tooDeep, REASON.none],
+  ['call: a name that does not resolve is a fault', ENDING.fault, 211],
+  ['call: recursion between programs is a fault', ENDING.fault, 212],
+  ['entries: a reading entry that writes is refused', ENDING.refused, 112],
+  ['entries: a reading entry calling a writing entry is a fault', ENDING.fault, 210],
+];
 const LOOP_CALLS = 12;            // endless-loop calls through the worker (two programs, 6 each)
 const TICK_INSIDE_MS = 20;        // a call that long must see a main-thread timer tick while it runs
 const MAX_GAP_MS = 150;           // longest pause of the page's main thread while the loops run
@@ -108,6 +139,8 @@ async function pageVectors({ nodeFp }) {
   out.workerForward = probe.compare(await probe.fingerprintsAsync(list, runOne, box.sha256), nodeFp);
   out.workerMs = Math.round(performance.now() - t0);
   out.mainClean = probe.compare(probe.fingerprints(list, box.run, box.sha256), nodeFp);
+  out.store = probe.storeChecks(list, box.run, box.MemoryStore);
+  out.workerWrites = await probe.writesChecksAsync(list, runOne);
 
   let fp, inForce, restore = probe.tamper(probe.STATED);
   try { inForce = probe.statedInForce(); fp = probe.fingerprints(list, box.run, box.sha256); } finally { restore(); }
@@ -181,6 +214,45 @@ export async function run(ctx) {
   const nodeFp = fingerprints(list, boxRun, sha256);
   r.equal('every run of the vectors has a fingerprint', nodeFp.length, fwd.count);
 
+  // ---- 5. Era version 2: the vectors of state.json, the proof, all or nothing, version 1 untouched ----
+  const byFile = Object.fromEntries(sets);
+  const v1Count = V1_FILES.reduce((n, f) => n + (byFile[f] || []).length, 0);
+  const v2 = byFile['state.json'] || [];
+  r.atLeast('version 1 vectors (samples, attacks, faults, language)', v1Count, MIN_V1_VECTORS);
+  r.atLeast('version 2 vectors (state.json)', v2.length, MIN_V2_VECTORS);
+  r.ok('every state.json vector run in version 2 that ends ok states its store after', v2.filter((v) => v.budget && v.budget.version === 2 && v.ending === ENDING.ok).every((v) => v.storeAfter !== undefined),
+    short(v2.filter((v) => v.budget && v.budget.version === 2 && v.ending === ENDING.ok && v.storeAfter === undefined).map((v) => v.id)));
+  for (const [prefix, ending, reason] of PROOF) {
+    const v = v2.find((x) => x.id.startsWith(prefix));
+    r.ok(`state.json has "${prefix}" expecting ending ${ending} reason ${reason}`, v && v.ending === ending && v.reason === reason, v ? `ending ${v.ending} reason ${v.reason}` : 'missing');
+  }
+  const tradeFails = v2.filter((v) => v.id.startsWith('trade fails: the seller lacks') || v.id.startsWith('trade fails: the buyer lacks'));
+  r.ok('the two failing trades (no goods; no coins) expect the store after equal to the store before', tradeFails.length === 2 && tradeFails.every((v) => JSON.stringify(Object.entries(v.storeAfter || {}).sort()) === JSON.stringify(Object.entries(v.budget.store || {}).sort())), short(tradeFails.map((v) => v.id)));
+  t0 = performance.now();
+  const st = storeChecks(list, boxRun, MemoryStore);
+  r.atLeast('Node: version 2 fingerprints that cover the keys written and deleted', nodeFp.filter((x) => x.includes(' writes ')).length, MIN_V2_RUNS);
+  r.metric('nodeStore', { ...st, ms: Math.round(performance.now() - t0) });
+  r.atLeast('Node: version 2 runs on a real store object', st.runs, MIN_V2_RUNS);
+  r.atLeast('Node: version 2 runs that do not end ok (each checked for all or nothing)', st.notOk, MIN_V2_NOT_OK);
+  r.equal('Node: runs that did not end ok and changed the store (a put, a delete, a write, or other bytes)', st.notOkChanged, 0);
+  r.equal('Node: runs that ended ok whose store differs from storeAfter (or puts and deletes != writes)', st.okWrong, 0);
+  if (st.first.length) r.metric('nodeStoreFirst', st.first);
+  // version 1 untouched: every vector file of delivery 1, byte for byte, against git
+  let refFiles = [];
+  try {
+    refFiles = execFileSync('git', ['ls-tree', '-r', '--name-only', VECTORS_REF, '--', 'blockchain/test/vectors'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
+  } catch (e) { r.ok(`git knows ${VECTORS_REF} (delivery 1)`, false, String(e.message).split('\n')[0]); }
+  if (refFiles.length) {
+    const changed = [];
+    for (const f of refFiles) {
+      const old = execFileSync('git', ['show', `${VECTORS_REF}:${f}`], { cwd: ROOT, maxBuffer: 1 << 28 });
+      const now = path.join(ROOT, f);
+      if (!fs.existsSync(now) || !fs.readFileSync(now).equals(old)) changed.push(f);
+    }
+    r.metric('v1VectorFiles', refFiles.length);
+    r.ok(`every vector file of delivery 1 (${VECTORS_REF}) is there, byte-identical (${V1_FILES.join(', ')}, programs/)`, changed.length === 0 && V1_FILES.every((f) => refFiles.includes('blockchain/test/vectors/' + f)), short(changed));
+  }
+
   // ---- 2. Node: host functions replaced after the box was created ----
   const tampered = await new Promise((resolve) => {
     const w = new Worker(path.join(HERE, '..', 'lib', 'box-probe-node.mjs'), { workerData: { vectorsDir: VDIR } });
@@ -234,6 +306,9 @@ export async function run(ctx) {
         r.ok(`${E} worker: fingerprints equal Node's, call by call (in order)`, p.workerForward.differing === 0 && p.workerForward.count === nodeFp.length, p.workerForward);
         r.ok(`${E} worker: fingerprints equal Node's, call by call (reverse order)`, p.workerReverse.differing === 0 && p.workerReverse.count === nodeFp.length, p.workerReverse);
         r.ok(`${E} page, box imported directly: fingerprints equal Node's`, p.mainClean.differing === 0 && p.mainClean.count === nodeFp.length, p.mainClean);
+        r.ok(`${E} page, box imported directly, real store object: runs that did not end ok leave it byte-identical (no put, no delete, no writes)`, p.store.notOkChanged === 0 && p.store.notOk === st.notOk && p.store.runs === st.runs, short(p.store));
+        r.ok(`${E} page, real store object: runs that ended ok leave exactly the vector's store after`, p.store.okWrong === 0 && p.store.ok === st.ok, short(p.store));
+        r.ok(`${E} worker: every version 2 run gives its writes, and none unless it ended ok`, p.workerWrites.missing === 0 && p.workerWrites.notOkWithWrites === 0 && p.workerWrites.runs === st.runs && p.workerWrites.notOk === st.notOk, short(p.workerWrites));
         r.ok(`${E} page: Map.prototype.get, Array.prototype.sort, JSON.stringify replaced after the box was created`, p.mainStated.inForce && p.workerStated.inForce);
         r.ok(`${E} page, those replaced: the box on the page gives the same fingerprints (no digest changes)`, p.mainStated.differing === 0 && p.mainStated.count === nodeFp.length, p.mainStated);
         r.ok(`${E} page, those replaced: the box in its worker gives the same fingerprints`, p.workerStated.differing === 0 && p.workerStated.count === nodeFp.length, p.workerStated);

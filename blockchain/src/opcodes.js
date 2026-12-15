@@ -1,4 +1,4 @@
-// The instructions of the machine, Era version 1: a register machine. Every instruction is four
+// The instructions of the machine, Era versions 1 and 2: a register machine. Every instruction is four
 // 32-bit words, [op, a, b, c]; registers are slots of the current function's frame; K is the
 // program's table of constants; jump targets are word positions in the code. One instruction is
 // one unit of fuel (prices.js). The compiler (compile.js) decides which instructions a program
@@ -44,6 +44,19 @@ export const OP = Object.freeze({
   FORRLOOP: 66, // next key and its value; back to b while any is left
   APPEND: 67, // a list literal of more than CHUNK elements: R[a] gets R[b] ... R[b + c - 1] at its end
   MERGE: 68, // a record literal of more than CHUNK fields: R[a] gets the fields of shape c, values from R[b]
+  // Era version 2 only (the version 1 compiler never makes them)
+  READ: 69, // R[a] = read(R[b])
+  WRITE: 70, // write(R[b], R[c]); R[a] = null
+  DELETE: 71, // delete(R[b]); R[a] = null
+  SCAN: 72, // R[a] = scan(R[b], R[c & 0xffff], R[c >> 16])
+  XCALL: 73, // R[a] = call(R[b], R[c]): another program
+  XTRY: 74, // R[a] = attempt(R[b], R[c]): another program, its fault given back as a value
+  FAIL: 75, // fail(R[b]): the run ends a fault, reason failed
+  LENS: 76, // R[a] = len(R[b]): a list, a record or a string
+  JOIN: 77, // R[a] = join(R[b], R[c])
+  SLICE: 78, // R[a] = slice(R[b], R[c & 0xffff], R[c >> 16])
+  COMPARE: 79, // R[a] = compare(R[b], R[c])
+  SORT: 80, // R[a] = sort(R[b])
 });
 
 /** Elements or fields of a literal made by one instruction (MKLIST, MKREC, APPEND, MERGE). */

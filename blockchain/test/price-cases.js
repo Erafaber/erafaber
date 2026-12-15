@@ -94,3 +94,98 @@ export const WORST = [
   { of: 'result', id: 'a record key of 65,000 characters outside ASCII, with a budget of 120', source: 'fn main(input) { return {"' + WIDE + '": 1}; }', fuel: 120 },
   { of: 'result', id: 'a list of 60,000 empty records', source: 'fn main(input) { let l = []; for i in range(0, 60000) { push(l, {}); } return l; }', fuel: 10000000 },
 ];
+
+// ---------------------------------------------------------------- Era version 2
+//
+// Each case runs with version 2 and the options its `options` makes once (a store, a reach, a table
+// of programs); a run that does not end ok leaves the store as it was, so the same options serve
+// every run of the case. Keys are long and share long prefixes, values are large, prefixes hold
+// many keys: the worst for the store; the reach has the most patterns the limits allow.
+
+const K1000 = (i) => 'k/' + rep('q', 1000) + String(100000 + i).slice(1); // keys of 1,007 characters sharing 1,002
+const manyKeys = (n, value) => { const o = {}; for (let i = 0; i < n; i++) o[K1000(i)] = value; return o; };
+const bigString = '"' + rep('v', 65534) + '"';
+const intList = (n) => { const out = []; for (let i = 0; i < n; i++) out[i] = String(4503599627370496 + i); return '[' + out.join(',') + ']'; };
+const smallRecord = (n) => { const out = []; for (let i = 0; i < n; i++) out[i] = '"' + rep('f', 20) + String(10000 + (i * 7919) % 10000) + '":0'; return '{' + out.join(',') + '}'; };
+/** A reach of 32 read and 32 write patterns that share 1,002 characters with the keys of K1000 and differ after them; the last holds them. */
+const wideReach = () => {
+  const read = [], write = [];
+  const p = 'k/' + rep('q', 1000);
+  for (let i = 0; i < 32; i++) { read[i] = p + 'r' + i + '/*'; write[i] = p + 'w' + i + '/*'; }
+  write[31] = p + '*';
+  return { read, write };
+};
+/** 32 read and 32 write patterns with placeholders, of about 300 characters. */
+const placeholderReach = () => {
+  const read = [], write = [];
+  for (let i = 0; i < 32; i++) { read[i] = 'r/' + rep('p', 300) + i + '/{input.who}/{caller}/*'; write[i] = 'w/' + rep('p', 300) + i + '/{input.who}/{owner}/*'; }
+  return { read, write };
+};
+/** 32 read and 32 write patterns `{input.a}/rNN/*`: filled with a party, each as long as the party and 5. */
+const partyReach = () => {
+  const read = [], write = [];
+  for (let i = 0; i < 32; i++) { read[i] = '{input.a}/r' + String(100 + i).slice(1) + '/*'; write[i] = '{input.a}/w' + String(100 + i).slice(1) + '/*'; }
+  return { read, write };
+};
+/** An input whose field a is a party of n characters. */
+const partyInput = (n) => () => JSON.stringify({ a: rep('w', n) });
+const v2case = (c) => ({ version: 2, ...c });
+const ALL = { write: ['*'] };
+const SPIN = 'fn main(input) { return 0; }';
+
+export const WORST_V2 = [
+  // the store: read
+  v2case({ of: 'READ', id: 'a value of 65,536 characters', options: () => ({ store: { 'k/a': bigString }, reach: ALL }), source: loop('x = read("k/a");', 'let x = 0;') }),
+  v2case({ of: 'READ', id: 'a value of 8,000 large integers', options: () => ({ store: { 'k/a': intList(3640) }, reach: ALL }), source: loop('x = read("k/a");', 'let x = 0;') }),
+  v2case({ of: 'READ', id: 'a record of 2,000 keys sharing 20 characters', options: () => ({ store: { 'k/a': smallRecord(2000) }, reach: ALL }), source: loop('x = read("k/a");', 'let x = 0;') }),
+  v2case({ of: 'READ', id: 'a missing key of 1,007 characters, 2,000 keys sharing 1,002 written in the run', options: () => ({ reach: ALL }), source: `fn main(input) { let p = "k/${rep('q', 1000)}"; for i in range(0, 2000) { write(join([p, i + 10000], ""), 1); } let k = join([p, "zzzzz"], ""); while true { let x = read(k); } return 0; }`, fuel: 10000000 }),
+  v2case({ of: 'READ', id: 'a key of 1,007 characters against 64 patterns of 1,000', options: () => ({ store: { [K1000(5)]: '1' }, reach: wideReach() }), input: () => JSON.stringify(K1000(5)), source: loop('x = read(input);', 'let x = 0;') }),
+  v2case({ of: 'READ', id: 'a key of the host store, of 1,007 characters, 10,000 keys sharing 1,002', options: () => ({ store: manyKeys(10000, '1'), reach: ALL }), input: () => JSON.stringify(K1000(5000)), source: loop('x = read(input);', 'let x = 0;') }),
+  v2case({ of: 'READ', id: 'a key that is not there, the cheapest read', options: () => ({ reach: ALL }), source: loop('x = read("a");', 'let x = 0;') }),
+  // write and delete
+  v2case({ of: 'WRITE', id: 'a value of 65,536 characters to one key', options: () => ({ reach: ALL }), input: () => bigString, source: loop('write("k/a", input);') }),
+  v2case({ of: 'WRITE', id: 'a value of 8,000 large integers to one key', options: () => ({ reach: ALL }), input: () => intList(3640), source: loop('write("k/a", input);') }),
+  v2case({ of: 'WRITE', id: 'new keys of 1,007 characters, each first in the overlay', options: () => ({ reach: ALL }), source: `fn main(input) { let p = "k/${rep('q', 1000)}"; let i = 900000; while true { write(join([p, i], ""), 1); i = i - 1; } return 0; }` }),
+  v2case({ of: 'WRITE', id: 'a key of 1,007 characters against 32 write patterns of 1,000', options: () => ({ reach: wideReach() }), input: () => JSON.stringify(K1000(5)), source: loop('write(input, 1);') }),
+  v2case({ of: 'WRITE', id: 'one small value to one key, again and again', options: () => ({ reach: ALL }), source: loop('write("a", 1);') }),
+  v2case({ of: 'WRITE', id: '1,000 keys of 1,007 characters, then ok (the digest of the writes, applied to the store)', options: () => ({ reach: ALL }), source: `fn main(input) { let p = "k/${rep('q', 1000)}"; for i in range(0, 1000) { write(join([p, i + 10000], ""), i); } return 0; }`, fuel: 10000000 }),
+  v2case({ of: 'WRITE', id: '1,000 keys of 1,007 characters outside ASCII, then ok', options: () => ({ reach: ALL }), source: `fn main(input) { let p = "k/${rep('ā', 1000)}"; for i in range(0, 1000) { write(join([p, i + 10000], ""), i); } return 0; }`, fuel: 10000000 }),
+  v2case({ of: 'DELETE', id: '1,000 keys of 1,007 characters outside ASCII, then ok', options: () => ({ reach: ALL }), source: `fn main(input) { let p = "k/${rep('ā', 1000)}"; for i in range(0, 1000) { delete(join([p, i + 10000], "")); } return 0; }`, fuel: 10000000 }),
+  v2case({ of: 'DELETE', id: 'new keys of 1,007 characters, each first in the overlay', options: () => ({ reach: ALL }), source: `fn main(input) { let p = "k/${rep('q', 1000)}"; let i = 900000; while true { delete(join([p, i], "")); i = i - 1; } return 0; }` }),
+  v2case({ of: 'DELETE', id: 'one key, again and again', options: () => ({ reach: ALL }), source: loop('delete("a");') }),
+  // scan
+  v2case({ of: 'SCAN', id: '10,000 keys of 1,007 characters of the host store', options: () => ({ store: manyKeys(10000, '1'), reach: ALL }), source: loop('l = scan("k/", null, 10000);', 'let l = [];') }),
+  v2case({ of: 'SCAN', id: '10,000 keys of the host store, all deleted in the run', options: () => ({ store: manyKeys(10000, '1'), reach: ALL }), source: `fn main(input) { for k in scan("k/", null, 10000) { delete(k); } while true { let l = scan("k/", null, 10000); } return 0; }` }),
+  v2case({ of: 'SCAN', id: 'pages of one key after a key of 1,007 characters', options: () => ({ store: manyKeys(10000, '1'), reach: ALL }), input: () => JSON.stringify(K1000(5000)), source: loop('l = scan("k/", input, 1);', 'let l = [];') }),
+  v2case({ of: 'SCAN', id: 'an empty prefix, the cheapest scan', options: () => ({ reach: ALL }), source: loop('l = scan("z/", null, 10);', 'let l = [];') }),
+  // calls between programs
+  v2case({ of: 'XCALL', id: 'calls of a program that returns at once', options: () => ({ programs: { p: { source: SPIN } } }), source: loop('x = call("p", 1);', 'let x = 0;') }),
+  v2case({ of: 'XCALL', id: 'calls with an input of 8,000 large integers', options: () => ({ programs: { p: { source: SPIN } } }), input: () => intList(3640), source: loop('x = call("p", input);', 'let x = 0;') }),
+  v2case({ of: 'XCALL', id: 'calls returning a record of 2,700 keys', options: () => ({ programs: { p: { source: 'fn main(input) { return input; }' } } }), input: () => smallRecord(2700), source: loop('x = call("p", input);', 'let x = 0;') }),
+  v2case({ of: 'XCALL', id: 'a callee of 64 patterns with placeholders under a caller of 64', options: () => ({ caller: 'c' + rep('c', 200), owner: 'o', reach: placeholderReach(), programs: { p: { source: SPIN, reach: placeholderReach(), owner: 'o' + rep('o', 200) } } }), input: () => JSON.stringify({ who: rep('w', 200) }), source: loop('x = call("p", input);', 'let x = 0;') }),
+  v2case({ of: 'XCALL', id: 'a chain of 200 programs, again and again', options: () => ({ programs: (() => { const t = {}; for (let i = 0; i < 199; i++) t['p' + i] = { source: `fn main(input) { return call("p${i + 1}", input); }` }; t.p199 = { source: SPIN }; return t; })() }), source: loop('x = call("p0", 1);', 'let x = 0;') }),
+  v2case({ of: 'XCALL', id: 'a name of 256 characters that does not resolve, under attempt', options: () => ({ programs: {} }), input: () => JSON.stringify(rep('n', 256)), source: loop('x = attempt(input, 1);', 'let x = 0;') }),
+  v2case({ of: 'XTRY', id: 'attempt of a program that writes 100 keys of 1,007 characters and faults', options: () => ({ reach: ALL, programs: { p: { source: `fn main(input) { let p = "k/${rep('q', 1000)}"; for i in range(0, 100) { write(join([p, 99999 - i], ""), 1); } return 1 / 0; }`, reach: ALL } } }), source: loop('x = attempt("p", 1);', 'let x = 0;') }),
+  v2case({ of: 'XTRY', id: 'attempt of a program that returns at once', options: () => ({ programs: { p: { source: SPIN } } }), source: loop('x = attempt("p", 1);', 'let x = 0;') }),
+  v2case({ of: 'FAIL', id: 'a program that fails at once', source: 'fn main(input) { fail("no"); }' }),
+  v2case({ of: 'resolve', id: 'a program of 64 patterns with placeholders, returning at once', options: () => ({ caller: 'c' + rep('c', 200), owner: 'o', reach: placeholderReach() }), input: () => JSON.stringify({ who: rep('w', 200) }), source: SPIN }),
+  v2case({ of: 'resolve', id: '64 patterns filled with a party of 1,019 characters (each 1,024 once filled), returning at once', options: () => ({ reach: partyReach() }), input: partyInput(1019), source: SPIN }),
+  v2case({ of: 'resolve', id: '64 patterns and a party of 1,048,568 characters (longer than a key: left out), returning at once', options: () => ({ reach: partyReach() }), input: partyInput(1048568), source: SPIN }),
+  v2case({ of: 'resolve', id: 'calls of a program of 64 patterns filled with a party of 1,019 characters', options: () => ({ programs: { p: { source: SPIN, reach: partyReach() } } }), input: partyInput(1019), source: loop('x = call("p", input);', 'let x = 0;') }),
+  v2case({ of: 'resolve', id: 'calls of a program of 64 patterns, a party of 200,000 characters (left out)', options: () => ({ programs: { p: { source: SPIN, reach: partyReach() } } }), input: partyInput(200000), source: loop('x = call("p", input);', 'let x = 0;'), fuel: 10000000 }),
+  // text and sort
+  v2case({ of: 'LENS', id: 'len of a string', source: loop('x = len(s);', `let s = "${rep('s', 1000)}"; let x = 0;`) }),
+  v2case({ of: 'JOIN', id: 'join of 16 strings of 65,536 characters', input: () => bigString, source: loop('x = join(l, "");', 'let l = list(16, input); let x = "";'), fuel: 10000000 }),
+  v2case({ of: 'JOIN', id: 'join of 1,000 one-character strings', source: loop('x = join(l, ",");', 'let l = list(1000, "a"); let x = "";') }),
+  v2case({ of: 'JOIN', id: 'join of 1,000 large integers', source: loop('x = join(l, "");', 'let l = list(1000, -4503599627370496); let x = "";') }),
+  v2case({ of: 'JOIN', id: 'join of two strings outside Latin-1', source: loop('x = join(l, "");', `let l = ["${rep('ā', 30000)}", "${rep('é', 30000)}"]; let x = "";`) }),
+  v2case({ of: 'SLICE', id: 'slices of 60,000 characters', input: () => bigString, source: loop('x = slice(input, 1, 60001);', 'let x = "";') }),
+  v2case({ of: 'SLICE', id: 'slices of one character', input: () => bigString, source: loop('x = slice(input, 7, 8);', 'let x = "";') }),
+  v2case({ of: 'COMPARE', id: 'two equal input strings of 500,000 characters', input: () => longPair(500000, 'x'), source: loop('x = compare(s, t);', 'let s = input.a; let t = input.b; let x = 0;') }),
+  v2case({ of: 'COMPARE', id: 'two equal strings of 31 characters (no extra fuel)', input: () => longPair(31, 'x'), source: loop('x = compare(s, t); x = compare(1, 2);', 'let s = input.a; let t = input.b; let x = 0;') }),
+  v2case({ of: 'SORT', id: '100,000 large integers in reverse', source: loop('x = sort(l);', 'let l = []; for i in range(0, 100000) { push(l, 4503599627370496 - i); } let x = [];'), fuel: 10000000 }),
+  v2case({ of: 'SORT', id: '100,000 integers already sorted', source: loop('x = sort(l);', 'let l = []; for i in range(0, 100000) { push(l, i); } let x = [];'), fuel: 10000000 }),
+  v2case({ of: 'SORT', id: '1,500 strings of 506 characters sharing 500', input: () => prefixRecord(1500, P500), source: loop('x = sort(k);', 'let k = keys(input.r); let x = [];'), fuel: 10000000 }),
+  v2case({ of: 'SORT', id: '20,000 short strings', input: () => prefixRecord(20000, ''), source: loop('x = sort(k);', 'let k = keys(input.r); let x = [];'), fuel: 10000000 }),
+  v2case({ of: 'SORT', id: '500 strings of 1,000 characters outside Latin-1 sharing 990', source: `fn main(input) { let p = "${rep('ā', 990)}"; let l = []; for i in range(0, 500) { push(l, join([p, 1000000000 - i * 7], "")); } let x = []; while true { x = sort(l); } return 0; }`, fuel: 10000000 }),
+];

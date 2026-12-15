@@ -5,7 +5,7 @@
 // Plain ES module (the batch of integer edges uses BigInt).
 
 import { P1_INPUT, P1_MISSING, P1_CAP, p2Input, p3Input, lcg, hostileSections, HOSTILE_ENDING } from './samples.js';
-import { LIMITS, REASON } from '../src/box.js';
+import { LIMITS, REASON, REASON_V2 } from '../src/box.js';
 
 const J = (v) => JSON.stringify(v);
 const rep = (s, n) => { let out = ''; for (let i = 0; i < n; i++) out += s; return out; };
@@ -231,5 +231,161 @@ export function languageDefs() {
     { id: 'a sum of 1,000 terms and an else-if chain of 500', source: 'fn main(input) { let x = input; let s = ' + Array.from({ length: 1000 }, (_, i) => 'x').join(' + ') + '; ' + Array.from({ length: 500 }, (_, i) => `if x == ${i} { s = s + ${i}; }`).join(' else ') + ' return s; }', input: '7', expect: 'ok' },
     { id: 'strings: escapes in and out', source: 'fn main(input) { return [input, "a\\"b\\\\c\\nd", input == "x"]; }', input: '"\\u0000\\u00e9\\ud83d\\ude00\\/\\b\\f\\n\\r\\t"', expect: 'ok' },
     { id: 'a missing input is null', source: ID, expect: 'ok' },
+  ];
+}
+
+// ---------------------------------------------------------------- Era version 2: state and calls
+//
+// Every definition runs with budget.version 2; its store (budget.store, the content before) and the
+// content after (storeAfter, written by build-vectors.mjs) are part of the vector.
+
+export const TRADE_REACH = { write: ['goods/{input.seller}/*', 'goods/{input.buyer}/*', 'coins/{input.seller}', 'coins/{input.buyer}'] };
+/** Alice has 10 wood and 50 coins, Bob 2 wood and 30 coins; Carol's keys are beside them. */
+export const TRADE_STORE = { 'goods/alice/wood': '10', 'goods/bob/wood': '2', 'coins/alice': '50', 'coins/bob': '30', 'goods/carol/wood': '7', 'coins/carol': '9', 'coins/alice2': '1' };
+const trade = (o) => J({ seller: 'alice', buyer: 'bob', item: 'wood', amount: 4, price: 20, ...o });
+
+export function stateDefs(files) {
+  const T = files['programs/trade.era'];
+  const v2 = (budget = {}) => ({ version: 2, ...budget });
+  const W = (patterns) => ({ write: patterns });
+  const R = (patterns) => ({ read: patterns });
+  const S = { 'a/1': '1', 'a/2': '[2,"two"]', 'a/3': '{"x":3}', 'b/1': '"b"' };
+  const table = (o) => o;
+  // programs for calls
+  const BANK1 = 'fn main(input) { return "version 1"; }';
+  const BANK2 = 'fn main(input) { let k = join(["coins/", input.who], ""); let b = read(k); if b == null { b = 0; } write(k, b + input.n); return b + input.n; }\n'
+    + 'view fn balance(input) { let b = read(join(["coins/", input.who], "")); if b == null { return 0; } return b; }\n'
+    + 'entry fn reset(input) { delete(join(["coins/", input.who], "")); return 0; }';
+  const bank = { inForce: 2, versions: { 1: { source: BANK1 }, 2: { source: BANK2, reach: W(['coins/{input.who}']), owner: 'treasury' } } };
+  const chain = (n, last) => { const t = {}; for (let i = 0; i < n; i++) t['p' + i] = { source: `fn main(input) { return call("p${i + 1}", input + 1); }` }; t['p' + n] = { source: last }; return t; };
+  const deep = 'fn down(n) { if n == 0 { return call("p0", 0); } return down(n - 1); }\nfn main(input) { return down(input); }';
+  const MARKET = 'fn main(input) { let fee = read("market/fees"); if fee == null { fee = 0; } write("market/fees", fee + 1); return call("trade", input); }';
+  const MARKET_TRY = 'fn main(input) { let r = attempt("trade", input); write("market/last", r); return r; }';
+  const SKIM = 'fn main(input) { let t = call("trade", input); write("coins/bank", 1); return t; }';
+  const A = { source: 'fn main(input) { return call("b", input); }' }, B = { source: 'fn main(input) { return call("a", input); }' };
+  return [
+    // ---- the delivery's proof: a trade moves goods and coins only through the keys it declared
+    { id: 'trade: 4 wood for 20 coins, both sides change', sourceFile: 'programs/trade.era', input: trade(), budget: v2({ store: TRADE_STORE, reach: TRADE_REACH }), expect: 'ok' },
+    { id: 'trade: the seller gives all its wood (the key is deleted)', sourceFile: 'programs/trade.era', input: trade({ amount: 10 }), budget: v2({ store: TRADE_STORE, reach: TRADE_REACH }), expect: 'ok' },
+    { id: 'trade: to a buyer with no keys yet', sourceFile: 'programs/trade.era', input: trade({ seller: 'bob', buyer: 'dave', amount: 1, price: 0 }), budget: v2({ store: TRADE_STORE, reach: TRADE_REACH }), expect: 'ok' },
+    { id: 'trade fails: the seller lacks the goods, the store is unchanged', sourceFile: 'programs/trade.era', input: trade({ amount: 11 }), budget: v2({ store: TRADE_STORE, reach: TRADE_REACH }), expect: 'fault', reason: REASON_V2.failed },
+    { id: 'trade fails: the buyer lacks the coins after the goods were written, the store is unchanged', sourceFile: 'programs/trade.era', input: trade({ price: 31 }), budget: v2({ store: TRADE_STORE, reach: TRADE_REACH }), expect: 'fault', reason: REASON_V2.failed },
+    { id: 'trade fails: one party on both sides', sourceFile: 'programs/trade.era', input: trade({ buyer: 'alice' }), budget: v2({ store: TRADE_STORE, reach: TRADE_REACH }), expect: 'fault', reason: REASON_V2.failed },
+    { id: 'trade with a reach that lacks the buyer\'s coins: a write outside reach is a fault, nothing kept', sourceFile: 'programs/trade.era', input: trade(), budget: v2({ store: TRADE_STORE, reach: W(['goods/{input.seller}/*', 'goods/{input.buyer}/*', 'coins/{input.seller}']) }), expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'trade with no declared reach: the first read is a fault', sourceFile: 'programs/trade.era', input: trade(), budget: v2({ store: TRADE_STORE }), expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'trade named "alice2" as coins/{input.seller} reaches coins/alice2 only, never coins/alice', source: 'fn main(input) { return [read("coins/alice2"), read("coins/alice")]; }', input: J({ seller: 'alice2' }), budget: v2({ store: TRADE_STORE, reach: R(['coins/{input.seller}']) }), expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'a market calls trade: the trade acts within its own reach, granted by the market', source: MARKET, input: trade(), budget: v2({ store: TRADE_STORE, reach: W(['goods/*', 'coins/*', 'market/*']), programs: table({ trade: { source: T, reach: TRADE_REACH } }), name: 'market' }), expect: 'ok' },
+    { id: 'a market that may write only goods cannot lend coins to trade: fault, nothing kept', source: MARKET, input: trade(), budget: v2({ store: TRADE_STORE, reach: W(['goods/*', 'market/*']), programs: table({ trade: { source: T, reach: TRADE_REACH } }) }), expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'a program that may write all coins gains nothing by calling trade: trade still cannot touch carol', source: 'fn main(input) { return call("trade", input); }', input: trade({ buyer: 'carol', price: 10 }), budget: v2({ store: TRADE_STORE, reach: W(['*']), programs: table({ trade: { source: T, reach: { write: ['goods/{input.seller}/*', 'goods/{input.buyer}/*', 'coins/{input.seller}'] } } }) }), expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'a skimming caller writes a key it did not declare after a good trade: fault, nothing kept', source: SKIM, input: trade(), budget: v2({ store: TRADE_STORE, reach: W(['goods/*', 'coins/alice', 'coins/bob']), programs: table({ trade: { source: T, reach: TRADE_REACH } }) }), expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'attempt(trade) that fails: the market continues, the trade\'s writes are discarded, the market\'s kept', source: MARKET_TRY, input: trade({ price: 31 }), budget: v2({ store: TRADE_STORE, reach: W(['goods/*', 'coins/*', 'market/*']), programs: table({ trade: { source: T, reach: TRADE_REACH } }) }), expect: 'ok' },
+    { id: 'attempt(trade) that succeeds: {ok: true, value}', source: MARKET_TRY, input: trade(), budget: v2({ store: TRADE_STORE, reach: W(['goods/*', 'coins/*', 'market/*']), programs: table({ trade: { source: T, reach: TRADE_REACH } }) }), expect: 'ok' },
+    { id: 'call(trade) that fails ends the whole run with its fault: the market\'s fee is not kept', source: MARKET, input: trade({ amount: 99 }), budget: v2({ store: TRADE_STORE, reach: W(['goods/*', 'coins/*', 'market/*']), programs: table({ trade: { source: T, reach: TRADE_REACH } }) }), expect: 'fault', reason: REASON_V2.failed },
+
+    // ---- the store
+    { id: 'store: a key that is not there reads null', source: 'fn main(input) { return [read("a/9"), read("a/1")]; }', budget: v2({ store: S, reach: R(['a/*']) }), expect: 'ok' },
+    { id: 'store: a write is seen by later reads of the same run, and kept', source: 'fn main(input) { write("a/1", read("a/1") + 1); write("a/4", {z: 1, a: [true, null, "é"]}); return [read("a/1"), read("a/4")]; }', budget: v2({ store: S, reach: W(['a/*']) }), expect: 'ok' },
+    { id: 'store: values are kept in their canonical bytes (keys sorted, ASCII)', source: 'fn main(input) { write("a/1", input); return 0; }', input: '{"b": [1, 2], "a": "é\\u0001\\"", "c": {}}', budget: v2({ store: S, reach: W(['a/*']) }), expect: 'ok' },
+    { id: 'store: a value given with spaces is read as the same value', source: 'fn main(input) { return read("a/1"); }', budget: v2({ store: { 'a/1': ' { "b" : [ 1 , 2 ] , "a" : null } ' }, reach: R(['a/*']) }), expect: 'ok' },
+    { id: 'store: delete removes a key; deleting a key that is not there is written too', source: 'fn main(input) { delete("a/2"); delete("a/9"); return [read("a/2"), read("a/1")]; }', budget: v2({ store: S, reach: W(['a/*']) }), expect: 'ok' },
+    { id: 'store: write, delete, write again: the last stays', source: 'fn main(input) { write("a/5", 1); delete("a/5"); write("a/5", 2); delete("a/1"); write("a/1", 3); return 0; }', budget: v2({ store: S, reach: W(['a/*']) }), expect: 'ok' },
+    { id: 'store: scan with the run\'s writes and deletes', source: 'fn main(input) { let before = scan("a/", null, 100); write("a/0", 0); delete("a/2"); write("a/22", 1); return [before, scan("a/", null, 100), scan("", null, 100)]; }', budget: v2({ store: S, reach: W(['*']) }), expect: 'ok' },
+    { id: 'store: scan pages: after a key, at most n', source: 'fn main(input) { let out = []; let after = null; while true { let page = scan("k/", after, 3); if len(page) == 0 { break; } push(out, page); after = page[len(page) - 1]; } return [out, scan("k/", "k/05", 2), scan("k/", "a", 1), scan("k/", "z", 5), scan("k/", null, 0)]; }', budget: v2({ store: Object.fromEntries(Array.from({ length: 10 }, (_, i) => ['k/' + String(i).padStart(2, '0'), String(i)])), reach: R(['k/*']) }), expect: 'ok' },
+    { id: 'store: scan of a prefix wider than the reach is a fault', source: 'fn main(input) { return scan("a", null, 10); }', budget: v2({ store: S, reach: R(['a/*']) }), expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'store: scan of an exact key\'s prefix is a fault (an exact key reaches one key)', source: 'fn main(input) { return scan("a/1", null, 10); }', budget: v2({ store: S, reach: R(['a/1']) }), expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'store: scan with n below 0 is a fault', source: 'fn main(input) { return scan("a/", null, -1); }', budget: v2({ store: S, reach: R(['a/*']) }), expect: 'fault', reason: REASON.badArgument },
+    { id: 'store: a key of 1,025 characters is a fault', source: 'fn main(input) { return read(input); }', input: J('a/' + rep('k', 1023)), budget: v2({ store: S, reach: R(['a/*']) }), expect: 'fault', reason: REASON.badArgument },
+    { id: 'store: a key of 1,024 characters', source: 'fn main(input) { write(input, 1); return read(input); }', input: J('a/' + rep('k', 1022)), budget: v2({ store: S, reach: W(['a/*']) }), expect: 'ok' },
+    { id: 'store: a key that is not a string is a fault', source: 'fn main(input) { return read(1); }', budget: v2({ store: S, reach: R(['*']) }), expect: 'fault', reason: REASON.wrongKind },
+    { id: 'store: write of null is a fault (the store keeps no null)', source: 'fn main(input) { write("a/1", null); return 0; }', budget: v2({ store: S, reach: W(['a/*']) }), expect: 'fault', reason: REASON.badArgument },
+    { id: 'store: a value of 65,537 characters is a fault', source: 'fn main(input) { write("a/1", input); return 0; }', input: J(rep('v', 65535)), budget: v2({ store: S, reach: W(['a/*']) }), expect: 'fault', reason: REASON.resultTooLarge },
+    { id: 'store: a value of 65,536 characters', source: 'fn main(input) { write("a/1", input); return len(read("a/1")); }', input: J(rep('v', 65534)), budget: v2({ store: S, reach: W(['a/*']) }), expect: 'ok' },
+    { id: 'store: a value nested 65 deep is a fault', source: 'fn main(input) { let v = 0; for i in range(0, 65) { v = [v]; } write("a/1", v); return 0; }', budget: v2({ store: S, reach: W(['a/*']) }), expect: 'fault', reason: REASON.resultTooDeep },
+    { id: 'store: a value in the store that is not an Era value is a fault', source: 'fn main(input) { return read("a/1"); }', budget: v2({ store: { 'a/1': '{"x": 1.5}' }, reach: R(['a/*']) }), expect: 'fault', reason: REASON_V2.storeValue },
+    { id: 'all or nothing: writes, then a fault: the store is unchanged', source: 'fn main(input) { write("a/1", 100); delete("a/2"); write("a/9", 9); let l = [1]; return l[5]; }', budget: v2({ store: S, reach: W(['a/*']) }), expect: 'fault', reason: REASON.indexRange },
+    { id: 'all or nothing: writes, then out of fuel: the store is unchanged', source: 'fn main(input) { write("a/1", 100); delete("a/2"); while true { } return 0; }', budget: v2({ store: S, reach: W(['a/*']), fuel: 5000 }), expect: 'out of fuel' },
+    { id: 'all or nothing: writes, then out of memory: the store is unchanged', source: 'fn main(input) { write("a/1", 100); let l = []; while true { push(l, {}); } return 0; }', budget: v2({ store: S, reach: W(['a/*']), memory: 100000 }), expect: 'out of memory' },
+    { id: 'all or nothing: writes, then a result too large: the store is unchanged', source: 'fn main(input) { write("a/1", 100); return [input, input, input]; }', inputParts: [['"', 1], ['x', 400000], ['"', 1]], budget: v2({ store: S, reach: W(['a/*']) }), expect: 'fault', reason: REASON.resultTooLarge },
+    { id: 'all or nothing: writes, then fail(): the store is unchanged', source: 'fn main(input) { write("a/1", 100); fail("changed my mind"); }', budget: v2({ store: S, reach: W(['a/*']) }), expect: 'fault', reason: REASON_V2.failed },
+    { id: 'fail needs a string', source: 'fn main(input) { fail(1); }', budget: v2(), expect: 'fault', reason: REASON.wrongKind },
+
+    // ---- declared reach
+    { id: 'reach: a read outside it is a fault', source: 'fn main(input) { return read("b/1"); }', budget: v2({ store: S, reach: R(['a/*']) }), expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'reach: a write where only reading is declared is a fault', source: 'fn main(input) { write("a/1", 2); return 0; }', budget: v2({ store: S, reach: R(['a/*']) }), expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'reach: a delete outside it is a fault', source: 'fn main(input) { delete("b/1"); return 0; }', budget: v2({ store: S, reach: W(['a/*']) }), expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'reach: what may be written may be read', source: 'fn main(input) { return read("a/3"); }', budget: v2({ store: S, reach: W(['a/3']) }), expect: 'ok' },
+    { id: 'reach: p/o/{owner}/* reaches the keys under p/o/olga/, not p/o/olga itself', source: 'fn main(input) { write("p/c/carol", 1); write("p/o/olga", 2); write("p/i/ivan", 3); return read("p/x"); }', input: J({ who: 'ivan' }), budget: v2({ store: { 'p/x': '0' }, reach: { read: ['p/x'], write: ['p/c/{caller}', 'p/o/{owner}/*', 'p/i/{input.who}'] }, caller: 'carol', owner: 'olga' }), expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'reach: {caller}, {owner} and {input.NAME} filled', source: 'fn main(input) { write("p/c/carol", 1); write("p/o/olga/x", 2); write("p/i/ivan", 3); return read("p/x"); }', input: J({ who: 'ivan' }), budget: v2({ store: { 'p/x': '0' }, reach: { read: ['p/x'], write: ['p/c/{caller}', 'p/o/{owner}/*', 'p/i/{input.who}'] }, caller: 'carol', owner: 'olga' }), expect: 'ok' },
+    { id: 'reach: a party of 1,020 characters fills p/i/{input.who} to a key of 1,024, charged by its characters', source: 'fn main(input) { write(join(["p/i/", input.who], ""), 1); return 0; }', input: J({ who: 'w'.repeat(1020) }), budget: v2({ reach: W(['p/i/{input.who}', 'q/{input.who}/*']) }), expect: 'ok' },
+    { id: 'reach: a party of 1,021 characters makes p/i/{input.who} longer than a key: left out, filling costs nothing', source: 'fn main(input) { return read("x"); }', input: J({ who: 'w'.repeat(1021) }), budget: v2({ reach: { read: ['x'], write: ['p/i/{input.who}', 'q/{input.who}/*'] } }), expect: 'ok' },
+    { id: 'reach: a party of 1,048,568 characters in 64 patterns is never filled', source: 'fn main(input) { return 0; }', inputParts: [['{"a":"', 1], ['w', 1048568], ['"}', 1]], budget: v2({ reach: (() => { const read = [], write = []; for (let i = 0; i < 32; i++) { read[i] = '{input.a}/r' + i + '/*'; write[i] = '{input.a}/w' + i + '/*'; } return { read, write }; })() }), expect: 'ok' },
+    { id: 'reach: a caller and an owner longer than a key leave their patterns out', source: 'fn main(input) { write("p/c/x", 1); return 0; }', budget: v2({ reach: W(['p/c/*', '{caller}/*', '{owner}/*']), caller: 'c'.repeat(1025), owner: 'o'.repeat(1025) }), expect: 'ok' },
+    { id: 'reach: a party with a / in it leaves the pattern out', source: 'fn main(input) { write("p/i/a/b", 1); return 0; }', input: J({ who: 'a/b' }), budget: v2({ reach: W(['p/i/{input.who}']) }), expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'reach: an input field that is not a string leaves the pattern out', source: 'fn main(input) { write("p/i/7", 1); return 0; }', input: J({ who: 7 }), budget: v2({ reach: W(['p/i/{input.who}']) }), expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'reach: no caller given leaves {caller} out', source: 'fn main(input) { write("p/c/", 1); return 0; }', budget: v2({ reach: W(['p/c/{caller}']) }), expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'reach: refused, a * inside a pattern', source: 'fn main(input) { return 0; }', budget: v2({ reach: R(['a/*/b']) }), expect: 'refused', reason: REASON_V2.reachInvalid },
+    { id: 'reach: refused, a placeholder followed directly by *', source: 'fn main(input) { return 0; }', budget: v2({ reach: W(['goods/{input.seller}*']) }), expect: 'refused', reason: REASON_V2.reachInvalid },
+    { id: 'reach: refused, a placeholder the box does not have', source: 'fn main(input) { return 0; }', budget: v2({ reach: W(['x/{block}']) }), expect: 'refused', reason: REASON_V2.reachInvalid },
+    { id: 'reach: refused, a field other than read and write', source: 'fn main(input) { return 0; }', budget: v2({ reach: { read: [], call: ['x'] } }), expect: 'refused', reason: REASON_V2.reachInvalid },
+    { id: 'reach: refused, 33 patterns in one list', source: 'fn main(input) { return 0; }', budget: v2({ reach: R(Array.from({ length: 33 }, (_, i) => 'k' + i)) }), expect: 'refused', reason: REASON_V2.reachInvalid },
+    { id: 'reach: 32 patterns in each list, repeats counted once', source: 'fn main(input) { return [read("r31"), read("w0/x")]; }', budget: v2({ store: { r31: '1', 'w0/x': '2' }, reach: { read: Array.from({ length: 32 }, (_, i) => 'r' + (i % 16 + 16)), write: Array.from({ length: 32 }, (_, i) => 'w' + i + '/*') } }), expect: 'ok' },
+
+    // ---- calls between programs
+    { id: 'call: the version in force, a fixed version, and another entry', source: 'fn main(input) { let a = call("bank", {who: "ann", n: 5}); let b = call("bank@1", 0); let c = call("bank:balance", {who: "ann"}); let d = call("bank@2:balance", {who: "zed"}); return [a, b, c, d]; }', budget: v2({ store: { 'coins/ann': '10' }, reach: W(['coins/*']), programs: { bank } }), expect: 'ok' },
+    { id: 'call: an entry beside main that writes', source: 'fn main(input) { return call("bank:reset", {who: "ann"}); }', budget: v2({ store: { 'coins/ann': '10' }, reach: W(['coins/*']), programs: { bank } }), expect: 'ok' },
+    { id: 'call: a name that does not resolve is a fault', source: 'fn main(input) { return call("nobody", 0); }', budget: v2({ programs: { bank } }), expect: 'fault', reason: REASON_V2.noProgram },
+    { id: 'call: with no table of programs, a fault', source: 'fn main(input) { return call("bank", 0); }', budget: v2(), expect: 'fault', reason: REASON_V2.noProgram },
+    { id: 'call: a version that does not exist is a fault', source: 'fn main(input) { return call("bank@3", 0); }', budget: v2({ programs: { bank } }), expect: 'fault', reason: REASON_V2.noProgram },
+    { id: 'call: an entry that does not exist is a fault', source: 'fn main(input) { return call("bank:steal", 0); }', budget: v2({ programs: { bank } }), expect: 'fault', reason: REASON_V2.noProgram },
+    { id: 'call: a function that is not an entry cannot be called', source: 'fn main(input) { return call("lib:helper", 0); }', budget: v2({ programs: { lib: { source: 'fn helper(x) { return 1; }\nfn main(input) { return 0; }' } } }), expect: 'fault', reason: REASON_V2.noProgram },
+    { id: 'call: names that are not names are a fault', source: 'fn main(input) { let r = []; for n in ["", "bank@", "bank@0", "bank@01", "bank:", "bank:1x", "ba nk", "bank@2:balance:x"] { push(r, attempt(n, 0)); } return r; }', budget: v2({ programs: { bank } }), expect: 'ok' },
+    { id: 'call: a callee whose source does not compile is a fault', source: 'fn main(input) { return call("broken", 0); }', budget: v2({ programs: { broken: { source: 'fn main(input) { return ; ; }' } } }), expect: 'fault', reason: REASON_V2.noProgram },
+    { id: 'call: a callee whose reach is not valid is a fault', source: 'fn main(input) { return call("odd", 0); }', budget: v2({ programs: { odd: { source: 'fn main(input) { return 0; }', reach: R(['a*b']) } } }), expect: 'fault', reason: REASON_V2.noProgram },
+    { id: 'call: a program of Era version 1 in the table', source: 'fn main(input) { return call("old", [3, 4]); }', budget: v2({ programs: { old: { source: 'fn read(x) { return x[0] * x[1]; }\nfn main(input) { return read(input); }', era: 1 } } }), expect: 'ok' },
+    { id: 'call: the input and the result are copies', source: 'fn main(input) { let l = [1, 2]; let r = call("mut", l); push(r, 9); return [l, r]; }', budget: v2({ programs: { mut: { source: 'fn main(input) { push(input, 3); input[0] = 0; return input; }' } } }), expect: 'ok' },
+    { id: 'attempt: a name that does not resolve gives {ok: false} and the run goes on', source: 'fn main(input) { write("a/1", 5); let r = attempt("nobody", 0); return r; }', budget: v2({ store: S, reach: W(['a/*']) }), expect: 'ok' },
+    { id: 'attempt: a callee\'s fault deep inside nested calls is given back; all their writes discarded', source: 'fn main(input) { write("a/0", 1); let r = attempt("x", 0); write("a/after", r); return r; }', budget: v2({ store: S, reach: W(['a/*']), programs: { x: { source: 'fn main(input) { write("a/x", 1); return call("y", 0); }', reach: W(['a/*']) }, y: { source: 'fn main(input) { write("a/y", 2); let n = 1 / 0; return n; }', reach: W(['a/*']) } } }), expect: 'ok' },
+    { id: 'attempt inside attempt: the inner failure is given to the inner caller only', source: 'fn main(input) { return attempt("x", 0); }', budget: v2({ store: S, reach: W(['a/*']), programs: { x: { source: 'fn main(input) { write("a/x", 1); let r = attempt("y", 0); write("a/r", r); return r; }', reach: W(['a/*']) }, y: { source: 'fn main(input) { write("a/y", 2); fail("no"); }', reach: W(['a/*']) } } }), expect: 'ok' },
+    { id: 'call: recursion between programs is a fault (a program already running cannot be called)', source: 'fn main(input) { return call("b", 0); }', budget: v2({ name: 'a', programs: { a: A, b: B } }), expect: 'fault', reason: REASON_V2.reentry },
+    { id: 'attempt: recursion between programs gives {ok: false, reason: 212}', source: 'fn main(input) { return attempt("b", 0); }', budget: v2({ name: 'a', programs: { a: A, b: B } }), expect: 'ok' },
+    { id: 'call: a program called twice in a row is not a re-entry', source: 'fn main(input) { return [call("bank@1", 0), call("bank@1", 0)]; }', budget: v2({ programs: { bank } }), expect: 'ok' },
+    { id: 'fuel passes through calls: a callee that loops for ever ends the run out of fuel at the budget', source: 'fn main(input) { return call("spin", 0); }', budget: v2({ fuel: 100000, programs: { spin: { source: 'fn main(input) { let n = 0; while true { n = n + 1; } return n; }' } } }), expect: 'out of fuel' },
+    { id: 'fuel passes through calls: under attempt too (out of fuel is never given back)', source: 'fn main(input) { let r = attempt("spin", 0); return r; }', budget: v2({ fuel: 200000, programs: { spin: { source: 'fn main(input) { while true { } return 0; }' } } }), expect: 'out of fuel' },
+    { id: 'memory passes through calls: a callee that makes memory ends the run out of memory, under attempt too', source: 'fn main(input) { return attempt("hog", 0); }', budget: v2({ memory: 200000, programs: { hog: { source: 'fn main(input) { let l = []; while true { push(l, {}); } return 0; }' } } }), expect: 'out of memory' },
+    { id: 'depth passes through calls: 200 calls between programs inside one another end ok', source: 'fn main(input) { return call("p0", 0); }', budget: v2({ programs: chain(199, 'fn main(input) { return input; }') }), expect: 'ok' },
+    { id: 'depth passes through calls: 201 calls between programs inside one another end too deep', source: 'fn main(input) { return call("p0", 0); }', budget: v2({ programs: chain(200, 'fn main(input) { return input; }') }), expect: 'too deep' },
+    { id: 'depth passes through calls: 150 calls inside main, then 51 programs, too deep', source: deep, input: '150', budget: v2({ programs: chain(50, 'fn main(input) { return input; }') }), expect: 'too deep' },
+    { id: 'depth passes through calls: under attempt too (too deep is never given back)', source: 'fn main(input) { return attempt("p0", 0); }', budget: v2({ programs: chain(200, 'fn main(input) { return input; }') }), expect: 'too deep' },
+
+    // ---- entries
+    { id: 'entries: the host runs a reading entry', source: 'view fn view(state) { return {coins: read(join(["coins/", state.who], "")), drawn: "a coin"}; }\nfn main(input) { return 0; }', input: J({ who: 'ann' }), budget: v2({ entry: 'view', store: { 'coins/ann': '7' }, reach: W(['coins/*']) }), expect: 'ok' },
+    { id: 'entries: the host runs another writing entry', source: 'entry fn deposit(input) { write("a/1", input); return 1; }\nfn main(input) { return 0; }', input: '5', budget: v2({ entry: 'deposit', store: S, reach: W(['a/*']) }), expect: 'ok' },
+    { id: 'entries: a reading entry that writes is refused', source: 'view fn view(state) { write("a/1", 1); return 0; }\nfn main(input) { return 0; }', budget: v2({ entry: 'view' }), expect: 'refused', reason: REASON_V2.viewWrites },
+    { id: 'entries: a reading entry that reaches delete through a function is refused', source: 'fn tidy(k) { delete(k); }\nfn step(k) { tidy(k); }\nview fn view(state) { step("a/1"); return 0; }\nfn main(input) { return 0; }', budget: v2(), expect: 'refused', reason: REASON_V2.viewWrites },
+    { id: 'entries: main may be a reading entry', source: 'view fn main(input) { return read("a/1"); }', budget: v2({ store: S, reach: W(['a/*']) }), expect: 'ok' },
+    { id: 'entries: a reading entry may call another program\'s reading entry', source: 'view fn view(state) { return call("bank:balance", {who: "ann"}); }\nfn main(input) { return 0; }', budget: v2({ entry: 'view', store: { 'coins/ann': '10' }, reach: W(['coins/*']), programs: { bank } }), expect: 'ok' },
+    { id: 'entries: a reading entry calling a writing entry is a fault', source: 'view fn view(state) { return call("bank", {who: "ann", n: 1}); }\nfn main(input) { return 0; }', budget: v2({ entry: 'view', store: { 'coins/ann': '10' }, reach: W(['coins/*']), programs: { bank } }), expect: 'fault', reason: REASON_V2.readOnly },
+    { id: 'entries: the host asks for an entry the program does not have', source: 'fn helper(x) { return x; }\nfn main(input) { return 0; }', budget: v2({ entry: 'helper' }), expect: 'refused', reason: REASON_V2.noEntry },
+    { id: 'entries: an entry beside main takes exactly one parameter', source: 'entry fn two(a, b) { return 0; }\nfn main(input) { return 0; }', budget: v2(), expect: 'refused', reason: REASON_V2.entryShape },
+    { id: 'entries: in version 1, entry and view do not mark entries', source: 'view fn view(state) { return 0; }\nfn main(input) { return 0; }', expect: 'refused', reason: REASON.syntax },
+    { id: 'version 1 keeps its names: fn read compiles', source: 'fn read(x) { return x; }\nfn main(input) { return read(1); }', expect: 'ok' },
+    { id: 'version 2: read is a built-in, fn read is refused', source: 'fn read(x) { return x; }\nfn main(input) { return read(1); }', budget: v2(), expect: 'refused', reason: REASON.nameTaken },
+    { id: 'version 2: a language version the box does not have is refused', source: 'fn main(input) { return 0; }', budget: { version: 3 }, expect: 'refused', reason: REASON_V2.versionUnknown },
+    { id: 'version 2: the same program and input as version 1, its own digest', source: 'fn main(input) { return [1, {b: 2, a: 3}]; }', budget: v2(), expect: 'ok' },
+
+    // ---- text and sort
+    { id: 'text: len, join, slice, compare', source: 'fn main(input) { let s = "héllo"; return [len(s), len(""), join(["a", 1, "b", -20], "/"), join([], ","), join(["x"], ","), slice(s, 1, 3), slice(s, 0, 0), slice(s, 5, 5), compare("b", "ab"), compare("ab", "ab"), compare("Z", "a"), compare("é", "z"), compare(2, 10), compare("10", "9")]; }', budget: v2(), expect: 'ok' },
+    { id: 'text: compare is by UTF-16 code unit', source: 'fn main(input) { let r = []; for a in input { let row = []; for b in input { push(row, compare(a, b)); } push(r, row); } return r; }', input: J(['', 'a', 'B', '\u{1F600}', '￿', 'ab', 'é']), budget: v2(), expect: 'ok' },
+    { id: 'text: slice out of range is a fault', source: 'fn main(input) { return slice("abc", 2, 4); }', budget: v2(), expect: 'fault', reason: REASON.indexRange },
+    { id: 'text: slice with from after to is a fault', source: 'fn main(input) { return slice("abc", 2, 1); }', budget: v2(), expect: 'fault', reason: REASON.indexRange },
+    { id: 'text: join of a list holding a list is a fault', source: 'fn main(input) { return join(["a", []], ""); }', budget: v2(), expect: 'fault', reason: REASON.wrongKind },
+    { id: 'text: join that would pass 1,048,576 characters is a fault', source: 'fn main(input) { let l = list(17, input); return len(join(l, "")); }', inputParts: [['"', 1], ['x', 65536], ['"', 1]], budget: v2(), expect: 'fault', reason: REASON.resultTooLarge },
+    { id: 'text: join of exactly 1,048,576 characters', source: 'fn main(input) { let l = list(16, input); return len(join(l, "")); }', inputParts: [['"', 1], ['x', 65536], ['"', 1]], budget: v2(), expect: 'ok' },
+    { id: 'text: compare of a string and an integer is a fault', source: 'fn main(input) { return compare("1", 1); }', budget: v2(), expect: 'fault', reason: REASON.wrongKind },
+    { id: 'text: len of an integer is a fault', source: 'fn main(input) { return len(5); }', budget: v2(), expect: 'fault', reason: REASON.wrongKind },
+    { id: 'sort: integers and strings, a new list', source: 'fn main(input) { let l = [5, -3, 9007199254740991, 0, -9007199254740991, 5]; let s = sort(l); return [s, l, sort(input), sort([]), sort(["b"])]; }', input: J(['b', 'a', 'B', '10', '9', '', 'é', '\u{1F600}', '￿', 'ab', 'a']), budget: v2(), expect: 'ok' },
+    { id: 'sort: integers and strings together is a fault', source: 'fn main(input) { return sort([1, "1"]); }', budget: v2(), expect: 'fault', reason: REASON.wrongKind },
+    { id: 'sort: a list of lists is a fault', source: 'fn main(input) { return sort([[1], [0]]); }', budget: v2(), expect: 'fault', reason: REASON.wrongKind },
+    { id: 'sort: 10,000 integers', source: 'fn main(input) { let l = []; let x = 7; for i in range(0, 10000) { x = (x * 75 + 74) % 65537; push(l, x); } let s = sort(l); let ok = true; for i in range(1, len(s)) { if s[i - 1] > s[i] { ok = false; } } return [ok, s[0], s[9999], len(s)]; }', budget: v2(), expect: 'ok' },
   ];
 }

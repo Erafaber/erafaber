@@ -1,0 +1,60 @@
+// trade (Era version 2): the seller gives `amount` of `item` to the buyer, and the buyer pays
+// `price` coins to the seller. Both happen or neither does.
+// input: {seller, buyer, item, amount, price}
+// reach: {read: [], write: ["goods/{input.seller}/*", "goods/{input.buyer}/*",
+//                           "coins/{input.seller}", "coins/{input.buyer}"]}
+// The store holds goods at goods/<owner>/<item> and coins at coins/<owner>, as integers.
+// result: {item, amount, price, seller: {goods, coins}, buyer: {goods, coins}} (what each has after)
+//      or the run ends fail(...) and the store is as it was.
+
+fn count(key) {
+  let v = read(key);
+  if v == null {
+    return 0;
+  }
+  return v;
+}
+
+// Moves n from one key to another (two reads, two writes); false if `from` holds less than n.
+fn move(from, to, n) {
+  let have = count(from);
+  if have < n {
+    return false;
+  }
+  if have == n {
+    delete(from);
+  } else {
+    write(from, have - n);
+  }
+  write(to, count(to) + n);
+  return true;
+}
+
+fn main(input) {
+  let seller = input.seller;
+  let buyer = input.buyer;
+  if seller == buyer {
+    fail("a trade needs two parties");
+  }
+  if input.amount < 1 or input.price < 0 {
+    fail("the amount must be 1 or more and the price 0 or more");
+  }
+  let sellerGoods = join(["goods/", seller, "/", input.item], "");
+  let buyerGoods = join(["goods/", buyer, "/", input.item], "");
+  let sellerCoins = join(["coins/", seller], "");
+  let buyerCoins = join(["coins/", buyer], "");
+
+  // The goods move first. If the buyer then lacks the coins, the run ends with fail() and the
+  // goods written here are not kept: the store is left as it was.
+  if not move(sellerGoods, buyerGoods, input.amount) {
+    fail("the seller lacks the goods");
+  }
+  if not move(buyerCoins, sellerCoins, input.price) {
+    fail("the buyer lacks the coins");
+  }
+  return {
+    item: input.item, amount: input.amount, price: input.price,
+    seller: {goods: count(sellerGoods), coins: count(sellerCoins)},
+    buyer: {goods: count(buyerGoods), coins: count(buyerCoins)},
+  };
+}

@@ -630,14 +630,6 @@ first entry. The test World keeps this fault until then.
   input runs at 6.8 times the ordinary time a unit in Node and 5.3 in Chromium (price test case of `HAS`):
   inside the factor of 10, the nearest case to it. Fix (a new price list, so before the first commit or as
   version 2): charge `((bits(n) + 1) * (length + lookupPad)) >> 5` and regenerate the vectors.
-- **LANGUAGE.md is short of what a judge needs to predict result bytes and endings (`blockchain/LANGUAGE.md`).**
-  It says every character outside ASCII is written `\uXXXX`, but control characters (below 0x20, and 0x7f) are
-  written `\u00XX` too, and `"` and `\` as `\"` and `\\`. It lists no ending or reason numbers and does not
-  say how a bad input is refused (a fraction or an integer past 2^53: 125; malformed JSON: 124; nesting: 123;
-  a budget not whole or over the limits: 131). It does not say that a program cannot test the kind of a value
-  (a wrong kind faults 205, so the caller must give the shape main expects) and that text in a result is only
-  literals (`+` is integers only; `len` of a string faults). Fix: a line each in THE RESULT and the endings
-  (or point to `codes.js`), within the 70 lines; or a kind test in a later version.
 - **The source nesting limit is counted differently by construct (`blockchain/src/compile.js`).** `return` of
   63 nested parentheses is refused 103 "nested deeper than 64 levels" while 62 is accepted, and a list literal
   63 deep is accepted (64 refused). Fix: count every construct the same way, or word the refusal and
@@ -656,3 +648,79 @@ first entry. The test World keeps this fault until then.
   `Int32Array` of code. None of it applies in `box-worker.js`. Fix: give step nodes both properties or build
   them on `dict()`; declare the fields as class fields (define, not set); keep the parts reader private to the
   module (a `static {}` block) and freeze the code; extend the capture test to named properties.
+
+## Blockchain: state and calls (`blockchain/`, delivery `chain-state`)
+
+- **The memory of version 2 is measured in Node only (`blockchain/test/memory-child.mjs`).** As for version 1
+  (above): `PRICES_V2.writer` (768 units a value written out) covers the result writer's closures and views,
+  measured as garbage in V8 (1.85 bytes a unit of a program that keeps values, 1.06 with the price); a
+  browser's worker was not measured. Fix: with the version 1 entry above.
+- **The result writer makes eight closures a call (`blockchain/src/values.js` `writeResult`).** Version 1 writes
+  one result a run; version 2 also writes every value kept in the store and every value passed between
+  programs, so the closures are now made once a write: the memory price `writer` pays for them, and a write
+  of a small value costs about 0.4 of the ordinary time a unit. Fix: a writer of module-level functions
+  over a state object (the same bytes, so no new version), then lower `writer` in a new price list.
+- **Re-entry is by name, whatever the version (`blockchain/src/state.js` `open`).** `bank@1` calling `bank@2`
+  is a fault 212 even when the two versions are different programs that share no key. Deliberately strict
+  (a new version usually reaches the same keys); revisit when the registry says what a version is
+  (delivery 3).
+- **A data table is compiled whole before every run (`blockchain/src/box.js` `tableOf`).** Kept by source
+  (256 programs at most), so a table of 300 programs is compiled again at each run. The registry
+  (delivery 3) hands compiled programs through `resolve()`; the data form is for tests and vectors.
+- **`MemoryStore.put` inserts into a sorted array (`blockchain/src/store.js`).** Applying the writes of a run
+  moves keys: the tests' store, not the chain's. Fix: when blocks keep state (delivery 3), a store with a
+  sorted structure that inserts in log n; the box needs only the four methods.
+- **A host's store is trusted for its values' size (`blockchain/src/state.js` `parse`).** A value longer than
+  65,536 characters is a fault 213, but the host's `get` is called before the box knows its length, so a
+  host that keeps huge values spends its own time on them. The box writes none; only data handed in by a
+  host can hold one.
+- **LANGUAGE.md does not say how a program learns who called it (`blockchain/LANGUAGE.md`).** `{caller}` exists
+  only in a reach declaration; a program meant to act for its caller (the mill) must take the party's name in its
+  input and rely on reach to refuse a lie, and the doc does not state that pattern. Fix: one sentence in REACH or
+  CALLS: pass the party's name in the input and declare `{input.NAME}`, or `{caller}` to hold the caller to it.
+- **LANGUAGE.md omits two rules of entries and reach (`blockchain/LANGUAGE.md`).** `fn main(input)` is required
+  even in a program of views only (a view-only program that writes ends refused 109, not 112), and either of
+  `read` and `write` may be left out of a declaration (none). Fix: say both, in ENTRIES and REACH.
+- **A compiled Program as a table entry ends 211 "cannot run: no source" (`blockchain/src/box.js` `readyEntry`).**
+  `programs: {mill: compile(...).program}` reads naturally from the header comment. Fix: accept a bare Program
+  as `{program}` with no reach, or say in the text that an entry is `{source | program, reach, owner}`.
+- **A placeholder that is not a whole segment is accepted (`blockchain/src/reach.js` `parsePattern`).** Only
+  `{x}*` is refused: `{caller}_*` lets caller "al" write `al_ice_coins` (a key of "al_ice"), and
+  `{input.a}{input.b}` makes ("a","bc") and ("ab","c") the same key. `/` is the only character a party cannot
+  hold. Decide before version 2 is committed (after that it is a new version). Fix: refuse (114) a placeholder
+  not preceded by the start or `/` and followed by the end or `/`; replace the `{x}*` sentence of LANGUAGE.md;
+  vectors for `{caller}_*` and `{input.a}{input.b}`.
+- **The machine's registers are module-level and version 2 calls host code mid-run (`blockchain/src/machine.js`).**
+  A store `get`/`scan` or a table's `resolve()` that runs the box again overwrites the outer run's registers: the
+  outer run ends ok with a wrong result and a valid digest. Fix: a module-level `running` flag in `execute`
+  (cleared on every exit) that throws a box defect on re-entry; say in `store.js` and `tableOf` that host code
+  must not run the box.
+- **The writes of an ok run reach the host's store one put/delete at a time (`blockchain/src/box.js`).** A store
+  that fails midway is left half-written and `run()` throws with no result. `MemoryStore` cannot fail; the chain's
+  store (delivery 3) can. Fix: an optional `apply(writes)` called once, or `options.apply: false` and the chain
+  applies `result.writes` in its block; document it in `store.js` before delivery 3.
+- **A store object missing one of the four methods is taken as store data (`blockchain/src/store.js`
+  `isStoreData`).** A class instance or a `Map` has no own enumerable keys and becomes an empty `MemoryStore`:
+  the program reads null, its writes go nowhere, the run ends ok. Fix: accept data only when its prototype is
+  `Object.prototype` or null, else refuse 116; a unit test with a class missing `scan`.
+- **`MemoryStore.data()` and the vectors' `storeAfter()` drop a key named `__proto__` (`blockchain/src/store.js`,
+  `blockchain/test/vectors.js`).** Both build on `{}`; the store itself keeps the key. Matters if delivery 3 uses
+  `data()` for a snapshot or a digest. Fix: `Object.create(null)`, or sorted `[key, value]` pairs.
+- **`Reach` has a public constructor and `declare()` takes any instance unchecked (`blockchain/src/reach.js`).** A
+  host realm that imports `box.js` can hand in a Reach whose parsed patterns differ from its text and digest (not
+  through the worker: structured clone). Fix: guard the constructor with a module secret as `Program` is, or keep
+  the parsed patterns in a private field only `declare()` fills.
+- **A program cannot learn who signed the call (`blockchain/src/compile.js` `BUILTINS_V2`; `trade.era`).** Only the
+  `{caller}` placeholder knows the signer, so `trade.era` authorises nothing: any signer may name any `seller`, and
+  a price of 0 moves alice's goods to mallory. Harmless for a vector; deliveries 3 and 6 need programs that debit
+  only the signer, and a built-in added after version 2 is committed is a new version. Decide before committing:
+  a `caller()` built-in (null when none) with a price and vectors, and `trade.era` requiring seller == caller, or
+  record the 209 idiom in LANGUAGE.md.
+
+## Verification: an unstable check (2026-12-15)
+
+- **`one-world`, "mixed versions: the keeper role passes between the two codes ... over at least 12
+  blocks within 40 s"** failed once in the full gate of delivery `chain-state` (153 of 154, running
+  beside `ai-world`) and passed alone right after (154 of 154). The delivery changed no file of the
+  game. Fix: find whether the 40 s is real time that a loaded machine stretches (the two Node
+  processes start late) and measure the check in blocks instead, without making it more lenient.

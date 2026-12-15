@@ -147,8 +147,14 @@ Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is 
 
 - Delivery 1: the memory unit; the factor of the price test; whether the machine stays a stack
   machine or becomes a register machine (the study expects 2 to 3 times the speed).
-- Delivery 2: the shape of a declared reach; whether a call to another program may fail softly;
-  how a call names a fixed version.
+- Delivery 2, settled (`NOTES.md`, "Blockchain: state and calls"; `blockchain/LANGUAGE.md`): a
+  declared reach is `{read: [...], write: [...]}`, patterns that are one key or a prefix ending in
+  `*`, with the placeholders `{caller}`, `{owner}` and `{input.NAME}`; a callee acts within its own
+  reach intersected with what its caller may do. A call may fail softly only through `attempt`,
+  and only for a fault: `call` ends the whole run with the callee's ending, and out of fuel, out
+  of memory and too deep always end the whole run. A fixed version is named `name@N` (an entry
+  `name:entry`, `name@N:entry`). A program already running in the run cannot be called again (a
+  fault).
 - Delivery 4: the draw before $FABER exists (delivery 6 replaces it with the draw by deposit);
   what a validator that never votes loses.
 - Delivery 6: the first amounts; what makes a participant costly to create (many keys collect

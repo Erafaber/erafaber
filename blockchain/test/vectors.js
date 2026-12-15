@@ -2,9 +2,15 @@
 // Node and in a browser. The vectors themselves are the JSON files of blockchain/test/vectors/.
 //
 // A vector is {id, note?, source | sourceFile | sourceParts, input | inputParts, budget?, then the
-// expected ending: ending, reason, fuel, result | (resultLength, resultSha256), digest}.
+// expected ending: ending, reason, fuel, result | (resultLength, resultSha256), digest, storeAfter?}.
 //   sourceParts / inputParts: [[text, times], ...], joined (for sources and inputs too large to write out)
-//   budget: {fuel, memory} as the caller passes it (absent: the chain's limits)
+//   budget: the options of run() as the caller passes them (absent: the chain's limits, version 1):
+//     {fuel, memory}, and for Era version 2 {version: 2, store, reach, programs, caller, owner,
+//     name, entry}: store is the store's content before the run (a record of key -> value text),
+//     programs the table of programs as data (box.js tableOf). The options travel as one value, so
+//     every runner (Node, a worker, the chain-box scenario) passes them on unchanged.
+//   storeAfter (version 2): the store's content after the run, as a record; the digest covers
+//     the keys written and deleted with their value bytes
 //   ending, reason: the numeric codes; fuel: the fuel used; result: the exact result text
 //   digest: the box's digest of the run (version, codes, fuel, result bytes)
 // A batch vector runs one program on many inputs: {id, batch: true, source, inputs: [text...],
@@ -13,7 +19,7 @@
 
 import { sha256 } from '../src/box.js';
 
-export const VECTOR_FILES = ['samples.json', 'attacks.json', 'faults.json', 'language.json'];
+export const VECTOR_FILES = ['samples.json', 'attacks.json', 'faults.json', 'language.json', 'state.json'];
 export const RESULT_INLINE = 4096; // results longer than this are kept as their length and SHA-256
 
 const joinParts = (parts) => { let out = ''; for (const [text, times] of parts) for (let i = 0; i < times; i++) out += text; return out; };
@@ -29,11 +35,25 @@ export function sourceOf(v, files) {
 }
 export const inputOf = (v) => (v.inputParts ? joinParts(v.inputParts) : v.input === undefined ? 'null' : v.input);
 
-/** What a run gave, written as a vector expects it. */
-export function observed(r) {
+/** The store after a run of version 2: the vector's store before, and the run's writes. */
+export function storeAfter(v, r) {
+  const before = v.budget && v.budget.store ? v.budget.store : {};
+  const m = new Map();
+  for (const k of Object.keys(before)) m.set(k, before[k]);
+  for (const [k, text] of r.writes) { if (text === null) m.delete(k); else m.set(k, text); }
+  const out = {};
+  for (const k of [...m.keys()].sort()) out[k] = m.get(k);
+  return out;
+}
+/** A store's content as one comparable text: its pairs in key order. */
+const storeText = (s) => (s === undefined ? undefined : JSON.stringify(Object.keys(s).sort().map((k) => [k, s[k]])));
+
+/** What a run gave, written as a vector expects it (v: the vector, for the store before). */
+export function observed(r, v = {}) {
   const o = { ending: r.ending, reason: r.reason, fuel: r.fuel };
   if (r.result.length > RESULT_INLINE) { o.resultLength = r.result.length; o.resultSha256 = sha256(r.result); } else o.result = r.result;
   o.digest = r.digest;
+  if (r.writes !== undefined) o.storeAfter = storeAfter(v, r);
   return o;
 }
 
@@ -44,6 +64,7 @@ export function differences(v, o) {
     if (v[k] === undefined && o[k] === undefined) continue;
     if (v[k] !== o[k]) out.push(k + ': expected ' + short(v[k]) + ', got ' + short(o[k]));
   }
+  if (storeText(v.storeAfter) !== storeText(o.storeAfter)) out.push('storeAfter: expected ' + short(v.storeAfter) + ', got ' + short(o.storeAfter));
   return out;
 }
 const short = (x) => { const s = JSON.stringify(x); return s === undefined ? 'nothing' : s.length > 120 ? s.slice(0, 117) + '...' : s; };
@@ -75,7 +96,7 @@ export async function runVectors(sets, files, runOne) {
       }
       const r = await runOne(source, inputOf(v), v.budget);
       count++;
-      const diffs = differences(v, observed(r));
+      const diffs = differences(v, observed(r, v));
       if (diffs.length) failures.push({ file, id: v.id, differences: diffs });
     }
   }

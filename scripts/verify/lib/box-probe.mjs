@@ -4,10 +4,13 @@
 // functions (tamper()) changes only what the box itself would see.
 //
 //   calls(sets, files, sourceOf, inputOf) -> [{label, source, input, budget}]: one per run of the vectors
-//   fingerprints(calls, run, sha256)      -> one line per call: label, ending, reason, fuel, result bytes, digest
+//   fingerprints(calls, run, sha256)      -> one line per call: label, ending, reason, fuel, result bytes, digest,
+//                                            and for Era version 2 the keys written and deleted with their value bytes
 //   fingerprintsAsync(calls, runOne, sha256)   the same through runOne (a worker), in order
 //   compare(got, want)                     -> {count, differing, first: [{at, got, want}]}
 //   tamper(set)                            -> restore(): replaces host functions (STATED or LIKE)
+//   storeChecks(calls, run, MemoryStore)   -> all or nothing on a real store object (version 2 calls)
+//   writesChecksAsync(calls, runOne)       -> the same through runOne (store as data): no writes unless ok
 
 const ArrayOf = Array;
 const RESULT_INLINE = 200;   // results longer than this are fingerprinted by length and SHA-256
@@ -20,15 +23,26 @@ export function calls(sets, files, sourceOf, inputOf) {
       const v = vectors[k];
       const source = sourceOf(v, files);
       if (v.batch) for (let i = 0; i < v.inputs.length; i++) out.push({ label: file + '#' + k + ' ' + v.id + ' input ' + i, source, input: v.inputs[i], budget: v.budget });
-      else out.push({ label: file + '#' + k + ' ' + v.id, source, input: inputOf(v), budget: v.budget });
+      else out.push({ label: file + '#' + k + ' ' + v.id, source, input: inputOf(v), budget: v.budget, storeAfter: v.storeAfter });
     }
   }
   return out;
 }
 
+/** The keys written and deleted, each with its value bytes, as one text (no host function of tamper()). */
+function writesOf(writes, sha256) {
+  let t = '';
+  for (let i = 0; i < writes.length; i++) {
+    const k = writes[i][0], v = writes[i][1];
+    t += k.length + ':' + k + (v === null ? ' -' : ' ' + v.length + ':' + v) + '\n';
+  }
+  return writes.length + (t.length <= RESULT_INLINE ? ' "' + t + '"' : ' ' + t.length + ':' + sha256(t));
+}
+
 function line(label, r, sha256) {
   const res = r.result.length <= RESULT_INLINE ? '"' + r.result + '"' : r.result.length + ':' + sha256(r.result);
-  return label + ' | ending ' + r.ending + ' reason ' + r.reason + ' fuel ' + r.fuel + ' result ' + res + ' digest ' + r.digest;
+  const w = r.writes === undefined ? '' : ' writes ' + writesOf(r.writes, sha256);
+  return label + ' | ending ' + r.ending + ' reason ' + r.reason + ' fuel ' + r.fuel + ' result ' + res + w + ' digest ' + r.digest;
 }
 
 /** Runs every call directly; uses no host function a tamper() set replaces. */
@@ -119,4 +133,65 @@ export function statedInForce() {
 /** True when the replacements of LIKE are in force. */
 export function likeInForce() {
   return 'abc'.slice(1) === 'x' && [1, 2].join(',') === 'x' && Math.clz32(1) === 0 && [].push(1) === 0;
+}
+
+const isV2 = (c) => c.budget !== undefined && c.budget !== null && c.budget.version === 2;
+const pairsText = (rec) => JSON.stringify(Object.keys(rec).sort().map((k) => [k, rec[k]]));
+
+/**
+ * All or nothing on a real store object: every version 2 call runs with a MemoryStore made from
+ * the vector's store before, wrapped so that every put and delete the box makes is counted. A run
+ * that did not end ok must leave the store byte-identical (no put, no delete, no writes); a run
+ * that ended ok must leave exactly the vector's storeAfter, one put or delete per write.
+ * Runs untampered (it uses JSON and Object.keys).
+ */
+export function storeChecks(list, run, MemoryStore) {
+  const out = { runs: 0, notOk: 0, ok: 0, notOkChanged: 0, okWrong: 0, first: [] };
+  for (const c of list) {
+    if (!isV2(c)) continue;
+    const before = c.budget.store || {};
+    const mem = new MemoryStore(before);
+    const beforeText = pairsText(mem.data());
+    let changes = 0;
+    const rec = {
+      get: (k) => mem.get(k),
+      scan: (p, a, n) => mem.scan(p, a, n),
+      put: (k, v) => { changes++; mem.put(k, v); },
+      delete: (k) => { changes++; mem.delete(k); },
+    };
+    const r = run(c.source, c.input, { ...c.budget, store: rec });
+    const afterText = pairsText(mem.data());
+    out.runs++;
+    if (r.ending !== 0) {
+      out.notOk++;
+      if (afterText !== beforeText || changes !== 0 || r.writes.length !== 0) {
+        out.notOkChanged++;
+        if (out.first.length < 3) out.first.push({ label: c.label, ending: r.ending, changes, writes: r.writes.length, before: beforeText.slice(0, 200), after: afterText.slice(0, 200) });
+      }
+    } else {
+      out.ok++;
+      const want = c.storeAfter === undefined ? undefined : pairsText(c.storeAfter);
+      if (afterText !== want || changes !== r.writes.length) {
+        out.okWrong++;
+        if (out.first.length < 3) out.first.push({ label: c.label, ending: r.ending, changes, writes: r.writes.length, want: String(want).slice(0, 200), after: afterText.slice(0, 200) });
+      }
+    }
+  }
+  return out;
+}
+
+/** Through runOne (the store goes as data, as to a worker): a version 2 run that did not end ok gives no writes. */
+export async function writesChecksAsync(list, runOne) {
+  const out = { runs: 0, notOk: 0, notOkWithWrites: 0, missing: 0, first: [] };
+  for (const c of list) {
+    if (!isV2(c)) continue;
+    const r = await runOne(c.source, c.input, c.budget);
+    out.runs++;
+    if (!Array.isArray(r.writes)) { out.missing++; if (out.first.length < 3) out.first.push({ label: c.label, writes: typeof r.writes }); continue; }
+    if (r.ending !== 0) {
+      out.notOk++;
+      if (r.writes.length !== 0) { out.notOkWithWrites++; if (out.first.length < 3) out.first.push({ label: c.label, ending: r.ending, writes: r.writes.length }); }
+    }
+  }
+  return out;
 }

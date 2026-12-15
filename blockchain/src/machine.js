@@ -1,10 +1,11 @@
-// The machine of Era version 1: a register machine with its own stack of frames. It runs a
-// compiled program (compile.js) on one value and counts fuel and memory with the prices of
-// prices.js. It never calls itself and never calls back into the host's code: a program's calls
-// are frames of its own stack (at most LIMITS.depth), so the host's stack is never reached.
+// The machine of Era, versions 1 and 2: a register machine with its own stack of frames. It runs
+// a compiled program (compile.js) on one value and counts fuel and memory with the prices of
+// prices.js. It never calls itself: a program's calls, and in version 2 its calls of other
+// programs, are frames of its own stack (at most LIMITS.depth in all), so the host's stack is
+// never reached. The only host code it calls is the store's (state.js, for version 2).
 
 import { LIMITS } from './limits.js';
-import { ENDING, REASON } from './codes.js';
+import { ENDING, REASON, REASON_V2 } from './codes.js';
 import { stringFuel, lookupFuel, moveFuel, copyFuel, listMemory, recordMemory, PRICES } from './prices.js';
 import { Rec, find, Stop, newArray } from './values.js';
 import { isArray, Int32, copyArray } from './capture.js';
@@ -17,6 +18,11 @@ const SIZE = (LIMITS.depth + 2) * LIMITS.slots;
 const R = [];
 for (let i = 0; i < SIZE; i++) R[i] = null;
 const retPc = new Int32(LIMITS.depth + 1), retBase = new Int32(LIMITS.depth + 1), retDst = new Int32(LIMITS.depth + 1);
+/** At the depth of a call between programs: the caller's program (version 2). */
+const retParts = [];
+for (let i = 0; i <= LIMITS.depth; i++) retParts[i] = null;
+/** Registers of a frame: a called program's frame starts this far above its caller's. */
+const SLOTS = LIMITS.slots;
 
 const kindName = (v) => (v === null ? 'null' : typeof v === 'number' ? 'an integer' : typeof v === 'string' ? 'a string'
   : typeof v === 'boolean' ? 'a boolean' : isArray(v) ? 'a list' : 'a record');
@@ -33,14 +39,32 @@ const STRING_FREE = 1 << PRICES.stringShift;
 /**
  * Runs program p (the parts compileSource returned) on the box value `input`.
  * fuel: units left before the run (the input's copy already charged); memory: units used so far;
- * memoryBudget: the most memory the run may use.
+ * memoryBudget: the most memory the run may use. w: the run's World (state.js) for version 2,
+ * null for version 1; fn: the function to start in (the entry the host chose; main when absent).
  * Returns {ending, reason, text, line, fuelLeft, memory, value}: value is set when ending is ok.
  */
-export function execute(p, input, fuel, memory, memoryBudget) {
-  const code = p.code, K = p.K, shapes = p.shapes, entries = p.entries, frames = p.frames;
-  let mem = memory, pc = entries[p.main], base = 0, depth = 0, hw = frames[p.main];
+export function execute(p, input, fuel, memory, memoryBudget, w = null, fn = p.main) {
+  let cur = p, code = p.code, K = p.K, shapes = p.shapes, entries = p.entries, frames = p.frames;
+  let mem = memory, pc = entries[fn], base = 0, depth = 0, hw = frames[fn];
+  // the depth at which a RET returns to another program (version 2), -1 when none
+  let boundary = -1, inWorld = false, pending = null;
   R[0] = input;
+  for (;;) {
   try {
+    if (w !== null) {
+      inWorld = true; w.fuel = fuel; w.mem = mem; w.memBudget = memoryBudget;
+      if (pending === null) w.begin(input);
+      else { // a fault inside attempt(): back to its caller, which gets {ending, ok: false, reason}
+        const e = pending;
+        pending = null;
+        const d = w.unwind(e.reason);
+        depth = d; pc = retPc[d]; base = retBase[d];
+        cur = retParts[d]; code = cur.code; K = cur.K; shapes = cur.shapes; entries = cur.entries; frames = cur.frames;
+        R[base + retDst[d]] = w.unwound;
+        boundary = w.boundary();
+      }
+      fuel = w.fuel; mem = w.mem; inWorld = false;
+    }
     for (;;) {
       if (fuel === 0) throw new Stop(ENDING.outOfFuel, REASON.none, 'out of fuel');
       fuel--;
@@ -451,7 +475,20 @@ export function execute(p, input, fuel, memory, memoryBudget) {
           const v = R[base + a];
           if (depth === 0) {
             for (let i = 0; i < hw; i++) R[i] = null;
+            if (w !== null) for (let i = 0; i <= DEPTH; i++) retParts[i] = null;
             return { ending: ENDING.ok, reason: REASON.none, text: '', line: 0, fuelLeft: fuel, memory: mem, value: v };
+          }
+          if (depth - 1 === boundary) { // back to the program that called this one
+            inWorld = true; w.fuel = fuel; w.mem = mem;
+            const out = w.leave(v);
+            fuel = w.fuel; mem = w.mem; inWorld = false;
+            depth--;
+            pc = retPc[depth]; base = retBase[depth];
+            cur = retParts[depth]; code = cur.code; K = cur.K; shapes = cur.shapes; entries = cur.entries; frames = cur.frames;
+            retParts[depth] = null;
+            boundary = w.boundary();
+            R[base + retDst[depth]] = out;
+            continue;
           }
           depth--;
           pc = retPc[depth]; base = retBase[depth];
@@ -562,13 +599,91 @@ export function execute(p, input, fuel, memory, memoryBudget) {
           }
           break;
         }
+        // ---- Era version 2: the store, calls between programs, text and sort (state.js)
+        case 69: { // READ
+          inWorld = true; w.fuel = fuel; w.mem = mem;
+          R[base + a] = w.get(R[base + b]);
+          fuel = w.fuel; mem = w.mem; inWorld = false; break;
+        }
+        case 70: { // WRITE
+          inWorld = true; w.fuel = fuel; w.mem = mem;
+          w.put(R[base + b], R[base + c]);
+          fuel = w.fuel; mem = w.mem; inWorld = false;
+          R[base + a] = null; break;
+        }
+        case 71: { // DELETE
+          inWorld = true; w.fuel = fuel; w.mem = mem;
+          w.del(R[base + b]);
+          fuel = w.fuel; mem = w.mem; inWorld = false;
+          R[base + a] = null; break;
+        }
+        case 72: { // SCAN
+          inWorld = true; w.fuel = fuel; w.mem = mem;
+          R[base + a] = w.scan(R[base + b], R[base + (c & 0xffff)], R[base + (c >> 16)]);
+          fuel = w.fuel; mem = w.mem; inWorld = false; break;
+        }
+        case 73: case 74: { // XCALL, XTRY: another program, in a frame above this one
+          if (depth >= DEPTH) throw new Stop(ENDING.tooDeep, REASON.none, 'more than ' + DEPTH + ' calls inside one another');
+          inWorld = true; w.fuel = fuel; w.mem = mem;
+          w.enter(R[base + b], R[base + c], code[pc] === 74, depth);
+          fuel = w.fuel; mem = w.mem; inWorld = false;
+          if (w.calleeParts === null) { R[base + a] = w.unwound; w.unwound = null; break; } // attempt() of a call that could not be made
+          retPc[depth] = pc + 4; retBase[depth] = base; retDst[depth] = a; retParts[depth] = cur;
+          boundary = depth;
+          depth++;
+          base += SLOTS;
+          cur = w.calleeParts; code = cur.code; K = cur.K; shapes = cur.shapes; entries = cur.entries; frames = cur.frames;
+          pc = entries[w.calleeFn];
+          const end = base + frames[w.calleeFn];
+          if (end > hw) hw = end;
+          R[base] = w.calleeInput;
+          w.calleeParts = null; w.calleeInput = null;
+          continue;
+        }
+        case 75: { // FAIL
+          const x = R[base + b];
+          if (typeof x !== 'string') throw wrongKind('fail needs a string', x);
+          throw fault(REASON_V2.failed, x);
+        }
+        case 76: { // LENS
+          const x = R[base + b];
+          if (isArray(x)) R[base + a] = x.length;
+          else if (x instanceof Rec) R[base + a] = x.k.length;
+          else if (typeof x === 'string') R[base + a] = x.length;
+          else throw wrongKind('len needs a list, a record or a string', x);
+          break;
+        }
+        case 77: { // JOIN
+          inWorld = true; w.fuel = fuel; w.mem = mem;
+          R[base + a] = w.join(R[base + b], R[base + c]);
+          fuel = w.fuel; mem = w.mem; inWorld = false; break;
+        }
+        case 78: { // SLICE
+          inWorld = true; w.fuel = fuel; w.mem = mem;
+          R[base + a] = w.slice(R[base + b], R[base + (c & 0xffff)], R[base + (c >> 16)]);
+          fuel = w.fuel; mem = w.mem; inWorld = false; break;
+        }
+        case 79: { // COMPARE
+          inWorld = true; w.fuel = fuel; w.mem = mem;
+          R[base + a] = w.compare(R[base + b], R[base + c]);
+          fuel = w.fuel; mem = w.mem; inWorld = false; break;
+        }
+        case 80: { // SORT
+          inWorld = true; w.fuel = fuel; w.mem = mem;
+          R[base + a] = w.sort(R[base + b]);
+          fuel = w.fuel; mem = w.mem; inWorld = false; break;
+        }
         default: throw new Error('box defect: an instruction the machine does not have');
       }
       pc += 4;
     }
   } catch (e) {
+    if (inWorld) { fuel = w.fuel; mem = w.mem; inWorld = false; }
+    if (e instanceof Stop && e.ending === ENDING.fault && w !== null && w.recoverable) { pending = e; continue; }
     for (let i = 0; i < hw; i++) R[i] = null;
+    if (w !== null) for (let i = 0; i <= DEPTH; i++) retParts[i] = null;
     if (!(e instanceof Stop)) throw e; // a defect of the box itself: never a result
-    return { ending: e.ending, reason: e.reason, text: e.text, line: p.lines[pc >> 2], fuelLeft: e.ending === ENDING.outOfFuel ? 0 : fuel, memory: mem, value: null };
+    return { ending: e.ending, reason: e.reason, text: e.text, line: cur.lines[pc >> 2], fuelLeft: e.ending === ENDING.outOfFuel ? 0 : fuel, memory: mem, value: null };
+  }
   }
 }

@@ -35,6 +35,10 @@ const decoder = new TextDecoder('latin1');
 const decode = bindCall(TextDecoder.prototype.decode);
 export const decodeBytes = (bytes) => decode(decoder, bytes);
 export const freeze = Object.freeze;
+/** hasOwn(o, key): o has its own property key (Object.prototype.hasOwnProperty), for data the host hands in. */
+export const hasOwn = bindCall(Object.prototype.hasOwnProperty);
+/** ownKeys(o): the own enumerable string keys of a plain object (Object.keys), for data the host hands in. */
+export const ownKeys = Object.keys;
 /** clz32(n): leading zero bits of a 32-bit integer (exact, no float). */
 export const clz32 = Math.clz32;
 /** dict(): an object with no prototype, for the compiler's tables of names. */

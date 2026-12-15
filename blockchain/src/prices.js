@@ -85,3 +85,60 @@ export const listMemory = (n) => P.list + n * P.item;
 export const recordMemory = (n) => P.record + n * P.field;
 /** Memory of a string of the input. */
 export const stringMemory = (length) => P.string + length * P.stringChar;
+
+/**
+ * The price list of Era version 2: every price of version 1, unchanged, and those of the store,
+ * of reach, of calls between programs, of text and of sort. Version 1 programs keep PRICES.
+ * The measurement behind each number: NOTES.md, "Blockchain: state and calls".
+ */
+export const PRICES_V2 = Object.freeze({
+  ...PRICES,
+  version: 2,
+  // every access to the store (read, write, delete, scan): the host's lookup and the box's checks
+  store: 20,
+  // the key of an access: (characters >> keyShift) more; a write or a delete also pays the key's
+  // characters once more (it is kept, hashed in the digest and applied to the store at the end)
+  keyShift: 2,
+  // a read pays its value as an input: inputValue a value + (characters >> inputShift) + the sort
+  // of its records' keys; a write pays its value as a result: outputValue a value + its characters
+  // checking a key against a reach of n patterns of `chars` characters: n + (chars >> reachShift)
+  reachShift: 4,
+  // scan: every key listed or passed over (a key deleted in this run): scanKey + (characters >> keyShift)
+  scanKey: 4,
+  // a call of another program: its fixed cost (resolving the name, the frame, the declaration);
+  // the input and the result are copied (paid as a result written and an input read)
+  programCall: 120,
+  // resolving a declaration's patterns, and intersecting two reaches of n and m patterns:
+  // n * m + ((n * chars of the other + m * chars of the one) >> reachShift)
+  // join: every part, joinInteger more for every integer written in decimal, and the characters
+  // of the new string >> joinShift
+  joinInteger: 16,
+  joinShift: 2,
+  // slice: the characters of the new string >> sliceShift
+  sliceShift: 3,
+  // compare: (the shorter length >> stringShift), as == of strings
+  // sort of n elements: n, plus (bits(n) * (n * sortItem + (characters of strings >> sortCharShift))) >> sortShift2
+  sortItem: 2,
+  sortCharShift: 4,
+  sortShift2: 3,
+  // memory
+  entry: 128, // a key written or deleted in this run (its place in the overlay and its undo record)
+  writer: 768, // a value written out (to keep it, or to pass it to or back from a call): the writer's working objects
+  // strings the box makes (join, slice, keys listed by scan, values kept for the store): string + stringChar a character
+});
+
+const P2 = PRICES_V2;
+/** Extra fuel of the key of a store access. */
+export const keyFuel = (length) => length >> P2.keyShift;
+/** Extra fuel of checking a key against a reach of n patterns of `chars` characters in all. */
+export const reachFuel = (n, chars) => n + (chars >> P2.reachShift);
+/** Extra fuel of intersecting a reach of n patterns (`chars` characters) with one of m (`mchars`). */
+export const meetFuel = (n, chars, m, mchars) => n * m + shift(n * mchars + m * chars, P2.reachShift);
+/** Extra fuel of one key listed or passed over by scan. */
+export const scanFuel = (length) => P2.scanKey + (length >> P2.keyShift);
+/** Extra fuel of join: n parts, `ints` of them integers, making a string of `chars` characters. */
+export const joinFuel = (n, ints, chars) => n + ints * P2.joinInteger + shift(chars, P2.joinShift);
+/** Extra fuel of slice: a new string of `chars` characters. */
+export const sliceFuel = (chars) => chars >> P2.sliceShift;
+/** Extra fuel of sorting n elements; `chars`: the characters of the strings among them. */
+export const sortFuelOf = (n, chars) => n + shift(bits(n) * (n * P2.sortItem + shift(chars, P2.sortCharShift)), P2.sortShift2);

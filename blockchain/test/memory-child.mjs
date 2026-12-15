@@ -32,11 +32,21 @@ export const CASES = {
   'the budget nearly full, then a result of 1,004,181 characters': { source: `fn main(input) { ${FILL(95000)} ${SHARED} return e; }`, ending: 'ok' },
   'the budget nearly full, then a string too long to write': { source: `fn main(input) { ${FILL(88000)} return input; }`, input: WIDE, ending: 'fault' },
   'the largest input, kept': { source: 'fn main(input) { let l = [input]; let x = 4503599627370496; while true { x = x + 1; push(l, x); } return 0; }', input: () => '[' + rep('{"a":[1]},', 49999) + '{"a":[1]}]' },
+  // Era version 2: what the store, calls, text and sort make (`options`: the options of the run)
+  'values kept for the store': { v2: () => ({ reach: { write: ['*'] } }), source: 'fn main(input) { let v = list(30, 4503599627370496); let i = 1000000; while true { i = i + 1; write(join(["k/", i], ""), v); } return 0; }' },
+  'keys deleted, kept in the overlay': { v2: () => ({ reach: { write: ['*'] } }), source: 'fn main(input) { let i = 1000000; while true { i = i + 1; delete(join(["k/", i], "")); } return 0; }' },
+  'strings joined': { v2: () => ({}), source: `fn main(input) { let s = "${rep('s', 1000)}"; let l = []; let i = 0; while true { i = i + 1; push(l, join([s, i], "")); } return 0; }` },
+  'short strings joined': { v2: () => ({}), source: 'fn main(input) { let l = []; let i = 0; while true { i = i + 1; push(l, join(["a", i], "")); } return 0; }' },
+  'slices kept': { v2: () => ({}), source: 'fn main(input) { let l = []; let i = 0; while true { i = (i + 1) % 1000; push(l, slice(input, i, i + 20)); } return 0; }', input: () => '"' + rep('x', 2000) + '"' },
+  'values read from the store': { v2: () => ({ store: { k: '{' + Array.from({ length: 1000 }, (_, i) => '"f' + i + '":' + i).join(',') + '}' }, reach: { read: ['k'] } }), source: 'fn main(input) { let l = []; while true { push(l, read("k")); } return 0; }' },
+  'keys listed by scan': { v2: () => ({ store: Object.fromEntries(Array.from({ length: 1000 }, (_, i) => ['k/' + rep('q', 100) + (10000 + i), '1'])), reach: { read: ['k/*'] } }), source: 'fn main(input) { let l = []; while true { push(l, scan("k/", null, 1000)); } return 0; }' },
+  'values passed through calls': { v2: () => ({ programs: { id: { source: 'fn main(input) { return input; }' } } }), source: 'fn main(input) { let l = []; while true { push(l, call("id", input)); } return 0; }', input: () => '[' + rep('{"a":[1]},', 999) + '{"a":[1]}]' },
+  'sorted lists': { v2: () => ({}), source: 'fn main(input) { let a = []; for i in range(0, 1000) { push(a, 4503599627370496 - i); } let l = []; while true { push(l, sort(a)); } return 0; }' },
 };
 
 if (process.argv[2]) {
   const name = process.argv[2], c = CASES[name];
   const input = c.input ? c.input() : 'null';
-  const r = run(c.source, input, c.budget);
+  const r = run(c.source, input, c.v2 ? { version: 2, ...c.budget, ...c.v2() } : c.budget);
   console.log(JSON.stringify({ name, ending: r.name, reason: r.reason, memory: r.memory, fuel: r.fuel, inputLength: input.length, resultLength: r.result.length, peakBytes: process.resourceUsage().maxRSS * 1024 }));
 }

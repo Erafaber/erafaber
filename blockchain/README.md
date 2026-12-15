@@ -39,37 +39,46 @@ everything running in the box from the first version. What is built, in which or
 each delivery must prove is in [CONTRACT.md](CONTRACT.md). `blockchain/study/` is evidence: no
 product code imports from it.
 
-Delivery 1, the box (Era version 1), is built: `src/`, its tests and vectors in `test/`, and the
-description given to AIs in [LANGUAGE.md](LANGUAGE.md). The reasons behind its numbers are in
-`NOTES.md`, "Blockchain: the box".
+Delivery 1, the box (Era version 1), and delivery 2, state and calls between programs (Era version
+2), are built: `src/`, their tests and vectors in `test/`, and the description given to AIs in
+[LANGUAGE.md](LANGUAGE.md). The reasons behind their numbers are in `NOTES.md`, "Blockchain: the
+box" and "Blockchain: state and calls". A program is identified with its language version:
+version 1 programs give what they gave before version 2 existed.
 
 ## The box (`src/`)
 
 | File | What it is |
 |---|---|
-| `box.js` | the box: `compile(source)`, `run(program or source, inputText, {fuel, memory})`, `digestOf` |
+| `box.js` | the box: `compile(source, version)`, `run(program or source, inputText, options)`, `digestOf`, `digestOf2`, `tableOf` (the options are at its top) |
 | `box-worker.js` | the box in a worker of its own, for a page (the message protocol is at its top) |
-| `limits.js` | the chain's fixed limits: source, nesting, depth, fuel, memory, input, result |
-| `prices.js` | the price list (fuel and memory), with its version and the factor of the price test |
-| `codes.js` | the six endings and the reason codes |
-| `compile.js`, `opcodes.js`, `machine.js` | the compiler and the register machine |
+| `limits.js` | the chain's fixed limits: source, nesting, depth, fuel, memory, input, result; version 2: keys, kept values, strings, reach, names |
+| `prices.js` | the price lists of versions 1 and 2 (fuel and memory), and the factor of the price test |
+| `codes.js` | the six endings and the reason codes (`REASON_V2`: those version 2 adds) |
+| `compile.js`, `opcodes.js`, `machine.js` | the compiler and the register machine (calls between programs are frames of its own stack) |
+| `store.js` | the store's interface (get, put, delete, scan), `MemoryStore`, and the overlay that holds a run's writes |
+| `reach.js` | declarations of reach: checked, canonical text and digest, filled for a run, intersected through calls |
+| `state.js` | what a version 2 run has beside its registers: the store, the reach in force, the frames of calls, text and sort |
 | `values.js`, `sha256.js`, `capture.js` | values, the input reader and the result writer; the digest; the captured host functions |
 
 A run ends in exactly one of ok, fault, out of fuel, out of memory, too deep, refused. Its digest is
-SHA-256 of the box's version, the ending and reason codes, the fuel used and the result's bytes.
+SHA-256 of the box's version, the ending and reason codes, the fuel used and the result's bytes, and
+in version 2 the keys written and deleted with their value bytes. In version 2 the writes reach the
+store only when the whole run ends ok.
 
 ## Tests (`test/`)
 
 ```bash
-npm run test:chain                          # Node: unit tests, vectors (both orders), price test, memory test (~20 s)
-node blockchain/test/engines.mjs            # every vector in Node, Chromium and Firefox (in a worker), and the price test in each (~80 s)
-node blockchain/test/engines.mjs --speed    # also calls a second of the samples
+npm run test:chain                          # Node: unit tests, vectors (both orders), price test, memory test (~30 s)
+node blockchain/test/engines.mjs            # every vector in Node, Chromium and Firefox (in a worker), and the price test in each (~2 min)
+node blockchain/test/engines.mjs --speed    # also calls a second of the samples and of a trade
 node blockchain/test/build-vectors.mjs      # adds the vectors of new definitions (vector-defs.js); never rewrites one
 ```
 
 `test/vectors/*.json` are the conformance vectors, one a line: the samples (`samples.json`), the
 study's attacks on candidate A (`attacks.json`), the three faults the study found in it
-(`faults.json`), every ending, reason and limit (`language.json`).
+(`faults.json`), every ending, reason and limit (`language.json`), and Era version 2 (`state.json`:
+the store, reach, calls, entries, text and sort, and the trade of `programs/trade.era`); a version 2
+vector holds its store before (in its options) and after (`storeAfter`).
 
 ## What is open
 
