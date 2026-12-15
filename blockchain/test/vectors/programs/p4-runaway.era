@@ -1,0 +1,8 @@
+// runaway: never ends by itself. The box must end it with "out of fuel".
+fn main(input) {
+  let n = 0;
+  while true {
+    n = n + 1;
+  }
+  return n;
+}

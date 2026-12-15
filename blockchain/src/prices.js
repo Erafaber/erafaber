@@ -1,0 +1,87 @@
+// The price list of the box, Era version 1: what every operation costs in fuel and in memory.
+// A change of any number or formula here is a new version (PRICES.version), never an edit.
+//
+// FUEL. One unit for every instruction of the machine (machine.js), charged when the instruction
+// starts, plus the charges below for every operation whose work grows with its data. Inside one
+// instruction the order is always: the unit of the instruction, the checks of kind and range
+// (a fault), the extra fuel (out of fuel), the memory (out of memory), then the work. A charge
+// larger than the fuel left ends the run "out of fuel" with all of the budget used.
+//
+// MEMORY. One unit bounds one byte of the host. Every value the box makes is charged, when it is
+// made, at least what it takes in V8 (the engine with the larger values) with the room arrays
+// keep to grow and a boxed number in every slot. Memory is counted as it is made, never given
+// back during a run, so the count is the same on every machine and needs nothing from the
+// garbage collector. On top of the budget, writing the result costs the host at most RESULT_BYTES
+// (the writer's buffer, the result text and the digest's reading of it), whatever the value. The
+// proof is blockchain/test/memory.test.js.
+//
+// The price test (blockchain/test/price.test.js) holds every instruction and built-in, in its
+// worst case, within PRICE_FACTOR of the ordinary time per unit.
+
+import { clz32 } from './capture.js';
+import { LIMITS } from './limits.js';
+
+export const PRICES = Object.freeze({
+  version: 1,
+  // a call that runs: what a node spends on every call whatever it does (setting up, the digest)
+  call: 100,
+  instruction: 1,
+  // == and != of two strings of the same length: (length >> stringShift) more
+  stringShift: 5,
+  // finding a key in a record of n fields (r.f, r[k], has, get, assignment; every turn of
+  // `for k, v in r` after the first, with the key of that turn and n the record's fields now):
+  // (bits(n) * (length of the key + lookupPad)) >> lookupShift more
+  lookupPad: 32,
+  lookupShift: 7,
+  // a new field moves the fields after it in the record's sorted order: (moved >> moveShift) more
+  moveShift: 3,
+  // keys(r), the start of `for k, v in r`, list(n, v), the later chunks of a record literal:
+  // (n >> copyShift) more
+  copyShift: 1,
+  // copying the input in: inputValue units per value, plus (characters >> inputShift), plus the
+  // sort of each record's keys: (bits(n) * (n + characters of its keys)) >> sortShift
+  inputValue: 4,
+  inputShift: 1,
+  sortShift: 4,
+  // writing the result out and its digest: outputValue units per value, plus (characters written
+  // >> outputShift)
+  outputValue: 3,
+  outputShift: 0,
+  // memory, in units that bound bytes
+  list: 192, // a list, empty, with the room an array takes when it first grows
+  item: 32, // one element of a list
+  record: 256, // a record, empty, with the room its two arrays take when they first grow
+  field: 48, // one field of a record
+  string: 32, // a string of the input (and every key of the input)
+  stringChar: 2, // per character of such a string
+});
+
+/** Bytes of the host that writing a result may take on top of the memory budget (8 a character of LIMITS.result). */
+export const RESULT_BYTES = 8 * LIMITS.result;
+
+/** The factor of the price test: worst time per unit / ordinary time per unit, at most. */
+export const PRICE_FACTOR = 10;
+
+/** Number of binary digits of an integer n from 0 to 2^31 - 1: 0 for 0, 1 for 1, 2 for 2 and 3, ... */
+export const bits = (n) => 32 - clz32(n);
+
+const P = PRICES;
+/** n >> s for any safe integer n >= 0 (n may be above 2^31: list(n, v) is checked before its size). */
+const shift = (n, s) => (n < 2147483648 ? n >> s : (n - n % (1 << s)) / (1 << s));
+
+/** Extra fuel of == or != on two strings of the same length. */
+export const stringFuel = (length) => length >> P.stringShift;
+/** Extra fuel of finding a key of `length` characters in a record of n fields. */
+export const lookupFuel = (n, length) => (bits(n) * (length + P.lookupPad)) >> P.lookupShift;
+/** Extra fuel of a new field that moves `moved` fields. */
+export const moveFuel = (moved) => moved >> P.moveShift;
+/** Extra fuel of copying or making n elements (keys, the start of a loop over a record, list). */
+export const copyFuel = (n) => shift(n, P.copyShift);
+/** Extra fuel of the sort of a record of the input: n keys of `chars` characters in all. */
+export const sortFuel = (n, chars) => shift(bits(n) * (n + chars), P.sortShift);
+/** Memory of a list of n elements. */
+export const listMemory = (n) => P.list + n * P.item;
+/** Memory of a record of n fields. */
+export const recordMemory = (n) => P.record + n * P.field;
+/** Memory of a string of the input. */
+export const stringMemory = (length) => P.string + length * P.stringChar;

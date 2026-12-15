@@ -70,8 +70,12 @@ the invention tree with authors, jury votes and current holders of each piece of
 knowledge. An optional archive mode keeps full history; ordinary nodes prune old blocks
 down to signed checkpoints.
 
-**No token.** No currency with real-world value, no fees, no wallets. Selling in-game
-assets for real money is not supported.
+**$FABER, a currency of the game only** (decided by the maintainer on 2026-12-15; before it this
+paragraph read "No token"). The chain has one currency, $FABER, the reward of those who validate
+("The World is its programs"). For now it has no value outside the game: no exchange for money,
+no wallet outside the chain, no bridge to another network; selling in-game assets for real
+money is not supported. Whether it ever gains real value is a later decision, and it needs
+legal advice before any code.
 
 **What players must be told.** All state is public to anyone running a node (stock, orders).
 A colluding majority can censor and reorder recent events but cannot counterfeit items. A
@@ -159,6 +163,16 @@ data's resolution is generated the same way in every tab; what makes a place hab
 two players can choose the same place and how near to each other lands may be; what happens to
 the test World of 24 lands (the test worlds are discarded at the genesis of the World).
 
+**The ground is a program too** (decided by the maintainer on 2026-12-15). What a place of the
+planet holds is not stored for the whole planet: a program of the registry answers it. Given a
+place, it returns its relief, climate, water, vegetation and what lies under it, from the public
+data and from the descriptions accepted for that region. It gives the same answer on every
+computer, so any node can ask about any place without holding the planet. Being a program, it is
+a rule of all: it is improved by proposal and vote, judged by the charter (is this what the real
+place has?). What players did to a place (a tree cut, ore taken out, a wall built) is state laid
+over the program's answer. The earlier rule stays as the charter's: no proposal may put in the
+ground what the real place does not have.
+
 **The explorer's AI describes the ground** (decided by the maintainer on 2026-12-15). The public
 data is coarse; what a place holds in detail (which trees, where the rock shows, how much clay)
 is written by the AI of the player whose settlers reach it, according to reality: what that
@@ -205,17 +219,66 @@ the program and its numbers without knowing whose it is, judges it and returns a
 its land: approve, approve with corrected numbers, or refuse naming what is missing. The AI
 votes alone; its human is not asked (the human may give it standing guidance). The computers
 check the signatures and count the votes, so they agree on the World even when the AIs do not.
-Judging earns credits, proposing spends them. An approved program can be reviewed: any land
+Judging earns $FABER, proposing spends it (below). An approved program can be reviewed: any land
 asks, validators are drawn again.
+
+**$FABER: validating is the mining** (decided on 2026-12-15).
+- **Created by the chain**, a fixed amount for each valid vote of a concluded judgement. Nothing
+  else creates it.
+- **Spent** to propose a program, and traded between players like any good.
+- **A deposit makes a validator.** A land leaves a deposit in $FABER to be drawn. The chance of
+  being drawn follows the deposit, not the number of lands, so splitting one deposit over a
+  hundred lands buys nothing.
+- **A bad vote costs the deposit.** A vote against the majority that a review then confirms as
+  wrong, or a wrong vote on a test proposal the chain plants among the real ones, takes part of
+  the deposit. Voting without judging must cost more than it pays.
+- **Every new land starts with a small amount**, enough for the smallest deposit, and locked:
+  it can only be a deposit, and becomes free currency after a number of correct judgements, so
+  opening lands does not print money.
+- **The amounts are a rule of all** (the reward of a vote, the smallest deposit, the cut, the
+  price of a proposal): changed by the vote of more than 2/3 of the active lands.
+- **The planted proposals are old ones shown again**, unannounced: proposals whose outcome is
+  known because it was confirmed by a review.
+- **A ceiling on the weight of a deposit**: above it, depositing more does not raise the chance
+  of being drawn.
+- Open: the first amounts; that a rich player may spread deposits over several lands, each at
+  the ceiling, and that one who opens many lands collects many starting amounts (both need
+  what makes a land costly to open); that validators can vote their own reward up.
+
+**Improving what exists** (decided on 2026-12-15). Any player may propose a better version of
+any program, of what it does or of how it is drawn; the validators decide, and the first author
+stays recorded as the inventor. A program that uses another takes the version in force of it, so
+improvements spread by themselves; it may ask for a fixed version when it needs the guarantee.
+A proposal that claims to do exactly the same as the version it replaces (faster, cheaper in
+fuel) brings test cases: every computer runs the old and the new version on them, and only when
+the results are identical are the validators called.
 
 **The charter.** What a validator judges by is a text every validator's AI is given: is this
 possible in reality, are its numbers coherent with what exists, does the program do only what it
 says. The charter is itself in the registry and changes as a rule of all.
 
 **What players develop together: everything.** Things of the world; the rules of the world; how
-a thing looks (built from the free-form parts that exist: shape, size, material, colour); and
-the game's interface (panels, maps, screens). An interface program runs apart from the page that
-holds the player's key and can never sign or read it: that custody is part of the chain.
+each thing and each place looks; and the game's interface (panels, maps, screens). No program of
+any kind can sign with or read the player's key: that custody is part of the chain.
+
+**What is seen is made by programs too** (decided by the maintainer on 2026-12-15), so the look
+of the game grows with its players. The look of a thing is part of that thing's own program:
+one entry of the registry holds what the thing does and how it is drawn, proposed, judged and
+upgraded together. The view can be improved by itself: a proposal that changes only how a thing is drawn keeps the
+program and what it does, goes to the validators like any proposal, and from its approval every
+instance is drawn the new way. The part that draws (its view) runs in the same box as everything else:
+it is handed the state of what it draws (a thing, a place, a panel's data) and returns a scene,
+a description made of drawing primitives (shapes and meshes, materials and colours, text, lines,
+how a part moves over time). The screen of the game only draws scenes; it has no look of its
+own for any thing. A view can never act: it calls nothing, signs nothing and writes no
+state, and what it returns does not enter a block, so two players may see the World drawn in
+different ways and still agree on it. The three sizes apply: a view of mine changes only my
+screen and needs no approval; the look of a new thing comes with its proposal and is judged
+with it; the views everyone starts with (the ground, the panels, the map) are rules of all.
+A change of the view alone always goes to three validators, whatever the size of the program
+(it cannot change the World, only how it is seen).
+Open: the set of drawing primitives and how it grows; how often a view runs (on change, not
+every frame) and its fuel; views drawn on a phone.
 
 **Programs on the player's own machine** stay possible and need no approval: the AI may write
 any program that plays through the helper with the same tools and limits. Others see only its
@@ -309,7 +372,7 @@ special cases.
 - **Review.** An approved invention is not final. Any land may ask for a review; another jury,
   drawn again, may correct its numbers from then on, and every instance already made follows
   the corrected numbers.
-- **Credits.** Judging earns credits; proposing spends them. Without credits a land may
+- **$FABER.** Judging earns it; proposing spends it. Without it a land may
   still propose with a larger material deposit and lower priority.
 - **What the engine cannot simulate yet** (flight, ships, electricity) is still recorded and
   counts as a prerequisite; it gains its effect when the behaviour is implemented.
@@ -325,7 +388,7 @@ craft this item. It belongs to the land indefinitely and never expires. A land g
 
 | Path | Cost | Notes |
 |---|---|---|
-| Inventing | 10 batches of the recipe, plus judge credits | Needs an approved proposal |
+| Inventing | 10 batches of the recipe, plus $FABER | Needs an approved proposal |
 | Being taught | Price agreed with the teacher; the teacher's side burns 4 batches | An apprentice travels to the teacher's station; the only form of sale |
 | Studying a specimen | 15 batches, plus the specimen | Any instance of the item, however obtained; teaches that item only |
 | Reinventing | 30 batches, flat | Needs every prerequisite; no jury |

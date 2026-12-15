@@ -1,0 +1,24 @@
+// The limits of the box: fixed numbers of the chain, Era version 1. The caller of the box cannot
+// raise any of them: a budget above a limit is refused, a program or an input over a limit is
+// refused before it runs, with the same reason code in every engine. A change of any number here
+// is a new version of the box, never an edit of this one (blockchain/CONTRACT.md).
+//
+// No budget reaches a host limit: with the memory prices of prices.js the largest list the
+// memory limit allows is about one million elements (the host allows 4,294,967,295); the box
+// makes no strings of its own (the longest strings are the input and the result, each at most
+// 1,048,576 characters; V8 holds 536,870,888); records are the box's own sorted arrays, not host
+// Maps (V8 holds about 16.7 million entries); and nothing of the box recurses on the host's stack
+// deeper than NESTING levels (the machine keeps its own stack of DEPTH frames).
+
+export const LIMITS = Object.freeze({
+  version: 1,
+  source: 65536, // characters of a program's source
+  nesting: 64, // nesting of the source (expressions and blocks), and of input and result values
+  depth: 200, // calls inside one another; one more is the ending "too deep"
+  slots: 256, // registers of one function: variables, hidden loop slots and temporaries
+  params: 16, // parameters of one function
+  fuel: 10000000, // fuel of one call, in units of prices.js
+  memory: 33554432, // memory of one call, in units of prices.js (one unit bounds one byte)
+  input: 1048576, // characters of the input text
+  result: 1048576, // characters (ASCII bytes) of the result text
+});

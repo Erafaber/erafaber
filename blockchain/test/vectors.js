@@ -1,0 +1,83 @@
+// Conformance vectors: how a vector is written, made into a call and checked. The same module in
+// Node and in a browser. The vectors themselves are the JSON files of blockchain/test/vectors/.
+//
+// A vector is {id, note?, source | sourceFile | sourceParts, input | inputParts, budget?, then the
+// expected ending: ending, reason, fuel, result | (resultLength, resultSha256), digest}.
+//   sourceParts / inputParts: [[text, times], ...], joined (for sources and inputs too large to write out)
+//   budget: {fuel, memory} as the caller passes it (absent: the chain's limits)
+//   ending, reason: the numeric codes; fuel: the fuel used; result: the exact result text
+//   digest: the box's digest of the run (version, codes, fuel, result bytes)
+// A batch vector runs one program on many inputs: {id, batch: true, source, inputs: [text...],
+// budget?, expect: [[ending, reason, fuel, result], ...], digest: SHA-256 of the runs' digests
+// joined by "\n"}.
+
+import { sha256 } from '../src/box.js';
+
+export const VECTOR_FILES = ['samples.json', 'attacks.json', 'faults.json', 'language.json'];
+export const RESULT_INLINE = 4096; // results longer than this are kept as their length and SHA-256
+
+const joinParts = (parts) => { let out = ''; for (const [text, times] of parts) for (let i = 0; i < times; i++) out += text; return out; };
+
+/** The source text of a vector; `files` maps a sourceFile name to its text. */
+export function sourceOf(v, files) {
+  if (v.sourceParts) return joinParts(v.sourceParts);
+  if (v.sourceFile) {
+    if (files[v.sourceFile] === undefined) throw new Error(v.id + ': missing file ' + v.sourceFile);
+    return files[v.sourceFile];
+  }
+  return v.source;
+}
+export const inputOf = (v) => (v.inputParts ? joinParts(v.inputParts) : v.input === undefined ? 'null' : v.input);
+
+/** What a run gave, written as a vector expects it. */
+export function observed(r) {
+  const o = { ending: r.ending, reason: r.reason, fuel: r.fuel };
+  if (r.result.length > RESULT_INLINE) { o.resultLength = r.result.length; o.resultSha256 = sha256(r.result); } else o.result = r.result;
+  o.digest = r.digest;
+  return o;
+}
+
+/** Differences between a vector's expectation and a run's observation: [] when they agree. */
+export function differences(v, o) {
+  const out = [];
+  for (const k of ['ending', 'reason', 'fuel', 'result', 'resultLength', 'resultSha256', 'digest']) {
+    if (v[k] === undefined && o[k] === undefined) continue;
+    if (v[k] !== o[k]) out.push(k + ': expected ' + short(v[k]) + ', got ' + short(o[k]));
+  }
+  return out;
+}
+const short = (x) => { const s = JSON.stringify(x); return s === undefined ? 'nothing' : s.length > 120 ? s.slice(0, 117) + '...' : s; };
+
+/**
+ * Runs every vector with `runOne(source, input, budget)` (which returns the box's ending, perhaps
+ * from a worker) and returns [{file, id, differences}] for those that disagree, and the count.
+ */
+export async function runVectors(sets, files, runOne) {
+  const failures = [];
+  let count = 0;
+  for (const [file, vectors] of sets) {
+    for (const v of vectors) {
+      const source = sourceOf(v, files);
+      if (v.batch) {
+        const digests = [];
+        const diffs = [];
+        for (let i = 0; i < v.inputs.length; i++) {
+          const r = await runOne(source, v.inputs[i], v.budget);
+          count++;
+          digests.push(r.digest);
+          const want = v.expect[i], got = [r.ending, r.reason, r.fuel, r.result];
+          if (want.join('\u0000') !== got.join('\u0000') && diffs.length < 3) diffs.push('input ' + i + ': expected ' + short(want) + ', got ' + short(got));
+        }
+        const d = sha256(digests.join('\n'));
+        if (d !== v.digest) diffs.push('digest of the batch: expected ' + v.digest + ', got ' + d);
+        if (diffs.length) failures.push({ file, id: v.id, differences: diffs });
+        continue;
+      }
+      const r = await runOne(source, inputOf(v), v.budget);
+      count++;
+      const diffs = differences(v, observed(r));
+      if (diffs.length) failures.push({ file, id: v.id, differences: diffs });
+    }
+  }
+  return { count, failures };
+}

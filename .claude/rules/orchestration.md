@@ -114,7 +114,10 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     would be every scenario or over 600 s, it runs the ones it added or changed and leaves the
     rest to the full run (`live-cleanup`: a background all-scenario run polled for 1201 s). The
     fixer puts its scenarios in one `--only a,b` call; the play-tester never loops on `sleep`
-    watching ports. Tests of logic that depends on time use simulated
+    watching ports. Measurement scripts (`blockchain/test/engines.mjs`) are tests too: one
+    engine and the changed cases while tuning, the full run once after the last change, never
+    the same command twice for noise (`chain-box`: 148 s of repeated `--speed` runs).
+    Tests of logic that depends on time use simulated
     time (`test/lib/sim-*.js`); real time belongs to the verification scenarios that need a real
     network, browser or process.
 

@@ -11,7 +11,7 @@
     "test": "node --test --test-timeout=120000 \"test/*.test.js\"",
     "test:real": "node --test --test-timeout=120000 \"test/real/*.test.js\"",
     "test:chain": "node --test --test-timeout=120000 \"blockchain/test/*.test.js\"",
-    "test:all": "npm test && npm run test:real",
+    "test:all": "npm test && npm run test:chain && npm run test:real",
     "verify": "node scripts/verify/run.mjs",
     "build:site": "node scripts/build-site.mjs",
     "serve:site": "node scripts/serve-site.mjs",

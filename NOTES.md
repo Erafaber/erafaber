@@ -2555,3 +2555,137 @@ same World beside a tab with the published one). Tests: `test/world-node-cleanup
   a branch that then lost" says the command may not be applied at all, with its two causes.
 - **Contract.** `docs/plan/stage2.md` "For the page (info())" does not list `blockSinceStart`, and its
   `lastBranch` has the new `lostOrders`/`resentOrders`; that file was not this delivery's to edit (reported).
+
+## Blockchain: the box (`blockchain/src/`, `blockchain/test/`; delivery `chain-box`, 2026-12-15)
+
+Delivery 1 of `blockchain/CONTRACT.md`: Era version 1 written again from the study's prototype
+(`blockchain/study/own-language/`, read, never imported). The three questions the contract left to
+this delivery, each with the measurement behind it (AMD Ryzen 9 5900X, WSL2, Node v26.13.1, Chromium
+159.0.8154.6, Firefox 155.0, load average 0.3 to 1.0):
+
+- **A register machine, not a stack machine.** Lua-style: registers are frame slots, arguments are
+  evaluated into the callee's first slots (no copying at a call), constants have their own forms
+  (`ADDK`, `JLTK`...), a comparison in a condition is one compare-and-jump, `while` tests at the end
+  of the turn. Same programs and inputs as the prototype's stack machine (Node): P3 executes 224,768
+  instructions against about 512,000 (2.3 times fewer) and the machine alone takes 1.34 ms against
+  2.35 ms for the prototype's whole call (1.75 times faster); the P4 loop, the same number of turns,
+  1.50 ms against 3.40 ms (2.26 times). The study expected 2 to 3 times. The switch has its opcode
+  numbers written as literals: with `case OP.X:` (property loads) P3 ran at 435 calls a second, with
+  literals 574, and with merged cases split 633.
+- **The memory unit: one unit bounds one byte.** Every value is charged, when it is made, at least
+  V8's size for it with the room arrays keep to grow and a boxed number in every slot: a list 192 +
+  32 an element, a record 256 + 48 a field, a string of the input 32 + 2 a character. Memory is never
+  given back during a run (the count needs nothing from the garbage collector). Three things make the
+  count hold for real memory: the input is read twice (the first reading checks every rule and counts
+  fuel and memory without keeping anything; the values are built only if they fit, so a refusal never
+  depends on the budget), arrays of a known size are made at that size (an array that grows from
+  empty takes room for 17 elements at its first store: records of one field took 2.06 bytes of
+  resident memory a unit before, 0.9 after), and keys are copied with one native slice. Measured by
+  `blockchain/test/memory.test.js` (each shape alone in a child process, peak resident set less a
+  child that makes nothing) under the chain's budget of 33,554,432 units: empty records 26 MB,
+  distinct large integers 35, records of one field 30, nested lists 17, fields added one by one 47
+  (the worst: 1.39 bytes a unit, with an input of 55,000 keys), copies of keys 31, long lists 13, the
+  largest input kept 34. The test's bound is 2 bytes a unit (67 MB). The prototype, the same loop of
+  empty records within its default budget: 42 MB to 210 MB. Node only (BACKLOG). A shape the test
+  does not hold, a record made empty and then given one field, chained, reaches 1.95 to 1.98 bytes a
+  unit (BACKLOG): the worst found is that one, not 1.39.
+  The result writer is the one wall outside the budget, bounded apart: it writes ASCII bytes into one
+  buffer of the box (doubling, at most `LIMITS.result` bytes) and makes the text once (the host's
+  `TextDecoder` above 8,192 characters), and the digest hashes the header and the result without
+  joining them. So a result costs the host at most `RESULT_BYTES` = 8 bytes a character of the limit
+  (8.4 MB) on top of the budget, whatever its shape; measured 4 to 5 MB for a result of 1,004,181
+  characters. Before (strings built with `+=`, escaped before the size check, a joined digest text):
+  `return input` on 1,048,500 characters outside ASCII grew the process by 109 MB with a memory budget
+  of 2,100,000, and a result of shared empty lists by 42 to 66 MB. The memory test now has five cases
+  that write or try to write the largest results, each held to its own budget + `RESULT_BYTES` + 8
+  bytes a character of its input text.
+- **The price test's factor: 10** (the contract allows 20). Ordinary time a unit = the median of the
+  five sample runs (P1, P2 with 12 and 1,000 units, P3, P4); the worst cases are 58 programs, at
+  least one for every instruction and built-in and for the two walls (`price-cases.js`). Measured
+  worst against ordinary, first 53 cases: Node 1.76 (an input of 166,000 escaped characters), Chromium
+  1.73 (`/` of large integers), Firefox 2.13 (the escaped input); ordinary 16, 13 and 28 ns a unit.
+  With the 5 cases the review added: Node 6.81, Chromium 5.25 (both `has` of a literal key of 60,000
+  one-byte characters against the same key read from a two-byte input: a lookup is priced at 1 unit
+  for 128 characters a step, `==` at 1 for 32; BACKLOG), Firefox 2.23. Before the writer paid first,
+  a key of 65,000 characters outside ASCII with a budget of 120 ran at 880 times the ordinary time. Stable on a
+  loaded machine because load only adds time: each case keeps the smallest time a unit of 3 rounds of
+  at least 30 ms, the ordinary cases run before and after the worst ones and keep their smallest, the
+  median of five is used, and a case over the factor is measured again twice with longer rounds before
+  it fails. 10 and not 3: the measured worst is about 2, and the factor is what a block's fuel limit
+  will be set from (delivery 3), so it keeps room for other machines and a loaded one. The test runs
+  in Node (`npm run test:chain`, 13 s) and in a worker of each browser (`engines.mjs`).
+
+How the prices were set (`blockchain/src/prices.js`, version 1). Before calibration the walls ran at
+30 to 92 ns a unit against 5 to 7 for computation. Now: 100 units for every call that runs (its fixed
+cost, about 1 µs: set-up and the digest's last block); the input 4 a value + 1 for every 2 characters
++ the sort of each record's keys `(bits(n) * (n + key characters)) >> 4`; the result 3 a value + 1 a
+character (SHA-256 of the result is about 6 ns a character warm); `==` of two strings of the same
+length 1 more per 32 characters (the study's fault: 1 unit for 4,000,000 characters); finding a key
+`(bits(n) * (key length + 32)) >> 7` (records are the box's own sorted arrays, so a key with a long
+shared prefix costs its length at every step of the search); a new field 1 per 8 fields it moves;
+`keys`, the start of a loop over a record, `list(n, v)` and the later chunks of a literal 1 per 2
+elements; every turn of `for k, v in r` after the first costs a lookup of its key. The later chunks
+of a literal compare no keys at run time: the compiler fixes the interleaving of each chunk's keys
+with the earlier ones (shape `merge`), so their price by count is right (before, 33 keys sharing
+1,900 characters ran at 27.5 times the ordinary time a unit in Chromium for 165 fuel). Inside an
+instruction the order is fixed: its unit, the checks (fault), extra fuel (out of fuel), memory (out
+of memory), the work; the writer pays a string's or a key's own length before it measures it, and the
+rest of its written length before it writes it. The input is the exception, by design: it is read
+and checked whole before any fuel is counted, so that a bad input is refused with the same code
+whatever the budget (at most about 25 ms for the largest input; BACKLOG).
+
+Other decisions:
+- **Endings and codes** (`codes.js`): ok 0, fault 1, out of fuel 2, out of memory 3, too deep 4,
+  refused 5; reasons 101 to 131 for refusals (source, syntax, names, arguments, input, budget) and
+  201 to 208 for faults. The digest is SHA-256 (the box's own, `sha256.js`, synchronous) of
+  `era 1 prices 1 limits 1\n<ending>\n<reason>\n<fuel>\n<result>`; the reader's text and line are
+  beside it. The result is canonical JSON in ASCII only (everything outside 0x20 to 0x7e as `\uXXXX`),
+  so its bytes are its characters. A compile error is a refusal (fuel 0).
+- **Limits** (`limits.js`, frozen): source 65,536 characters, nesting 64 (source, input, result),
+  depth 200, 256 registers and 16 parameters a function, fuel 10,000,000 and memory 33,554,432 a call,
+  input and result 1,048,576 characters. A budget above a limit, negative or not whole is refused
+  (131), never capped. The largest list the memory allows is about 1,000,000 elements; records are not
+  host Maps; the box makes no strings of its own; the compiler, the reader and the writer recurse at
+  most 64 levels and the machine keeps its own stack, so no budget reaches a host limit.
+- **The language as built** (`blockchain/LANGUAGE.md`, 68 lines). What the prototype allowed and version 1
+  refuses: a statement that is only an expression (`n;`, the study's "free statements": a statement
+  is an assignment, a call or begins with a word), a variable named like a function, a number written
+  with a leading 0. What it no longer counts as nesting: `else if` chains and long sums (a sum of 3,000
+  terms compiles; candidate C refused 151); literals longer than 32 elements or fields are built in
+  chunks (`APPEND`, `MERGE`). Everything else follows the prototype's LANGUAGE.md.
+- **Host functions** (`capture.js`): `String.prototype.charCodeAt` and `slice`, `Array.prototype.join`
+  and `slice`, `Array.isArray`, `Array`, `Int32Array`, `Object.freeze` and `create`, `String.fromCharCode`
+  `Math.clz32`, `Uint8Array` and its `subarray`, `Function.prototype.apply` and one `TextDecoder` with its
+  `decode` are taken when the module is evaluated; no Map, Set, JSON, sort or RegExp is used.
+  A test replaces 35 host functions after import and compares digests. A program is a `Program` whose
+  parts are a private field, so a forged one is refused. `box-worker.js` runs the box in a worker and
+  keeps up to 256 compiled programs by source text, none longer than `LIMITS.source`.
+- **Vectors** (`blockchain/test/vectors/`, 196 vectors, 10,195 runs): the five samples with variants
+  and the 41 hostile sections; the study's attacks on candidate A rewritten (01 at the largest input
+  the box takes, as the 4,000,000-character strings are now over the input limit and refused; 05 as
+  28 sources; 09 as one batch of 10,000 calls; 08 as pairs, and the runner runs every vector in both
+  orders); the three faults; every ending, reason and limit. `build-vectors.mjs` only adds. The three
+  faults on the prototype (a scratch script, run once): A1 ends ok with 1,000 comparisons and fuel
+  10,019 (vector: out of fuel at 1,000,000); A2 ends ok with 400,000 records (vector: out of memory at
+  fuel 349,632); A3 ends "box defect" "Invalid array length" (vector: refused 131). All three pass here.
+
+Speed against the study's figures (`blockchain/study/REPORT.md`, the same inputs; calls a second, a
+whole call: text in, result text and digest out; Node fresh process / Chromium / Firefox, the browsers
+in a worker):
+
+| | prototype | this box | ratio |
+|---|---|---|---|
+| P1 craft | 207,001 / 233,360 / 118,133 | 155,000 / 160,327 / 73,450 | 0.75 / 0.69 / 0.62 |
+| P2 needs, 12 units | 78,456 / 92,267 / 48,880 | 42,000 / 44,310 / 19,930 | 0.54 / 0.48 / 0.41 |
+| P2 needs, 1,000 units | 928 / 1,130 / 609 | 570 / 615 / 276 | 0.61 / 0.54 / 0.45 |
+| P3 path 64x64 | 349 / 350 / 200 | 625 / 601 / 392 | 1.79 / 1.72 / 1.96 |
+
+P3 is computation and is 1.7 to 2 times faster. P1 and P2 are the walls: the prototype took a host
+object and returned text without a digest; this box reads JSON text twice and hashes the result
+(BACKLOG). Node inside `engines.mjs`, after 20,390 vector runs in the same process, gives P1 138,945
+and P3 516. Fuel: P1 418 (as the prototype, by chance), P3 245,383, P2 with 12 units 1,624.
+
+Deviations from the contract: "fuel per block" is not yet a constant of `limits.js` (it belongs to
+delivery 3's blocks). `npm run test:chain` is the Node part, as the task says; the three engines run
+with `node blockchain/test/engines.mjs`, which no npm script calls (this delivery owns only
+`test:chain` and `test:all`).

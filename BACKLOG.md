@@ -595,3 +595,64 @@ first entry. The test World keeps this fault until then.
   switch (`sim/world-node.js`, a young chain given up whole for a World founded apart) the field keeps its old meaning, every own entry of every
   block, claims included, with no `lostOrders`); `counts.lostCommands` no longer counts claims. Fix: the
   maintainer adds these to "For the page (info())" and the `branch` event.
+
+## Blockchain: the box (`blockchain/`, delivery `chain-box`)
+
+- **Memory bound measured in Node only (`blockchain/test/memory.test.js`).** The prices of `blockchain/src/prices.js`
+  are V8's sizes; the resident memory of a Chromium or Firefox worker under the chain's budget was not measured.
+  Fix: measure a worker's memory in `engines.mjs` (Chromium's `performance.measureUserAgentSpecificMemory`
+  needs a cross-origin-isolated page; Firefox has no such API), or state the bound as Node's.
+- **In the page's own realm, index setters reach the box (`blockchain/src/capture.js`).** The box captures the
+  functions it calls, but writing `l[i]` on a new array still walks `Array.prototype` for a setter, so a page
+  that defines `Object.defineProperty(Array.prototype, '0', {set})` sees values. In `box-worker.js` no page
+  script runs, which is where the box is meant to run. Fix, if the box must also run on a page: say so in
+  `box.js` and refuse to run when `Array.prototype` or `Object.prototype` has an indexed property.
+- **Small calls are slower than the prototype's (`blockchain/src/values.js`).** P1 runs at 0.6 to 0.75 of the
+  prototype's calls a second and P2 at 0.4 to 0.6 (NOTES "Blockchain: the box"): the input text is read
+  twice (to check and count, then to build), and the result is written and hashed; the machine itself is
+  2 to 3.6 times faster. Fix: one reading that builds and stops at the budget, if refusals may then depend
+  on where the budget ran out (a decision of the language), or a faster SHA-256.
+- **Compiling is not metered (`blockchain/src/compile.js`).** The largest source (65,536 characters) compiles in
+  4 to 7 ms in Node, about the prototype's 6.5 ms, but sources that walk many scopes for every name take about
+  20 ms (60 nested `if true {` around 15,000 `a=a;`: 19.9 ms, 2 instructions; a list literal of 30,000 items 11
+  to 24 ms; 3,000 functions calling one another 6 to 16 ms), and `run(source, ...)` compiles again on every
+  call whatever the budget. Fix, if the registry compiles on every node at every proposal: a price for
+  compiling, by source length, or keep the slot of a found name so a lookup does not walk every scope
+  (`compile.js`, the name lookup).
+- **The input is read before any fuel is counted (`blockchain/src/box.js` `run`).** By design (a bad input is
+  refused with the same code whatever the budget), but a call with `{fuel: 0}` still reads and checks the
+  whole input: a record of 80,000 keys in 1 MB takes 25 ms, 1 MB of small integers 16.6 ms. Fix: when blocks
+  come (delivery 3), state that a call's fuel budget is never below `PRICES.call + (input length >>
+  PRICES.inputShift)`, or charge that sum before the first reading and make the refusal of a bad input
+  depend on it (a decision of the language).
+- **A lookup is priced at one unit for 128 characters a step, `==` at one for 32 (`blockchain/src/prices.js`
+  `lookupFuel`).** `has(r, "<60,000 one-byte characters>")` on a one-key record whose key comes from a two-byte
+  input runs at 6.8 times the ordinary time a unit in Node and 5.3 in Chromium (price test case of `HAS`):
+  inside the factor of 10, the nearest case to it. Fix (a new price list, so before the first commit or as
+  version 2): charge `((bits(n) + 1) * (length + lookupPad)) >> 5` and regenerate the vectors.
+- **LANGUAGE.md is short of what a judge needs to predict result bytes and endings (`blockchain/LANGUAGE.md`).**
+  It says every character outside ASCII is written `\uXXXX`, but control characters (below 0x20, and 0x7f) are
+  written `\u00XX` too, and `"` and `\` as `\"` and `\\`. It lists no ending or reason numbers and does not
+  say how a bad input is refused (a fraction or an integer past 2^53: 125; malformed JSON: 124; nesting: 123;
+  a budget not whole or over the limits: 131). It does not say that a program cannot test the kind of a value
+  (a wrong kind faults 205, so the caller must give the shape main expects) and that text in a result is only
+  literals (`+` is integers only; `len` of a string faults). Fix: a line each in THE RESULT and the endings
+  (or point to `codes.js`), within the 70 lines; or a kind test in a later version.
+- **The source nesting limit is counted differently by construct (`blockchain/src/compile.js`).** `return` of
+  63 nested parentheses is refused 103 "nested deeper than 64 levels" while 62 is accepted, and a list literal
+  63 deep is accepted (64 refused). Fix: count every construct the same way, or word the refusal and
+  LANGUAGE.md so the counted levels are explained.
+- **The memory test misses the worst shape of records (`blockchain/test/memory-child.mjs`).** A record made
+  empty and then given one field (`let r = {}; r.a = p; p = r;`, chained) is charged 304 units, but its two
+  host arrays grow from empty to room for 17: under the full budget the process grows by 63.4 MB, 1.98 bytes a
+  unit, against the test's bound of 2 (a literal of 2 fields then one more: 1.84). Fix: grow a record's arrays
+  by the box's own rule (a new array of a size the box chose, as `newArray` does) in `SETF`/`SETI`, or charge
+  their first growth at what the host takes; then add these shapes to `CASES`.
+- **In the page's own realm, named properties reach the box too (`blockchain/src/compile.js`, `values.js`,
+  `box.js`).** Besides index setters (above): the compiler reads `s.field` on step objects with no own `field`,
+  so `Object.prototype.field = 'a'` changes what programs compile to; `Rec`, `Stop` and `CompileError` set
+  their fields with `this.x = ...`, so accessors named `k` and `v` on `Object.prototype` see and replace every
+  record's arrays; `Program.parts` is a public, replaceable static method returning the parts with a mutable
+  `Int32Array` of code. None of it applies in `box-worker.js`. Fix: give step nodes both properties or build
+  them on `dict()`; declare the fields as class fields (define, not set); keep the parts reader private to the
+  module (a `static {}` block) and freeze the code; extend the capture test to named properties.

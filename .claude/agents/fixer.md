@@ -23,8 +23,11 @@ You get a list of problems with severities and evidence. You may edit any projec
    run the full suites: the launching session runs them before the commit. A new test of logic
    that depends on time uses simulated time (`test/lib/sim-*.js`), never a real wait. Keep
    `docs/plan/features.json` truthful: `passes` is true only when the suite covers the
-   delivery and passes.
+   delivery and passes. For `blockchain/` fixes: the touched `node --test blockchain/test/X.test.js`
+   files, and `blockchain/test/engines.mjs` once, after the last fix (`chain-box`: `npm test` twice,
+   33 s, and `engines.mjs` twice, 63 s + 33 s).
 4. If a reported problem is not real, say so with the evidence instead of changing code.
 
 Final message: per problem, fixed / backlog / not fixed and why, the files you changed, then
-the final results of both suites.
+the final results of the tests and scenarios you ran (not the full suites: those are the
+launching session's).

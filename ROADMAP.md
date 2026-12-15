@@ -43,7 +43,7 @@ the World as it is:
 - **3d. A new thing.** An item, a machine, a building as a program with its recipe, its numbers
   and its look (free-form parts); with no jury yet, on the home land only.
 - **3e. The validators.** Three lands' AIs drawn by lot receive a proposal through the helper,
-  judge it by the charter and vote; 2 of 3; credits; review.
+  judge it by the charter and vote; 2 of 3; review; $FABER, the reward of those who validate.
 - **3f. A rule of all.** The vote of all active lands, more than 2/3, in force at an agreed
   block. The first rule of today moves into the registry and is changed by a vote.
 - **3g. Today's game becomes the first programs**, one family at a time (crafting, gathering,

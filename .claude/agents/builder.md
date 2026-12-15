@@ -41,6 +41,16 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
   screenshot and catch its own error, so one run tells you every broken phase, and if one fails
   rerun that phase alone (three edit-and-rerun cycles of a whole script cost 302 s in
   `live-cleanup`). Run each test file set again only after changing what it tests.
+- Measurements (benchmarks, price or speed runs such as `blockchain/test/engines.mjs`): while
+  tuning, measure in one engine on the cases you changed (`--engines node`, `--no-price` or
+  without `--speed` when that is not what you changed); run the full multi-engine measurement
+  once, after your last change, and do not rerun an identical command to average out noise
+  (`chain-box`: `engines.mjs --speed` twice in a row, 72 s + 76 s, after a 57 s run). For a
+  tuning loop, write the targets and the method down first (which cases, which bound, when to
+  stop), then iterate on them; most of a 51 min build (41 min) was thinking between runs.
+- `npm test` runs every game test file; for `blockchain/` changes run only
+  `node --test blockchain/test/A.test.js ...` (not `npm test` or `npm run test:chain` as a
+  routine check: `chain-box` ran `npm test` four times).
 - Do not set `passes` in `docs/plan/features.json`.
 
 Final message: what you changed (files), the new `data-testid`s, what you verified and how
