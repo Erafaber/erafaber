@@ -4,7 +4,8 @@
 // {op: 'speed', calls, blocks} answers chainSpeed (chain-speed.js); {op: 'rules'} runs the recorded
 // scenario of delivery 5 (rules-scenario.js) and answers rulesSummary(); {op: 'faber'} the recorded
 // scenario of $FABER (faber-scenario.js), faberSummary(); {op: 'review'} the recorded scenario of review
-// (review-scenario.js), reviewSummary(). Answers {ok: true, value} or {ok: false, error}.
+// (review-scenario.js), reviewSummary(); {op: 'upgrade'} the recorded scenario of improving what exists
+// (upgrade-scenario.js), upgradeSummary(). Answers {ok: true, value} or {ok: false, error}.
 import { Node } from '../src/node.js';
 import { ed25519 } from '../src/crypto.js';
 import { chainHead } from './chain-scenario.js';
@@ -13,12 +14,15 @@ import { judgeSummary } from './judge-scenario.js';
 import { rulesSummary } from './rules-scenario.js';
 import { faberSummary } from './faber-scenario.js';
 import { reviewSummary } from './review-scenario.js';
+import { upgradeSummary } from './upgrade-scenario.js';
+
+const OPS = { judge: judgeSummary, rules: rulesSummary, faber: faberSummary, review: reviewSummary, upgrade: upgradeSummary };
 
 self.onmessage = async (e) => {
   const m = e.data;
   try {
     const t0 = performance.now();
-    const value = m.op === 'head' ? await chainHead(ed25519, Node, m.blocks) : m.op === 'judge' ? await judgeSummary(ed25519) : m.op === 'rules' ? await rulesSummary(ed25519) : m.op === 'faber' ? await faberSummary(ed25519) : m.op === 'review' ? await reviewSummary(ed25519) : await chainSpeed(ed25519, m.calls, m.blocks);
+    const value = m.op === 'head' ? await chainHead(ed25519, Node, m.blocks) : OPS[m.op] !== undefined ? await OPS[m.op](ed25519) : await chainSpeed(ed25519, m.calls, m.blocks);
     self.postMessage({ ok: true, value, ms: performance.now() - t0 });
   } catch (err) {
     self.postMessage({ ok: false, error: String((err && err.stack) || err) });

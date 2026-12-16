@@ -104,7 +104,8 @@ agent gives its AI both.
 | `node.js` | a node: the state, the queue of orders, authoring and checking blocks (and their draw), views, snapshots, what a validator reads (`waiting`, `proposal`, `versions`, `validator`, `nextSeq`, `proposalsBy`, `participation`: how often a participant was drawn, voted and was replaced for silence) (`Node`, `MemoryStorage`, `fixedAuthor`); its header has a sketch of how to start a chain |
 | `judge.js` | proposals and validators: enrolment, the key delegated for votes, proposals of new things, the draw (by weight, `weightOf`; with $FABER by deposit, `drawByDeposit`), votes and their count, the median of the numbers, the replacement of a silent seat, home only; with $FABER deposits, withdrawals, the price of a proposal and the reward of its votes |
 | `faber.js` | $FABER: the seed program `FABER` (`chain.faber`: balances read by anyone, transfers of free $FABER), the first amounts and their bounds, and the chain's one door that creates, destroys and moves it (`Purse`: the starting amount, rewards, prices, deposits, withdrawals paid back, a starting amount freed), the reads `balance`, `supply`, `amounts`; the price nothing while young; the cut and the refund |
-| `review.js` | review (a new jury for a thing in force, its count, its effect at the next block, the price back), the cut of the votes that stood for the thing, planted judgements answered or ended, cancel |
+| `review.js` | review (a new jury for a thing in force, its count, its effect at the next block, the price back), the cut of the votes that stood for the thing, planted judgements answered or ended, cancel; a review nobody decides ends after three days; a review of a rule's or seed's view version puts the version before back |
+| `upgrade.js` | improving what exists: a new version marked `change` "same" (its cases run on both versions by every node in a closed store, compared case by case, cheaper in all) or "view" (the compiled code of everything a writing entry runs compared: only views may differ); placing it, and putting a rule's previous view back |
 | `rules.js` | a rule of all (chain version 2): who is active and the electorate of a vote, proposals of a rule or of the charter, ballots and their count, the start of every block (the active window, votes that end, rules that come into force, the rules that run by themselves), and the reads `ballots`, `active`, `charter` |
 | `validator.js` | `runValidator(node, signer, judge)`: the vote `judge(proposal)` returns, sent once for each proposal waiting for this validator (the only place an AI is plugged in); a judge that fails stops nothing; `voteFields`, `ballotFields`: a judge's vote or ballot checked before it is signed |
 | `chain.js` | the chain's constants (`CHAIN`: the block's fuel, an order's price, its allowances, its versions), the genesis and its seed programs (version 2: its day and its charter; `chainParams`: the lengths of time in blocks), orders and their signatures, running an order into its receipt, blocks and their hash |
@@ -208,7 +209,23 @@ node blockchain/test/judge-record.mjs       # records the head of the scenario o
 node blockchain/test/rules-record.mjs       # records the head of the scenario of a rule of all (rules-head.json), the same way
 node blockchain/test/faber-record.mjs       # records the head of the scenario of $FABER (faber-head.json), the same way
 node blockchain/test/review-record.mjs      # records the head of the scenario of review (review-head.json), the same way
+node blockchain/test/upgrade-record.mjs     # records the head of the scenario of improving what exists (upgrade-head.json), the same way
 ```
+
+The proof of improving what exists (delivery `chain-upgrades`) is `test/upgrade.test.js`: the recorded scenario of
+`upgrade-scenario.js` on three nodes of a chain with $FABER and a second seed (`chain.board`), the invariant after every
+block on every node: a same-behaviour version of a thing, cheaper and identical on its cases (one of which reads nothing of
+the real state), approved, its callers following it and a call pinned to the old version refused 217; versions differing in a
+result, a written key or an ending, not cheaper, beyond the bounds, of another reach, starting outside the reach: each refused
+at once at the proposer's cost only; a same-behaviour version of a rule through the vote of all; view-only changes of a thing,
+of a rule of all and of a seed by juries of three, and of a thing by a jury of two (refused at once with fewer); view-only
+proposals that change an entry, a helper, the reach or add an entry, refused; a review of a rule's view version putting the
+version before back, its jury cut; what the World has earned (a deposit moves nothing, the count hovers at `young`); a review
+nobody decides ending after three days; the inventor and the proposers read back; a planted judgement and a cancel with the new
+kinds present; a late node and one from a snapshot with a same-behaviour proposal waiting; a node with a case's fuel changed
+refusing the first block that uses it; the agent's question for both kinds. Its head is in `upgrade-head.json`. It moved the
+recorded heads of $FABER and of review (`faber-head.json`, `review-head.json`: NOTES.md says why); those of deliveries 3 to 5 and
+the vectors did not move.
 
 The proof of delivery 6's second half is `test/review.test.js`: the recorded scenario of `review-scenario.js`
 on three nodes of a chain with $FABER and no grant whose day is two blocks, the invariant (created -

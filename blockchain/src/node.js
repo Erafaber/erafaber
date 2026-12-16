@@ -80,6 +80,10 @@
 // waiting(pub) with review: true; a planted judgement has the shape of any proposal there; proposal(n)
 // gives a review's record (its outcome, the numbers kept, the cuts it made) and a planted one's;
 // participation(pub) also gives `cuts`: {count, amount, last: {amount, block, proposal, by} | null}.
+// Improving what exists (upgrade.js): waiting(pub) gives a change's `change` (same, view), `replaces` {version, id,
+// source, reach} and, for same behaviour, `cases` with each version's results and fuel; ballots(pub) too for a rule's;
+//   await node.inventor(name)    who first put "<owner>.<name>" in force ("chain" for a seed), kept on a chain with
+//                                $FABER (null otherwise); versions(name) gives each version's author (its proposer)
 //
 // One thing at a time: submit, author, receive, view and saveSnapshot wait for one another (a
 // queue of the node), so none starts while another is between its awaits. A block goes into the
@@ -158,7 +162,7 @@ export class Node {
     this.#storage = o.storage || null;
     this.#registry = new Registry(this.#state);
     // block 0: the seed programs of the genesis, owned by the chain (version 2: and its charter)
-    this.#state.apply(this.#registry.seedWrites(o.genesis.seeds));
+    this.#state.apply(this.#registry.seedWrites(o.genesis.seeds, this.#params.faber));
     if (this.#params.rules) this.#state.apply(genesisWrites(o.genesis));
     this.#head = { height: 0, hash: this.#genesisHash, state: this.#state.digest() };
   }
@@ -202,6 +206,7 @@ export class Node {
   waiting(pub) { return this.#inTurn(() => waitingFor(this.#state, this.#registry, pub)); }
   proposal(n) { return this.#inTurn(() => proposalOf(this.#state, n)); }
   versions(full) { return this.#inTurn(() => this.#registry.versions(full)); }
+  inventor(full) { return this.#inTurn(() => this.#registry.inventor(full)); }
   validator(pub) {
     return this.#inTurn(() => {
       const d = this.#state.get(JKEY.delegate(pub));

@@ -56,7 +56,13 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
   final run's job, not the loop's. The final checks after your last code change are
   independent: start the full measurement and the scenario set in the same Bash call
   (`node test/engines.mjs ... > A.log 2>&1 & npm run verify -- --only ... > B.log 2>&1; wait`,
-  then read both logs), not one after the other (`chain-blocks`: 199 s then 46 s). Edits to
+  then read both logs), not one after the other (`chain-blocks`: 199 s then 46 s). Write it
+  exactly in that form: `&` straight after the first command and a bare `wait` at the end; no
+  `( ... & )` subshell (`wait` cannot see it), no `pgrep -f` or `until`/`while` loop to wait
+  for it (`pgrep -f PATTERN` matches the Bash call's own command line, so the loop never ends),
+  and no `sleep` call afterwards to check on it (`chain-upgrades` #178: the scenarios ended in
+  64 s and `engines.mjs` in 96 s, yet the call ran 601 s into the Bash limit, then #184 slept
+  120 s more: 10.5 min for 1.6 min of work). Edits to
   `NOTES.md` or other docs do not change what a test checks: do not rerun test files after them
   (`chain-blocks`: a 32 s rerun after NOTES-only edits). Write the `NOTES.md` entries in one or
   two Edit calls at the end, not one per entry (`chain-blocks`: six NOTES edits, 2.9 min).

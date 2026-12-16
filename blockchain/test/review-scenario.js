@@ -6,10 +6,11 @@
 // every thing reviewed; p9, not a validator, asks most reviews; the jurors give $FABER to whoever must pay.
 // In order:
 //   blocks 1-7, the World young and then not: the genesis grants nothing (ten starting amounts, nothing
-//      free); p0 proposes the amounts (young 60, plant 1: every draw plants when it can) and the things pot,
+//      free); p0 proposes the amounts (young 30, plant 1: every draw plants when it can) and the things pot,
 //      jar and mug, all free; bowl in block 4, free (young still 1,000); the amounts in force at block 5;
-//      at block 6 cup and plate are paid (the free $FABER in existence, 120, over 60), a deposit from free
-//      brings it under 60 and tray is free again.
+//      at block 6 cup and plate are paid (what the World has earned, 120, over 30), a deposit from free
+//      moves nothing earned and tray is paid too (delivery chain-upgrades: before it, the free $FABER in
+//      existence was measured, and the deposit made tray free; young was 60). Block 22 votes young 0 with plant 0.
 //   R1, the pot kept (blocks 8-10): its price destroyed; the pot's dissenting first vote cut 20 (the voter's
 //      weight 0: it leaves the list of validators; its vote no longer counts towards freeing its starting
 //      amount); a deposit of 20 enrols it again. A snapshot of block 8, in the middle of R1.
@@ -47,8 +48,9 @@ import { faberBench, invariant, proposalsOf } from './faber-scenario.js';
 export const REVIEW_CHAIN = 'erafaber-review-test';
 export const DAY = 2;
 export const PEOPLE = 10;
-export const A1 = Object.freeze({ ...FIRST, young: 60, plant: 1 });
-export const A2 = Object.freeze({ ...A1, plant: 0 });
+export const A1 = Object.freeze({ ...FIRST, young: 30, plant: 1 });
+// young 0 too (delivery chain-upgrades): what the World has earned falls with every cut, so the proposals after it are paid only so
+export const A2 = Object.freeze({ ...A1, plant: 0, young: 0 });
 
 const vessel = (name, capacity) => ({
   name,
@@ -131,14 +133,14 @@ export async function reviewScenario(crypto) {
       move(i, -lack);
     }
   };
-  const priceNow = async (full, A) => ((await sup()).free < A.young ? 0 : full);
+  const priceNow = async (full, A) => ((await sup()).earned < A.young ? 0 : full); // young measures what the World has earned (faber.js)
   let b, s0, i0, i1, i2;
 
   // ---------------------------------------------------------------- the World young, then not
   for (let i = 0; i <= 8; i++) await ord(i, { kind: 'deposit', amount: 100, from: 'locked' });
   await ord(9, { kind: 'deposit', amount: 50, from: 'locked' });
   b = await blk();
-  B.check('block 1: the genesis grants nothing: ten starting amounts are all there is, none of it free', [b.reasons.every((x) => x === 0), await sup()], [true, { created: 1000, destroyed: 0, cut: 0, total: 1000, free: 0, locked: 50, deposit: 950 }]);
+  B.check('block 1: the genesis grants nothing: ten starting amounts are all there is, none of it free, nothing earned', [b.reasons.every((x) => x === 0), await sup()], [true, { created: 1000, destroyed: 0, cut: 0, total: 1000, free: 0, locked: 50, deposit: 950, earned: 0 }]);
   await ord(0, { kind: 'propose', size: 'amounts', amounts: A1 });
   for (const t of [POT, JAR, MUG]) await thing(0, t);
   b = await blk();
@@ -157,7 +159,7 @@ export async function reviewScenario(crypto) {
   for (const j of await jury(5)) await vote(j, 5, 'approve');
   b = await blk();
   B.check('block 5: the amounts in force (young 60); bowl approved: 120 free', [await a.amounts(), (await sup()).free], [{ ...A1, version: 1 }, 120]);
-  await fund(0, 60);
+  await fund(0, 90);
   i0 = await thing(0, small('cup', 'return "cup";'));
   i1 = await thing(0, small('plate', 'return "plate";'));
   const depositor = VAL.find((i) => (delta.get(i) || 0) === 0) || 8;
@@ -165,12 +167,13 @@ export async function reviewScenario(crypto) {
   await ord(depositor, { kind: 'deposit', amount: 10, from: 'free' });
   i2 = await thing(0, small('tray', 'return "tray";'));
   b = await blk();
-  B.check('block 6: no longer young: cup paid 30 (120 free), plate 30 (90 free); a deposit of 10 from free brings the free $FABER in existence to 50, under 60: tray is free again', [b.reasons[i0], b.reasons[i1], b.reasons[i2], (await rec(6)).price, (await rec(7)).price, (await rec(8)).price, (await sup()).free], [0, 0, 0, 30, 30, 0, 50]);
+  // delivery chain-upgrades, 0a: young measures what the World has earned, which a deposit does not move (it no longer keeps the World young)
+  B.check('block 6: no longer young: cup paid 30 (earned 120), plate 30 (earned 90); a deposit of 10 from free leaves what the World has earned at 60, not under 60: tray is paid 30 too', [b.reasons[i0], b.reasons[i1], b.reasons[i2], (await rec(6)).price, (await rec(7)).price, (await rec(8)).price, (await sup()).free, (await sup()).earned], [0, 0, 0, 30, 30, 30, 20, 30]);
   const JC = await jury(6);
   for (const n of [6, 7, 8]) for (const j of await jury(n)) await vote(j, n, 'approve');
   await ord(0, { kind: 'enrol', on: false }); // the author of every thing reviewed is never a juror again
   b = await blk();
-  B.check('block 7: cup, plate and tray approved: 90 created', [(await rec(6)).state, (await rec(7)).state, (await rec(8)).state, (await sup()).free], ['approved', 'approved', 'approved', 140]);
+  B.check('block 7: cup, plate and tray approved: 90 created', [(await rec(6)).state, (await rec(7)).state, (await rec(8)).state, (await sup()).free], ['approved', 'approved', 'approved', 110]);
 
   // ---------------------------------------------------------------- R1: the pot kept
   // Q, an approver of the cup whose votes no earlier review finds wrong, asks 90 back: its deposit is 10 when the cup is reviewed
@@ -287,7 +290,7 @@ export async function reviewScenario(crypto) {
   i0 = await ord(1, { kind: 'propose', size: 'amounts', amounts: A2 });
   b = await blk();
   const vA2 = await last(1);
-  B.check('block 22: a vote of all on plant 0, paid 30 (not young)', [b.reasons[i0], (await rec(vA2)).size, (await rec(vA2)).price], [0, 'amounts', 30]);
+  B.check('block 22: a vote of all on plant 0 and young 0, paid 30 (not young)', [b.reasons[i0], (await rec(vA2)).size, (await rec(vA2)).price], [0, 'amounts', 30]);
   for (let i = 0; i <= 9; i++) await ord(i, { kind: 'ballot', proposal: vA2, choice: 'yes' });
   b = await blk();
   while ((await a.amounts()).plant !== 0 && a.head.height < 40) b = await blk();

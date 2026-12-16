@@ -60,10 +60,26 @@ export function canon(v) {
   throw new Error('canon: not data: ' + typeof v);
 }
 
-/** The value of a canonical text, or null when the text is not canonical (see the top). */
+/**
+ * The most lists and records a canonical text nests (DEPTH): a deeper text is not the chain's data. Checked on
+ * the text before it is parsed, so that canon() (recursive) never runs deeper than this on what a node is given:
+ * otherwise a text nested some thousands deep would be data on a node with a large stack and not on one with a
+ * small stack, and a block holding it would split the nodes. The chain's own data nests far less (a block, its
+ * orders, a case's state value: at most LIMITS_V2.nesting more, upgrade.js casesShape).
+ */
+export const DEPTH = 256;
+
+/** The value of a canonical text, or null when the text is not canonical (see the top) or nests deeper than DEPTH. */
 export function parseCanon(text) {
   if (typeof text !== 'string') return null;
   for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); if (c < 32 || c > 126) return null; }
+  let depth = 0, inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (inString) { if (c === 92) i++; else if (c === 34) inString = false; continue; }
+    if (c === 34) inString = true;
+    else if (c === 91 || c === 123) { if (++depth > DEPTH) return null; } else if (c === 93 || c === 125) depth--;
+  }
   let v;
   try { v = parseJSON(text); } catch { return null; }
   let again;

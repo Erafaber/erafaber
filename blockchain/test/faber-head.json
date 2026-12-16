@@ -1,7 +1,7 @@
 {
  "height": 38,
- "hash": "4e25c3e25ee1ae0352a1a69c259aa80f23dcbc924b35aacb5cc91d2922dc0e9d",
- "state": "4657869791336af526bbb63f5e4ef55245ad9775261679e21654607d1030fd28",
- "heads": "5a6867ccf2e96fcf0fbf7c68cfdb4f1e0042cebc7640011470152f4a105d9293",
+ "hash": "05b98f304161344389c5250ce053ca5bc45d0237af8cfb018295162ebf665a09",
+ "state": "d3b3eb74506beb72e827318324102ef4bc48fa3015f92893d8a2f934afbac59e",
+ "heads": "6b3df4e5b99d996461871dd77efbd67e49f494d38cb22c7f9050d5c66bdf35eb",
  "note": "the head of faber-scenario.js, and the hash of the heads of the blocks the three nodes ran: the same in Node, Chromium and Firefox"
 }

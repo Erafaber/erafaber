@@ -10,8 +10,8 @@
 // 1,000 blocks (chain-scenario.js, in a worker in the browsers) and the scenario of proposals and
 // validators (judge-scenario.js, three nodes, a day in blocks) and the scenario of a rule of all
 // (rules-scenario.js, chain version 2, a short day) and the scenarios of $FABER (faber-scenario.js) and of
-// review (review-scenario.js) and fails unless each head is the one recorded in chain-head.json,
-// judge-head.json, rules-head.json, faber-head.json and review-head.json (--no-chain: not; --chain-only: only that; --chain-speed: also
+// review (review-scenario.js) and of improving what exists (upgrade-scenario.js) and fails unless each head is the one recorded in chain-head.json,
+// judge-head.json, rules-head.json, faber-head.json, review-head.json and upgrade-head.json (--no-chain: not; --chain-only: only that; --chain-speed: also
 // the blocks a second a node authors and checks with 24 and 1,000 calls a block, chain-speed.js).
 // Serves blockchain/ read-only on a port the system picks (never 3000) and closes it at the end.
 import fs from 'node:fs';
@@ -32,6 +32,7 @@ import { judgeSummary } from './judge-scenario.js';
 import { rulesSummary } from './rules-scenario.js';
 import { faberSummary } from './faber-scenario.js';
 import { reviewSummary } from './review-scenario.js';
+import { upgradeSummary } from './upgrade-scenario.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
@@ -48,6 +49,7 @@ const JUDGE_RECORD = JSON.parse(fs.readFileSync(path.join(here, 'judge-head.json
 const RULES_RECORD = JSON.parse(fs.readFileSync(path.join(here, 'rules-head.json'), 'utf8'));
 const FABER_RECORD = JSON.parse(fs.readFileSync(path.join(here, 'faber-head.json'), 'utf8'));
 const REVIEW_RECORD = JSON.parse(fs.readFileSync(path.join(here, 'review-head.json'), 'utf8'));
+const UPGRADE_RECORD = JSON.parse(fs.readFileSync(path.join(here, 'upgrade-head.json'), 'utf8')); // delivery chain-upgrades
 /** The cases of --chain-speed: [calls a block, blocks measured]. */
 const SPEED_CASES = [[24, 40], [1000, 4]];
 
@@ -84,9 +86,10 @@ async function chainInPage({ blocks, cases }) {
   const rules = await ask({ op: 'rules' });
   const faber = await ask({ op: 'faber' });
   const review = await ask({ op: 'review' });
+  const upgrade = await ask({ op: 'upgrade' });
   const speed = [];
   for (const [calls, n] of cases) speed.push(await ask({ op: 'speed', calls, blocks: n }));
-  return { head, judge, rules, faber, review, speed, signatures };
+  return { head, judge, rules, faber, review, upgrade, speed, signatures };
 }
 
 async function inPage({ files, names, withPrice, withSpeed }) {
@@ -166,6 +169,12 @@ const chainReport = (engine, r) => {
     console.log(`${engine}: review, ${j.height} blocks on three nodes, ${j.checks} checks${j.failed.length ? ', FAILED: ' + j.failed.join('; ') : ''}, head ${j.hash.slice(0, 16)}: ${same4 ? 'the recorded head' : 'DIFFERENT from the record ' + REVIEW_RECORD.hash.slice(0, 16)} (${(r.review.ms / 1000).toFixed(1)} s)`);
     if (!same4) failed = true;
   }
+  // delivery chain-upgrades: the recorded scenario of improving what exists (upgrade-scenario.js)
+  if (!r.upgrade.ok) { console.log(`${engine}: upgrades FAILED ${r.upgrade.error.split('\n')[0]}`); failed = true; } else {
+    const j = r.upgrade.value, same5 = ['height', 'hash', 'state', 'heads'].every((k) => j[k] === UPGRADE_RECORD[k]) && j.failed.length === 0;
+    console.log(`${engine}: upgrades, ${j.height} blocks on three nodes, ${j.checks} checks${j.failed.length ? ', FAILED: ' + j.failed.join('; ') : ''}, head ${j.hash.slice(0, 16)}: ${same5 ? 'the recorded head' : 'DIFFERENT from the record ' + UPGRADE_RECORD.hash.slice(0, 16)} (${(r.upgrade.ms / 1000).toFixed(1)} s)`);
+    if (!same5) failed = true;
+  }
   for (const s of r.speed) {
     if (!s.ok) { console.log(`  chain speed FAILED ${s.error.split('\n')[0]}`); failed = true; continue; }
     const v = s.value;
@@ -223,9 +232,12 @@ try {
     const t4 = performance.now();
     const review = { ok: true, value: await reviewSummary(ed25519) };
     review.ms = performance.now() - t4;
+    const t5 = performance.now();
+    const upgrade = { ok: true, value: await upgradeSummary(ed25519) };
+    upgrade.ms = performance.now() - t5;
     const speed = [];
     if (withChainSpeed) for (const [calls, n] of SPEED_CASES) speed.push({ ok: true, value: await chainSpeed(ed25519, calls, n) });
-    chainReport('node ' + process.version, { head, judge, rules, faber, review, speed, signatures: await signatureFailures(ed25519) });
+    chainReport('node ' + process.version, { head, judge, rules, faber, review, upgrade, speed, signatures: await signatureFailures(ed25519) });
   }
   const pw = await import('playwright-core');
   for (const engine of ['chromium', 'firefox']) {

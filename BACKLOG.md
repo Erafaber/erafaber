@@ -975,17 +975,6 @@ first entry. The test World keeps this fault until then.
 - **Planting needs no draw of its own seed (`judge.js` `plant`).** When every eligible validator sits (no draw), the
   planting's chance takes a seed of its own from the block's draw; the block's author, who chooses which orders a
   block holds, has the same power over it as over a draw (accepted for now with the draw's).
-- **Deposits keep the World young (`src/faber.js` `Purse.priceOf`).** `young` is tested against the free $FABER only,
-  and a deposit from free lowers it: a holder can deposit to bring it under `young`, propose or review for nothing, and
-  have the deposit back after `waitDays`; validators that deposit their rewards keep proposals free for ever, each
-  still creating its rewards (the recorded scenario does it at block 6). Follows DESIGN.md's wording. Fix: the
-  maintainer decides what the threshold measures (the $FABER created by rewards less destroyed and cut, or free plus
-  deposited less the starting amounts); until then it adds to the item above.
-- **A review never decided never ends (`src/review.js` `review`, `cancel`).** Only its asker may cancel it; a jury of
-  two with one silent juror and nobody to replace it (324) keeps the thing's one review place (343) and one of the 64
-  for ever, so an author can shield its own thing with a second key as the asker. Planted judgements end after a day
-  and votes of all after three; a review does not. Fix: after N days let anyone cancel it, or end it at a block's start
-  as a planted judgement ends; settle its price, say it in CONTRACT.md, add the case to the proof.
 - **A planted judgement keeps the outcome confirmed when it was planted (`src/judge.js` `plant`, `review.js`
   `votePlanted`).** If a later review flips the confirmation while the copy is open (kept by R1, planted, retired by R2
   within the day), a vote in line with the newest review is cut and one against it rewarded. Fix: read the outcome
@@ -1000,3 +989,51 @@ first entry. The test World keeps this fault until then.
 ## From the verifiers of chain-faber (2026-12-16)
 
 - **`blockchain/agent/agent.js`.** The land's $FABER in the agent's status is refreshed only at the end of a full pass. While the validator is off, waiting for delegation, withdrawn, or has no judge (`claude` missing), the pass returns earlier. Then `--status` shows no $FABER line or a stale one, and the 'deposit below the smallest' line is not said, although those are the moments a player looks at the status. Fix: Call `#money(st)` wherever the land (`st.for`) is known, before the early returns, or at the top of the pass.
+
+## Blockchain: improving what exists (`blockchain/`, delivery `chain-upgrades`)
+
+- **The fuel of a view's compare is an estimate (`src/limits.js` UPGRADE.sourceChar, `src/upgrade.js` `viewOnly`).** 4 a
+  character of both sources, as compiling costs; the work grows with the compiled code (instructions), which no price test
+  measures on the slowest engine. Fix: add the compare to `price-cases.js`, or charge by instruction with a bound on them.
+- **A void change keeps its price (`src/upgrade.js` `placeChange`, `rules.js` `blockStart`).** A same or view version whose
+  version in force was replaced before its decision is void and nothing is placed; its jurors earn, its price stays destroyed,
+  as for any void proposal. Never seen in play; tested by nothing (the scenario has no race of two versions).
+- **A rule's version a view replaced stays `replaced` for ever once a vote replaces the view version (`src/registry.js`
+  `placeRule`).** It is called by nothing and no review can reach it any more; only `versions()` shows it as replaced, not
+  retired. Fix, if it matters: retire the chain of `previous` versions when a vote places a rule.
+- **A case's starting keys are only the program's own reach (`src/upgrade.js` `inReach`).** A same-behaviour version of a
+  program whose callee reads keys of its own reach cannot give them: those calls see an empty store on both versions. Fix,
+  if programs need it: accept keys inside the reach of a program the version declares in `depends`.
+- **What the World has earned can go below 0 (`src/faber.js`).** Cuts lower it, so many cuts early keep proposals free for longer
+  (the review scenario's cuts did, and its young was lowered for that). Accepted: the World is young again while it earns back.
+- **The review scenario's comment on block 6 overstates what it shows (`blockchain/test/review-scenario.js`, header).** With
+  `young` 30 the old measure (the free $FABER in existence, 50) also prices tray, so that block does not show that a deposit no
+  longer makes a proposal free; `upgrade-scenario.js` block 5 does. Fix: correct the comment (or choose amounts where the old
+  measure would make tray free, which moves `review-head.json`).
+- **The fake AI takes a same or view proposal for a vote of all (`blockchain/test/fake-ai.mjs`).** It treats any string `kind`
+  in the data as a ballot, and a change's data has `kind` "same behaviour" or "view only": in approve, correct, refuse and by-name
+  modes it answers `{vote}` and the agent fails ('not a vote'). Fix: detect a vote of all as the agent does (`size` rule, charter
+  or amounts, or those kinds), and test the fake AI on both questions.
+- **A view's reads outside the reach are found only when it runs (`blockchain/CHAIN.md`, `agent/prompt.js`).** The view-only check
+  does not look at what a view reads or calls: a view reading outside the declared reach passes and faults 209 when drawn, and one
+  may call another program's view. Fix: say in CHAIN.md and the view's kind line that the jury checks it, or refuse statically a
+  view body whose literal keys fall outside the reach.
+- **Shapes of improving what exists left unsaid (`blockchain/CHAIN.md`, at its 130 lines).** A case's fields in `waiting`
+  (ending, reason, result, writes [[key, value]], fuel {old, new}), `proposal(n).checked` [[old, new]], `cases` 1 to 16, `change`
+  only "same" or "view" (others, a view with cases, a change with numbers: 'shape' with no reason), `numbers()` in a case the numbers
+  in force, `thing.x@1` not a call order's `program` (304). Fix: one line (shorten another), or give the 'shape' refusals a reason.
+- **A change made void in advance still waits and pays its jurors (`blockchain/src/judge.js` vote, `src/upgrade.js` placeChange).**
+  When another version replaces the one a pending same or view proposal was checked against, it stays in its jurors' `waiting`
+  and each vote earns `vote` although it can only end void; while young the proposer pays nothing. Fix: end such proposals when a
+  version replaces theirs (drop the seats, refund, pay nothing), or tell the agent to skip a proposal that cannot take effect.
+- **The jurors of a thing's change do not see its numbers in force (`blockchain/agent/prompt.js` judgedData, `src/upgrade.js`
+  replacesOf).** The data shows `"numbers": []`; the kind line now says the thing keeps the numbers in force, but not their values,
+  and the answer schema still offers "correct". Fix: add the numbers in force to `replaces`, and say "correct" is not for this kind.
+- **A review of a change version does not show what it would go back to (`blockchain/src/judge.js` waitingFor, `agent/prompt.js`
+  reviewPrompt).** A review seat gets no `change` and no `replaces`; for a rule's or seed's view version the jurors decide between it
+  and the previous view without seeing the previous one, and the prompt speaks of "the thing" and its numbers. Fix: from the judged
+  proposal (`rec.judges`) add `change` and `replaces` (for a rule's view: `previous`), and one line naming the kind and what retire does.
+- **`upgradeFuelMax` is the most a passing check uses, not the most one charges (`blockchain/src/upgrade.js` sameCheck, `chain.js`).**
+  `fuel += text` comes before the bound tests, so cases of about 8.3 million characters refused 352 charge about 8.3 million; the
+  order still fits `maxOrderFuel()` (its call term dominates), but CONTRACT.md's 1,960,680 and the comment are wrong for it. Fix:
+  charge at most `UPGRADE.text + 1` characters on an over-bound refusal, and assert an over-bound receipt under `maxOrderFuel()`.

@@ -3792,3 +3792,111 @@ agent (`participation`) gives the cuts only on chains with $FABER. Not done here
 holding many keys, and the block author's power over a draw (and over the planting's chance). The verification suite's
 scenarios `chain-box` (part 9) and `chain-agent` (part 9) still build a genesis with grants and expect the old faber head
 and the old demo: they fail until the scenario writer updates them.
+
+## Blockchain: improving what exists (`blockchain/src/upgrade.js`, `judge.js`, `rules.js`, `review.js`, `faber.js`, `registry.js`, `blockchain/agent/prompt.js`; delivery `chain-upgrades`, 2026-12-16)
+
+The new version of a program in force, of what it does (same behaviour, checked by every node on test cases) or of how
+it is drawn (a change of the view alone, judged by three), and two things left by delivery 6. New files: `src/upgrade.js`,
+`test/upgrade-scenario.js`, `upgrade.test.js`, `upgrade-record.mjs`, `upgrade-head.json`. Only chains with $FABER change:
+the heads of deliveries 3, 4 and 5 (`chain-head.json`, `judge-head.json`, `rules-head.json`) and the vectors are as they
+were (tested); the new orders and fields are no orders on any other chain.
+
+Decisions:
+- **What the World has earned (0a).** `~fabt` gains `earned`: `Purse.reward` and `refund` add, `pay` and `cut` take away;
+  `start`, `deposit`, `ask`, `payBack`, a transfer and a starting amount freed do not touch it; so earned = created - destroyed -
+  cut - the starting amounts created (tested by a unit and in the scenario). `priceOf` compares it with `young` (it compared
+  `~fabt.free`). `node.supply()` gives it. Proved: at block 5 a transfer and a deposit from free leave it at 60 = `young`, the
+  next proposal is paid (earned 30), the one after free, the rewards bring it over and the next is paid again.
+- **The heads that moved, and why.** `faber-head.json` 4e25c3e2.../46578697... to 05b98f30.../d3b3eb74... (38 blocks): `~fabt`
+  holds `earned`, the seeds' states hold `author: "chain"` and `~inv/chain/<name>`, a thing's first placement writes
+  `~inv`; its checks are those of before, the totals of block 1 with `earned: 0`. `review-head.json` 50a81a54.../94c476e7... to
+  dbd5e3dd.../38da03ab... (46 blocks): the same records, `~revend` keys and `ends` in a review's record (0b), and the scenario
+  changed where it showed the old measure: block 6's deposit from free no longer makes tray free (tray is paid, p0 funded 90 not
+  60, the free total of block 7 is 110 not 140); `young` 30 in A1, not 60 (cuts lower what is earned, and at 60 R3 and the
+  cancelled proposal would have been free, so their refund checks would have proved nothing); A2 votes `young` 0 with plant 0.
+  Every other check is as it was. `review.test.js`'s unit of the cut and the price, `faber.test.js`'s block 0 totals and
+  `agent.test.js`'s demo line ("what it has earned") and supplies read `earned`.
+- **A review nobody decides (0b)** ends at the start of block `ends` = its block + `REVIEW.days` (3) x day (`~revend/<h>/<n>`, a
+  scan of that block's keys in `reviewStart`, after the reviews taking effect): if still waiting, state `ended`, `ended: h` (no
+  `decided`, so a vote of that block is refused 321), the price back (created free, counted earned), the waiting seats removed, its
+  place freed; no reward, no cut, no confirmation. A decided or cancelled review only loses its key then.
+- **The inventor.** `~inv/<owner>/<name>` written, if absent, by a thing's first placement in force for everyone
+  (`placeThing(..., inventor)`), a rule's first by a vote (`placeRule(..., author)`, which also keeps `author` in the rule's state),
+  and for each seed at genesis ("chain"), on chains with $FABER only; never rewritten (a retired thing's name proposed again keeps
+  it). `node.inventor(full)`; `versions()` gives a rule's author too. On chains without $FABER nothing is kept and it reads null
+  (their records could not change).
+- **The two kinds** (`upgrade.js` header, CONTRACT.md "Open", CHAIN.md "IMPROVING WHAT EXISTS"). A field `change` ("same" with `cases`, or
+  "view") on `propose` (a thing) and `propose {size: "rule"}` (a rule or seed); with it no `numbers` and no `every`: a thing keeps its
+  numbers in force (placed with the replaced version's numbers), a rule whether it runs at every block. A rule's view goes to
+  `judge.propose` (a jury), its same behaviour to `proposeAll` (the vote of all). The new program must be new to the registry (307:
+  no id is placed twice; a put-back is a review's). Checks in order, each refusal at the order's fuel only (no number, nothing paid):
+  in force for everyone (356), the same reach text (353), the same entry and view names (354), then the view's compare or the cases.
+- **Same behaviour.** Each case runs on both versions in a `MemoryStore` holding its state only, `registry.resolver(null)` (so a thing
+  home only is never reached), the numbers in force, the program's owner and name, `hidden: "~"`, `UPGRADE.fuel` each. Compared in
+  order: ending and reason (348), result (349), the writes' canonical text (350); then the totals (351). Bounds (352): count,
+  input, keys, value, the text of all the cases, a case's result and writes on either version, and a run out of fuel at 50,000 (a
+  case at the bound says nothing). Starting keys must be inside the declared reach filled for the owner and the case's input
+  (`inReach`, its own filler over `parsedRead`/`parsedWrite` with `JSON.parse` of the input; deterministic) and not `~` (357): so a
+  callee's own keys outside the caller's reach cannot be given (accepted). No allowances in a case (a `consume` faults alike on
+  both). The refusal's result `{case, differs}` is in the receipt's digest; its text for the reader (`runOne` now passes a judged
+  order's `text`). The record keeps `checked` [[old, new], ...]; `~cases/<n>` {cases, results}. Fuel: 1,000 + 4 a character of the
+  old source + one a character of the cases + 1,000 and the run's fuel a case and a version; `upgradeFuelMax` 1,960,680 is in
+  `maxOrderFuel` (14,809,736 < 16,000,000).
+- **The view alone, on the compiled form** (the task: renaming a variable or reformatting must neither pass as a change nor need
+  to). `compile.js` adds the functions' names, kinds and parameter counts to the compiled parts (nothing hashed reads them). Per
+  function, `functionsOf` writes its code as text: jumps counted from the function's start (a longer view moves every later
+  function), constants and record shapes by value (the constant table's order changes with the source), calls by the callee's
+  name; with its kind, parameters and registers. The writing entries (main unless a view, every `entry fn`) and every function they
+  reach must be equal by name (355; a view a writing entry calls as a function is one of them); entries' and views' names equal
+  (354). Views and functions only views reach may change or be added freely; the compiler already refuses a view that can write
+  (112) and the box keeps it in the reach. Fuel 1,000 + 4 a character of both sources (an estimate: not measured by the price test).
+- **Juries.** Both kinds are jury proposals for a thing, and a view for a rule or seed: three, two while only two are eligible
+  (as a thing); with fewer refused at once (358): a change is never home only. Price and rewards a jury's; planting may happen at
+  their draw; they are cancelled after a day like any jury proposal. A rule's view record has `owner: "chain"`; `waitingFor`
+  gives its name `chain.<name>`, and `seatEvents` counts its seats.
+- **Placing.** At the deciding vote (`placeChange`): void unless the version it was checked against is still the one in force and its
+  id still new. A thing by `placeThing` (the version before retired, the numbers in force kept, `~stand` the proposal). A rule or
+  seed by its own writes: the version before `replaced` (called by nothing: `registry.find` refuses a `replaced` version of `chain`
+  by id or `name@N` with 217; things never have one), the new one in force with `author`, `previous`, `every` kept. A rule's same
+  version at its vote's block as any rule, void on the same condition.
+- **Reviewing a view (5).** `review {program: "chain.<name>"}` only of a rule's or seed's version that has `~stand` (put there by a
+  view jury); its record `owner: "chain"`, open key `~rev/chain.<name>` (a thing's name has no dot). Keep: it stands. Retire
+  (`restoreView`): the view version retired, `previous` back in force (`replaced` to `in force`, the name's id back), so only the
+  previous view can come back, never another program; the cut judges the view's jury as any. A review's `origin` is 0 when what it
+  judges is a change, so no planted copy is ever of one (a copy has a plain proposal's shape).
+- **The agent.** `judgedData` adds, only for a change, `kind` ("same behaviour", "view only"), `replaces` {version, source, reach} and
+  the cases (entry, input, signer, caller, state, ending, reason, result, writes, fuel {old, new}); `userPrompt` and `ballotPrompt`
+  add one line naming the kind only then: every recorded prompt's bytes are unchanged (agent.test.js). The answer shapes are the
+  jury's and the ballot's. The demo reads `earned`.
+- **Fixed after review (three serious problems).** (1) *Nesting split the nodes*: a case's state value was the first free-form
+  data of an order, and `canon()` is recursive, so a block holding one nested some thousands deep was data on a node with a large
+  stack and not on one with a small stack. Now `parseCanon` refuses a text nesting more than `DEPTH` (256) lists and records,
+  counted on the text before it is parsed (every node alike), and `casesShape` refuses a state value nesting more than
+  `LIMITS_V2.nesting` (64): no such order is in a block. (2) *A view is a read API too*: another program's writing entry may call
+  `chain.x:view` and write what it gets, so three jurors approving a view of a rule or seed changed what a rule of all wrote, without
+  a vote of all. Settled in the chain (the alternative, documents only, left the hole): a view version keeps `base` in its state (the
+  last version of the name that did not come in as a view change; kept through view after view); `registry.find`/`resolver` take
+  `acting`, true for every run that may write (a call order, a rule at every block, a case of a same check), which runs a view
+  version as `base`'s compiled code (writing code identical by the check; its views those judged with what it does); `node.view`
+  (what is drawn) runs the new one. A same version is checked against what orders run and its deciders see `replaces.acts`
+  {version, id, source} when there is a base. (3) *A thing's numbers lost to review*: a change's record had `numbers: []`, and a
+  review of the version it put in force took its declarations from it, so nothing could be corrected again. A thing's change record
+  now carries `declared` (`judge.js` `declaredOf`: the declarations of the judgement standing for the version it replaces, through
+  any chain of changes), and `review()` uses it for a change. Tests: `upgrade.test.js` (the shape at 64/65 and 100,000; `parseCanon`
+  at DEPTH; a rule of all reading the seed's view writes "grey" after the green view is approved while `node.view` draws green; a
+  review of the counter's same version shows cap 9 and corrects it to 5). `upgrade-head.json` re-recorded for (2) and (3) (the
+  view versions' `base`, the counter view's `declared`): c04d31bb.../8075f8e5...; no other head moved.
+
+The proof (`test/upgrade.test.js`, 12 tests; the scenario 14 blocks, 43 checks, 0.6 s in Node; its header lists point 6
+in order): head c04d31bb... (`upgrade-head.json`), run in the three engines by `engines.mjs`; the shapes; the compiled-form check on
+eleven variants; `inReach`; what is earned through every point of the purse; a view by a jury of two and 358 with one; a node with
+a case's fuel of 300 refusing block 5; the agent's questions; the fuel; the documents. CHAIN.md is 130 lines (its bound), LANGUAGE.md
+114.
+
+Deviations: the heads of $FABER and review moved, and their scenarios changed where they showed the old measure (above); a change
+with fewer than two validators is refused, not home only; a case's starting keys only inside the program's own reach; the inventor
+and a rule's author are kept on chains with $FABER only; a rule's or seed's version a view replaced is `replaced`, not retired (so
+"a retired version is never brought back" holds); `faber` stays the chain's name, so chain.faber's view cannot be changed. Not done
+(the task): a scene description and the bridge to Three.js; what limits one person holding many keys; the block author's power over
+a draw. The verification suite's scenarios `chain-box`, `chain-money` and `chain-agent` read the old measure of `young` (the free
+$FABER in existence), the old faber head and the demo's old line: they need the scenario writer.

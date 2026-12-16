@@ -90,15 +90,34 @@ export function systemPrompt(charter, language) {
 
 const reachOf = (r) => ({ read: r && Array.isArray(r.read) ? r.read.slice() : [], write: r && Array.isArray(r.write) ? r.write.slice() : [] });
 
+/** The kind of a new version marked change (upgrade.js), as the AI reads it. */
+const KIND = Object.freeze({ same: 'same behaviour', view: 'view only' });
+/** A same-behaviour proposal's cases as the AI reads them: what each ran as, from what, and what both versions gave. */
+const casesData = (cases) => (cases || []).map((c) => ({ entry: c.entry, input: c.input, signer: c.signer, caller: c.caller, state: c.state, ending: c.ending, reason: c.reason, result: c.result, writes: c.writes, fuel: c.fuel }));
+
 export function judgedData(p) {
-  return {
+  const d = {
     name: p.name,
     era: p.era,
     reach: reachOf(p.reach),
-    numbers: (p.numbers || []).map((d) => ({ name: d.name, value: d.value, favours: d.favours })),
-    depends: (p.depends || []).map((d) => ({ name: d.name, source: d.source })),
+    numbers: (p.numbers || []).map((x) => ({ name: x.name, value: x.value, favours: x.favours })),
+    depends: (p.depends || []).map((x) => ({ name: x.name, source: x.source })),
     source: p.source,
   };
+  // a new version marked change: its kind, the version in force beside it, and for same behaviour its cases
+  if (p.change !== undefined) {
+    d.kind = KIND[p.change] || String(p.change);
+    d.replaces = p.replaces ? { version: p.replaces.version, source: p.replaces.source, reach: reachOf(p.replaces.reach) } : null;
+    if (p.change === 'same') d.cases = casesData(p.cases);
+  }
+  return d;
+}
+
+/** The line that says which kind of new version a proposal is (none for any other proposal: its bytes are as before). */
+function kindLines(p) {
+  if (p.change === 'view') return ['This proposal is a new version of a program in force that changes only how it is drawn (its view fn entries): every node checked that nothing else of the compiled program differs. "replaces" is the version in force, beside the new "source". Only what is drawn changes: an order, and any program an order runs that calls this view, still runs the code of the version before. A thing keeps the numbers in force. Judge the new view by the charter.'];
+  if (p.change === 'same') return ['This proposal is a new version of a program in force that claims to do exactly the same: every node ran both versions on its "cases" and found the ending, the result and every key written identical, and the new one cheaper ("fuel": old and new). "replaces" is the version in force, beside the new "source". Judge by the charter whether it does the same in every case, not only those.'];
+  return [];
 }
 
 const LINE = (n) => '-'.repeat(n);
@@ -122,6 +141,7 @@ export function userPrompt(p) {
     '{"verdict": "approve" | "correct" | "refuse", "numbers": [{"name": "<a declared number>", "value": <a whole number>}], "missing": "<text>"}',
     'numbers is [] unless the verdict is "correct"; then it holds only numbers the proposal declares, each once.',
     'missing is "" unless the verdict is "refuse"; then it says what is missing, in 1 to ' + JUDGE.text + ' characters.',
+    ...kindLines(p),
     '',
     ...untrusted(judgedData(p)),
   ].join('\n');
@@ -156,16 +176,19 @@ export function ballotData(p) {
   if (p.size === 'charter') return { kind: 'charter', text: p.text, replaces: p.replaces && typeof p.replaces.text === 'string' ? p.replaces.text : '' };
   if (p.size === 'amounts') return { kind: 'amounts of $FABER', amounts: p.amounts, replaces: p.replaces || null };
   const r = p.replaces;
-  return {
+  const d = {
     kind: 'rule of all',
     name: p.name,
     era: p.era,
     reach: reachOf(p.reach),
     every: p.every === true,
-    depends: (p.depends || []).map((d) => ({ name: d.name, source: d.source })),
+    depends: (p.depends || []).map((x) => ({ name: x.name, source: x.source })),
     source: p.source,
     replaces: r ? { source: r.source, reach: reachOf(r.reach), every: r.every === true } : null,
   };
+  // a rule's new version marked same behaviour (upgrade.js): its cases, checked by every node
+  if (p.change !== undefined) { d.change = KIND[p.change] || String(p.change); d.cases = casesData(p.cases); }
+  return d;
 }
 
 export function ballotPrompt(p) {
@@ -180,6 +203,7 @@ export function ballotPrompt(p) {
     '{"vote": "yes" | "no", "reason": "<text>"}',
     'reason says why, in 1 to ' + REASON_MAX + ' characters; it stays with your player and is not sent to the chain.',
     'When in doubt, vote no.',
+    ...kindLines(p),
     '',
     ...untrusted(ballotData(p)),
   ].join('\n');

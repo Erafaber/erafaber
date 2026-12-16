@@ -24,6 +24,10 @@
 //                          the name has had
 //   ~ver/<owner>/<name>/N  the id of version N of the name (a call's "name@N"), kept for ever
 //   ~seq/<participant>     the last sequence number of the participant's orders (chain.js)
+//   ~inv/<owner>/<name>    (a chain with $FABER) the inventor: the author of the proposal that first put the name in
+//                          force for everyone ("chain" for a seed), never changed by a later version
+// A rule's or seed's version a change of the view replaced (upgrade.js) is "replaced" and called by nothing (217), so
+// that a review of the view version can put it back in force.
 // Every record is small but the program's own, and an install or a call reads and writes the same
 // few keys whatever the name's history: a name with thousands of versions costs what a new one
 // costs (an install writes its own source once, and four keys of a few dozen characters).
@@ -95,6 +99,18 @@ export const CHAIN_REASON = Object.freeze({
   tooFewToReview: 345, // a review with fewer than two eligible validators besides the thing's author and the one who asks
   planted: 346, // a replacement or a cancel of a planted judgement (it takes one vote of its seat, or ends after a day)
   wrongVerdict: 347, // a verdict of a review (keep, retire) on a proposal, or of a proposal (approve, refuse) on a review
+  // improving what exists (upgrade.js; a chain with $FABER): a same-behaviour proposal and a change of the view alone
+  differsEnding: 348, // a case of a same-behaviour proposal ends otherwise (its ending or its reason) on the new version
+  differsResult: 349, // a case's result differs
+  differsWrites: 350, // a case writes other keys or other values
+  notCheaper: 351, // the new version uses no less fuel over its cases than the version in force
+  casesBound: 352, // the cases break a bound (UPGRADE: count, input, keys, a value, their text, a result, the fuel of a case)
+  reachDiffers: 353, // the declared reach is not the version in force's
+  entriesDiffer: 354, // the names of the entries or of the views are not the version in force's (an entry added, removed, made a view)
+  codeDiffers: 355, // a change of the view that changes the code of a writing entry or of a function one reaches
+  nothingInForce: 356, // a change of a name with no version in force for everyone (unknown, home only, retired)
+  caseOutside: 357, // a case starts from a key outside the program's declared reach, or a key of the chain's (~)
+  tooFewJurors: 358, // a change with fewer than two eligible validators besides its author: it needs a jury
 });
 /** The prefix of the chain's own keys (the registry, the sequence numbers): no program reaches them. */
 export const HIDDEN = '~';
@@ -146,9 +162,22 @@ export const CHAIN_REASON_TEXT = Object.freeze({
   345: 'fewer than two eligible validators besides the thing\'s author and the one who asks: no review, and nothing paid',
   346: 'a planted judgement takes one vote of its seat, or ends after a day: it is not replaced or cancelled',
   347: 'a review takes keep, correct or retire; a proposal approve, correct or refuse',
+  348: 'same behaviour: a case ends otherwise on the new version (its ending or reason)',
+  349: 'same behaviour: a case gives another result on the new version',
+  350: 'same behaviour: a case writes other keys or values on the new version',
+  351: 'same behaviour: the new version is not cheaper in fuel over its cases',
+  352: 'same behaviour: the cases break a bound (count, input, keys, a value, their text, a result, a case\'s fuel)',
+  353: 'a new version marked same or view declares the reach of the version in force, no other',
+  354: 'a new version marked same or view has the entries and views of the version in force, by name',
+  355: 'a change of the view alone changes nothing a writing entry runs',
+  356: 'no version of that name is in force for everyone to be replaced',
+  357: 'a case starts only from keys inside the program\'s declared reach, none of the chain\'s (~)',
+  358: 'fewer than two eligible validators besides the author: a new version marked same or view needs a jury',
 });
 
 export const KEY = Object.freeze({
+  inventor: (owner, name) => '~inv/' + owner + '/' + name, // a chain with $FABER: who first put the name in force
+
   seq: (pub) => '~seq/' + pub,
   name: (owner, name) => '~name/' + owner + '/' + name,
   version: (owner, name, n) => '~ver/' + owner + '/' + name + '/' + n,
@@ -300,9 +329,14 @@ export class Registry {
    * gets the version it asked for or nothing, never another; 218 for a thing home only of another
    * author). `as` is the name the run is known by (caller() of its callees, its allowances). A
    * thing gives the text of its approved numbers; one home only runs with its author as its owner,
-   * within its author's part only (ready()), and as homeName(author, name).
+   * within its author's part only (ready()), and as homeName(author, name). acting: for a run that
+   * may write (an order, a rule at every block, a case of a same-behaviour check): a version a jury
+   * put in force as a change of the view alone (upgrade.js; its state has `base`) runs as the code of
+   * `base`, the last version that did not come in so (its writing code is the same; its views are
+   * those judged with what it does). A view change changes what is drawn (a node's read of a view,
+   * acting false), never what any order writes, though another program's entry may call that view.
    */
-  find(full, id, version, signer = null) {
+  find(full, id, version, signer = null, acting = false) {
     const n = parseName(full);
     if (n === null) return { reason: CHAIN_REASON.noName };
     const rec = this.name(n.owner, n.name);
@@ -311,16 +345,19 @@ export class Registry {
     if (id !== undefined && id !== null) {
       st = typeof id === 'string' && /^[0-9a-f]{64}$/.test(id) ? this.stateOf(n.owner, id) : null;
       if (st === null || st.name !== n.name) return { reason: CHAIN_REASON.noId };
-      if (st.state === RETIRED) return { reason: REASON_V2.retired };
+      if (st.state === RETIRED || (st.state === REPLACED && n.owner === SEED_OWNER)) return { reason: REASON_V2.retired };
       at = id;
     } else if (version) {
       if (version > rec.versions) return { reason: CHAIN_REASON.noId };
       at = this.version(n.owner, n.name, version);
-      if (at !== rec.id && this.stateOf(n.owner, at).state === RETIRED) return { reason: REASON_V2.retired };
+      // a rule's version a view change replaced (upgrade.js) is called by nothing, as a retired one, until a review puts it back
+      const s = at !== rec.id ? this.stateOf(n.owner, at).state : null;
+      if (s === RETIRED || (s === REPLACED && n.owner === SEED_OWNER)) return { reason: REASON_V2.retired };
     } else at = rec.id;
     const full2 = fullName(n.owner, n.name);
     if (n.owner !== THING_OWNER) {
-      const c = this.ready(n.owner, at);
+      const s = acting ? this.stateOf(n.owner, at) : null;
+      const c = this.ready(n.owner, s !== null && s.base !== undefined ? s.base : at);
       return { owner: n.owner, name: n.name, as: full2, id: at, program: c.program, reach: c.reach };
     }
     if (st === null) st = this.stateOf(n.owner, at);
@@ -328,17 +365,17 @@ export class Registry {
     if (st.state === RETIRED) return { reason: REASON_V2.retired };
     const home = st.state === HOME_ONLY ? st.author : null;
     if (home !== null && signer !== home) return { reason: REASON_V2.homeOnly };
-    const c = this.ready(n.owner, at, home);
+    const c = this.ready(n.owner, acting && st.base !== undefined ? st.base : at, home);
     // a thing's {owner} is its full name, "thing.<name>" (its own keys, a participant's never); home
     // only, its author; and it runs as homeName(), never as "thing.<name>" (as: the name it runs as)
     return { owner: home === null ? full2 : home, name: n.name, as: home === null ? full2 : homeName(home, n.name), id: at, program: c.program, reach: c.reach, numbers: canon(st.numbers) };
   }
 
-  /** The table calls between programs resolve through (box.js tableOf): the registry as it is now, for an order of `signer`. */
-  resolver(signer = null) {
+  /** The table calls between programs resolve through (box.js tableOf): the registry as it is now, for an order of `signer` (acting: see find). */
+  resolver(signer = null, acting = false) {
     return {
       resolve: (name, version) => {
-        const f = this.find(name, null, version, signer);
+        const f = this.find(name, null, version, signer, acting);
         if (f.reason === REASON_V2.retired) return { retired: true };
         if (f.reason === REASON_V2.homeOnly) return { home: true };
         return f.reason !== undefined ? null : { program: f.program, reach: f.reach, owner: f.owner, numbers: f.numbers, as: f.as };
@@ -359,9 +396,20 @@ export class Registry {
       const st = this.stateOf(n.owner, id), rec = this.record(n.owner, id);
       const v = { version: i + 1, id, state: st.state, source: rec.source, reach: rec.reach };
       if (n.owner === THING_OWNER) { v.author = st.author; v.numbers = st.numbers; }
+      else if (st.author !== undefined) v.author = st.author; // a rule's proposer (a chain with $FABER; a seed's is "chain")
       if (st.every === true) v.every = true; // a rule of all that runs at every block
       return v;
     });
+  }
+
+  /**
+   * The inventor of a name: the participant whose proposal first put it in force ("chain" for a seed), kept on a
+   * chain with $FABER and never changed by a later version; null when none is kept (no version was ever in force
+   * for everyone, or a chain without $FABER, which keeps none).
+   */
+  inventor(full) {
+    const n = parseName(full);
+    return n === null ? null : this.#get(KEY.inventor(n.owner, n.name));
   }
 
   // ---------------------------------------------------------------- things (judge.js)
@@ -395,9 +443,10 @@ export class Registry {
    * The writes that place a thing's program `id` (its record written) under `name`, with its
    * author and its numbers (a record): in force for everyone (the version in force before is
    * retired: a thing keeps none) or, home, in force for its author only (taken by a call by name
-   * only when no version is in force for everyone). thingCheck() said it may.
+   * only when no version is in force for everyone). thingCheck() said it may. inventor (a chain with
+   * $FABER): the first placement in force for everyone keeps its author as the name's inventor.
    */
-  placeThing(id, name, author, numbers, home) {
+  placeThing(id, name, author, numbers, home, inventor = false) {
     const T = THING_OWNER, named = this.name(T, name), st = this.stateOf(T, id), writes = [];
     // a retired version is never brought back: a caller that gets here is a defect of the chain
     if (st !== null && st.state === RETIRED) throw new Error('placeThing: the thing ' + id + ' is retired and is never placed again');
@@ -412,6 +461,7 @@ export class Registry {
     }
     writes.push([KEY.state(T, id), canon({ author, name, numbers, state: home ? HOME_ONLY : IN_FORCE })]);
     writes.push([KEY.name(T, name), canon({ id: current, versions })]);
+    if (inventor && !home && this.state.get(KEY.inventor(T, name)) === undefined) writes.push([KEY.inventor(T, name), canon(author)]);
     writes.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     return writes;
   }
@@ -438,9 +488,10 @@ export class Registry {
   /**
    * The writes that put the rule program `id` in force under the chain's name `name` (a vote of all
    * approved it and its day has come): a new version of the name; the version in force before is
-   * retired (a rule keeps none). every: it runs by itself at every block (kept in its state).
+   * retired (a rule keeps none). every: it runs by itself at every block (kept in its state). author (a chain
+   * with $FABER): its proposer, kept in its state, and the name's inventor when it has none yet.
    */
-  placeRule(id, name, every) {
+  placeRule(id, name, every, author = null) {
     const O = SEED_OWNER, named = this.name(O, name), writes = [];
     const st = this.stateOf(O, id);
     if (st !== null && st.state === RETIRED) throw new Error('placeRule: the rule ' + id + ' is retired and is never placed again');
@@ -451,6 +502,10 @@ export class Registry {
     }
     const rec = { name, state: IN_FORCE };
     if (every) rec.every = true;
+    if (author !== null) {
+      rec.author = author;
+      if (this.state.get(KEY.inventor(O, name)) === undefined) writes.push([KEY.inventor(O, name), canon(author)]);
+    }
     writes.push([KEY.state(O, id), canon(rec)], [KEY.name(O, name), canon({ id, versions })], [KEY.version(O, name, versions), canon(id)]);
     writes.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     return writes;
@@ -515,15 +570,17 @@ export class Registry {
 
   /**
    * The writes that install the genesis's seed programs at block 0 (seedsShape checked them): each
-   * owned by SEED_OWNER, of the size "rule", version 1 of its name, in force.
+   * owned by SEED_OWNER, of the size "rule", version 1 of its name, in force. faber (a chain with $FABER): each
+   * with its author and inventor, the chain itself.
    */
-  seedWrites(seeds) {
+  seedWrites(seeds, faber = false) {
     const writes = [];
     for (const s of seeds) {
       const d = declareReach(s.reach);
       const id = programId(s.era, d.reach, s.source);
       writes.push([KEY.program(SEED_OWNER, id), canon({ era: s.era, name: s.name, owner: SEED_OWNER, reach: { read: d.reach.read, write: d.reach.write }, size: 'rule', source: s.source })]);
-      writes.push([KEY.state(SEED_OWNER, id), canon({ name: s.name, state: IN_FORCE })]);
+      writes.push([KEY.state(SEED_OWNER, id), canon(faber ? { author: SEED_OWNER, name: s.name, state: IN_FORCE } : { name: s.name, state: IN_FORCE })]);
+      if (faber) writes.push([KEY.inventor(SEED_OWNER, s.name), canon(SEED_OWNER)]);
       writes.push([KEY.name(SEED_OWNER, s.name), canon({ id, versions: 1 })]);
       writes.push([KEY.version(SEED_OWNER, s.name, 1), canon(id)]);
     }

@@ -87,4 +87,23 @@ export const REVIEW = Object.freeze({
   confirmed: 4096, // proposals whose outcome a review confirmed that are kept to be planted (the first ones)
   fuel: 1000, // a review asked, or a cancel: its records
   plantFuel: 1000, // a proposal whose draw may plant a judgement: the chance drawn, the copy written
+  days: 3, // a review nobody decides ends by itself at the start of the block 3 days (the chain's) after it was asked
+});
+
+/**
+ * The chain's numbers for improving what exists (blockchain/CONTRACT.md, "A new version"; upgrade.js; a chain
+ * with $FABER): the bounds of the test cases of a same-behaviour proposal and the fuel of both checks. A change
+ * of any of them is a new version of the chain.
+ */
+export const UPGRADE = Object.freeze({
+  cases: 16, // test cases a same-behaviour proposal carries, at most
+  input: 4096, // characters of a case's input text
+  keys: 32, // keys of a case's starting state
+  value: 4096, // characters of the canonical text of a starting value
+  text: 65536, // characters of the canonical text of all the cases
+  output: 4096, // characters of a case's result and of its written keys, on each version
+  fuel: 50000, // fuel of one case on one version: a run that needs more is beyond the bounds
+  caseFuel: 1000, // a case on one version: its closed store made, its ending compared
+  checkFuel: 1000, // either check: the version in force read and its record compared
+  sourceChar: 4, // a character of the version in force's source (compiled again) and, for a view, of the new one's (compared)
 });

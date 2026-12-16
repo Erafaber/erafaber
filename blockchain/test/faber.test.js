@@ -66,7 +66,7 @@ test('the genesis of a chain with $FABER: the seed faber on version 2, in its ha
   assert.notEqual(genesisShape({ ...g(), grants: [{ amount: 1, to: p.pub }] }), '', 'a genesis read with grants is refused');
   // block 0 creates nothing: the totals say so, and the invariant holds
   const n = await Node.create({ genesis: g() });
-  assert.deepEqual(await n.supply(), { created: 0, destroyed: 0, cut: 0, total: 0, free: 0, locked: 0, deposit: 0 });
+  assert.deepEqual(await n.supply(), { created: 0, destroyed: 0, cut: 0, total: 0, free: 0, locked: 0, deposit: 0, earned: 0 });
   assert.deepEqual([(await n.balance(p.pub)).free, (await n.balance(p.pub)).started, invariant(n)], [0, false, '']);
   // a chain without $FABER has none of it
   const m = await Node.create({ genesis: g({}, [LEDGER]) });

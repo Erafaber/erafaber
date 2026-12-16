@@ -51,13 +51,19 @@ if (fs.existsSync(journal)) {
 // Each pattern is tried only at the start of a command segment (after &&, ||, ;, | or a line
 // break, with a leading `(`, `time`, `timeout N`, `cd DIR` segment or VAR=value skipped), so a suite
 // named inside a grep, a string or a heredoc, or `node --check scripts/verify/run.mjs`, is not a run.
+// A quoted glob ("blockchain/test/*.test.js") is kept, so a full suite run by hand is not a part.
 const SUITES = [
-  ['npm test (all)', /^npm (run )?test\b(?!.*--test-name-pattern)|^node --test [^|;&]*\btest\/(\s|$)/],
+  ['npm run test:all (all)', /^npm run test:all\b/],
+  ['npm run test:chain (all)', /^npm run test:chain\b|^node --test\b[^|;&]*\s(\.\/)?blockchain\/test\/(\*\.test\.js)?(\s|$)/],
+  ['npm run test:real (all)', /^npm run test:real\b|^node --test\b[^|;&]*\s(\.\/)?test\/real\/(\*\.test\.js)?(\s|$)/],
+  ['npm test (all)', /^npm (run )?test(?![:\w-])(?!.*--test-name-pattern)|^node --test\b[^|;&]*\s(\.\/)?test\/(\*\.test\.js)?(\s|$)/],
   ['verify (all)', /^npm run verify\b(?![^|;&]*--only)|^node scripts\/verify\/run\.mjs(?![^|;&]*--only)/],
   ['verify --only', /^npm run verify\b[^|;&]*--only|^node scripts\/verify\/run\.mjs[^|;&]*--only/],
   ['node --test (part)', /^node --test\b/],
 ];
-const segments = (cmd) => cmd.replace(/"[^"]*"|'[^']*'/g, 'Q').split(/&&|\|\||[;|\n]/).map((s) => s.trim()
+// A call that ran into the 600 s Bash limit, or that polls or sleeps, is waste to look at first.
+const flagOf = (c) => c.s >= 590 ? 'LIMIT' : c.tool === 'Bash' && /\bpgrep -f\b|\bsleep\s+([3-9]\d|\d{3,})\b|\b(until|while)\b[^;]*;\s*do\b[^;]*\bsleep\b/.test(c.what) ? 'POLL' : '';
+const segments = (cmd) => cmd.replace(/"([^"]*)"|'([^']*)'/g, (m, a, b) => /[|;&\n]/.test(a ?? b) ? 'Q' : (a ?? b)).split(/&&|\|\||[;|\n]/).map((s) => s.trim()
   .replace(/^\(+\s*/, "").replace(/^(?:(?:time|timeout\s+\S+|[A-Za-z_][A-Za-z0-9_]*=\S*)\s+)+/, ''));
 const suiteOf = (cmd) => {
   for (const seg of segments(cmd)) for (const [name, re] of SUITES) if (re.test(seg)) return name;
@@ -106,7 +112,7 @@ for (const f of fs.readdirSync(dir).filter((n) => /^agent-.*\.jsonl$/.test(n)).s
   agents.push({
     id, label: labels.get(id) || '', wallS: (last - first) / 1000, toolS, calls: calls.length, byTool, suites,
     slow: calls.filter((c) => c.s >= min).sort((a, b) => b.s - a.s).slice(0, top)
-      .map((c) => ({ s: Math.round(c.s), n: c.n, tool: c.tool, bg: c.bg, what: c.what.slice(0, 140) })),
+      .map((c) => ({ s: Math.round(c.s), n: c.n, tool: c.tool, bg: c.bg, flag: flagOf(c), what: c.what.slice(0, 140) })),
   });
 }
 agents.sort((a, b) => b.wallS - a.wallS);
@@ -124,7 +130,7 @@ for (const a of agents) {
     console.log(`  ${n}: ${v.runs} run(s), ${mm(v.s)}${v.bg ? ` (${v.bg} in the background, time not counted)` : ''}`);
     total[n] = total[n] || { runs: 0, s: 0 }; total[n].runs += v.runs; total[n].s += v.s;
   }
-  for (const c of a.slow) console.log(`  ${String(c.s).padStart(5)} s  #${String(c.n).padEnd(3)} ${c.tool}${c.bg ? ' (bg)' : ''}  ${c.what}`);
+  for (const c of a.slow) console.log(`  ${String(c.s).padStart(5)} s  #${String(c.n).padEnd(3)} ${c.tool}${c.bg ? ' (bg)' : ''}${c.flag ? ` [${c.flag}]` : ''}  ${c.what}`);
   console.log('');
 }
 if (Object.keys(total).length) {

@@ -274,8 +274,9 @@ Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is 
   `blockchain/CHAIN.md`, "REVIEW"; `src/review.js`), on a chain with $FABER only (every other chain, and every recorded
   head of deliveries 3 to 5, unchanged). **No grants**: a genesis with `grants` is refused; three amounts join the seven
   (`young` 1,000, `cut` 20, `plant` 10; each bounded, changed by a vote of all); a proposal of a jury, of a rule, of the
-  charter or of the amounts, and a review, costs nothing when it enters a block while the free $FABER in existence is
-  under `young`, and its validators earn as always; its record keeps what it paid. **Weight 0** (a withdrawal asked, a cut,
+  charter or of the amounts, and a review, costs nothing when it enters a block while what the World has earned (delivery
+  chain-upgrades, below; this half measured the free $FABER in existence, which a deposit lowered) is under `young`, and its
+  validators earn as always; its record keeps what it paid. **Weight 0** (a withdrawal asked, a cut,
   a smallest deposit raised by a vote, read at the block the amounts come into force) takes a validator off the list; a
   deposit enrols it again; its seats stay. **Cancel** `{proposal}`: a proposal of a jury, or a review, still waiting a day
   after its block, by its author (by the one who asked): the whole price back, nobody rewarded, the votes cast count for
@@ -308,6 +309,51 @@ Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is 
   vote's amount from its deposit. After every block, on every node: created - destroyed - cut = the sum of every free,
   locked and deposited amount (`~fabt`, `node.supply()`). Two things stay open and accepted for now: nothing limits one
   person holding many keys, and whoever orders a block has some power over a draw (`NOTES.md`).
+- Delivery chain-upgrades (improving what exists: "A new version" above; `docs/DESIGN.md`, "Improving what exists"), settled
+  (`NOTES.md`, "Blockchain: improving what exists"; `blockchain/CHAIN.md`, "IMPROVING WHAT EXISTS"; `src/upgrade.js`), on a chain with
+  $FABER only (every other chain, and the recorded heads of deliveries 3 to 5 and the vectors, unchanged). **What the World has
+  earned** (the maintainer, 2026-12-16): `young` is compared with earned = created - destroyed - cut - the starting amounts created,
+  that is the rewards and refunds the chain created less the prices it destroyed and the cuts; a deposit, a withdrawal, a transfer,
+  a starting amount created or freed do not move it; one counter, `~fabt.earned`, on every node the same (`node.supply().earned`); under
+  `young` a proposal or a review costs nothing, so once reached it hovers there. **A review nobody decides** ends by itself at the start
+  of the block `REVIEW.days` (3) days after it was asked, as a vote of all ends: the thing stays as it is, the price comes back to the one
+  who asked (created free), votes cast earn and count nothing, nobody is cut, the thing may be reviewed again; the asker's cancel after
+  a day stays. **The inventor**: the registry keeps, on a chain with $FABER, `~inv/<owner>/<name>`, the author of the first proposal that
+  put the name in force for everyone ("chain" for a seed), never changed, and each version's proposer in its state (things since
+  delivery 4; rules from now, seeds "chain"); `node.inventor(name)`, `node.versions(name)` (author). **A proposal marked `change`**, of a
+  thing (`propose`) or of a rule or seed (`propose {size: "rule"}`), with no numbers and no `every` (a thing keeps its numbers in force,
+  a rule whether it runs at every block), of a program new to the registry (307), replacing a version in force for everyone (356) with
+  the same declared reach (353) and the same names of entries and views (354): `"same"` carries `cases`, each `{entry, input, signer,
+  caller, state}`, the state keys and values inside the program's declared reach filled for its owner and the case's input (no `~` key:
+  357); bounds (`limits.js` UPGRADE, 352): 16 cases, an input of 4,096 characters, 32 keys and a value of 4,096, 65,536 for all the
+  cases, a result with its writes 4,096, 50,000 fuel a case and a version (a run out of fuel at it is beyond the bounds); every node runs
+  both versions in a closed store of the case's own (a MemoryStore: nothing of the chain's state is read; calls resolved through the
+  registry at that block, each callee in the same store, never a thing home only), compares in order the ending and reason (348), the
+  result (349), the writes (350), the first case that differs refusing with {case, differs} in the receipt's digest, then the total fuel
+  (351: not cheaper); the record keeps `checked` [[old, new], ...] and `~cases/<n>` {cases, results}; the order pays 1,000, 4 a
+  character of the old source, one a character of the cases and 1,000 and the run's fuel a case and a version (at most 1,960,680:
+  `chain.js` upgradeFuelMax, inside maxOrderFuel). `"view"` compares the compiled programs: the writing entries (main unless it is a
+  view, every `entry fn`) and every function they reach by calls must be the same functions (name, kind, parameters, registers) with
+  the same code, each jump counted from its function's start, constants and record shapes by value, called functions by name (355);
+  so a local variable renamed or a function laid out again passes and a view's body or a function only views reach may change in
+  anything (a view still only reads, within the same reach); it pays 1,000 and 4 a character of both sources. A thing's same version
+  goes to its drawn jury, a rule's to the vote of all; a view of a thing, a rule of all or a seed to a drawn jury of three, two while only
+  two are eligible, never a vote of all, at a jury's price; with fewer than two, refused at once (358), never home only. The deciders
+  see `change`, `replaces` {version, id, source, reach} and the cases with both versions' results and fuel (`waiting`, `ballots`); the
+  agent asks the same judge with the same answer shape, its question naming the kind. Approved, it replaces the version in force at its
+  decision (a rule's same version one day after its vote); void if that version is no longer the one in force. A rule's or seed's view
+  version leaves the version it replaced `replaced` (called by nothing, 217) and stands by its jury's judgement: `review {program:
+  "chain.<name>"}` of it alone among rules and seeds; retired, the version it replaced is back in force, which is the only thing such a
+  review can do besides keeping it; a thing's same or view version is reviewed as any thing, its numbers declared as before (the change's
+  record carries the declarations of the version it replaced, `declared`, so a review shows and may correct them). Planted copies are of
+  plain proposals of things only (a review of a change confirms nothing). **A view changes only what is drawn**: a view is also read
+  by other programs' entries (`call("chain.x:view", ...)`), so a version that came in as a change of the view alone keeps `base` in its
+  state, the last version of the name that did not come in so; every run that may write (an order, a rule at every block, a case of a
+  same-behaviour check) runs that version as `base`'s code (the same writing code, its own views), and only a node's read of a view
+  (`node.view`, what is drawn) runs the new view. So three jurors never change what any order writes; a same-behaviour version is
+  checked against what orders run (its deciders see `replaces.acts`), and its views are then those orders see. **Nesting**: a
+  canonical text nests at most 256 lists and records (`canon.js` DEPTH, checked on the text before it is parsed, so a block is data
+  or not on every node alike, whatever its stack) and a case's state value at most 64 (the order's shape).
 - Delivery 5, settled by the maintainer: a vote lasts at most three days (in blocks) and ends
   early once more than 2/3 of the active participants approved; the rule comes into force one
   day later. Built (`NOTES.md`, "Blockchain: a rule of all"; `blockchain/LANGUAGE.md`, "A rule of all";

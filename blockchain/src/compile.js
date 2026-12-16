@@ -774,6 +774,10 @@ function generate(fns, BUILTINS, version) {
     }
   }
   for (let i = 0; i < fns.length; i++) if (entryMap[fns[i].name] !== undefined) add(fns[i].kind === 'view' ? viewNames : entryNames, fns[i].name);
+  // each function's name, kind (fn, entry, view) and number of parameters, by index: what a chain compares of
+  // two versions (blockchain/src/upgrade.js, a change of the view alone)
+  const names = [], kinds = [], params = [];
+  for (let i = 0; i < fns.length; i++) { add(names, fns[i].name); add(kinds, fns[i].kind); add(params, fns[i].params.length); }
 
   // Bounded: no while and no function that calls itself, directly or through others. Every for
   // runs over a range or a collection measured before the loop, on a counter the program cannot
@@ -800,6 +804,7 @@ function generate(fns, BUILTINS, version) {
     entries: ints(entries), frames: ints(frameSizes), main,
     bounded: !usesWhile && !recursive, instructions: code.length / WIDTH,
     version, entryMap: freeze(entryMap), entryNames: freeze(sortedNames(entryNames)), viewNames: freeze(sortedNames(viewNames)),
+    names: freeze(names), kinds: freeze(kinds), params: freeze(params),
   };
 }
 

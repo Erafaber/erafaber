@@ -75,7 +75,7 @@
 //   9. $FABER (delivery "chain-faber", blockchain/CONTRACT.md delivery 6, first half): the recorded
 //      scenario of blockchain/test/faber-scenario.js (three nodes in memory on a chain of version 2 with
 //      the seed faber, a day of 2 blocks, a genesis that grants nothing (delivery chain-review: free
-//      proposals while the free $FABER in existence is under `young`); lib/chain-faber-probe.mjs, the same code
+//      proposals while what the World has earned is under `young`, delivery chain-upgrades); lib/chain-faber-probe.mjs, the same code
 //      in Node and in a worker of Chromium and of Firefox, lib/chain-faber-worker.mjs) ends on the
 //      recorded head (faber-head.json) with none of its own checks failing and its three nodes on the
 //      same balances; a fresh node replays every block, and what it reads after each (every key's
@@ -86,7 +86,7 @@
 //      first order it holds (a delegated key's never) and the reward of every vote counted in a judgement
 //      it concludes (the reward kept by the proposal), and destroys the price of every proposal that
 //      enters it (a jury's seats x the seat price in force, three seats for a vote of all, nothing at
-//      home; nothing while the free $FABER in existence is under `young`); a key's locked money (locked and the deposit's locked part) never moves but at its start
+//      home; nothing while what the World has earned, created - destroyed - cut - the starting amounts, is under `young`); a key's locked money (locked and the deposit's locked part) never moves but at its start
 //      and at once when its counted votes reach the judgements in force; the weight is the deposit less
 //      what is asked back, 0 below the smallest deposit, at most the ceiling; a withdrawal waits its
 //      days and pays its free part first; every jury of three drawn is the draw by deposit recomputed
@@ -922,7 +922,14 @@ function faberChecks(r, E, x, node, record, model) {
   const inv = S.filter((s) => { const f = sum(s, 'free'), l = sum(s, 'locked'), d = sum(s, 'deposit'), t = s.supply; return t.total !== t.created - t.destroyed - t.cut || t.cut !== 0 || f + l + d !== t.total || f !== t.free || l !== t.locked || d !== t.deposit; })
     .map((s) => ({ h: s.h, supply: s.supply, free: sum(s, 'free'), locked: sum(s, 'locked'), deposit: sum(s, 'deposit') }));
   r.equal(`${E}: after every block (0 to ${FABER_BLOCKS}) created - destroyed - cut is the sum of every key's free, locked and deposited $FABER (node.balance), and each kind's sum is the chain's total of it; nothing cut (no review here)`, inv.slice(0, 3), []);
-  r.equal(`${E}: at block 0 no $FABER exists (the genesis grants nothing), and the amounts in force are the contract's first ones (version 0)`, [S[0].supply, S[0].amounts], [{ created: 0, destroyed: 0, cut: 0, total: 0, free: 0, locked: 0, deposit: 0 }, { ...CONTRACT_AMOUNTS, version: 0 }]);
+  r.equal(`${E}: at block 0 no $FABER exists (the genesis grants nothing), nothing is earned, and the amounts in force are the contract's first ones (version 0)`, [S[0].supply, S[0].amounts], [{ created: 0, destroyed: 0, cut: 0, total: 0, free: 0, locked: 0, deposit: 0, earned: 0 }, { ...CONTRACT_AMOUNTS, version: 0 }]);
+  // what the World has earned (delivery chain-upgrades, 0a): created - destroyed - cut - the starting amounts created, after every block
+  if (model) {
+    let starts = 0;
+    const earnedBad = [];
+    S.forEach((s, h) => { if (h > 0) starts += s.amounts.start * model.starters[h].length; const t = s.supply; if (t.earned !== t.created - t.destroyed - t.cut - starts) earnedBad.push({ h, supply: t, starts }); });
+    r.equal(`${E}: after every block what the World has earned (node.supply().earned) is created - destroyed - cut - the starting amounts created: deposits, withdrawals and transfers move nothing of it`, earnedBad.slice(0, 3), []);
+  }
   const firstFree = S.findIndex((s) => s.supply.free > 0);
   r.ok(`${E}: the first free $FABER of the chain is the reward of votes (block ${firstFree}): the blocks before it hold only starting amounts, all locked or in deposit`, firstFree > 0 && S.slice(0, firstFree).every((s) => s.supply.free === 0 && s.supply.created === s.supply.locked + s.supply.deposit) && S[firstFree].supply.free === S[firstFree].bal.reduce((a, b, i) => a + b.earned - S[firstFree - 1].bal[i].earned, 0), short(S.slice(0, firstFree + 1).map((s) => s.supply)));
   const neg = [];
@@ -962,14 +969,14 @@ function faberChecks(r, E, x, node, record, model) {
     if (!p) return;
     const e = S[p.block], A = e.amounts, at = e.props[i];
     const want = p.size !== 'thing' ? [3 * A.seat, null] : at.state === 'home only' ? [0, A.vote] : [at.jury.length * A.seat, A.vote];
-    // young (delivery chain-review): nothing while the free $FABER in existence is under `young`; free before and after its block: one of the two (it moves inside the block)
-    const fb = S[p.block - 1].supply.free, fa = e.supply.free, young = fb < A.young && fa < A.young, old = fb >= A.young && fa >= A.young;
+    // young (delivery chain-upgrades, 0a): nothing while what the World has earned is under `young`; under it before and after its block: nothing; at or above both: the full price; else one of the two (it moves inside the block)
+    const fb = S[p.block - 1].supply.earned, fa = e.supply.earned, young = fb < A.young && fa < A.young, old = fb >= A.young && fa >= A.young;
     const ok = young ? p.price === 0 : old ? p.price === want[0] : p.price === 0 || p.price === want[0];
-    if (!ok || p.reward !== want[1] || at.price !== p.price) priced.push({ n: i + 1, size: p.size, state: at.state, jury: at.jury && at.jury.length, free: [fb, fa], young: A.young, got: [p.price, p.reward], want });
+    if (!ok || p.reward !== want[1] || at.price !== p.price) priced.push({ n: i + 1, size: p.size, state: at.state, jury: at.jury && at.jury.length, earned: [fb, fa], young: A.young, got: [p.price, p.reward], want });
   });
-  r.equal(`${E}: every proposal's price is a seat's price in force at its block for each seat drawn (nothing at home), three seats for a vote of all, nothing when the free $FABER in existence is under young before and after its block; its reward the vote's in force at its block (none for a vote of all)`, priced, []);
+  r.equal(`${E}: every proposal's price is a seat's price in force at its block for each seat drawn (nothing at home), three seats for a vote of all, nothing when what the World has earned is under young before and after its block; its reward the vote's in force at its block (none for a vote of all)`, priced, []);
   const pricedProps = S.at(-1).props.filter((p) => p && p.state !== 'home only');
-  r.ok(`${E}: proposals free while the World is young (the free $FABER in existence under young) and paid after it`, pricedProps.some((p) => p.price === 0 && S[p.block - 1].supply.free < S[p.block].amounts.young) && pricedProps.some((p) => p.price > 0 && S[p.block - 1].supply.free >= S[p.block].amounts.young), short(pricedProps.map((p) => [p.name, p.block, p.price, S[p.block - 1].supply.free, S[p.block].amounts.young])));
+  r.ok(`${E}: proposals free while the World is young (what it has earned under young) and paid after it`, pricedProps.some((p) => p.price === 0 && S[p.block - 1].supply.earned < S[p.block].amounts.young) && pricedProps.some((p) => p.price > 0 && S[p.block - 1].supply.earned >= S[p.block].amounts.young), short(pricedProps.map((p) => [p.name, p.block, p.price, S[p.block - 1].supply.earned, S[p.block].amounts.young])));
   const across = S.at(-1).props.filter((p) => p && p.jury && p.decided && S[p.block].amounts.version !== S[p.decided].amounts.version);
   r.ok(`${E}: a judgement open across the change of the amounts pays its votes the reward in force when its proposal entered`, across.length >= 1 && across.every((p) => p.reward === S[p.block].amounts.vote && p.reward !== S[p.decided].amounts.vote), short(across.map((p) => [p.name, p.block, p.decided, p.reward])));
 
@@ -1055,13 +1062,13 @@ function faberChecks(r, E, x, node, record, model) {
   let seatFirst = null, waitFirst = null, youngFirst = null;
   for (let h = 1; h < S.length && seatFirst === null; h++) if (S[h].amounts.version === 0 && S[h].props.some((p) => p && p.block === h && p.price > 0)) seatFirst = h;
   for (let h = 1; h < S.length && waitFirst === null; h++) if (S[h].amounts.version === 0 && S[h].bal.some((b, i) => b.withdrawing > 0 && S[h - 1].bal[i].withdrawing === 0)) waitFirst = h;
-  // FIRST.young YOUNG_COPY: the first block, under the first amounts, where a proposal of a jury enters with the free $FABER in existence at or above it (it would be paid, or refused for want of the price)
-  for (let h = 1; h < S.length && youngFirst === null; h++) if (S[h].amounts.version === 0 && S[h - 1].supply.free >= YOUNG_COPY && S[h].props.some((p) => p && p.block === h && p.state !== 'home only')) youngFirst = h;
+  // FIRST.young YOUNG_COPY: the first block, under the first amounts, where a proposal of a jury enters with what the World has earned at or above it (it would be paid, or refused for want of the price)
+  for (let h = 1; h < S.length && youngFirst === null; h++) if (S[h].amounts.version === 0 && S[h - 1].supply.earned >= YOUNG_COPY && S[h].props.some((p) => p && p.block === h && p.state !== 'home only')) youngFirst = h;
   const c = x.changed || {};
   r.equal(`${E}: a node with FIRST.seat ${CONTRACT_AMOUNTS.seat + 1} ${seatFirst === null ? 'takes every block: no proposal is paid under the first amounts (free while the World is young)' : 'takes the blocks before the first that prices a proposal and refuses that block (' + seatFirst + ') on its receipt'}`,
     c.seat && [c.seat.refused && c.seat.refused.height, c.seat.refused && c.seat.refused.why, c.seat.headHeight], seatFirst === null ? [null, null, FABER_BLOCKS] : [seatFirst, 'receipt', seatFirst - 1]);
-  r.ok(`${E}: the first amounts give a block where young decides a price (a node with FIRST.young ${YOUNG_COPY} must disagree there)`, youngFirst !== null, short(S.map((s) => s.supply.free)));
-  r.equal(`${E}: a node with FIRST.young ${YOUNG_COPY} takes the blocks before the first where a proposal enters with the free $FABER in existence at or above ${YOUNG_COPY} under the first amounts and refuses that block (${youngFirst}) on its receipt`,
+  r.ok(`${E}: the first amounts give a block where young decides a price (a node with FIRST.young ${YOUNG_COPY} must disagree there)`, youngFirst !== null, short(S.map((s) => s.supply.earned)));
+  r.equal(`${E}: a node with FIRST.young ${YOUNG_COPY} takes the blocks before the first where a proposal enters with what the World has earned at or above ${YOUNG_COPY} under the first amounts and refuses that block (${youngFirst}) on its receipt`,
     c.young && [c.young.refused && c.young.refused.height, c.young.refused && c.young.refused.why, c.young.headHeight], [youngFirst, 'receipt', youngFirst === null ? null : youngFirst - 1]);
   r.equal(`${E}: a node with FIRST.waitDays ${CONTRACT_AMOUNTS.waitDays + 1} ${waitFirst === null ? 'takes every block: no withdrawal is asked while the first amounts are in force (a withdrawal waits the days in force)' : 'refuses block ' + waitFirst + ', the first withdrawal under the first amounts'}`,
     c.wait && [c.wait.refused && c.wait.refused.height, c.wait.headHeight], waitFirst === null ? [null, FABER_BLOCKS] : [waitFirst, waitFirst - 1]);
@@ -1077,10 +1084,10 @@ function faberChecks(r, E, x, node, record, model) {
   r.ok(`${E}: a key of a ${DRAW_K}-th of the weight or more (700 of 1,800) sits for every u; the others share the ${DRAW_K - 1} seats left by weight`, C.per.every((cnt) => cnt.y === C.range && ['k1', 'k2', 'k3', 'k5'].every((k) => cnt[k] === (DRAW_K - 1) * cw[k])), short(C.per[0]));
   const Q = x.ceiling, F = CONTRACT_AMOUNTS;
   const dep = CEILING_GRANTS.reduce((a, b) => a + b, 0), made = F.start + 3 * CEILING_START;
-  r.equal(`${E}: the ceiling chain grants nothing; a vote of all, free while young, puts a starting amount of ${CEILING_START} in force`, [Q.genesisGrants, Q.genesisSupply, Q.vote.state, Q.vote.price, Q.vote.start, Q.beforeSupply], [null, { created: 0, destroyed: 0, cut: 0, total: 0, free: 0, locked: 0, deposit: 0 }, 'in force', 0, CEILING_START, { created: F.start, destroyed: 0, cut: 0, total: F.start, free: 0, locked: 0, deposit: F.start }]);
+  r.equal(`${E}: the ceiling chain grants nothing; a vote of all, free while young, puts a starting amount of ${CEILING_START} in force`, [Q.genesisGrants, Q.genesisSupply, Q.vote.state, Q.vote.price, Q.vote.start, Q.beforeSupply], [null, { created: 0, destroyed: 0, cut: 0, total: 0, free: 0, locked: 0, deposit: 0, earned: 0 }, 'in force', 0, CEILING_START, { created: F.start, destroyed: 0, cut: 0, total: F.start, free: 0, locked: 0, deposit: F.start, earned: 0 }]);
   r.equal(`${E}: deposits of ${CEILING_GRANTS.join(', ')} weigh ${CEILING_GRANTS.map((g) => Math.min(g, F.ceiling)).join(', ')}: above the ceiling a deposit buys nothing more; each enrolled; the supply the voter's and three starting amounts of ${CEILING_START}`,
     [Q.reasons, Q.balances.map((b) => [b.deposit, b.weight, b.locked]), Q.enrolled, Q.supply],
-    [[0, 0, 0], CEILING_GRANTS.map((g) => [g, Math.min(g, F.ceiling), CEILING_START - g]), [true, true, true], { created: made, destroyed: 0, cut: 0, total: made, free: 0, locked: 3 * CEILING_START - dep, deposit: dep + F.start }]);
+    [[0, 0, 0], CEILING_GRANTS.map((g) => [g, Math.min(g, F.ceiling), CEILING_START - g]), [true, true, true], { created: made, destroyed: 0, cut: 0, total: made, free: 0, locked: 3 * CEILING_START - dep, deposit: dep + F.start, earned: 0 }]);
 
   if (node) {
     const pick = (y) => JSON.stringify([y.head, y.heads, y.params, y.genesis, y.series, y.replay, y.late, y.changed, y.draw.counts, y.draw.real, y.ceiling, y.texts]);

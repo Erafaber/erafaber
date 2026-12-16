@@ -56,6 +56,12 @@
 //   ~conf/<k>                  {outcome, proposal}: the k-th proposal whose outcome a review confirmed
 //   ~confs, ~confof/<n>        how many; k of proposal n
 //   ~plants                    the planted judgements open [{ends, n}], by n (at most REVIEW.planted)
+//   ~revend/<h>/<n>            review n ends at the start of block h unless decided before (REVIEW.days)
+//
+// IMPROVING WHAT EXISTS (upgrade.js, a chain with $FABER): a proposal of a new version of a thing in force, or of
+// a rule's or a seed's view, marked `change` ("same" with cases, "view"), is checked by every node before its jury
+// is drawn; its record has change, replaces (the id in force it was checked against), owner "chain" for a rule
+// or a seed, and checked (the fuel of each version on each case) for same behaviour.
 
 import { compile, declareReach, ENDING, LIMITS_V2, REASON_V2 } from './box.js';
 import { canon, parseCanon } from './canon.js';
@@ -63,6 +69,7 @@ import { hash } from './crypto.js';
 import { JUDGE, REVIEW } from './limits.js';
 import { CHAIN_REASON as R, ERAS, SEED_OWNER, THING_OWNER, HOME_ONLY, isLocalName, namesHidden, parseName, programId, fullName } from './registry.js';
 import { Purse, FKEY, amountsOf, depositWeight, writesCurrency } from './faber.js';
+import { SAME, RESERVED, upgradeCheck, casesWrite, casesOf, replacesOf, placeChange } from './upgrade.js';
 
 /** The fuel of this delivery's work beyond an order's own (chain.js CHAIN holds them too). */
 export const JUDGE_FUEL = Object.freeze({
@@ -362,18 +369,22 @@ const asRecord = (list) => { const r = Object.create(null); for (const x of list
  * home only, in force for its author only, with the numbers it declares (it may be proposed again).
  */
 export function propose(state, registry, o, ctx) {
+  // owner: a thing; or, for a change of the view alone (change "view", size "rule"), a rule of all or a seed of the chain (upgrade.js)
+  const owner = o.size === 'rule' ? SEED_OWNER : THING_OWNER;
   if (!ERAS.includes(o.era)) return refused(R.eraUnknown);
   if (!isLocalName(o.name)) return refused(R.badName);
+  if (owner === SEED_OWNER && RESERVED.includes(o.name)) return refused(R.reservedName);
   const d = declareReach(o.reach);
   if (!d.ok) return refused(REASON_V2.reachInvalid);
   if (namesHidden(d.reach)) return refused(REASON_V2.hiddenKey);
   const money = moneyOf(state, ctx);
-  if (money !== null && writesCurrency(d.reach, fullName(THING_OWNER, o.name))) return refused(R.currencyKeys);
+  if (money !== null && writesCurrency(d.reach, owner === THING_OWNER ? fullName(THING_OWNER, o.name) : SEED_OWNER)) return refused(R.currencyKeys);
   if (o.source.length > LIMITS_V2.source) return refused(REASON_V2.sourceTooLong);
   const c = compile(o.source, o.era);
   if (!c.ok) return refused(c.reason);
   const id = programId(o.era, d.reach, o.source);
-  const why = registry.thingCheck(id, o.name, o.signer);
+  // a change is of a program new to the registry (a version put back is a review's)
+  const why = o.change !== undefined ? (registry.stateOf(owner, id) !== null ? R.alreadyInstalled : 0) : registry.thingCheck(id, o.name, o.signer);
   if (why) return refused(why);
   const depends = [];
   for (const full of o.depends || []) {
@@ -383,13 +394,30 @@ export function propose(state, registry, o, ctx) {
   }
   const waiting = num(state, JKEY.pending(o.signer));
   if (waiting >= JUDGE.pending) return refused(R.tooManyWaiting);
+  // same behaviour, or the view alone: checked by every node before any jury (its work paid by the order)
+  let up = null;
+  if (o.change !== undefined) {
+    up = upgradeCheck(registry, owner, o, d.reach, c.program);
+    if (up.reason !== undefined) return { ending: ENDING.refused, reason: up.reason, result: up.result, writes: [], fuel: up.fuel, text: up.text };
+  }
   const n = num(state, JKEY.proposals) + 1;
   const el = eligible(state, new Set([o.signer]), money);
-  const fuel = drawFuel(el.scanned, money);
+  const fuel = (up === null ? 0 : up.fuel) + drawFuel(el.scanned, money);
   const numbers = o.numbers || [];
   const size = el.list.length >= JUDGE.jury ? JUDGE.jury : el.list.length === JUDGE.jury - 1 ? JUDGE.jury - 1 : 0;
-  const writes = [...registry.thingRecordWrites(id, o.era, d.reach, o.source)];
+  if (up !== null && size === 0) return refused(R.tooFewJurors, fuel); // a change is never home only
+  const writes = owner === THING_OWNER ? [...registry.thingRecordWrites(id, o.era, d.reach, o.source)] : [...registry.ruleRecordWrites(id, o.era, d.reach, o.source)];
   const rec = { author: o.signer, block: ctx.height, depends, era: o.era, id, jury: [], name: o.name, numbers, state: WAITING };
+  if (up !== null) {
+    rec.change = o.change; rec.replaces = up.replaces;
+    if (owner === SEED_OWNER) rec.owner = SEED_OWNER;
+    else if (money !== null) {
+      // a thing's numbers stay as they are, and so do their declarations: a later review of this version shows and may correct them (review.js)
+      const declared = declaredOf(state, up.replaces);
+      if (declared.length) rec.declared = declared;
+    }
+    if (o.change === SAME) { rec.checked = up.checked; writes.push(casesWrite(n, o.cases, up.results)); }
+  }
   if (money !== null) {
     // the price of the seats drawn (nothing while the World is young), destroyed; the judgement pays by the amounts in force now
     const purse = new Purse(state), price = purse.priceOf(size * money.seat, money);
@@ -414,7 +442,7 @@ export function propose(state, registry, o, ctx) {
     writes.push(...registry.placeThing(id, o.name, o.signer, asRecord(numbers), true));
   }
   writes.push([JKEY.proposal(n), canon(rec)], [JKEY.proposals, canon(last)]);
-  const result = { id, jury, name: fullName(THING_OWNER, o.name), proposal: n, state: rec.state };
+  const result = { id, jury, name: fullName(owner, o.name), proposal: n, state: rec.state };
   if (planted !== null) result.planted = planted; // the node's read of the seats (seatEvents); the record is on the chain
   return done(result, writes, fuel + plantFuel);
 }
@@ -474,6 +502,17 @@ export function approvedNumbers(rec) {
 export const proposalOf = (state, n) => { const t = state.get(JKEY.proposal(n)); return t === undefined ? null : parseCanon(t); };
 
 /**
+ * The declarations [{favours, name}] of a thing's numbers, from the judgement that stands for its version `id`
+ * (~stand: its first jury, the last review that kept or changed it, or the change that put it in force, which
+ * carries them on as `declared`); [] when none stands.
+ */
+export function declaredOf(state, id) {
+  const j = proposalOf(state, num(state, RKEY.stand(id)));
+  if (j === null) return [];
+  return (j.change !== undefined ? j.declared || [] : j.numbers).map((d) => ({ favours: d.favours, name: d.name }));
+}
+
+/**
  * vote {proposal, verdict, numbers?, missing?, for?}: one vote of a seat: approve, correct (approve
  * with corrected numbers) or refuse (with what is missing). Signed by the seat's validator, or by its
  * delegated key with for: the validator. Refused: 312 a key that is not for's delegate, 317 no such
@@ -512,10 +551,11 @@ export function vote(state, registry, o, ctx) {
     // decided earlier in this block: the vote counts, the outcome stays (two agree already)
     // its numbers are placed again only while the program is still the version in force under its
     // name: a later approval of the same name in this block (which retired it) is never undone
-    if (rec.state === APPROVED && o.verdict !== 'refuse' && registry.inForceAs(rec.id, rec.name)) {
+    // (a change carries no numbers: nothing to place again)
+    if (rec.state === APPROVED && rec.change === undefined && o.verdict !== 'refuse' && registry.inForceAs(rec.id, rec.name)) {
       fuel = JUDGE_FUEL.decide;
       rec.approved = approvedNumbers(rec);
-      writes.push(...registry.placeThing(rec.id, rec.name, rec.author, asRecord(rec.approved), false));
+      writes.push(...registry.placeThing(rec.id, rec.name, rec.author, asRecord(rec.approved), false, purse !== null));
     }
     if (purse !== null) purse.reward(voter, rec.reward, amountsOf(state));
   } else {
@@ -529,10 +569,13 @@ export function vote(state, registry, o, ctx) {
       writes.push(count(JKEY.pending(rec.author), num(state, JKEY.pending(rec.author)) - 1));
       if (outcome === APPROVED) {
         rec.approved = approvedNumbers(rec);
-        // the same program placed meanwhile by another proposal, or retired: nothing to place
-        if (registry.thingCheck(rec.id, rec.name, rec.author) !== 0) rec.state = VOID;
+        if (rec.change !== undefined) {
+          // same behaviour or the view alone: void if the version it was checked against is no longer the one in force
+          const w = placeChange(registry, rec, o.proposal);
+          if (w === null) rec.state = VOID; else writes.push(...w);
+        } else if (registry.thingCheck(rec.id, rec.name, rec.author) !== 0) rec.state = VOID; // the same program placed meanwhile by another proposal, or retired: nothing to place
         else {
-          writes.push(...registry.placeThing(rec.id, rec.name, rec.author, asRecord(rec.approved), false));
+          writes.push(...registry.placeThing(rec.id, rec.name, rec.author, asRecord(rec.approved), false, purse !== null));
           // $FABER: this judgement stands for the thing in force, until a review keeps or changes it (review.js)
           if (purse !== null) writes.push([RKEY.stand(rec.id), canon(o.proposal)]);
         }
@@ -597,15 +640,22 @@ export function waitingFor(state, registry, pub) {
     const batch = state.scan(JKEY.waitingOf(who), after, 1024);
     for (const k of batch) {
       const n = parseCanon(state.get(k)), rec = proposalOf(state, n);
-      const prog = registry.record(THING_OWNER, rec.id);
+      const owner = rec.owner === undefined ? THING_OWNER : rec.owner; // "chain": a rule's or a seed's view (upgrade.js)
+      const prog = registry.record(owner, rec.id);
       const seat = rec.jury.find((s) => s.validator === who);
       const w = {
-        proposal: n, for: who, author: rec.author, name: fullName(THING_OWNER, rec.name), id: rec.id, era: rec.era,
+        proposal: n, for: who, author: rec.author, name: fullName(owner, rec.name), id: rec.id, era: rec.era,
         source: prog.source, reach: prog.reach, numbers: rec.numbers,
         depends: rec.depends.map((x) => { const p = parseName(x.name); const r = registry.record(p.owner, x.id); return { name: x.name, id: x.id, source: r === null ? null : r.source }; }),
         drawn: seat.drawn, jury: rec.shown === undefined ? rec.jury.length : rec.shown,
       };
       if (rec.review === true) w.review = true;
+      // a change: its kind, the version it would replace with its source, and for same behaviour the cases with both versions' results and fuel
+      if (rec.change !== undefined) {
+        w.change = rec.change;
+        w.replaces = replacesOf(registry, owner, rec.name, rec.replaces);
+        if (rec.change === SAME) w.cases = casesOf(state, n, rec);
+      }
       out.push(w);
     }
     if (batch.length < 1024) break;
@@ -655,7 +705,7 @@ export function seatEvents(o, r) {
   if (r.receipt.ending !== ENDING.ok) return [];
   if (o.kind === 'vote') return [[o.for !== undefined ? o.for : o.signer, 'voted']];
   if (o.kind === 'review') return parseCanon(r.result).jury.map((v) => [v, 'drawn']);
-  if ((o.kind !== 'propose' && o.kind !== 'replace') || o.size !== undefined) return []; // a vote of all has no seats
+  if ((o.kind !== 'propose' && o.kind !== 'replace') || (o.size !== undefined && o.change !== 'view')) return []; // a vote of all has no seats (a rule's view has a jury)
   const res = parseCanon(r.result);
   if (o.kind === 'propose') return [...res.jury.map((v) => [v, 'drawn']), ...(res.planted ? [[res.planted.validator, 'drawn']] : [])];
   const out = [];

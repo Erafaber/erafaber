@@ -701,17 +701,18 @@ test('the demo: a chain in memory with $FABER and no grant, four lands, three ag
   assert.deepEqual(r.approved, [{ name: 'capacity', value: 11 }]);
   assert.equal(lines.filter((l) => /^ {2}land [123] votes (approve|correct capacity = \d+)$/.test(l)).length, 3);
   assert.ok(lines.some((l) => /^outcome: approved \(capacity 11\); thing.pot is in force, and its view in the box reads \{"capacity":11\}$/.test(l)), all);
-  assert.ok(lines.some((l) => /it costs land 0 0 \$FABER: the World is young \(free \$FABER in existence 0, under 1000\); each vote will earn 10$/.test(l)), all);
-  // after the judgement: the rewards the only free $FABER
+  assert.ok(lines.some((l) => /it costs land 0 0 \$FABER: the World is young \(what it has earned, 0, under 1000\); each vote will earn 10$/.test(l)), all);
+  // after the judgement: the rewards the only free $FABER, and all the World has earned
   assert.deepEqual(r.afterJudgement.balances.map((b) => [b.free, b.locked, b.deposit]), [[0, 0, 100], [10, 0, 100], [10, 0, 100], [10, 0, 100]]);
-  assert.deepEqual(r.afterJudgement.supply, { created: 430, destroyed: 0, cut: 0, total: 430, free: 30, locked: 0, deposit: 400 });
+  assert.deepEqual(r.afterJudgement.supply, { created: 430, destroyed: 0, cut: 0, total: 430, free: 30, locked: 0, deposit: 400, earned: 30 });
   // the review: two retire, the price back, the three approving votes cut 20 each
   assert.deepEqual([r.review.state, r.review.price, r.review.cuts, r.review.jury.map((s) => s.vote.verdict), r.called.reason], ['retired', 10, 3, ['retire', 'retire'], 217]);
   assert.equal(lines.filter((l) => /^ {2}land [23] votes retire: /.test(l)).length, 2, all);
   assert.equal(lines.filter((l) => /^ {2}\[agent of land [123]\] erafaber validator: the land's deposit was cut: its vote on proposal 1 \(found by review 3\) was found wrong, 20 \$FABER taken; the deposit is now 80, 20 \$FABER lost in all$/.test(l)).length, 3, all);
   assert.ok(lines.some((l) => /^outcome of the review: retired, at the start of block \d+$/.test(l)), all);
   assert.deepEqual(r.balances.map((b) => [b.free, b.locked, b.deposit, b.cuts, b.lost]), [[0, 0, 100, 0, 0], [10, 0, 80, 1, 20], [20, 0, 80, 1, 20], [20, 0, 80, 1, 20]]);
-  assert.deepEqual(r.supply, { created: 460, destroyed: 10, cut: 60, total: 390, free: 50, locked: 0, deposit: 340 });
+  // earned: 60 created by rewards and the refund, less 10 destroyed and 60 cut
+  assert.deepEqual(r.supply, { created: 460, destroyed: 10, cut: 60, total: 390, free: 50, locked: 0, deposit: 340, earned: -10 });
   assert.ok(lines.some((l) => l === '  $FABER created 460, destroyed 10, cut 60, in existence 390 = free 50 + locked 0 + deposits 340'), all);
   assert.deepEqual(r.participation.map((p) => p.cuts.count), [0, 1, 1, 1]);
   assert.ok(r.statuses.every((s) => s.faber.cuts === 1 && s.faber.lost === 20 && s.faber.deposit === 80 && s.faber.drawn === false), J(r.statuses.map((s) => s.faber)));

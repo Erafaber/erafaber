@@ -88,8 +88,9 @@ THE DRAW: your weight is your deposit less what you asked back, at most 1,000, n
 your weight / all the weight: a deposit under the ceiling split over several keys has the same sum of chances (at a k-th
 of all of it you sit for sure). A weight that falls to 0 (a withdrawal, a cut, a higher smallest deposit) leaves the list
 of validators (a cut of 20 on a deposit of 100 does it: keep a margin); a deposit enrols you again; enrol {on: false} leaves it with the deposit kept, on again needs 100 (339).
-WHILE THE WORLD IS YOUNG (the free $FABER in existence under `young`, 1,000) A PROPOSAL COSTS NOTHING, of a thing, a
-rule, the charter or the amounts, a review too, and its validators still earn: that is how $FABER first comes. After,
+WHILE THE WORLD IS YOUNG (WHAT THE WORLD HAS EARNED, node.supply().earned: the rewards and refunds created less the prices destroyed and the cuts,
+which no deposit, withdrawal, transfer or starting amount moves, under `young`, 1,000) A PROPOSAL COSTS NOTHING, of a thing, a rule, the charter
+or the amounts, a review too, and its validators still earn: that is how $FABER first comes; once reached it hovers there. After,
 A NEW THING COSTS 10 A SEAT DRAWN (30; 20 for a jury of two; nothing at home) of your free $FABER, destroyed (336 if
 short); a vote of all costs 30; a proposal's record keeps what it paid. Each valid vote counted in a judgement (a late
 one of its deciding block too) creates 10, free, for the seat's participant, never its delegated key; a silent or
@@ -101,9 +102,9 @@ waitDays, young}} replaces them as a rule (bounds: ceiling 1 to 1e9 and at least
 to 10,000, waitDays 0 to 1,000, young 0 to 1e9, the others 0 to 1e6; else no order, 'shape'); a judgement pays by the
 amounts of its proposal's block. Refused: 335 a write reach that could reach faber/, 334 the names faber and amounts,
 336 not enough, 337 more than the deposit, 338 a withdrawal waits already, 339 a deposit below 100.
-REVIEW. Anyone asks for a review of a thing in force (only things: a rule, a seed, the charter and the amounts change
-by a vote of all; and a thing not in force, retired, refused or unknown: 342), paying the price of a proposal by the same rule:
-    review   {kind: "review", program: "thing.<name>"}
+REVIEW. Anyone asks for a review of a thing in force, or of a rule's or seed's version whose view a jury changed (below; any other rule or seed,
+the charter and the amounts change by a vote of all; a thing not in force, retired, refused or unknown: 342), paying the price of a proposal:
+    review   {kind: "review", program: "thing.<name>"}     (or "chain.<name>"); decided by nobody in three days, it ends: the price back, nothing else
 A jury is drawn as for a proposal among the validators but the thing's author and you: three, or the two; fewer, refused
 and free (345); one open a thing (343), 2 of yours and 64 in all (344). Its seats come in waiting(pub) with review: true
 and the numbers in force; each votes {verdict: "keep"}, "correct" with numbers (keep it with them), or "retire" with
@@ -112,8 +113,18 @@ decide, numbers the median of the keeping votes; of two, it changes only if both
 number takes the value least favourable to the author), else it stays as it is. At the start of the next block it takes
 effect on every node: retired, no call reaches it (217), what was written under it stays, and its name may be proposed
 again by anyone; corrected numbers are what numbers() and every reader see. If it changed the thing you get the price
-back; if not, it stays destroyed. Jurors earn as in a judgement. THE CUT: the review judges the votes of the judgement
-that stands for the thing (its first jury, or the last review that kept or changed it): a vote the other way on keep or
-retire (a different number is not wrong) takes 20 (`cut`) of its participant's deposit, a part asked back included (what
-is there, if less), destroyed; a vote is cut once. Some judgements are copies of earlier proposals whose outcome a review
-confirmed, shown again as any proposal: judge every one as it comes. node.participation(pub).cuts {count, amount, last}.
+back; if not, it stays destroyed. Jurors earn as in a judgement. THE CUT: the review judges the votes of the judgement that stands for
+the thing (its first jury, or the last review that kept or changed it): a vote the other way on keep or retire (a different number is not
+wrong) takes 20 (`cut`) of its participant's deposit, a part asked back included (what is there, if less), destroyed; a vote is cut once.
+Some judgements are copies of earlier proposals whose outcome a review confirmed, shown again as any proposal: judge every one as it comes. node.participation(pub).cuts {count, amount, last}.
+IMPROVING WHAT EXISTS (node.inventor(name): who first put it in force): a new version of thing.<name>, or of a rule or seed (size: "rule"), marked change, no numbers:
+    propose  {kind: "propose", size?: "rule", name, era: 2, source, reach?, depends?, change: "view"}             only how it is drawn
+    propose  {..., change: "same", cases: [{entry, input: "<JSON text>", signer, caller, state: {key: value, ...}}]}   it does exactly the same
+VIEW: every node compares the compiled code: each writing entry (main unless a view, each entry fn) and all it calls the same (a local renamed, lines laid out
+again pass; else 355), entries and views by name the same (354), the reach the same (353); a view's body and functions only views call may change. A jury of
+three (two when only two are eligible; fewer: 358), never a vote of all, at a jury's price. SAME: each case runs on both versions in a closed store of its state
+only (keys inside the reach, none ~: 357; nothing of the chain is read), 50,000 fuel each; ending and reason (348), result (349), keys written (350) identical,
+the first case that differs refuses; less fuel in all (351); at most 16 cases, an input 4,096, 32 keys, a value 4,096, 65,536 in all, a result with its writes
+4,096 (352); you pay the work as fuel. Its deciders see change, replaces {version, id, source, reach, acts?}, cases with both versions' fuel; 356 nothing in force,
+307 not new. Approved, it replaces the one in force (void if another did first); a rule's or seed's view version may be reviewed ("chain.<name>"): retired, the one
+before back. A view version changes only what node.view draws: an order, and any program it runs that calls that view, still runs the code before (replaces.acts).

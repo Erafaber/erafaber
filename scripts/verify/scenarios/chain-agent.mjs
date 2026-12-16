@@ -95,6 +95,9 @@ const short = (x) => { const s = JSON.stringify(x); return s && s.length > 600 ?
 class SimClock { t = Date.UTC(2026, 11, 16, 12); now() { return this.t; } advance(ms) { this.t += ms; } }
 
 const thing = (n, body = 'return 0;', numbers = null, extra = '') => ({ kind: 'propose', name: n, era: 2, source: 'fn main(x) { ' + body + ' }\n// thing.' + n + ': a sample thing of the chain-agent scenario\n' + extra, ...(numbers ? { numbers } : {}) });
+// 11 (delivery chain-upgrades): a thing with a view, and its view-only change (nothing but the view's body differs)
+const LAMP = thing('lamp', 'return 0;', null, 'view fn look(x) { return {shape: "lamp"}; }\n');
+const LAMP_VIEW = LAMP.source.replace('{shape: "lamp"}', '{glow: "warm", shape: "lamp"}');
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 /** The processes (Linux, /proc) whose command line holds s. */
 const procsNaming = (s) => {
@@ -545,6 +548,30 @@ export async function run(ctx) {
       const cb = call.ok ? await fchain.block() : null;
       for (const a of faberAgents) if (a) await a.pass();
       r.equal('10. the retired vase called by name after the review took effect: refused ' + REASON_V2.retired, cb && cb.block.receipts.at(-1).reason, REASON_V2.retired);
+
+      // ---- 11. a change of the view alone (delivery chain-upgrades): the agents judge a view-only proposal ----
+      for (let i = 1; i <= 3; i++) await fsend(lf[i], { kind: 'deposit', amount: A.cut, from: 'free' });
+      await fstep();
+      r.equal('11. lands 1-3 put back in deposit what the cut took: [deposit, weight, drawn] the smallest deposit again, drawn', money().map((m) => [m[2], m[7], m[8]]), [1, 2, 3, 4].map(() => [A.deposit, A.deposit, true]));
+      const decided = async (n) => { for (let k = 0; k < 6; k++) { const p = await fchain.node.proposal(n); if (p && p.state !== 'waiting') return p; await fstep(); } return fchain.node.proposal(n); };
+      await fsend(lf[0], LAMP);
+      await fstep();
+      const lamp = await decided((await fchain.node.proposalsBy(lf[0].pub)).at(-1));
+      r.equal('11. thing.lamp (a view of its own) approved by a jury of three', lamp && [lamp.state, lamp.jury.length], ['approved', 3]);
+      const sentView = await fsend(lf[0], { kind: 'propose', name: 'lamp', era: 2, source: LAMP_VIEW, change: 'view' });
+      r.ok('11. land 0\'s view-only change of the lamp queued', sentView.ok, JSON.stringify(sentView));
+      await fstep();
+      const nView = (await fchain.node.proposalsBy(lf[0].pub)).at(-1), view = await decided(nView);
+      const jurorLands = view ? view.jury.map((s) => lf.findIndex((k) => k.pub === s.validator)) : [];
+      r.equal('11. the view-only change: change "view", the version in force it replaces, a jury of three drawn from lands 1-4 (never land 0), free (what the World has earned is under young), approved by the agents\' keys, each for its land',
+        view && [view.change, view.replaces === lamp.id, view.jury.length, jurorLands.every((i) => i >= 1), view.price, view.state, view.jury.every((s) => s.vote && s.vote.verdict === 'approve' && faberAgents.some((a) => a && a.pub === s.vote.by && lf[jurorLands[view.jury.indexOf(s)]].pub === s.validator))],
+        ['view', true, 3, true, 0, 'approved', true]);
+      const lv = await fchain.node.versions('thing.lamp'), drawn = await fchain.node.view('thing.lamp', 'look', 'null');
+      r.equal('11. approved: the view version in force (the first retired), drawn with its new view', [lv.map((v) => v.state), lv.at(-1).source === LAMP_VIEW, drawn.result], [['retired', 'in force'], true, '{"glow":"warm","shape":"lamp"}']);
+      const lcalls = calls().filter((c) => c.name === 'lamp');
+      r.equal('11. each juror\'s AI asked once on the plain lamp with no kind line, and once on the view-only change with its question naming the kind ("view only", the line that only the view changed) and the source in force beside the new one, the system prompt by file holding the charter line',
+        [lcalls.filter((c) => c.kind === null).map((c) => [c.agent, c.mode, c.viewLine, c.replaces]).sort(), lcalls.filter((c) => c.kind !== null).map((c) => [c.agent, c.kind, c.mode, c.viewLine, c.replaces === LAMP.source, c.systemFile, c.charter]).sort()],
+        [lamp ? lamp.jury.map((s) => [lf.findIndex((k) => k.pub === s.validator), 'approve', false, null]).sort() : [], jurorLands.map((i) => [i, 'view only', 'view-approve', true, true, true, true]).sort()]);
       r.equal('9. the four agents on the author\'s head after every block', disagree.filter((d) => d.faberAgent), []);
       for (let i = 0; i < 4; i++) { await faberAgents[i].stop('the scenario ended'); faberAgents[i] = null; }
       if (process.platform === 'linux') r.ok('9. no fake AI program left', await until(() => procsNaming(records).length === 0, GONE_MS), procsNaming(records));
@@ -553,7 +580,7 @@ export async function run(ctx) {
       const demo = spawnSync(NODE, [DEMO], { encoding: 'utf8', timeout: 30000 });
       const D = demo.stdout, made = 4 * A.start + 3 * A.vote, N = demoAmounts(A), rprice = 2 * N.seat;
       r.metric('demoOut', D.split('\n').filter((l) => /FABER|outcome|proposal|review|cut/.test(l)));
-      r.ok('9. npm run chain:demo (scripted judges) exits 0 on a chain with $FABER: the genesis grants nothing, deposits make the validators, a jury of three drawn, the proposal free while the World is young, approved', demo.status === 0 && D.includes('A chain in memory with $FABER') && D.includes('the genesis grants nothing') && D.includes(`put their locked starting amounts (${A.start}) in deposit`) && D.includes(`it costs land 0 0 $FABER: the World is young (free $FABER in existence 0, under ${A.young}); each vote will earn ${A.vote}`) && /outcome: approved/.test(D), D + demo.stderr);
+      r.ok('9. npm run chain:demo (scripted judges) exits 0 on a chain with $FABER: the genesis grants nothing, deposits make the validators, a jury of three drawn, the proposal free while the World is young, approved', demo.status === 0 && D.includes('A chain in memory with $FABER') && D.includes('the genesis grants nothing') && D.includes(`put their locked starting amounts (${A.start}) in deposit`) && D.includes(`it costs land 0 0 $FABER: the World is young (what it has earned, 0, under ${A.young}); each vote will earn ${A.vote}`) && /outcome: approved/.test(D), D + demo.stderr);
       const lineOf = (s) => D.split('\n').find((l) => l.startsWith(s)) || '';
       const after = lineOf('after the judgement');
       r.ok('9. the demo prints the balances after the judgement: each juror land free the reward with its deposit, land 0 nothing free and its starting amount in deposit', [1, 2, 3].every((i) => after.includes(`land ${i} free ${A.vote}, locked 0, deposit ${A.start}`)) && after.includes(`land 0 free 0, locked 0, deposit ${A.start}`), after);

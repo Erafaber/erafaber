@@ -92,12 +92,19 @@
 // an order with `for` or signed by a key delegated for votes: those are refused 312 or count for a
 // participant who has its own), the chain creates it before that order runs (faber.js startWrites).
 // Review, the cut and planted judgements: review.js.
+// Improving what exists (upgrade.js), on a chain with $FABER: a proposal of a new version may carry
+//   change   "same" with cases: [{entry, input, signer, caller, state}] (the same behaviour, checked by every node
+//            on the cases), or "view" (only how it is drawn); with a change, no numbers and no every
+//   propose  {kind: "propose", signer, seq, size: "rule", name, era, source, reach?, depends?, change: "view", sig}
+//            a rule's or a seed's view, judged by a drawn jury as a thing (change "same" of a rule: a vote of all)
+// A receipt's reason says why one is refused; the order's result ({case, differs}) is in the receipt's digest.
 
 import { run, digestOf2, LIMITS_V2, ENDING, REASON_TEXT_V2 } from './box.js';
 import { canon, parseCanon, hasFields, isRecord } from './canon.js';
 import { hash, isParticipant, isHash, isSignature } from './crypto.js';
 import { Registry, KEY, CHAIN_REASON, CHAIN_REASON_TEXT, HIDDEN, installFuel, parseName, seedsShape, isLocalName } from './registry.js';
-import { JUDGE, RULES, REVIEW } from './limits.js';
+import { JUDGE, RULES, REVIEW, UPGRADE } from './limits.js';
+import { changeShape } from './upgrade.js';
 import { JUDGE_FUEL, enrol, delegate, revoke, propose, vote, replace, deposit, withdraw, delegateOf } from './judge.js';
 import { proposeAll, ballot, activityWrites, activeAt, actOf, isRuleRecord } from './rules.js';
 import { hasFaber, faberShape, amountsShape, startWrites } from './faber.js';
@@ -287,10 +294,13 @@ function allShape(o, faber) {
     return '';
   }
   if (o.size === 'rule') {
-    if (!hasFields(o, ['kind', 'signer', 'seq', 'size', 'name', 'era', 'source', 'sig'], ['reach', 'every', 'depends'])) return 'a proposal of a rule has kind, signer, seq, size, name, era, source, sig and perhaps reach, every and depends';
+    // with $FABER, a new version marked change: same (with cases) or view (upgrade.js)
+    if (!hasFields(o, ['kind', 'signer', 'seq', 'size', 'name', 'era', 'source', 'sig'], faber ? ['reach', 'every', 'depends', 'change', 'cases'] : ['reach', 'every', 'depends'])) return 'a proposal of a rule has kind, signer, seq, size, name, era, source, sig and perhaps reach, every and depends' + (faber ? ', or change and cases' : '');
     if (!isText(o.name) || typeof o.era !== 'number' || !isText(o.source)) return 'a proposal\'s name and source are strings, its era an integer';
     if (o.reach !== undefined && !isReach(o.reach)) return 'a reach is {read: [...], write: [...]} of strings';
     if (o.every !== undefined && o.every !== true) return 'every is true, or absent (the rule runs when it is called)';
+    const why = changeShape(o);
+    if (why) return why;
     return o.depends === undefined ? '' : dependsShape(o.depends);
   }
   if (o.size === 'charter') {
@@ -349,8 +359,9 @@ export function orderShape(o, version = 1, faber = false) {
   } else if (o.kind === 'revoke') {
     if (!hasFields(o, ['kind', 'signer', 'seq', 'sig'])) return 'a revoke order has kind, signer, seq and sig';
   } else if (o.kind === 'propose') {
-    if (!hasFields(o, ['kind', 'signer', 'seq', 'name', 'era', 'source', 'sig'], ['reach', 'numbers', 'depends'])) return 'a proposal has kind, signer, seq, name, era, source, sig and perhaps reach, numbers and depends';
+    if (!hasFields(o, ['kind', 'signer', 'seq', 'name', 'era', 'source', 'sig'], faber ? ['reach', 'numbers', 'depends', 'change', 'cases'] : ['reach', 'numbers', 'depends'])) return 'a proposal has kind, signer, seq, name, era, source, sig and perhaps reach, numbers and depends' + (faber ? ', or change and cases' : '');
     if (!isText(o.name) || typeof o.era !== 'number' || !isText(o.source)) return 'a proposal\'s name and source are strings, its era an integer';
+    { const why = changeShape(o); if (why) return why; }
     if (o.reach !== undefined && !(isRecord(o.reach) && hasFields(o.reach, [], ['read', 'write']) && (o.reach.read === undefined || isStringList(o.reach.read)) && (o.reach.write === undefined || isStringList(o.reach.write)))) return 'a reach is {read: [...], write: [...]} of strings';
     if (o.numbers !== undefined) { const why = numbersShape(o.numbers, true); if (why) return why; }
     if (o.depends !== undefined) {
@@ -386,7 +397,9 @@ export const orderFuelOf = (o) => CHAIN.orderFuel + (canon(o).length >> CHAIN.or
 /** The fuel of an install's own work: CHAIN.installFuel and CHAIN.installChar a character of its source, up to the source's limit. */
 export const installFuelOf = (source) => installFuel(CHAIN.installFuel, CHAIN.installChar, typeof source === 'string' && source.length > LIMITS_V2.source ? LIMITS_V2.source : source);
 /** The most fuel one order can use (a call at the call's limit, or an install or a proposal and its draw, of the longest text): below a block's fuel. */
-export const maxOrderFuel = () => CHAIN.orderFuel + (CHAIN.orderText >> CHAIN.orderShift) + Math.max(CHAIN.callFuel, CHAIN.installFuel + CHAIN.installChar * LIMITS_V2.source + CHAIN.drawFuel + Math.max(CHAIN.drawPer, CHAIN.drawPerDeposit) * JUDGE.validators + CHAIN.plantFuel);
+export const maxOrderFuel = () => CHAIN.orderFuel + (CHAIN.orderText >> CHAIN.orderShift) + Math.max(CHAIN.callFuel, CHAIN.installFuel + CHAIN.installChar * LIMITS_V2.source + CHAIN.drawFuel + Math.max(CHAIN.drawPer, CHAIN.drawPerDeposit) * JUDGE.validators + CHAIN.plantFuel + upgradeFuelMax());
+/** The most fuel the check of a change can use (upgrade.js): a view's, or a same behaviour's on its most cases at their bounds. */
+export const upgradeFuelMax = () => UPGRADE.checkFuel + Math.max(UPGRADE.sourceChar * 2 * LIMITS_V2.source, UPGRADE.sourceChar * LIMITS_V2.source + UPGRADE.text + UPGRADE.cases * 2 * (UPGRADE.caseFuel + UPGRADE.fuel));
 
 /** The participant's last sequence number in the state (0 before their first order). */
 export const lastSeq = (state, pub) => { const t = state.get(KEY.seq(pub)); return t === undefined ? 0 : parseCanon(t); };
@@ -417,7 +430,8 @@ const JUDGED = Object.freeze({
     return delegate(state, o);
   },
   revoke: (state, registry, o) => revoke(state, o),
-  propose: (state, registry, o, ctx) => (o.size === undefined ? propose(state, registry, o, ctx) : proposeAll(state, registry, o, ctx)),
+  // a rule's or a seed's view alone goes to a jury, as a thing (upgrade.js)
+  propose: (state, registry, o, ctx) => (o.size === undefined || (o.size === 'rule' && o.change === 'view') ? propose(state, registry, o, ctx) : proposeAll(state, registry, o, ctx)),
   // with $FABER a vote may be of a review or of a planted judgement (review.js)
   vote: (state, registry, o, ctx) => (ctx && ctx.params && ctx.params.faber ? voteAny(state, registry, o, ctx) : vote(state, registry, o, ctx)),
   replace, ballot,
@@ -468,7 +482,7 @@ function runOne(state, registry, o, ctx) {
     const r = judged(state, registry, o, ctx);
     const fuel = (o.kind === 'propose' && o.size !== 'charter' && o.size !== 'amounts' ? installFuelOf(o.source) : 0) + r.fuel;
     const receipt = { digest: digestOf2(r.ending, r.reason, fuel, r.result, r.writes), ending: r.ending, fuel: base + fuel, reason: r.reason };
-    return { receipt, writes: [...r.writes, seqWrite], result: r.result, text: reasonText(r.reason) };
+    return { receipt, writes: [...r.writes, seqWrite], result: r.result, text: r.text || reasonText(r.reason) };
   }
   if (o.kind === 'install') {
     const r = registry.install(o.signer, o);
@@ -481,14 +495,15 @@ function runOne(state, registry, o, ctx) {
     const receipt = { digest: digestOf2(r.ending, r.reason, 0, r.result, r.writes), ending: r.ending, fuel: base, reason: r.reason };
     return { receipt, writes: [...r.writes, seqWrite], result: r.result, text: reasonText(r.reason) };
   }
-  const f = registry.find(o.program, o.id, 0, o.signer);
+  // acting: a version that came in as a change of the view alone runs, in an order, as the code it changed the view of (registry.find)
+  const f = registry.find(o.program, o.id, 0, o.signer, true);
   let r;
   if (f.reason !== undefined) r = refusedRun(f.reason);
   else {
     r = run(f.program, o.input, {
       version: CHAIN.era, fuel: CHAIN.callFuel, memory: CHAIN.callMemory,
       store: { get: (k) => state.get(k), scan: (p, a, n, b) => state.scan(p, a, n, b) }, // read only: the block applies the writes
-      reach: f.reach, programs: registry.resolver(o.signer), signer: o.signer, caller: o.signer, owner: f.owner,
+      reach: f.reach, programs: registry.resolver(o.signer, true), signer: o.signer, caller: o.signer, owner: f.owner,
       name: f.as, entry: o.entry === undefined ? 'main' : o.entry, allowances: o.allow, hidden: HIDDEN, numbers: f.numbers,
     });
   }

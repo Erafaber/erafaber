@@ -51,17 +51,33 @@
 // price comes back (created free), nobody is rewarded, the votes already cast count for nothing, and its
 // place is free again (the author's waiting proposals; the thing's open review). A vote of all is not
 // cancelled: it ends by itself after three days.
+//
+// A REVIEW NOBODY DECIDES ends by itself at the start of the block REVIEW.days days (the chain's) after it was
+// asked, as a vote of all ends (state "ended"): the thing stays as it is, the price comes back to the one who
+// asked (created free), the votes cast earn and count nothing, nobody is cut, and the thing may be reviewed again.
+// Its asker may still cancel it after a day.
+//
+// A RULE'S OR A SEED'S VIEW (upgrade.js): a version of a rule of all or of a seed whose view a jury changed has a
+// judgement that stands for it, and may be reviewed as a thing is, review {program: "chain.<name>"}: its jury
+// keeps it or retires it; retired, the version it replaced comes back in force (only the previous view can come
+// back: what it does is the same), and the view's jury is judged by the cut as any. Any other rule or seed: 342.
 
 import { ENDING } from './box.js';
 import { canon, parseCanon } from './canon.js';
 import { JUDGE, REVIEW } from './limits.js';
-import { CHAIN_REASON as R, KEY, THING_OWNER, IN_FORCE, RETIRED, parseName, fullName } from './registry.js';
+import { CHAIN_REASON as R, KEY, SEED_OWNER, THING_OWNER, IN_FORCE, RETIRED, parseName, fullName } from './registry.js';
 import { JKEY, RKEY, WAITING, CANCELLED, JUDGE_FUEL, eligible, drawFuel, drawSeats, jurySeed, delegateOf, proposalOf, leaveAtZero, vote as voteProposal } from './judge.js';
 import { Purse, amountsOf } from './faber.js';
+import { restoreView } from './upgrade.js';
 
 /** A review's outcome when decided, and its states after it took effect; a planted judgement's; a cancelled proposal's. */
 export const KEEP = 'keep', RETIRE = 'retire', STAYS = 'stays';
-export const DECIDED = 'decided', KEPT = 'kept', CHANGED = 'changed', RETIRED_BY_REVIEW = 'retired';
+export const DECIDED = 'decided', KEPT = 'kept', CHANGED = 'changed', RETIRED_BY_REVIEW = 'retired', ENDED = 'ended';
+const pad = (n) => { let s = '' + n; while (s.length < 12) s = '0' + s; return s; };
+/** The block a review ends at unless decided: '~revend/<h>/<n>'. */
+export const ENDS = Object.freeze({ at: (h, n) => '~revend/' + pad(h) + '/' + pad(n), of: (h) => '~revend/' + pad(h) + '/' });
+/** The key of a program's open review: a thing's by its name, a rule's or seed's by "chain.<name>" (a thing's name has no dot). */
+const openKey = (rec) => RKEY.open(rec.owner === SEED_OWNER ? fullName(SEED_OWNER, rec.name) : rec.name);
 export const ANSWERED = 'answered', UNANSWERED = 'unanswered';
 export { CANCELLED };
 
@@ -80,11 +96,14 @@ const keeps = (verdict) => verdict !== 'refuse' && verdict !== 'retire';
 /** review {program}: a new jury for the thing in force under program ("thing.<name>"). */
 export function review(state, registry, o, ctx) {
   const t = parseName(o.program);
-  if (t === null || t.owner !== THING_OWNER) return refused(R.notReviewable);
-  const named = registry.name(THING_OWNER, t.name);
-  const st = named === null ? null : registry.stateOf(THING_OWNER, named.id);
+  if (t === null || (t.owner !== THING_OWNER && t.owner !== SEED_OWNER)) return refused(R.notReviewable);
+  const named = registry.name(t.owner, t.name);
+  const st = named === null ? null : registry.stateOf(t.owner, named.id);
   if (st === null || st.state !== IN_FORCE) return refused(R.notReviewable);
-  if (state.get(RKEY.open(t.name)) !== undefined) return refused(R.reviewOpen);
+  // a rule or a seed: only a version whose view a jury changed (a judgement stands for it)
+  if (t.owner === SEED_OWNER && state.get(RKEY.stand(named.id)) === undefined) return refused(R.notReviewable);
+  const rule = t.owner === SEED_OWNER;
+  if (state.get(openKey({ name: t.name, owner: rule ? SEED_OWNER : undefined })) !== undefined) return refused(R.reviewOpen);
   const mine = num(state, RKEY.per(o.signer)), all = num(state, RKEY.count);
   if (mine >= REVIEW.per || all >= REVIEW.open) return refused(R.tooManyReviews);
   const money = amountsOf(state);
@@ -96,23 +115,28 @@ export function review(state, registry, o, ctx) {
   if (!purse.pay(o.signer, price)) return refused(R.noFunds, fuel);
   const writes = purse.writes();
   const stand = num(state, RKEY.stand(named.id)), judged = stand === 0 ? null : proposalOf(state, stand);
-  const numbers = judged === null ? [] : judged.numbers.map((d) => ({ favours: d.favours, name: d.name, value: own(st.numbers, d.name) ? st.numbers[d.name] : d.value }));
+  // a change (upgrade.js) proposes no numbers: its record carries the declarations of the version it replaced (declared)
+  const decls = judged === null ? [] : judged.change !== undefined ? judged.declared || [] : judged.numbers;
+  const numbers = decls.map((d) => ({ favours: d.favours, name: d.name, value: own(st.numbers, d.name) ? st.numbers[d.name] : d.value }));
   const n = num(state, JKEY.proposals) + 1, h = ctx.height;
   const jury = drawSeats(el.list.length > size ? jurySeed(state, ctx, writes) : '', el.list, size, true);
+  // what a later review confirms: a thing's first proposal, never a change (upgrade.js), whose copy would not be a proposal's shape
+  const origin = judged === null || judged.change !== undefined ? 0 : judged.review === true ? judged.origin : stand;
   const rec = {
-    author: o.signer, block: h, depends: judged === null ? [] : judged.depends, era: registry.record(THING_OWNER, named.id).era, id: named.id,
+    author: o.signer, block: h, depends: judged === null ? [] : judged.depends, ends: h + REVIEW.days * ctx.params.day, era: registry.record(t.owner, named.id).era, id: named.id,
     judges: stand, jury: jury.map((v) => ({ drawn: h, validator: v })), name: t.name, numbers,
-    origin: judged === null ? 0 : judged.review === true ? judged.origin : stand, price, review: true, reward: money.vote,
+    origin, price, review: true, reward: money.vote,
     state: WAITING, thingAuthor: st.author,
   };
+  if (rule) rec.owner = SEED_OWNER;
   for (const v of jury) writes.push([JKEY.waiting(v, n), canon(n)]);
-  writes.push([JKEY.proposals, canon(n)], [JKEY.proposal(n), canon(rec)], [RKEY.open(t.name), canon(n)], [RKEY.per(o.signer), canon(mine + 1)], [RKEY.count, canon(all + 1)]);
-  return done({ jury, name: fullName(THING_OWNER, t.name), price, proposal: n }, writes, fuel);
+  writes.push([JKEY.proposals, canon(n)], [JKEY.proposal(n), canon(rec)], [openKey(rec), canon(n)], [RKEY.per(o.signer), canon(mine + 1)], [RKEY.count, canon(all + 1)], [ENDS.at(rec.ends, n), '1']);
+  return done({ jury, name: fullName(t.owner, t.name), price, proposal: n }, writes, fuel);
 }
 
 /** The writes that close a review's place: the thing's open review, the asker's count, the count in all. */
 function closeReview(state, rec) {
-  return [[RKEY.open(rec.name), null], count(RKEY.per(rec.author), num(state, RKEY.per(rec.author)) - 1), count(RKEY.count, num(state, RKEY.count) - 1)];
+  return [[openKey(rec), null], count(RKEY.per(rec.author), num(state, RKEY.per(rec.author)) - 1), count(RKEY.count, num(state, RKEY.count) - 1)];
 }
 
 /** cancel {proposal}: a waiting proposal of a new thing, or a review, a day after its block, by its author: the price back, nothing rewarded. */
@@ -237,12 +261,15 @@ function confirm(state, origin, outcome, writes) {
 function conclude(state, registry, n, h) {
   const rec = proposalOf(state, n), A = amountsOf(state), purse = new Purse(state);
   const writes = [[RKEY.due(h, n), null], ...closeReview(state, rec)];
-  const st = registry.stateOf(THING_OWNER, rec.id);
-  const live = st !== null && st.state === IN_FORCE; // still in force (no new version replaced it meanwhile)
+  const owner = rec.owner === undefined ? THING_OWNER : rec.owner, named = registry.name(owner, rec.name);
+  const st = registry.stateOf(owner, rec.id);
+  // still in force (no new version replaced it meanwhile; a rule's: still the version its name runs)
+  const live = st !== null && st.state === IN_FORCE && (owner === THING_OWNER || (named !== null && named.id === rec.id));
   let side = null;
   if (rec.outcome === RETIRE) {
     side = RETIRE; rec.state = RETIRED_BY_REVIEW;
-    if (live) writes.push([KEY.state(THING_OWNER, rec.id), canon({ ...st, state: RETIRED })]);
+    // a rule's or seed's view version: retired, the version it replaced back in force (upgrade.js)
+    if (live) writes.push(...(owner === THING_OWNER ? [[KEY.state(THING_OWNER, rec.id), canon({ ...st, state: RETIRED })]] : restoreView(registry, rec.name, rec.id)));
     purse.refund(rec.author, rec.price);
   } else if (rec.outcome === KEEP) {
     side = KEEP;
@@ -251,7 +278,7 @@ function conclude(state, registry, n, h) {
     rec.state = changed ? CHANGED : KEPT;
     if (changed) {
       purse.refund(rec.author, rec.price);
-      if (live) writes.push([KEY.state(THING_OWNER, rec.id), canon({ ...st, numbers: asRecord(rec.approved) })]);
+      if (live) writes.push([KEY.state(owner, rec.id), canon({ ...st, numbers: asRecord(rec.approved) })]);
     }
     if (live) writes.push([RKEY.stand(rec.id), canon(n)]);
   } else rec.state = STAYS;
@@ -286,6 +313,13 @@ export function reviewStart(state, registry, h) {
     if (batch.length === 0) break;
     for (const k of batch) state.apply(conclude(state, registry, Number(k.slice(prefix.length)), h));
   }
+  // the reviews nobody decided in REVIEW.days days end: the price back, nothing else
+  const ends = ENDS.of(h);
+  for (;;) {
+    const batch = state.scan(ends, null, 64);
+    if (batch.length === 0) break;
+    for (const k of batch) state.apply(expire(state, Number(k.slice(ends.length)), h, k));
+  }
   const t = state.get(RKEY.plants);
   if (t === undefined) return;
   const open = parseCanon(t), keep = [];
@@ -296,6 +330,22 @@ export function reviewStart(state, registry, h) {
     state.apply(sortWrites([[JKEY.waiting(rec.jury[0].validator, p.n), null], [JKEY.proposal(p.n), canon(rec)]]));
   }
   if (keep.length !== open.length) state.apply([[RKEY.plants, keep.length ? canon(keep) : null]]);
+}
+
+/**
+ * The writes of review n reaching its end at the start of block h (key k): when still waiting, it ends: the thing
+ * as it is, the price back to the one who asked, the votes cast earning and counting nothing, nobody cut, its
+ * place free. A review decided or cancelled before only loses its key.
+ */
+function expire(state, n, h, k) {
+  const rec = proposalOf(state, n), writes = [[k, null]];
+  if (rec.state !== WAITING) return writes;
+  const purse = new Purse(state);
+  purse.refund(rec.author, rec.price);
+  for (const s of rec.jury) { const w = JKEY.waiting(s.validator, n); if (state.get(w) !== undefined) writes.push([w, null]); }
+  rec.state = ENDED; rec.ended = h; // no `decided`: a vote in this block is refused 321 as after any end
+  writes.push(...closeReview(state, rec), ...purse.writes(), [JKEY.proposal(n), canon(rec)]);
+  return sortWrites(writes);
 }
 
 /** The open review of thing.<name> (its proposal number), or 0. */

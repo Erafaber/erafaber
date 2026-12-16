@@ -38,8 +38,8 @@
 // (Purse.reward).
 //
 // THE CHAIN'S RECORDS (under "~", hidden from every program):
-//   ~fabt            {created, cut, deposit, destroyed, free, locked}: everything created, cut and
-//                    destroyed, and the sum of each kind held
+//   ~fabt            {created, cut, deposit, destroyed, earned, free, locked}: everything created, cut and
+//                    destroyed, the sum of each kind held, and what the World has earned (below)
 //   ~fab/<p>         {earned, judged, freed?, cuts?, lost?, last?}: present once p had its starting amount;
 //                    what its votes earned; judged, its valid votes counted in concluded judgements less
 //                    those a review found wrong (what frees the starting amount); freed: true once the
@@ -49,6 +49,11 @@
 //   ~amounts         the amounts in force (AMOUNT_NAMES and version); absent: FIRST, version 0
 // THE INVARIANT, at every block: created - destroyed - cut = free + locked + deposit (the sums of every
 // participant's keys) and each sum is ~fabt's.
+// WHAT THE WORLD HAS EARNED (the maintainer, 2026-12-16), ~fabt.earned: everything the chain created as rewards
+// and refunds less everything it destroyed (prices) and cut, = created - destroyed - cut - the starting amounts
+// created. A deposit, a withdrawal, a transfer, a starting amount created or freed do not move it. A proposal or
+// a review costs nothing while it is under `young` (Purse.priceOf); a paid one lowers it by its price and each
+// valid vote raises it by its reward, so once reached it hovers at `young`.
 
 import { canon, parseCanon, isRecord, hasFields } from './canon.js';
 import { programId, seed } from './registry.js';
@@ -200,7 +205,7 @@ export function depositWeight(state, p, amounts) {
 /** What the chain holds of $FABER: {created, destroyed, cut, total (created - destroyed - cut), free, locked, deposit}. */
 export function supplyOf(state) {
   const t = recOf(state, FKEY.totals) || ZERO_TOTALS;
-  return { created: t.created, destroyed: t.destroyed, cut: t.cut, total: t.created - t.destroyed - t.cut, free: t.free, locked: t.locked, deposit: t.deposit };
+  return { created: t.created, destroyed: t.destroyed, cut: t.cut, total: t.created - t.destroyed - t.cut, free: t.free, locked: t.locked, deposit: t.deposit, earned: t.earned || 0 };
 }
 
 /** The cuts of p's votes: {count, amount, last: {amount, block, proposal, by} | null}. */
@@ -228,7 +233,7 @@ export function balanceOf(state, p) {
 
 // ---------------------------------------------------------------- the narrow door
 
-const ZERO_TOTALS = Object.freeze({ created: 0, cut: 0, deposit: 0, destroyed: 0, free: 0, locked: 0 });
+const ZERO_TOTALS = Object.freeze({ created: 0, cut: 0, deposit: 0, destroyed: 0, earned: 0, free: 0, locked: 0 });
 
 /**
  * The chain's changes of $FABER in one order (or one start of a block): reads the state, keeps its own
@@ -249,7 +254,7 @@ export class Purse {
   int(k) { const v = this.#read(k); return v === null ? 0 : v; }
   #add(k, n) { if (n !== 0) this.#write(k, this.int(k) + n); }
   #count(change) {
-    const t = { ...(this.#read(FKEY.totals) || ZERO_TOTALS) };
+    const t = { ...ZERO_TOTALS, ...(this.#read(FKEY.totals) || {}) };
     for (const k of Object.keys(change)) t[k] += change[k];
     this.#write(FKEY.totals, t);
   }
@@ -265,12 +270,12 @@ export class Purse {
     if (amounts.start > 0) { this.#add(freed ? FKEY.free(p) : FKEY.locked(p), amounts.start); this.#count({ created: amounts.start, [freed ? 'free' : 'locked']: amounts.start }); }
     return true;
   }
-  /** The free $FABER in existence now (the sum of every free amount). */
-  freeHeld() { return (this.#read(FKEY.totals) || ZERO_TOTALS).free; }
-  /** What a proposal (or a review) of full price `price` costs now: nothing while the free $FABER in existence is under amounts.young. */
-  priceOf(price, amounts) { return this.freeHeld() < amounts.young ? 0 : price; }
+  /** What the World has earned now: the rewards and refunds created less the prices destroyed and the cuts (the top of this file). */
+  earned() { const t = this.#read(FKEY.totals); return t === null || t.earned === undefined ? 0 : t.earned; }
+  /** What a proposal (or a review) of full price `price` costs now: nothing while what the World has earned is under amounts.young. */
+  priceOf(price, amounts) { return this.earned() < amounts.young ? 0 : price; }
   /** n created free for p: a review's price given back, or a cancelled proposal's. */
-  refund(p, n) { if (n > 0) { this.#add(FKEY.free(p), n); this.#count({ created: n, free: n }); } }
+  refund(p, n) { if (n > 0) { this.#add(FKEY.free(p), n); this.#count({ created: n, earned: n, free: n }); } }
   /**
    * The cut of one wrong vote of p: n of its deposit (what is there, when less; its part asked back
    * included, which shrinks to what is left), from the part that came from the locked amount first, taken
@@ -289,7 +294,7 @@ export class Purse {
       if (left > 0) this.#write(FKEY.out(p), left);
       else { const due = this.int(FKEY.due(p)); this.#write(FKEY.out(p), 0); this.#write(FKEY.due(p), 0); this.#write(FKEY.payAt(due, p), 0); }
     }
-    this.#count({ deposit: -take, cut: take });
+    this.#count({ deposit: -take, cut: take, earned: -take });
     return take;
   }
   /** One valid vote of p found wrong by a review: it no longer counts towards freeing the starting amount (a freed one stays free). */
@@ -300,12 +305,12 @@ export class Purse {
   /** The price n, destroyed from p's free amount: false (nothing taken) when p has less. */
   pay(p, n) {
     if (this.int(FKEY.free(p)) < n) return false;
-    if (n > 0) { this.#add(FKEY.free(p), -n); this.#count({ destroyed: n, free: -n }); }
+    if (n > 0) { this.#add(FKEY.free(p), -n); this.#count({ destroyed: n, earned: -n, free: -n }); }
     return true;
   }
   /** The reward n of one valid vote of p in a concluded judgement, created free; the vote counted, and the starting amount freed at amounts.judgements. */
   reward(p, n, amounts) {
-    if (n > 0) { this.#add(FKEY.free(p), n); this.#count({ created: n, free: n }); }
+    if (n > 0) { this.#add(FKEY.free(p), n); this.#count({ created: n, earned: n, free: n }); }
     const w = { ...(this.#read(FKEY.who(p)) || { earned: 0, judged: 0 }) };
     w.earned += n; w.judged += 1;
     if (w.freed !== true && w.judged >= amounts.judgements) {

@@ -1,0 +1,7 @@
+{
+ "height": 14,
+ "hash": "c04d31bbdfecc19effe1c8e223c32faf57d1109237c2e8896dbeefb2b8cd8806",
+ "state": "8075f8e5fdfc0efdef5bff8b92badca1a9bce6a02447b0426fb9efbdb293afb3",
+ "heads": "cbc5d0beb3a4199f1d72a52831417e0b9c0309e3f925aa7124ade83ca28d29b2",
+ "note": "the head of upgrade-scenario.js, and the hash of the heads of the blocks the three nodes ran: the same in Node, Chromium and Firefox"
+}

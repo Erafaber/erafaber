@@ -70,6 +70,8 @@ whole run. A name, version or entry that does not resolve is a fault (211), or t
 ENTRIES. `view fn view(state) { return {shape: "box", size: read("size/x")}; }`: a reading entry.
 One that can reach write, delete or consume through any of its functions is refused when compiled
 (112); its calls may go only to other reading entries (else a fault, 210). Every entry has one parameter.
+A change of the view alone (CHAIN.md) may differ only in `view fn` bodies and functions only views call, never in what an entry runs;
+an order, and a program it runs that calls that view, still gets the view before: the new one is only what is drawn (node.view).
 WHO, AND WHAT IS ALLOWED. signer(): the participant who signed the order, the same at every depth.
 caller(): who called this program: the signer when the order did, else the calling program's name
 (on the chain "<owner>.<name>", with a dot, which a participant never has; nothing can forge it);

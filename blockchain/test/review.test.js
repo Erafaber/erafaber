@@ -83,20 +83,24 @@ test('the cut of a deposit: what is there when less, the locked part first, the 
   const g = (k) => st.get(k);
   assert.deepEqual([g(FKEY.deposit(p)), g(FKEY.dlocked(p)), g(FKEY.out(p)), g(FKEY.due(p)), g(FKEY.payAt(9, p))], ['80', '50', '80', '9', '1'], 'the locked part first; asked back 95 of 80 left: 80');
   assert.deepEqual(JSON.parse(g(FKEY.who(p))), { cuts: 1, earned: 0, judged: 3, last: { amount: 20, block: 3, by: 7, proposal: 2 }, lost: 20 });
-  assert.deepEqual(supplyOf(st), { created: 100, destroyed: 0, cut: 20, total: 80, free: 0, locked: 0, deposit: 80 });
+  // a cut lowers what the World has earned (delivery chain-upgrades, 0a)
+  assert.deepEqual(supplyOf(st), { created: 100, destroyed: 0, cut: 20, total: 80, free: 0, locked: 0, deposit: 80, earned: -20 });
   purse = new Purse(st);
   assert.equal(purse.cut(p, 500, { block: 4, by: 8, proposal: 5 }), 80, 'more than there is: what is there');
   st.apply(purse.writes());
   assert.deepEqual([g(FKEY.deposit(p)), g(FKEY.dlocked(p)), g(FKEY.out(p)), g(FKEY.due(p)), g(FKEY.payAt(9, p))], [undefined, undefined, undefined, undefined, undefined], 'nothing left: no withdrawal waits');
-  assert.deepEqual(supplyOf(st), { created: 100, destroyed: 0, cut: 100, total: 0, free: 0, locked: 0, deposit: 0 });
+  assert.deepEqual(supplyOf(st), { created: 100, destroyed: 0, cut: 100, total: 0, free: 0, locked: 0, deposit: 0, earned: -100 });
   purse = new Purse(st);
   assert.equal(purse.cut(p, 20, { block: 5, by: 9, proposal: 6 }), 0, 'an empty deposit: a cut of nothing, counted');
   st.apply(purse.writes());
   assert.equal(JSON.parse(g(FKEY.who(p))).cuts, 3);
-  // the price: nothing while the free $FABER in existence is under young
+  // the price: nothing while what the World has earned is under young (delivery chain-upgrades: not the free $FABER in existence)
   const y = new StateStore();
-  y.apply([[FKEY.totals, canon({ created: 999, cut: 0, deposit: 0, destroyed: 0, free: 999, locked: 0 })]]);
+  y.apply([[FKEY.totals, canon({ created: 999, cut: 0, deposit: 0, destroyed: 0, earned: 999, free: 999, locked: 0 })]]);
   assert.deepEqual([new Purse(y).priceOf(30, FIRST), new Purse(y).priceOf(30, { ...FIRST, young: 999 }), new Purse(y).priceOf(30, { ...FIRST, young: 0 })], [0, 30, 30]);
+  const z = new StateStore(); // 999 free, all of it from starting amounts: nothing earned, young
+  z.apply([[FKEY.totals, canon({ created: 999, cut: 0, deposit: 0, destroyed: 0, earned: 0, free: 999, locked: 0 })]]);
+  assert.deepEqual([new Purse(z).priceOf(30, { ...FIRST, young: 999 }), new Purse(z).priceOf(30, { ...FIRST, young: 1 })], [0, 0]);
 });
 
 test('a thing a review retired is refused by name, by id and to a program that calls it (217), and its versions say retired; a later review of it is refused 342', { timeout: 120000 }, async () => {

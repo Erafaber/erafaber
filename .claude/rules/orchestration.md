@@ -203,6 +203,23 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     probe of the failing part would do, Chromium 60 s, the final 96 s), 5.2 min of Edit calls,
     and an 83 s `sed`/`grep` to print one README line (Read with `offset` is instant).
     `agent.test.js` measured again after the run: 16.3 s, 27 of 27 pass, so its 60 s bound fits.
+    The `chain-upgrades` build (46.5 min wall, 19.4 in tools, 27.2 thinking, no full suite,
+    7 partial `node --test` runs, 73 s) lost about 10.5 min to one final call: #178 started
+    `engines.mjs --no-price` in a `( ... & )` subshell beside `verify --only` (scenarios ended
+    in 64 s, `engines.mjs` in 96 s, by their logs), yet the call ran 601 s into the Bash limit,
+    most likely a `pgrep -f` wait that matched its own command line; #184 then slept 120 s to
+    read the logs. The parallel form is now written out exactly in the builder and fixer roles
+    (`&`, bare `wait`, no subshell, no `pgrep`, no `sleep`). Edit calls cost 5.6 min. Its
+    verifiers reuse #178's logs: `engines.mjs` gave every recorded head in Node, Chromium and
+    Firefox, including `upgrades`; `chain-box`, `chain-money` and `chain-agent` failed checks
+    whose expected genesis grant the delivery changed (scenario writer's to update), and are
+    rerun only after that update, once, in one `--only` call. Its fixer then ran the whole
+    `blockchain/test/*.test.js` (206 s, the full `npm run test:chain` the launching session runs
+    again) where its touched files and `engines.mjs` were the check; `agent-times.mjs` had
+    counted that as a part run, and now reports it as `npm run test:chain (all)` and tags a
+    call that hit the Bash limit `[LIMIT]` and one that sleeps or polls `[POLL]`. The scenario
+    writer's 7 `--only` runs (2m44s) and the reviewers' 16 min of thinking with 30 s of tools
+    cost no repeated check.
     Tests of logic that depends on time use simulated
     time (`test/lib/sim-*.js`); real time belongs to the verification scenarios that need a real
     network, browser or process.

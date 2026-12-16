@@ -62,6 +62,11 @@ import { CHAIN_REASON as R, ERAS, HIDDEN, SEED_OWNER, isLocalName, namesHidden, 
 import { JKEY, VOID, delegateOf, held, proposalOf, leaveBelow } from './judge.js';
 import { Purse, amountsOf, amountsWrite, payBackDue, writesCurrency } from './faber.js';
 import { reviewStart } from './review.js';
+import { SAME, upgradeCheck, casesWrite, casesOf } from './upgrade.js';
+// Improving what exists (upgrade.js, a chain with $FABER): a proposal of a new version of a rule (a seed too) marked
+// change "same", with cases, is checked by every node when it is proposed, before its vote; it keeps whether the rule
+// runs at every block, and is void at its block if the version it was checked against is no longer the one in
+// force. On a chain with $FABER a rule placed by a vote keeps its proposer, and the name its inventor.
 
 /**
  * The states of a vote of all; and VOID (judge.js): approved, but at its block the registry no longer
@@ -181,7 +186,8 @@ export function proposeAll(state, registry, o, ctx) {
     const c = compile(o.source, o.era);
     if (!c.ok) return refused(c.reason);
     id = programId(o.era, d.reach, o.source);
-    const why = registry.ruleCheck(id, o.name);
+    // a change (same behaviour) is of a program new to the registry
+    const why = o.change !== undefined ? (registry.stateOf(SEED_OWNER, id) !== null ? R.alreadyInstalled : 0) : registry.ruleCheck(id, o.name);
     if (why) return refused(why);
     // one name a program, also while votes are open or approved and waiting (at most RULES.open reads):
     // two names of one id would both come into force, and replacing one would retire the other's id
@@ -195,9 +201,10 @@ export function proposeAll(state, registry, o, ctx) {
       depends.push({ id: x.id, name: full });
     }
     name = o.name;
-    every = o.every === true;
     const named = registry.name(SEED_OWNER, name);
     replaces = named === null ? null : named.id;
+    // same behaviour: it runs at every block exactly when the version in force does
+    every = o.change !== undefined ? named !== null && (registry.stateOf(SEED_OWNER, named.id) || {}).every === true : o.every === true;
     writes.push(...registry.ruleRecordWrites(id, o.era, d.reach, o.source));
   } else name = o.size === AMOUNTS ? AMOUNTS : CHARTER;
   if (state.get(AKEY.vote(name)) !== undefined) return refused(R.voteOpen);
@@ -211,11 +218,20 @@ export function proposeAll(state, registry, o, ctx) {
     if (!slots.has(name) && slots.size >= RULES.every) return refused(R.tooManyEvery);
   }
   const n = num(state, JKEY.proposals) + 1, ends = h + P.vote;
+  // same behaviour: the cases run on both versions by every node, the last check before the price (its work paid by the order)
+  let up = null;
+  if (o.size === 'rule' && o.change !== undefined) {
+    up = upgradeCheck(registry, SEED_OWNER, o, declareReach(o.reach).reach, compile(o.source, o.era).program);
+    if (up.reason !== undefined) return { ending: ENDING.refused, reason: up.reason, result: up.result, writes: [], fuel: fuel + up.fuel, text: up.text };
+    fuel += up.fuel;
+    writes.push(casesWrite(n, o.cases, up.results));
+  }
   const rec = { author: o.signer, block: h, electorate: ctx.active, ends, name, no: 0, size: o.size, state: OPEN, yes: 0 };
+  if (up !== null) { rec.change = SAME; rec.checked = up.checked; }
   if (P.faber) {
     // the price of a jury of three (nothing while the World is young), destroyed; the ballots earn nothing
     const purse = new Purse(state), A = amountsOf(state), price = purse.priceOf(A.seat * JUDGE.jury, A);
-    if (!purse.pay(o.signer, price)) return refused(R.noFunds);
+    if (!purse.pay(o.signer, price)) return { ...refused(R.noFunds), fuel };
     writes.push(...purse.writes());
     rec.price = price;
   }
@@ -305,11 +321,12 @@ export function blockStart(state, registry, params, h) {
         } else if (rec.size === AMOUNTS) {
           // and every validator whose weight the new smallest deposit makes 0 leaves the list (its seats stay)
           writes.push(amountsWrite(state, rec.amounts), ...leaveBelow(state, rec.amounts));
-        } else if (registry.ruleCheck(rec.id, rec.name) !== 0) {
-          // the program is meanwhile under another name, in force, or retired: nothing to place (never a throw)
+        } else if (registry.ruleCheck(rec.id, rec.name) !== 0 || (rec.change !== undefined && ((registry.name(SEED_OWNER, rec.name) || {}).id !== rec.replaces || registry.stateOf(SEED_OWNER, rec.id) !== null))) {
+          // the program is meanwhile under another name, in force, or retired: nothing to place (never a throw); a
+          // same-behaviour version, also when the version it was checked against is no longer the one in force
           rec.state = VOID;
         } else {
-          writes.push(...registry.placeRule(rec.id, rec.name, rec.every === true));
+          writes.push(...registry.placeRule(rec.id, rec.name, rec.every === true, params.faber ? rec.author : null));
           const ev = everyOf(state).filter((x) => x !== rec.name);
           if (rec.every === true) ev.push(rec.name);
           ev.sort(byName);
@@ -332,11 +349,11 @@ export function blockStart(state, registry, params, h) {
   // the rules that run by themselves
   const ran = [];
   for (const name of everyOf(state)) {
-    const f = registry.find(fullName(SEED_OWNER, name), null, 0, SEED_OWNER);
+    const f = registry.find(fullName(SEED_OWNER, name), null, 0, SEED_OWNER, true); // acting (registry.find): a view change never changes what a rule writes
     const r = run(f.program, canon({ height: h }), {
       version: 2, fuel: RULES.share, memory: LIMITS_V2.memory,
       store: { get: (k) => state.get(k), scan: (p, a, n, b) => state.scan(p, a, n, b) },
-      reach: f.reach, programs: registry.resolver(SEED_OWNER), signer: SEED_OWNER, caller: SEED_OWNER, owner: f.owner,
+      reach: f.reach, programs: registry.resolver(SEED_OWNER, true), signer: SEED_OWNER, caller: SEED_OWNER, owner: f.owner,
       name: f.as, entry: 'main', hidden: HIDDEN,
     });
     if (r.ending === ENDING.ok) state.apply(r.writes);
@@ -403,6 +420,8 @@ function describe(state, registry, rec, n) {
     const old = registry.record(SEED_OWNER, rec.replaces), st = registry.stateOf(SEED_OWNER, rec.replaces);
     out.replaces = { id: rec.replaces, source: old.source, reach: old.reach, every: st !== null && st.every === true };
   }
+  // same behaviour (upgrade.js): checked by every node; the cases with both versions' results and fuel
+  if (rec.change !== undefined) { out.change = rec.change; out.cases = casesOf(state, n, rec); }
   return out;
 }
 

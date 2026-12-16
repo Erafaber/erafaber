@@ -25,6 +25,7 @@
     { "id": "chain-agent", "title": "Blockchain: the validator agent; a node, an AI with no tools behind judge(), a vote-only key, limits and silence (docs/DESIGN.md, The validator is an agent of its own)", "dependsOn": ["chain-validators"], "passes": true },
     { "id": "chain-rules", "title": "Blockchain: a rule of all; the vote of the active lands, the delay, activation; rules called at every block; the charter in the registry (blockchain/CONTRACT.md, delivery 5)", "dependsOn": ["chain-agent"], "passes": true },
     { "id": "chain-faber", "title": "Blockchain: $FABER; balances, the reward of a vote, the price of a proposal, deposits, the draw by deposit, the locked starting amount, the amounts as a rule of all (blockchain/CONTRACT.md, delivery 6, first half; review, the cut and planted proposals are chain-review)", "dependsOn": ["chain-rules"], "passes": true },
-    { "id": "chain-review", "title": "Blockchain: review; a new jury for a program in force, the cut for a wrong vote, planted proposals; proposals free while the World is young (blockchain/CONTRACT.md, delivery 6, second half)", "dependsOn": ["chain-faber"], "passes": true }
+    { "id": "chain-review", "title": "Blockchain: review; a new jury for a program in force, the cut for a wrong vote, planted proposals; proposals free while the World is young (blockchain/CONTRACT.md, delivery 6, second half)", "dependsOn": ["chain-faber"], "passes": true },
+    { "id": "chain-upgrades", "title": "Blockchain: improving what exists; a same-behaviour proposal checked by every node on its test cases, a change of the view alone judged by three (blockchain/CONTRACT.md, The chain, A new version)", "dependsOn": ["chain-review"], "passes": true }
   ]
 }

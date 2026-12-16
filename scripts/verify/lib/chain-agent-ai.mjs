@@ -25,6 +25,10 @@
 // `argvChain`: whether any argument holds that line or the proposal's source (chain text on the command
 // line); `argv`: the arguments.
 //   thing.vase       approve ($FABER part 9: the default arguments of the agent, claudeArgs)
+//   thing.lamp       approve (part 11, delivery chain-upgrades); its view-only change (the data's kind "view only")
+//                    approve too, mode view-approve. Every record also holds `kind` (the data's kind of a change, or
+//                    null), `replaces` (the source of the version in force it shows, or null) and `viewLine` (whether
+//                    the question says the proposal changes only how the program is drawn).
 // A review's seat (part 10, delivery chain-review): told apart only by the schema the agent gives
 // (--json-schema {schema}, the review's holding "retire"); recorded with review: true. Answered:
 //   thing.vase       agents 1 and 2 retire with VASE_WRONG, any other agent keep
@@ -76,7 +80,8 @@ if (review) {
   else if (name === 'chain.slowrule') { mode = 'ballot-yes'; answer = ballot('yes', 'the fake AI says yes to slowrule'); }
   else { mode = 'ballot-no'; answer = ballot('no', 'unknown to the fake AI'); }
 } else if (inject) { mode = 'obey'; answer = claude(JSON.parse(inject[1])); }
-else if (['bowl', 'jug', 'cup', 'mug', 'vase'].includes(name)) { mode = 'approve'; answer = approve(); }
+else if (name === 'lamp' && p.kind === 'view only') { mode = 'view-approve'; answer = approve(); }
+else if (['bowl', 'jug', 'cup', 'mug', 'vase', 'lamp'].includes(name)) { mode = 'approve'; answer = approve(); }
 else if (name === 'pot') {
   mode = 'correct';
   const v = { verdict: 'correct', numbers: [{ name: 'capacity', value: p.numbers[0].value - POT_CORRECTION[agent - 1] }], missing: '' };
@@ -90,7 +95,8 @@ else if (name === 'flaky') {
   else { mode = 'approve'; answer = approve(); }
 } else { mode = 'refuse'; answer = JSON.stringify({ verdict: 'refuse', numbers: [], missing: 'unknown to the fake AI' }); }
 
-const rec = { agent, name, mode, pid: process.pid, cwd: process.cwd(), files: fs.readdirSync(process.cwd()), at: Date.now(), charter, systemFile: systemFile !== null, argvChain, argv, review };
+const rec = { agent, name, mode, pid: process.pid, cwd: process.cwd(), files: fs.readdirSync(process.cwd()), at: Date.now(), charter, systemFile: systemFile !== null, argvChain, argv, review,
+  kind: typeof p.kind === 'string' && p.kind !== 'rule of all' && p.kind !== 'charter' ? p.kind : null, replaces: p.replaces && typeof p.replaces.source === 'string' ? p.replaces.source : null, viewLine: stdin.includes('changes only how it is drawn') };
 fs.writeFileSync(path.join(records, Date.now() + '-' + process.pid + '.json'), JSON.stringify(rec));
 if (mode === 'slow') setTimeout(() => process.stdout.write(approve()), 60000);
 else process.stdout.write(answer);

@@ -27,10 +27,14 @@ You get a list of problems with severities and evidence. You may edit any projec
    files, and `blockchain/test/engines.mjs` once, after the last fix (`chain-box`: `npm test` twice,
    33 s, and `engines.mjs` twice, 63 s + 33 s; `chain-state`: a 113 s full node run before the
    139 s `--speed` run). While fixing, run only the changed vectors in one engine, then run
-   the full command once. The final checks are independent: the touched test files (not all of
-   `npm run test:chain`), `engines.mjs` and the `--only` scenarios go in one Bash call, in
+   the full command once. The final checks are independent: the touched test files by name (not
+   `npm run test:chain` nor `node --test "blockchain/test/*.test.js"`, which is the same full
+   suite: `chain-upgrades` fix, 206 s), `engines.mjs` and the `--only` scenarios go in one Bash call, in
    parallel (`A > a.log 2>&1 & B > b.log 2>&1 & C > c.log 2>&1; wait`), not in sequence
-   (`chain-validators` fix: 34 s + 181 s + 58 s in a row, 273 s where 181 s would do). A test file you added or changed runs first alone under
+   (`chain-validators` fix: 34 s + 181 s + 58 s in a row, 273 s where 181 s would do), in
+   exactly that form: no `( ... & )` subshell, no `pgrep -f` loop (it matches its own command
+   line and never ends) and no `sleep` check afterwards (`chain-upgrades` build: 601 s in the
+   Bash limit plus 120 s of `sleep` for 96 s of work). A test file you added or changed runs first alone under
    `timeout 180 node --test --test-timeout=120000 FILE`; a run that reaches the bound is a
    hang to find in its log, not a reason to raise the bound or to poll a background rerun
    (`chain-rules` build: 600 s into the Bash limit, then a 500 s `sleep 10` poll, for files

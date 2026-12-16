@@ -100,12 +100,12 @@ export async function runDemo({ ai = false, out = (l) => process.stdout.write(l 
     for (let i = 1; i <= 3; i++) await chain.send(await signDelegation(lands[i], agents[i - 1].request));
     await chain.block();
     out('lands 1, 2 and 3 delegated their votes to their agents\' keys: ' + agents.map((a) => a.status().state).join(', '));
-    const young = (await node.supply()).free;
+    const young = (await node.supply()).earned; // what the World has earned (faber.js): rewards and refunds less prices and cuts
     await send(lands[0], POT);
     await chain.block();
     const n = (await node.proposalsBy(lands[0].pub))[0], q = await node.proposal(n);
     out('land 0 proposes thing.pot, a clay pot: capacity ' + POT.numbers[0].value + ' litres (a higher capacity favours its author); proposal ' + n + ', a jury of ' + q.jury.length + ' drawn');
-    out('  it costs land 0 ' + q.price + ' $FABER: the World is young (free $FABER in existence ' + young + ', under ' + A.young + '); each vote will earn ' + q.reward);
+    out('  it costs land 0 ' + q.price + ' $FABER: the World is young (what it has earned, ' + young + ', under ' + A.young + '); each vote will earn ' + q.reward);
     let p = q;
     await until(async () => { p = await votes(n); return p.state !== 'waiting'; });
     if (p.state === 'waiting') { out('outcome: no decision after ' + blocks + ' blocks'); return { state: p.state }; }
