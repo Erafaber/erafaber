@@ -35,4 +35,6 @@ export const LIMITS_V2 = Object.freeze({
   string: 1048576, // characters of a string the box makes (join, slice)
   reach: 32, // patterns in each list of a declaration of reach (read, write)
   target: 256, // characters of the name of a call: name, @version, :entry
+  allowances: 16, // allowances a run is given (the signer's, in the order): program, thing, amount
+  thing: 256, // characters of the name of a thing in an allowance
 });

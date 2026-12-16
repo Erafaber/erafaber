@@ -33,7 +33,7 @@ const BUILTINS = dict();
 BUILTINS.len = [OP.LEN, 1]; BUILTINS.push = [OP.PUSH, 2]; BUILTINS.has = [OP.HAS, 2];
 BUILTINS.get = [OP.GET, 3]; BUILTINS.keys = [OP.KEYS, 1]; BUILTINS.list = [OP.LIST, 2];
 BUILTINS.min = [OP.MIN, 2]; BUILTINS.max = [OP.MAX, 2]; BUILTINS.abs = [OP.ABS, 1];
-/** The built-ins of version 2: those of version 1 (len also of a string) and twelve more. */
+/** The built-ins of version 2: those of version 1 (len also of a string) and sixteen more. */
 const BUILTINS_V2 = dict();
 for (const k of ['push', 'has', 'get', 'keys', 'list', 'min', 'max', 'abs']) BUILTINS_V2[k] = BUILTINS[k];
 BUILTINS_V2.len = [OP.LENS, 1];
@@ -41,9 +41,11 @@ BUILTINS_V2.read = [OP.READ, 1]; BUILTINS_V2.write = [OP.WRITE, 2]; BUILTINS_V2.
 BUILTINS_V2.scan = [OP.SCAN, 3]; BUILTINS_V2.call = [OP.XCALL, 2]; BUILTINS_V2.attempt = [OP.XTRY, 2];
 BUILTINS_V2.fail = [OP.FAIL, 1]; BUILTINS_V2.join = [OP.JOIN, 2]; BUILTINS_V2.slice = [OP.SLICE, 3];
 BUILTINS_V2.compare = [OP.COMPARE, 2]; BUILTINS_V2.sort = [OP.SORT, 1];
-/** The built-ins that change the store: none may be reached from a reading entry. */
+BUILTINS_V2.signer = [OP.SIGNER, 0]; BUILTINS_V2.caller = [OP.CALLER, 0];
+BUILTINS_V2.allowance = [OP.ALLOWANCE, 1]; BUILTINS_V2.consume = [OP.CONSUME, 2];
+/** The built-ins that change the store or the signer's allowances: none may be reached from a reading entry. */
 const WRITES = dict();
-WRITES[OP.WRITE] = true; WRITES[OP.DELETE] = true;
+WRITES[OP.WRITE] = true; WRITES[OP.DELETE] = true; WRITES[OP.CONSUME] = true;
 
 // ---------------------------------------------------------------- tokens
 
@@ -755,7 +757,7 @@ function generate(fns, BUILTINS, version) {
     add(writeLines, cur.writes);
   }
 
-  // A reading entry may not reach write or delete through any function it calls (functions are
+  // A reading entry may not reach write, delete or consume through any function it calls (functions are
   // not values, so what a function can call is known here); a call of another program is checked
   // when it runs (fault readOnly when its entry is not a reading one).
   for (let i = 0; i < fns.length; i++) {
@@ -766,7 +768,7 @@ function generate(fns, BUILTINS, version) {
     while (stack.length) {
       const f = stack[stack.length - 1];
       drop(stack);
-      if (writeLines[f]) throw new CompileError(VIEW_WRITES, "the reading entry '" + fns[i].name + "' reaches write or delete (in '" + fns[f].name + "')", writeLines[f]);
+      if (writeLines[f]) throw new CompileError(VIEW_WRITES, "the reading entry '" + fns[i].name + "' reaches write, delete or consume (in '" + fns[f].name + "')", writeLines[f]);
       for (let k = 0; k < calls[f].length; k++) { const g = calls[f][k]; if (!seen[g]) { seen[g] = 1; add(stack, g); } }
     }
   }

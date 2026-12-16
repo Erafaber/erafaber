@@ -80,7 +80,7 @@ export const REASON_V2 = Object.freeze({
   noEntry: 113, // the host asked for an entry the program does not have
   reachInvalid: 114, // a declaration of reach that is not valid
   versionUnknown: 115, // a language version the box does not have, or not the program's
-  contextInvalid: 116, // the call's store, table of programs, caller, owner or name is not of the right shape
+  contextInvalid: 116, // the call's store, table of programs, signer, caller, owner, name or allowances is not of the right shape
   // fault
   outsideReach: 209, // a read, write, delete or scan of a key outside the declared reach
   readOnly: 210, // a write, delete or call of a writing entry where only reading is allowed
@@ -88,6 +88,9 @@ export const REASON_V2 = Object.freeze({
   reentry: 212, // a call of a program that is already running in this run
   storeValue: 213, // a value in the store that is not the text of an Era value
   failed: 214, // the program ended itself with fail(text)
+  beyondAllowance: 215, // consume(thing, n) of more than the signer allowed the program that asks
+  hiddenKey: 216, // a read, write, delete or scan of a key the host keeps for itself (options.hidden: on the chain, its records under ~)
+  retired: 217, // a call of a version that the host's table says is retired (on the chain: replaced and not kept, or withdrawn by its owner)
 });
 
 export const REASON_TEXT_V2 = Object.freeze({
@@ -104,4 +107,7 @@ export const REASON_TEXT_V2 = Object.freeze({
   212: 'the program is already running in this run',
   213: 'a value in the store is not an Era value',
   214: 'the program failed',
+  215: 'more than the signer allowed',
+  216: 'a key the host keeps for itself: no program reaches it',
+  217: 'that version is retired',
 });

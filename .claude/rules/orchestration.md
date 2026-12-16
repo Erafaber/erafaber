@@ -122,7 +122,31 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     again only if it fixes something. The play-tester reuses the builder's numbers
     (`chain-state`: three full runs, 141 s + 145 s + 139 s, plus a 113 s one). A builder's time goes
     mostly to thinking, not tools (`chain-state`: 121 of 128 min): open design questions are
-    settled from the contract and DESIGN.md, or reported as deviations.
+    settled from the contract and DESIGN.md, or reported as deviations. Files are changed with
+    the Edit tool, not Bash replace scripts (`chain-blocks`: 120 s of `python3` heredoc edits,
+    3 s of Edit calls). In `agent-times` the wall of an agent counts from its first own message
+    (before `chain-blocks` it counted from the copied-in context: 198 min for agents that had
+    just started), a suite counts only when a command segment starts with it, and `#N` gives a
+    slow command's place in the agent's calls, to tell a repeat from a rerun after a change.
+    The code reviewer's probes start small under `timeout 120` (`chain-blocks`: a 350 s probe
+    made the review the verify step's longest agent, 18.8 min). The builder's final
+    measurement and its scenario set run in parallel in one Bash call, not in sequence
+    (`chain-blocks` rerun: 199 s `engines.mjs --speed --chain-speed`, then 46 s of `chain-box`),
+    and no test file is rerun after docs-only edits. The verifiers reuse the builder's
+    `--chain-speed` numbers; a full `engines.mjs --speed --chain-speed` (about 200 s) is not
+    rerun by the play-tester or the code reviewer. Verifiers do not rerun, before their
+    own changes or to confirm, a test file or scenario whose result the builder reported
+    (`chain-blocks` verify: the scenario writer's 44 s baseline `chain-box`, the play-tester's
+    67 s `chain.test.js` and 33 s `engines.mjs --chain-only`). `blockchain/test/chain.test.js`
+    spends 21 of its 31 s on the shared 1,000-block run that four other tests need; it is CPU,
+    not a wait, and splitting the file would only repeat that run. A test run's output goes to
+    a file that is read again, never a rerun only to filter it differently (`chain-blocks`
+    rerun: the same 31 s run twice in a row, #125 and #126). Edits to one file go in a few larger
+    Edit calls (the same build: 5.5 min in 146 calls, many 7 to 39 s each). The play-tester
+    runs no `npm run verify` scenario and no test file the builder reported (`chain-blocks`
+    verify: a 62 s Firefox `chain-box` the scenario writer's two-engine run already covered, and
+    the 33 s `state chain` run again); the scenario writer edits with the Edit tool too (a 46 s
+    `python3` heredoc).
     Tests of logic that depends on time use simulated
     time (`test/lib/sim-*.js`); real time belongs to the verification scenarios that need a real
     network, browser or process.

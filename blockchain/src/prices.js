@@ -108,8 +108,10 @@ export const PRICES_V2 = Object.freeze({
   // a call of another program: its fixed cost (resolving the name, the frame, the declaration);
   // the input and the result are copied (paid as a result written and an input read)
   programCall: 120,
-  // resolving a declaration's patterns, and intersecting two reaches of n and m patterns:
-  // n * m + ((n * chars of the other + m * chars of the one) >> reachShift)
+  // resolving a declaration's patterns: n * (bits(n) + 2) + its characters + the characters filled
+  // (reach.js resolveWork); a callee acts within its own reach, so nothing is intersected
+  // signer() and caller(): store + inputValue + (characters >> inputShift), as a small read of a value
+  // allowance(thing) and consume(thing, n): store + the allowances of the run + (characters of thing >> keyShift)
   // join: every part, joinInteger more for every integer written in decimal, and the characters
   // of the new string >> joinShift
   joinInteger: 16,
@@ -132,8 +134,10 @@ const P2 = PRICES_V2;
 export const keyFuel = (length) => length >> P2.keyShift;
 /** Extra fuel of checking a key against a reach of n patterns of `chars` characters in all. */
 export const reachFuel = (n, chars) => n + (chars >> P2.reachShift);
-/** Extra fuel of intersecting a reach of n patterns (`chars` characters) with one of m (`mchars`). */
-export const meetFuel = (n, chars, m, mchars) => n * m + shift(n * mchars + m * chars, P2.reachShift);
+/** Extra fuel of signer() or caller(): a string of `length` characters, as a small value read. */
+export const whoFuel = (length) => P2.store + P2.inputValue + (length >> P2.inputShift);
+/** Extra fuel of allowance(thing) or consume(thing, n): n allowances, a thing of `length` characters. */
+export const allowFuel = (n, length) => P2.store + n + shift(length, P2.keyShift);
 /** Extra fuel of one key listed or passed over by scan. */
 export const scanFuel = (length) => P2.scanKey + (length >> P2.keyShift);
 /** Extra fuel of join: n parts, `ints` of them integers, making a string of `chars` characters. */

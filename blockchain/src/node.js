@@ -1,0 +1,327 @@
+// A node of the chain (blockchain/CONTRACT.md, delivery 3): it holds the state (the store and the
+// registry in it) and the chain of blocks, accepts orders into a queue, authors blocks or checks
+// them by running them, starts from nothing and is brought to the head by replaying blocks, and
+// saves and loads itself (a snapshot at a height and the blocks after it) through a storage.
+//
+//   const node = await Node.create({genesis, signer?, authority?, crypto?, storage?})
+//                                genesis: makeGenesis(name, author's key) (chain.js); orders are
+//                                signed for it with signOrder(signer, node.genesisHash, seq, fields)
+//   node.head                    {height, hash, state}
+//   await node.submit(order)     {ok: true, hash} | {ok: false, why}: why is 'shape', 'too long',
+//                                'signature', 'replay', 'gap' or 'view'; nothing changes when refused
+//   await node.author()          the next block from the queue (this node's signer must be the
+//                                author of that height): {ok, text, height, hash, orders, left, dropped}
+//   await node.receive(text)     a block checked by running it: {ok: true, height, hash} or
+//                                {ok: false, height, why, index?, field?, expected?, got?, text}; a
+//                                refused block changes nothing
+//   await node.view(program, entry, input, caller?, id?)   a reading entry, answered locally on the
+//                                state at the head, never in a block (caller: the participant asking,
+//                                signer() and caller() of the view; none when absent)
+//
+// Block 0 is the genesis: a node starts with the genesis's seed programs installed (registry.js).
+//   node.blockText(height)       a block this node holds (undefined for one before its snapshot)
+//   await node.saveSnapshot()    the state at the head into the storage, and the blocks up to it
+//                                dropped from the storage (the node keeps the texts it holds)
+//   await Node.load({genesis, storage, ...})    a node from its storage: the snapshot, then the blocks after it
+//
+// One thing at a time: submit, author, receive, view and saveSnapshot wait for one another (a
+// queue of the node), so none starts while another is between its awaits. A block goes into the
+// storage before the head moves: a storage that fails leaves the node at the head it had, its
+// state as it was, and the error is the storage's.
+//
+// The author is behind an interface, authority.authorOf(height) -> participant: in this delivery one
+// fixed participant authors every block (fixedAuthor). The storage is any object with async get,
+// put, delete and list(prefix) of texts by name (MemoryStorage). Nothing here uses a clock: a node
+// does what it is asked when it is asked, so its tests need no time at all.
+
+import { run, ENDING, REASON_V2 } from './box.js';
+import { canon, parseCanon, hasFields } from './canon.js';
+import { ed25519, isHash, isParticipant } from './crypto.js';
+import { StateStore } from './state-store.js';
+import { HIDDEN } from './registry.js';
+import {
+  CHAIN, genesisHash, genesisShape, orderShape, orderSigText, orderHash, lastSeq, isViewCall, runOrder,
+  blockHash, blockSigText, blockText, readBlock, RECEIPT_FIELDS, Registry, reasonText,
+} from './chain.js';
+
+/** The author of every block is one fixed participant. */
+export const fixedAuthor = (pub) => Object.freeze({ authorOf: () => pub });
+
+/** A storage in memory: texts by name. */
+export class MemoryStorage {
+  #m = new Map();
+  async get(name) { return this.#m.get(name); }
+  async put(name, text) { this.#m.set(name, text); }
+  async delete(name) { this.#m.delete(name); }
+  async list(prefix) { return [...this.#m.keys()].filter((k) => k.startsWith(prefix)).sort(); }
+  /** Characters held, by name prefix (for measurements). */
+  size(prefix = '') { let n = 0; for (const [k, v] of this.#m) if (k.startsWith(prefix)) n += v.length; return n; }
+}
+
+const blockName = (h) => 'block/' + String(h).padStart(12, '0');
+const SNAPSHOT = 'snapshot';
+const VERIFIED_KEEP = 200000;
+
+export class Node {
+  #state = new StateStore();
+  #registry;
+  #genesis; #genesisHash; #authority; #crypto; #signer; #storage;
+  #blocks = []; // texts of the blocks held: #blocks[i] is block #base + 1 + i
+  #base = 0;
+  #head;
+  #queue = []; // {order, hash}, first in first out
+  #pending = new Map(); // signer -> orders of theirs in the queue
+  #verified = new Set(); // hashes of orders whose signature this node checked
+  #loading = false;
+  #turn = Promise.resolve(); // the node's queue of operations
+  /** What this node did: blocks authored and checked, orders dropped, time spent on the state digest. */
+  stats = { authored: 0, checked: 0, refused: 0, dropped: 0 };
+
+  constructor(key, o) {
+    if (key !== SECRET) throw new Error('a Node is made by Node.create() or Node.load()');
+    const why = genesisShape(o.genesis);
+    if (why) throw new Error('not a genesis of this chain: ' + why);
+    this.#genesis = o.genesis;
+    this.#genesisHash = genesisHash(o.genesis);
+    this.#authority = o.authority || fixedAuthor(o.genesis.author);
+    this.#crypto = o.crypto || ed25519;
+    this.#signer = o.signer || null;
+    this.#storage = o.storage || null;
+    this.#registry = new Registry(this.#state);
+    // block 0: the seed programs of the genesis, owned by the chain
+    this.#state.apply(this.#registry.seedWrites(o.genesis.seeds));
+    this.#head = { height: 0, hash: this.#genesisHash, state: this.#state.digest() };
+  }
+
+  static async create(o) { return new Node(SECRET, o); }
+
+  get head() { return { ...this.#head }; }
+  get genesisHash() { return this.#genesisHash; }
+  get queueLength() { return this.#queue.length; }
+  /** The state digest's work so far: {leaves, buckets, nodes} hashed. */
+  get digestWork() { return { ...this.#state.work }; }
+  /** Keys in the state (the programs' and the chain's). */
+  get stateSize() { return this.#state.size; }
+  /** A key of the state, read as the box reads it (for tests and views). */
+  read(key) { return this.#state.get(key); }
+  blockText(height) { return height > this.#base && height <= this.#base + this.#blocks.length ? this.#blocks[height - this.#base - 1] : undefined; }
+  /** The heights of the blocks this node holds: from .. to. */
+  get held() { return { from: this.#base + 1, to: this.#base + this.#blocks.length }; }
+
+  async #checkSignature(o, h) {
+    if (this.#verified.has(h)) return true;
+    const ok = await this.#crypto.verify(o.signer, o.sig, orderSigText(o, this.#genesisHash));
+    if (ok) { if (this.#verified.size >= VERIFIED_KEEP) this.#verified.clear(); this.#verified.add(h); }
+    return ok;
+  }
+
+  /** Runs fn when every operation asked before it has ended. */
+  #inTurn(fn) {
+    const p = this.#turn.then(fn);
+    this.#turn = p.then(() => {}, () => {});
+    return p;
+  }
+
+  submit(o) { return this.#inTurn(() => this.#submit(o)); }
+  author() { return this.#inTurn(() => this.#author()); }
+  receive(text) { return this.#inTurn(() => this.#receive(text)); }
+  saveSnapshot() { return this.#inTurn(() => this.#saveSnapshot()); }
+  view(program, entry, input = 'null', caller = null, id = null) { return this.#inTurn(() => this.#view(program, entry, input, caller, id)); }
+
+  // ---------------------------------------------------------------- the queue
+
+  async #submit(o) {
+    const why = orderShape(o);
+    if (why) return { ok: false, why: 'shape', text: why };
+    let text;
+    try { text = canon(o); } catch (e) { return { ok: false, why: 'shape', text: e.message }; }
+    if (text.length > CHAIN.orderText) return { ok: false, why: 'too long' };
+    const h = orderHash(o);
+    if (!(await this.#checkSignature(o, h))) return { ok: false, why: 'signature' };
+    const expected = lastSeq(this.#state, o.signer) + 1 + (this.#pending.get(o.signer) || 0);
+    if (o.seq < expected) return { ok: false, why: 'replay', expected };
+    if (o.seq > expected) return { ok: false, why: 'gap', expected };
+    if (isViewCall(this.#registry, o)) return { ok: false, why: 'view', text: 'a call of a reading entry is no order: ask node.view()' };
+    this.#queue.push({ order: parseCanon(text), hash: h });
+    this.#pending.set(o.signer, (this.#pending.get(o.signer) || 0) + 1);
+    return { ok: true, hash: h };
+  }
+
+  #dropFromQueue(hashes) {
+    if (!hashes.size) return;
+    const kept = [];
+    this.#pending.clear();
+    for (const q of this.#queue) {
+      if (hashes.has(q.hash) || q.order.seq <= lastSeq(this.#state, q.order.signer)) continue;
+      kept.push(q);
+      this.#pending.set(q.order.signer, (this.#pending.get(q.order.signer) || 0) + 1);
+    }
+    this.#queue = kept;
+  }
+
+  // ---------------------------------------------------------------- authoring
+
+  async #author() {
+    const height = this.#head.height + 1;
+    if (this.#signer === null || this.#authority.authorOf(height) !== this.#signer.pub) throw new Error('this node is not the author of block ' + height);
+    const state = this.#state, orders = [], receipts = [], gone = new Set(), dropped = [];
+    let fuel = 0, taken = 0, b, h, text;
+    state.begin();
+    try {
+      for (; taken < this.#queue.length; taken++) {
+        const q = this.#queue[taken], o = q.order;
+        const last = lastSeq(state, o.signer);
+        if (o.seq !== last + 1) { gone.add(q.hash); dropped.push({ hash: q.hash, why: o.seq <= last ? 'replay' : 'gap' }); continue; }
+        if (isViewCall(this.#registry, o)) { gone.add(q.hash); dropped.push({ hash: q.hash, why: 'view' }); continue; }
+        const r = runOrder(state, this.#registry, o);
+        if (fuel + r.receipt.fuel > CHAIN.blockFuel) {
+          // an order that no block could hold is dropped, never left to stop the queue for ever
+          // (none can be made today: chain.js maxOrderFuel, tested)
+          if (orders.length === 0) { gone.add(q.hash); dropped.push({ hash: q.hash, why: 'too much fuel' }); continue; }
+          break; // the next order would pass the block's fuel: it waits
+        }
+        state.apply(r.writes);
+        orders.push(o); receipts.push(r.receipt); gone.add(q.hash);
+        fuel += r.receipt.fuel;
+      }
+      b = { author: this.#signer.pub, fuel, height, orders, prev: this.#head.hash, receipts, state: state.digest() };
+      h = blockHash(b);
+      b.sig = await this.#signer.sign(blockSigText(h));
+      text = blockText(b);
+      await this.#store(height, text);
+    } catch (e) {
+      state.rollback();
+      throw e;
+    }
+    state.commit();
+    this.#took(height, h, b.state, text);
+    this.#dropFromQueue(gone);
+    this.stats.authored++; this.stats.dropped += dropped.length;
+    return { ok: true, text, height, hash: h, orders: orders.length, left: this.#queue.length, dropped, fuel };
+  }
+
+  /** The block into the storage (not while loading from it): before the head moves. */
+  async #store(height, text) {
+    if (this.#storage !== null && !this.#loading) await this.#storage.put(blockName(height), text);
+  }
+  #took(height, h, stateDigest, text) {
+    this.#head = { height, hash: h, state: stateDigest };
+    this.#blocks.push(text);
+  }
+
+  // ---------------------------------------------------------------- checking
+
+  async #receive(text) {
+    const refuse = (why, more = {}) => { this.stats.refused++; return { ok: false, height: this.#head.height + 1, why, ...more }; };
+    const read = readBlock(text);
+    if (read.bad) return refuse('text', { text: read.bad });
+    const b = read.block, height = this.#head.height + 1;
+    if (b.height <= this.#head.height && this.blockText(b.height) === text) return { ok: true, height: b.height, hash: blockHash(b), known: true };
+    if (b.height !== height) return refuse('height', { expected: height, got: b.height });
+    if (b.prev !== this.#head.hash) return refuse('previous hash', { expected: this.#head.hash, got: b.prev });
+    const author = this.#authority.authorOf(height);
+    if (b.author !== author) return refuse('author', { expected: author, got: b.author });
+    const h = blockHash(b);
+    if (!(await this.#crypto.verify(b.author, b.sig, blockSigText(h)))) return refuse('signature', { text: 'the author\'s signature of the block' });
+    if (b.fuel > CHAIN.blockFuel) return refuse('fuel', { text: 'more than the block\'s fuel', expected: CHAIN.blockFuel, got: b.fuel });
+    const hashes = [];
+    for (let i = 0; i < b.orders.length; i++) {
+      const why = orderShape(b.orders[i]);
+      if (why) return refuse('order', { index: i, text: why });
+      if (canon(b.orders[i]).length > CHAIN.orderText) return refuse('order', { index: i, text: 'longer than an order may be' });
+      hashes[i] = orderHash(b.orders[i]);
+    }
+    const sigs = await Promise.all(b.orders.map((o, i) => this.#checkSignature(o, hashes[i])));
+    for (let i = 0; i < sigs.length; i++) if (!sigs[i]) return refuse('order', { index: i, text: 'the signature' });
+    const state = this.#state;
+    let digest = null;
+    state.begin();
+    try {
+      let fuel = 0, refused = null;
+      for (let i = 0; i < b.orders.length && refused === null; i++) {
+        const o = b.orders[i], last = lastSeq(state, o.signer);
+        if (o.seq !== last + 1) { refused = refuse('order', { index: i, text: o.seq <= last ? 'a replay' : 'a gap', expected: last + 1, got: o.seq }); break; }
+        if (isViewCall(this.#registry, o)) { refused = refuse('order', { index: i, text: 'a call of a reading entry is no order' }); break; }
+        const r = runOrder(state, this.#registry, o), want = b.receipts[i];
+        for (const f of RECEIPT_FIELDS) if (r.receipt[f] !== want[f]) { refused = refuse('receipt', { index: i, field: f, expected: want[f], got: r.receipt[f], text: 'receipt ' + i + ' differs in ' + f }); break; }
+        if (refused !== null) break;
+        state.apply(r.writes);
+        fuel += r.receipt.fuel;
+      }
+      if (refused === null && fuel !== b.fuel) refused = refuse('fuel', { expected: b.fuel, got: fuel, text: 'the block\'s fuel is not the sum of its receipts' });
+      if (refused === null) { digest = state.digest(); if (digest !== b.state) refused = refuse('state digest', { expected: b.state, got: digest }); }
+      if (refused !== null) { state.rollback(); return refused; }
+      await this.#store(height, text);
+    } catch (e) {
+      if (state.open) state.rollback();
+      throw e;
+    }
+    state.commit();
+    this.#took(height, h, digest, text);
+    this.#dropFromQueue(new Set(hashes));
+    this.stats.checked++;
+    return { ok: true, height, hash: h };
+  }
+
+  // ---------------------------------------------------------------- views
+
+  /** Runs a reading entry of a program in force (or of a fixed id) on the state at the head: the box's result. */
+  #view(program, entry, input, caller, id) {
+    if (caller !== null && !isParticipant(caller)) return { ending: ENDING.refused, reason: REASON_V2.contextInvalid, result: '', text: 'a caller is a participant (64 hex digits) or none' };
+    const f = this.#registry.find(program, id, 0);
+    if (f.reason !== undefined) return { ending: ENDING.refused, reason: f.reason, result: '', text: reasonText(f.reason) };
+    if (!f.program.views.includes(entry)) return { ending: ENDING.refused, reason: REASON_V2.noEntry, result: '', text: 'not a reading entry of the program' };
+    return run(f.program, input, {
+      version: CHAIN.era, fuel: CHAIN.callFuel, memory: CHAIN.callMemory,
+      store: { get: (k) => this.#state.get(k), scan: (p, a, n) => this.#state.scan(p, a, n) },
+      reach: f.reach, programs: this.#registry.resolver(), signer: caller, caller, owner: f.owner, name: program, entry, hidden: HIDDEN,
+    });
+  }
+
+  // ---------------------------------------------------------------- saving and loading
+
+  /** The text of a snapshot of the state at the head (not while a block is being made or checked). */
+  snapshotText() {
+    if (this.#state.open) throw new Error('a block is being made or checked: its state is not the head\'s');
+    return canon({ chain: this.#genesisHash, hash: this.#head.hash, height: this.#head.height, pairs: this.#state.pairs(), state: this.#head.state });
+  }
+
+  async #saveSnapshot() {
+    if (this.#storage === null) throw new Error('this node has no storage');
+    const height = this.#head.height, text = this.snapshotText();
+    await this.#storage.put(SNAPSHOT, text);
+    for (const name of await this.#storage.list('block/')) if (Number(name.slice(6)) <= height) await this.#storage.delete(name);
+    return { height, characters: text.length };
+  }
+
+  /** A node from a storage: its snapshot (checked against its state digest) and the blocks after it, each checked again. */
+  static async load(o) {
+    const node = new Node(SECRET, o);
+    await node.#loadFrom(o.storage);
+    return node;
+  }
+
+  async #loadFrom(storage) {
+    const text = await storage.get(SNAPSHOT);
+    if (text !== undefined) {
+      const s = parseCanon(text);
+      if (s === null || !hasFields(s, ['chain', 'hash', 'height', 'pairs', 'state']) || s.chain !== this.#genesisHash || !isHash(s.hash)) throw new Error('the snapshot is damaged or of another chain');
+      this.#state = StateStore.fromPairs(s.pairs);
+      this.#registry = new Registry(this.#state);
+      const digest = this.#state.digest();
+      if (digest !== s.state) throw new Error('the snapshot\'s state does not give its state digest');
+      this.#head = { height: s.height, hash: s.hash, state: digest };
+      this.#base = s.height;
+    }
+    this.#loading = true;
+    try {
+      for (const name of await storage.list('block/')) {
+        const h = Number(name.slice(6));
+        if (h <= this.#head.height) continue;
+        const r = await this.#receive(await storage.get(name));
+        if (!r.ok) throw new Error('block ' + h + ' of the storage is refused: ' + r.why + (r.text ? ' (' + r.text + ')' : ''));
+      }
+    } finally { this.#loading = false; }
+  }
+}
+const SECRET = Object.freeze({});

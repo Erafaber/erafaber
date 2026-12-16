@@ -52,10 +52,26 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
   from the contract and `docs/DESIGN.md`, write each answer in `NOTES.md` once, and move on; a
   question they do not settle goes into your report as a deviation, not into more deliberation.
   A tuning run in two engines (`--engines chromium,firefox`, 82 s in `chain-state`) is the
-  final run's job, not the loop's.
+  final run's job, not the loop's. The final checks after your last code change are
+  independent: start the full measurement and the scenario set in the same Bash call
+  (`node test/engines.mjs ... > A.log 2>&1 & npm run verify -- --only ... > B.log 2>&1; wait`,
+  then read both logs), not one after the other (`chain-blocks`: 199 s then 46 s). Edits to
+  `NOTES.md` or other docs do not change what a test checks: do not rerun test files after them
+  (`chain-blocks`: a 32 s rerun after NOTES-only edits). Write the `NOTES.md` entries in one or
+  two Edit calls at the end, not one per entry (`chain-blocks`: six NOTES edits, 2.9 min).
 - `npm test` runs every game test file; for `blockchain/` changes run only
   `node --test blockchain/test/A.test.js ...` (not `npm test` or `npm run test:chain` as a
   routine check: `chain-box` ran `npm test` four times).
+- Change files with the Edit tool (or Write for a new file), not `python3 - <<'EOF'` replace
+  scripts or `sed -i` in Bash: a Bash edit waits on the command check and gives no error when
+  the old text is not found (`chain-blocks`: seven Python replace scripts, 120 s; 3 s for
+  every Edit together). Each Edit call still costs seconds (the `chain-blocks` rerun: 146
+  calls, 5.5 min in Edit, many 7 to 39 s each, in runs of four or five on the same file): make
+  the changes to one file in a few larger Edit calls, and write a new file in one Write.
+- Send a test run's output to a file (`node --test ... > $S/t.log 2>&1; tail -20 $S/t.log`)
+  and read it again with `grep` or `tail` as needed; do not rerun an unchanged command only to
+  see other lines of its output (`chain-blocks` rerun: #125 and #126, the same 31 s
+  `node --test` run twice in a row, with only the output filter changed).
 - Do not set `passes` in `docs/plan/features.json`.
 
 Final message: what you changed (files), the new `data-testid`s, what you verified and how

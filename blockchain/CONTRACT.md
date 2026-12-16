@@ -85,6 +85,31 @@ size. A program of the size "mine" reaches only its owner's part of the store; w
 thing" or a "rule of all" may reach is declared with the program and is part of what its
 validators judge. The writes of a run that does not end `ok` are discarded.
 
+**What a program may do with what is another's** (settled on 2026-12-15, after the review of
+delivery 3 showed that a program reaching its caller's keys lets one participant empty another).
+- **A program acts within its own reach, whoever calls it.** A call neither narrows nor widens
+  it (this replaces delivery 2's rule that a callee acts within its reach intersected with its
+  caller's). A program of mine reaches its owner's keys only, never its caller's.
+- **A program knows who it is dealing with**: the participant who signed the order, and its
+  immediate caller (that participant, or the program that called it). It decides by them.
+- **What several participants hold in common** (balances, goods) is kept by programs whose reach
+  is wider than one owner. Until validators exist (delivery 4) only the genesis installs such
+  programs: the seed programs, the same for everyone.
+- **A signer authorizes what a call may take.** An order may carry allowances: for a named
+  program, an amount of a named thing. During that order's run, and only then, that program may
+  consume up to the amount, through the box; nothing else of the signer can be taken by a
+  program the signer did not call directly. The worst a call can cost its signer is what the
+  signer wrote in the order.
+- A call by name takes the version in force, or a fixed version when the caller asks for it.
+- **A replaced version is retired unless its owner keeps it** (settled on 2026-12-15, after the
+  review showed a faulty version paying out for ever). When a new version comes into force the
+  one it replaces can no longer be called, by id or by number, unless the order that replaced it
+  says to keep it; the owner may retire any kept version later, and a retired version is never
+  brought back. A call that fixes a retired version is refused: a caller gets the version it
+  asked for or nothing, never another. The text of every version stays in the registry.
+- **No program reaches the chain's own records** (sequence numbers, the registry), whatever its
+  reach declares and whoever approved it: the chain refuses it, not the validators.
+
 ## The chain
 
 - **Registry.** An entry has a name that stays and parts with versions of their own (what it does;
@@ -103,9 +128,18 @@ validators judge. The writes of a run that does not end `ok` are discarded.
 - **Proposals and validators.** A proposal carries the program and what it declares. For "a
   new thing" the chain draws three validators from the block's own data; each returns a signed
   vote (approve, approve with corrected numbers, refuse with what is missing); 2 of 3 decide;
-  corrected numbers take the median of the votes. With too few validators the program is in
-  force for its author only. For "a rule of all" every active participant votes; more than 2/3
-  of them, and it comes into force at a block fixed by the vote's end plus a delay.
+  corrected numbers take the median of the votes. A proposal names the programs it depends on and its
+  author must hold the right to each. With three or more eligible validators besides the author,
+  three are drawn and 2 of 3 decide; with exactly two, both are the jury and both must approve
+  (a corrected number takes the more conservative of the two votes; the proposal says for each number which direction favours its author); with fewer the program is in force for
+  its author only. A proposal waits for its validators; nobody is
+  punished for an absence. A validator is replaced by a new draw only when another eligible
+  validator exists and a day (in blocks) passed without its vote; it earns nothing and loses no
+  deposit. For "a rule of all" every active participant votes; more than 2/3
+  of them, and it comes into force at a block fixed by the vote's end plus a delay. A participant
+  is active when one of its orders or votes is in a block of the last N blocks (N a constant
+  standing for seven days). A rule in force is replaced by another vote; nothing made under the
+  old rule is undone.
 - **The validator's AI is behind an interface** (`judge(proposal) -> vote`). The chain never
   calls an AI: it receives signed votes. Tests use scripted validators.
 - **The charter** (what validators judge by) is an entry of the registry, changed as a rule of
@@ -115,8 +149,9 @@ validators judge. The writes of a run that does not end `ok` are discarded.
   behaviour" carries test cases; every node runs both versions on them in the box and the
   proposal goes to validators only if every ending, result and written key is identical. A
   change of the view alone goes to three validators whatever the program's size.
-- **Review**: any participant asks for a review of a program in force; validators are drawn
-  again.
+- **Review**: any participant asks for a review of a program in force, paying the price of a
+  proposal, returned if the new jury changes the program and kept by the chain if not;
+  validators are drawn again. No limit on how often.
 - **$FABER**, the chain's one currency, of the game only (`docs/DESIGN.md`). The chain creates a
   fixed amount for each valid vote of a concluded judgement; a proposal costs an amount; balances
   move between participants by a seed program. A participant leaves a deposit to be a validator
@@ -125,7 +160,9 @@ validators judge. The writes of a run that does not end `ok` are discarded.
   participant starts with a small amount that is locked: it can only be a deposit, and becomes
   free currency after a number of correct judgements. The weight of a deposit in the draw has a ceiling.
   Planted proposals are earlier proposals whose outcome a review confirmed, shown again
-  unannounced. The amounts are an entry of the registry, changed as a rule of all.
+  unannounced. The amounts are an entry of the registry, changed as a rule of all;
+  they start as: a valid vote 10, a proposal 10 for each validator of its jury (30, or 20 with a jury of two), the smallest deposit and the starting amount 100,
+  the cut for a wrong vote 20, the ceiling of a deposit's weight 1,000.
 
 ## Deliveries, in order
 
@@ -149,17 +186,42 @@ Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is 
   machine or becomes a register machine (the study expects 2 to 3 times the speed).
 - Delivery 2, settled (`NOTES.md`, "Blockchain: state and calls"; `blockchain/LANGUAGE.md`): a
   declared reach is `{read: [...], write: [...]}`, patterns that are one key or a prefix ending in
-  `*`, with the placeholders `{caller}`, `{owner}` and `{input.NAME}`; a callee acts within its own
-  reach intersected with what its caller may do. A call may fail softly only through `attempt`,
+  `*`, with the placeholders `{owner}` and `{input.NAME}` (`{caller}` was removed by delivery 3: a
+  reach does not follow who calls); a callee acts within its own reach (delivery 3 replaced the
+  intersection with the caller's, "The box" above). A call may fail softly only through `attempt`,
   and only for a fault: `call` ends the whole run with the callee's ending, and out of fuel, out
   of memory and too deep always end the whole run. A fixed version is named `name@N` (an entry
   `name:entry`, `name@N:entry`). A program already running in the run cannot be called again (a
   fault).
+- Delivery 3, settled (`NOTES.md`, "Blockchain: registry and blocks"; `blockchain/LANGUAGE.md`, "On the
+  chain"): what a program may do with what is another's is in "The box" above (own reach, the signer
+  and the caller known to the program, seed programs of the genesis, allowances in the order), built
+  as: `signer()` and `caller()` (a calling program is known by its name `<owner>.<name>`, which has a
+  dot and a participant never does), `allowance(thing)` and `consume(thing, n)` (more than is left: a
+  fault, 215), at most 16 allowances an order and a thing of 256 characters; a program of mine
+  declares only `{owner}/...` or its owner's key and `/`; the seed programs are owned by `chain`
+  (not a key: no one signs as it), of the size "rule", in the genesis hash; the proof's seed is
+  `chain.ledger` (`blockchain/test/chain-ledger.js`); an order is signed for one
+  chain (its genesis hash); a program on the chain
+  is named `<owner>.<name>` (a call's name in Era has no `/`); the state digest is a tree of SHA-256 over
+  4,096 buckets of keys, kept up as keys change; a block holds 20,000,000 fuel; every order pays 1,000 and
+  one unit for 4 characters of its text, an install 1,000 more and 4 a character of its source. Then, from
+  the two last bullets of "The box": an install keeps the version it replaces only with `keep: true`
+  (else that one is retired); a kept version is retired by an order of its own, `retire {name, version}`,
+  paying the order's fuel (the version in force cannot be: 308); a call of a retired version, by id or
+  `name@N`, from an order or a program, is refused with 217 (a fault inside a run), and its id is never
+  installed again; the chain's own keys (those beginning with `~`) are hidden from every program by the
+  box (216, at run time, and at install or in a genesis for a pattern that begins with `~`); a genesis
+  with two seeds of one id is refused.
 - Delivery 4: the draw before $FABER exists (delivery 6 replaces it with the draw by deposit);
-  what a validator that never votes loses.
-- Delivery 6: the first amounts; what makes a participant costly to create (many keys collect
-  many starting amounts and many deposits at the ceiling).
-- Delivery 5: who counts as active for a vote; whether a rule of all can be undone and what
-  happens to what was made under it.
-- Not in this contract: the helper's side of judging (how a validator's AI is asked and what it
-  is shown), the planet, Safari.
+  nothing else open: the term and the absence rule are in "The chain" above. A vote may be signed
+  by a validator key that the participant delegated for votes only (`docs/DESIGN.md`, "The validator
+  is an agent of its own"): the delegation is an order, and it can be withdrawn.
+- Delivery 6: nothing limits one person holding many keys for now (the maintainer, 2026-12-15:
+  three players who know each other); to settle before the World opens to strangers.
+- Delivery 5, settled by the maintainer: a vote lasts at most three days (in blocks) and ends
+  early once more than 2/3 of the active participants approved; the rule comes into force one
+  day later.
+- Not in this contract's deliveries 1 to 9: the validator agent itself (the program that runs a
+  node, asks an AI with no tools and signs votes; it is the helper grown, built on this folder right after delivery 4
+  and before delivery 5, as its own delivery), the planet, Safari.

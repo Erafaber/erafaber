@@ -30,7 +30,13 @@ slow or fast, measure game time against wall time twice.
 Measurement scripts (`blockchain/test/engines.mjs --speed`) are the builder's: its report
 gives the final full run's numbers. Do not run the full measurement again. Check a claim
 with one engine on the cases you doubt (`--engines node`, `--no-price`). In `chain-state` a
-145 s rerun repeated the builder's 141 s run.
+145 s rerun repeated the builder's 141 s run. The same holds for test files the builder
+reports passing: do not rerun them to confirm (`chain-blocks`: a 67 s `chain.test.js` run
+and a 33 s `engines.mjs --chain-only` run repeated the builder's runs and slowed the other
+verifiers running beside it; the next run, again a 33 s `node --test state chain` run).
+Verification scenarios are the scenario writer's: its final two-engine run covers Firefox, so
+do not run a scenario through `npm run verify` to play (`chain-blocks`: a 62 s
+`--only chain-box --engine firefox` run). Play with a throwaway script of the step you doubt.
 
 Evidence for every claim: the command and its output, or the screenshot you read. Say what you
 did not check.

@@ -612,19 +612,6 @@ first entry. The test World keeps this fault until then.
   twice (to check and count, then to build), and the result is written and hashed; the machine itself is
   2 to 3.6 times faster. Fix: one reading that builds and stops at the budget, if refusals may then depend
   on where the budget ran out (a decision of the language), or a faster SHA-256.
-- **Compiling is not metered (`blockchain/src/compile.js`).** The largest source (65,536 characters) compiles in
-  4 to 7 ms in Node, about the prototype's 6.5 ms, but sources that walk many scopes for every name take about
-  20 ms (60 nested `if true {` around 15,000 `a=a;`: 19.9 ms, 2 instructions; a list literal of 30,000 items 11
-  to 24 ms; 3,000 functions calling one another 6 to 16 ms), and `run(source, ...)` compiles again on every
-  call whatever the budget. Fix, if the registry compiles on every node at every proposal: a price for
-  compiling, by source length, or keep the slot of a found name so a lookup does not walk every scope
-  (`compile.js`, the name lookup).
-- **The input is read before any fuel is counted (`blockchain/src/box.js` `run`).** By design (a bad input is
-  refused with the same code whatever the budget), but a call with `{fuel: 0}` still reads and checks the
-  whole input: a record of 80,000 keys in 1 MB takes 25 ms, 1 MB of small integers 16.6 ms. Fix: when blocks
-  come (delivery 3), state that a call's fuel budget is never below `PRICES.call + (input length >>
-  PRICES.inputShift)`, or charge that sum before the first reading and make the refusal of a bad input
-  depend on it (a decision of the language).
 - **A lookup is priced at one unit for 128 characters a step, `==` at one for 32 (`blockchain/src/prices.js`
   `lookupFuel`).** `has(r, "<60,000 one-byte characters>")` on a one-key record whose key comes from a two-byte
   input runs at 6.8 times the ordinary time a unit in Node and 5.3 in Chromium (price test case of `HAS`):
@@ -662,60 +649,100 @@ first entry. The test World keeps this fault until then.
   over a state object (the same bytes, so no new version), then lower `writer` in a new price list.
 - **Re-entry is by name, whatever the version (`blockchain/src/state.js` `open`).** `bank@1` calling `bank@2`
   is a fault 212 even when the two versions are different programs that share no key. Deliberately strict
-  (a new version usually reaches the same keys); revisit when the registry says what a version is
-  (delivery 3).
-- **A data table is compiled whole before every run (`blockchain/src/box.js` `tableOf`).** Kept by source
-  (256 programs at most), so a table of 300 programs is compiled again at each run. The registry
-  (delivery 3) hands compiled programs through `resolve()`; the data form is for tests and vectors.
-- **`MemoryStore.put` inserts into a sorted array (`blockchain/src/store.js`).** Applying the writes of a run
-  moves keys: the tests' store, not the chain's. Fix: when blocks keep state (delivery 3), a store with a
-  sorted structure that inserts in log n; the box needs only the four methods.
+  (a new version usually reaches the same keys); the registry of delivery 3 made a version an id under a
+  name and kept it strict. Revisit if a program must call an older version of itself.
 - **A host's store is trusted for its values' size (`blockchain/src/state.js` `parse`).** A value longer than
   65,536 characters is a fault 213, but the host's `get` is called before the box knows its length, so a
   host that keeps huge values spends its own time on them. The box writes none; only data handed in by a
   host can hold one.
-- **LANGUAGE.md does not say how a program learns who called it (`blockchain/LANGUAGE.md`).** `{caller}` exists
-  only in a reach declaration; a program meant to act for its caller (the mill) must take the party's name in its
-  input and rely on reach to refuse a lie, and the doc does not state that pattern. Fix: one sentence in REACH or
-  CALLS: pass the party's name in the input and declare `{input.NAME}`, or `{caller}` to hold the caller to it.
 - **LANGUAGE.md omits two rules of entries and reach (`blockchain/LANGUAGE.md`).** `fn main(input)` is required
   even in a program of views only (a view-only program that writes ends refused 109, not 112), and either of
   `read` and `write` may be left out of a declaration (none). Fix: say both, in ENTRIES and REACH.
 - **A compiled Program as a table entry ends 211 "cannot run: no source" (`blockchain/src/box.js` `readyEntry`).**
   `programs: {mill: compile(...).program}` reads naturally from the header comment. Fix: accept a bare Program
   as `{program}` with no reach, or say in the text that an entry is `{source | program, reach, owner}`.
-- **A placeholder that is not a whole segment is accepted (`blockchain/src/reach.js` `parsePattern`).** Only
-  `{x}*` is refused: `{caller}_*` lets caller "al" write `al_ice_coins` (a key of "al_ice"), and
-  `{input.a}{input.b}` makes ("a","bc") and ("ab","c") the same key. `/` is the only character a party cannot
-  hold. Decide before version 2 is committed (after that it is a new version). Fix: refuse (114) a placeholder
-  not preceded by the start or `/` and followed by the end or `/`; replace the `{x}*` sentence of LANGUAGE.md;
-  vectors for `{caller}_*` and `{input.a}{input.b}`.
-- **The machine's registers are module-level and version 2 calls host code mid-run (`blockchain/src/machine.js`).**
-  A store `get`/`scan` or a table's `resolve()` that runs the box again overwrites the outer run's registers: the
-  outer run ends ok with a wrong result and a valid digest. Fix: a module-level `running` flag in `execute`
-  (cleared on every exit) that throws a box defect on re-entry; say in `store.js` and `tableOf` that host code
-  must not run the box.
-- **The writes of an ok run reach the host's store one put/delete at a time (`blockchain/src/box.js`).** A store
-  that fails midway is left half-written and `run()` throws with no result. `MemoryStore` cannot fail; the chain's
-  store (delivery 3) can. Fix: an optional `apply(writes)` called once, or `options.apply: false` and the chain
-  applies `result.writes` in its block; document it in `store.js` before delivery 3.
-- **A store object missing one of the four methods is taken as store data (`blockchain/src/store.js`
+- **A store object missing get or scan is taken as store data (`blockchain/src/store.js`
   `isStoreData`).** A class instance or a `Map` has no own enumerable keys and becomes an empty `MemoryStore`:
   the program reads null, its writes go nowhere, the run ends ok. Fix: accept data only when its prototype is
   `Object.prototype` or null, else refuse 116; a unit test with a class missing `scan`.
 - **`MemoryStore.data()` and the vectors' `storeAfter()` drop a key named `__proto__` (`blockchain/src/store.js`,
-  `blockchain/test/vectors.js`).** Both build on `{}`; the store itself keeps the key. Matters if delivery 3 uses
-  `data()` for a snapshot or a digest. Fix: `Object.create(null)`, or sorted `[key, value]` pairs.
+  `blockchain/test/vectors.js`).** Both build on `{}`; the store itself keeps the key, and so does `pairs()`,
+  which the chain's snapshots use. Fix: `Object.create(null)` (and tests that compare it as such).
 - **`Reach` has a public constructor and `declare()` takes any instance unchecked (`blockchain/src/reach.js`).** A
   host realm that imports `box.js` can hand in a Reach whose parsed patterns differ from its text and digest (not
   through the worker: structured clone). Fix: guard the constructor with a module secret as `Program` is, or keep
   the parsed patterns in a private field only `declare()` fills.
-- **A program cannot learn who signed the call (`blockchain/src/compile.js` `BUILTINS_V2`; `trade.era`).** Only the
-  `{caller}` placeholder knows the signer, so `trade.era` authorises nothing: any signer may name any `seller`, and
-  a price of 0 moves alice's goods to mallory. Harmless for a vector; deliveries 3 and 6 need programs that debit
-  only the signer, and a built-in added after version 2 is committed is a new version. Decide before committing:
-  a `caller()` built-in (null when none) with a price and vectors, and `trade.era` requiring seller == caller, or
-  record the 209 idiom in LANGUAGE.md.
+
+## Blockchain: registry and blocks (`blockchain/`, delivery `chain-blocks`)
+
+- **A participant can crowd one bucket of the state digest (`blockchain/src/state-store.js`).** A key's bucket is
+  12 bits of SHA-256 of the key, so 4,096 tries find a key of any bucket; a program that writes many keys of one
+  bucket makes every later change of that bucket hash all its leaves again (a bucket of 100,000 keys: 6.4 MB
+  hashed a block that touches it), and the digest's work is not charged in fuel. Fix: a tree inside a bucket
+  (a Merkle search tree, or a sparse tree over the key's hash), or a price for a key by the size of its bucket.
+- **The author checks the signatures of its queue one at a time (`blockchain/src/node.js` `submit`).** 1,000
+  verifications take 168 ms one after another and 36 ms together (Node); a checker already verifies a block's
+  orders together. Fix: a `submitAll(orders)` that verifies together, then takes them in order.
+- **A node keeps every block's text and every compiled program in memory (`blockchain/src/node.js`).**
+  `saveSnapshot` drops the blocks up to the snapshot from the storage, not from memory, and the cache of
+  compiled programs (by id) is never emptied. Fix: drop the texts at a snapshot (a node then serves blocks
+  from its snapshot on), and keep the compiled programs of the last blocks only.
+- **The queue has no bound (`blockchain/src/node.js`).** No order can pass the block's fuel (`chain.js`
+  `maxOrderFuel`, tested), but a queue fed faster than blocks are made grows without end. Fix: a bound by
+  participant, with a refusal at `submit`.
+- **A participant has no public way to learn their next sequence number, nor a receipt by order (`blockchain/src/node.js`).**
+  Only a refusal ('replay', 'gap' with `expected`) or the internal key `~seq/<pub>` tells it, and `author()`
+  returns a count of orders, so an AI parses the block text and counts positions. Fix: `node.nextSeq(pub)`
+  (the queue included) and `node.receiptOf(orderHash)`, or `author()` returning the order hashes with their receipts.
+- **A receipt carries no text, so a signer learns only the code of a failure (`blockchain/src/chain.js`).**
+  `fail("not enough wheat")` or a 209's key never reaches the signer; only `node.view()` returns the text. Fix:
+  say in LANGUAGE.md's "On the chain" that a program should be tried with a view first, or a dry run of a
+  writing entry on the state at the head that returns the whole box result without a block.
+- **`node.view()` answers two shapes (`blockchain/src/node.js`).** A run gives the box's whole result; a chain
+  refusal (113, 304, 116) only {ending, reason, result, text}. Fix: document the shape in the header (result is
+  the JSON text of the value), or give both the same fields.
+- **`author()` on an empty queue makes an empty block (`blockchain/src/node.js`).** A caller that authors in a
+  loop extends the chain with empty blocks. Fine for a chain with no clock, not said. Fix: say it in the header,
+  or `{ok: false, why: 'empty'}` unless an empty block is asked for.
+- **Installs refused in the block cost the signer a sequence number and fuel with no warning (`blockchain/src/node.js`).**
+  `submit` takes an install that will be refused 302, 303, 104 or 306 in the block. By the contract (every order
+  uses its sequence number), but avoidable. Fix: `node.checkInstall(order)`, a dry run that answers the code the
+  block would give.
+- **The node's header lacks a "start here" (`blockchain/src/node.js`).** It now names `makeGenesis` and
+  `signOrder`, but not `ed25519.generate` / `signer(seed)`, the shape of an install's `reach`
+  (`{read: [...], write: [...]}`) or that a call's `input` (and a view's) is a JSON text. Fix: a short block with
+  an install and a call order as examples, in the header or `blockchain/README.md`.
+- **The same program installed by two owners is kept twice (`blockchain/src/registry.js`).** Its id does not
+  depend on the owner, but `~prog/<owner>/<id>` holds the whole source for each. Fix: the source by id
+  (`~src/<id>`), the record by owner.
+- **A program of the registry is compiled again after a node loads, unmetered (`blockchain/src/registry.js`
+  `ready`).** Its install paid for compiling once; a node loaded from a snapshot compiles each program the
+  first time a call reaches it, inside a run. Bounded by the source's limit (at most about 14 ms), and the same
+  on every node. Fix, if it matters: compile every program of the snapshot when it is loaded.
+- **A program cannot learn its own name or owner (`blockchain/src/state.js`).** `{owner}` fills its reach, but
+  the program gets its owner's key only from its input (the mill and the shop take `x.owner`, `x.seller` and
+  let the reach refuse a lie, 209). Clear to a judge, but every caller must pass the owner along. Fix, in a
+  new version: `self()` giving the program's full name, or `owner()`.
+- **An allowance to the ledger is the ledger's, whichever program of the run asks it to move (`blockchain/test/chain-ledger.js`).**
+  The signer of a call of `game` that calls `helper` who calls the ledger cannot say that only `game` may spend
+  the 5 coins: any program of the run can, up to 5 in all. Bounded as decided (the worst is what the order
+  allows), but coarse. Fix, if wanted: a ledger rule that takes `consume` only when caller() is named in the
+  input of the order's program, or an allowance field naming the spender.
+- **`signer()` and `caller()` cost far less than their fuel (`blockchain/src/prices.js` `whoFuel`).** Priced as a
+  small read (24 + characters / 2), as the task asked; the price test measures them at 0.01 to 0.02 of the
+  ordinary time a unit. Fix, in a new price list: 4 + characters / 16.
+- **Outside a chain, a callee of a nameless program sees `caller() == signer()` when no signer is given
+  (`blockchain/src/state.js`).** Both are null (or equal when the host names the program with the signer's
+  string), so "called directly by the signer" passes for a program's call. Not possible on the chain. Fix:
+  say in `box.js`'s header that the outermost program needs a name that is no participant, or refuse 116 a
+  run whose `name` equals its `signer` and give a nameless program's callee a caller that is not null.
+- **`keep: true` on an install that replaces nothing is accepted and means nothing (`blockchain/src/chain.js`
+  `orderShape`).** A first install, or one refused, carries it harmlessly; a reader of a block may think a
+  version was kept. Fix, if it matters: refuse it in the registry (a reason of its own) when the name has no
+  version in force.
+- **A participant cannot list the states of their versions (`blockchain/src/node.js`).** To know which
+  versions are kept, retired or in force (before a retire order), an AI reads the internal keys `~name/`,
+  `~ver/`, `~state/`. Fix: `node.versions(owner, name)` giving [{version, id, state}].
 
 ## Verification: an unstable check (2026-12-15)
 
@@ -724,3 +751,12 @@ first entry. The test World keeps this fault until then.
   beside `ai-world`) and passed alone right after (154 of 154). The delivery changed no file of the
   game. Fix: find whether the 40 s is real time that a loaded machine stretches (the two Node
   processes start late) and measure the check in blocks instead, without making it more lenient.
+
+## From the third run of chain-blocks (2026-12-15)
+
+- **`blockchain/LANGUAGE.md`.** An AI given only LANGUAGE.md and the node.js header cannot write an install, retire or call order. The field names (kind, name, size, era: 2, source, reach, keep, program, id, entry, input, allow, version) and the program name "<owner>.<name>" for an order's `program` are in chain.js's header, not in LANGUAGE.md or node.js's. They are not repeated in node.js's header, which only says to use signOrder(signer, genesisHash, seq, fields). LANGUAGE.md describes `retire {name, version}` but names no `kind`. The AI had to read chain.js to build any order. Fix: Add one line to LANGUAGE.md's ON THE CHAIN, or to the node.js header, listing the three order shapes with their fields, and that a call names a program as "<owner>.<name>" with an optional `id`.
+- **`blockchain/LANGUAGE.md`.** A call from an ORDER cannot name `name@N`: the order has only `program` and `id`. An order with program "<key>.till@1" ends 5/304 (no such name), not 217 or a documented reason. The delivery text says a retired version is refused "by id or by name@N, from an order or from a program". LANGUAGE.md only shows `@N` for calls between programs. The behaviour is consistent, but the doc does not say that an order reaches a version only by id. Fix: Add 'an order fixes a version by id; name@N is for calls between programs' to LANGUAGE.md's ON THE CHAIN, or let the order's `program` accept `name@N` and give 217.
+- **`blockchain/LANGUAGE.md`.** The same source and reach under a second name of the SAME owner is refused 307 ("already installed"), because a program's id is its content. LANGUAGE.md says only "307 already installed". The AI hit this when it installed identical till code as till3 after till (ending 5/307) and had to add a comment line to make the source differ. Fix: Say in LANGUAGE.md that an id is the content of source and reach, so two names of one owner cannot hold identical programs, and a retired id can never be installed again (217).
+- **`blockchain/src/node.js`.** The delivery says the source of every version stays in the registry and can be read, but the node has no public way to read it: no call for a program's source or for the states of a name's versions. The `~prog/`, `~state/` keys are hidden from every program, and only a snapshot text exposes them. The builder already filed the version-list gap in BACKLOG; the source read is not named there. Fix: Extend the BACKLOG entry ('A participant cannot list the states of their versions') to say a node call is also needed to read a version's source (for example node.versions(owner, name) returning version, id, state, source), or add it in a later delivery.
+- **`blockchain/src/state.js`.** A scan of "" by a program whose read reach is `*` does unpaid work on the chain's own keys. The store is asked for up to 1,024 keys a batch (line 234-235); the `~` keys in it are passed over without charge (line 242-246) and the scan then jumps. So one `scan("", null, 1024)` costing about 35 fuel makes the store collect 1,024 keys. Scenario: a seed (or, from delivery 4, a rule approved by validators) with read reach `*` loops `scan("", null, 1024)`; once the registry holds 1,024 or more keys (about 250 installs), one call takes about 2.2 s where its fuel pays for about 30 ms, and a block of 20,000,000 fuel holds about five such calls. Not reachable by a program of mine (reach `*` is refused 303) and no seed of the proof has that reach, so nobody can do it today; it should be closed before a wider reach can be approved. Fix: Bound what is fetched while the cursor is still before the hidden range: when `hide !== null` and (cursor === null or cursor < hide), cap `want` at a small number (16), which changes no fuel or result. Or give the store's scan an upper bound (`scan(prefix, after, limit, before)`) and scan the two ranges, below `hidden` and from `past`, so no hidden key is ever fetched. Add a price-test case for scan("") over a store with many `~` keys.
+- **`blockchain/src/state.js`.** `this.past = hidden + '￿'.repeat(L2.key)` is built for every run through `String.prototype.repeat`, the only host method the box calls at run time without capturing it (the rest go through capture.js; the test "the box captured its host functions" patches neither `repeat` nor a run with `hidden`). The U+FFFF is also a raw noncharacter in the source (bytes EF BF BF), which an editor or formatter can silently turn into U+FFFD. Scenario: a page that changed `String.prototype.repeat` makes every chain call and view throw from the World constructor, not one of the six endings; if it returns '' or a shorter string, a `*` scan that meets a full batch of `~` keys sets its cursor back before them and asks the store for the same keys for ever, freezing the tab or worker. The same endless loop happens if a host ever keeps a hidden key longer than 1,024 characters, because the jump trusts `past` to sort after every hidden key. Fix: Build the 1,024 U+FFFF once at module load with the captured functions (joinParts over a newArray filled with '￿', written as an escape), and in the constructor only concatenate `hidden + PAST_TAIL`. Make the jump safe on its own: after a jump, a batch whose first key still starts with `hide` is a box defect (throw as checkBatch does), never another turn of the loop. Extend the captured-functions test with a run that uses `hidden` and patch `String.prototype.repeat` there.

@@ -1,12 +1,16 @@
-// node blockchain/test/engines.mjs [--engines node,chromium,firefox] [--no-price] [--speed] [--out FILE]
+// node blockchain/test/engines.mjs [--engines node,chromium,firefox] [--no-price] [--speed] [--no-chain] [--chain-only] [--chain-speed] [--out FILE]
 // Runs every conformance vector of blockchain/test/vectors/ in Node and in the cached Chromium and
 // Firefox (playwright-core, as scripts/verify/ launches them; nothing is downloaded), in each
 // browser through box-worker.js, the box in a worker of its own. Every vector runs twice, in its
 // order and in reverse order, so that no result depends on what ran before. Fails on any
 // difference of ending, reason, result bytes, fuel or digest: from the vectors' expectation, and
 // so between engines. Then runs the price test in each engine (in a worker in the browsers) and
-// fails if a price is over its factor (--speed: also the calls a second of the samples). Serves blockchain/ read-only on a port the system picks
-// (never 3000) and closes it at the end.
+// fails if a price is over its factor (--speed: also the calls a second of the samples). Then runs
+// the chain's signature cases (signature-cases.js: every engine must give the chain's answer) and its
+// 1,000 blocks (chain-scenario.js, in a worker in the browsers) and fails unless the head
+// is the one recorded in chain-head.json (--no-chain: not; --chain-only: only that; --chain-speed: also
+// the blocks a second a node authors and checks with 24 and 1,000 calls a block, chain-speed.js).
+// Serves blockchain/ read-only on a port the system picks (never 3000) and closes it at the end.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,6 +20,11 @@ import { run } from '../src/box.js';
 import { VECTOR_FILES, runVectors } from './vectors.js';
 import { priceTest, samplesOf, speed } from './price-measure.js';
 import { programFiles } from './build-vectors.mjs';
+import { Node } from '../src/node.js';
+import { ed25519 } from '../src/crypto.js';
+import { chainHead, BLOCKS } from './chain-scenario.js';
+import { chainSpeed } from './chain-speed.js';
+import { signatureFailures } from './signature-cases.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
@@ -23,7 +32,13 @@ const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? proces
 const engines = arg('--engines', 'node,chromium,firefox').split(',');
 const withPrice = !process.argv.includes('--no-price');
 const withSpeed = process.argv.includes('--speed');
+const chainOnly = process.argv.includes('--chain-only');
+const withChain = chainOnly || !process.argv.includes('--no-chain');
+const withChainSpeed = process.argv.includes('--chain-speed');
 const outFile = arg('--out', null);
+const RECORD = JSON.parse(fs.readFileSync(path.join(here, 'chain-head.json'), 'utf8'));
+/** The cases of --chain-speed: [calls a block, blocks measured]. */
+const SPEED_CASES = [[24, 40], [1000, 4]];
 
 const loadSets = () => VECTOR_FILES.map((f) => [f, JSON.parse(fs.readFileSync(path.join(here, 'vectors', f), 'utf8'))]);
 const reversed = (sets) => sets.map(([f, vs]) => [f, [...vs].reverse()]).reverse();
@@ -42,6 +57,23 @@ const server = http.createServer((req, res) => {
 });
 
 /** What the page does: the vectors through box-worker.js, both orders, then the price test in its own worker. */
+/** What the page does for the chain: chain-worker.js, the head of the 1,000 blocks, then the speed cases. */
+async function chainInPage({ blocks, cases }) {
+  const ask = (m) => new Promise((resolve) => {
+    const w = new Worker('/test/chain-worker.js', { type: 'module' });
+    w.onmessage = (e) => { w.terminate(); resolve(e.data); };
+    w.onerror = (e) => { w.terminate(); resolve({ ok: false, error: 'worker error: ' + (e.message || 'unknown') }); };
+    w.postMessage(m);
+  });
+  const { ed25519 } = await import('/src/crypto.js');
+  const { signatureFailures } = await import('/test/signature-cases.js');
+  const signatures = await signatureFailures(ed25519);
+  const head = await ask({ op: 'head', blocks });
+  const speed = [];
+  for (const [calls, n] of cases) speed.push(await ask({ op: 'speed', calls, blocks: n }));
+  return { head, speed, signatures };
+}
+
 async function inPage({ files, names, withPrice, withSpeed }) {
   const { runVectors, VECTOR_FILES } = await import('/test/vectors.js');
   const sets = [];
@@ -89,6 +121,19 @@ function launchOptions(engine) {
 
 const report = {};
 let failed = false;
+const chainReport = (engine, r) => {
+  if (r.signatures.length) { console.log(`${engine}: signature cases FAILED: ${r.signatures.join('; ')}`); failed = true; } else console.log(`${engine}: every signature case gives the chain's answer`);
+  if (!r.head.ok) { console.log(`${engine}: chain FAILED ${r.head.error.split('\n')[0]}`); failed = true; return; }
+  const h = r.head.value, same = h.height === RECORD.blocks && h.hash === RECORD.hash && h.state === RECORD.state;
+  console.log(`${engine}: chain of ${h.height} blocks, head ${h.hash.slice(0, 16)}, state ${h.state.slice(0, 16)}: ${same ? 'the recorded head' : 'DIFFERENT from the record ' + RECORD.hash.slice(0, 16)} (${(r.head.ms / 1000).toFixed(1)} s)`);
+  if (!same) failed = true;
+  for (const s of r.speed) {
+    if (!s.ok) { console.log(`  chain speed FAILED ${s.error.split('\n')[0]}`); failed = true; continue; }
+    const v = s.value;
+    console.log(`  ${v.calls} calls a block: authors ${v.authorPerSecond.toFixed(1)} blocks a second, checks ${v.checkPerSecond.toFixed(1)}; ${v.blockChars} characters and ${v.blockFuel} fuel a block; state digest ${v.digestMs.toFixed(2)} ms a block (${Math.round(v.digestPerBlock.leaves)} keys, whole store of ${v.keys} keys ${v.wholeDigestMs.toFixed(1)} ms; of 100,000 keys ${v.bigDigestMs.toFixed(2)} ms against ${v.bigWholeDigestMs.toFixed(0)} ms)${v.notOk ? '; ' + v.notOk + ' runs not ok' : ''}`);
+  }
+  report[engine] = { ...(report[engine] || {}), chain: r, load: load() };
+};
 const load = () => os.loadavg().map((x) => x.toFixed(2)).join(' ');
 const summarize = (engine, r) => {
   const bad = [...r.forward.failures, ...r.backward.failures.map((f) => ({ ...f, id: f.id + ' (reverse order)' }))];
@@ -113,7 +158,7 @@ if (port === 3000) throw new Error('port 3000 is not ours');
 const base = `http://127.0.0.1:${port}`;
 try {
   const files = programFiles();
-  if (engines.includes('node')) {
+  if (engines.includes('node') && !chainOnly) {
     const runOne = async (source, input, budget) => run(source, input, budget);
     const sets = loadSets();
     const t0 = performance.now();
@@ -122,6 +167,14 @@ try {
     const vectorMs = performance.now() - t0;
     const fast = withPrice && withSpeed ? speed(files) : null; // before the price test runs other programs
     summarize('node ' + process.version, { forward, backward, vectorMs, price: withPrice ? priceTest(samplesOf(files)) : null, speed: fast });
+  }
+  if (engines.includes('node') && withChain) {
+    const t0 = performance.now();
+    const head = { ok: true, value: await chainHead(ed25519, Node, BLOCKS) };
+    head.ms = performance.now() - t0;
+    const speed = [];
+    if (withChainSpeed) for (const [calls, n] of SPEED_CASES) speed.push({ ok: true, value: await chainSpeed(ed25519, calls, n) });
+    chainReport('node ' + process.version, { head, speed, signatures: await signatureFailures(ed25519) });
   }
   const pw = await import('playwright-core');
   for (const engine of ['chromium', 'firefox']) {
@@ -135,8 +188,11 @@ try {
       const errors = [];
       page.on('pageerror', (e) => errors.push(String(e)));
       await page.goto(base + '/page.html');
-      const r = await page.evaluate(inPage, { files, names: VECTOR_FILES, withPrice, withSpeed });
-      summarize(`${engine} ${browser.version()}`, r);
+      if (!chainOnly) {
+        const r = await page.evaluate(inPage, { files, names: VECTOR_FILES, withPrice, withSpeed });
+        summarize(`${engine} ${browser.version()}`, r);
+      }
+      if (withChain) chainReport(`${engine} ${browser.version()}`, await page.evaluate(chainInPage, { blocks: BLOCKS, cases: withChainSpeed ? SPEED_CASES : [] }));
       if (errors.length) { console.log(`  page errors: ${errors.join('; ')}`); failed = true; }
     } catch (e) {
       console.log(`${engine}: FAILED ${String(e && e.message).split('\n')[0]}`); failed = true;
@@ -144,5 +200,5 @@ try {
   }
 } finally { server.close(); }
 if (outFile) fs.writeFileSync(outFile, JSON.stringify(report, null, 1));
-console.log(failed ? 'engines: FAILED' : 'engines: every vector gives the same ending, fuel, result and digest in ' + Object.keys(report).join(', ') + (withPrice ? '; the price test holds in each' : ''));
+console.log(failed ? 'engines: FAILED' : 'engines: ' + (chainOnly ? '' : 'every vector gives the same ending, fuel, result and digest in ' + Object.keys(report).join(', ') + (withPrice ? '; the price test holds in each' : '') + '; ') + (withChain ? 'every signature case and the chain\'s 1,000 blocks give the recorded head in each' : ''));
 process.exitCode = failed ? 1 : 0;

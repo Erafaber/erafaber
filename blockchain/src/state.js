@@ -1,6 +1,7 @@
 // What a run of Era version 2 has beside its registers: the store and the run's overlay of
-// writes, the reach in force, the frames of calls between programs, and the built-ins of text and
-// sort. The machine (machine.js) hands fuel and memory to these methods in w.fuel and w.mem and
+// writes, the reach in force, the frames of calls between programs, who the program is dealing
+// with (the signer and the immediate caller), the signer's allowances, and the built-ins of text
+// and sort. The machine (machine.js) hands fuel and memory to these methods in w.fuel and w.mem and
 // takes them back after; every method charges before it works and throws Stop for its endings.
 //
 // Order inside a built-in, as in prices.js: the checks of kind and range (fault), the fuel of the
@@ -9,9 +10,9 @@
 
 import { LIMITS, LIMITS_V2 } from './limits.js';
 import { ENDING, REASON_V2 as REASON } from './codes.js';
-import { PRICES_V2 as P, keyFuel, reachFuel, meetFuel, scanFuel, joinFuel, sliceFuel, sortFuelOf, stringFuel, lookupFuel, moveFuel, listMemory, recordMemory, stringMemory } from './prices.js';
+import { PRICES_V2 as P, keyFuel, reachFuel, whoFuel, allowFuel, scanFuel, joinFuel, sliceFuel, sortFuelOf, stringFuel, lookupFuel, moveFuel, listMemory, recordMemory, stringMemory } from './prices.js';
 import { Rec, find, Stop, newArray, readInput, writeResult } from './values.js';
-import { resolve, meet, holds, holdsPrefix, resolveWork, filledChars, startsWith, EMPTY_SET } from './reach.js';
+import { resolve, holds, holdsPrefix, resolveWork, filledChars, startsWith, EMPTY_SET } from './reach.js';
 import { Overlay } from './store.js';
 import { isArray, sliceText, joinParts, charCodeAt } from './capture.js';
 
@@ -63,7 +64,7 @@ function parseTarget(w, s) {
 
 export class World {
   fuel = 0; mem = 0; memBudget = 0;
-  store; table; caller; owner;
+  store; table; signer; caller; owner;
   overlay = new Overlay();
   // the frame in force: what it may read and write, and whether it may only read
   read = EMPTY_SET; write = EMPTY_SET; ro = false;
@@ -71,21 +72,35 @@ export class World {
   topName; topReach; topRo;
   // frames of calls between programs, f = 0 .. n-1: the callee's name, the caller's reach and
   // read-only mark (restored when the callee returns), the overlay's mark when it started, whether
-  // it was attempt(), and the machine's depth at the call
-  fName = []; fRead = []; fWrite = []; fRo = []; fMark = []; fTry = []; fDepth = [];
+  // it was attempt(), the machine's depth at the call, and the allowances' undo mark
+  fName = []; fRead = []; fWrite = []; fRo = []; fMark = []; fTry = []; fDepth = []; fAMark = [];
   tries = 0;
+  // the signer's allowances for this run: to the program aProg[i], of the thing aThing[i], aLeft[i]
+  // left; aLog: pairs (i, what was left before) of every consume, undone by an attempt() that fails
+  aProg; aThing; aLeft; aLog = [];
   // what enter() and unwind() give the machine
   calleeParts = null; calleeFn = 0; calleeInput = null; unwound = null;
   tName = ''; tVersion = 0; tEntry = '';
 
   /**
    * store: the store (the interface of store.js); table(name, version) -> {parts, reach, owner}
-   * | {bad: text} | null; caller, owner, name: strings or null; reach: a Reach; reads: the entry
-   * the host runs only reads.
+   * | {bad: text} | null; signer, caller (of the outermost program), owner, name: strings or
+   * null; reach: a Reach; reads: the entry the host runs only reads; allowances: {prog, thing,
+   * left}, three lists of the same length (box.js checks them).
    */
-  constructor(store, table, caller, owner, name, reach, reads) {
-    this.store = store; this.table = table; this.caller = caller; this.owner = owner;
+  constructor(store, table, signer, caller, owner, name, reach, reads, allowances, hidden = null) {
+    this.store = store; this.table = table; this.signer = signer; this.caller = caller; this.owner = owner;
     this.topName = name; this.topReach = reach; this.topRo = reads;
+    this.aProg = allowances.prog; this.aThing = allowances.thing; this.aLeft = allowances.left;
+    // the host's own keys (null: none): never read, written or shown, whatever the reach; `past`
+    // sorts after every one of them (keys are at most L2.key characters), so a scan jumps over them
+    this.hidden = hidden;
+    this.past = hidden === null ? null : hidden + '￿'.repeat(L2.key);
+  }
+
+  /** A fault when key is one the host keeps for itself. */
+  visible(key, what) {
+    if (this.hidden !== null && startsWith(key, this.hidden)) throw fault(REASON.hiddenKey, what + " of '" + shown(key) + "': the host keeps those keys for itself");
   }
 
   charge(units) {
@@ -104,9 +119,9 @@ export class World {
     this.alloc(filled * P.stringChar);
   }
 
-  /** The reach of the outermost program, filled with the participant, its owner and its input. */
+  /** The reach of the outermost program, filled with its owner and its input. */
   begin(input) {
-    const ctx = { caller: this.caller, owner: this.owner, input };
+    const ctx = { owner: this.owner, input };
     this.fill(this.topReach, ctx);
     const r = resolve(this.topReach, ctx);
     this.read = r.read;
@@ -141,6 +156,7 @@ export class World {
     this.key(key, 'read');
     const rs = this.read, ov = this.overlay;
     this.charge(P.store + keyFuel(key.length) + reachFuel(rs.n, rs.chars) + lookupFuel(ov.k.length, key.length));
+    this.visible(key, 'read');
     if (!holds(rs, key)) throw fault(REASON.outsideReach, "read of '" + shown(key) + "' is outside the declared reach");
     const i = find(ov.k, key);
     if (i >= 0) return ov.v[i] === null ? null : this.parse(ov.v[i], true);
@@ -164,6 +180,7 @@ export class World {
     const ws = this.write;
     this.charge(P.store + keyFuel(key.length) + key.length + reachFuel(ws.n, ws.chars));
     if (this.ro) throw fault(REASON.readOnly, what + ' where only reading is allowed');
+    this.visible(key, what);
     if (!holds(ws, key)) throw fault(REASON.outsideReach, what + " of '" + shown(key) + "' is outside the declared reach");
   }
 
@@ -197,7 +214,11 @@ export class World {
     if (n < 0) throw fault(REASON.badArgument, 'scan(prefix, after, n) needs n of 0 or more');
     const rs = this.read, ov = this.overlay;
     this.charge(P.store + keyFuel(prefix.length) + reachFuel(rs.n, rs.chars) + lookupFuel(ov.k.length, prefix.length));
+    this.visible(prefix, 'scan');
     if (!holdsPrefix(rs, prefix)) throw fault(REASON.outsideReach, "scan of '" + shown(prefix) + "' is outside the declared reach");
+    // a prefix shorter than the host's: its keys are passed over, never shown nor charged (the run
+    // writes none of them, so only the store's batches hold them, all together in key order)
+    const hide = this.hidden !== null && startsWith(this.hidden, prefix) ? this.hidden : null;
     this.alloc(P.list);
     const from = after !== null && after >= prefix ? after : null;
     let oi = find(ov.k, from === null ? prefix : from);
@@ -218,6 +239,11 @@ export class World {
         if (batch.length) cursor = batch[batch.length - 1];
       }
       const sk = batch !== null && bi < batch.length ? batch[bi] : null;
+      if (hide !== null && sk !== null && startsWith(sk, hide)) {
+        while (bi < batch.length && startsWith(batch[bi], hide)) bi++;
+        if (bi >= batch.length && !done) { batch = null; cursor = this.past; }
+        continue;
+      }
       const okey = oi < ov.k.length && startsWith(ov.k[oi], prefix) ? ov.k[oi] : null;
       if (sk === null && okey === null) break;
       let key, gone = false;
@@ -278,25 +304,23 @@ export class World {
     for (let f = 0; f < this.fName.length; f++) if (this.fName[f] === name) throw fault(REASON.reentry, "'" + name + "' is already running in this run");
     const c = this.table === null ? null : this.table(name, version);
     if (c === null) throw fault(REASON.noProgram, "no program '" + name + "'" + (version ? ' version ' + version : ''));
+    if (c.retired === true) throw fault(REASON.retired, "'" + name + "'" + (version ? ' version ' + version : '') + ' is retired');
     if (c.bad !== undefined) throw fault(REASON.noProgram, "the program '" + name + "' cannot run: " + c.bad);
     const e = c.parts.entryMap[entry];
     if (e === undefined) throw fault(REASON.noProgram, "the program '" + name + "' has no entry '" + entry + "'");
     if (this.ro && !e.reads) throw fault(REASON.readOnly, "only reading is allowed here, and '" + entry + "' of '" + name + "' is not a reading entry");
-    // the reach it acts within: its own, filled for this call, within what this frame may do
-    const ctx = { caller: this.caller, owner: c.owner, input: value };
+    // the reach it acts within: its own, filled for this call (its owner, its input), whoever
+    // calls it: a call neither narrows nor widens it; a reading entry writes nothing
+    const ctx = { owner: c.owner, input: value };
     this.fill(c.reach, ctx);
     const own = resolve(c.reach, ctx);
     const rs = this.read, ws = this.write;
-    this.charge(meetFuel(rs.n, rs.chars, own.read.n, own.read.chars));
-    const read = meet(rs, own.read);
-    let write = EMPTY_SET;
-    if (!e.reads) { this.charge(meetFuel(ws.n, ws.chars, own.write.n, own.write.chars)); write = meet(ws, own.write); }
     const input = this.copy(value, LIMITS.input);
     const f = this.fName.length;
     this.fName[f] = name; this.fRead[f] = rs; this.fWrite[f] = ws; this.fRo[f] = this.ro;
-    this.fMark[f] = this.overlay.mark; this.fTry[f] = attempt; this.fDepth[f] = depth;
+    this.fMark[f] = this.overlay.mark; this.fTry[f] = attempt; this.fDepth[f] = depth; this.fAMark[f] = this.aLog.length;
     if (attempt) this.tries++;
-    this.read = read; this.write = write; this.ro = e.reads;
+    this.read = own.read; this.write = e.reads ? EMPTY_SET : own.write; this.ro = e.reads;
     this.calleeParts = c.parts; this.calleeFn = e.fn; this.calleeInput = input;
   }
 
@@ -319,7 +343,7 @@ export class World {
 
   pop(f) {
     this.fName.length = f; this.fRead.length = f; this.fWrite.length = f; this.fRo.length = f;
-    this.fMark.length = f; this.fTry.length = f; this.fDepth.length = f;
+    this.fMark.length = f; this.fTry.length = f; this.fDepth.length = f; this.fAMark.length = f;
   }
 
   /** Is there an attempt() that a fault would end in? */
@@ -334,12 +358,65 @@ export class World {
     let f = this.fName.length - 1;
     while (!this.fTry[f]) f--;
     this.overlay.rollback(this.fMark[f]);
+    // what the calls inside consumed of the signer's allowances is given back with their writes
+    const log = this.aLog, mark = this.fAMark[f];
+    for (let i = log.length - 2; i >= mark; i -= 2) this.aLeft[log[i]] = log[i + 1];
+    log.length = mark;
     this.read = this.fRead[f]; this.write = this.fWrite[f]; this.ro = this.fRo[f];
     const depth = this.fDepth[f];
     for (let g = f; g < this.fName.length; g++) if (this.fTry[g]) this.tries--;
     this.pop(f);
     this.unwound = this.failure(reason);
     return depth;
+  }
+
+  // ---------------------------------------------------------------- who the program is dealing with
+
+  /** The name of the program running now (the outermost one's is the host's, null when not given). */
+  running() { const n = this.fName.length; return n === 0 ? this.topName : this.fName[n - 1]; }
+
+  /** A string the box holds (or null), handed to the program: charged as a small value read. */
+  who(v) {
+    const n = typeof v === 'string' ? v.length : 0;
+    this.charge(whoFuel(n));
+    if (typeof v === 'string') this.alloc(stringMemory(n));
+    return v;
+  }
+  /** signer(): the participant who signed the order, the same at every depth. */
+  signerNow() { return this.who(this.signer); }
+  /** caller(): of the outermost program, the host's caller (the signer); of a callee, the name of the program that called it. */
+  callerNow() {
+    const n = this.fName.length;
+    return this.who(n === 0 ? this.caller : n === 1 ? this.topName : this.fName[n - 2]);
+  }
+
+  /** The index of the allowance of `thing` to the program running now, or -1; charged. */
+  allowIndex(thing, what) {
+    if (typeof thing !== 'string') throw wrongKind(what + ' needs the name of a thing (a string)', thing);
+    const prog = this.aProg, n = prog.length;
+    this.charge(allowFuel(n, thing.length));
+    const self = this.running();
+    if (self === null) return -1;
+    for (let i = 0; i < n; i++) if (prog[i] === self && this.aThing[i] === thing) return i;
+    return -1;
+  }
+  /** allowance(thing): what is left of what the signer allowed the program running now (0 when nothing). */
+  allowance(thing) { const i = this.allowIndex(thing, 'allowance'); return i < 0 ? 0 : this.aLeft[i]; }
+  /** consume(thing, n): takes n of it; more than is left is a fault and takes nothing. Gives what is left. */
+  consume(thing, n) {
+    if (typeof thing !== 'string') throw wrongKind('consume needs the name of a thing (a string)', thing);
+    if (typeof n !== 'number') throw wrongKind('consume(thing, n): n is an integer', n);
+    if (n < 0) throw fault(REASON.badArgument, 'consume(thing, n) needs n of 0 or more');
+    const i = this.allowIndex(thing, 'consume');
+    if (this.ro) throw fault(REASON.readOnly, 'consume where only reading is allowed');
+    const left = i < 0 ? 0 : this.aLeft[i];
+    if (n > left) throw fault(REASON.beyondAllowance, 'consume of ' + n + ' ' + shown(thing) + ': the signer allowed ' + left + ' more to this program');
+    if (n === 0) return left;
+    this.alloc(P.entry);
+    const log = this.aLog;
+    log[log.length] = i; log[log.length] = left;
+    this.aLeft[i] = left - n;
+    return left - n;
   }
 
   // ---------------------------------------------------------------- text and sort

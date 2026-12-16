@@ -9,10 +9,19 @@
 //
 // options (all optional): fuel, memory (the budget, at most the chain's limits); version (1 or 2,
 // for a source: 1 when absent; a Program has its own). Version 2 only: store (the interface of
-// store.js, or a record of key -> value text, or absent: an empty store), reach (the program's
-// declaration, reach.js), programs (the table calls resolve names through: see tableOf), caller
-// (the participant who signed the call), owner (the program's owner), name (the program's name in
-// the table: a call back to it is a re-entry), entry (the entry to run: main when absent).
+// store.js: get and scan, and apply(writes) or put and delete, or none of them when the host
+// applies result.writes itself; or a record of key -> value text, or absent: an empty store), reach (the program's
+// declaration, reach.js), programs (the table calls resolve names through: see tableOf), signer
+// (the participant who signed the order: signer() in every program of the run), caller (who
+// called the outermost program: caller() there; the signer when absent; a callee's caller() is the
+// name of the program that called it), owner (the program's owner), name (the program's name in
+// the table: a call back to it is a re-entry; allowances to it are its), entry (the entry to run:
+// main when absent), allowances (the signer's: [{program, thing, amount}, ...], what allowance()
+// and consume() of that program see during this run only), hidden (a prefix of keys the host keeps
+// for itself, 1 to 64 characters: a read, write, delete of such a key or a scan of a prefix inside
+// it is a fault, 216, whatever the reach; a scan of a shorter prefix never shows them; the chain
+// gives "~", its registry and sequence numbers). A host's resolve() may answer {retired: true} for
+// a version it refuses to run: a call of it is a fault, 217.
 //
 // The input is JSON text (integers only). The result is the canonical text of the value main
 // returned (sorted keys, no spaces, ASCII only), '' when the run did not end ok. The digest is
@@ -28,7 +37,7 @@ import { compileSource, CompileError } from './compile.js';
 import { readInput, writeResult, Stop, quote } from './values.js';
 import { execute } from './machine.js';
 import { sha256 } from './sha256.js';
-import { freeze, dict, hasOwn, joinParts, ownKeys } from './capture.js';
+import { freeze, dict, hasOwn, joinParts, ownKeys, isArray } from './capture.js';
 import { declare, Reach } from './reach.js';
 import { MemoryStore, isStore, isStoreData } from './store.js';
 import { World } from './state.js';
@@ -129,6 +138,7 @@ function compiledOf(source, version) {
 /** One version of a program of the table, made ready: {parts, reach, owner} or {bad: why}. */
 function readyEntry(e, fromHost) {
   if (e === null || typeof e !== 'object') return { bad: 'not an entry of the table' };
+  if (fromHost && e.retired === true) return { retired: true };
   const era = e.era === undefined ? 2 : e.era;
   let parts;
   if (e.program !== undefined) {
@@ -187,16 +197,65 @@ export function tableOf(programs) {
   return (name, version) => { const m = memo[name + '@' + version]; return m === undefined ? null : m; };
 }
 
+/**
+ * The writes of a run that ended ok, to the store: apply(writes) once when the store has it (the
+ * host makes it atomic); a store of the four methods of version 2 gets them one put or delete at a
+ * time, in key order; a store that only reads (get and scan) gets nothing, and its host applies
+ * the run's writes itself.
+ */
+function handOver(store, writes) {
+  if (typeof store.apply === 'function') { store.apply(writes); return; }
+  if (typeof store.put !== 'function' || typeof store.delete !== 'function') return;
+  for (let i = 0; i < writes.length; i++) { if (writes[i][1] === null) store.delete(writes[i][0]); else store.put(writes[i][0], writes[i][1]); }
+}
+
 const isBudget = (n, limit) => typeof n === 'number' && n >= 0 && n <= limit && n % 1 === 0;
 const isName = (x) => x === undefined || x === null || typeof x === 'string';
+const isLabel = (x, limit) => typeof x === 'string' && x.length >= 1 && x.length <= limit;
+const tooLong = (x) => typeof x === 'string' && x.length > LIMITS_V2.target;
+
+/**
+ * The signer's allowances of a run, from the host (absent or null: none): {prog, thing, left}, or
+ * null when they are not a list of at most LIMITS_V2.allowances records {program, thing, amount}
+ * with nothing else, program and thing non-empty strings of at most LIMITS_V2.target and
+ * LIMITS_V2.thing characters, amount a whole number from 0, and no (program, thing) twice.
+ */
+function allowancesOf(list) {
+  const out = { prog: [], thing: [], left: [] };
+  if (list === undefined || list === null) return out;
+  if (!isArray(list) || list.length > LIMITS_V2.allowances) return null;
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i];
+    if (a === null || typeof a !== 'object' || isArray(a)) return null;
+    const ks = ownKeys(a);
+    if (ks.length !== 3 || !hasOwn(a, 'program') || !hasOwn(a, 'thing') || !hasOwn(a, 'amount')) return null;
+    if (!isLabel(a.program, LIMITS_V2.target) || !isLabel(a.thing, LIMITS_V2.thing) || !isBudget(a.amount, 9007199254740991)) return null;
+    for (let j = 0; j < i; j++) if (out.prog[j] === a.program && out.thing[j] === a.thing) return null;
+    out.prog[i] = a.program; out.thing[i] = a.thing; out.left[i] = a.amount;
+  }
+  return out;
+}
+
+// The machine's registers, the writer's buffer and the run's state are the module's own: a run in
+// progress must never be interrupted by another. A store or a table is host code the box calls
+// while a program runs; if it runs the box again, that is a defect of the host (the outer run
+// would otherwise end with a wrong result and a valid digest), so the box refuses to be entered.
+let running = false;
 
 /**
  * Runs a program (a Program, or a source text compiled first) on the input text, with the options
  * above, within a budget of fuel and memory no larger than the chain's limits (the limits when not
  * given). Never throws for anything a program, an input, a budget or a context does; ends in
- * exactly one of the six endings.
+ * exactly one of the six endings. Throws a box defect when it is entered while a run is in progress
+ * (a store's get or scan, or a table's resolve, that runs the box).
  */
 export function run(program, input = 'null', options = undefined) {
+  if (running) throw new Error('box defect: the box was entered while a run is in progress (a store or a table must not run the box)');
+  running = true;
+  try { return runOnce(program, input, options); } finally { running = false; }
+}
+
+function runOnce(program, input, options) {
   const o = options;
   const fuelBudget = o && o.fuel !== undefined ? o.fuel : LIMITS.fuel;
   const memoryBudget = o && o.memory !== undefined ? o.memory : LIMITS.memory;
@@ -227,7 +286,11 @@ export function run(program, input = 'null', options = undefined) {
     fn = e.fn;
     const d = declare(o ? o.reach : undefined);
     if (!d.ok) return end(ENDING.refused, REASON_V2.reachInvalid, 0, 0, '', d.text);
-    if (o && (!isName(o.caller) || !isName(o.owner) || !isName(o.name))) return end(ENDING.refused, REASON_V2.contextInvalid, 0, 0, '', 'caller, owner and name are strings');
+    if (o && (!isName(o.signer) || !isName(o.caller) || !isName(o.owner) || !isName(o.name))) return end(ENDING.refused, REASON_V2.contextInvalid, 0, 0, '', 'signer, caller, owner and name are strings');
+    // what signer() and caller() hand a program is a name: no longer than the name of a call
+    if (o && (tooLong(o.signer) || tooLong(o.caller) || tooLong(o.name))) return end(ENDING.refused, REASON_V2.contextInvalid, 0, 0, '', 'signer, caller and name are at most ' + LIMITS_V2.target + ' characters');
+    const allowances = allowancesOf(o ? o.allowances : undefined);
+    if (allowances === null) return end(ENDING.refused, REASON_V2.contextInvalid, 0, 0, '', 'allowances are a list of at most ' + LIMITS_V2.allowances + ' {program, thing, amount}: names of 1 to ' + LIMITS_V2.target + ' and ' + LIMITS_V2.thing + ' characters, a whole amount from 0, no pair twice');
     let store = o ? o.store : undefined;
     if (store === undefined || store === null) store = new MemoryStore();
     else if (!isStore(store)) {
@@ -236,8 +299,11 @@ export function run(program, input = 'null', options = undefined) {
     }
     const programs = o ? o.programs : undefined;
     if (programs !== undefined && programs !== null && typeof programs !== 'object') return end(ENDING.refused, REASON_V2.contextInvalid, 0, 0, '', 'the table of programs is a record or has resolve()');
+    const hidden = o && o.hidden !== undefined && o.hidden !== null ? o.hidden : null;
+    if (hidden !== null && !isLabel(hidden, 64)) return end(ENDING.refused, REASON_V2.contextInvalid, 0, 0, '', 'hidden is a prefix of 1 to 64 characters');
     const name = (k) => (o && typeof o[k] === 'string' ? o[k] : null);
-    world = new World(store, tableOf(programs), name('caller'), name('owner'), name('name'), d.reach, e.reads);
+    // caller() of the outermost program: the host's caller, the signer when none is given
+    world = new World(store, tableOf(programs), name('signer'), typeof (o && o.caller) === 'string' ? o.caller : name('signer'), name('owner'), name('name'), d.reach, e.reads, allowances, hidden);
   }
   if (typeof input !== 'string') return end(ENDING.refused, REASON.inputNotText, 0, 0, '');
   if (input.length > LIMITS.input) return end(ENDING.refused, REASON.inputTooLong, 0, 0, '', 'the input is longer than ' + LIMITS.input + ' characters');
@@ -258,10 +324,10 @@ export function run(program, input = 'null', options = undefined) {
     return end(e.ending, e.reason, fuelBudget - e.fuelLeft, r.memory, '', e.text, 0);
   }
   if (version === 1) return ended(ENDING.ok, REASON.none, fuelBudget - w.fuelLeft, r.memory, w.text, '', 0);
-  // the whole run ended ok: its writes reach the store, in key order
+  // the whole run ended ok: its writes are handed to the store as one set, in key order (store.js)
   const ov = world.overlay, writes = [];
   for (let i = 0; i < ov.k.length; i++) writes[i] = freeze([ov.k[i], ov.v[i]]);
-  const store = world.store;
-  for (let i = 0; i < writes.length; i++) { if (writes[i][1] === null) store.delete(writes[i][0]); else store.put(writes[i][0], writes[i][1]); }
-  return ended2(ENDING.ok, REASON.none, fuelBudget - w.fuelLeft, r.memory, w.text, '', 0, freeze(writes));
+  freeze(writes);
+  handOver(world.store, writes);
+  return ended2(ENDING.ok, REASON.none, fuelBudget - w.fuelLeft, r.memory, w.text, '', 0, writes);
 }

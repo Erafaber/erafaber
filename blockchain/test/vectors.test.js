@@ -69,7 +69,13 @@ test('state.json holds the proof of delivery 2: trades through declared keys, bo
     assert.ok(same(byId.get(id)), id);
   }
   assert.deepEqual(ending('trade with a reach that lacks the buyer\'s coins: a write outside reach is a fault, nothing kept'), ['fault', REASON_V2.outsideReach]);
-  assert.deepEqual(ending('a market that may write only goods cannot lend coins to trade: fault, nothing kept'), ['fault', REASON_V2.outsideReach]);
+  // a callee acts within its own reach, whoever calls it (the maintainer's decision of delivery 3, which replaced "a caller cannot lend reach")
+  const own = byId.get('a market that may write only goods calls trade: trade writes the coins within its own reach (a call neither narrows nor widens it)');
+  assert.deepEqual([own.ending, own.storeAfter['coins/alice'], own.storeAfter['coins/bob']], [0, '70', '10']);
+  assert.deepEqual(ending('a program that may write all coins gains nothing by calling trade: trade still cannot touch carol'), ['fault', REASON_V2.outsideReach]);
+  assert.deepEqual(ending('allowances: consume of more than is left is a fault (215), nothing kept'), ['fault', REASON_V2.beyondAllowance]);
+  assert.equal(byId.get('allowances: two programs given allowances of the same thing each consume their own').result, '[[3,0,0],[4,0,0],0]');
+  assert.equal(byId.get('allowances: a call that consumed and failed under attempt gives it back').result, '[{"ending":1,"ok":false,"reason":214},{"ending":1,"ok":false,"reason":214},[3,0,0]]');
   const spin = byId.get('fuel passes through calls: a callee that loops for ever ends the run out of fuel at the budget');
   assert.deepEqual([ENDING_NAMES[spin.ending], spin.fuel], ['out of fuel', spin.budget.fuel]);
   assert.deepEqual(ending('depth passes through calls: 201 calls between programs inside one another end too deep'), ['too deep', 0]);

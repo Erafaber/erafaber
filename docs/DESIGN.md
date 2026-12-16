@@ -241,7 +241,11 @@ asks, validators are drawn again.
   known because it was confirmed by a review.
 - **A ceiling on the weight of a deposit**: above it, depositing more does not raise the chance
   of being drawn.
-- Open: the first amounts; that a rich player may spread deposits over several lands, each at
+- **The first amounts** (they change as a rule of all): a valid vote earns 10; a proposal costs
+  10 for each validator of its jury (30 with three, 20 while the jury is two), what they earn, so a judgement creates as much as its proposal spent; the
+  smallest deposit is 100, which is the locked starting amount; a wrong vote takes 20 of the
+  deposit; the ceiling of a deposit's weight is 1,000.
+- Open: that a rich player may spread deposits over several lands, each at
   the ceiling, and that one who opens many lands collects many starting amounts (both need
   what makes a land costly to open); that validators can vote their own reward up.
 
@@ -249,9 +253,39 @@ asks, validators are drawn again.
 any program, of what it does or of how it is drawn; the validators decide, and the first author
 stays recorded as the inventor. A program that uses another takes the version in force of it, so
 improvements spread by themselves; it may ask for a fixed version when it needs the guarantee.
+A version that was replaced is retired unless its owner keeps it: whoever fixed it then gets a
+refusal, never a different version, and a faulty version does not stay alive for ever.
 A proposal that claims to do exactly the same as the version it replaces (faster, cheaper in
 fuel) brings test cases: every computer runs the old and the new version on them, and only when
 the results are identical are the validators called.
+
+**Using another player's program** (settled on 2026-12-15). A program touches only what is its
+own, whoever uses it. What players hold in common (coins, goods) is kept by base programs, the
+same for everyone. To pay through a program, the player's order says how much it authorizes
+("up to 5 coins in this call"), and nothing beyond that can leave. The worst that using a bad
+program can cost is the amount the player wrote.
+
+**The validator is an agent of its own** (decided by the maintainer on 2026-12-15), running beside
+the player's AI and not inside the player's conversation, so that judging does not wait for the
+player to open a chat and does not interrupt one.
+- **A small program on the player's machine**, started once and left running: it holds a node
+  of the chain, watches for proposals its land was drawn for, has each one judged, signs the
+  vote and sends it.
+- **The judgement is one question to an AI with no tools**: the charter and the proposal as
+  structured data go in, a vote of a fixed shape comes out. It can read nothing else and do
+  nothing else, so a hostile proposal can at most get a wrong vote.
+- **Which AI answers is the player's choice**, behind one interface: the player's own AI program
+  run without a conversation (for example `claude -p` with no tools and a fixed answer shape,
+  on the player's plan), or an AI service reached with the player's own key.
+- **It signs with a key of its own**, delegated by the land's key and good only for votes: the
+  land's key never leaves the browser, and a stolen validator key cannot give an order.
+- **The player sets its limits**: how many judgements a day, and on or off.
+- **It is the helper, grown**: one program links the player's AI to the game and stays running
+  as the validator. It is built right after proposals and validators exist, before the rules
+  of all, so that juries are tried with real AIs early.
+- **It works in silence** and speaks only when something goes wrong (a deposit cut, the
+  validator stopped). A land whose validator is off is told in the game what it missed ("your
+  land was drawn 4 times and did not judge") and how to turn it on.
 
 **The charter.** What a validator judges by is a text every validator's AI is given: is this
 possible in reality, are its numbers coherent with what exists, does the program do only what it
@@ -287,11 +321,15 @@ signed calls.
 Open, to settle before the stage contract:
 - The language of programs and its box: a small language of the game or a standard one with a
   fuel meter; proof that it gives the same result in every browser.
-- Who counts as an active land for a vote, when one person can hold many lands and when the
-  World has few players (with three lands, two decide every rule of all).
+- (Settled on 2026-12-15) A land is active for a vote when it gave an order or a vote in the
+  last days (seven days of the World, to start with). A rule of all can be replaced by a new
+  vote of more than 2/3; the past stays as it is: what was made, built or traded under the old
+  rule remains, and the chain never goes back. A vote lasts at most three days and ends early once more than 2/3 of the active lands have
+  approved; the rule comes into force one day later. One person holding many lands is left
+  without a limit for now (three players who know each other); it must be settled before the
+  World opens to strangers.
 - What a vote costs the owner of the validator's AI, and what happens to a land whose AI
   never judges.
-- Whether a rule of all can be undone, and what happens to what was made under it.
 - How fast the box is: how many calls fit in a block of one second on the planet.
 - In which order today's rules become programs of the registry, without stopping the World.
 
@@ -377,9 +415,20 @@ special cases.
 - **What the engine cannot simulate yet** (flight, ships, electricity) is still recorded and
   counts as a prerequisite; it gains its effect when the behaviour is implemented.
 
-Open, to settle in the stage contract: whether an invention must build on existing knowledge
-one step at a time; how many lands with an AI make a jury possible; what a review costs the
-land that asks for it and how often an invention can be reviewed.
+Settled on 2026-12-15: an invention declares the knowledge it depends on and the proposing land
+must hold all of it (no limit on the size of the step, but no steel without iron; the validators
+judge whether the declared prerequisites are the real ones). A jury is
+three other lands with an AI linked, drawn among all that are eligible, 2 of 3 deciding. While
+only two other lands are eligible (a World of three players), those two are the jury and both
+must approve. With fewer than two the invention stays at home. A
+proposal waits for its validators with no penalty to anyone: its author already uses it at home.
+A validator is replaced by another draw only when there are other lands to draw (four players
+or more) and a day has passed without its vote; the one replaced earns nothing and loses no
+deposit. When a jury of two approves with different numbers, the more conservative one holds
+(the lower yield, the higher cost).
+
+Asking for a review costs the price of a proposal, given back when the new jury changes the
+program and lost when it keeps it; there is no limit on how often.
 
 ## Knowledge (decided, not built yet)
 

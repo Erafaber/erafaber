@@ -19,6 +19,7 @@
     { "id": "deploy", "title": "The site and the relay function are published on Cloudflare", "dependsOn": ["one-world", "cloud-relay", "pre-publish-fixes"], "passes": true },
     { "id": "live-cleanup", "title": "What a real player reads and meets in the published World is plain and correct, with no change of rules", "dependsOn": ["deploy"], "passes": true },
     { "id": "chain-box", "title": "The box of the blockchain folder: Era version 1 runs a program with fuel, the same result in Node, Chromium and Firefox (blockchain/CONTRACT.md, delivery 1)", "dependsOn": [], "passes": true },
-    { "id": "chain-state", "title": "Blockchain: a program reads and writes state by key within a declared reach, calls other programs, and has named entries (blockchain/CONTRACT.md, delivery 2)", "dependsOn": ["chain-box"], "passes": true }
+    { "id": "chain-state", "title": "Blockchain: a program reads and writes state by key within a declared reach, calls other programs, and has named entries (blockchain/CONTRACT.md, delivery 2)", "dependsOn": ["chain-box"], "passes": true },
+    { "id": "chain-blocks", "title": "Blockchain: the registry of programs, signed calls and blocks; a program of mine; three nodes agree on 1,000 blocks (blockchain/CONTRACT.md, delivery 3)", "dependsOn": ["chain-state"], "passes": true }
   ]
 }

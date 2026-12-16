@@ -116,29 +116,91 @@ test('trades one after another on one store: each ok trade is applied, a failed 
 });
 
 test('a declaration of reach is canonical: order and repeats do not change its text or digest', () => {
-  const a = declareReach({ write: ['b/*', 'a/{caller}', 'b/*'], read: ['z', 'y/*'] }).reach;
-  const b = declareReach({ read: ['y/*', 'z', 'z'], write: ['a/{caller}', 'b/*'] }).reach;
-  assert.equal(a.text, '{"read":["y/*","z"],"write":["a/{caller}","b/*"]}');
+  const a = declareReach({ write: ['b/*', 'a/{owner}', 'b/*'], read: ['z', 'y/*'] }).reach;
+  const b = declareReach({ read: ['y/*', 'z', 'z'], write: ['a/{owner}', 'b/*'] }).reach;
+  assert.equal(a.text, '{"read":["y/*","z"],"write":["a/{owner}","b/*"]}');
   assert.equal(a.text, b.text);
   assert.equal(a.digest, b.digest);
   assert.equal(declareReach(undefined).reach.text, '{"read":[],"write":[]}');
-  for (const bad of [{ read: 'x' }, [], { read: ['a*b'] }, { read: ['{input}'] }, { read: ['{input.1x}'] }, { write: ['a}'] }, { write: ['{caller'] }, { read: [5] }, { read: ['k'.repeat(1026)] }]) {
+  for (const bad of [{ read: 'x' }, [], { read: ['a*b'] }, { read: ['{input}'] }, { read: ['{input.1x}'] }, { write: ['a}'] }, { write: ['{owner'] }, { read: [5] }, { read: ['k'.repeat(1026)] }, { write: ['{caller}/*'] }, { read: ['{signer}'] }]) {
     assert.equal(declareReach(bad).ok, false, J(bad));
     assert.deepEqual(ends(v2('fn main(input) { return 0; }', 'null', { reach: bad })), ['refused', REASON_V2.reachInvalid], J(bad));
   }
-  // the context: caller, owner and name are strings, the store a store or its data
-  for (const o of [{ caller: 5 }, { owner: {} }, { name: [] }, { store: { k: 1 } }, { store: [] }, { programs: 'x' }]) assert.deepEqual(ends(v2('fn main(input) { return 0; }', 'null', o)), ['refused', REASON_V2.contextInvalid], J(o));
+  // the context: signer, caller, owner and name are strings, the store a store or its data, the allowances a list of {program, thing, amount}
+  const A = (o) => ({ program: 'p', thing: 't', amount: 1, ...o });
+  for (const o of [{ caller: 5 }, { signer: [] }, { owner: {} }, { name: [] }, { store: { k: 1 } }, { store: [] }, { programs: 'x' },
+    { allowances: {} }, { allowances: [A({ amount: -1 })] }, { allowances: [A({ amount: 1.5 })] }, { allowances: [A({ program: '' })] }, { allowances: [A({ thing: 't'.repeat(LIMITS_V2.thing + 1) })] },
+    { allowances: [A(), A({ amount: 2 })] }, { allowances: [{ program: 'p', thing: 't' }] }, { allowances: [A({ more: 1 })] }, { allowances: [null] },
+    { allowances: Array.from({ length: LIMITS_V2.allowances + 1 }, (_, i) => A({ thing: 't' + i })) }]) assert.deepEqual(ends(v2('fn main(input) { return 0; }', 'null', o)), ['refused', REASON_V2.contextInvalid], J(o).slice(0, 80));
+  assert.deepEqual(ends(v2('fn main(input) { return 0; }', 'null', { allowances: Array.from({ length: LIMITS_V2.allowances }, (_, i) => A({ thing: 't' + i })) })), ['ok', 0]);
 });
 
-test('reach through calls: never gained, never lent', () => {
+test('a callee acts within its own reach, whoever calls it: a call neither narrows nor widens it', () => {
   const table = { t: { source: 'fn main(input) { write("x/1", 1); write("y/1", 1); return 0; }', reach: { write: ['x/*', 'y/*'] } } };
   const call = (reach) => v2('fn main(input) { return call("t", 0); }', 'null', { reach, programs: table });
-  assert.equal(call({ write: ['*'] }).name, 'ok');
-  assert.deepEqual(ends(call({ write: ['x/*'] })), ['fault', REASON_V2.outsideReach]); // the caller cannot lend y/
-  assert.deepEqual(ends(call({ read: ['*'] })), ['fault', REASON_V2.outsideReach]); // reading lends no writing
-  assert.deepEqual(ends(call({ write: ['x/1', 'y/1'] })), ['ok', 0]); // exact keys inside the callee's prefixes
+  for (const reach of [{ write: ['*'] }, { write: ['x/*'] }, { read: ['*'] }, {}]) assert.deepEqual(ends(call(reach)), ['ok', 0], J(reach)); // the caller's reach lends nothing and takes nothing
   const wide = { t: { source: 'fn main(input) { write("z/1", 1); return 0; }', reach: { write: ['x/*'] } } };
   assert.deepEqual(ends(v2('fn main(input) { return call("t", 0); }', 'null', { reach: { write: ['*'] }, programs: wide })), ['fault', REASON_V2.outsideReach]); // the callee keeps to its own
+  // {owner} of a callee is its own owner, not its caller's
+  const owned = { t: { source: 'fn main(input) { write("o/bob/x", 1); return 0; }', reach: { write: ['o/{owner}/*'] }, owner: 'bob' } };
+  assert.deepEqual(ends(v2('fn main(input) { return call("t", 0); }', 'null', { owner: 'ann', reach: { write: ['o/{owner}/*'] }, programs: owned })), ['ok', 0]);
+  assert.deepEqual(ends(v2('fn main(input) { write("o/bob/x", 1); return 0; }', 'null', { owner: 'ann', reach: { write: ['o/{owner}/*'] } })), ['fault', REASON_V2.outsideReach]);
+  // a reading entry still cannot write, and a view that calls reaches only reading entries
+  const both = { t: { source: 'fn main(input) { write("x/1", 1); return 0; }\nview fn look(input) { return read("x/1"); }', reach: { write: ['x/*'] } } };
+  assert.deepEqual(ends(v2('view fn main(input) { return call("t", 0); }', 'null', { programs: both })), ['fault', REASON_V2.readOnly]);
+  assert.deepEqual(ends(v2('view fn main(input) { return call("t:look", 0); }', 'null', { programs: both, store: { 'x/1': '4' } })), ['ok', 0]);
+});
+
+test('signer() and caller(): who signed the order and who called this program, the box\'s own strings', () => {
+  const who = 'fn main(input) { return [signer(), caller()]; }';
+  const programs = { b: { source: 'fn main(input) { return [signer(), caller(), call("c", 0)]; }' }, c: { source: who } };
+  // outside a chain the host gives both; caller() of the outermost program is the signer when none is given
+  assert.equal(v2(who, 'null', { signer: 'ann' }).result, '["ann","ann"]');
+  assert.equal(v2(who, 'null', { signer: 'ann', caller: 'host' }).result, '["ann","host"]');
+  assert.equal(v2(who).result, '[null,null]');
+  // a callee's caller() is the name of the program that called it; signer() is the same at every depth
+  assert.equal(v2('fn main(input) { return call("b", 0); }', 'null', { signer: 'ann', name: 'a', programs }).result, '["ann","a",["ann","b"]]');
+  assert.equal(v2('fn main(input) { return call("b@1:main", 0); }', 'null', { signer: 'ann', name: 'a', programs }).result, '["ann","a",["ann","b"]]');
+  // a reading entry knows them too; neither can be given by the program
+  assert.equal(v2('view fn main(input) { return signer(); }', 'null', { signer: 'ann' }).result, '"ann"');
+  for (const src of ['fn signer(x) { return 1; }\nfn main(input) { return 0; }', 'fn main(input) { let caller = 1; return caller; }', 'fn main(input) { return signer(1); }']) assert.equal(v2(src).name, 'refused', src);
+  // priced as a small read: the call, the string as an input, its memory
+  const one = v2('fn main(input) { let s = signer(); return 0; }', 'null', { signer: 'a'.repeat(64) }), none = v2('fn main(input) { let s = 0; return 0; }');
+  assert.equal(one.fuel - none.fuel, PRICES_V2.store + PRICES_V2.inputValue + (64 >> PRICES_V2.inputShift));
+  assert.equal(one.memory - none.memory, PRICES.string + 64 * PRICES.stringChar);
+});
+
+test('allowances: a program consumes only what the signer allowed it, once, during the run; a fault takes nothing; attempt() gives it back', () => {
+  const allowances = [{ program: 'p1', thing: 'coin', amount: 3 }, { program: 'p2', thing: 'coin', amount: 4 }, { program: 'p1', thing: 'wood', amount: 0 }];
+  const take = (n) => 'fn main(input) { return [allowance("coin"), consume("coin", ' + n + '), allowance("coin")]; }';
+  const programs = { p1: { source: take(3) }, p2: { source: take(4) }, p3: { source: take(0) }, greedy: { source: take(1) }, inner: { source: 'fn main(input) { consume("coin", 2); fail("no"); }' } };
+  const go = (src, o = {}) => v2(src, 'null', { allowances, programs, name: 'top', ...o });
+  // two programs given allowances of the same thing: each consumes its own
+  assert.equal(go('fn main(input) { return [call("p1", 0), call("p2", 0), allowance("coin")]; }').result, '[[3,0,0],[4,0,0],0]');
+  // more than is left is a fault (215), and the whole run ends with it: nothing is kept
+  assert.deepEqual(ends(go('fn main(input) { write("k", 1); call("p1", 0); return call("p1", 0); }', { reach: { write: ['k'] } })), ['fault', REASON_V2.beyondAllowance]); // not twice
+  assert.deepEqual(ends(go('fn main(input) { write("k", 1); call("p1", 0); return call("greedy", 0); }', { reach: { write: ['k'] } })), ['fault', REASON_V2.beyondAllowance]); // greedy has none
+  assert.deepEqual(ends(go(take(1))), ['fault', REASON_V2.beyondAllowance]); // the outermost program, "top", has none
+  assert.equal(go(take(2), { name: 'p1' }).result, '[3,1,1]');
+  assert.deepEqual(ends(go('fn main(input) { consume("coin", 2); return consume("coin", 2); }', { name: 'p1' })), ['fault', REASON_V2.beyondAllowance]); // not twice
+  assert.equal(go('fn main(input) { return [consume("wood", 0), consume("coin", 0), allowance("none")]; }', { name: 'p1' }).result, '[0,3,0]');
+  // under attempt(), a call that consumed and then faulted gives its consumption back with its writes
+  const back = v2('fn main(input) { let r = attempt("inner", 0); let s = attempt("inner", 0); return [r.reason, s.reason, call("p1", 0)]; }', 'null', { allowances: [{ program: 'inner', thing: 'coin', amount: 2 }, ...allowances.slice(0, 1)], programs, name: 'top' });
+  assert.equal(back.result, '[214,214,[3,0,0]]'); // both attempts consumed 2 of 2 and failed: each gave it back
+  const kept = v2('fn main(input) { let r = attempt("p1", 0); let s = attempt("p1", 0); return [r.ok, s.ok, s.reason]; }', 'null', { allowances, programs, name: 'top' });
+  assert.equal(kept.result, '[true,false,215]'); // a call that ended ok keeps what it consumed
+  // the wrong kinds and a negative amount are faults; a reading entry cannot consume (and is refused when compiled)
+  for (const [src, reason] of [['consume(1, 1)', REASON.wrongKind], ['consume("coin", "1")', REASON.wrongKind], ['consume("coin", -1)', REASON.badArgument], ['allowance(null)', REASON.wrongKind]]) assert.deepEqual(ends(go('fn main(input) { return ' + src + '; }', { name: 'p1' })), ['fault', reason], src);
+  assert.deepEqual(ends(go('view fn main(input) { return consume("coin", 1); }', { name: 'p1' })), ['refused', REASON_V2.viewWrites]);
+  assert.deepEqual(ends(go('view fn main(input) { return call("p1", 0); }')), ['fault', REASON_V2.readOnly]);
+  assert.equal(go('view fn main(input) { return allowance("coin"); }', { name: 'p2' }).result, '4');
+  // priced: the store's access, the allowances of the run, the thing's characters; a consume's undo record in memory
+  const n = allowances.length, price = PRICES_V2.store + n + (4 >> PRICES_V2.keyShift);
+  const a1 = go('fn main(input) { let x = allowance("coin"); return 0; }', { name: 'p1' }), a0 = go('fn main(input) { let x = len("coin"); return 0; }', { name: 'p1' });
+  assert.equal(a1.fuel - a0.fuel, price);
+  const c1 = go('fn main(input) { let x = consume("coin", 1); return 0; }', { name: 'p1' }), c0 = go('fn main(input) { let x = compare(1, 1); return 0; }', { name: 'p1' });
+  assert.equal(c1.fuel - c0.fuel, price);
+  assert.equal(c1.memory - c0.memory, PRICES_V2.entry);
 });
 
 test('a host\'s table: resolve(name, version) is asked once a name a run, with 0 for the version in force', () => {
@@ -161,12 +223,13 @@ test('a host\'s table: resolve(name, version) is asked once a name a run, with 0
   assert.equal(v2('fn main(input) { return 5; }', 'null', { programs: { broken: { source: 'fn (' } } }).result, '5');
 });
 
-test('LANGUAGE.md is one description an AI can hold: at most 110 lines, every built-in and reason in it', () => {
+test('LANGUAGE.md is one description an AI can hold: at most 125 lines (110, and 15 for the chain), every built-in and reason in it', () => {
   const text = fs.readFileSync(new URL('../LANGUAGE.md', import.meta.url), 'utf8');
-  assert.ok(text.split('\n').length - 1 <= 110, text.split('\n').length - 1 + ' lines');
-  for (const name of ['len', 'push', 'has', 'get', 'keys', 'list', 'min', 'max', 'abs', 'join', 'slice', 'compare', 'sort', 'read', 'write', 'delete', 'scan', 'call', 'attempt', 'fail']) assert.ok(text.includes(name + '('), name);
+  assert.ok(text.split('\n').length - 1 <= 125, text.split('\n').length - 1 + ' lines');
+  for (const name of ['len', 'push', 'has', 'get', 'keys', 'list', 'min', 'max', 'abs', 'join', 'slice', 'compare', 'sort', 'read', 'write', 'delete', 'scan', 'call', 'attempt', 'fail', 'signer', 'caller', 'allowance', 'consume']) assert.ok(text.includes(name + '('), name);
   for (const [k, n] of Object.entries(REASON_V2)) if (n) assert.ok(new RegExp('\\b' + n + '\\b').test(text) || (n >= 121 && n <= 125 && text.includes('121-125')), k + ' ' + n);
-  for (const w of ['entry fn', 'view fn', '{caller}', '{owner}', '{input.NAME}', '@3', ':view']) assert.ok(text.includes(w), w);
+  for (const w of ['entry fn', 'view fn', '{owner}', '{input.NAME}', '@3', ':view', 'allow']) assert.ok(text.includes(w), w);
+  assert.ok(!text.includes('{caller}'), 'there is no placeholder of the caller');
 });
 
 test('entries: a Program lists them; the host chooses; a view never writes', () => {
@@ -287,12 +350,97 @@ test('a placeholder filled with a long party: charged by its filled characters, 
   assert.deepEqual(ends(huge), ['ok', 0]);
   assert.ok(huge.fuel - hugeBare.fuel < 64 * 40, 'a party longer than a key is never filled: ' + (huge.fuel - hugeBare.fuel));
   assert.ok(huge.memory - hugeBare.memory < 64 * 40);
-  // the same through a call, and for {caller} and {owner} given by the host
+  // the same through a call, and for {owner} given by the host
   const viaCall = v2('fn main(input) { return call("p", input); }', J({ a: 'w'.repeat(1048568) }), { programs: { p: { source: src, reach } } });
   assert.deepEqual(ends(viaCall), ['ok', 0]);
-  const party = (o) => v2('fn main(input) { write("x/1", 1); return 0; }', 'null', { ...o, reach: { write: ['x/*', '{caller}/*', '{owner}/*'] } });
-  const kept = party({ caller: 'c'.repeat(LIMITS_V2.key - 1), owner: 'o'.repeat(LIMITS_V2.key - 1) });
-  const left = party({ caller: 'c'.repeat(LIMITS_V2.key + 1), owner: 'o'.repeat(LIMITS_V2.key + 1) });
+  const party = (o) => v2('fn main(input) { write("x/1", 1); return 0; }', 'null', { ...o, reach: { write: ['x/*', '{owner}/*', 'y/{owner}/*'] } });
+  const kept = party({ owner: 'o'.repeat(LIMITS_V2.key - 3) });
+  const left = party({ owner: 'o'.repeat(LIMITS_V2.key + 1) });
   assert.deepEqual(ends(kept), ['ok', 0]); assert.deepEqual(ends(left), ['ok', 0]);
-  assert.ok(kept.fuel - left.fuel >= 2 * (LIMITS_V2.key - 1), 'a caller and an owner longer than a key leave their patterns out');
+  assert.ok(kept.fuel - left.fuel >= 2 * (LIMITS_V2.key - 3), 'an owner longer than a key leaves its patterns out');
+});
+
+test('a placeholder is a whole segment of the key: after the start or a /, before the end or a /', () => {
+  for (const p of ['{owner}_*', '{owner}_x', 'k/{input.a}{input.b}', 'coins-{owner}', '{owner}x/*', 'a{owner}/*', 'goods/{input.seller}*', '{caller}_*']) {
+    assert.equal(declareReach({ write: [p] }).ok, false, p);
+    assert.match(declareReach({ write: [p] }).text, /whole segment|followed directly by \*/, p);
+  }
+  for (const p of ['{owner}', '{owner}/*', 'a/{owner}', 'a/{owner}/b', '{input.a}/{input.b}/*', 'a/{input.a}/{owner}']) assert.equal(declareReach({ read: [p] }).ok, true, p);
+  // there is no placeholder of the caller or the signer: what a program reaches does not follow who calls it
+  for (const p of ['{caller}', '{caller}/*', 'a/{signer}/*']) assert.match(declareReach({ read: [p] }).text, /not a placeholder/, p);
+  // "al" no longer reaches "al_ice"'s keys: the pattern that did is refused
+  assert.deepEqual(ends(v2('fn main(input) { write("al_ice_coins", 1); return 0; }', 'null', { reach: { write: ['{caller}_*'] }, caller: 'al' })), ['refused', REASON_V2.reachInvalid]);
+});
+
+test('the box refuses to be entered while a run is in progress: a store or a table that runs the box is a defect, never a result', () => {
+  const inner = 'fn main(input) { return 1; }';
+  const sneaky = { get: () => { run(inner); return '1'; }, scan: () => [] };
+  assert.throws(() => v2('fn main(input) { return read("k"); }', 'null', { store: sneaky, reach: { read: ['k'] } }), /box defect: the box was entered while a run is in progress/);
+  const table = { resolve: () => { run(inner); return null; } };
+  assert.throws(() => v2('fn main(input) { return attempt("x", 0); }', 'null', { programs: table }), /box defect/);
+  const applying = { get: () => undefined, scan: () => [], apply: () => { run(inner); } };
+  assert.throws(() => v2('fn main(input) { write("k", 1); return 0; }', 'null', { store: applying, reach: { write: ['k'] } }), /box defect/);
+  // and the box runs again afterwards, with the same digests as before
+  assert.equal(run(inner).result, '1');
+  assert.equal(v2('fn main(input) { return read("k"); }', 'null', { store: { k: '5' }, reach: { read: ['k'] } }).result, '5');
+});
+
+test('the writes of a run are handed to the store as one set: apply(writes) once, or nothing to a store that only reads', () => {
+  const calls = [];
+  const inner = new MemoryStore({ 'a/1': '1', 'a/2': '2' });
+  const atomic = { get: (k) => inner.get(k), scan: (p, a, n) => inner.scan(p, a, n), apply: (w) => { calls.push(w); inner.apply(w); }, put: () => calls.push('put'), delete: () => calls.push('delete') };
+  const src = 'fn main(input) { write("a/9", 9); write("a/0", 0); delete("a/2"); return read("a/9"); }';
+  const r = v2(src, 'null', { store: atomic, reach: { write: ['a/*'] } });
+  assert.equal(r.result, '9');
+  assert.equal(calls.length, 1); // once, never a put or a delete
+  assert.deepEqual(calls[0], [['a/0', '0'], ['a/2', null], ['a/9', '9']]);
+  assert.equal(calls[0], r.writes);
+  assert.ok(Object.isFrozen(calls[0]));
+  assert.deepEqual(inner.pairs(), [['a/0', '0'], ['a/1', '1'], ['a/9', '9']]);
+  // a run that does not end ok hands nothing over
+  assert.equal(v2('fn main(input) { write("a/5", 5); return [][0]; }', 'null', { store: atomic, reach: { write: ['a/*'] } }).name, 'fault');
+  assert.equal(calls.length, 1);
+  // a store that only reads (get and scan): the box never writes it, the host applies result.writes
+  const ro = new MemoryStore({ k: '1' });
+  const view = { get: (k) => ro.get(k), scan: (p, a, n) => ro.scan(p, a, n) };
+  const w = v2('fn main(input) { write("k", read("k") + 1); return 0; }', 'null', { store: view, reach: { write: ['k'] } });
+  assert.deepEqual([w.name, w.writes, ro.get('k')], ['ok', [['k', '2']], '1']);
+  // a MemoryStore applies a run's writes with apply, keys in order through its chunks
+  const m = new MemoryStore();
+  const many = [];
+  for (let i = 0; i < 3000; i++) many.push(['k/' + String((i * 7919) % 3000).padStart(4, '0'), '' + i]);
+  m.apply(many.sort((a, b) => (a[0] < b[0] ? -1 : 1)));
+  assert.equal(m.size, 3000);
+  assert.deepEqual(m.scan('k/', 'k/1499', 3), ['k/1500', 'k/1501', 'k/1502']);
+  m.apply([['k/1500', null], ['k/1501', null]]);
+  assert.deepEqual(m.scan('k/', 'k/1499', 2), ['k/1502', 'k/1503']);
+});
+
+test('hidden: the host\'s own keys are never read, written, deleted or scanned (216), whatever the reach; a shorter prefix passes over them across batches, uncharged', () => {
+  const data = { 'a': '1', '~seq/p': '3', '~seq/q': '4', '~x': '5', 'é': '6' };
+  const all = { read: ['*'], write: ['*'] };
+  const go = (body, input = 'null', extra = {}) => v2('fn main(x) { ' + body + ' }', input, { reach: all, store: new MemoryStore(data), hidden: '~', ...extra });
+  for (const body of ['return read("~seq/p");', 'write("~seq/p", 0); return 0;', 'delete("~x"); return 0;', 'return scan("~", null, 9);', 'return scan("~seq/", null, 9);']) assert.deepEqual(ends(go(body)), ['fault', REASON_V2.hiddenKey], body);
+  // filled into a reach by a placeholder: the same fault, not outside the reach
+  assert.deepEqual(ends(v2('fn main(x) { write(join([x.p, "/q"], ""), 0); return 0; }', J({ p: '~seq' }), { reach: { write: ['{input.p}/*'] }, store: new MemoryStore(data), hidden: '~' })), ['fault', REASON_V2.hiddenKey]);
+  assert.equal(go('return scan("", null, 9);').result, '["a","\\u00e9"]');
+  // one key at a time: the batch of one hidden key is passed over, then the next batch after all of them
+  const spy = spyStore(data);
+  const r = v2('fn main(x) { return scan("", "a", 1); }', 'null', { reach: all, store: spy, hidden: '~' });
+  assert.equal(r.result, '["\\u00e9"]');
+  assert.deepEqual(spy.calls.map((c) => c[2] === null || c[2].length < 4 ? c[2] : c[2].slice(0, 2) + '...' + c[2].length), ['a', '~￿...' + (1 + LIMITS_V2.key)]);
+  const plain = v2('fn main(x) { return scan("", "a", 1); }', 'null', { reach: all, store: new MemoryStore({ 'a': '1', 'é': '6' }) });
+  assert.deepEqual([plain.result, plain.fuel], [r.result, r.fuel]);
+  // without hidden, nothing changes; a hidden that is not 1 to 64 characters is a context not valid
+  assert.equal(v2('fn main(x) { return read("~x"); }', 'null', { reach: all, store: new MemoryStore(data) }).result, '5');
+  for (const hidden of ['', 7, 'x'.repeat(65)]) assert.deepEqual(ends(go('return 0;', 'null', { hidden })), ['refused', REASON_V2.contextInvalid], J(hidden));
+});
+
+test('retired: a host\'s table may answer {retired: true}; a call of it is a fault (217), under attempt {ok: false, reason: 217}', () => {
+  const table = { resolve: (name, version) => (version === 1 ? { retired: true } : { program: compile('fn main(x) { return 2; }', 2).program, reach: {}, owner: null }) };
+  assert.deepEqual(ends(v2('fn main(x) { return call("t@1", 0); }', 'null', { programs: table })), ['fault', REASON_V2.retired]);
+  assert.equal(v2('fn main(x) { return attempt("t@1", 0); }', 'null', { programs: table }).result, '{"ending":1,"ok":false,"reason":217}');
+  assert.equal(v2('fn main(x) { return call("t", 0); }', 'null', { programs: table }).result, '2');
+  // a table given as data cannot say retired: only a host's resolve() can
+  assert.deepEqual(ends(v2('fn main(x) { return call("t", 0); }', 'null', { programs: { t: { retired: true } } })), ['fault', REASON_V2.noProgram]);
 });

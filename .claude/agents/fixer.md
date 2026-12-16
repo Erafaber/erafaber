@@ -27,7 +27,11 @@ You get a list of problems with severities and evidence. You may edit any projec
    files, and `blockchain/test/engines.mjs` once, after the last fix (`chain-box`: `npm test` twice,
    33 s, and `engines.mjs` twice, 63 s + 33 s; `chain-state`: a 113 s full node run before the
    139 s `--speed` run). While fixing, run only the changed vectors in one engine, then run
-   the full command once.
+   the full command once. Send a long run's output to a scratchpad file and grep that file, and
+   do not run the command again to see more of its output (`chain-blocks`: `blockchain/test/*.test.js`
+   twice in a row, 32 s + 31 s).
+   Change files with the Edit tool, not Python or `sed -i` replace scripts in Bash
+   (`chain-blocks`: 120 s of Bash replace scripts against 3 s of Edit calls).
 4. If a reported problem is not real, say so with the evidence instead of changing code.
 
 Final message: per problem, fixed / backlog / not fixed and why, the files you changed, then

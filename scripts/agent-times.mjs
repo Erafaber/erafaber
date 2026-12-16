@@ -9,6 +9,7 @@
 // ~/.claude/projects/<this folder>/*/subagents/workflows/. Read-only; prints commands truncated
 // to 140 characters and no tool output. A command run in the background shows only the time until
 // it was put there (the transcript does not hold its end): such commands are marked "(bg)".
+// "#N" before a slow command is its place among the agent's calls, to tell what ran before what.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -47,13 +48,21 @@ if (fs.existsSync(journal)) {
   }
 }
 
+// Each pattern is tried only at the start of a command segment (after &&, ||, ;, | or a line
+// break, with a leading `time`, `timeout N`, `cd DIR` segment or VAR=value skipped), so a suite
+// named inside a grep, a string or a heredoc, or `node --check scripts/verify/run.mjs`, is not a run.
 const SUITES = [
-  ['npm test (all)', /\bnpm (run )?test\b(?!.*--test-name-pattern)|node --test [^|;&]*\btest\/(\s|$)/],
-  ['verify (all)', /\bnpm run verify\b(?![^|;&]*--only)|verify\/run\.mjs(?![^|;&]*--only)/],
-  ['verify --only', /\bnpm run verify\b[^|;&]*--only|verify\/run\.mjs[^|;&]*--only/],
-  ['node --test (part)', /\bnode --test\b/],
+  ['npm test (all)', /^npm (run )?test\b(?!.*--test-name-pattern)|^node --test [^|;&]*\btest\/(\s|$)/],
+  ['verify (all)', /^npm run verify\b(?![^|;&]*--only)|^node scripts\/verify\/run\.mjs(?![^|;&]*--only)/],
+  ['verify --only', /^npm run verify\b[^|;&]*--only|^node scripts\/verify\/run\.mjs[^|;&]*--only/],
+  ['node --test (part)', /^node --test\b/],
 ];
-const suiteOf = (cmd) => { for (const [name, re] of SUITES) if (re.test(cmd)) return name; return null; };
+const segments = (cmd) => cmd.replace(/"[^"]*"|'[^']*'/g, 'Q').split(/&&|\|\||[;|\n]/).map((s) => s.trim()
+  .replace(/^(?:(?:time|timeout\s+\S+|[A-Za-z_][A-Za-z0-9_]*=\S*)\s+)+/, ''));
+const suiteOf = (cmd) => {
+  for (const seg of segments(cmd)) for (const [name, re] of SUITES) if (re.test(seg)) return name;
+  return null;
+};
 
 const agents = [];
 for (const f of fs.readdirSync(dir).filter((n) => /^agent-.*\.jsonl$/.test(n)).sort()) {
@@ -66,6 +75,9 @@ for (const f of fs.readdirSync(dir).filter((n) => /^agent-.*\.jsonl$/.test(n)).s
     let row; try { row = JSON.parse(line); } catch { continue; }
     const t = row.timestamp ? Date.parse(row.timestamp) : NaN;
     if (!Number.isFinite(t)) continue;
+    // The wall starts at the agent's first own message: the rows before it are the context copied
+    // in at spawn, whose timestamps can be hours older.
+    if (first == null && row.type !== 'assistant') continue;
     if (first == null) first = t;
     last = t;
     const content = row.message && Array.isArray(row.message.content) ? row.message.content : [];
@@ -76,7 +88,7 @@ for (const f of fs.readdirSync(dir).filter((n) => /^agent-.*\.jsonl$/.test(n)).s
         open.set(c.id, { tool: c.name, what: what.replace(/\s+/g, ' ').trim(), at: t, bg: Boolean(input.run_in_background) });
       } else if (c.type === 'tool_result' && open.has(c.tool_use_id)) {
         const u = open.get(c.tool_use_id); open.delete(c.tool_use_id);
-        calls.push({ ...u, s: (t - u.at) / 1000 });
+        calls.push({ ...u, s: (t - u.at) / 1000, n: calls.length + 1 });
       }
     }
   }
@@ -94,7 +106,7 @@ for (const f of fs.readdirSync(dir).filter((n) => /^agent-.*\.jsonl$/.test(n)).s
   agents.push({
     id, label: labels.get(id) || '', wallS: (last - first) / 1000, toolS, calls: calls.length, byTool, suites,
     slow: calls.filter((c) => c.s >= min).sort((a, b) => b.s - a.s).slice(0, top)
-      .map((c) => ({ s: Math.round(c.s), tool: c.tool, bg: c.bg, what: c.what.slice(0, 140) })),
+      .map((c) => ({ s: Math.round(c.s), n: c.n, tool: c.tool, bg: c.bg, what: c.what.slice(0, 140) })),
   });
 }
 agents.sort((a, b) => b.wallS - a.wallS);
@@ -112,7 +124,7 @@ for (const a of agents) {
     console.log(`  ${n}: ${v.runs} run(s), ${mm(v.s)}${v.bg ? ` (${v.bg} in the background, time not counted)` : ''}`);
     total[n] = total[n] || { runs: 0, s: 0 }; total[n].runs += v.runs; total[n].s += v.s;
   }
-  for (const c of a.slow) console.log(`  ${String(c.s).padStart(5)} s  ${c.tool}${c.bg ? ' (bg)' : ''}  ${c.what}`);
+  for (const c of a.slow) console.log(`  ${String(c.s).padStart(5)} s  #${String(c.n).padEnd(3)} ${c.tool}${c.bg ? ' (bg)' : ''}  ${c.what}`);
   console.log('');
 }
 if (Object.keys(total).length) {

@@ -57,6 +57,10 @@ export const OP = Object.freeze({
   SLICE: 78, // R[a] = slice(R[b], R[c & 0xffff], R[c >> 16])
   COMPARE: 79, // R[a] = compare(R[b], R[c])
   SORT: 80, // R[a] = sort(R[b])
+  SIGNER: 81, // R[a] = signer(): the participant who signed the order (null when none)
+  CALLER: 82, // R[a] = caller(): the signer, or the name of the program that called this one
+  ALLOWANCE: 83, // R[a] = allowance(R[b]): what is left of the thing the signer allowed this program
+  CONSUME: 84, // R[a] = consume(R[b], R[c]): takes R[c] of that allowance (a fault when more is asked)
 });
 
 /** Elements or fields of a literal made by one instruction (MKLIST, MKREC, APPEND, MERGE). */

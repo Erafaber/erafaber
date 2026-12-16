@@ -4,6 +4,12 @@
 // file that the box now answers differently is an error, never rewritten (a change of the language,
 // of a price or of a limit is a new version with new vectors, blockchain/CONTRACT.md). --check
 // writes nothing and fails if a file would change.
+//
+// --correct state.json: the one exception, decided by the maintainer on 2026-12-15 for Era version
+// 2 (no chain used it yet; NOTES.md, "Blockchain: state and calls"): that file is written again in
+// the order of its definitions, each vector the box now answers differently rebuilt and listed, a
+// vector whose definition is gone dropped and listed. Every other file must stay byte for byte as
+// it is (an error otherwise).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,6 +49,8 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const check = process.argv.includes('--check');
+  const ci = process.argv.indexOf('--correct'), correct = ci > 0 ? process.argv[ci + 1] : null;
+  if (correct !== null && correct !== 'state.json') throw new Error('--correct is for state.json only (Era version 2, NOTES.md)');
   const files = programFiles();
   const sets = { 'samples.json': sampleDefs(files), 'attacks.json': attackDefs(files), 'faults.json': faultDefs(), 'language.json': languageDefs(), 'state.json': stateDefs(files) };
   let changed = 0, errors = 0;
@@ -51,6 +59,24 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const old = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
     const byId = new Map(old.map((v) => [v.id, v]));
     const out = [...old];
+    if (name === correct) {
+      // the vectors kept where they are, rebuilt in place when the box now answers differently, then the new ones
+      const built = new Map(), added = [];
+      for (const def of defs) {
+        try { built.set(def.id, build(def, files)); } catch (e) { console.log('ERROR ' + e.message); errors++; }
+        if (!byId.has(def.id)) added.push(def.id);
+      }
+      const rebuilt = [];
+      for (const v of old) {
+        const now = built.get(v.id);
+        if (now === undefined) { console.log(`dropped ${name}: "${v.id}"`); changed++; continue; }
+        if (!same(v, now)) { console.log(`rebuilt ${name}: "${v.id}": ${differences(v, now).join('; ') || 'its definition'}`); changed++; }
+        rebuilt.push(now);
+      }
+      for (const id of added) { if (!built.has(id)) continue; const v = built.get(id); rebuilt.push(v); changed++; console.log(`new ${name}: ${id}: ${ENDING_NAMES[v.ending] ?? 'batch'} ${v.fuel ?? ''}`); }
+      if (!check) fs.writeFileSync(file, '[\n' + rebuilt.map((v) => JSON.stringify(v)).join(',\n') + '\n]\n');
+      continue;
+    }
     for (const def of defs) {
       let v;
       try { v = build(def, files); } catch (e) { console.log('ERROR ' + e.message); errors++; continue; }

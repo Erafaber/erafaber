@@ -4,18 +4,19 @@
 //   {"read": [pattern, ...], "write": [pattern, ...]}       both lists optional, at most LIMITS_V2.reach each
 //
 // A pattern is a key of the store, or a prefix of keys when it ends with `*`. It may hold
-// placeholders, filled when the program is run: {caller} the participant who signed the call
-// (the same at every depth of calls), {owner} the owner of the program, {input.NAME} the string
-// in field NAME of the program's input. A placeholder whose value is not a non-empty string
+// placeholders, filled when the program is run: {owner} the owner of the program, {input.NAME} the
+// string in field NAME of the program's input. A placeholder whose value is not a non-empty string
 // without `/` of at most LIMITS_V2.key characters, or a pattern longer than a key once filled, leaves its pattern out (the program reaches less, never more), and a placeholder is
-// never followed directly by `*` (write `{input.seller}/*`, so that "al" never reaches "alice").
+// a whole segment of the key: preceded by the start or `/`, followed by the end or `/` (write
+// `{input.seller}/*`, never `{input.seller}*` or `{owner}_x`, so that "al" never reaches "alice"
+// or "al_ice", and never two placeholders side by side, so that ("a", "bc") and ("ab", "c") differ).
 // A key that may be written may be read. The canonical text: both lists sorted by code unit,
 // without repeats, written as the box writes a result; its digest is SHA-256 of that text.
 //
-// When a program calls another, the callee acts within its own reach intersected with what the
-// caller may do at that moment: what it may read, within what the caller may read; what it may
-// write, within what the caller may write. A program never gains reach by calling another, and
-// never lends reach it does not have.
+// A program acts within its own reach, whoever calls it: a call neither narrows nor widens it (the
+// maintainer's decision of 2026-12-15, blockchain/CONTRACT.md "What a program may do with what is
+// another's"). There is no placeholder of the caller or of the signer: what a program reaches does
+// not follow who uses it; a program learns who it is dealing with from signer() and caller().
 
 import { LIMITS_V2 } from './limits.js';
 import { charCodeAt, sliceText, isArray, ownKeys, freeze, joinParts } from './capture.js';
@@ -39,7 +40,7 @@ const isNameChar = (c) => isNameStart(c) || (c >= 48 && c <= 57);
 
 /**
  * Reads one pattern: {parts, prefix} where parts are strings and placeholders
- * ({what: 'caller' | 'owner' | 'input', field}), or a string saying why it is not valid.
+ * ({what: 'owner' | 'input', field}), or a string saying why it is not valid.
  */
 function parsePattern(text) {
   if (typeof text !== 'string') return 'a pattern is a string';
@@ -57,12 +58,19 @@ function parsePattern(text) {
     }
     if (c === 125) return 'a } without its { in ' + text;
     if (c !== 123) { i++; continue; }
+    // a placeholder is a whole segment of the key: after the start or a /, before the end or a /
+    // (so that "al" never reaches "al_ice" and two placeholders never run together)
+    if (i > 0 && charCodeAt(text, i - 1) !== 47) return 'a placeholder is a whole segment of the key (after the start or a /): ' + text;
     if (i > from) add(parts, sliceText(text, from, i));
     let j = i + 1;
     while (j < n && charCodeAt(text, j) !== 125) j++;
     if (j >= n) return 'a { without its } in ' + text;
+    if (j + 1 < n && charCodeAt(text, j + 1) !== 47) {
+      if (charCodeAt(text, j + 1) === 42) return 'a placeholder is never followed directly by *: write {...}/* in ' + text;
+      return 'a placeholder is a whole segment of the key (before the end or a /): ' + text;
+    }
     const name = sliceText(text, i + 1, j);
-    if (name === 'caller' || name === 'owner') add(parts, freeze({ what: name, field: '' }));
+    if (name === 'owner') add(parts, freeze({ what: name, field: '' }));
     else if (startsWith(name, 'input.') && name.length > 6) {
       const field = sliceText(name, 6, name.length);
       for (let k = 0; k < field.length; k++) {
@@ -70,7 +78,7 @@ function parsePattern(text) {
         if (!(k === 0 ? isNameStart(d) : isNameChar(d))) return 'not a field name: {' + name + '}';
       }
       add(parts, freeze({ what: 'input', field }));
-    } else return 'not a placeholder: {' + name + '} (there are {caller}, {owner} and {input.NAME})';
+    } else return 'not a placeholder: {' + name + '} (there are {owner} and {input.NAME})';
     i = j + 1; from = i;
   }
   if (from < n) add(parts, sliceText(text, from, n));
@@ -154,9 +162,6 @@ export const EMPTY_SET = new KeySet([], []);
 /** The set of every key: what a program run with no declared reach is NOT given (it is given EMPTY_SET). */
 export const ALL_KEYS = new KeySet([''], [true]);
 
-/** Is entry (t, p) inside entry (u, q)? */
-const inside = (t, p, u, q) => (q ? startsWith(t, u) : !p && t === u);
-
 /** Entry i before entry j: by text, and a prefix before the exact key of the same text. */
 const before = (ts, ps, i, j) => ts[i] < ts[j] || (ts[i] === ts[j] && ps[i] && !ps[j]);
 
@@ -198,7 +203,6 @@ const isParty = (v) => {
 
 /** The value of a placeholder: a string, or null. */
 function valueOf(x, ctx) {
-  if (x.what === 'caller') return ctx.caller;
   if (x.what === 'owner') return ctx.owner;
   if (ctx.input instanceof Rec) { const at = find(ctx.input.k, x.field); return at >= 0 ? ctx.input.v[at] : null; }
   return null;
@@ -268,7 +272,7 @@ export function resolveWork(reach, filled) {
 /**
  * The reach of a declaration in force for one run of the program: {read, write}, two KeySets
  * (read holds every key that may be read: the read patterns and the write patterns).
- * ctx: {caller, owner, input}: the participant, the program's owner, the program's input value.
+ * ctx: {owner, input}: the program's owner, the program's input value.
  */
 export function resolve(reach, ctx) {
   const rt = [], rp = [], wt = [], wp = [];
@@ -276,17 +280,6 @@ export function resolve(reach, ctx) {
   fill(reach.parsedWrite, ctx, wt, wp);
   for (let i = 0; i < wt.length; i++) { add(rt, wt[i]); add(rp, wp[i]); }
   return { read: keySet(rt, rp), write: keySet(wt, wp) };
-}
-
-/** The keys in both sets. */
-export function meet(a, b) {
-  const ts = [], ps = [];
-  for (let i = 0; i < a.n; i++) {
-    for (let j = 0; j < b.n; j++) {
-      if (inside(a.t[i], a.p[i], b.t[j], b.p[j])) { add(ts, a.t[i]); add(ps, a.p[i]); } else if (inside(b.t[j], b.p[j], a.t[i], a.p[i])) { add(ts, b.t[j]); add(ps, b.p[j]); }
-    }
-  }
-  return keySet(ts, ps);
 }
 
 /** Is the key in the set? */

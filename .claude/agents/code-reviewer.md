@@ -27,8 +27,14 @@ untracked files). Check that every numbered item of the brief is implemented. Al
 
 Confirm each suspicion before reporting it: read the code path end to end or reproduce it with
 a throwaway script (written with a Bash heredoc into the scratchpad: you have no Write tool).
+Start a probe at the smallest size that can show the problem and run it under `timeout 120`;
+grow it only if the small one does not settle the question. You are usually the slowest
+verifier and the fixer waits for you (`chain-blocks`: one 350 s probe; the review took 18.8 min
+against 5.7 and 2.5 for the other two).
 Run the test files you need in one `node --test A B` call; never the full `npm test`, `npm run
-test:real` or `npm run verify` (the launching session runs them).
+test:real` or `npm run verify` (the launching session runs them), and never the full
+`blockchain/test/engines.mjs --speed --chain-speed` (about 200 s): use the builder's numbers,
+and probe a doubted bound with one engine and one case (`--engines node`).
 For each problem give file and line, a concrete scenario, and the fix.
 
 Severity: data loss, a takeover, a freeze or broken determinism is major (blocker if it makes

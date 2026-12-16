@@ -1,0 +1,6 @@
+{
+ "blocks": 1000,
+ "hash": "d81fbc94357c69b68085a3eb94250eb1e69ba0813d82a9818f1676f995c427fe",
+ "state": "3ff4feb6901c91619be3c62f9dcdcea314f1f6f1428fdd30914eb635615a9dcf",
+ "note": "the head of chain-scenario.js after its 1,000 blocks: the same in Node, Chromium and Firefox"
+}

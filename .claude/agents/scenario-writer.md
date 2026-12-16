@@ -11,6 +11,8 @@ You own `scripts/verify/*` and `docs/plan/features.json`, nothing else. Read
 pages only through `data-testid`, never visible text.
 
 - Treat the builder's report as claims to test, not as facts.
+- Change files with the Edit tool, never a `python3` or `sed` replace script (`chain-blocks`:
+  one 46 s heredoc edit of `chain-box.mjs`).
 - Cover the delivery end to end with stated thresholds. Never weaken an existing scenario.
 - Keep a scenario fast (about a minute per browser engine) and give it a fitting timeout.
 - When a check fails because of a real bug in a file you do not own, keep the check failing
@@ -21,7 +23,9 @@ pages only through `data-testid`, never visible text.
   (`npm run verify -- --only a,b`), in the foreground (no background run with a polling loop),
   in one engine (`--engine chromium`: half the time of a two-engine scenario) unless the check
   you are working on is engine-specific; reproduce a failure with a throwaway script of the failing
-  step rather than the whole scenario.
+  step rather than the whole scenario. Do not run a scenario before your first edit to see
+  where it stands when the builder's report already gives its result (`chain-blocks`: a 44 s
+  baseline `chain-box` run repeated the builder's 46 s run).
   When you are done, run once more, in both engines (no `--engine`), the scenarios you added or
   changed together with the ones that exercise the delivered files, and the test files you touched:
   one `--only a,b,c` call (the runner schedules them in parallel; two calls in sequence cost

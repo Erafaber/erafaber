@@ -39,11 +39,12 @@ everything running in the box from the first version. What is built, in which or
 each delivery must prove is in [CONTRACT.md](CONTRACT.md). `blockchain/study/` is evidence: no
 product code imports from it.
 
-Delivery 1, the box (Era version 1), and delivery 2, state and calls between programs (Era version
-2), are built: `src/`, their tests and vectors in `test/`, and the description given to AIs in
+Delivery 1, the box (Era version 1), delivery 2, state and calls between programs (Era version
+2), and delivery 3, the registry, signed orders and blocks (programs of the size "mine"), are built:
+`src/`, their tests and vectors in `test/`, and the description given to AIs in
 [LANGUAGE.md](LANGUAGE.md). The reasons behind their numbers are in `NOTES.md`, "Blockchain: the
-box" and "Blockchain: state and calls". A program is identified with its language version:
-version 1 programs give what they gave before version 2 existed.
+box", "Blockchain: state and calls" and "Blockchain: registry and blocks". A program is identified
+with its language version: version 1 programs give what they gave before version 2 existed.
 
 ## The box (`src/`)
 
@@ -56,9 +57,21 @@ version 1 programs give what they gave before version 2 existed.
 | `codes.js` | the six endings and the reason codes (`REASON_V2`: those version 2 adds) |
 | `compile.js`, `opcodes.js`, `machine.js` | the compiler and the register machine (calls between programs are frames of its own stack) |
 | `store.js` | the store's interface (get, put, delete, scan), `MemoryStore`, and the overlay that holds a run's writes |
-| `reach.js` | declarations of reach: checked, canonical text and digest, filled for a run, intersected through calls |
-| `state.js` | what a version 2 run has beside its registers: the store, the reach in force, the frames of calls, text and sort |
+| `reach.js` | declarations of reach: checked, canonical text and digest, filled for a run (a callee acts within its own) |
+| `state.js` | what a version 2 run has beside its registers: the store, the reach in force, the frames of calls, the signer and the caller, the signer's allowances, text and sort |
 | `values.js`, `sha256.js`, `capture.js` | values, the input reader and the result writer; the digest; the captured host functions |
+
+## The chain (`src/`)
+
+| File | What it is |
+|---|---|
+| `node.js` | a node: the state, the queue of orders, authoring and checking blocks, views, snapshots (`Node`, `MemoryStorage`, `fixedAuthor`) |
+| `chain.js` | the chain's constants (`CHAIN`: the block's fuel, an order's price, its allowances), the genesis and its seed programs, orders and their signatures, running an order into its receipt, blocks and their hash |
+| `registry.js` | the registry of programs in the state: ids, names, installs, versions kept or retired (a replaced version is retired unless the install keeps it; a retire order retires a kept one), what a program of mine may reach (its owner's keys only; the chain's own keys under `~` no program reaches), the seed programs of the genesis (owned by `chain`), the chain's reason codes |
+| `state-store.js` | the state: one store with a digest kept up as keys change (buckets and a tree of SHA-256), and a journal that undoes a refused block |
+| `crypto.js` | participants: Ed25519 through WebCrypto behind one interface (fixed test keys from a seed); SHA-256 |
+| `edwards.js` | the chain's own rules for Ed25519 keys and signatures (canonical points, no small order, S below L, keys of the prime group), in BigInt, so every engine accepts the same signatures |
+| `canon.js` | the canonical text of the chain's data: one value, one text |
 
 A run ends in exactly one of ok, fault, out of fuel, out of memory, too deep, refused. Its digest is
 SHA-256 of the box's version, the ending and reason codes, the fuel used and the result's bytes, and
@@ -68,16 +81,30 @@ store only when the whole run ends ok.
 ## Tests (`test/`)
 
 ```bash
-npm run test:chain                          # Node: unit tests, vectors (both orders), price test, memory test (~30 s)
-node blockchain/test/engines.mjs            # every vector in Node, Chromium and Firefox (in a worker), and the price test in each (~2 min)
+npm run test:chain                          # Node: unit tests, vectors (both orders), price test, memory test, the chain's proof (~40 s)
+node blockchain/test/engines.mjs            # every vector, the price test and the chain's 1,000 blocks in Node, Chromium and Firefox (in a worker) (~3 min)
 node blockchain/test/engines.mjs --speed    # also calls a second of the samples and of a trade
-node blockchain/test/build-vectors.mjs      # adds the vectors of new definitions (vector-defs.js); never rewrites one
+node blockchain/test/engines.mjs --chain-only --chain-speed   # the chain alone, and the blocks a second a node authors and checks
+node blockchain/test/build-vectors.mjs      # adds the vectors of new definitions (vector-defs.js); never rewrites one (--correct state.json: NOTES.md)
+node blockchain/test/chain-record.mjs       # records the head of the chain's 1,000 blocks (chain-head.json) when it is not there; never rewrites it
 ```
+
+The chain's proof is `test/chain.test.js`: three nodes joined by a link in memory (`chain-link.js`) run
+the 1,000 blocks of `chain-scenario.js` (24 participants, the programs of `chain-programs.js`, the seed ledger of
+`chain-ledger.js` through which every trade between owners goes, with the allowances of the orders) and agree on
+every block; a node started from nothing replays them, a node loaded from a snapshot at block 500 reaches
+the same head, a node built with one changed price refuses the first block that uses it, and a block with
+one byte changed is refused by every node. `chain-head.json` is the head, the same in the three engines. The
+same file holds the attacks on what is another's: a helper replaced before the block costs its signer at most
+the allowance written in the order; a program of mine that declares another's keys is refused at install;
+a replaced version is retired unless kept, and a call of a retired one is refused; no program, a seed
+included, reaches the chain's own records (`~`).
 
 `test/vectors/*.json` are the conformance vectors, one a line: the samples (`samples.json`), the
 study's attacks on candidate A (`attacks.json`), the three faults the study found in it
 (`faults.json`), every ending, reason and limit (`language.json`), and Era version 2 (`state.json`:
-the store, reach, calls, entries, text and sort, and the trade of `programs/trade.era`); a version 2
+the store, reach, calls, entries, signer and caller, allowances, text and sort, and the trade of
+`programs/trade.era`); a version 2
 vector holds its store before (in its options) and after (`storeAfter`).
 
 ## What is open

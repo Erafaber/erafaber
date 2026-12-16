@@ -2725,9 +2725,9 @@ delivery are settled in its "Open" list; here, every decision and the measuremen
   the key quoted as the writer quotes strings, a space, and the value text or `-` for a delete. A
   delete of a key that was not there is listed (it is in the run's writes).
 - **Declared reach** (`reach.js`): `{read: [...], write: [...]}`, at most 32 patterns a list; a pattern
-  is one key, or a prefix when it ends with `*`; placeholders `{caller}` (the participant who signed
-  the call, the same at every depth), `{owner}` (the program's owner), `{input.NAME}` (a string field
-  of the input). A placeholder whose value is not a non-empty string without `/` of at most 1,024
+  is one key, or a prefix when it ends with `*`; placeholders `{owner}` (the program's owner),
+  `{input.NAME}` (a string field of the input); delivery 2 also had `{caller}` (the signer), removed in
+  place by delivery 3 (below, "Corrected by delivery 3"). A placeholder whose value is not a non-empty string without `/` of at most 1,024
   characters, or a pattern longer than a key (1,024) once filled, leaves its pattern out (a program
   reaches less, never more; such a pattern could match no key, and the box never builds a string it
   has not charged for: an input field of 1,048,568 characters filled into 64 patterns took 420 to 1,400
@@ -2736,15 +2736,13 @@ delivery are settled in its "Open" list; here, every decision and the measuremen
   `coins/alice2` (vector "trade named alice2"). What may be written may be read; `scan(p)` needs `p`
   inside a prefix pattern. The canonical text is both lists sorted by code unit without repeats, as
   the writer writes them; its digest is SHA-256 of that text. An access outside is a fault (209); a
-  declaration that is not valid is refused (114). `{caller}` is the signer and not the calling
-  program: that is safe because of the rule of calls below (an intermediate program can only narrow it).
+  declaration that is not valid is refused (114).
 - **Calls between programs** (`state.js`, `machine.js`): `call("name", v)`, `"name@3"` a fixed version,
   `"name:entry"`, `"name@3:entry"`. The callee's frame is 256 registers above its caller's on the
   machine's own stack, so the depth is counted across programs with the one limit of 200 and no host
   recursion. Fuel and memory are the caller's counters, used as they go. The callee acts within its
-  own reach filled for this call, intersected with what the caller may do at that moment: reading
-  within the caller's reading, writing within its writing (a caller that only reads lends no writing;
-  `meet` keeps the narrower of two patterns, a set never grows past the patterns it was made of). The
+  own reach filled for this call (its owner, its input), whoever calls it; a reading entry writes
+  nothing (delivery 2 intersected it with the caller's reach: corrected by delivery 3, below). The
   input and the result are copied (written and read as text, charged as a result and an input), so
   no list is shared between two programs. A table of programs is handed in as data (compiled before
   the run starts, so nothing unmetered happens while a program runs: the BACKLOG entry "Compiling is
@@ -2773,8 +2771,8 @@ delivery are settled in its "Open" list; here, every decision and the measuremen
   integers in decimal), `slice(s, a, b)` (0 <= a <= b <= len, else 202), `compare(a, b)` (-1, 0, 1;
   two strings by code unit or two integers), `sort(list)` (a new list, the box's own merge sort; all
   integers or all strings, else 205). Strings the box makes are at most 1,048,576 characters (207).
-- **`budget` of a vector holds the whole options of the run** (version, store, reach, table, caller,
-  owner, name, entry), so every runner passes them on unchanged: `engines.mjs`, the worker (it keys its
+- **`budget` of a vector holds the whole options of the run** (version, store, reach, table, signer,
+  caller, owner, name, entry, allowances), so every runner passes them on unchanged: `engines.mjs`, the worker (it keys its
   compiled programs by version and source) and the `chain-box` scenario's runner and fingerprints, with
   no change to the scenario. `storeAfter` is the store after the run, compared as sorted pairs.
 
@@ -2830,3 +2828,367 @@ budget, under `attempt` too; 200 calls between programs end ok and 201 end too d
 Deviations from the contract: none of the delivery's table. `blockchain/CONTRACT.md` changed only in
 the "Open" line of delivery 2 (what was settled). The trade call's speed comes from `engines.mjs
 --speed` (not `npm run test:chain`, which checks no speed).
+
+**Corrected by delivery 3** (the maintainer's decision of 2026-12-15, `CONTRACT.md` "The box", "What a
+program may do with what is another's"; version 2 corrected in place: nothing outside `blockchain/`
+uses it and no chain existed). The review of delivery 3 showed the attack the intersection let
+through: Mallory's `game`, with a reach of `{caller}/*`, calls her `helper` by name; Alice reads both
+and signs a call of `game`; Mallory replaces `helper` before the block; the new helper runs inside
+Alice's call with Alice's keys in its reach (intersected with `game`'s, which covered them). The
+intersection only stops a callee from reaching more than its caller; it cannot stop a caller that
+reaches the signer from handing that to whatever it calls, and the signer cannot pin every program
+below the one they call. So:
+- **A callee acts within its own reach**, whoever calls it (`state.js` `open`): `meet`, `meetFuel` and the
+  intersection's fuel are gone. A reading entry still writes nothing and a view still calls only
+  reading entries.
+- **`{caller}` is gone** (`reach.js`): a reach that followed the signer is exactly what lent a signer's
+  keys to any program they called. It is refused 114 like any unknown placeholder, and `{signer}` too.
+- **Who a program deals with**, four built-ins of version 2 (`SIGNER` 81, `CALLER` 82, `ALLOWANCE` 83,
+  `CONSUME` 84): `signer()` the participant who signed (options `signer`); `caller()` the signer when the
+  order called the program (options `caller` for the outermost, the signer when absent), else the
+  calling program's name as the box resolved it, without version or entry. On the chain that name is
+  `<owner>.<name>` (`chain.<name>` for a seed): it always holds a dot, a participant (64 hex digits)
+  never does, and only the registry makes a name, under the installer's own key, so nothing forges or
+  confuses it. Outside a chain the host gives both (null when it gives none). The box refuses (116) a
+  signer, caller or name longer than a name of a call (256), so what the built-ins hand out is bounded.
+- **Allowances** (options `allowances`: at most `LIMITS_V2.allowances` = 16 of {program, thing,
+  amount}, program 1 to 256 and thing 1 to `LIMITS_V2.thing` = 256 characters, a whole amount from 0, no
+  pair twice; else refused 116). `allowance(thing)` gives what is left of the allowance to the program
+  running now (by its name; 0 when none); `consume(thing, n)` takes n (n < 0: 208; more than is left: the
+  new fault 215, nothing taken) and gives what is left. A consume writes an undo pair; an `attempt` that
+  fails gives back what was consumed inside it, with its writes; the rest vanishes with the run. A view
+  cannot consume: `consume` counts as writing for 112, and a read-only frame faults 210.
+- **Prices**: `signer()`, `caller()` as a small read of a value: store 20 + 4 + characters / 2, and the
+  string's memory; `allowance`, `consume`: 20 + the run's allowances + characters of the thing / 4, a
+  consume's undo record 128 of memory. Price test, Node / Chromium / Firefox ordinary 15.8 / 12.9 / 28.3 ns a
+  unit; in Node: SIGNER 0.02, CALLER 0.01, ALLOWANCE 0.42 (16 allowances of names of 256 characters sharing
+  255), CONSUME 0.37 (the last of those 16): charged as reads, they cost far less than their fuel (the
+  task's price). Without the intersection XCALL is 0.22 to 0.91 and XTRY 0.06 to 0.57 at worst; the worst of
+  all is still `HAS` (6.77 / 4.74 / 2.61).
+- **Vectors** (`node blockchain/test/build-vectors.mjs --correct state.json`, a mode for this one
+  correction, which keeps every other file byte for byte and rewrites only state.json, in place): 12
+  rebuilt for their fuel (no intersection is paid: the trade through a market, the skimming caller,
+  attempt and call of trade, the bank's calls and entries, attempt inside attempt, a view calling a view:
+  1 to 52 units less) or because `{caller}` left their reach ("p/o/{owner}/*" and "a placeholder between two
+  /", now with `{owner}` and `{input.c}`); 5 dropped (two of the market whose ids said the rule that is
+  gone, "granted by the market" and "cannot lend coins", and three of `{caller}`), 19 new (the market's
+  call through its own reach, three; `{owner}` and `{input.NAME}` filled; `{caller}` refused; an owner
+  longer than a key; no owner given; signer() and caller(), three; allowances, nine). The
+  196 vectors of version 1 are unchanged (git shows no change in their files): 130 in state.json, 326 in all.
+- Speed after it (`engines.mjs --speed`, Node / Chromium / Firefox): a trade 69,917 / 88,900 / 46,270 calls a
+  second; the same trade called by another program (1,464 fuel) 34,133 / 43,777 / 20,177.
+
+## Blockchain: registry and blocks (`blockchain/src/`, `blockchain/test/`; delivery `chain-blocks`, 2026-12-15)
+
+Delivery 3 of `blockchain/CONTRACT.md`: the registry of programs, signed orders and blocks, programs of
+the size "mine". New files: `src/node.js`, `chain.js`, `registry.js`, `state-store.js`, `crypto.js`,
+`canon.js`; `test/chain.test.js` (the proof), `chain-scenario.js`, `chain-programs.js`, `chain-ledger.js`, `chain-link.js`,
+`chain-speed.js`, `chain-worker.js`, `chain-record.mjs`, `chain-head.json`. Measured on the machine of the
+two deliveries before (AMD Ryzen 9 5900X, WSL2, Node v26.13.1, Chromium 159.0.8154.6, Firefox 155.0,
+load 0.9 to 1.1).
+
+First, the three fixes of delivery 2's BACKLOG the chain builds on (version 2 changes only where it was wrong):
+- **A placeholder is a whole segment of the key** (`reach.js` `parsePattern`): preceded by the start or `/`,
+  followed by the end or `/`, else refused 114. `{caller}_*` (caller "al" wrote `al_ice_coins`) and
+  `{input.a}{input.b}` ("a"+"bc" and "ab"+"c" the same key) were accepted. **No vector of `state.json`
+  changed**: the one vector with a placeholder not a whole segment, `goods/{input.seller}*`, was already
+  refused 114 (vectors hold codes, not the reader's text); the 112 vectors of delivery 2 and the 196 of
+  version 1 give the same endings, fuel, results and digests. Four new vectors (`{caller}_*`, two
+  placeholders side by side, `coins-{owner}`, and placeholders between `/` that are accepted).
+- **The box refuses to be entered while a run is in progress** (`box.js` `run`): a module flag set for
+  the whole of a run (cleared in `finally`); a store's get or scan, a table's resolve, or a store's apply
+  that runs the box makes the outer run throw a box defect, never a result. `compile()` is not guarded: it
+  touches no state of a run (the registry may compile in resolve).
+- **The writes of a run are handed over as one set** (`box.js` `handOver`, `store.js`): a store with
+  `apply(writes)` gets it once (the frozen, sorted list that is also `result.writes`); a store with only
+  get and scan gets nothing and its host applies `result.writes` itself (the chain's way: its run view
+  reads only, and the block applies the writes when it takes the order); a store of the four methods of
+  version 2 still gets put/delete one at a time (the `chain-box` scenario's store, and the tests'). A
+  store is now anything with get and scan.
+- `MemoryStore` keeps its keys in sorted chunks of 512 to 1,024 (a new key moves keys inside one chunk, not
+  the whole store), with `apply` and `pairs()` (which keeps a key named `__proto__`, as `data()` does not).
+
+Decisions of the chain:
+- **A participant** is an Ed25519 public key, 64 lowercase hex digits, canonical and not of small order.
+  Signing and checking go through `crypto.js` (`ed25519.verify`, `ed25519.signer(seed)`, `ed25519.generate`),
+  WebCrypto in Node and the browsers as `sim/chain.js` does (read, never imported), but what verifies is the
+  chain's (review fix below, `edwards.js`). Test keys come from fixed seeds (the PKCS #8
+  envelope around a 32-byte seed; the public key from the exported JWK). Ed25519 signatures are
+  deterministic, so the same orders and blocks have the same bytes in every engine. Hashes are SHA-256, the
+  box's own synchronous one, over ASCII texts.
+- **One value, one text** (`canon.js`): orders, receipts, blocks, registry records and snapshots are JSON
+  with keys sorted by code unit, no spaces, strings quoted as the box writes them (ASCII only), safe
+  integers. A text is read only if writing its value again gives the same text (`parseCanon`), so a key
+  twice, a space, another key order, `-0`, `1e3` or an uppercase escape is not a block.
+- **A program's id** is SHA-256 of `"erafaber-program:v1\n" + canon({era, reach: {read, write}, source})`,
+  the reach as canonical lists. It does not hold the owner: two owners installing the same text install the
+  same id, each in their own record.
+- **The registry is in the state** (`registry.js`), under keys that begin with `~`: `~prog/<owner>/<id>`
+  (era, name, owner, reach, size, source: written once), `~state/<owner>/<id>` (name, "in force",
+  "replaced" for a kept version, or "retired"), `~name/<owner>/<name>` (the id in force and the count of versions), `~ver/<owner>/<name>/<N>`
+  (version N, a call's `name@N`), `~seq/<participant>` (the last sequence number). No program reaches them,
+  whatever its reach declares (third run, below: the box's `hidden`); a program of mine reaches besides only
+  keys under its owner's key and `/` (64 hex digits, never `~`), a seed program what the genesis declares
+  for it (the ledger: `chain/ledger/*`, `chain/claimed/*`); a view's caller is checked to be a participant or none.
+- **What a program of mine may reach: its owner's part only** (the maintainer's decision, `CONTRACT.md`
+  "The box", which replaced this run's first rule): every pattern of read and write begins with `{owner}/`
+  or with the owner's key and `/`, else the install is refused 303 (`registry.js` `isMine(reach, owner)`);
+  a pattern of `{caller}` is refused 114 by the box, as there is no such placeholder. Enforced in the
+  registry at install, then by the box, whoever calls the program. The first run reached `{caller}/` too
+  and made an order that calls another participant's program fix its id; the review showed that this
+  still let a program the signer called reach every key of theirs (the attack is in "State and calls",
+  "Corrected by delivery 3"). Both are gone. A program decides by `signer()` and `caller()`; the idiom
+  the test programs use (the mill, the shop's `setprice`; LANGUAGE.md says only "when caller() ==
+  signer()", see BACKLOG): a key only the owner may change is written only when `caller()` is the owner
+  named in the input (the reach proves the name: a write under `{owner}/` of another name is a fault 209).
+  A replaced version is retired unless its install keeps it (third run, below).
+- **Seed programs** (`registry.js` `seedWrites`, `chain.js` `makeGenesis(name, author, seeds)`): the
+  genesis lists programs `{era, name, reach, source}` installed at block 0, before any order, owned by the
+  chain: `SEED_OWNER` is `"chain"`, which is not 64 hex digits, so it is no participant, signs no order and
+  owns no install (an install writes under its signer's key); its programs are `chain.<name>`, of the size
+  "rule", version 1 of their name, in force, with their own reach, wider than one owner. The genesis holds
+  them (`seeds`, always present, `[]` for none) and its hash covers them, so another seed is another chain;
+  a node refuses a genesis that is not of this shape (`genesisShape`) or whose seeds do not compile. Later
+  deliveries change them as rules of all.
+- **Allowances in the order**: a call may carry `allow: [{amount, program, thing}, ...]`, covered by the
+  signature: 1 to `CHAIN.allowances` = 16 (the box's limit), each program a full name, thing 1 to
+  `CHAIN.thing` = 256 characters, a whole amount from 0, no (program, thing) twice, the list absent rather
+  than empty (one value, one text); anything else is no order ('shape'). The run gets them as the box's
+  `allowances`, with `signer` and `caller` = the signer. The text of the allowances is paid as any text of
+  the order (a unit for 4 characters).
+- **The ledger** (`test/chain-ledger.js`, the seed of the proof's chains; its rules R1 to R4 are in its
+  source, for a validator): balances of named things per holder (a participant or a program) under
+  `chain/ledger/<length of the holder>/<holder>/<thing>` (the length first: no two (holder, thing) share a
+  key, without a loop over characters in Era); `move` takes from `from` only when `from` is `caller()` (a
+  participant calling it directly, or a program its own balance) or when `from` is `signer()` and the
+  caller is a program, by `consume` of the signer's allowance to `chain.ledger`; `make` creates
+  `<caller()>:<word>` only; `claim` gives 1,000 `chain:coin` once to a participant calling directly. A
+  program may move its own balance, not its owner's: an owner's buggy program can lose at most what was
+  given to it. So no sequence of calls in one order takes from a participant more than they moved by
+  calling the ledger directly or allowed it. The ledger is in `test/`, as the seed of the tests' chains
+  (the verification suite's copy of `src/` is flat).
+- **A program on the chain is `<owner>.<name>`** (an owner's own name: 1 to 64 of A-Z a-z 0-9 _ -). The task
+  writes 'alice/mill'; a call's name in Era version 2 may hold letters, digits, `_ - .` but no `/`, and
+  allowing one would change the language, so the dot. `call("<key>.shop@1:quote", v)` works as before.
+- **Orders** (`chain.js`): install {kind, signer, seq, name, size, era, source, reach?, sig} and call {kind,
+  signer, seq, program, id?, entry?, input, allow?, sig}, sig over `"erafaber-chain-order:v1\n"` + the chain's genesis
+  hash + `"\n"` + the canonical text without sig. A call by name runs the version in force when the block
+  runs it; `id` fixes one (the first run's rule that a call of another's program must fix it is gone:
+  what a call can cost is bounded by the allowances, not by pinning code). Sequence numbers start at 1 and must be the next one. A wrong shape, a bad signature, a replay,
+  a gap, or a call of a reading entry is no order: refused at `submit` and nothing changes; a block holding
+  one is refused whole. A call of a view is answered by `node.view()` and never enters a block (deciding it
+  at the queue and again in the block, on the state of that moment, is deterministic). Everything else
+  enters with a receipt and uses its sequence number: installs refused for what they break (the box's
+  101-112, 114; the chain's 301 size not built, 302 name, 303 reach not mine, 306 language version, 307 the
+  id already in force under the name, or the owner's under another name), calls of a name or an id the
+  registry does not have (304, 305), runs that fault, run out of fuel or out of memory, inputs refused.
+- **Receipts**: {ending, reason, fuel, digest}. A call runs in the box with the chain's limits (10,000,000 fuel,
+  33,554,432 memory), signer and caller = the signer, owner = the program's owner, name = its full name (a
+  call back to it is a re-entry; allowances to it are its), the order's allowances, calls between programs
+  resolved through the registry as it is at that order (the version in force, or `@N`), each callee within
+  its own reach; digest = the box's digest of the run. A refusal by the chain has the box's
+  digest of a run that never started (fuel 0). An install's digest is the box's digest form over its result
+  ({id, name, version}) and the registry keys it wrote.
+- **Prices of the chain** (`CHAIN`): every order 1,000 + one unit for 4 characters of its canonical text (a
+  refused input is read before the box counts fuel: without this an order of a 1 MB input that is not JSON
+  cost 1,000 fuel for 25 ms of reading, 1,500 times the ordinary unit; with it, about 6); an install 1,000
+  more and 4 a character of its source: compiling measured 14 to 25 ns a character for ordinary sources
+  and 233 for the worst found (60 nested `if true {` around 15,000 `a=a;`), so 3.4 times the ordinary unit at
+  worst (16.9 ns), inside the price test's factor of 10. This settles the BACKLOG entries "Compiling is not
+  metered" (for the chain; `run(source)` still compiles unmetered, for tests and vectors) and "The input is
+  read before any fuel is counted".
+- **A block** {height, prev, author, orders, receipts, fuel, state, sig}: its hash is SHA-256 of
+  `"erafaber-chain-block:v1\n"` + its canonical text without sig; sig is the author's of
+  `"erafaber-chain-block-sig:v1\n"` + the hash; block 1's prev is the hash of the genesis (`makeGenesis`:
+  the chain's version, the language version, the block's fuel, a name, the author and the seed programs). **The block's fuel
+  is 20,000,000**, a constant of the chain: two calls at the call's limit (so any call fits a block), 0.26
+  to 0.58 s of ordinary work (13 to 29 ns a unit), 5.8 s at the price test's factor in Firefox. The author
+  takes the queue in order and stops at the first order that would pass it (that order and those after it
+  wait); a checker cannot know the queue and checks the sum and the limit. Who authors is behind
+  `authority.authorOf(height)`; in this delivery `fixedAuthor(genesis.author)`. A block has no time.
+- **Checking a block** (`node.receive`): canonical text and shape; height; previous hash; author; the
+  author's signature; every order's shape and signature (verified together); then every order run in turn
+  (sequence, not a view, its receipt field by field), the fuel, the state digest. The first difference
+  refuses the whole block (`{why, index, field, expected, got}`) and the state's journal undoes what it ran.
+- **The state digest** (`state-store.js`): every key falls in one of 4,096 buckets (12 bits of SHA-256 of the
+  key as the box writes it); a leaf is SHA-256 of `quote(key) + " " + value`; a bucket is SHA-256 of its
+  leaves in key order; a full binary tree of 12 levels of SHA-256 over the buckets; the digest is SHA-256 of
+  `"erafaber-chain-state:v1\n"` + the root. A function of the keys and values alone (a test builds the same
+  store in another order), kept up: a change marks its bucket and the digest hashes again only the changed
+  leaves, the marked buckets and the 12 nodes above each (a test counts the work of 50 writes: at most 50
+  leaves, 50 buckets, 600 nodes). Its cost a block, measured by `chain-speed.js` (Node / Chromium /
+  Firefox): blocks of 24 calls change 65 keys: 0.95 / 1.15 / 1.32 ms; blocks of 1,000 calls change 216 keys
+  (the run's World has 432): 2.18 / 2.10 / 2.85 ms; in a store of 100,000 keys, the same 65 and 216 keys: 5.4
+  / 3.9 / 3.6 ms and 14.3 / 11.5 / 9.3 ms, against 450 / 383 / 542 ms to hash the whole store again. A bucket
+  crowded by chosen keys is the known weakness (BACKLOG).
+- **A node** (`node.js`): the state, the registry in it, the blocks it holds; `submit` (the queue, first in
+  first out), `author`, `receive`, `view`; no clock anywhere, so its tests need no time at all (nothing of
+  `test/lib/sim-*.js`, the game's, applies). `saveSnapshot` writes the state at the head into the storage
+  (`snapshot`: the chain's genesis hash, the head, the state digest, every key and value) and drops the
+  blocks up to it; every block taken is written as `block/<height>`; `Node.load` reads the snapshot, checks
+  its state digest by hashing it whole, and checks every block after it again. `MemoryStorage` is the
+  storage in memory (async get, put, delete, list).
+
+The proof (`test/chain.test.js`, rebuilt on the maintainer's rules: 24 participants, 1,000 blocks, 16,344
+orders, 20.1 s in Node; numbers of the third run). Its chain's genesis installs the ledger; every participant installs a mill and a
+shop, claims 1,000 coins, makes goods, puts them in the shop, sets prices; then each block holds 6 to 30
+orders among: sales (another participant's shop, paid from the signer's coins within the order's allowance:
+2,732 ok, 1,006 beyond it, 215), purchases through participant 7's broker (a program that calls two other
+participants' shops: 804 ok, 262 beyond), goods made and put in a shop, gifts of coins, prices set, a relay
+to `shop@1:quote` (160 ok, 203 faults 217: version 1 retired), another's mill or price (214, 209), `grab` taking the signer's coins (180 within the
+allowance, 178 beyond it, 204 another's coins: 214), `snoop` writing under the signer's key (162 outside
+its reach: 209; 10 ok, signed by its owner), claims again (214), a shop replaced (the first version kept by
+half of the installs that replace it, retired by the others: at block 1,000, 7 kept and 17 retired) and called by its first id (1,447
+refused 217), retire orders of the signer's shop (4 kept versions retired, 45 retired already: 217, 95 of no
+such version: 305, 218 of the version in force: 308; only every third participant retires version 1, so
+kept ones stay), the ranker, spins, hogs, refused installs (a reach of another's key, of the ledger's, of `{input.who}/`, of
+`{caller}/`: 303 and 114), calls of no name, id or entry, inputs not JSON. Endings: ok 10,094, fault 3,195
+(209, 214, 215, 217), out of fuel 5, out of memory 46, refused 3,004 (104, 112, 113, 114, 124, 217, 301 to 308); at
+the queue 574 replays, 378 gaps, 395 calls of views and 186 orders with allowances of a wrong shape. The
+three nodes agree on every block hash and state digest; at block 250 two calls out of fuel do not fit one
+block and the second waits. The ledger only moves: the coins in it are 1,000 times the 24 claims, the goods
+of each of the 72 things (`<owner>.mill:<item>`) what its mill made; every key of the state is the
+registry's, the ledger's, or under a participant's own key. A fourth node replays the 1,000 blocks to the
+same head (4.9 s); a node loaded from the snapshot of block 500 and the 500 blocks after it reaches it (2.2
+s); a damaged snapshot is not loaded. The node built with `sortItem` 3 instead of 2 (a copy of `src/` in a
+temporary folder) accepts the blocks before 300 and refuses block 300, the first with a call of the
+ranker that ends ok (the one program that sorts): "receipt 0 differs in fuel (expected 1686, got 1692)". A
+block with one byte changed in an order, a receipt, the previous hash or the state digest, or one space
+added, is refused by the four other nodes (signature, previous hash, text), and the same changes signed
+again by the author are refused by running it (order, receipt, previous hash, state digest, fuel), as are a
+replayed order, a call of a view and another author; no head moves; the block as it was is then taken by
+all. The head of the 1,000 blocks (`chain-head.json`, d81fbc94..., state 3ff4feb6..., recorded once by the
+third run, whose orders changed: the second run's 77ab845d... is gone with them) is the same in Node,
+Chromium and Firefox (`engines.mjs`, in a worker in the browsers: 10.6 / 5.3 / 13.5 s).
+
+The attacks, each a test of `chain.test.js` that the first run's code fails (it had neither allowances nor
+seeds, and took `{caller}/`): the review's Mallory (her `game` calls her `helper` by name; she replaces it
+before the block with one that moves all of Alice's coins: the run is beyond the allowance of 5 and takes
+nothing; with one that moves a coin at a time under `attempt`: Alice loses exactly the 5 she allowed, and
+nothing in the next order, which allowed none); installs of a program of mine declaring `{caller}/`,
+`{signer}/`, another's key, `{input.who}/`, the ledger's or the registry's keys (114, 303), and its owner's
+key written out (taken); an allowance to the ledger consumed by another program (215), an allowance to a
+program that gives it nothing of the ledger's, one consumed twice (215), in a later order (215), and given
+back with a call that `attempt` rolled back (5 taken in all, not 10); two programs given allowances of the
+same thing (`state.test.js` and the vectors). The seeds: the genesis hash covers them, a node holds them at
+height 0, a participant's program named `ledger` is theirs, an order signed by `chain` is no order.
+
+Speed (`node blockchain/test/engines.mjs --chain-speed`, Node / Chromium / Firefox, blocks a second; to
+author is to take the orders into the queue, each signature checked one after another, and make the block;
+to check is a second node's `receive`; orders signed before the clock; sales go through the ledger with an
+allowance, gifts are calls of the ledger, measured after the maintainer's rules):
+
+| calls a block | authors | checks | a block |
+|---|---|---|---|
+| 24 | 99 / 168 / 96 | 169 / 184 / 146 | 14,531 characters, 80,407 fuel |
+| 1,000 | 3.1 / 5.3 / 2.7 | 6.5 / 6.2 / 5.0 | 590,478 characters, 3,372,695 fuel |
+
+The state digest a block: 1.41 / 1.19 / 1.43 ms for 77 keys (blocks of 24 calls), 7.61 / 7.64 / 8.30 ms for
+733 (1,000 calls); in a store of 100,000 keys the same keys cost 5.8 / 4.5 / 3.9 and 42.5 / 38.6 / 27.3 ms,
+against 440 / 404 / 502 ms to hash it whole. Most of a block of 1,000 calls is signatures: 1,000 Ed25519
+checks take 168 ms one after another and 36 ms together in Node (the author's queue checks them one at a
+time: BACKLOG). Sizes: the proof's blocks are 10,390 characters on average and 77,942 at most; the snapshot
+at block 500 is 406,795 characters; what the snapshot node's storage holds at block 1,000 (the snapshot and
+500 blocks) is 5,490,416; the state has 2,211 keys. A block's size is bounded by its fuel (4 characters a
+unit): at most about 80,000,000 characters.
+
+**Review fixes of the first run** (its numbers, ff6375df... then d4fc417d..., are gone with the scenario they
+measured):
+- **The engines' WebCrypto disagreed on odd signatures** (Node 26 refuses, Chromium 159 and Firefox 155
+  accept, the neutral key with R neutral and S = 0, which "signs" any text; a key with the sign bit set on
+  x = 0 or written y = p + 1 is accepted by Chromium alone; 9 of 20 cases differed): one such order, taken by
+  an author in a browser, split the chain by engine. `edwards.js` (plain BigInt arithmetic) holds every key
+  and R to the chain's rules before WebCrypto sees them: y below p, not one of the 8 points of small order
+  (whose y are 0, 1, p - 1 and the two of order 8; the only points with x = 0), S below L, and once a key
+  (0.9 ms, kept) the key in the group of order L. `isParticipant` refuses the same keys, so they own no name
+  and no key. Inside these rules the three engines answer alike, all three without the cofactor (measured:
+  a key of mixed order with a signature valid without the cofactor is accepted by the three, one valid only
+  with it refused by the three). `test/signature-cases.js` holds 27 cases, run by `chain.test.js` and by
+  `engines.mjs` in every engine.
+- **An order was valid on every chain**: its signature now covers the genesis hash (`signOrder(signer,
+  chain, seq, fields)`), as `sim/chain.js` binds a command to its game id. A test submits a chain's order to
+  another and is refused 'signature', also inside a block of that chain's author.
+- **An install longer than a block's fuel stopped the queue for ever** (an install paid 4 a character of any
+  source, so a 5,000,000-character source cost 21,252,071 fuel and was neither taken nor dropped). An install
+  now pays its source's characters only up to the box's limit of a source (65,536; a longer one is refused
+  104 before it is read), so the most an order can cost (`maxOrderFuel`, 12,098,152: a call at its limit with
+  the longest text) is below the block's 20,000,000, a test says so, and the author drops an order that would
+  not fit an empty block (none can be made). `CHAIN.orderText` is now checked by a checker too.
+- **A name's record held every id ever installed** and was parsed at every call of the name (9,000 installs in
+  one block: 93 s to author, a node out of memory at the next). Now a name is `{id, versions}`, each version
+  its own small key, a program's record is written once and its state is a small key of its own; a test
+  installs 3,000 versions and finds the 3,000th install writes what the 3rd does and a lookup reads under 600
+  characters. The state's journal keeps a key's value before the block once, not at every write.
+- **A node's operations interleaved** (a snapshot between a block's journal and its commit, a snapshot that
+  deleted a block received meanwhile, a block received twice at once taken twice). `submit`, `author`,
+  `receive`, `view` (now async) and `saveSnapshot` run one at a time in a queue of the node; `saveSnapshot`
+  reads the height once. Tests with a storage that answers a few turns later.
+- **A block moved the head before it was stored**: a failing `put` left the head moved, the block in memory
+  only and the storage with a hole. Now the block is stored first, then the state committed and the head
+  moved; a failing storage leaves the node as it was and rethrows its own error (tests for an author and a
+  checker, then a retry and a load).
+- **What a program of mine may reach** (`{caller}/` besides `{owner}/`) let any program a participant calls
+  write every key of theirs. The first run answered with orders that fix the id of another's program; the
+  review showed that a fixed program still calls others by name, and the maintainer decided instead
+  (`CONTRACT.md` "The box"): own reach, the signer and the caller known to the program, seed programs,
+  allowances. Built in the second run, above; the rule of fixed ids is gone.
+
+**Third run: the maintainer's decision on replaced versions, and the chain's own records** (`CONTRACT.md`
+"What a program may do with what is another's", the last two bullets):
+- **A replaced version is retired unless its owner keeps it.** An install order may carry `keep: true`
+  (covered by the signature; present only as true, absent otherwise: one value, one text); the version it
+  replaces becomes "retired", or "replaced" (kept) with keep. Retiring a kept version later is **a new kind
+  of order**, `retire {kind, signer, seq, name, version, sig}`, settled over an install-shaped order because
+  an install carries a source and a reach that a retirement has no use for, and version N is what `name@N`
+  names, fixed for ever by `~ver/`. Refused (and only the sequence number used): 302 name, 304 no such name
+  of the signer's, 305 no such version, 217 retired already, 308 (new) the version in force. It pays the
+  order's own fuel only (1,000 and its text), as the task asks ("like any order"); its digest is the box's
+  form over its result ({id, name, version}) and the one state key it writes, as an install's. A retired id
+  is never brought back: installing it again under its name is refused 217. `Registry.find` refuses a fixed id
+  or `@N` that is retired with **217** (a new reason of the box, "a version retired"): an order gets ending
+  refused 217 with the digest of a run that never started; a program gets a fault 217 (`{ok: false, reason:
+  217}` under attempt), because the registry's `resolve()` answers `{retired: true}`, which the box (`tableOf`
+  for a host's resolve only, `state.js open`) turns into that fault. A call by name takes the version in
+  force, never retired. The record and source stay under `~prog/`. A program in the middle of a run is not
+  affected by a later order of the same block (orders run in turn: tested). `@N` of a version not in force
+  reads its state too: one more key of a few dozen characters (the test of 3,000 versions still reads under
+  600 characters; it now installs with keep, to bring the other source back).
+- **No program reaches the chain's own records.** The box has a new option, `hidden` (a prefix of 1 to 64
+  characters the host keeps; else 116), and a new reason, **216**: a read, write or delete of a key that
+  begins with it, or a scan of a prefix that does, is a fault, checked after the access's fuel and before the
+  reach (so `{input.p}/*` filled with `~seq` gives 216, not 209); a scan of a shorter prefix (a bare `*`)
+  passes over those keys without showing or charging them: they sort together, and the scan's cursor jumps to
+  the prefix followed by 1,024 U+FFFF (keys are at most 1,024 characters, so every hidden key sorts before it
+  and every other key after). In the box and not in the chain's store wrapper because a store's get cannot
+  end a run in a fault, and one check then covers read, write, delete and scan. The chain gives `hidden: "~"`
+  to every call and view (`registry.js` `HIDDEN`). At install a pattern that begins with `~` is refused 216
+  (before 303), for every size, and a genesis whose seed declares one is refused; a bare `*` or a leading
+  placeholder is accepted there (the declaration does not show `~`) and stopped at run time. Tested by the
+  review's probe (a seed of reach `{input.p}/*` called with p = "~seq": fault 216, the sequence number as it
+  was, an old sequence number still a replay), reads, deletes and scans of `~` keys, and a seed of `*` whose
+  scans of "" never show `~` keys, across a batch boundary, for the fuel of a store without them.
+- **Two seeds of one id** are refused by `seedsShape` (the genesis is written once, by hand; keying the seeds'
+  records by name would make `chain` an owner unlike any other). A test: the same source and reach under two
+  names is refused by `makeGenesis` and by `Node.create`; two sources under two names stand, each found by
+  its own id.
+- 216 and 217 are new reasons of Era version 2, given only when a host asks (`hidden`, a resolve that answers
+  retired): no vector of `state.json` uses them, and the 130 vectors give the same endings, fuel, results and
+  digests (`vectors.test.js`, `engines.mjs` in the three engines). `CHAIN.version` stays 1: nothing of the
+  chain is published, and the head is recorded again.
+- **LANGUAGE.md** (125 lines): the seed ledger's entries and their inputs, a view's input as JSON text; that an
+  allowance to the ledger may be spent by any program of the order that calls it ("allow only what you accept
+  to lose"); "decide by caller(), never signer() alone", and that the "at most its allowances" holds for what
+  programs that decide by caller() keep; replacing retires unless kept; `retire`, 216, 217, 308. Room made by
+  removing three blank lines and shortening the version 1 note.
+- The proof: half of the shop's replacements keep the first version; retire orders; sales by the first id and
+  the relay's `shop@1:quote` refused 217 once it is retired (numbers above). The tamper test's "call of a view"
+  no longer fixes the first shop's id (participant 2's may be retired, and a call of a retired version is no
+  view but an order refused 217).
+
+Deviations from the contract and the task: 'alice/mill' is written `<alice's key>.mill`; blocks have no time
+and the tests use no simulated time, because a node has no clock; the price of `signer()` and `caller()` is
+the task's ("like any small read") though they cost far less (0.01 to 0.02 of the ordinary time a unit); the
+ledger lets a program move its own balance, not its owner's (the task leaves it to "the ledger's rules").
+`blockchain/LANGUAGE.md` is 125 lines (the test holds it to 125: 110 and the 15 the task allows), with three
+blank lines fewer to make room. `blockchain/CONTRACT.md` changed only in the "Open" list (what delivery 3
+settled, and the delivery 2 line that the maintainer's decision corrected).

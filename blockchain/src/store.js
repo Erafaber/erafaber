@@ -1,72 +1,120 @@
 // The store of Era version 2: keys and values, handed to a run by the host.
 //
-// The interface the box uses (any object with these four methods; keys and values are strings,
-// a value is the canonical text of an Era value):
+// The interface the box uses (keys and values are strings, a value is the canonical text of an
+// Era value):
 //   get(key)                  -> the value, or undefined when the key is not there
-//   put(key, value)
-//   delete(key)
 //   scan(prefix, after, limit) -> the keys that start with prefix and come after `after` (null:
 //                                from the first), in UTF-16 code unit order, at most limit of them
-// The box calls get and scan while a program runs, and put and delete only at the end of a run
-// that ended ok, once for every key the run wrote or deleted, in key order.
+// and, to receive the writes of a run that ended ok, one of:
+//   apply(writes)             -> called once, with every key the run wrote or deleted in key
+//                                order: [[key, value text | null (deleted)], ...], frozen. A store
+//                                that can fail midway applies them all or none.
+//   put(key, value), delete(key) -> called once for every key, in key order (a plain store that
+//                                cannot fail, such as the tests')
+// A store with neither (get and scan only) is only read: the box never writes it, and its host
+// applies the run's result.writes itself when it chooses (the chain does, in its block).
+// The box calls get and scan while a program runs, and apply, put or delete only after a run
+// that ended ok. Host code must never run the box from inside get, scan, apply or a table's
+// resolve: the box refuses to be entered while a run is in progress (a box defect).
 //
-// MemoryStore is a plain one in memory (the tests' store, and the one the box makes when it is
-// handed data: a record of key -> value text). Overlay holds a run's writes until the run ends.
+// MemoryStore is a plain one in memory (the tests' store, the one the box makes when it is handed
+// data: a record of key -> value text, and the chain's): its keys are kept sorted in chunks, so
+// that a new key costs a search and a move inside one chunk, not inside the whole store. Overlay
+// holds a run's writes until the run ends.
 
 import { find } from './values.js';
 import { ownKeys, dict, isArray } from './capture.js';
 import { startsWith } from './reach.js';
 
 const add = (a, x) => { a[a.length] = x; };
+/** Keys a chunk holds at most before it is split in two. */
+const CHUNK = 512;
 
 export class MemoryStore {
-  #keys = [];
+  // sorted chunks of keys: every key of a chunk comes before every key of the next one; the
+  // store holds one chunk, perhaps empty, when it holds no key
+  #chunks = [[]];
   #values = dict();
+  #size = 0;
   /** data: a record of key -> value text (absent: an empty store). */
   constructor(data) {
     if (data === undefined || data === null) return;
     const ks = ownKeys(data);
     for (let i = 0; i < ks.length; i++) this.put(ks[i], data[ks[i]]);
   }
+  /** The chunk a key belongs in: the first whose last key is not before it, or the last chunk. */
+  #chunkOf(key) {
+    const cs = this.#chunks;
+    let lo = 0, hi = cs.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1, c = cs[mid];
+      if (c.length && c[c.length - 1] < key) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+  }
   get(key) { return this.#values[key]; }
   put(key, value) {
     if (this.#values[key] === undefined) {
-      const ks = this.#keys, at = -1 - find(ks, key);
+      const ci = this.#chunkOf(key), ks = this.#chunks[ci], at = -1 - find(ks, key);
       for (let j = ks.length; j > at; j--) ks[j] = ks[j - 1];
       ks[at] = key;
+      this.#size++;
+      if (ks.length > 2 * CHUNK) {
+        const right = [];
+        for (let j = CHUNK; j < ks.length; j++) add(right, ks[j]);
+        ks.length = CHUNK;
+        const cs = this.#chunks;
+        for (let j = cs.length; j > ci + 1; j--) cs[j] = cs[j - 1];
+        cs[ci + 1] = right;
+      }
     }
     this.#values[key] = value;
   }
   delete(key) {
     if (this.#values[key] === undefined) return;
-    const ks = this.#keys, at = find(ks, key);
+    const ci = this.#chunkOf(key), ks = this.#chunks[ci], at = find(ks, key);
     for (let j = at; j < ks.length - 1; j++) ks[j] = ks[j + 1];
     ks.length = ks.length - 1;
     delete this.#values[key];
+    this.#size--;
+    const cs = this.#chunks;
+    if (ks.length === 0 && cs.length > 1) { for (let j = ci; j < cs.length - 1; j++) cs[j] = cs[j + 1]; cs.length = cs.length - 1; }
+  }
+  /** Applies the writes of a run (or of anything): [[key, value text | null], ...]. */
+  apply(writes) {
+    for (let i = 0; i < writes.length; i++) { if (writes[i][1] === null) this.delete(writes[i][0]); else this.put(writes[i][0], writes[i][1]); }
   }
   scan(prefix, after, limit) {
-    const ks = this.#keys, out = [];
-    let i = find(ks, prefix);
-    if (i < 0) i = -1 - i;
-    if (after !== null && after >= prefix) { let j = find(ks, after); j = j < 0 ? -1 - j : j + 1; if (j > i) i = j; }
-    for (; i < ks.length && out.length < limit; i++) {
-      if (!startsWith(ks[i], prefix)) break;
-      add(out, ks[i]);
+    const out = [], start = after !== null && after >= prefix ? after : prefix;
+    const cs = this.#chunks;
+    let ci = this.#chunkOf(start), i = find(cs[ci], start);
+    if (i < 0) i = -1 - i; else if (start === after) i++;
+    for (; ci < cs.length && out.length < limit; ci++, i = 0) {
+      const ks = cs[ci];
+      for (; i < ks.length && out.length < limit; i++) {
+        if (!startsWith(ks[i], prefix)) return out;
+        add(out, ks[i]);
+      }
     }
     return out;
   }
-  /** Every key and value, in key order, as a record (for tests and vectors). */
+  /** Every key and value, in key order, as a record (for tests and vectors; a key named __proto__ is in pairs() only). */
   data() {
-    const out = {}, ks = this.#keys;
-    for (let i = 0; i < ks.length; i++) out[ks[i]] = this.#values[ks[i]];
+    const out = {}, cs = this.#chunks;
+    for (let c = 0; c < cs.length; c++) for (let i = 0; i < cs[c].length; i++) out[cs[c][i]] = this.#values[cs[c][i]];
     return out;
   }
-  get size() { return this.#keys.length; }
+  /** Every key and value, in key order: [[key, value], ...]. */
+  pairs() {
+    const out = [], cs = this.#chunks;
+    for (let c = 0; c < cs.length; c++) for (let i = 0; i < cs[c].length; i++) add(out, [cs[c][i], this.#values[cs[c][i]]]);
+    return out;
+  }
+  get size() { return this.#size; }
 }
 
-/** Is x a store the box can use (the four methods)? */
-export const isStore = (x) => x !== null && typeof x === 'object' && typeof x.get === 'function' && typeof x.put === 'function'
-  && typeof x.delete === 'function' && typeof x.scan === 'function';
+/** Is x a store the box can use (get and scan; and apply, or put and delete, or neither: store.js)? */
+export const isStore = (x) => x !== null && typeof x === 'object' && typeof x.get === 'function' && typeof x.scan === 'function';
 
 /** Is x store data: a record whose values are all strings? */
 export function isStoreData(x) {

@@ -118,7 +118,7 @@ const wideReach = () => {
 /** 32 read and 32 write patterns with placeholders, of about 300 characters. */
 const placeholderReach = () => {
   const read = [], write = [];
-  for (let i = 0; i < 32; i++) { read[i] = 'r/' + rep('p', 300) + i + '/{input.who}/{caller}/*'; write[i] = 'w/' + rep('p', 300) + i + '/{input.who}/{owner}/*'; }
+  for (let i = 0; i < 32; i++) { read[i] = 'r/' + rep('p', 300) + i + '/{input.who}/{owner}/*'; write[i] = 'w/' + rep('p', 300) + i + '/{input.who}/{owner}/*'; }
   return { read, write };
 };
 /** 32 read and 32 write patterns `{input.a}/rNN/*`: filled with a party, each as long as the party and 5. */
@@ -130,6 +130,16 @@ const partyReach = () => {
 /** An input whose field a is a party of n characters. */
 const partyInput = (n) => () => JSON.stringify({ a: rep('w', n) });
 const v2case = (c) => ({ version: 2, ...c });
+/**
+ * 16 allowances (the limit) to the program the run is named after, its name and every thing of 256
+ * characters sharing 254 or 255 with the others: each lookup compares long equal names, then things
+ * that differ at their end. Strings made apart, so that no comparison is of one string with itself.
+ */
+const longAllowances = () => {
+  const name = rep('n', 256), allowances = [];
+  for (let i = 0; i < 16; i++) allowances[i] = { program: rep('n', 255) + 'n', thing: rep('t', 254) + String(10 + i).slice(-2), amount: 9007199254740991 };
+  return { name, allowances };
+};
 const ALL = { write: ['*'] };
 const SPIN = 'fn main(input) { return 0; }';
 
@@ -168,6 +178,15 @@ export const WORST_V2 = [
   v2case({ of: 'XTRY', id: 'attempt of a program that writes 100 keys of 1,007 characters and faults', options: () => ({ reach: ALL, programs: { p: { source: `fn main(input) { let p = "k/${rep('q', 1000)}"; for i in range(0, 100) { write(join([p, 99999 - i], ""), 1); } return 1 / 0; }`, reach: ALL } } }), source: loop('x = attempt("p", 1);', 'let x = 0;') }),
   v2case({ of: 'XTRY', id: 'attempt of a program that returns at once', options: () => ({ programs: { p: { source: SPIN } } }), source: loop('x = attempt("p", 1);', 'let x = 0;') }),
   v2case({ of: 'FAIL', id: 'a program that fails at once', source: 'fn main(input) { fail("no"); }' }),
+  // who the program is dealing with, and the signer's allowances
+  v2case({ of: 'SIGNER', id: 'signer() of 256 characters, again and again', options: () => ({ signer: rep('s', 256) }), source: loop('x = signer();', 'let x = 0;') }),
+  v2case({ of: 'SIGNER', id: 'signer() of 64 hex digits, again and again', options: () => ({ signer: rep('a1', 32) }), source: loop('x = signer();', 'let x = 0;') }),
+  v2case({ of: 'CALLER', id: 'caller() of 256 characters, again and again', options: () => ({ signer: 's', caller: rep('c', 256) }), source: loop('x = caller();', 'let x = 0;') }),
+  v2case({ of: 'CALLER', id: 'caller() in a callee: the name of 256 characters of the program that called it', options: () => ({ name: rep('n', 256), programs: { p: { source: loop('x = caller();', 'let x = 0;') } } }), source: 'fn main(input) { return call("p", 0); }' }),
+  v2case({ of: 'ALLOWANCE', id: '16 allowances of names of 256 characters sharing 255, to the program asking, the thing not among them', options: () => longAllowances(), source: loop(`x = allowance("${rep('t', 255)}z");`, 'let x = 0;') }),
+  v2case({ of: 'ALLOWANCE', id: 'allowance() with none given', options: () => ({ name: 'p' }), source: loop('x = allowance("coin");', 'let x = 0;') }),
+  v2case({ of: 'CONSUME', id: 'consume(thing, 1) of the last of 16 allowances of names of 256 characters', options: () => longAllowances(), source: loop(`x = consume("${rep('t', 254)}25", 1);`, 'let x = 0;'), fuel: 10000000 }),
+  v2case({ of: 'CONSUME', id: 'consume(thing, 1) of one allowance, the cheapest', options: () => ({ name: 'p', allowances: [{ program: 'p', thing: 'coin', amount: 9007199254740991 }] }), source: loop('x = consume("coin", 1);', 'let x = 0;'), fuel: 10000000 }),
   v2case({ of: 'resolve', id: 'a program of 64 patterns with placeholders, returning at once', options: () => ({ caller: 'c' + rep('c', 200), owner: 'o', reach: placeholderReach() }), input: () => JSON.stringify({ who: rep('w', 200) }), source: SPIN }),
   v2case({ of: 'resolve', id: '64 patterns filled with a party of 1,019 characters (each 1,024 once filled), returning at once', options: () => ({ reach: partyReach() }), input: partyInput(1019), source: SPIN }),
   v2case({ of: 'resolve', id: '64 patterns and a party of 1,048,568 characters (longer than a key: left out), returning at once', options: () => ({ reach: partyReach() }), input: partyInput(1048568), source: SPIN }),
