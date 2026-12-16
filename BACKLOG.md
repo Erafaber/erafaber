@@ -690,10 +690,9 @@ first entry. The test World keeps this fault until then.
 - **The queue has no bound (`blockchain/src/node.js`).** No order can pass the block's fuel (`chain.js`
   `maxOrderFuel`, tested), but a queue fed faster than blocks are made grows without end. Fix: a bound by
   participant, with a refusal at `submit`.
-- **A participant has no public way to learn their next sequence number, nor a receipt by order (`blockchain/src/node.js`).**
-  Only a refusal ('replay', 'gap' with `expected`) or the internal key `~seq/<pub>` tells it, and `author()`
-  returns a count of orders, so an AI parses the block text and counts positions. Fix: `node.nextSeq(pub)`
-  (the queue included) and `node.receiptOf(orderHash)`, or `author()` returning the order hashes with their receipts.
+- **A participant has no public way to learn a receipt by order (`blockchain/src/node.js`).** `node.nextSeq(pub)`
+  exists since delivery 4, but `author()` returns a count of orders, so an AI parses the block text and counts
+  positions. Fix: `node.receiptOf(orderHash)`, or `author()` returning the order hashes with their receipts.
 - **A receipt carries no text, so a signer learns only the code of a failure (`blockchain/src/chain.js`).**
   `fail("not enough wheat")` or a 209's key never reaches the signer; only `node.view()` returns the text. Fix:
   say in LANGUAGE.md's "On the chain" that a program should be tried with a view first, or a dry run of a
@@ -740,9 +739,6 @@ first entry. The test World keeps this fault until then.
   `orderShape`).** A first install, or one refused, carries it harmlessly; a reader of a block may think a
   version was kept. Fix, if it matters: refuse it in the registry (a reason of its own) when the name has no
   version in force.
-- **A participant cannot list the states of their versions (`blockchain/src/node.js`).** To know which
-  versions are kept, retired or in force (before a retire order), an AI reads the internal keys `~name/`,
-  `~ver/`, `~state/`. Fix: `node.versions(owner, name)` giving [{version, id, state}].
 
 ## Verification: an unstable check (2026-12-15)
 
@@ -752,11 +748,69 @@ first entry. The test World keeps this fault until then.
   game. Fix: find whether the 40 s is real time that a loaded machine stretches (the two Node
   processes start late) and measure the check in blocks instead, without making it more lenient.
 
-## From the third run of chain-blocks (2026-12-15)
+## Blockchain: proposals and validators (`blockchain/`, delivery `chain-validators`)
 
-- **`blockchain/LANGUAGE.md`.** An AI given only LANGUAGE.md and the node.js header cannot write an install, retire or call order. The field names (kind, name, size, era: 2, source, reach, keep, program, id, entry, input, allow, version) and the program name "<owner>.<name>" for an order's `program` are in chain.js's header, not in LANGUAGE.md or node.js's. They are not repeated in node.js's header, which only says to use signOrder(signer, genesisHash, seq, fields). LANGUAGE.md describes `retire {name, version}` but names no `kind`. The AI had to read chain.js to build any order. Fix: Add one line to LANGUAGE.md's ON THE CHAIN, or to the node.js header, listing the three order shapes with their fields, and that a call names a program as "<owner>.<name>" with an optional `id`.
-- **`blockchain/LANGUAGE.md`.** A call from an ORDER cannot name `name@N`: the order has only `program` and `id`. An order with program "<key>.till@1" ends 5/304 (no such name), not 217 or a documented reason. The delivery text says a retired version is refused "by id or by name@N, from an order or from a program". LANGUAGE.md only shows `@N` for calls between programs. The behaviour is consistent, but the doc does not say that an order reaches a version only by id. Fix: Add 'an order fixes a version by id; name@N is for calls between programs' to LANGUAGE.md's ON THE CHAIN, or let the order's `program` accept `name@N` and give 217.
-- **`blockchain/LANGUAGE.md`.** The same source and reach under a second name of the SAME owner is refused 307 ("already installed"), because a program's id is its content. LANGUAGE.md says only "307 already installed". The AI hit this when it installed identical till code as till3 after till (ending 5/307) and had to add a comment line to make the source differ. Fix: Say in LANGUAGE.md that an id is the content of source and reach, so two names of one owner cannot hold identical programs, and a retired id can never be installed again (217).
-- **`blockchain/src/node.js`.** The delivery says the source of every version stays in the registry and can be read, but the node has no public way to read it: no call for a program's source or for the states of a name's versions. The `~prog/`, `~state/` keys are hidden from every program, and only a snapshot text exposes them. The builder already filed the version-list gap in BACKLOG; the source read is not named there. Fix: Extend the BACKLOG entry ('A participant cannot list the states of their versions') to say a node call is also needed to read a version's source (for example node.versions(owner, name) returning version, id, state, source), or add it in a later delivery.
-- **`blockchain/src/state.js`.** A scan of "" by a program whose read reach is `*` does unpaid work on the chain's own keys. The store is asked for up to 1,024 keys a batch (line 234-235); the `~` keys in it are passed over without charge (line 242-246) and the scan then jumps. So one `scan("", null, 1024)` costing about 35 fuel makes the store collect 1,024 keys. Scenario: a seed (or, from delivery 4, a rule approved by validators) with read reach `*` loops `scan("", null, 1024)`; once the registry holds 1,024 or more keys (about 250 installs), one call takes about 2.2 s where its fuel pays for about 30 ms, and a block of 20,000,000 fuel holds about five such calls. Not reachable by a program of mine (reach `*` is refused 303) and no seed of the proof has that reach, so nobody can do it today; it should be closed before a wider reach can be approved. Fix: Bound what is fetched while the cursor is still before the hidden range: when `hide !== null` and (cursor === null or cursor < hide), cap `want` at a small number (16), which changes no fuel or result. Or give the store's scan an upper bound (`scan(prefix, after, limit, before)`) and scan the two ranges, below `hidden` and from `past`, so no hidden key is ever fetched. Add a price-test case for scan("") over a store with many `~` keys.
-- **`blockchain/src/state.js`.** `this.past = hidden + '￿'.repeat(L2.key)` is built for every run through `String.prototype.repeat`, the only host method the box calls at run time without capturing it (the rest go through capture.js; the test "the box captured its host functions" patches neither `repeat` nor a run with `hidden`). The U+FFFF is also a raw noncharacter in the source (bytes EF BF BF), which an editor or formatter can silently turn into U+FFFD. Scenario: a page that changed `String.prototype.repeat` makes every chain call and view throw from the World constructor, not one of the six endings; if it returns '' or a shorter string, a `*` scan that meets a full batch of `~` keys sets its cursor back before them and asks the store for the same keys for ever, freezing the tab or worker. The same endless loop happens if a host ever keeps a hidden key longer than 1,024 characters, because the jump trusts `past` to sort after every hidden key. Fix: Build the 1,024 U+FFFF once at module load with the captured functions (joinParts over a newArray filled with '￿', written as an escape), and in the constructor only concatenate `hidden + PAST_TAIL`. Make the jump safe on its own: after a jump, a batch whose first key still starts with `hide` is a box defect (throw as checkBatch does), never another turn of the loop. Extend the captured-functions test with a run that uses `hidden` and patch `String.prototype.repeat` there.
+- **The author of a block that draws can choose its jury (`blockchain/src/node.js`, `judge.js`).** The seed is
+  the author's Ed25519 signature of the block's height; an Ed25519 signer can make many valid signatures of
+  one text (any nonce), and an author also chooses which orders a block holds and in which order. Today one
+  fixed participant authors every block. Fix, with the rule of who makes blocks: a seed no single author
+  chooses (a verifiable random function, a commitment revealed later, or the signatures of several authors).
+- **A thing's `depends` binds nothing at run time (`blockchain/src/state.js`, `judge.js`).** The proposal names
+  the programs it depends on and its author must hold them, but the box lets the thing call any program by
+  name; the jury reads the source to see what it calls. Fix, in a new version: a thing may call only the
+  programs its proposal named (the table knows the calling program's declaration).
+- **Dependencies are checked when proposed, not when decided (`blockchain/src/judge.js` `vote`).** A program
+  named in `depends` that is retired or replaced while the proposal waits does not stop its approval. Fix, if it
+  matters: check them again in the vote that decides (a proposal void when one is not held any more).
+- **A draw reads every enrolled participant (`blockchain/src/judge.js` `eligible`).** Charged 16 a participant
+  (65,536 at most, JUDGE.validators: 16.7 ms, 1,049,576 fuel). Fix, with delivery 6's weights: a tree of
+  cumulative weights in the state, so a draw reads a few keys.
+- **A silent seat is replaced only when someone sends `replace` (`blockchain/src/judge.js`).** Nothing draws again
+  by itself after a day; the author of the proposal (or anyone) must ask. Fix, if wanted: rules that run by
+  themselves (delivery 5) could send it.
+- **A key delegated by a participant may hold seats of its own (`blockchain/src/judge.js` `delegate`).** A key
+  enrolled is refused as a delegate, but one that was drawn, then left, then became another's delegate cannot
+  vote for itself any more (312): its seats wait until replaced. Fix, if it matters: refuse a delegate that has a
+  waiting seat (`~wait/<key>/`).
+- **Two authors' home-only versions of one name (`blockchain/src/registry.js` `placeThing`).** A call by name
+  takes the version in force, or the latest home-only one; the first author then reaches its own by id or
+  `@N` only (a call by name is refused 218 for it). Fix, if it matters: a call by name of a thing with no version
+  in force takes the signer's own home-only version.
+- **The tests' day in blocks is made by the author alone (`blockchain/test/judge-scenario.js`).** The 86,400
+  empty blocks of the recorded scenario are made by the author's node; the two others, whose state equals the
+  author's (checked), are loaded from its snapshot instead of checking each (0.2 ms a block each, about 38 s).
+  Fix, if a full check is wanted: a node that checks a run of blocks' signatures together.
+- **An author cannot find the number of its own proposal (`blockchain/LANGUAGE.md`, `src/node.js`).** The
+  receipt does not carry it, `waiting` lists jurors' proposals only, and the numbering (1, 2, … in block
+  order) is not written down; a refused author must scan `proposal(n)`. Fix: say in LANGUAGE.md and the
+  node.js header that proposals are numbered from 1 in block order, or add a node read author -> [numbers].
+- **The proposal state `void` is not documented, and a duplicate of a waiting proposal is accepted
+  (`blockchain/LANGUAGE.md`, `src/judge.js` `propose`).** A second proposal with the same source and reach
+  under another name waits, its jurors vote, and it ends `void` when the first is approved. Fix: add `void`
+  to the states in LANGUAGE.md; refuse (307) a proposal whose id a waiting proposal already carries.
+- **Orders are under-explained for an AI (`blockchain/LANGUAGE.md`, `src/node.js` `submit`).** The type of
+  `reach` in propose/install (an object {read, write}, while `input` is JSON text) is not said; every
+  malformed vote or proposal is refused as the bare word `shape` with no field named; there is no example of
+  a program writing under its owner's key; a home-only thing silently drops reach patterns outside its
+  author's keys (calls then fault 209) and runs as `home.<author>.<name>`, which no allowance can name.
+  Fix: say each in LANGUAGE.md; make `submit` name the field whose shape failed.
+- **No "to start" sketch (`blockchain/src/node.js` header, `README.md`).** Signers come from crypto.js
+  (`ed25519.generate()`, `ed25519.signer(seed)`), `Node.create` needs the genesis author's signer for
+  `author()`, `consentText` is in chain.js; none of it is said where a reader starts. Fix: a few lines:
+  generate a signer, makeGenesis, Node.create, signOrder, submit, author.
+- **One author can draw many juries for one program (`blockchain/src/judge.js` `propose`).** `thingCheck`
+  looks at the placed state only, so the same program may be proposed again while a proposal of it waits
+  (eight in one block draw eight juries; one approval puts it in force, the others end `void`), and again
+  after a refusal, for fuel only. With five validators two colluders share a jury 3 in 10 times, so eight
+  draws give them one about 94% of the time. Fix: refuse a proposal while another of the same id (or same
+  author and name) waits; until delivery 6 prices a proposal, say in NOTES.md that proposing again draws again.
+- **`runValidator` and `node.waiting()` are fragile (`blockchain/src/validator.js`, `judge.js` `waitingFor`).**
+  A judge that throws (or returns what `canon` cannot write) stops every later proposal of the run; a vote
+  the chain refuses in its receipt (322) is reported ok; `waiting()` returns every seat at once, each with up
+  to 65,536 characters of source and up to 16 dependencies' sources, and the number of authors is not
+  bounded. Fix: catch per proposal and report `{proposal, ok: false, why}`; check a correction's names against
+  the declared numbers before signing; page `waiting(pub, after, limit)` and give dependency sources once per id.
+- **The cap of 65,536 enrolled validators can be filled by throwaway keys (`blockchain/src/judge.js` `enrol`).**
+  An enrol costs its order's fuel only; once full, honest enrolments are refused 325, every draw costs
+  1,049,576 fuel and every jury is the filler's. Fix, with delivery 6: a deposit per seat, and a tree of
+  cumulative weights that removes the need for the cap.

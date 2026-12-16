@@ -146,7 +146,14 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     runs no `npm run verify` scenario and no test file the builder reported (`chain-blocks`
     verify: a 62 s Firefox `chain-box` the scenario writer's two-engine run already covered, and
     the 33 s `state chain` run again); the scenario writer edits with the Edit tool too (a 46 s
-    `python3` heredoc).
+    `python3` heredoc). The `chain-validators` build kept to these (13 min in tools of 40.6 min,
+    no full suite, no repeated test run, its final `engines.mjs` and scenario set in one 182 s
+    parallel call); its largest tool cost was 104 Edit calls (7.4 min), so a file's changes are
+    decided before its first Edit and docs are edited once, at the end. The verifiers reuse that
+    182 s run and the builder's judge, state, chain, price and memory test results. The
+    `chain-validators` verifiers did (no repeat of it); its fixer ran its three final checks in
+    sequence (`npm run test:chain` 34 s, `engines.mjs` 181 s, `chain-box` 58 s): the fixer's
+    final checks go in one parallel Bash call too, with the touched test files only.
     Tests of logic that depends on time use simulated
     time (`test/lib/sim-*.js`); real time belongs to the verification scenarios that need a real
     network, browser or process.

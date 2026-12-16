@@ -22,7 +22,9 @@ function spyStore(data) {
     get(k) { calls.push(['get', k]); return inner.get(k); },
     put(k, v) { calls.push(['put', k, v]); inner.put(k, v); },
     delete(k) { calls.push(['delete', k]); inner.delete(k); },
-    scan(p, a, n) { calls.push(['scan', p, a, n]); return inner.scan(p, a, n); },
+    // what scan gave, apart from the calls (`before`, the fourth argument, is passed on)
+    gave: [],
+    scan(p, a, n, b = null) { calls.push(['scan', p, a, n]); const out = inner.scan(p, a, n, b); this.gave.push(...out); return out; },
   };
 }
 
@@ -223,12 +225,15 @@ test('a host\'s table: resolve(name, version) is asked once a name a run, with 0
   assert.equal(v2('fn main(input) { return 5; }', 'null', { programs: { broken: { source: 'fn (' } } }).result, '5');
 });
 
-test('LANGUAGE.md is one description an AI can hold: at most 125 lines (110, and 15 for the chain), every built-in and reason in it', () => {
+test('LANGUAGE.md is one description an AI can hold: at most 160 lines (110, and 50 for the chain: orders, new things, votes), every built-in and reason in it', () => {
   const text = fs.readFileSync(new URL('../LANGUAGE.md', import.meta.url), 'utf8');
-  assert.ok(text.split('\n').length - 1 <= 125, text.split('\n').length - 1 + ' lines');
-  for (const name of ['len', 'push', 'has', 'get', 'keys', 'list', 'min', 'max', 'abs', 'join', 'slice', 'compare', 'sort', 'read', 'write', 'delete', 'scan', 'call', 'attempt', 'fail', 'signer', 'caller', 'allowance', 'consume']) assert.ok(text.includes(name + '('), name);
+  assert.ok(text.split('\n').length - 1 <= 160, text.split('\n').length - 1 + ' lines');
+  for (const name of ['len', 'push', 'has', 'get', 'keys', 'list', 'min', 'max', 'abs', 'join', 'slice', 'compare', 'sort', 'read', 'write', 'delete', 'scan', 'call', 'attempt', 'fail', 'signer', 'caller', 'allowance', 'consume', 'numbers']) assert.ok(text.includes(name + '('), name);
   for (const [k, n] of Object.entries(REASON_V2)) if (n) assert.ok(new RegExp('\\b' + n + '\\b').test(text) || (n >= 121 && n <= 125 && text.includes('121-125')), k + ' ' + n);
   for (const w of ['entry fn', 'view fn', '{owner}', '{input.NAME}', '@3', ':view', 'allow']) assert.ok(text.includes(w), w);
+  // what an AI needs to write every order, a proposal and a vote (delivery 4)
+  for (const kind of ['install', 'retire', 'call', 'enrol', 'delegate', 'revoke', 'propose', 'vote', 'replace']) assert.ok(text.includes('{kind: "' + kind + '"'), kind);
+  for (const w of ['favours', 'depends', 'missing', 'consentText', 'thing.<name>', 'home only', 'HOME ONLY', 'runValidator', 'BY id']) assert.ok(text.includes(w), w);
   assert.ok(!text.includes('{caller}'), 'there is no placeholder of the caller');
 });
 
@@ -279,14 +284,16 @@ test('fuel is exact through calls and the store: a run that uses F passes with F
 test('the box captured its host functions: version 2 runs give the same digests while a page has changed them', () => {
   const options = { store: TRADE_STORE, reach: { write: ['goods/*', 'coins/*', 'market/*'] }, programs: { trade: { source: TRADE, reach: TRADE_REACH } }, name: 'market' };
   const calls = [[TRADE, trade(), { store: TRADE_STORE, reach: TRADE_REACH }], ['fn main(input) { return attempt("trade", input); }', trade({ price: 99 }), options],
-    ['fn main(input) { write("market/x", sort(["b", "é", "a"])); return [join(["x", 1], "-"), slice("abcé", 1, 4), compare("a", "b"), scan("goods/", null, 9), call("trade", input)]; }', trade(), options]];
+    ['fn main(input) { write("market/x", sort(["b", "é", "a"])); return [join(["x", 1], "-"), slice("abcé", 1, 4), compare("a", "b"), scan("goods/", null, 9), call("trade", input)]; }', trade(), options],
+    // the host's own keys passed over (the jump past them is made once, at module load), and numbers()
+    ['fn main(input) { return [scan("", null, 9), scan("", "~", 9), numbers()]; }', 'null', { reach: { read: ['*'] }, store: new MemoryStore({ 'a': '1', '~x': '2', '~y/z': '3', 'é': '4' }), hidden: '~', numbers: '{"fee":3,"cap":-1}' }]];
   const before = calls.map(([s, i, o]) => v2(s, i, o).digest);
   const saved = [];
   const patch = (obj, name, fn) => { saved[saved.length] = [obj, name, Object.getOwnPropertyDescriptor(obj, name)]; Object.defineProperty(obj, name, { value: fn, configurable: true, writable: true }); };
   const bad = () => { throw new Error('a patched host function was called'); };
   const after = [];
   try {
-    const sp = ['slice', 'charCodeAt', 'concat', 'indexOf', 'split', 'startsWith', 'localeCompare'];
+    const sp = ['slice', 'charCodeAt', 'concat', 'indexOf', 'split', 'startsWith', 'localeCompare', 'repeat', 'padStart'];
     for (let i = 0; i < sp.length; i++) patch(String.prototype, sp[i], bad);
     const ap = ['push', 'pop', 'sort', 'join', 'slice', 'map', 'forEach', 'fill', 'splice', 'indexOf', 'concat', Symbol.iterator];
     for (let i = 0; i < ap.length; i++) patch(Array.prototype, ap[i], bad);
@@ -307,6 +314,10 @@ test('the box captured its host functions: version 2 runs give the same digests 
     for (let i = saved.length - 1; i >= 0; i--) { const obj = saved[i][0], name = saved[i][1], d = saved[i][2]; if (d) Object.defineProperty(obj, name, d); else delete obj[name]; }
   }
   assert.deepEqual(after, before);
+  // no source of the box holds a raw noncharacter (an editor could turn it into U+FFFD): an escape
+  for (const f of fs.readdirSync(new URL('../src/', import.meta.url))) {
+    if (f.endsWith('.js')) assert.ok(!fs.readFileSync(new URL('../src/' + f, import.meta.url), 'utf8').includes('￿'), f + ' holds a raw U+FFFF');
+  }
 });
 
 test('memory is counted for what version 2 makes: kept values, strings, copies, listed keys', () => {
@@ -416,7 +427,7 @@ test('the writes of a run are handed to the store as one set: apply(writes) once
   assert.deepEqual(m.scan('k/', 'k/1499', 2), ['k/1502', 'k/1503']);
 });
 
-test('hidden: the host\'s own keys are never read, written, deleted or scanned (216), whatever the reach; a shorter prefix passes over them across batches, uncharged', () => {
+test('hidden: the host\'s own keys are never read, written, deleted or scanned (216), whatever the reach; a shorter prefix never fetches them, across batches, uncharged', () => {
   const data = { 'a': '1', '~seq/p': '3', '~seq/q': '4', '~x': '5', 'é': '6' };
   const all = { read: ['*'], write: ['*'] };
   const go = (body, input = 'null', extra = {}) => v2('fn main(x) { ' + body + ' }', input, { reach: all, store: new MemoryStore(data), hidden: '~', ...extra });
@@ -431,6 +442,20 @@ test('hidden: the host\'s own keys are never read, written, deleted or scanned (
   assert.deepEqual(spy.calls.map((c) => c[2] === null || c[2].length < 4 ? c[2] : c[2].slice(0, 2) + '...' + c[2].length), ['a', '~￿...' + (1 + LIMITS_V2.key)]);
   const plain = v2('fn main(x) { return scan("", "a", 1); }', 'null', { reach: all, store: new MemoryStore({ 'a': '1', 'é': '6' }) });
   assert.deepEqual([plain.result, plain.fuel], [r.result, r.fuel]);
+  assert.deepEqual(spy.gave, ['é'], 'the store never gave a hidden key');
+  // 3,000 hidden keys between visible ones, scanned from the start, from inside them and in pages:
+  // the store never gives one of them, and the fuel is that of a store without them
+  const many = { 'a/1': '1', 'b': '2', '\u007f': '3', '￿': '4' }, few = { ...many };
+  for (let i = 0; i < 3000; i++) many['~k/' + (10000 + i)] = '0';
+  for (const [src, input] of [['return scan("", null, 1024);', 'null'], ['return scan("", x, 1024);', J('~k/11000')], ['let out = []; let at = null; for i in range(0, 6) { let l = scan("", at, 1); if (len(l) == 0) { break; } push(out, l[0]); at = l[0]; } return out;', 'null'], ['return scan("", x, 2);', J('b')]]) {
+    const s = spyStore(many), got = v2('fn main(x) { ' + src + ' }', input, { reach: all, store: s, hidden: '~' });
+    const want = v2('fn main(x) { ' + src + ' }', input, { reach: all, store: new MemoryStore(few) });
+    assert.deepEqual([got.name, got.result, got.fuel], [want.name, want.result, want.fuel], src);
+    assert.ok(s.gave.every((k) => !k.startsWith('~')), src + ': fetched ' + s.gave.filter((k) => k.startsWith('~')).length + ' hidden keys');
+  }
+  // a store that gives a hidden key after the jump (one longer than the box's keys) is a box defect, not another turn
+  const odd = { get: () => undefined, scan: (p, a) => (a !== null && a.startsWith('~') ? ['~' + '￿'.repeat(LIMITS_V2.key + 1)] : []) };
+  assert.throws(() => v2('fn main(x) { return scan("", null, 5); }', 'null', { reach: all, store: odd, hidden: '~' }), /box defect/);
   // without hidden, nothing changes; a hidden that is not 1 to 64 characters is a context not valid
   assert.equal(v2('fn main(x) { return read("~x"); }', 'null', { reach: all, store: new MemoryStore(data) }).result, '5');
   for (const hidden of ['', 7, 'x'.repeat(65)]) assert.deepEqual(ends(go('return 0;', 'null', { hidden })), ['refused', REASON_V2.contextInvalid], J(hidden));

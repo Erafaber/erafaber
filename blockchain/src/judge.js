@@ -1,0 +1,391 @@
+// Proposals and validators (blockchain/CONTRACT.md, delivery 4): the orders by which a participant
+// becomes an eligible validator, delegates its votes to a key of its own, proposes a new thing and
+// votes on one, and by which a silent seat of a jury is drawn again. Run by chain.js runOrder in
+// a block, on the state as it is at that order; each gives {ending, reason, result, writes, fuel}
+// (fuel: what the order costs beyond the order's own; writes: in key order, applied by the block
+// when it takes the order). Plain ES module, the same in Node and in a browser; deterministic.
+//
+// THE CHAIN'S RECORDS (under "~", hidden from every program):
+//   ~val/<participant>         the height it enrolled at: an eligible validator
+//   ~vals                      how many are enrolled (at most JUDGE.validators)
+//   ~del/<participant>         the key it delegated its votes to
+//   ~dfor/<key>                the participant whose votes that key signs
+//   ~prop/<n, 12 digits>       proposal n: {author, block, depends: [{id, name}], era, id, jury:
+//                              [{drawn, validator, vote?}], name, numbers: [{favours, name,
+//                              value}], state, approved?, decided?}; its program's record is
+//                              ~prog/thing/<id> (registry.js), written by its first proposal
+//   ~props                     the number of the last proposal
+//   ~pend/<participant>        its proposals waiting for their jury (at most JUDGE.pending)
+//   ~wait/<validator>/<n>      a seat of proposal n waiting for that validator's vote
+//   ~draws                     how many draws used the block's seed
+//
+// THE DRAW. Who may be drawn: every enrolled participant but the proposal's author (and, for a
+// replacement, every one on its jury), each of weight weightOf() (one, until delivery 6 makes it
+// the deposit's). When more are eligible than seats are to be filled, the seats are drawn by
+// weight, without putting back, from SHA-256 of "erafaber-chain-jury:v1\n" + the block's draw
+// (ctx.seed(): the block author's Ed25519 signature of "erafaber-chain-draw:v1\n" + the genesis
+// hash + "\n" + the height, node.js) + "\n" + the count of draws (~draws); when no more are eligible
+// than seats, all of them sit and nothing is drawn. Nothing the proposer chooses is in the seed: not
+// its bytes, its sequence number, nor the block it lands in, whose draw it cannot know before the
+// block is made. What the block's author can do is in NOTES.md ("Blockchain: proposals and validators").
+
+import { compile, declareReach, ENDING, LIMITS_V2, REASON_V2 } from './box.js';
+import { canon, parseCanon } from './canon.js';
+import { hash } from './crypto.js';
+import { JUDGE } from './limits.js';
+import { CHAIN_REASON as R, ERAS, SEED_OWNER, THING_OWNER, HOME_ONLY, isLocalName, namesHidden, parseName, programId, fullName } from './registry.js';
+
+/** The fuel of this delivery's work beyond an order's own (chain.js CHAIN holds them too). */
+export const JUDGE_FUEL = Object.freeze({
+  draw: 1000, // a draw (or the finding that nobody can be drawn): the seed, the jury's records
+  drawPer: 16, // and every enrolled participant read for it (65,536 of them: 16.7 ms, 15.9 ns a unit)
+  decide: 1000, // a vote that decides: the jury counted, the thing placed in the registry
+});
+
+/** The states of a proposal. */
+export const WAITING = 'waiting', APPROVED = 'approved', REFUSED = 'refused', VOID = 'void';
+export { HOME_ONLY };
+
+const pad = (n) => { let s = '' + n; while (s.length < 12) s = '0' + s; return s; };
+export const JKEY = Object.freeze({
+  validator: (pub) => '~val/' + pub,
+  validators: '~vals',
+  delegate: (pub) => '~del/' + pub,
+  delegateOf: (key) => '~dfor/' + key,
+  proposal: (n) => '~prop/' + pad(n),
+  proposals: '~props',
+  pending: (pub) => '~pend/' + pub,
+  waiting: (pub, n) => '~wait/' + pub + '/' + pad(n),
+  waitingOf: (pub) => '~wait/' + pub + '/',
+  draws: '~draws',
+});
+
+/** Thrown when an order needs the block's draw and the block has none (node.js refuses the block). */
+export class NoDraw extends Error {
+  constructor() { super('the block makes a draw and carries no draw'); }
+}
+
+/**
+ * The weight of an enrolled participant in the draw: one each. Delivery 6 replaces this, and only
+ * this, by the weight of its deposit (with its ceiling); nothing else of the draw changes.
+ */
+export const weightOf = (state, pub) => 1; // eslint-disable-line no-unused-vars
+
+const num = (state, key) => { const t = state.get(key); return t === undefined ? 0 : parseCanon(t); };
+const sortWrites = (w) => w.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+const refused = (reason, fuel = 0) => ({ ending: ENDING.refused, reason, result: '', writes: [], fuel });
+const done = (result, writes, fuel = 0) => ({ ending: ENDING.ok, reason: 0, result: canon(result), writes: sortWrites(writes), fuel });
+const count = (key, n) => [key, n === 0 ? null : canon(n)];
+
+// ---------------------------------------------------------------- the draw
+
+const SPAN = 281474976710656; // 2^48: the first 12 hex digits of a hash, an exact integer
+/** A whole number from 0 to total - 1, the same in every engine: the hash of (seed, i, a), refused above the last multiple of total (no bias). */
+export function uniform(seed, i, total) {
+  const limit = SPAN - (SPAN % total);
+  for (let a = 0; ; a++) {
+    const v = parseInt(hash(seed + '\n' + i + '\n' + a).slice(0, 12), 16);
+    if (v < limit) return v % total;
+  }
+}
+
+/**
+ * k of the candidates [{pub, weight}] (in key order), drawn by weight without putting back from
+ * the seed; all of them, in key order, when there are no more than k.
+ */
+export function drawFrom(seed, candidates, k) {
+  if (candidates.length <= k) return candidates.map((c) => c.pub);
+  const pool = candidates.slice(), out = [];
+  for (let i = 0; i < k; i++) {
+    let total = 0;
+    for (const c of pool) total += c.weight;
+    let x = uniform(seed, i, total), j = 0;
+    while (x >= pool[j].weight) { x -= pool[j].weight; j++; }
+    out.push(pool[j].pub);
+    pool.splice(j, 1);
+  }
+  return out;
+}
+
+/** The enrolled participants not in `exclude`, of weight above 0, in key order; and how many were read. */
+export function eligible(state, exclude) {
+  const list = [];
+  let after = null, scanned = 0;
+  for (;;) {
+    const batch = state.scan('~val/', after, 1024);
+    for (const k of batch) {
+      scanned++;
+      const pub = k.slice(5);
+      if (exclude.has(pub)) continue;
+      const weight = weightOf(state, pub);
+      if (weight > 0) list.push({ pub, weight });
+    }
+    if (batch.length < 1024) break;
+    after = batch[batch.length - 1];
+  }
+  return { list, scanned };
+}
+
+const drawFuel = (scanned) => JUDGE_FUEL.draw + JUDGE_FUEL.drawPer * scanned;
+
+/** The seed of the next draw: from the block's draw and the count of draws (written). */
+function jurySeed(state, ctx, writes) {
+  const base = ctx === null ? null : ctx.seed();
+  if (base === null) throw new NoDraw();
+  const n = num(state, JKEY.draws) + 1;
+  writes.push([JKEY.draws, canon(n)]);
+  return hash('erafaber-chain-jury:v1\n' + base + '\n' + n);
+}
+
+// ---------------------------------------------------------------- validators and delegated keys
+
+/** Is `key` a key delegated for votes (it signs only votes for its participant)? */
+export const delegateOf = (state, key) => { const t = state.get(JKEY.delegateOf(key)); return t === undefined ? null : parseCanon(t); };
+
+/** enrol {on}: on true, the signer becomes an eligible validator; false, it stops being one (its seats stay). */
+export function enrol(state, o, ctx) {
+  const k = JKEY.validator(o.signer), n = num(state, JKEY.validators), was = state.get(k) !== undefined;
+  if (o.on) {
+    if (was) return refused(R.enrolled);
+    if (n >= JUDGE.validators) return refused(R.tooManyValidators);
+    return done({ enrolled: true }, [[k, canon(ctx.height)], count(JKEY.validators, n + 1)]);
+  }
+  if (!was) return refused(R.notEnrolled);
+  return done({ enrolled: false }, [[k, null], count(JKEY.validators, n - 1)]);
+}
+
+/**
+ * delegate {key, consent}: the signer's votes may be signed by `key` (which consented: its
+ * signature, checked with the order's, node.js). The signer has at most one; the key is not the
+ * signer, not enrolled, has no delegate and is no one else's.
+ */
+export function delegate(state, o) {
+  const A = o.signer, K = o.key;
+  if (state.get(JKEY.delegate(A)) !== undefined) return refused(R.hasDelegate);
+  if (K === A || state.get(JKEY.validator(K)) !== undefined || state.get(JKEY.delegate(K)) !== undefined || state.get(JKEY.delegateOf(K)) !== undefined) return refused(R.badDelegate);
+  return done({ delegate: K }, [[JKEY.delegate(A), canon(K)], [JKEY.delegateOf(K), canon(A)]]);
+}
+
+/** revoke {}: the signer's delegated key signs nothing for it any more (and is a key like any other again). */
+export function revoke(state, o) {
+  const t = state.get(JKEY.delegate(o.signer));
+  if (t === undefined) return refused(R.noDelegate);
+  const K = parseCanon(t);
+  return done({ withdrawn: K }, [[JKEY.delegate(o.signer), null], [JKEY.delegateOf(K), null]]);
+}
+
+// ---------------------------------------------------------------- proposals
+
+/**
+ * Does `author` hold the program `full` names: is it in force for everyone (a seed, a thing in
+ * force, a program of mine: every one is callable by every participant)? A thing home only, even
+ * the author's, is not: a thing approved for everyone could call it for its author only. {id} of
+ * the version in force, or null.
+ */
+function held(registry, full, author) {
+  const n = parseName(full);
+  const f = registry.find(full, null, 0, author);
+  if (n === null || f.reason !== undefined) return null;
+  if (n.owner === THING_OWNER && f.owner !== full) return null; // home only: run as its author's
+  return { id: f.id };
+}
+
+/** The numbers of a list [{name, value}] as a record {name: value}. */
+const asRecord = (list) => { const r = Object.create(null); for (const x of list) r[x.name] = x.value; return r; };
+
+/**
+ * propose {name, era, source, reach?, numbers?, depends?}: a new thing, or a new version of the
+ * thing "thing.<name>", for a jury. Refused at once for what it breaks (as an install: 302, 306,
+ * 114, 216, the box's compile reasons; 307 and 217 as registry.js thingCheck says; 315 a
+ * dependency not held; 316 too many waiting). Then the jury: three drawn when three or more are
+ * eligible besides the author, the two when there are two, and with fewer the program is placed
+ * home only, in force for its author only, with the numbers it declares (it may be proposed again).
+ */
+export function propose(state, registry, o, ctx) {
+  if (!ERAS.includes(o.era)) return refused(R.eraUnknown);
+  if (!isLocalName(o.name)) return refused(R.badName);
+  const d = declareReach(o.reach);
+  if (!d.ok) return refused(REASON_V2.reachInvalid);
+  if (namesHidden(d.reach)) return refused(REASON_V2.hiddenKey);
+  if (o.source.length > LIMITS_V2.source) return refused(REASON_V2.sourceTooLong);
+  const c = compile(o.source, o.era);
+  if (!c.ok) return refused(c.reason);
+  const id = programId(o.era, d.reach, o.source);
+  const why = registry.thingCheck(id, o.name, o.signer);
+  if (why) return refused(why);
+  const depends = [];
+  for (const full of o.depends || []) {
+    const h = held(registry, full, o.signer);
+    if (h === null) return refused(R.notHeld);
+    depends.push({ id: h.id, name: full });
+  }
+  const waiting = num(state, JKEY.pending(o.signer));
+  if (waiting >= JUDGE.pending) return refused(R.tooManyWaiting);
+  const n = num(state, JKEY.proposals) + 1;
+  const el = eligible(state, new Set([o.signer]));
+  const fuel = drawFuel(el.scanned);
+  const numbers = o.numbers || [];
+  const writes = [...registry.thingRecordWrites(id, o.era, d.reach, o.source), [JKEY.proposals, canon(n)]];
+  const rec = { author: o.signer, block: ctx.height, depends, era: o.era, id, jury: [], name: o.name, numbers, state: WAITING };
+  let jury = [];
+  if (el.list.length >= JUDGE.jury - 1) {
+    const size = el.list.length >= JUDGE.jury ? JUDGE.jury : JUDGE.jury - 1;
+    jury = drawFrom(el.list.length > size ? jurySeed(state, ctx, writes) : '', el.list, size);
+    rec.jury = jury.map((v) => ({ drawn: ctx.height, validator: v }));
+    for (const v of jury) writes.push([JKEY.waiting(v, n), canon(n)]);
+    writes.push([JKEY.pending(o.signer), canon(waiting + 1)]);
+  } else {
+    rec.state = HOME_ONLY;
+    writes.push(...registry.placeThing(id, o.name, o.signer, asRecord(numbers), true));
+  }
+  writes.push([JKEY.proposal(n), canon(rec)]);
+  return done({ id, jury, name: fullName(THING_OWNER, o.name), proposal: n, state: rec.state }, writes, fuel);
+}
+
+/** approved, refused, or null (not yet): 2 of 3 as soon as two agree; a jury of two, both approve (one refusal refuses). */
+export function decision(jury) {
+  let yes = 0, no = 0;
+  for (const s of jury) if (s.vote !== undefined) { if (s.vote.verdict === 'refuse') no++; else yes++; }
+  const need = (jury.length >> 1) + 1;
+  if (jury.length >= JUDGE.jury) return yes >= need ? APPROVED : no >= need ? REFUSED : null;
+  return no >= 1 ? REFUSED : yes === jury.length ? APPROVED : null;
+}
+
+/**
+ * The approved value of each declared number: the median of the approving votes (a plain approve
+ * counts the proposed value), sorted from the least favourable to the author; of an even count, the
+ * lower middle: so of two approving votes (a jury of two, or 2 of 3 decided at the second approval)
+ * the one least favourable to the author. [{name, value}] in the declared order.
+ */
+export function approvedNumbers(rec) {
+  const yes = rec.jury.filter((s) => s.vote !== undefined && s.vote.verdict !== 'refuse');
+  return rec.numbers.map((d) => {
+    const values = yes.map((s) => { const c = (s.vote.numbers || []).find((x) => x.name === d.name); return c === undefined ? d.value : c.value; });
+    values.sort((a, b) => (d.favours === 'higher' ? a - b : b - a)); // least favourable to the author first
+    return { name: d.name, value: values[(values.length - 1) >> 1] };
+  });
+}
+
+/** The proposal n, or null. */
+export const proposalOf = (state, n) => { const t = state.get(JKEY.proposal(n)); return t === undefined ? null : parseCanon(t); };
+
+/**
+ * vote {proposal, verdict, numbers?, missing?, for?}: one vote of a seat: approve, correct (approve
+ * with corrected numbers) or refuse (with what is missing). Signed by the seat's validator, or by its
+ * delegated key with for: the validator. Refused: 312 a key that is not for's delegate, 317 no such
+ * proposal, 321 decided in an earlier block, 319 by its author, 318 not on its jury, 320 voted
+ * already, 322 a number it does not declare. A proposal is decided by the block in which its jury
+ * agrees (decision()); a vote later in that same block still counts (so three may approve, and the
+ * numbers take the median of three) but cannot change the outcome. The vote that decides places an
+ * approved thing in the registry, in force for everyone, with the approved numbers and the reach it
+ * declared; a vote of the same block after it places the numbers again, only while that program is
+ * still the version in force under its name (a later approval in the block retired it: it stays so).
+ */
+export function vote(state, registry, o, ctx) {
+  const voter = o.for !== undefined ? o.for : o.signer;
+  if (o.for !== undefined && delegateOf(state, o.signer) !== o.for) return refused(R.votesOnly);
+  const rec = proposalOf(state, o.proposal);
+  if (rec === null) return refused(R.noProposal);
+  if (rec.state !== WAITING && rec.decided !== ctx.height) return refused(R.decided);
+  if (voter === rec.author) return refused(R.ownProposal);
+  const seat = rec.jury.find((s) => s.validator === voter);
+  if (seat === undefined) return refused(R.notOnJury);
+  if (seat.vote !== undefined) return refused(R.votedAlready);
+  if (o.verdict === 'correct') for (const c of o.numbers) if (!rec.numbers.some((d) => d.name === c.name)) return refused(R.notDeclared);
+  seat.vote = { block: ctx.height, verdict: o.verdict };
+  if (o.numbers !== undefined) seat.vote.numbers = o.numbers;
+  if (o.missing !== undefined) seat.vote.missing = o.missing;
+  if (o.for !== undefined) seat.vote.by = o.signer;
+  const writes = [];
+  const wait = JKEY.waiting(voter, o.proposal);
+  if (state.get(wait) !== undefined) writes.push([wait, null]);
+  let fuel = 0;
+  if (rec.state !== WAITING) {
+    // decided earlier in this block: the vote counts, the outcome stays (two agree already)
+    // its numbers are placed again only while the program is still the version in force under its
+    // name: a later approval of the same name in this block (which retired it) is never undone
+    if (rec.state === APPROVED && o.verdict !== 'refuse' && registry.inForceAs(rec.id, rec.name)) {
+      fuel = JUDGE_FUEL.decide;
+      rec.approved = approvedNumbers(rec);
+      writes.push(...registry.placeThing(rec.id, rec.name, rec.author, asRecord(rec.approved), false));
+    }
+  } else {
+    const outcome = decision(rec.jury);
+    if (outcome !== null) {
+      fuel = JUDGE_FUEL.decide;
+      rec.state = outcome;
+      rec.decided = ctx.height;
+      for (const s of rec.jury) if (s.vote === undefined) writes.push([JKEY.waiting(s.validator, o.proposal), null]);
+      writes.push(count(JKEY.pending(rec.author), num(state, JKEY.pending(rec.author)) - 1));
+      if (outcome === APPROVED) {
+        rec.approved = approvedNumbers(rec);
+        // the same program placed meanwhile by another proposal, or retired: nothing to place
+        if (registry.thingCheck(rec.id, rec.name, rec.author) !== 0) rec.state = VOID;
+        else writes.push(...registry.placeThing(rec.id, rec.name, rec.author, asRecord(rec.approved), false));
+      }
+    }
+  }
+  writes.push([JKEY.proposal(o.proposal), canon(rec)]);
+  return done({ proposal: o.proposal, state: rec.state }, writes, fuel);
+}
+
+/**
+ * replace {proposal}: every seat that has not voted and was drawn a day (JUDGE.day blocks) ago or
+ * more is drawn again, among the eligible who are neither the author nor on the jury, as far as
+ * there are such; by anyone. Refused: 317, 321, 323 no seat has waited a day, 324 nobody else.
+ */
+export function replace(state, registry, o, ctx) {
+  const rec = proposalOf(state, o.proposal);
+  if (rec === null) return refused(R.noProposal);
+  if (rec.state !== WAITING) return refused(R.decided);
+  const due = rec.jury.filter((s) => s.vote === undefined && ctx.height - s.drawn >= JUDGE.day);
+  if (due.length === 0) return refused(R.notADay);
+  const el = eligible(state, new Set([rec.author, ...rec.jury.map((s) => s.validator)]));
+  const fuel = drawFuel(el.scanned);
+  if (el.list.length === 0) return refused(R.nobodyElse, fuel);
+  const k = due.length < el.list.length ? due.length : el.list.length;
+  const writes = [];
+  const picks = drawFrom(el.list.length > k ? jurySeed(state, ctx, writes) : '', el.list, k);
+  const replaced = [];
+  for (let i = 0; i < picks.length; i++) {
+    const s = due[i];
+    writes.push([JKEY.waiting(s.validator, o.proposal), null], [JKEY.waiting(picks[i], o.proposal), canon(o.proposal)]);
+    replaced.push({ now: picks[i], was: s.validator });
+    s.validator = picks[i];
+    s.drawn = ctx.height;
+  }
+  writes.push([JKEY.proposal(o.proposal), canon(rec)]);
+  return done({ proposal: o.proposal, replaced }, writes, fuel);
+}
+
+// ---------------------------------------------------------------- what a validator reads
+
+/**
+ * The proposals waiting for the vote of `pub`, or of the participant whose delegated key `pub`
+ * is: [{proposal, for, author, name, id, era, source, reach, numbers, depends: [{name, id, source}],
+ * drawn, jury}] (drawn: the block of the draw of this seat; jury: the number of seats).
+ */
+export function waitingFor(state, registry, pub) {
+  const who = delegateOf(state, pub) || pub;
+  const out = [];
+  let after = null;
+  for (;;) {
+    const batch = state.scan(JKEY.waitingOf(who), after, 1024);
+    for (const k of batch) {
+      const n = parseCanon(state.get(k)), rec = proposalOf(state, n);
+      const prog = registry.record(THING_OWNER, rec.id);
+      const seat = rec.jury.find((s) => s.validator === who);
+      out.push({
+        proposal: n, for: who, author: rec.author, name: fullName(THING_OWNER, rec.name), id: rec.id, era: rec.era,
+        source: prog.source, reach: prog.reach, numbers: rec.numbers,
+        depends: rec.depends.map((x) => { const p = parseName(x.name); const r = registry.record(p.owner, x.id); return { name: x.name, id: x.id, source: r === null ? null : r.source }; }),
+        drawn: seat.drawn, jury: rec.jury.length,
+      });
+    }
+    if (batch.length < 1024) break;
+    after = batch[batch.length - 1];
+  }
+  return out;
+}
+
+export { SEED_OWNER };

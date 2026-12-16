@@ -44,6 +44,18 @@
 //      replaced version not kept is refused by id and through @1 and takes nothing, a kept one is still
 //      callable until its owner retires it, and programs naming the chain's own records (~ keys,
 //      seeds included, through a placeholder) end in fault 216 with the store unchanged.
+//   7. Proposals and validators (delivery "chain-validators", blockchain/CONTRACT.md delivery 4): the
+//      recorded judgement scenario of blockchain/test/judge-scenario.js (three nodes in memory, a real
+//      day in blocks; lib/chain-judge-probe.mjs, the same code in Node and in a worker of Chromium and
+//      of Firefox, lib/chain-judge-worker.mjs) ends on the recorded head (judge-head.json: height,
+//      hash, state digest, the hash of every block's hash and state) with none of its own checks
+//      failing; every proposal ends as JUDGED states it, worked out here from the contract's rules
+//      (home only, a jury of two, 3 of 3 with a median, 2 of 3 with the least favourable of two,
+//      refusals with their texts, votes by a delegated key, a replacement a day later, a new version
+//      by another author); the three nodes keep the same proposals; the juries, draws, votes and
+//      approved numbers are, field by field, Node's in each browser. A fresh node replays the blocks
+//      before the day to the author's digests; the first block that draws, its draw removed, signed by
+//      another or for another height (re-signed by the author) or changed as relayed, is refused.
 // No speed is checked here: the price test is in npm run test:chain.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -66,10 +78,13 @@ import { fullName } from '../../../blockchain/src/registry.js';
 import { calls, fingerprints, compare, storeChecks } from '../lib/box-probe.mjs';
 import { replayProbe, priceProbe, allowanceProbe, registryProbe, headsDigest } from '../lib/chain-blocks-probe.mjs';
 import { REASON_V2 } from '../../../blockchain/src/box.js';
+import * as judgeMod from '../../../blockchain/test/judge-scenario.js';
+import { JUDGE } from '../../../blockchain/src/limits.js';
+import { judgeProbe } from '../lib/chain-judge-probe.mjs';
 import { launch } from './browser.mjs';
 
 export const name = 'chain-box';
-export const description = 'The box and the chain (blockchain/src, Era v1 and v2, delivery 3): every vector, stores included, in Node, Chromium and Firefox workers, all or nothing on a store, v1 vectors untouched, tampered host functions, endless loops; 1,000 recorded blocks replayed to the recorded head in each engine, tampered blocks refused, a changed price refused; Mallory\'s replaced helper costs Alice only her allowance, changed allowances refused; retired versions refused, kept ones callable until retired, programs naming the chain\'s own records fault with the store unchanged';
+export const description = 'The box and the chain (blockchain/src, Era v1 and v2, delivery 3): every vector, stores included, in Node, Chromium and Firefox workers, all or nothing on a store, v1 vectors untouched, tampered host functions, endless loops; 1,000 recorded blocks replayed to the recorded head in each engine, tampered blocks refused, a changed price refused; Mallory\'s replaced helper costs Alice only her allowance, changed allowances refused; retired versions refused, kept ones callable until retired, programs naming the chain\'s own records fault with the store unchanged; the recorded judgement (proposals, draws, votes, corrections, refusals, juries of two, home only, a replacement after a day, a delegated key) to the recorded head with the same juries and approved numbers in each engine, changed draws refused';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
@@ -79,6 +94,8 @@ const PROBE = path.join(HERE, '..', 'lib', 'box-probe.mjs');
 const CHAIN_PROBE = path.join(HERE, '..', 'lib', 'chain-blocks-probe.mjs');
 const CHAIN_WORKER = path.join(HERE, '..', 'lib', 'chain-blocks-worker.mjs');
 const CHAIN_RECORD = path.join(BOX, 'test', 'chain-head.json');
+const JUDGE_PROBE = path.join(HERE, '..', 'lib', 'chain-judge-probe.mjs');
+const JUDGE_WORKER = path.join(HERE, '..', 'lib', 'chain-judge-worker.mjs');
 
 const MIN_VECTORS = 196;          // the delivery's count: the suite must not silently lose vectors
 const MIN_V1_VECTORS = 196;       // version 1 (delivery chain-box): samples, attacks, faults, language
@@ -127,6 +144,29 @@ const ALLOWANCE = { coins: 1000, allowed: 5, queueChanges: 5, later: 3 };
 // take 10 by id and 20 through @1, then 5 through @1 before Bob retires it
 const REGISTRY = { till: 800, safe: 100, keptTaken: 30, beforeRetire: 5, hiddenTries: 7 };
 const CHAIN_WORKER_MS = 120000;   // a browser worker's replay, tampering and price node, at most
+// part 7, proposals and validators (delivery 4's proof: blockchain/test/judge-scenario.js)
+const JUDGE_RECORD = path.join(BOX, 'test', 'judge-head.json');
+const JUDGE_WORKER_MS = 90000;    // a browser worker's run of the judgement scenario (a day of blocks included), at most
+const JUDGE_MIN_CHECKS = 42;      // the scenario's own checks: it must not silently lose some
+const JUDGE_MIN_REPLAYED = 25;    // blocks before the day a fresh node replays (#11's first vote is in block 25)
+// what every proposal must end as, from the contract's rules applied to the scenario's inputs:
+// [number, thing, author, state, jury size, approved numbers (null: none)]
+const JUDGED = [
+  [1, 'board', 'p0', 'home only', 0, null],       // nobody enrolled
+  [2, 'counter', 'p0', 'home only', 0, null],     // one validator besides the author
+  // a jury of two: rate (higher favours the author) corrected to 90 and 110 takes 90, fee (lower) to 8 and 12 takes 12
+  [3, 'pair', 'p0', 'approved', 2, [{ name: 'rate', value: 90 }, { name: 'fee', value: 12 }]],
+  [4, 'pair2', 'p0', 'refused', 2, null],         // one approve, one refuse
+  [5, 'pair3', 'p0', 'approved', 2, [{ name: 'cost', value: 7 }]],
+  [6, 'board', 'p0', 'approved', 3, [{ name: 'max', value: 250 }]],   // 3 of 3: the median of 280 (approve), 240, 250
+  [7, 'wall', 'p6', 'approved', 3, [{ name: 'cost', value: 9 }]],     // 2 of 3: of 5 (approve) and 9, lower favours: 9
+  [8, 'spam', 'p7', 'refused', 3, null],          // two refusals with their texts
+  [9, 'relay', 'p4', 'waiting', 3, null],         // one vote, by a delegated key
+  [10, 'note', 'p6', 'waiting', 3, null],         // one vote, by a delegated key
+  [11, 'tenth', 'p7', 'approved', 3, []],         // two silent seats replaced a day later
+  [12, 'board', 'p5', 'approved', 3, [{ name: 'max', value: 280 }]],  // version 2 by another author
+];
+const JUDGE_TEXTS = { 4: ['pair2 returns 2 and says nothing of what it is for'], 8: ['it does nothing but say spam', 'no use to anyone'] };
 const LOOP_CALLS = 12;           // endless-loop calls through the worker (two programs, 6 each)
 const TICK_INSIDE_MS = 20;        // a call that long must see a main-thread timer tick while it runs
 const MAX_GAP_MS = 150;           // longest pause of the page's main thread while the loops run
@@ -161,6 +201,8 @@ async function staticServer(files, chain = {}) {
     if (rel === '/programs.json') return send('application/json', JSON.stringify(files));
     if (rel === '/chain-blocks-probe.mjs') return send('text/javascript', fs.readFileSync(CHAIN_PROBE));
     if (rel === '/chain-blocks-worker.mjs') return send('text/javascript', fs.readFileSync(CHAIN_WORKER));
+    if (rel === '/chain-judge-probe.mjs') return send('text/javascript', fs.readFileSync(JUDGE_PROBE));
+    if (rel === '/chain-judge-worker.mjs') return send('text/javascript', fs.readFileSync(JUDGE_WORKER));
     if (rel === '/blocks.json' && chain.blocksJson) return send('application/json', chain.blocksJson);
     const pm = /^\/src-price\/([A-Za-z0-9_-]+\.js)$/.exec(rel);   // the copy of blockchain/src with one price changed
     if (pm && chain.priceDir) {
@@ -343,6 +385,19 @@ export async function run(ctx) {
 
   // ---- 6. the chain of blocks, in Node: authored, against the record, replayed, tampered, a changed price ----
   const chain = await chainNode(r, log);
+
+  // ---- 7. proposals and validators, in Node ----
+  let judgeNode = null;
+  try {
+    const judgeRecord = JSON.parse(fs.readFileSync(JUDGE_RECORD, 'utf8'));
+    judgeNode = await judgeProbe({ Node: ChainNode, chain: chainMod, canon: canonMod, crypto: cryptoMod, judge: judgeMod });
+    r.metric('nodeJudge', { ms: judgeNode.ms, scenarioMs: judgeNode.scenarioMs, replayMs: judgeNode.replayMs, height: judgeNode.head.height, draws: judgeNode.draws, checks: judgeNode.checks });
+    judgeChecks(r, 'Node', judgeNode, null, judgeRecord);
+    log(`judge: ${judgeNode.head.height} blocks, ${judgeNode.proposals.length} proposals, head ${judgeNode.head.hash.slice(0, 16)}`);
+    judgeNode.record = judgeRecord;
+  } catch (e) {
+    r.ok('Node: the proposals and validators part ran to the end', false, String(e?.stack || e).split('\n').slice(0, 3).join(' | '));
+  }
   const cleanup = () => { if (chain.priceDir) fs.rmSync(chain.priceDir, { recursive: true, force: true }); };
 
   // ---- 3, 4 and 6. Chromium and Firefox ----
@@ -403,11 +458,15 @@ export async function run(ctx) {
         r.ok(`${E}: every endless-loop call of ${TICK_INSIDE_MS} ms or more saw the page's timer tick while it ran`, blind.length === 0 && L.runs.some((x) => x.ms >= TICK_INSIDE_MS), short(L.runs.map((x) => `${x.ms} ms ${x.ticksInside} ticks`)));
         r.atMost(`${E}: longest pause of the page's main thread during the loops (ms)`, L.maxGapMs, MAX_GAP_MS);
 
+        // ---- 7. proposals and validators in a worker of the page, beside part 6's worker ----
+        const t0j = performance.now();
+        const judgeRun = page.evaluate(pageWorker, { url: '/chain-judge-worker.mjs', message: {}, ms: JUDGE_WORKER_MS })
+          .then((x) => ({ ...x, totalMs: Math.round(performance.now() - t0j) }), (e) => ({ ok: false, error: String(e?.message || e) }));
         // ---- 6. the chain of blocks in a worker of the page ----
         if (!chain.texts) r.ok(`${E}: the chain's blocks were authored in Node to replay here`, false, 'Node did not author them');
         else {
           t0 = performance.now();
-          const w = await page.evaluate(pageChain, { tamperAt: TAMPER_AT, first: chain.first, ms: CHAIN_WORKER_MS, allowance: ALLOWANCE });
+          const w = await page.evaluate(pageWorker, { url: '/chain-blocks-worker.mjs', message: { tamperAt: TAMPER_AT, first: chain.first, allowance: ALLOWANCE }, ms: CHAIN_WORKER_MS });
           r.metric(`${engine}Chain`, w.ok ? { fetchMs: w.fetchMs, replayMs: w.replay.ms, priceMs: w.price.ms, totalMs: Math.round(performance.now() - t0) } : w.error);
           if (!w.ok) r.ok(`${E} chain worker ran to the end`, false, String(w.error).split('\n').slice(0, 3).join(' | '));
           else {
@@ -416,6 +475,11 @@ export async function run(ctx) {
             registryChecks(r, `${E} worker`, w.registry, chain.registry);
           }
         }
+        const j = await judgeRun;
+        r.metric(`${engine}Judge`, j.ok ? { ms: j.judge.ms, scenarioMs: j.judge.scenarioMs, totalMs: j.totalMs } : j.error);
+        if (!j.ok) r.ok(`${E} judgement worker ran to the end`, false, String(j.error).split('\n').slice(0, 3).join(' | '));
+        else if (!judgeNode) r.ok(`${E}: Node ran the judgement scenario to compare with`, false, 'Node did not');
+        else judgeChecks(r, `${E} worker`, j.judge, judgeNode, judgeNode.record);
         r.equal(`${E}: no page errors`, errs, []);
       } catch (e) {
         r.ok(`${engine} part ran to the end`, false, String(e?.message || e).split('\n')[0]);
@@ -425,16 +489,58 @@ export async function run(ctx) {
   return r.result();
 }
 
-/** In the page: lib/chain-blocks-worker.mjs in a worker of its own, at most `ms`. */
-function pageChain({ tamperAt, first, ms, allowance }) {
+/** In the page: a module worker of its own (lib/chain-blocks-worker.mjs, lib/chain-judge-worker.mjs) given `message`, at most `ms`. */
+function pageWorker({ url, message, ms }) {
   return new Promise((resolve) => {
-    const w = new Worker('/chain-blocks-worker.mjs', { type: 'module' });
+    const w = new Worker(url, { type: 'module' });
     const done = (x) => { clearTimeout(timer); w.terminate(); resolve(x); };
     const timer = setTimeout(() => done({ ok: false, error: `no answer within ${ms} ms` }), ms);
     w.onmessage = (e) => done(e.data);
     w.onerror = (e) => done({ ok: false, error: 'worker error: ' + (e.message || 'unknown') });
-    w.postMessage({ tamperAt, first, allowance });
+    w.postMessage(message);
   });
+}
+
+/** The checks of judgeProbe (lib/chain-judge-probe.mjs), the same for every engine; node: Node's run, to agree with (null in Node). */
+function judgeChecks(r, E, x, node, record) {
+  r.equal(`${E}: the judgement scenario's own checks (at least ${JUDGE_MIN_CHECKS}) that fail`, { checks: x.checks >= JUDGE_MIN_CHECKS ? 'enough' : x.checks, failed: x.failed }, { checks: 'enough', failed: [] });
+  r.equal(`${E}: the judgement scenario ends on the recorded head (judge-head.json: height, hash, state digest, every block's hash and state)`, [x.head.height, x.head.hash, x.head.state, x.heads], [record.height, record.hash, record.state, record.heads]);
+  r.ok(`${E}: the three nodes keep the same proposals and end on the same head`, x.nodesAgree === true);
+  r.equal(`${E}: proposals made`, x.proposals.length, JUDGED.length);
+  // every proposal as the contract's rules say it ends
+  const got = x.proposals.map((p, i) => [i + 1, p.name, p.author, p.state, p.jury.length, p.approved]);
+  r.equal(`${E}: every proposal's thing, author, state, jury size and approved numbers (home only, juries of two, 3 of 3 with the median, 2 of 3 with the least favourable of two, refusals)`, JSON.stringify(got), JSON.stringify(JUDGED));
+  const bad = [];
+  x.proposals.forEach((p, i) => {
+    const seats = p.jury.map((s) => s.v);
+    if (seats.includes(p.author) || new Set(seats).size !== seats.length) bad.push(`#${i + 1} jury ${seats} (author ${p.author})`);
+    if (p.jury.some((s) => s.vote && (s.vote.block < s.drawn || (p.decided !== null && s.vote.block > p.decided)))) bad.push(`#${i + 1} a vote outside its seat's time`);
+  });
+  r.ok(`${E}: no jury holds its proposal's author or a validator twice; every vote counted lies between its seat's draw and the decision`, bad.length === 0, short(bad));
+  const P = (n) => x.proposals[n - 1] || { jury: [] };
+  r.ok(`${E}: juries of two (#3 to #5) are p1 and p2 with nothing drawn; juries of three (#6, #7) drawn in a block carrying a draw`,
+    [3, 4, 5].every((n) => P(n).jury.map((s) => s.v).sort().join() === 'p1,p2' && !x.draws.includes(P(n).block)) && [6, 7].every((n) => x.draws.includes(P(n).block) && P(n).jury.every((s) => s.drawn === P(n).block)),
+    short({ draws: x.draws, juries: [3, 4, 5, 6, 7].map((n) => [n, P(n).block, P(n).jury.map((s) => s.v + '@' + s.drawn)]) }));
+  r.equal(`${E}: #6 decided 3 of 3 (approve, correct 240, correct 250) in one block`, P(6).jury.map((s) => [s.vote && s.vote.verdict, s.vote && s.vote.numbers, s.vote && s.vote.block === P(6).decided]), [['approve', null, true], ['correct', [{ name: 'max', value: 240 }], true], ['correct', [{ name: 'max', value: 250 }], true]]);
+  r.equal(`${E}: the texts of what is missing kept for the refused proposals' authors`, { 4: P(4).jury.map((s) => s.vote && s.vote.missing).filter(Boolean), 8: P(8).jury.map((s) => s.vote && s.vote.missing).filter(Boolean) }, JUDGE_TEXTS);
+  r.equal(`${E}: #9 and #10: their first juror's vote signed by its delegated key d0 for it`, [P(9).jury[0] && P(9).jury[0].vote && P(9).jury[0].vote.by, P(10).jury[0] && P(10).jury[0].vote && P(10).jury[0].vote.by], ['d0', 'd0']);
+  const p11 = P(11), seats11 = p11.jury.map((s) => s.drawn);
+  r.ok(`${E}: #11: the juror who voted keeps the seat drawn at block ${p11.block}; the two silent seats drawn again at least a day (${JUDGE.day} blocks) later, in a block carrying a draw`,
+    seats11.length === 3 && seats11[0] === p11.block && seats11[1] === seats11[2] && seats11[1] - p11.block >= JUDGE.day && x.draws.includes(seats11[1]) && p11.jury.every((s) => s.vote && s.vote.verdict === 'approve'), short(p11.jury));
+  const v = x.versions;
+  r.equal(`${E}: the things in force with the approved numbers (readable by any reader); the board's version 1 retired by version 2 of another author; home only and refused ones as they are`,
+    JSON.stringify(['board', 'counter', 'pair', 'pair2', 'pair3', 'wall', 'spam', 'tenth'].map((t) => [t, v[t] && v[t].map((y) => [y.version, y.state, y.author, y.numbers])])),
+    JSON.stringify([['board', [[1, 'retired', 'p0', { max: 250 }], [2, 'in force', 'p5', { max: 280 }]]], ['counter', [[1, 'home only', 'p0', { step: 1 }]]], ['pair', [[1, 'in force', 'p0', { fee: 12, rate: 90 }]]], ['pair2', null], ['pair3', [[1, 'in force', 'p0', { cost: 7 }]]], ['wall', [[1, 'in force', 'p6', { cost: 9 }]]], ['spam', null], ['tenth', [[1, 'in force', 'p7', {}]]]]));
+  r.equal(`${E}: a view of the board in force reads its approved numbers`, x.views.boardLimits, '{"max":280}');
+  r.ok(`${E}: a fresh node replays the ${JUDGE_MIN_REPLAYED}+ blocks before the day to the author's hash and state digest at each`, x.replay.replayed >= JUDGE_MIN_REPLAYED && x.replay.refused === null && x.replay.differs === null, short(x.replay));
+  const T = x.drawTamper, tb = (T.tries || []).filter((t) => !t.changed || t.ok || t.why !== t.expect);
+  r.ok(`${E}: block ${T.height}, the first that draws, offered with its draw removed, signed by another, for another height (re-signed by the author: "draw") and changed as relayed ("signature"): each refused, the head kept`,
+    (T.tries || []).length === 4 && tb.length === 0 && T.headKept === true, short(tb.length ? tb : T));
+  r.ok(`${E}: then the block as made is taken and draws the same juries (#${(T.proposals || []).join(', #')})`, T.genuine === true && T.jurySame === true && (T.proposals || []).length >= 1, short(T));
+  if (node) {
+    const pick = (y) => JSON.stringify([y.head, y.heads, y.draws, y.proposals, y.versions, y.views, y.validators, y.replay, y.drawTamper.tries]);
+    r.equal(`${E}: juries, draws, votes, approved numbers, versions and validators, field by field, as in Node`, pick(x), pick(node));
+  }
 }
 
 /** The checks of a replay and of the node with a changed price, the same for every engine. */

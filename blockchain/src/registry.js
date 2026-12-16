@@ -52,6 +52,24 @@ export const CHAIN_REASON = Object.freeze({
   eraUnknown: 306, // a language version the chain does not run
   alreadyInstalled: 307, // the id is in force under this name already, or is the owner's under another name
   notKept: 308, // a retire order of the version in force (only a kept version is retired)
+  // proposals and validators (judge.js)
+  enrolled: 309, // an enrol order of a participant who is enrolled already
+  notEnrolled: 310, // an enrol order that leaves, of a participant who is not enrolled
+  hasDelegate: 311, // a delegation by a participant who has a delegated key already (withdraw it first)
+  votesOnly: 312, // an order signed by a key delegated for votes that is not a vote for its participant
+  badDelegate: 313, // a delegation to the signer itself, to an enrolled key, to a key that has a delegate or is one
+  noDelegate: 314, // a withdrawal of a delegation by a participant who has none
+  notHeld: 315, // a proposal that depends on a program its author does not hold (in force for everyone, or the author's own)
+  tooManyWaiting: 316, // a proposal of an author who has JUDGE.pending proposals waiting already
+  noProposal: 317, // a vote or a replacement of a proposal that does not exist
+  notOnJury: 318, // a vote by a participant who has no seat on the proposal's jury
+  ownProposal: 319, // a vote by the proposal's author
+  votedAlready: 320, // a second vote of one seat
+  decided: 321, // a vote or a replacement after the proposal was decided
+  notDeclared: 322, // a correction of a number the proposal does not declare
+  notADay: 323, // a replacement before a day in blocks passed without a vote of any seat
+  nobodyElse: 324, // a replacement when no other eligible validator exists (besides the author and the jury)
+  tooManyValidators: 325, // an enrol order when JUDGE.validators are enrolled
 });
 /** The prefix of the chain's own keys (the registry, the sequence numbers): no program reaches them. */
 export const HIDDEN = '~';
@@ -64,6 +82,23 @@ export const CHAIN_REASON_TEXT = Object.freeze({
   306: 'the chain does not run that language version',
   307: 'that program is already in force under this name, or is under another name of its owner',
   308: 'the version in force is not retired: only a kept version is',
+  309: 'already enrolled as a validator',
+  310: 'not enrolled as a validator',
+  311: 'a key is delegated for votes already: withdraw it first',
+  312: 'a key delegated for votes signs votes for its participant only',
+  313: 'that key cannot be delegated for votes (the signer, an enrolled key, a key with a delegate or one already)',
+  314: 'no key is delegated for votes',
+  315: 'the author does not hold a program the proposal depends on',
+  316: 'too many proposals of this author are waiting for their jury',
+  317: 'no such proposal',
+  318: 'not on the jury of this proposal',
+  319: 'the author of a proposal does not vote on it',
+  320: 'this seat has voted already',
+  321: 'the proposal is decided',
+  322: 'the proposal declares no such number',
+  323: 'no seat has waited a day in blocks for its vote',
+  324: 'no other eligible validator to draw',
+  325: 'as many validators as the chain holds are enrolled',
 });
 
 export const KEY = Object.freeze({
@@ -78,12 +113,19 @@ const LOCAL = /^[A-Za-z0-9_-]{1,64}$/;
 export const isLocalName = (x) => typeof x === 'string' && LOCAL.test(x);
 /** The owner of the seed programs: the chain itself, not a key anyone can sign with (not 64 hex digits). */
 export const SEED_OWNER = 'chain';
-/** The name of a program on the chain: "<owner>.<name>" (a participant's key, or "chain" for a seed program). */
+/**
+ * The owner of the new things (judge.js): no one, the things themselves, not a key. A thing is
+ * "thing.<name>"; any participant may propose a new version of it; its versions are in the
+ * registry under this owner, each with its author.
+ */
+export const THING_OWNER = 'thing';
+/** The name of a program on the chain: "<owner>.<name>" (a participant's key, "chain" for a seed program, "thing" for a new thing). */
 export const fullName = (owner, name) => owner + '.' + name;
 /** {owner, name} of "<owner>.<name>", or null. */
 export function parseName(full) {
   if (typeof full !== 'string') return null;
   if (full.startsWith(SEED_OWNER + '.')) { const name = full.slice(SEED_OWNER.length + 1); return isLocalName(name) ? { owner: SEED_OWNER, name } : null; }
+  if (full.startsWith(THING_OWNER + '.')) { const name = full.slice(THING_OWNER.length + 1); return isLocalName(name) ? { owner: THING_OWNER, name } : null; }
   if (full.length < 66 || full.charCodeAt(64) !== 46) return null;
   const owner = full.slice(0, 64), name = full.slice(65);
   return isParticipant(owner) && isLocalName(name) ? { owner, name } : null;
@@ -104,6 +146,9 @@ export function isMine(reach, owner) {
   }
   return true;
 }
+
+/** Is one pattern of a reach one a program of mine of `owner` may declare? */
+export const isMinePattern = (p, owner) => p.startsWith('{owner}/') || p.startsWith(owner + '/');
 
 /** Does a declaration name the chain's own keys (a pattern that begins with HIDDEN)? Refused for every size. */
 export function namesHidden(reach) {
@@ -146,8 +191,14 @@ export function seed(name, source, reach, era = 2) {
 /** The fuel of an install, its fixed part and its source (the work of compiling it). */
 export const installFuel = (base, perChar, source) => base + perChar * (typeof source === 'string' ? source.length : 0);
 
-/** The states of a program under its name. */
-export const IN_FORCE = 'in force', REPLACED = 'replaced', RETIRED = 'retired';
+/** The states of a program under its name ("home only": a thing in force for its author only). */
+export const IN_FORCE = 'in force', REPLACED = 'replaced', RETIRED = 'retired', HOME_ONLY = 'home only';
+/**
+ * The name a version of a thing home only runs as (caller() of the programs it calls, the
+ * allowances it may consume): "home.<author>.<name>", a form no program of the registry can have
+ * (parseName refuses it), so it never acts as "thing.<name>", whose approved version others trust.
+ */
+export const homeName = (author, name) => 'home.' + author + '.' + name;
 
 const refusedInstall = (reason) => ({ ending: ENDING.refused, reason, result: '', writes: [] });
 
@@ -175,32 +226,43 @@ export class Registry {
   /** {name, state} of an owner's program, or null. */
   stateOf(owner, id) { return this.#get(KEY.state(owner, id)); }
 
-  /** The compiled program and reach of an owner's id (compiled once a node, as it was when installed). */
-  ready(owner, id) {
-    let c = this.compiled.get(id);
+  /**
+   * The compiled program and reach of an owner's id (compiled once a node, as it was when
+   * installed). home: the author of a thing home only, which runs as a program of that author's:
+   * only the patterns of its reach that a program of mine of the author may declare are kept.
+   */
+  ready(owner, id, home = null) {
+    const key = home === null ? id : id + '/' + home;
+    let c = this.compiled.get(key);
     if (c === undefined) {
       const rec = this.record(owner, id);
       const p = compile(rec.source, rec.era);
       if (!p.ok) throw new Error('chain defect: a program of the registry does not compile');
-      c = { program: p.program, reach: declareReach(rec.reach).reach };
-      this.compiled.set(id, c);
+      let reach = rec.reach;
+      if (home !== null) reach = { read: reach.read.filter((x) => isMinePattern(x, home)), write: reach.write.filter((x) => isMinePattern(x, home)) };
+      c = { program: p.program, reach: declareReach(reach).reach };
+      this.compiled.set(key, c);
     }
     return c;
   }
 
   /**
-   * The program a call names: full name, and a fixed id or a version (0: the one in force).
-   * {owner, name, id, program, reach} or {reason} (304, 305; 217 for a fixed version that is
-   * retired: the caller gets the version it asked for or nothing, never another).
+   * The program a call names: full name, and a fixed id or a version (0: the one in force), for an
+   * order signed by `signer` (null: none, a view without a caller). {owner, name, as, id, program,
+   * reach, numbers?} or {reason} (304, 305; 217 for a fixed version that is retired: the caller
+   * gets the version it asked for or nothing, never another; 218 for a thing home only of another
+   * author). `as` is the name the run is known by (caller() of its callees, its allowances). A
+   * thing gives the text of its approved numbers; one home only runs with its author as its owner,
+   * within its author's part only (ready()), and as homeName(author, name).
    */
-  find(full, id, version) {
+  find(full, id, version, signer = null) {
     const n = parseName(full);
     if (n === null) return { reason: CHAIN_REASON.noName };
     const rec = this.name(n.owner, n.name);
     if (rec === null) return { reason: CHAIN_REASON.noName };
-    let at;
+    let at, st = null;
     if (id !== undefined && id !== null) {
-      const st = typeof id === 'string' && /^[0-9a-f]{64}$/.test(id) ? this.stateOf(n.owner, id) : null;
+      st = typeof id === 'string' && /^[0-9a-f]{64}$/.test(id) ? this.stateOf(n.owner, id) : null;
       if (st === null || st.name !== n.name) return { reason: CHAIN_REASON.noId };
       if (st.state === RETIRED) return { reason: REASON_V2.retired };
       at = id;
@@ -209,19 +271,99 @@ export class Registry {
       at = this.version(n.owner, n.name, version);
       if (at !== rec.id && this.stateOf(n.owner, at).state === RETIRED) return { reason: REASON_V2.retired };
     } else at = rec.id;
-    const c = this.ready(n.owner, at);
-    return { owner: n.owner, name: n.name, id: at, program: c.program, reach: c.reach };
+    const full2 = fullName(n.owner, n.name);
+    if (n.owner !== THING_OWNER) {
+      const c = this.ready(n.owner, at);
+      return { owner: n.owner, name: n.name, as: full2, id: at, program: c.program, reach: c.reach };
+    }
+    if (st === null) st = this.stateOf(n.owner, at);
+    const home = st.state === HOME_ONLY ? st.author : null;
+    if (home !== null && signer !== home) return { reason: REASON_V2.homeOnly };
+    const c = this.ready(n.owner, at, home);
+    // a thing's {owner} is its full name, "thing.<name>" (its own keys, a participant's never); home
+    // only, its author; and it runs as homeName(), never as "thing.<name>" (as: the name it runs as)
+    return { owner: home === null ? full2 : home, name: n.name, as: home === null ? full2 : homeName(home, n.name), id: at, program: c.program, reach: c.reach, numbers: canon(st.numbers) };
   }
 
-  /** The table calls between programs resolve through (box.js tableOf): the registry as it is now. */
-  resolver() {
+  /** The table calls between programs resolve through (box.js tableOf): the registry as it is now, for an order of `signer`. */
+  resolver(signer = null) {
     return {
       resolve: (name, version) => {
-        const f = this.find(name, null, version);
+        const f = this.find(name, null, version, signer);
         if (f.reason === REASON_V2.retired) return { retired: true };
-        return f.reason !== undefined ? null : { program: f.program, reach: f.reach, owner: f.owner };
+        if (f.reason === REASON_V2.homeOnly) return { home: true };
+        return f.reason !== undefined ? null : { program: f.program, reach: f.reach, owner: f.owner, numbers: f.numbers, as: f.as };
       },
     };
+  }
+
+  /**
+   * Every version of a name, for a reader: [{version, id, state, source}] (a thing's also with
+   * its author and its numbers), version 1 first; null when the name is not there.
+   */
+  versions(full) {
+    const n = parseName(full);
+    if (n === null) return null;
+    const ids = this.ids(n.owner, n.name);
+    if (ids === null) return null;
+    return ids.map((id, i) => {
+      const st = this.stateOf(n.owner, id), rec = this.record(n.owner, id);
+      const v = { version: i + 1, id, state: st.state, source: rec.source, reach: rec.reach };
+      if (n.owner === THING_OWNER) { v.author = st.author; v.numbers = st.numbers; }
+      return v;
+    });
+  }
+
+  // ---------------------------------------------------------------- things (judge.js)
+
+  /**
+   * May a thing's program `id` be placed under `name` for `author` (in force, or home only)? 0, or
+   * the reason it may not: it is under another name or in force already (307), retired (217), or
+   * home only for another author (307). Home only for the same author, it may: proposed again.
+   */
+  thingCheck(id, name, author) {
+    const st = this.stateOf(THING_OWNER, id);
+    if (st === null) return 0;
+    if (st.name !== name || st.state === IN_FORCE) return CHAIN_REASON.alreadyInstalled;
+    if (st.state === RETIRED) return REASON_V2.retired;
+    return st.author === author ? 0 : CHAIN_REASON.alreadyInstalled;
+  }
+
+  /** Is the thing's program `id` in force for everyone, and the version in force under `name`? */
+  inForceAs(id, name) {
+    const st = this.stateOf(THING_OWNER, id), named = this.name(THING_OWNER, name);
+    return st !== null && st.state === IN_FORCE && named !== null && named.id === id;
+  }
+
+  /** The record of a thing's program, written by the first proposal of it and never again: its content only. */
+  thingRecordWrites(id, era, reach, source) {
+    if (this.record(THING_OWNER, id) !== null) return [];
+    return [[KEY.program(THING_OWNER, id), canon({ era, owner: THING_OWNER, reach: { read: reach.read, write: reach.write }, size: 'thing', source })]];
+  }
+
+  /**
+   * The writes that place a thing's program `id` (its record written) under `name`, with its
+   * author and its numbers (a record): in force for everyone (the version in force before is
+   * retired: a thing keeps none) or, home, in force for its author only (taken by a call by name
+   * only when no version is in force for everyone). thingCheck() said it may.
+   */
+  placeThing(id, name, author, numbers, home) {
+    const T = THING_OWNER, named = this.name(T, name), st = this.stateOf(T, id), writes = [];
+    // a retired version is never brought back: a caller that gets here is a defect of the chain
+    if (st !== null && st.state === RETIRED) throw new Error('placeThing: the thing ' + id + ' is retired and is never placed again');
+    let versions = named === null ? 0 : named.versions, current = named === null ? null : named.id;
+    if (st === null) { versions++; writes.push([KEY.version(T, name, versions), canon(id)]); }
+    if (home) { if (current === null || this.stateOf(T, current).state !== IN_FORCE) current = id; } else {
+      if (current !== null && current !== id) {
+        const old = this.stateOf(T, current);
+        if (old.state === IN_FORCE) writes.push([KEY.state(T, current), canon({ ...old, state: RETIRED })]);
+      }
+      current = id;
+    }
+    writes.push([KEY.state(T, id), canon({ author, name, numbers, state: home ? HOME_ONLY : IN_FORCE })]);
+    writes.push([KEY.name(T, name), canon({ id: current, versions })]);
+    writes.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    return writes;
   }
 
   /**

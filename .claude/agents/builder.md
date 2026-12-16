@@ -68,6 +68,12 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
   every Edit together). Each Edit call still costs seconds (the `chain-blocks` rerun: 146
   calls, 5.5 min in Edit, many 7 to 39 s each, in runs of four or five on the same file): make
   the changes to one file in a few larger Edit calls, and write a new file in one Write.
+  Decide a file's changes before the first Edit to it and make each contiguous region one Edit;
+  a new file that needs many changes after it was written is rewritten in one Write, and docs
+  (`LANGUAGE.md`, `README.md`, `CONTRACT.md`) get their edits at the end, one per section
+  (`chain-validators`: 104 Edit calls, 7.4 min; `state.js` 9 edits 72 s, `LANGUAGE.md` 5 edits
+  65 s, the new `judge-scenario.js` 10 edits plus a `python3` replace script; Write calls cost
+  4 s in all). No `sed -i` or `python3` replace in Bash, even for one line.
 - Send a test run's output to a file (`node --test ... > $S/t.log 2>&1; tail -20 $S/t.log`)
   and read it again with `grep` or `tail` as needed; do not rerun an unchanged command only to
   see other lines of its output (`chain-blocks` rerun: #125 and #126, the same 31 s

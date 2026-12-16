@@ -24,6 +24,23 @@
 //                                dropped from the storage (the node keeps the texts it holds)
 //   await Node.load({genesis, storage, ...})    a node from its storage: the snapshot, then the blocks after it
 //
+// Proposals and validators (delivery 4, judge.js): reads for a validator and for anyone, answered
+// on the state at the head, in turn like the rest:
+//   await node.waiting(pub)      the proposals waiting for the vote of pub (or of the participant
+//                                whose delegated key pub is): [{proposal, for, author, name, id, era,
+//                                source, reach, numbers, depends: [{name, id, source}], drawn, jury}]
+//   await node.proposal(n)       proposal n as the chain keeps it (its jury, votes, the texts of what
+//                                is missing, its state, the approved numbers), or null
+//   await node.versions(name)    every version of "<owner>.<name>": [{version, id, state, source,
+//                                reach}] (a thing's with its author and numbers), or null
+//   await node.validator(pub)    {enrolled, delegate, delegateOf}: is pub enrolled, its delegated key, whose key it is
+//   await node.nextSeq(pub)      the sequence number pub's next order takes (its orders in the queue counted)
+//   await node.queued(pub)       pub's orders in the queue, oldest first
+// A block that draws (a proposal or a replacement that chooses among more eligible validators than
+// seats) carries `draw`: its author's signature of drawText(genesis hash, height) (chain.js), which
+// a node checks before running the block; a block with a draw no order made, or an order that
+// draws in a block without one, is refused ('draw').
+//
 // One thing at a time: submit, author, receive, view and saveSnapshot wait for one another (a
 // queue of the node), so none starts while another is between its awaits. A block goes into the
 // storage before the head moves: a storage that fails leaves the node at the head it had, its
@@ -40,9 +57,15 @@ import { ed25519, isHash, isParticipant } from './crypto.js';
 import { StateStore } from './state-store.js';
 import { HIDDEN } from './registry.js';
 import {
-  CHAIN, genesisHash, genesisShape, orderShape, orderSigText, orderHash, lastSeq, isViewCall, runOrder,
-  blockHash, blockSigText, blockText, readBlock, RECEIPT_FIELDS, Registry, reasonText,
+  CHAIN, genesisHash, genesisShape, orderShape, orderSignatures, orderHash, lastSeq, isViewCall, runOrder,
+  blockHash, blockSigText, blockText, readBlock, RECEIPT_FIELDS, Registry, reasonText, drawText,
 } from './chain.js';
+import { NoDraw, waitingFor, proposalOf, delegateOf, JKEY } from './judge.js';
+
+/** What an order of a block is given of the block: its height, and its draw (null: none) when it asks for it. */
+function drawContext(height, draw) {
+  return { height, uses: 0, seed() { if (draw === null) throw new NoDraw(); this.uses++; return draw; } };
+}
 
 /** The author of every block is one fixed participant. */
 export const fixedAuthor = (pub) => Object.freeze({ authorOf: () => pub });
@@ -110,7 +133,8 @@ export class Node {
 
   async #checkSignature(o, h) {
     if (this.#verified.has(h)) return true;
-    const ok = await this.#crypto.verify(o.signer, o.sig, orderSigText(o, this.#genesisHash));
+    let ok = true;
+    for (const [pub, sig, text] of orderSignatures(o, this.#genesisHash)) if (!(await this.#crypto.verify(pub, sig, text))) { ok = false; break; }
     if (ok) { if (this.#verified.size >= VERIFIED_KEEP) this.#verified.clear(); this.#verified.add(h); }
     return ok;
   }
@@ -127,6 +151,17 @@ export class Node {
   receive(text) { return this.#inTurn(() => this.#receive(text)); }
   saveSnapshot() { return this.#inTurn(() => this.#saveSnapshot()); }
   view(program, entry, input = 'null', caller = null, id = null) { return this.#inTurn(() => this.#view(program, entry, input, caller, id)); }
+  waiting(pub) { return this.#inTurn(() => waitingFor(this.#state, this.#registry, pub)); }
+  proposal(n) { return this.#inTurn(() => proposalOf(this.#state, n)); }
+  versions(full) { return this.#inTurn(() => this.#registry.versions(full)); }
+  validator(pub) {
+    return this.#inTurn(() => {
+      const d = this.#state.get(JKEY.delegate(pub));
+      return { enrolled: this.#state.get(JKEY.validator(pub)) !== undefined, delegate: d === undefined ? null : parseCanon(d), delegateOf: delegateOf(this.#state, pub) };
+    });
+  }
+  nextSeq(pub) { return this.#inTurn(() => lastSeq(this.#state, pub) + 1 + (this.#pending.get(pub) || 0)); }
+  queued(pub) { return this.#inTurn(() => this.#queue.filter((q) => q.order.signer === pub).map((q) => parseCanon(canon(q.order)))); }
 
   // ---------------------------------------------------------------- the queue
 
@@ -166,6 +201,11 @@ export class Node {
     if (this.#signer === null || this.#authority.authorOf(height) !== this.#signer.pub) throw new Error('this node is not the author of block ' + height);
     const state = this.#state, orders = [], receipts = [], gone = new Set(), dropped = [];
     let fuel = 0, taken = 0, b, h, text;
+    // the block's draw, signed before any order runs (it holds nothing an order chooses); kept in
+    // the block only when an order taken drew
+    const draws = this.#queue.some((q) => q.order.kind === 'propose' || q.order.kind === 'replace');
+    const draw = draws ? await this.#signer.sign(drawText(this.#genesisHash, height)) : null;
+    const ctx = drawContext(height, draw);
     state.begin();
     try {
       for (; taken < this.#queue.length; taken++) {
@@ -173,8 +213,10 @@ export class Node {
         const last = lastSeq(state, o.signer);
         if (o.seq !== last + 1) { gone.add(q.hash); dropped.push({ hash: q.hash, why: o.seq <= last ? 'replay' : 'gap' }); continue; }
         if (isViewCall(this.#registry, o)) { gone.add(q.hash); dropped.push({ hash: q.hash, why: 'view' }); continue; }
-        const r = runOrder(state, this.#registry, o);
+        const uses = ctx.uses;
+        const r = runOrder(state, this.#registry, o, ctx);
         if (fuel + r.receipt.fuel > CHAIN.blockFuel) {
+          ctx.uses = uses; // an order not taken drew nothing
           // an order that no block could hold is dropped, never left to stop the queue for ever
           // (none can be made today: chain.js maxOrderFuel, tested)
           if (orders.length === 0) { gone.add(q.hash); dropped.push({ hash: q.hash, why: 'too much fuel' }); continue; }
@@ -185,6 +227,7 @@ export class Node {
         fuel += r.receipt.fuel;
       }
       b = { author: this.#signer.pub, fuel, height, orders, prev: this.#head.hash, receipts, state: state.digest() };
+      if (ctx.uses > 0) b.draw = draw;
       h = blockHash(b);
       b.sig = await this.#signer.sign(blockSigText(h));
       text = blockText(b);
@@ -223,6 +266,7 @@ export class Node {
     if (b.author !== author) return refuse('author', { expected: author, got: b.author });
     const h = blockHash(b);
     if (!(await this.#crypto.verify(b.author, b.sig, blockSigText(h)))) return refuse('signature', { text: 'the author\'s signature of the block' });
+    if (b.draw !== undefined && !(await this.#crypto.verify(b.author, b.draw, drawText(this.#genesisHash, height)))) return refuse('draw', { text: 'the author\'s signature of the block\'s draw' });
     if (b.fuel > CHAIN.blockFuel) return refuse('fuel', { text: 'more than the block\'s fuel', expected: CHAIN.blockFuel, got: b.fuel });
     const hashes = [];
     for (let i = 0; i < b.orders.length; i++) {
@@ -238,17 +282,25 @@ export class Node {
     state.begin();
     try {
       let fuel = 0, refused = null;
+      const ctx = drawContext(height, b.draw === undefined ? null : b.draw);
       for (let i = 0; i < b.orders.length && refused === null; i++) {
         const o = b.orders[i], last = lastSeq(state, o.signer);
         if (o.seq !== last + 1) { refused = refuse('order', { index: i, text: o.seq <= last ? 'a replay' : 'a gap', expected: last + 1, got: o.seq }); break; }
         if (isViewCall(this.#registry, o)) { refused = refuse('order', { index: i, text: 'a call of a reading entry is no order' }); break; }
-        const r = runOrder(state, this.#registry, o), want = b.receipts[i];
+        let r;
+        try { r = runOrder(state, this.#registry, o, ctx); } catch (e) {
+          if (!(e instanceof NoDraw)) throw e;
+          refused = refuse('draw', { index: i, text: 'order ' + i + ' draws and the block carries no draw' });
+          break;
+        }
+        const want = b.receipts[i];
         for (const f of RECEIPT_FIELDS) if (r.receipt[f] !== want[f]) { refused = refuse('receipt', { index: i, field: f, expected: want[f], got: r.receipt[f], text: 'receipt ' + i + ' differs in ' + f }); break; }
         if (refused !== null) break;
         state.apply(r.writes);
         fuel += r.receipt.fuel;
       }
       if (refused === null && fuel !== b.fuel) refused = refuse('fuel', { expected: b.fuel, got: fuel, text: 'the block\'s fuel is not the sum of its receipts' });
+      if (refused === null && b.draw !== undefined && ctx.uses === 0) refused = refuse('draw', { text: 'the block carries a draw that no order made' });
       if (refused === null) { digest = state.digest(); if (digest !== b.state) refused = refuse('state digest', { expected: b.state, got: digest }); }
       if (refused !== null) { state.rollback(); return refused; }
       await this.#store(height, text);
@@ -268,13 +320,13 @@ export class Node {
   /** Runs a reading entry of a program in force (or of a fixed id) on the state at the head: the box's result. */
   #view(program, entry, input, caller, id) {
     if (caller !== null && !isParticipant(caller)) return { ending: ENDING.refused, reason: REASON_V2.contextInvalid, result: '', text: 'a caller is a participant (64 hex digits) or none' };
-    const f = this.#registry.find(program, id, 0);
+    const f = this.#registry.find(program, id, 0, caller);
     if (f.reason !== undefined) return { ending: ENDING.refused, reason: f.reason, result: '', text: reasonText(f.reason) };
     if (!f.program.views.includes(entry)) return { ending: ENDING.refused, reason: REASON_V2.noEntry, result: '', text: 'not a reading entry of the program' };
     return run(f.program, input, {
       version: CHAIN.era, fuel: CHAIN.callFuel, memory: CHAIN.callMemory,
-      store: { get: (k) => this.#state.get(k), scan: (p, a, n) => this.#state.scan(p, a, n) },
-      reach: f.reach, programs: this.#registry.resolver(), signer: caller, caller, owner: f.owner, name: program, entry, hidden: HIDDEN,
+      store: { get: (k) => this.#state.get(k), scan: (p, a, n, b) => this.#state.scan(p, a, n, b) },
+      reach: f.reach, programs: this.#registry.resolver(caller), signer: caller, caller, owner: f.owner, name: f.as, entry, hidden: HIDDEN, numbers: f.numbers,
     });
   }
 

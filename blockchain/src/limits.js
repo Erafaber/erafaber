@@ -38,3 +38,18 @@ export const LIMITS_V2 = Object.freeze({
   allowances: 16, // allowances a run is given (the signer's, in the order): program, thing, amount
   thing: 256, // characters of the name of a thing in an allowance
 });
+
+/**
+ * The chain's numbers for proposals and validators (blockchain/CONTRACT.md, delivery 4): fixed
+ * numbers of the chain, not of the box (no program sees them). A change of any of them is a new
+ * version of the chain, never an edit of this one.
+ */
+export const JUDGE = Object.freeze({
+  day: 86400, // a day in blocks (a block a second): a drawn validator silent this long may be replaced
+  jury: 3, // validators drawn for a new thing when three or more are eligible besides its author
+  numbers: 16, // numbers a proposal declares (and a vote corrects)
+  depends: 16, // programs a proposal names as those it depends on
+  text: 1024, // characters of what a refusing vote says is missing
+  pending: 8, // proposals of one author waiting for their jury at once
+  validators: 65536, // participants enrolled as validators at once (a draw reads every one of them)
+});

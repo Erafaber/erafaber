@@ -3192,3 +3192,180 @@ ledger lets a program move its own balance, not its owner's (the task leaves it 
 `blockchain/LANGUAGE.md` is 125 lines (the test holds it to 125: 110 and the 15 the task allows), with three
 blank lines fewer to make room. `blockchain/CONTRACT.md` changed only in the "Open" list (what delivery 3
 settled, and the delivery 2 line that the maintainer's decision corrected).
+
+## Blockchain: proposals and validators (`blockchain/src/`, `blockchain/test/`; delivery `chain-validators`, 2026-12-16)
+
+Delivery 4 of `blockchain/CONTRACT.md`, for the size "a new thing". New files: `src/judge.js` (the orders of this
+delivery, the draw, the count), `src/validator.js` (`runValidator`); `test/judge.test.js`, `judge-scenario.js`,
+`judge-record.mjs`, `judge-head.json`. Measured on the machine of the deliveries before (Node v26.13.1, Chromium
+159.0.8154.6, Firefox 155.0).
+
+First, the minor problems of delivery 3 filed as "From the third run of chain-blocks" (all closed, removed from BACKLOG):
+- **A scan never fetches the host's own keys** (`state.js` `scan`). The store's scan takes a fourth argument,
+  `before` (`store.js` interface, `MemoryStore`, `StateStore`): when the host keeps keys (`hidden`) under a prefix
+  that the scanned one contains, the box asks first for the keys below `hidden`, then for those after `past`; a
+  cursor among them jumps past them. No hidden key is fetched, so `scan("", null, 1024)` by a reach of `*` over
+  the registry costs the store what its fuel pays: the price test's new cases (10,000 hidden keys, a batch of 1,024
+  and pages of one) measure 1.10 and 0.85 times the ordinary unit. No fuel and no result changes (a test compares
+  four scans with and without 3,000 hidden keys; the vectors use no `hidden`). A store given `hidden` must honour
+  `before`; one that gives a key at or after it, or a hidden key after the jump, is a box defect (`checkBatch`),
+  never another turn of the loop. Two tests' stores were taught `before` (the spy of `state.test.js`, which now
+  also records what the store gave; the bare store of a `chain.test.js` test).
+- **`past` is built once at module load** (`PAST_TAIL`: `newArray` and the captured `joinParts`, U+FFFF written
+  as the six-character escape, not a raw noncharacter), so no run calls `String.prototype.repeat`; the
+  captured-functions test runs a scan over hidden keys and `numbers()` with `repeat` and `padStart` patched, and
+  checks that no file of `src/` holds a raw U+FFFF (the builder's first version still did; a review found it).
+- **A declared number named `__proto__`** is placed like any other: the record of numbers is built on an object
+  without a prototype (`asRecord`), as `parseCanon` already reads it (tested).
+- LANGUAGE.md lists every order shape with its fields, says an order fixes a version by id (name@N is for calls
+  between programs) and that an id is the content of source and reach; `node.versions(name)` reads a name's
+  versions (version, id, state, source, reach; a thing's with its author and numbers); `node.nextSeq(pub)`.
+
+Decisions:
+- **Six orders** (`chain.js` header and `orderShape`): `enrol {on}`, `delegate {key, consent}`, `revoke {}`,
+  `propose {name, era, source, reach?, numbers?, depends?}`, `vote {proposal, verdict, numbers?, missing?, for?}`,
+  `replace {proposal}`. What is static (field kinds, verdict and its fields, 1 to 16 unique numbers, a text of 1
+  to 1,024, 1 to 16 unique valid names of dependencies, `for` not the signer) is the shape: no order. What depends
+  on the state is a receipt refused with a reason of the chain, 309 to 325 (`registry.js` CHAIN_REASON), and uses
+  the sequence number. The chain's records are under `~` (`judge.js` header): `~val/`, `~vals`, `~del/`, `~dfor/`,
+  `~prop/<12 digits>`, `~props`, `~pend/`, `~wait/<validator>/<n>`, `~draws`.
+- **Eligible = enrolled, one weight each.** `judge.js` `weightOf(state, pub)` returns 1; the draw is by weight
+  (cumulative, without putting back) so delivery 6 changes that function only (a test draws by weights of 3 and 1).
+  At most JUDGE.validators = 65,536 enrolled (325 beyond): a draw reads every enrolled participant, so this bounds
+  its fuel and keeps `maxOrderFuel` (now including a proposal with its draw) below a block's.
+- **The delegated key consents.** A delegation names the key and carries its signature of `consentText(genesis hash,
+  participant, seq of this order)`, checked with the order's own (`orderSignatures`, at the queue and in a block):
+  without it, any participant could bind another's key and so stop every order of it (a delegated key's orders
+  other than votes for its participant are refused 312). Refused besides: a second key (311: one at a time; revoke
+  first), the signer itself, an enrolled key, a key with a delegate or one already (313), a revoke with none (314). A
+  vote by the key is `{..., for: participant}`; `for` must name the participant whose key it is (312 otherwise,
+  after the withdrawal too). A participant with a delegate may still vote itself; a seat votes once either way.
+- **A new thing is `thing.<name>`**, owned by no participant (`THING_OWNER`, not a key): any participant proposes a
+  new version of it, judged the same way; approved, it replaces the version in force, which is retired (a thing
+  keeps no version: no one could retire a kept one). Its registry record `~prog/thing/<id>` holds its content only
+  (era, reach, size "thing", source), written by the first proposal of that id (paid by its text); its state
+  `~state/thing/<id>` holds `{author, name, numbers, state}`; the proposal record holds the jury and votes and is
+  small (no source), so a vote rewrites at most a few kilobytes. A proposed program is in no name's versions: a call
+  by name or by id is refused (304, 305) until it is placed.
+- **"Holds"** (the contract asked to settle it with what exists): a dependency is held when it is in force for
+  everyone: a seed, a thing in force, or any program of mine (every one is callable by every participant). A thing
+  home only is not, even its author's: an approved thing calling it would work for its author alone. Checked when
+  proposed (315); the proposal keeps each dependency's id, and a validator reads its source (`node.waiting`). A
+  thing calls by name, so LANGUAGE.md says to pin with name@N what the jury must keep.
+- **The jury** (`propose`): every enrolled participant but the author. Three or more: JUDGE.jury = 3 drawn; exactly
+  two: both, in key order, nothing drawn; fewer: **home only** at once, with its declared numbers. A home-only thing
+  is called only by orders of its author, directly or through programs (`Registry.find(…, signer)`, a resolver per
+  order; else 218, a new reason of the box: a host's resolve may answer `{home: true}`), and **it runs as a program
+  of its author's**: its `{owner}` is the author and only the patterns of its reach that a program of mine of the
+  author may declare are kept. Without this, a proposal made while fewer than two validators exist would put a reach
+  no jury judged (another's keys) in its author's hands. **It also runs under another name**: `Registry.find`
+  gives `as`, the name the run is known by, `thing.<name>` for a thing in force and `home.<author>.<name>`
+  (`homeName`, a form `parseName` refuses, so no program and no allowance can name it) for a home-only one; the
+  chain and the node pass it as the run's `name`, the resolver as the table entry's `as`, and the box
+  (`World.fAs`) uses it for caller() of the callee's callees, for allowances and for re-entry. Before, a home-only
+  version ran as `thing.<name>`: a squatter that proposed `bank` while fewer than two others were enrolled could,
+  once a jury approved another `thing.bank`, call its own version by id and move the approved bank's ledger balance,
+  make `thing.bank:<word>` things and consume allowances given to `thing.bank` (a review found it; tested now). No
+  vector or recorded head changed (as equals the called name for every other program). It may be proposed again (the same id, its own home only):
+  approved, it is in force for everyone. A call by name of a thing takes the version in force, or the latest home
+  only when none is.
+- **In force**: callable by everyone, with the reach its proposal declared (`~` keys refused 216 when proposed, and
+  by the box at run time), and its `{owner}` is `thing.<name>`: a thing's own keys are `thing.<name>/...`, which no
+  participant's part contains (a key's part is 64 hex digits). The board of the proof writes `<to>/inbox/<signer>`
+  into other owners' keys, which the same source as a program of mine cannot (303).
+- **The approved numbers** are read by the program with **`numbers()`**, a built-in of Era version 2 (opcode 85,
+  charged 20 and a read of its value: 0.75 times the ordinary unit at its worst of 16 numbers), which gives a new
+  record of the numbers approved for the program running now, a callee its own (the table's `numbers`), `{}` for
+  any program that is not a thing. The box takes `numbers` (the text of a record of integers, else 116) from its
+  host. Added to version 2 as `signer()` and `caller()` were by delivery 3 (nothing is published); a program with a
+  function named `numbers` would no longer compile (107): no vector or program has one, and the vectors give the
+  same endings, fuel, results and digests. Readers get them from `node.versions()` and `node.proposal()`.
+- **The draw's seed.** A block that draws carries `draw`, its author's Ed25519 signature of
+  `"erafaber-chain-draw:v1\n" + genesis hash + "\n" + height`, signed before any order runs, kept in the block only
+  when an order taken drew (an order dropped for the block's fuel draws nothing), covered by the block's hash and
+  checked by every node before it runs the block. The seed of the k-th draw of the chain is
+  SHA-256(`"erafaber-chain-jury:v1\n"` + draw + `"\n"` + k), k the count of draws kept in `~draws`; seat i takes
+  `uniform(seed, i, total weight)`: the first 48 bits of SHA-256(seed + "\n" + i + "\n" + a), refused above the
+  last multiple of the total (a = 0, 1, ...), so no bias. A draw happens only when there are more eligible than
+  seats. **What the proposer cannot do**: nothing it chooses is in the seed: not the bytes of its proposal (a test
+  signs 1,000 variations of source, name, numbers and sequence number and draws one jury; 8 of them through blocks on
+  nodes loaded from the same snapshot, the same), not its sequence number, not the moment it signs: the draw of a
+  block is known only once the block is made, after the proposal is in it, and draws of blocks that draw nothing are
+  never published. **What remains possible for whoever makes the block** (there is no rule yet for who makes
+  blocks: one fixed participant makes them all, `fixedAuthor`): the author knows the seed before it fills the block,
+  so it chooses which proposals, enrolments and departures go into it and in which order, and it can withhold a
+  block; an Ed25519 signer can also make many valid signatures of one text (another nonce), so it can try seeds
+  until one gives the jury it wants. So today the author of blocks can choose any jury among the eligible. This is
+  the limit, filed in BACKLOG; the fix belongs to the delivery that decides who makes blocks (a function whose output
+  is unique for a key, a commitment revealed later, or the signatures of several authors). Eligibility is also
+  counted by key: many keys of one person weigh as many validators until delivery 6 (contract, delivery 6).
+- **The count** (`decision`, `approvedNumbers`). Jury of three: decided in the block in which two agree on approve
+  (approve or correct) or on refuse; a vote later in that same block still counts and cannot change the outcome (two
+  agree already); a vote in a later block is refused 321. So three may approve (in one block) and each number takes
+  the median of three; at the moment two approving votes decide, each number takes the one of the two least
+  favourable to the author (the lower middle when the values are sorted from least to most favourable), and a third
+  approving vote in that block places the numbers again as the median of three, but only while that program is
+  still the version in force under its name (`Registry.inForceAs`): a later approval of the same name in the same
+  block retired it, and the late vote is then recorded and changes nothing (before, it brought the retired version
+  back into force and retired the newer one; `placeThing` now throws, a defect of the chain, for a retired id).
+  Jury of two: one refusal refuses,
+  two approvals approve, a corrected number the value least favourable to the author. A plain approve counts the
+  proposed value. A correction may name only declared numbers (322); the others keep the proposed value.
+- **A refused proposal** keeps each refusing vote's text in its record (`node.proposal(n)`: the seats, their votes
+  with their texts and blocks, by whom when a delegated key signed). Readable by anyone with a node, its author
+  included: the chain has no secrets.
+- **Waiting and replacement**: a proposal waits without a time limit; nobody is punished. `replace {proposal}`, sent
+  by anyone, draws again every seat that has not voted and was drawn JUDGE.day = 86,400 blocks ago or more (a day at
+  a block a second), among the eligible who are neither the author nor on the jury, as far as there are such (323 no
+  seat has waited a day, 324 nobody else); the same draw as a jury's. A validator that left after being drawn keeps
+  its seat (its vote counts) until replaced. Settled as an order rather than a check at every block: the chain has
+  no rules that run by themselves yet (delivery 5), and an order bounds the work to the proposal named.
+- **What a validator needs** (`node.js`): `waiting(pub)` (the proposals waiting for pub's vote, or for the
+  participant whose key pub is: source, reach, numbers and directions, dependencies with ids and sources, author,
+  the block of the seat's draw, the size of the jury), `proposal(n)`, `versions(name)`, `validator(pub)`,
+  `nextSeq(pub)`, `queued(pub)`, each in the node's turn. `runValidator(node, signer, judge)` (`validator.js`) sends
+  for each waiting proposal once (not again while a vote of it is in the queue) the vote `judge(copy)` returns, or
+  none for null; the chain never calls it.
+- **Fuel and bounded state.** Every order pays its own (1,000 and a unit for 4 characters of its text). A proposal
+  also pays its source as an install does (1,000 and 4 a character) and its draw: CHAIN.drawFuel 1,000 and drawPer
+  16 an enrolled participant read (measured over 65,536: 16.7 ms for 1,049,576 fuel, 15.9 ns a unit, against 13 to
+  29 for the ordinary unit; 4 a participant measured 63 ns a unit, so 16). A replacement pays the same draw. The
+  vote that decides pays CHAIN.decideFuel 1,000 (the count and the registry's writes; the source was paid by the
+  proposal). Enrol, delegate, revoke and the other votes pay their order only. Every record an order writes is
+  bounded by its text plus a constant: enrolment about 80 characters, a delegation two keys of about 150, a proposal
+  its program's record (its source, paid by the text) and a record of at most 16 numbers, 16 dependencies and 3
+  seats; a vote adds to it at most 1,024 characters of text and 16 numbers. A waiting proposal holds bounded state
+  and at most JUDGE.pending = 8 wait per author (316); refused proposals take no number.
+
+The proof (`test/judge.test.js`):
+- **The recorded scenario** (`judge-scenario.js`, 42 checks, 86,432 blocks, 12.1 / 3.9 / 15.9 s in Node / Chromium /
+  Firefox): three nodes joined by a link agree on every block's hash and state digest; everything point 9 of the task
+  lists is a check of it (its header lists them in order). **The day**: the JUDGE.day empty blocks are made by the
+  author's node alone (0.15 ms a block); the two other nodes, whose state is the author's (an empty block changes no
+  key: checked), are loaded from the author's snapshot after it and check every block after (checking 86,400 empty
+  blocks would cost each about 38 s: BACKLOG). Its head and the hash of every block's "hash state" are recorded once
+  in `judge-head.json` (5300b860..., state 82556dd9...), the same in the three engines (`engines.mjs`).
+- The draw over 20,000 seeds is uniform among 10 (chi-square under 27.9, each within 4%); over the chain, the 600
+  seats of 200 proposals by 25 authors fall 35 to 85 times on each of 10 validators; a ninth waiting proposal of one
+  author is refused 316. The proposer's 1,000 variations (above). A node loaded from a snapshot taken with one vote in
+  and two seats waiting replays the blocks after it, one of them with a draw, to the same head and decision. Blocks
+  whose draw was removed, set to zeros, to the block's own signature, signed by another key, or added to a block that
+  draws nothing, re-signed by the author, are refused 'draw' by every node and change nothing. Shapes refused at the
+  queue; fuel of each order; 309, 310, 314, 312 and 313 for a delegated key; a proposed program not callable; consents
+  for another sequence number, another participant or by another key refused 'signature'; `numbers()` in the box.
+- **No vector changed** (state.json's 130 and version 1's 196 give the same endings, fuel, results and digests in the
+  three engines) and **the 1,000-block head of delivery 3 did not change** (d81fbc94..., `chain-head.json`, in the three
+  engines and in the `chain-box` scenario): a block without a draw is the block it was, no fuel of delivery 3 changed,
+  and registry lookups for programs of mine and seeds read what they read.
+
+Deviations from the contract and the task: the delegated key's consent is a field the task did not name (reason
+above);
+the vote's "as soon as two agree" is read per block, so that "approved 3 of 3" and "the median" (of three) exist;
+a home-only thing runs within its author's part only (the task says "in force for its author only"); a replacement is an
+order someone sends, not a check of every block; at most 65,536 enrolled validators (a new bound); `numbers()` is added
+to Era version 2 without a new version (as delivery 3 did); the day of empty blocks is checked by the author alone
+(above). The block's author can choose the jury (stated above and in BACKLOG). `blockchain/LANGUAGE.md` is 156 lines;
+its test now allows 160 (110, and 50 for the chain: every order, a new thing, a vote, delegation), raised from 125
+because the task asks it to say what an AI needs to write a proposal and a vote; the test also checks now that every
+order's shape and the words of proposals and votes are in it. `blockchain/CONTRACT.md` changed in the "Open" entry of
+delivery 4 and in one fact (a program's id is also of its declared reach).

@@ -13,7 +13,7 @@
 // buckets and 12k nodes, never the whole store). The cost of a bucket grows with the keys in it
 // (BACKLOG: a participant can choose keys that fall in one bucket).
 //
-//   get(key), scan(prefix, after, limit)   the interface of store.js the box reads
+//   get(key), scan(prefix, after, limit, before?)   the interface of store.js the box reads
 //   apply(writes)                           [[key, value | null], ...]: recorded in the journal when one is open
 //   begin(), commit(), rollback()           a journal around a block: rollback undoes every apply since begin
 //                                           (the journal keeps a key's value before the block once,
@@ -63,7 +63,7 @@ export class StateStore {
   }
 
   get(key) { return this.#store.get(key); }
-  scan(prefix, after, limit) { return this.#store.scan(prefix, after, limit); }
+  scan(prefix, after, limit, before = null) { return this.#store.scan(prefix, after, limit, before); }
   get size() { return this.#store.size; }
   pairs() { return this.#store.pairs(); }
 

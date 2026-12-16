@@ -688,6 +688,11 @@ export function execute(p, input, fuel, memory, memoryBudget, w = null, fn = p.m
           R[base + a] = w.consume(R[base + b], R[base + c]);
           fuel = w.fuel; mem = w.mem; inWorld = false; break;
         }
+        case 85: { // NUMBERS
+          inWorld = true; w.fuel = fuel; w.mem = mem;
+          R[base + a] = w.numbersNow();
+          fuel = w.fuel; mem = w.mem; inWorld = false; break;
+        }
         default: throw new Error('box defect: an instruction the machine does not have');
       }
       pc += 4;

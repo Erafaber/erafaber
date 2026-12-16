@@ -17,6 +17,9 @@ import { Overlay } from './store.js';
 import { isArray, sliceText, joinParts, charCodeAt } from './capture.js';
 
 const L2 = LIMITS_V2;
+// what follows the host's prefix in `past` (World): L2.key times U+FFFF, made once with the captured
+// functions, so that every key under the prefix (at most L2.key characters) sorts before it
+const PAST_TAIL = (() => { const t = newArray(L2.key); for (let i = 0; i < L2.key; i++) t[i] = '\uFFFF'; return joinParts(t, ''); })();
 const kindName = (v) => (v === null ? 'null' : typeof v === 'number' ? 'an integer' : typeof v === 'string' ? 'a string'
   : typeof v === 'boolean' ? 'a boolean' : isArray(v) ? 'a list' : 'a record');
 const wrongKind = (what, v) => new Stop(ENDING.fault, REASON.wrongKind, what + ', found ' + kindName(v));
@@ -74,6 +77,11 @@ export class World {
   // read-only mark (restored when the callee returns), the overlay's mark when it started, whether
   // it was attempt(), the machine's depth at the call, and the allowances' undo mark
   fName = []; fRead = []; fWrite = []; fRo = []; fMark = []; fTry = []; fDepth = []; fAMark = [];
+  // the numbers approved for each callee (the text of a record of integers), and the outermost program's
+  fNumbers = []; topNumbers = '{}';
+  // the name each callee is known by (caller() of its callees, its allowances, re-entry): the name
+  // it was called by, or the one its table entry gives as `as` (a thing home only: its author's)
+  fAs = [];
   tries = 0;
   // the signer's allowances for this run: to the program aProg[i], of the thing aThing[i], aLeft[i]
   // left; aLog: pairs (i, what was left before) of every consume, undone by an attempt() that fails
@@ -86,16 +94,18 @@ export class World {
    * store: the store (the interface of store.js); table(name, version) -> {parts, reach, owner}
    * | {bad: text} | null; signer, caller (of the outermost program), owner, name: strings or
    * null; reach: a Reach; reads: the entry the host runs only reads; allowances: {prog, thing,
-   * left}, three lists of the same length (box.js checks them).
+   * left}, three lists of the same length (box.js checks them); numbers: the text of a record of
+   * integers, what numbers() gives the outermost program (box.js checks it).
    */
-  constructor(store, table, signer, caller, owner, name, reach, reads, allowances, hidden = null) {
+  constructor(store, table, signer, caller, owner, name, reach, reads, allowances, hidden = null, numbers = '{}') {
     this.store = store; this.table = table; this.signer = signer; this.caller = caller; this.owner = owner;
-    this.topName = name; this.topReach = reach; this.topRo = reads;
+    this.topName = name; this.topReach = reach; this.topRo = reads; this.topNumbers = numbers;
     this.aProg = allowances.prog; this.aThing = allowances.thing; this.aLeft = allowances.left;
     // the host's own keys (null: none): never read, written or shown, whatever the reach; `past`
-    // sorts after every one of them (keys are at most L2.key characters), so a scan jumps over them
+    // sorts after every one of them (keys are at most L2.key characters), so a scan asks the store
+    // for the keys below the prefix, then for those after `past`, and never fetches one of them
     this.hidden = hidden;
-    this.past = hidden === null ? null : hidden + '￿'.repeat(L2.key);
+    this.past = hidden === null ? null : hidden + PAST_TAIL;
   }
 
   /** A fault when key is one the host keeps for itself. */
@@ -216,15 +226,21 @@ export class World {
     this.charge(P.store + keyFuel(prefix.length) + reachFuel(rs.n, rs.chars) + lookupFuel(ov.k.length, prefix.length));
     this.visible(prefix, 'scan');
     if (!holdsPrefix(rs, prefix)) throw fault(REASON.outsideReach, "scan of '" + shown(prefix) + "' is outside the declared reach");
-    // a prefix shorter than the host's: its keys are passed over, never shown nor charged (the run
-    // writes none of them, so only the store's batches hold them, all together in key order)
+    // a prefix shorter than the host's: its keys are never fetched, shown nor charged. They sort
+    // together, from `hide` to `past`: the store is asked first for the keys below `hide` (its
+    // scan's bound `before`), then for those after `past` (the run writes none of them, so the
+    // overlay holds none)
     const hide = this.hidden !== null && startsWith(this.hidden, prefix) ? this.hidden : null;
     this.alloc(P.list);
     const from = after !== null && after >= prefix ? after : null;
     let oi = find(ov.k, from === null ? prefix : from);
     if (oi < 0) oi = -1 - oi; else if (from !== null) oi++;
     const out = [];
-    let batch = null, bi = 0, done = false, cursor = from;
+    let batch = null, bi = 0, done = false, cursor = from, bound = null;
+    if (hide !== null) {
+      if (cursor === null || cursor < hide) bound = hide; // below the hidden keys first
+      else if (cursor < this.past) cursor = this.past; // `after` among them: from past them
+    }
     for (;;) {
       if (out.length >= n) break;
       if ((batch === null || bi >= batch.length) && !done) {
@@ -232,18 +248,17 @@ export class World {
         let want = n - out.length;
         if (want > affordable) want = affordable;
         if (want > 1024) want = 1024;
-        batch = this.store.scan(prefix, cursor, want);
+        batch = bound === null ? this.store.scan(prefix, cursor, want) : this.store.scan(prefix, cursor, want, bound);
         bi = 0;
-        checkBatch(batch, prefix, cursor, want);
-        if (batch.length < want) done = true;
+        checkBatch(batch, prefix, cursor, want, bound, hide);
         if (batch.length) cursor = batch[batch.length - 1];
+        if (batch.length < want) {
+          // the keys below the hidden ones are all listed: on to those after them, once
+          if (bound !== null) { bound = null; cursor = this.past; } else done = true;
+        }
+        if (batch.length === 0 && !done) continue;
       }
       const sk = batch !== null && bi < batch.length ? batch[bi] : null;
-      if (hide !== null && sk !== null && startsWith(sk, hide)) {
-        while (bi < batch.length && startsWith(batch[bi], hide)) bi++;
-        if (bi >= batch.length && !done) { batch = null; cursor = this.past; }
-        continue;
-      }
       const okey = oi < ov.k.length && startsWith(ov.k[oi], prefix) ? ov.k[oi] : null;
       if (sk === null && okey === null) break;
       let key, gone = false;
@@ -301,11 +316,17 @@ export class World {
     if (target.length > L2.target || !parseTarget(this, target)) throw fault(REASON.noProgram, "not the name of a program: '" + shown(target) + "' (name, name@version, name:entry)");
     const name = this.tName, entry = this.tEntry, version = this.tVersion;
     if (name === this.topName) throw fault(REASON.reentry, "'" + name + "' is already running in this run");
-    for (let f = 0; f < this.fName.length; f++) if (this.fName[f] === name) throw fault(REASON.reentry, "'" + name + "' is already running in this run");
+    for (let f = 0; f < this.fAs.length; f++) if (this.fAs[f] === name) throw fault(REASON.reentry, "'" + name + "' is already running in this run");
     const c = this.table === null ? null : this.table(name, version);
     if (c === null) throw fault(REASON.noProgram, "no program '" + name + "'" + (version ? ' version ' + version : ''));
     if (c.retired === true) throw fault(REASON.retired, "'" + name + "'" + (version ? ' version ' + version : '') + ' is retired');
+    if (c.home === true) throw fault(REASON.homeOnly, "'" + name + "'" + (version ? ' version ' + version : '') + ' is in force for its author only');
     if (c.bad !== undefined) throw fault(REASON.noProgram, "the program '" + name + "' cannot run: " + c.bad);
+    const as = c.as === null ? name : c.as;
+    if (as !== name) {
+      if (as === this.topName) throw fault(REASON.reentry, "'" + name + "' is already running in this run");
+      for (let f = 0; f < this.fAs.length; f++) if (this.fAs[f] === as) throw fault(REASON.reentry, "'" + name + "' is already running in this run");
+    }
     const e = c.parts.entryMap[entry];
     if (e === undefined) throw fault(REASON.noProgram, "the program '" + name + "' has no entry '" + entry + "'");
     if (this.ro && !e.reads) throw fault(REASON.readOnly, "only reading is allowed here, and '" + entry + "' of '" + name + "' is not a reading entry");
@@ -319,6 +340,7 @@ export class World {
     const f = this.fName.length;
     this.fName[f] = name; this.fRead[f] = rs; this.fWrite[f] = ws; this.fRo[f] = this.ro;
     this.fMark[f] = this.overlay.mark; this.fTry[f] = attempt; this.fDepth[f] = depth; this.fAMark[f] = this.aLog.length;
+    this.fNumbers[f] = c.numbers; this.fAs[f] = as;
     if (attempt) this.tries++;
     this.read = own.read; this.write = e.reads ? EMPTY_SET : own.write; this.ro = e.reads;
     this.calleeParts = c.parts; this.calleeFn = e.fn; this.calleeInput = input;
@@ -344,6 +366,7 @@ export class World {
   pop(f) {
     this.fName.length = f; this.fRead.length = f; this.fWrite.length = f; this.fRo.length = f;
     this.fMark.length = f; this.fTry.length = f; this.fDepth.length = f; this.fAMark.length = f;
+    this.fNumbers.length = f; this.fAs.length = f;
   }
 
   /** Is there an attempt() that a fault would end in? */
@@ -373,7 +396,7 @@ export class World {
   // ---------------------------------------------------------------- who the program is dealing with
 
   /** The name of the program running now (the outermost one's is the host's, null when not given). */
-  running() { const n = this.fName.length; return n === 0 ? this.topName : this.fName[n - 1]; }
+  running() { const n = this.fAs.length; return n === 0 ? this.topName : this.fAs[n - 1]; }
 
   /** A string the box holds (or null), handed to the program: charged as a small value read. */
   who(v) {
@@ -387,7 +410,17 @@ export class World {
   /** caller(): of the outermost program, the host's caller (the signer); of a callee, the name of the program that called it. */
   callerNow() {
     const n = this.fName.length;
-    return this.who(n === 0 ? this.caller : n === 1 ? this.topName : this.fName[n - 2]);
+    return this.who(n === 0 ? this.caller : n === 1 ? this.topName : this.fAs[n - 2]);
+  }
+
+  /**
+   * numbers(): a new record of the numbers approved for the program running now (on the chain, by
+   * the jury of a new thing; {} for any other program): charged as a read of its value.
+   */
+  numbersNow() {
+    const n = this.fName.length;
+    this.charge(P.store);
+    return this.parse(n === 0 ? this.topNumbers : this.fNumbers[n - 1], true);
   }
 
   /** The index of the allowance of `thing` to the program running now, or -1; charged. */
@@ -495,13 +528,20 @@ export class World {
   }
 }
 
-/** The store's answer to scan must be what the interface says: a defect of the host otherwise. */
-function checkBatch(batch, prefix, after, want) {
+/**
+ * The store's answer to scan must be what the interface says: a defect of the host otherwise. With
+ * a bound, every key is below it; and no key is one the host keeps (`hide`): below the bound none
+ * can be, after `past` none should be (a host key longer than the box's keys is a defect, never
+ * another turn of the scan).
+ */
+function checkBatch(batch, prefix, after, want, before, hide) {
   if (!isArray(batch) || batch.length > want) throw new Error('box defect: the store\'s scan gave more keys than asked, or not a list');
   let last = after;
   for (let i = 0; i < batch.length; i++) {
     const k = batch[i];
     if (typeof k !== 'string' || !startsWith(k, prefix) || (last !== null && !(k > last))) throw new Error('box defect: the store\'s scan gave keys out of order or outside the prefix');
+    if (before !== null && !(k < before)) throw new Error('box defect: the store\'s scan gave a key at or after its bound');
+    if (hide !== null && startsWith(k, hide)) throw new Error('box defect: the store\'s scan gave a key the host keeps for itself');
     last = k;
   }
 }

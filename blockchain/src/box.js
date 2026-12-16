@@ -20,8 +20,12 @@
 // and consume() of that program see during this run only), hidden (a prefix of keys the host keeps
 // for itself, 1 to 64 characters: a read, write, delete of such a key or a scan of a prefix inside
 // it is a fault, 216, whatever the reach; a scan of a shorter prefix never shows them; the chain
-// gives "~", its registry and sequence numbers). A host's resolve() may answer {retired: true} for
-// a version it refuses to run: a call of it is a fault, 217.
+// gives "~", its registry and sequence numbers; the store's scan is then given a fourth argument,
+// `before`, and must list only keys below it), numbers (the text of a record of integers: what
+// numbers() gives the outermost program, {} when absent; a host's resolve() gives a callee's as
+// `numbers`, and may give `as`, the name the callee is known by when it is not the name it was
+// called by: caller() of its callees, its allowances, a re-entry). A host's resolve() may answer {retired: true} for a version it refuses to run: a call
+// of it is a fault, 217; or {home: true} for one it runs for another signer only: a fault, 218.
 //
 // The input is JSON text (integers only). The result is the canonical text of the value main
 // returned (sorted keys, no spaces, ASCII only), '' when the run did not end ok. The digest is
@@ -34,7 +38,7 @@ import { LIMITS, LIMITS_V2 } from './limits.js';
 import { ENDING, ENDING_NAMES, REASON, REASON_TEXT, REASON_V2, REASON_TEXT_V2 } from './codes.js';
 import { PRICES, PRICES_V2, PRICE_FACTOR } from './prices.js';
 import { compileSource, CompileError } from './compile.js';
-import { readInput, writeResult, Stop, quote } from './values.js';
+import { readInput, writeResult, Stop, quote, Rec } from './values.js';
 import { execute } from './machine.js';
 import { sha256 } from './sha256.js';
 import { freeze, dict, hasOwn, joinParts, ownKeys, isArray } from './capture.js';
@@ -135,10 +139,27 @@ function compiledOf(source, version) {
   return c;
 }
 
-/** One version of a program of the table, made ready: {parts, reach, owner} or {bad: why}. */
+/** One version of a program of the table, made ready: {parts, reach, owner, numbers, as} or {bad: why}. */
+/**
+ * Is x the text of a record of integers (what numbers() gives a program), at most a kept value
+ * long? The text, '{}' when x is absent, or null.
+ */
+function numbersOf(x) {
+  if (x === undefined || x === null) return '{}';
+  if (typeof x !== 'string' || x.length > LIMITS_V2.value) return null;
+  let v;
+  try { v = readInput(x, true).value; } catch (e) { if (e instanceof Stop) return null; throw e; }
+  if (!(v instanceof Rec)) return null;
+  for (let i = 0; i < v.v.length; i++) if (typeof v.v[i] !== 'number') return null;
+  return x;
+}
+
 function readyEntry(e, fromHost) {
   if (e === null || typeof e !== 'object') return { bad: 'not an entry of the table' };
   if (fromHost && e.retired === true) return { retired: true };
+  if (fromHost && e.home === true) return { home: true };
+  const numbers = numbersOf(e.numbers);
+  if (numbers === null) return { bad: 'its numbers are not the text of a record of integers' };
   const era = e.era === undefined ? 2 : e.era;
   let parts;
   if (e.program !== undefined) {
@@ -158,12 +179,16 @@ function readyEntry(e, fromHost) {
   if (!d.ok) return { bad: d.text };
   const owner = e.owner === undefined ? null : e.owner;
   if (owner !== null && typeof owner !== 'string') return { bad: 'the owner is not a string' };
-  return { parts, reach: d.reach, owner };
+  // the name the callee is known by (caller() of its callees, its allowances), when it is not the
+  // name it was called by: a host gives it for a program that must not act under that name
+  const as = e.as === undefined || e.as === null ? null : e.as;
+  if (as !== null && (typeof as !== 'string' || as.length === 0 || tooLong(as))) return { bad: 'the name it is known by (as) is a string of at most ' + LIMITS_V2.target + ' characters' };
+  return { parts, reach: d.reach, owner, numbers, as };
 }
 
 /**
  * The table a run resolves calls through, from what the host hands in: an object with
- * resolve(name, version) -> {program, reach, owner} | null (version 0: the version in force;
+ * resolve(name, version) -> {program, reach, owner, numbers?, as?} | null (version 0: the version in force;
  * program: what compile() made), or data: {name: {inForce: n, versions: {n: {source | program,
  * reach, owner, era}, ...}}, ...} (an entry without versions is a program of one version, 1; era
  * is its language version, 2 when absent). Data is compiled here, before the run starts, so that
@@ -301,9 +326,11 @@ function runOnce(program, input, options) {
     if (programs !== undefined && programs !== null && typeof programs !== 'object') return end(ENDING.refused, REASON_V2.contextInvalid, 0, 0, '', 'the table of programs is a record or has resolve()');
     const hidden = o && o.hidden !== undefined && o.hidden !== null ? o.hidden : null;
     if (hidden !== null && !isLabel(hidden, 64)) return end(ENDING.refused, REASON_V2.contextInvalid, 0, 0, '', 'hidden is a prefix of 1 to 64 characters');
+    const numbers = numbersOf(o ? o.numbers : undefined);
+    if (numbers === null) return end(ENDING.refused, REASON_V2.contextInvalid, 0, 0, '', 'numbers is the text of a record of integers');
     const name = (k) => (o && typeof o[k] === 'string' ? o[k] : null);
     // caller() of the outermost program: the host's caller, the signer when none is given
-    world = new World(store, tableOf(programs), name('signer'), typeof (o && o.caller) === 'string' ? o.caller : name('signer'), name('owner'), name('name'), d.reach, e.reads, allowances, hidden);
+    world = new World(store, tableOf(programs), name('signer'), typeof (o && o.caller) === 'string' ? o.caller : name('signer'), name('owner'), name('name'), d.reach, e.reads, allowances, hidden, numbers);
   }
   if (typeof input !== 'string') return end(ENDING.refused, REASON.inputNotText, 0, 0, '');
   if (input.length > LIMITS.input) return end(ENDING.refused, REASON.inputTooLong, 0, 0, '', 'the input is longer than ' + LIMITS.input + ' characters');

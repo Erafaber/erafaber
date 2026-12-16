@@ -1,0 +1,7 @@
+{
+ "height": 86432,
+ "hash": "5300b860b10a67cf4dbdd916638f0aff08416ecbe34e4db3f2272e836e255252",
+ "state": "82556dd95f6b73c15663a5ff18f98cf81d26a58441fd5c41bcd10fe1bd4331bb",
+ "heads": "2af2aea26eebdd543a5c22bc009d92cbd636d6e224bcfd8577890654c210a7c5",
+ "note": "the head of judge-scenario.js, and the hash of the heads of the blocks the three nodes ran: the same in Node, Chromium and Firefox"
+}

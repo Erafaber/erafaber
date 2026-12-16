@@ -40,11 +40,13 @@ each delivery must prove is in [CONTRACT.md](CONTRACT.md). `blockchain/study/` i
 product code imports from it.
 
 Delivery 1, the box (Era version 1), delivery 2, state and calls between programs (Era version
-2), and delivery 3, the registry, signed orders and blocks (programs of the size "mine"), are built:
+2), delivery 3, the registry, signed orders and blocks (programs of the size "mine"), and delivery 4,
+proposals and validators (programs of the size "a new thing", judged by a drawn jury), are built:
 `src/`, their tests and vectors in `test/`, and the description given to AIs in
 [LANGUAGE.md](LANGUAGE.md). The reasons behind their numbers are in `NOTES.md`, "Blockchain: the
-box", "Blockchain: state and calls" and "Blockchain: registry and blocks". A program is identified
-with its language version: version 1 programs give what they gave before version 2 existed.
+box", "Blockchain: state and calls", "Blockchain: registry and blocks" and "Blockchain: proposals and
+validators". A program is identified with its language version: version 1 programs give what they
+gave before version 2 existed.
 
 ## The box (`src/`)
 
@@ -65,9 +67,11 @@ with its language version: version 1 programs give what they gave before version
 
 | File | What it is |
 |---|---|
-| `node.js` | a node: the state, the queue of orders, authoring and checking blocks, views, snapshots (`Node`, `MemoryStorage`, `fixedAuthor`) |
+| `node.js` | a node: the state, the queue of orders, authoring and checking blocks (and their draw), views, snapshots, what a validator reads (`waiting`, `proposal`, `versions`, `validator`, `nextSeq`) (`Node`, `MemoryStorage`, `fixedAuthor`) |
+| `judge.js` | proposals and validators: enrolment, the key delegated for votes, proposals of new things, the draw (by weight, `weightOf`), votes and their count, the median of the numbers, the replacement of a silent seat, home only |
+| `validator.js` | `runValidator(node, signer, judge)`: the vote `judge(proposal)` returns, sent once for each proposal waiting for this validator (the only place an AI is plugged in) |
 | `chain.js` | the chain's constants (`CHAIN`: the block's fuel, an order's price, its allowances), the genesis and its seed programs, orders and their signatures, running an order into its receipt, blocks and their hash |
-| `registry.js` | the registry of programs in the state: ids, names, installs, versions kept or retired (a replaced version is retired unless the install keeps it; a retire order retires a kept one), what a program of mine may reach (its owner's keys only; the chain's own keys under `~` no program reaches), the seed programs of the genesis (owned by `chain`), the chain's reason codes |
+| `registry.js` | the registry of programs in the state: ids, names, installs, things (`thing.<name>`: in force, home only, retired), versions kept or retired (a replaced version is retired unless the install keeps it; a retire order retires a kept one), what a program of mine may reach (its owner's keys only; the chain's own keys under `~` no program reaches), the seed programs of the genesis (owned by `chain`), the chain's reason codes |
 | `state-store.js` | the state: one store with a digest kept up as keys change (buckets and a tree of SHA-256), and a journal that undoes a refused block |
 | `crypto.js` | participants: Ed25519 through WebCrypto behind one interface (fixed test keys from a seed); SHA-256 |
 | `edwards.js` | the chain's own rules for Ed25519 keys and signatures (canonical points, no small order, S below L, keys of the prime group), in BigInt, so every engine accepts the same signatures |
@@ -82,12 +86,22 @@ store only when the whole run ends ok.
 
 ```bash
 npm run test:chain                          # Node: unit tests, vectors (both orders), price test, memory test, the chain's proof (~40 s)
-node blockchain/test/engines.mjs            # every vector, the price test and the chain's 1,000 blocks in Node, Chromium and Firefox (in a worker) (~3 min)
+node blockchain/test/engines.mjs            # every vector, the price test, the chain's 1,000 blocks and the scenario of proposals and validators in Node, Chromium and Firefox (in a worker) (~3 min)
 node blockchain/test/engines.mjs --speed    # also calls a second of the samples and of a trade
 node blockchain/test/engines.mjs --chain-only --chain-speed   # the chain alone, and the blocks a second a node authors and checks
 node blockchain/test/build-vectors.mjs      # adds the vectors of new definitions (vector-defs.js); never rewrites one (--correct state.json: NOTES.md)
 node blockchain/test/chain-record.mjs       # records the head of the chain's 1,000 blocks (chain-head.json) when it is not there; never rewrites it
+node blockchain/test/judge-record.mjs       # records the head of the scenario of proposals and validators (judge-head.json), the same way
 ```
+
+The proof of delivery 4 is `test/judge.test.js`: the recorded scenario of `judge-scenario.js` on three nodes
+(home only with no and with one other validator, then proposed again; juries of two and of three; 3 of 3 and
+2 of 3, a correction and its median, a refusal and its texts; every refused vote; votes by a delegated key and
+after its withdrawal; a day of silence in blocks and a replacement, and none when nobody else is eligible; a
+new version by another author; a thing whose reach is several owners' keys), its head recorded in
+`judge-head.json` and the same in Node, Chromium and Firefox (`engines.mjs`); the draw close to uniform; a
+proposer that tries 1,000 variations of its proposal draws the same jury; a node restarted from a snapshot in
+the middle of a judgement; blocks whose draw was removed, added or forged refused.
 
 The chain's proof is `test/chain.test.js`: three nodes joined by a link in memory (`chain-link.js`) run
 the 1,000 blocks of `chain-scenario.js` (24 participants, the programs of `chain-programs.js`, the seed ledger of

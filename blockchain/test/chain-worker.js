@@ -1,16 +1,19 @@
 // The chain in a browser's worker of its own, for engines.mjs: {op: 'head', blocks} runs the 1,000
-// blocks of chain-scenario.js authored by one node and answers its head; {op: 'speed', calls,
-// blocks} answers chainSpeed (chain-speed.js). Answers {ok: true, value} or {ok: false, error}.
+// blocks of chain-scenario.js authored by one node and answers its head; {op: 'judge'} runs the
+// recorded scenario of delivery 4 (judge-scenario.js) on three nodes and answers judgeSummary();
+// {op: 'speed', calls, blocks} answers chainSpeed (chain-speed.js). Answers {ok: true, value} or
+// {ok: false, error}.
 import { Node } from '../src/node.js';
 import { ed25519 } from '../src/crypto.js';
 import { chainHead } from './chain-scenario.js';
 import { chainSpeed } from './chain-speed.js';
+import { judgeSummary } from './judge-scenario.js';
 
 self.onmessage = async (e) => {
   const m = e.data;
   try {
     const t0 = performance.now();
-    const value = m.op === 'head' ? await chainHead(ed25519, Node, m.blocks) : await chainSpeed(ed25519, m.calls, m.blocks);
+    const value = m.op === 'head' ? await chainHead(ed25519, Node, m.blocks) : m.op === 'judge' ? await judgeSummary(ed25519) : await chainSpeed(ed25519, m.calls, m.blocks);
     self.postMessage({ ok: true, value, ms: performance.now() - t0 });
   } catch (err) {
     self.postMessage({ ok: false, error: String((err && err.stack) || err) });

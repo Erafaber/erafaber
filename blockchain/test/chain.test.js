@@ -502,7 +502,8 @@ test('no program reaches the chain\'s own records: a seed whose reach is {input.
   assert.equal((await a.view('chain.all', 'names', J({ p: '', after: '~', n: 5 }))).result, '["\\u00e9"]');
   assert.equal((await a.view('chain.all', 'names', J({ p: '~', after: null, n: 5 }))).reason, 216);
   // the keys passed over cost nothing: the same scan on a store without them costs the same fuel
-  const bare = { get: () => undefined, scan: (p, after, n) => (after === null || after < 'é' ? ['é'] : []).slice(0, n) };
+  // (a store given hidden honours scan's bound `before`: the box asks below the hidden keys, then past them)
+  const bare = { get: () => undefined, scan: (p, after, n, before = null) => ((after === null || after < 'é') && (before === null || 'é' < before) ? ['é'] : []).slice(0, n) };
   const plain = run(compile(ALL.source, 2).program, J({ p: '', after: 'z', n: 1 }), { version: 2, entry: 'names', store: bare, reach: ALL.reach, hidden: '~' });
   assert.deepEqual([plain.result, plain.fuel], [one.result, one.fuel]);
   // declared: refused for a program of mine (216 before 303) and in a genesis

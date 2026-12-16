@@ -130,6 +130,10 @@ const partyReach = () => {
 /** An input whose field a is a party of n characters. */
 const partyInput = (n) => () => JSON.stringify({ a: rep('w', n) });
 const v2case = (c) => ({ version: 2, ...c });
+/** n keys under "~" (the host keeps them: options.hidden) between three that a scan shows. */
+const hiddenKeys = (n) => { const o = { 'a': '1', 'b/c': '2', '\u007f': '3' }; for (let i = 0; i < n; i++) o['~k/' + String(100000 + i)] = '0'; return o; };
+/** The text of 16 numbers of names of 64 characters, values near the largest integer. */
+const manyNumbers = () => { const parts = []; for (let i = 0; i < 16; i++) parts[i] = '"' + rep('n', 62) + String(10 + i) + '":' + (i % 2 ? '-' : '') + '9007199254740991'; return '{' + parts.join(',') + '}'; };
 /**
  * 16 allowances (the limit) to the program the run is named after, its name and every thing of 256
  * characters sharing 254 or 255 with the others: each lookup compares long equal names, then things
@@ -168,6 +172,9 @@ export const WORST_V2 = [
   v2case({ of: 'SCAN', id: '10,000 keys of the host store, all deleted in the run', options: () => ({ store: manyKeys(10000, '1'), reach: ALL }), source: `fn main(input) { for k in scan("k/", null, 10000) { delete(k); } while true { let l = scan("k/", null, 10000); } return 0; }` }),
   v2case({ of: 'SCAN', id: 'pages of one key after a key of 1,007 characters', options: () => ({ store: manyKeys(10000, '1'), reach: ALL }), input: () => JSON.stringify(K1000(5000)), source: loop('l = scan("k/", input, 1);', 'let l = [];') }),
   v2case({ of: 'SCAN', id: 'an empty prefix, the cheapest scan', options: () => ({ reach: ALL }), source: loop('l = scan("z/", null, 10);', 'let l = [];') }),
+  // the host's own keys (hidden, the chain's "~"): never fetched, so a scan of "" over many of them costs what a store without them does
+  v2case({ of: 'SCAN', id: 'scan("") of a reach of * over 10,000 keys the host keeps (~) and 3 others', options: () => ({ store: hiddenKeys(10000), reach: { read: ['*'] }, hidden: '~' }), source: loop('l = scan("", null, 1024);', 'let l = [];') }),
+  v2case({ of: 'SCAN', id: 'scan("") of one key at a time across 10,000 keys the host keeps', options: () => ({ store: hiddenKeys(10000), reach: { read: ['*'] }, hidden: '~' }), source: loop('l = scan("", null, 1); l = scan("", l[0], 1); l = scan("", l[0], 1);', 'let l = [];') }),
   // calls between programs
   v2case({ of: 'XCALL', id: 'calls of a program that returns at once', options: () => ({ programs: { p: { source: SPIN } } }), source: loop('x = call("p", 1);', 'let x = 0;') }),
   v2case({ of: 'XCALL', id: 'calls with an input of 8,000 large integers', options: () => ({ programs: { p: { source: SPIN } } }), input: () => intList(3640), source: loop('x = call("p", input);', 'let x = 0;') }),
@@ -187,6 +194,9 @@ export const WORST_V2 = [
   v2case({ of: 'ALLOWANCE', id: 'allowance() with none given', options: () => ({ name: 'p' }), source: loop('x = allowance("coin");', 'let x = 0;') }),
   v2case({ of: 'CONSUME', id: 'consume(thing, 1) of the last of 16 allowances of names of 256 characters', options: () => longAllowances(), source: loop(`x = consume("${rep('t', 254)}25", 1);`, 'let x = 0;'), fuel: 10000000 }),
   v2case({ of: 'CONSUME', id: 'consume(thing, 1) of one allowance, the cheapest', options: () => ({ name: 'p', allowances: [{ program: 'p', thing: 'coin', amount: 9007199254740991 }] }), source: loop('x = consume("coin", 1);', 'let x = 0;'), fuel: 10000000 }),
+  // the numbers approved for a thing (16, the most a proposal declares, of names of 64 characters)
+  v2case({ of: 'NUMBERS', id: 'numbers() of 16 numbers of names of 64 characters, large values', options: () => ({ numbers: manyNumbers() }), source: loop('x = numbers();', 'let x = 0;') }),
+  v2case({ of: 'NUMBERS', id: 'numbers() of none', source: loop('x = numbers();', 'let x = 0;') }),
   v2case({ of: 'resolve', id: 'a program of 64 patterns with placeholders, returning at once', options: () => ({ caller: 'c' + rep('c', 200), owner: 'o', reach: placeholderReach() }), input: () => JSON.stringify({ who: rep('w', 200) }), source: SPIN }),
   v2case({ of: 'resolve', id: '64 patterns filled with a party of 1,019 characters (each 1,024 once filled), returning at once', options: () => ({ reach: partyReach() }), input: partyInput(1019), source: SPIN }),
   v2case({ of: 'resolve', id: '64 patterns and a party of 1,048,568 characters (longer than a key: left out), returning at once', options: () => ({ reach: partyReach() }), input: partyInput(1048568), source: SPIN }),

@@ -43,6 +43,7 @@ BUILTINS_V2.fail = [OP.FAIL, 1]; BUILTINS_V2.join = [OP.JOIN, 2]; BUILTINS_V2.sl
 BUILTINS_V2.compare = [OP.COMPARE, 2]; BUILTINS_V2.sort = [OP.SORT, 1];
 BUILTINS_V2.signer = [OP.SIGNER, 0]; BUILTINS_V2.caller = [OP.CALLER, 0];
 BUILTINS_V2.allowance = [OP.ALLOWANCE, 1]; BUILTINS_V2.consume = [OP.CONSUME, 2];
+BUILTINS_V2.numbers = [OP.NUMBERS, 0];
 /** The built-ins that change the store or the signer's allowances: none may be reached from a reading entry. */
 const WRITES = dict();
 WRITES[OP.WRITE] = true; WRITES[OP.DELETE] = true; WRITES[OP.CONSUME] = true;

@@ -50,11 +50,29 @@
 // GENESIS. {author, blockFuel, chain, era, name, seeds}: seeds are the programs installed at block 0,
 // owned by the chain (registry.js SEED_OWNER), each {era, name, reach, source}; the genesis hash
 // covers them, so two chains with other seed programs are two chains.
+//
+// PROPOSALS AND VALIDATORS (delivery 4, judge.js). Six more kinds of order:
+//   enrol    {kind: "enrol", signer, seq, on: true | false, sig}       becomes (or stops being) an eligible validator
+//   delegate {kind: "delegate", signer, seq, key, consent, sig}         key may sign the signer's votes, and only them;
+//            consent: key's Ed25519 signature of consentText(chain, signer, seq) (no key is bound without its consent)
+//   revoke   {kind: "revoke", signer, seq, sig}                         withdraws the delegated key
+//   propose  {kind: "propose", signer, seq, name, era: 2, source, reach?, numbers?, depends?, sig}
+//            numbers: 1 to JUDGE.numbers [{name, value, favours: "higher" | "lower"}] (which direction favours
+//            the author), names unique; depends: 1 to JUDGE.depends full names of programs, unique
+//   vote     {kind: "vote", signer, seq, proposal, verdict, numbers?, missing?, for?, sig}
+//            verdict "approve" (nothing more), "correct" (numbers: 1 to JUDGE.numbers [{name, value}], names
+//            unique) or "refuse" (missing: 1 to JUDGE.text characters); for: the validator, when signed by
+//            its delegated key
+//   replace  {kind: "replace", signer, seq, proposal, sig}               draws again the seats silent for a day
+// A key delegated for votes signs votes for its participant and nothing else: any other order it signs is
+// refused (312) with its receipt. A block that makes a draw carries `draw` (node.js; blockHash covers it).
 
 import { run, digestOf2, LIMITS_V2, ENDING, REASON_TEXT_V2 } from './box.js';
 import { canon, parseCanon, hasFields, isRecord } from './canon.js';
 import { hash, isParticipant, isHash, isSignature } from './crypto.js';
-import { Registry, KEY, CHAIN_REASON, CHAIN_REASON_TEXT, HIDDEN, installFuel, parseName, seedsShape } from './registry.js';
+import { Registry, KEY, CHAIN_REASON, CHAIN_REASON_TEXT, HIDDEN, installFuel, parseName, seedsShape, isLocalName } from './registry.js';
+import { JUDGE } from './limits.js';
+import { JUDGE_FUEL, enrol, delegate, revoke, propose, vote, replace, delegateOf } from './judge.js';
 
 /** The fixed constants of the chain. A change of any of them is a new version of the chain. */
 export const CHAIN = Object.freeze({
@@ -70,12 +88,22 @@ export const CHAIN = Object.freeze({
   orderText: 8388608, // characters of an order's canonical text
   allowances: LIMITS_V2.allowances, // allowances an order may carry (16)
   thing: LIMITS_V2.thing, // characters of the name of a thing in an allowance (256)
+  drawFuel: JUDGE_FUEL.draw, // a proposal or a replacement: its draw, or the finding that nobody can be drawn
+  drawPer: JUDGE_FUEL.drawPer, // and every enrolled participant read for it
+  decideFuel: JUDGE_FUEL.decide, // the vote that decides a proposal
 });
 
 const ORDER_HEAD = 'erafaber-chain-order:v1\n';
 const BLOCK_HEAD = 'erafaber-chain-block:v1\n';
 const SIG_HEAD = 'erafaber-chain-block-sig:v1\n';
 const GENESIS_HEAD = 'erafaber-chain-genesis:v1\n';
+const CONSENT_HEAD = 'erafaber-chain-consent:v1\n';
+const DRAW_HEAD = 'erafaber-chain-draw:v1\n';
+
+/** The text a key signs to consent to sign the votes of `participant`, for its delegate order of sequence `seq`, on the chain `chain`. */
+export const consentText = (chain, participant, seq) => CONSENT_HEAD + chain + '\n' + participant + '\n' + seq;
+/** The text the author of block `height` signs for the block's draw (chain: the genesis hash): nothing an order chooses is in it. */
+export const drawText = (chain, height) => DRAW_HEAD + chain + '\n' + height;
 
 export { CHAIN_REASON, CHAIN_REASON_TEXT };
 /** The text of a reason code, the box's or the chain's. */
@@ -133,6 +161,31 @@ export function allowShape(allow) {
   return '';
 }
 
+/**
+ * Are these the numbers of a proposal (declared: [{favours, name, value}]) or of a correction
+ * ([{name, value}])? 1 to JUDGE.numbers, names of 1 to 64 of A-Z a-z 0-9 _ - each once, safe
+ * integers. '' when they are, else why not.
+ */
+export function numbersShape(list, declared) {
+  if (!Array.isArray(list) || list.length < 1 || list.length > JUDGE.numbers) return 'numbers are a list of 1 to ' + JUDGE.numbers;
+  const seen = new Set();
+  for (const x of list) {
+    if (!(declared ? hasFields(x, ['favours', 'name', 'value']) : hasFields(x, ['name', 'value']))) return declared ? 'a number declared is {name, value, favours}' : 'a corrected number is {name, value}';
+    if (!isLocalName(x.name) || seen.has(x.name)) return 'a number\'s name is 1 to 64 of A-Z a-z 0-9 _ -, each once';
+    if (typeof x.value !== 'number' || x.value % 1 !== 0 || x.value > 9007199254740991 || x.value < -9007199254740991) return 'a number\'s value is a safe integer';
+    if (declared && x.favours !== 'higher' && x.favours !== 'lower') return 'favours is higher or lower: which direction favours the author';
+    seen.add(x.name);
+  }
+  return '';
+}
+
+/** The signatures an order carries, to check: [[key, signature, text], ...] (its signer's; a delegation's consent too). */
+export function orderSignatures(o, chain) {
+  const out = [[o.signer, o.sig, orderSigText(o, chain)]];
+  if (o.kind === 'delegate') out.push([o.key, o.consent, consentText(chain, o.signer, o.seq)]);
+  return out;
+}
+
 /** Is o an order of the right shape (not its signature or sequence)? '' when it is, else why not. */
 export function orderShape(o) {
   if (!isRecord(o)) return 'an order is a record';
@@ -148,7 +201,37 @@ export function orderShape(o) {
   } else if (o.kind === 'retire') {
     if (!hasFields(o, ['kind', 'signer', 'seq', 'name', 'version', 'sig'])) return 'a retire order has kind, signer, seq, name, version and sig';
     if (!isText(o.name) || !isSeq(o.version)) return 'a retire order\'s name is a string, its version a whole number from 1';
-  } else return 'the kinds of order are install, call and retire';
+  } else if (o.kind === 'enrol') {
+    if (!hasFields(o, ['kind', 'signer', 'seq', 'on', 'sig']) || typeof o.on !== 'boolean') return 'an enrol order has kind, signer, seq, on (true or false) and sig';
+  } else if (o.kind === 'delegate') {
+    if (!hasFields(o, ['kind', 'signer', 'seq', 'key', 'consent', 'sig'])) return 'a delegate order has kind, signer, seq, key, consent and sig';
+    if (!isParticipant(o.key) || !isSignature(o.consent)) return 'a delegate order\'s key is a participant and its consent a signature';
+  } else if (o.kind === 'revoke') {
+    if (!hasFields(o, ['kind', 'signer', 'seq', 'sig'])) return 'a revoke order has kind, signer, seq and sig';
+  } else if (o.kind === 'propose') {
+    if (!hasFields(o, ['kind', 'signer', 'seq', 'name', 'era', 'source', 'sig'], ['reach', 'numbers', 'depends'])) return 'a proposal has kind, signer, seq, name, era, source, sig and perhaps reach, numbers and depends';
+    if (!isText(o.name) || typeof o.era !== 'number' || !isText(o.source)) return 'a proposal\'s name and source are strings, its era an integer';
+    if (o.reach !== undefined && !(isRecord(o.reach) && hasFields(o.reach, [], ['read', 'write']) && (o.reach.read === undefined || isStringList(o.reach.read)) && (o.reach.write === undefined || isStringList(o.reach.write)))) return 'a reach is {read: [...], write: [...]} of strings';
+    if (o.numbers !== undefined) { const why = numbersShape(o.numbers, true); if (why) return why; }
+    if (o.depends !== undefined) {
+      if (!Array.isArray(o.depends) || o.depends.length < 1 || o.depends.length > JUDGE.depends) return 'depends is a list of 1 to ' + JUDGE.depends + ' names of programs';
+      const seen = new Set();
+      for (const d of o.depends) {
+        if (parseName(d) === null || seen.has(d)) return 'depends names each program once: "<owner>.<name>"';
+        seen.add(d);
+      }
+    }
+  } else if (o.kind === 'vote') {
+    if (!hasFields(o, ['kind', 'signer', 'seq', 'proposal', 'verdict', 'sig'], ['numbers', 'missing', 'for'])) return 'a vote has kind, signer, seq, proposal, verdict, sig and perhaps numbers, missing and for';
+    if (!isSeq(o.proposal)) return 'a vote\'s proposal is a whole number from 1';
+    if (o.verdict === 'approve') { if (o.numbers !== undefined || o.missing !== undefined) return 'an approval carries no numbers and no text'; }
+    else if (o.verdict === 'correct') { if (o.numbers === undefined || o.missing !== undefined) return 'a correction carries its numbers and no text'; const why = numbersShape(o.numbers, false); if (why) return why; }
+    else if (o.verdict === 'refuse') { if (o.numbers !== undefined || !isText(o.missing) || o.missing.length < 1 || o.missing.length > JUDGE.text) return 'a refusal carries what is missing, 1 to ' + JUDGE.text + ' characters, and no numbers'; }
+    else return 'a verdict is approve, correct or refuse';
+    if (o.for !== undefined && (!isParticipant(o.for) || o.for === o.signer)) return 'for names the validator a delegated key votes for';
+  } else if (o.kind === 'replace') {
+    if (!hasFields(o, ['kind', 'signer', 'seq', 'proposal', 'sig']) || !isSeq(o.proposal)) return 'a replace order has kind, signer, seq, proposal (a whole number from 1) and sig';
+  } else return 'the kinds of order are install, call, retire, enrol, delegate, revoke, propose, vote and replace';
   if (!isParticipant(o.signer)) return 'the signer is a public key (64 hex digits, canonical, not of small order)';
   if (!isSeq(o.seq)) return 'the sequence number is a whole number from 1';
   if (!isSignature(o.sig)) return 'the signature is 128 hex digits';
@@ -159,8 +242,8 @@ export function orderShape(o) {
 export const orderFuelOf = (o) => CHAIN.orderFuel + (canon(o).length >> CHAIN.orderShift);
 /** The fuel of an install's own work: CHAIN.installFuel and CHAIN.installChar a character of its source, up to the source's limit. */
 export const installFuelOf = (source) => installFuel(CHAIN.installFuel, CHAIN.installChar, typeof source === 'string' && source.length > LIMITS_V2.source ? LIMITS_V2.source : source);
-/** The most fuel one order can use (a call at the call's limit, or an install, of the longest text): below a block's fuel. */
-export const maxOrderFuel = () => CHAIN.orderFuel + (CHAIN.orderText >> CHAIN.orderShift) + Math.max(CHAIN.callFuel, CHAIN.installFuel + CHAIN.installChar * LIMITS_V2.source);
+/** The most fuel one order can use (a call at the call's limit, or an install or a proposal and its draw, of the longest text): below a block's fuel. */
+export const maxOrderFuel = () => CHAIN.orderFuel + (CHAIN.orderText >> CHAIN.orderShift) + Math.max(CHAIN.callFuel, CHAIN.installFuel + CHAIN.installChar * LIMITS_V2.source + CHAIN.drawFuel + CHAIN.drawPer * JUDGE.validators);
 
 /** The participant's last sequence number in the state (0 before their first order). */
 export const lastSeq = (state, pub) => { const t = state.get(KEY.seq(pub)); return t === undefined ? 0 : parseCanon(t); };
@@ -176,18 +259,40 @@ const refusedRun = (reason) => ({ ending: ENDING.refused, reason, fuel: 0, diges
  */
 export function isViewCall(registry, o) {
   if (o.kind !== 'call') return false;
-  const f = registry.find(o.program, o.id, 0);
+  const f = registry.find(o.program, o.id, 0, o.signer);
   return f.reason === undefined && f.program.views.includes(o.entry === undefined ? 'main' : o.entry);
 }
+
+/** The orders of delivery 4 and what runs them (judge.js). */
+const JUDGED = Object.freeze({
+  enrol: (state, registry, o, ctx) => enrol(state, o, ctx),
+  delegate: (state, registry, o) => delegate(state, o),
+  revoke: (state, registry, o) => revoke(state, o),
+  propose, vote, replace,
+});
 
 /**
  * Runs one order on the state as it is (its sequence already checked, and that it is no view):
  * {receipt: {ending, reason, fuel, digest}, writes, result, text}. Nothing is applied here: the
  * block applies the writes (the run's and the order's sequence number) when it takes the order.
+ * ctx: {height, seed()} of the block (node.js): seed() gives the block's draw, or throws NoDraw
+ * (judge.js) when the block carries none; an order that draws asks for it.
  */
-export function runOrder(state, registry, o) {
+export function runOrder(state, registry, o, ctx = null) {
   const seqWrite = [KEY.seq(o.signer), canon(o.seq)];
   const base = orderFuelOf(o);
+  // a key delegated for votes signs votes for its participant only
+  if (delegateOf(state, o.signer) !== null && !(o.kind === 'vote' && o.for !== undefined)) {
+    const r = refusedRun(CHAIN_REASON.votesOnly);
+    return { receipt: { digest: r.digest, ending: r.ending, fuel: base, reason: r.reason }, writes: [seqWrite], result: '', text: reasonText(r.reason) };
+  }
+  const judged = JUDGED[o.kind];
+  if (judged !== undefined) {
+    const r = judged(state, registry, o, ctx);
+    const fuel = (o.kind === 'propose' ? installFuelOf(o.source) : 0) + r.fuel;
+    const receipt = { digest: digestOf2(r.ending, r.reason, fuel, r.result, r.writes), ending: r.ending, fuel: base + fuel, reason: r.reason };
+    return { receipt, writes: [...r.writes, seqWrite], result: r.result, text: reasonText(r.reason) };
+  }
   if (o.kind === 'install') {
     const r = registry.install(o.signer, o);
     const fuel = installFuelOf(o.source);
@@ -199,15 +304,15 @@ export function runOrder(state, registry, o) {
     const receipt = { digest: digestOf2(r.ending, r.reason, 0, r.result, r.writes), ending: r.ending, fuel: base, reason: r.reason };
     return { receipt, writes: [...r.writes, seqWrite], result: r.result, text: reasonText(r.reason) };
   }
-  const f = registry.find(o.program, o.id, 0);
+  const f = registry.find(o.program, o.id, 0, o.signer);
   let r;
   if (f.reason !== undefined) r = refusedRun(f.reason);
   else {
     r = run(f.program, o.input, {
       version: CHAIN.era, fuel: CHAIN.callFuel, memory: CHAIN.callMemory,
-      store: { get: (k) => state.get(k), scan: (p, a, n) => state.scan(p, a, n) }, // read only: the block applies the writes
-      reach: f.reach, programs: registry.resolver(), signer: o.signer, caller: o.signer, owner: f.owner,
-      name: o.program, entry: o.entry === undefined ? 'main' : o.entry, allowances: o.allow, hidden: HIDDEN,
+      store: { get: (k) => state.get(k), scan: (p, a, n, b) => state.scan(p, a, n, b) }, // read only: the block applies the writes
+      reach: f.reach, programs: registry.resolver(o.signer), signer: o.signer, caller: o.signer, owner: f.owner,
+      name: f.as, entry: o.entry === undefined ? 'main' : o.entry, allowances: o.allow, hidden: HIDDEN, numbers: f.numbers,
     });
   }
   const receipt = { digest: r.digest, ending: r.ending, fuel: base + r.fuel, reason: r.reason };
@@ -217,7 +322,12 @@ export function runOrder(state, registry, o) {
 // ---------------------------------------------------------------- blocks
 
 const BLOCK_FIELDS = ['author', 'fuel', 'height', 'orders', 'prev', 'receipts', 'sig', 'state'];
-const unsignedBlock = (b) => ({ author: b.author, fuel: b.fuel, height: b.height, orders: b.orders, prev: b.prev, receipts: b.receipts, state: b.state });
+// draw: present exactly when an order of the block draws (judge.js): the author's signature of drawText(chain, height)
+const unsignedBlock = (b) => {
+  const u = { author: b.author, fuel: b.fuel, height: b.height, orders: b.orders, prev: b.prev, receipts: b.receipts, state: b.state };
+  if (b.draw !== undefined) u.draw = b.draw;
+  return u;
+};
 /** The hash of a block: SHA-256 of its canonical text without the signature. */
 export const blockHash = (b) => hash(BLOCK_HEAD + canon(unsignedBlock(b)));
 /** The text the author signs for a block of hash h. */
@@ -230,8 +340,8 @@ export function readBlock(text) {
   if (typeof text !== 'string') return { bad: 'a block is a text' };
   const b = parseCanon(text);
   if (b === null) return { bad: 'not the canonical text of a block' };
-  if (!hasFields(b, BLOCK_FIELDS)) return { bad: 'a block has ' + BLOCK_FIELDS.join(', ') };
-  if (!isSeq(b.height) || !isHash(b.prev) || !isParticipant(b.author) || !isHash(b.state) || !isSignature(b.sig)) return { bad: 'height, prev, author, state or sig is not of its shape' };
+  if (!hasFields(b, BLOCK_FIELDS, ['draw'])) return { bad: 'a block has ' + BLOCK_FIELDS.join(', ') + ' and perhaps draw' };
+  if (!isSeq(b.height) || !isHash(b.prev) || !isParticipant(b.author) || !isHash(b.state) || !isSignature(b.sig) || (b.draw !== undefined && !isSignature(b.draw))) return { bad: 'height, prev, author, state, sig or draw is not of its shape' };
   if (typeof b.fuel !== 'number' || b.fuel < 0 || b.fuel % 1 !== 0) return { bad: 'fuel is a whole number' };
   if (!Array.isArray(b.orders) || !Array.isArray(b.receipts) || b.orders.length !== b.receipts.length) return { bad: 'a block has one receipt for every order' };
   for (let i = 0; i < b.receipts.length; i++) {

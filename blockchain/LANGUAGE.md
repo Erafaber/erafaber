@@ -38,6 +38,7 @@ BUILT IN, these and no others (v1: the first nine; there len is not of strings a
     sort(l)         a new list: the integers, or the strings, of l in order (both kinds: a fault)
     read(key)  write(key, v)  delete(key)  scan(prefix, after, n)          the store (below)
     call(name, v)  attempt(name, v)  signer()  caller()  allowance(thing)  consume(thing, n)   (below)
+    numbers()       a new record of the numbers approved for this program ({} for any but a new thing)
     fail(text)      ends the run: a fault, reason 214, nothing it wrote kept (text: for the reader)
     let k = join(["goods/", input.owner, "/", 3], "");  // "goods/ann/3"; sort(["b", "a"]): ["a", "b"]
 
@@ -95,7 +96,8 @@ in range, 131 budget. Fault: 201 no field, 202 index, 203 division by zero, 204 
 wrong kind, 206 too deep to write, 207 too long (result, kept value, joined string), 208 bad
 argument (list(-1, v), a key over 1,024, scan n < 0, write of null), 209 outside reach, 210 only
 reading, 211 no such program, 212 already running, 213 a store value not Era, 214 fail(), 215 beyond
-the allowance, 216 a key the host keeps, 217 retired. Nodes agree on codes, fuel, result and writes.
+the allowance, 216 a key the host keeps, 217 retired, 218 home only (for its author). Nodes agree on
+codes, fuel, result and writes.
 LIMITS, fixed by the chain (no caller can ask for more): source 65,536 characters; nesting 64 (the
 source, the input, the result); 200 calls deep; 256 variables and temporaries a function; input and
 result 1,048,576 characters each; 10,000,000 fuel and 33,554,432 memory units (bytes, about) a
@@ -105,14 +107,23 @@ instruction; 3 a value of the result and 1 a character written. Comparing string
 keys(r), list(n, v), join, slice grow with size, sort with n log n. A store access 20 + key/4 + the
 reach's patterns (write, delete: + the key's length); a read pays its value as an input, a write
 as a result; scan 4 + key/4 a key; call 120 + its copies; signer(), caller() 24 + characters/2;
-allowance, consume 20 + the order's allowances + thing/4.
+allowance, consume 20 + the order's allowances + thing/4; numbers() 20 + a read of its value.
 GUARANTEED TO END (`bounded`): a program with no `while` and no function that calls itself, directly
 or through others; every `for` counts its turns before it starts. A call ends if its callee is bounded.
 ON THE CHAIN. A participant is a public key (64 lowercase hex digits) signing orders for one chain:
-install (size "mine", fn main(input), a name of theirs, 1 to 64 of A-Z a-z 0-9 _ -; THE VERSION IT
-REPLACES IS RETIRED unless the order says keep: true), retire {name, version} (a kept version of
-theirs, for ever) and call (an entry, an input, perhaps allow; a view is no order: a node answers it,
-its input the JSON text of the input). A program of mine reaches its owner's keys only: each pattern
+signOrder(signer, genesisHash, seq, fields) (src/chain.js), seq its next, from 1. The fields, by kind:
+    install  {kind: "install", name, size: "mine", era: 2, source, reach?, keep?: true}     a program of mine
+    retire   {kind: "retire", name, version: N}       a kept version of the signer's, for ever
+    call     {kind: "call", program: "<owner>.<name>", id?, entry?, input: "<JSON text>", allow?}
+    enrol    {kind: "enrol", on: true | false}        become (or stop being) an eligible validator
+    delegate {kind: "delegate", key, consent}   revoke {kind: "revoke"}               (votes, below)
+    propose  {kind: "propose", name, era: 2, source, reach?, numbers?, depends?}       (a new thing, below)
+    vote     {kind: "vote", proposal: N, verdict, numbers?, missing?, for?}   replace {kind: "replace", proposal: N}
+A name of theirs is 1 to 64 of A-Z a-z 0-9 _ -. An id is SHA-256 of a program's content (era, source and
+reach), not of its name: an owner cannot hold one program under two names (307), and a retired id is
+never installed again (217). An ORDER FIXES A VERSION BY id; name@N is for calls between programs. An
+install REPLACES AND RETIRES the version in force unless keep: true. A view is no order: node.view()
+answers it (its input the JSON text). A program of mine reaches its owner's keys only: each pattern
 begins with {owner}/ or the owner's key and / (else 303); keys beginning with ~ are the chain's own,
 reached by no program (216). Seed programs of the genesis, owned by "chain", keep what is held in
 common. chain.ledger: move {from?, to, thing, amount} (from: caller() when absent), make {word,
@@ -123,3 +134,24 @@ So an order costs its signer at most its allowances, of what programs that decid
 By name: the version in force; by id or "<key>.shop@1:quote": that version, or nothing if retired
 (217). Refused (5): 301 size not built, 302 name, 303 reach not mine, 304 no such name, 305 no such
 id, 306 language version, 307 already installed, 308 a retire of the version in force.
+A NEW THING is "thing.<name>", judged by validators. propose: numbers: [{name, value, favours: "higher"
+| "lower"}] (which direction favours you, its author; at most 16); depends: ["<owner>.<name>"] (at most
+16, each in force for everyone: a seed, a thing in force, a program of mine; else 315). Its reach may
+name any keys but ~ (216): the jury judges it. Refused at once besides: not compiling, 8 of yours waiting
+(316). Not callable until decided. Its jury: three drawn among the enrolled but you (2 of 3, decided in
+the block where two agree; votes later in that block still count); exactly two eligible: both, both must
+approve; fewer: HOME ONLY, only your orders call it, directly or through programs (else 218), and it runs
+as a program of yours (its {owner} is you, only its patterns under your part kept; its caller() name
+to the programs it calls is "home.<you>.<name>", never thing.<name>, and no allowance names it); propose it again
+later. In force, its {owner} is "thing.<name>" (its own keys) and numbers() gives the approved numbers.
+Anyone may propose a new version of thing.<name>: approved, it replaces and retires the one in force; pin
+what you call with name@N to keep what your jury read. A VOTE is "approve"; "correct" with numbers:
+[{name, value}] of declared names only (else 322); or "refuse" with missing: what is missing (1 to 1,024
+characters, kept for the author). Each number: the median of the approving votes (approve: the proposed
+value); of two, the one least favourable to the author. Refused: not on the jury 318, the author 319, a
+second vote 320, after the deciding block 321. A seat silent a day (86,400 blocks) is drawn again by
+replace, sent by anyone, if another is eligible (else 324). delegate: key may sign your votes, as
+{..., for: you}, and nothing else (312); consent: key's signature of consentText(genesisHash, you, this
+order's seq); one key at a time (311); revoke withdraws it. A node answers waiting(pub), proposal(N),
+versions("<owner>.<name>"), validator(pub); runValidator(node, signer, judge) (src/validator.js) sends
+judge(proposal)'s vote for each waiting one. Refused (5), 309-325: src/registry.js CHAIN_REASON.

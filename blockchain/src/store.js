@@ -3,8 +3,11 @@
 // The interface the box uses (keys and values are strings, a value is the canonical text of an
 // Era value):
 //   get(key)                  -> the value, or undefined when the key is not there
-//   scan(prefix, after, limit) -> the keys that start with prefix and come after `after` (null:
-//                                from the first), in UTF-16 code unit order, at most limit of them
+//   scan(prefix, after, limit, before?) -> the keys that start with prefix and come after `after`
+//                                (null: from the first), in UTF-16 code unit order, at most limit of
+//                                them, and only those below `before` when it is given (the box gives
+//                                it when the host keeps keys of its own, options.hidden: it asks for
+//                                the keys below them, then for those after them, and never fetches one)
 // and, to receive the writes of a run that ended ok, one of:
 //   apply(writes)             -> called once, with every key the run wrote or deleted in key
 //                                order: [[key, value text | null (deleted)], ...], frozen. A store
@@ -84,7 +87,7 @@ export class MemoryStore {
   apply(writes) {
     for (let i = 0; i < writes.length; i++) { if (writes[i][1] === null) this.delete(writes[i][0]); else this.put(writes[i][0], writes[i][1]); }
   }
-  scan(prefix, after, limit) {
+  scan(prefix, after, limit, before = null) {
     const out = [], start = after !== null && after >= prefix ? after : prefix;
     const cs = this.#chunks;
     let ci = this.#chunkOf(start), i = find(cs[ci], start);
@@ -92,7 +95,7 @@ export class MemoryStore {
     for (; ci < cs.length && out.length < limit; ci++, i = 0) {
       const ks = cs[ci];
       for (; i < ks.length && out.length < limit; i++) {
-        if (!startsWith(ks[i], prefix)) return out;
+        if (!startsWith(ks[i], prefix) || (before !== null && before !== undefined && !(ks[i] < before))) return out;
         add(out, ks[i]);
       }
     }

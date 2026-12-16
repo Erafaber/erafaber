@@ -114,7 +114,7 @@ delivery 3 showed that a program reaching its caller's keys lets one participant
 
 - **Registry.** An entry has a name that stays and parts with versions of their own (what it does;
   how it is drawn): a part is replaced by an approved proposal without the entry becoming another
-  program, and the replaced versions are kept. Programs by id (the hash of the source and of the language version), each with
+  program, and the replaced versions are kept. Programs by id (the hash of the source, of the declared reach and of the language version), each with
   its size (mine, a new thing, a rule of all), its author, what it declares it reaches, and its
   state (proposed, home only, in force, replaced).
 - **A call** is the only kind of order: participant, program id, input, a sequence number, a
@@ -213,10 +213,31 @@ Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is 
   installed again; the chain's own keys (those beginning with `~`) are hidden from every program by the
   box (216, at run time, and at install or in a genesis for a pattern that begins with `~`); a genesis
   with two seeds of one id is refused.
-- Delivery 4: the draw before $FABER exists (delivery 6 replaces it with the draw by deposit);
-  nothing else open: the term and the absence rule are in "The chain" above. A vote may be signed
-  by a validator key that the participant delegated for votes only (`docs/DESIGN.md`, "The validator
-  is an agent of its own"): the delegation is an order, and it can be withdrawn.
+- Delivery 4, settled (`NOTES.md`, "Blockchain: proposals and validators"; `blockchain/LANGUAGE.md`, "A new
+  thing"): six orders beside install, call and retire: `enrol {on}`, `delegate {key, consent}`, `revoke`,
+  `propose {name, era, source, reach, numbers, depends}`, `vote {proposal, verdict, numbers | missing, for}`,
+  `replace {proposal}`. Eligible is enrolled, one weight each, behind the one function delivery 6 replaces
+  (`judge.js` `weightOf`); at most 65,536 enrolled. A new thing is `thing.<name>`, owned by no participant;
+  any participant proposes a new version of it, which when approved retires the one in force (a thing keeps
+  none). **What "holds" means**: each program a proposal depends on is in force for everyone (a seed, a thing
+  in force, any program of mine: every one is callable by every participant); a thing home only is not, not
+  even its author's (a thing approved for everyone could not call it for anyone else). **The draw**: from
+  SHA-256 of the block's `draw` (its author's signature of the chain's genesis hash and the block's height,
+  carried by a block exactly when one of its orders draws) and the count of draws, by weight without putting
+  back; nothing the proposer chooses is in it; what the author of a block can still do is written plainly in
+  NOTES.md. **The count**: 2 of 3 decide in the block where two agree, and votes later in that block still
+  count (so three may approve: the median of three); with two approving votes, and with a jury of two, each
+  number takes the value least favourable to the author; a refused proposal keeps the texts of what is
+  missing (1 to 1,024 characters). **Home only**: only the author's orders call it, directly or through
+  programs (else 218), and it runs as a program of its author's (its `{owner}` is the author, only its patterns
+  under the author's part kept), so a reach no jury judged never reaches another's keys. **In force**: its
+  `{owner}` is `thing.<name>`; the approved numbers are read by the program with a built-in of Era version 2,
+  `numbers()`, and by anyone through the node. **Replacement**: by an order anyone sends, for every seat silent
+  a day (86,400 blocks, `limits.js` JUDGE.day) when someone else is eligible. **The delegated key** consents
+  to it (its signature in the order), signs votes for its participant only (any other order of it is refused
+  312), one at a time. **Bounds**: 8 proposals waiting per author, 16 numbers, 16 dependencies, a text of 1,024;
+  each order pays its text, a proposal its source and its draw (1,000 and 16 an enrolled participant), the vote
+  that decides 1,000.
 - Delivery 6: nothing limits one person holding many keys for now (the maintainer, 2026-12-15:
   three players who know each other); to settle before the World opens to strangers.
 - Delivery 5, settled by the maintainer: a vote lasts at most three days (in blocks) and ends
