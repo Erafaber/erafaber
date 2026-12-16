@@ -3704,3 +3704,91 @@ Deviations from the contract and the task: the genesis's grants (above); the dra
 runs; a node read named `balance`/`supply`/`amounts` rather than one call; `enrol` on needs a deposit. LANGUAGE.md
 is 200 lines; its test allows 200 (110, and 90 for the chain), raised from 180 for "$FABER". `CONTRACT.md` changed in
 the deliveries table (row 6 in two halves) and the "Open" list (the entry of this half).
+
+## Blockchain: review (`blockchain/src/review.js`, `faber.js`, `judge.js`, `rules.js`, `blockchain/agent/`, `CHAIN.md`; delivery `chain-review`, 2026-12-16)
+
+Delivery 6 of `blockchain/CONTRACT.md`, second half: review, the cut for a wrong vote, planted proposals, and what the
+first half left. New files: `src/review.js`, `CHAIN.md`, `test/review-scenario.js`, `review.test.js`, `review-record.mjs`,
+`review-head.json`. Only chains with $FABER change: the heads of deliveries 3, 4 and 5 (`chain-head.json`,
+`judge-head.json`, `rules-head.json`) and the vectors are as they were (tested).
+
+Decisions:
+- **No grants; free while young.** `makeGenesis` throws on `grants`, `genesisShape` refuses a record with them. Three
+  amounts join the seven, each bounded and in a vote on the amounts: `young` 1,000 (0 to 1e9), `cut` 20 (0 to 1e6),
+  `plant` 10 (0 to 1e6; 0 off). "The free $FABER in existence" is `~fabt.free`, read when the proposal (of a thing, a rule,
+  the charter, the amounts) or the review runs in its block (`Purse.priceOf`); under `young` the price is 0, recorded as
+  `price: 0`, and the reward is the amounts' as always. Paying lowers it, so a chain falls back under `young` and is free
+  again (proved). **`faber-head.json` changed** (987b9497... to 4e25c3e2..., 40 to 38 blocks): its scenario began with a
+  grant of 1,000 to p0, which no genesis may hold now; it was rewritten to start with nothing (its first proposals free,
+  then the amounts with `young` 50 so that later ones are paid), with the same checks of the first half but one: "p0 at a
+  third of the weight sits for certain" needed p0's granted 300 in deposit; the certain seat stays proved by
+  `faber.test.js` ("the draw by deposit"). The replacement test of `faber.test.js` gets its varied weights by a vote of
+  the smallest deposit (10) and partial deposits of the locked amounts instead of granted $FABER.
+- **The totals.** `~fabt` gains `cut`; `node.supply()` gives it, and `total = created - destroyed - cut`. Refunds count in
+  `created` (the price was destroyed). The one list of the points of creation and destruction is in `CONTRACT.md` and at
+  the top of `faber.js`; `invariant()` (faber-scenario.js) checks it after every block on every node of both scenarios.
+- **Weight 0 leaves the list** (`judge.js` `leaveAtZero`, `leaveBelow`): at a withdrawal asked, a cut (review or planted),
+  and at the start of the block whose amounts come into force (every validator read, bounded by 65,536: BACKLOG). A deposit
+  enrols again as before; the seats stay.
+- **Cancel** `{proposal}`: proposals of a jury and reviews, by their author, a day (the genesis's) after the block that took
+  them, still waiting; the price back as created free, the waiting seats removed, the author's waiting count (or the
+  thing's open review) freed. A free one may be cancelled too (nothing comes back), so it frees its place. Votes of all are
+  not cancelled: they end refused after three days by themselves.
+- **Review** `{program: "thing.<name>"}` (an order of chains with $FABER; `node.author` signs a draw for it): only a thing
+  in force for everyone (342). Its record shares the numbering of proposals and has `review: true`, `judges` (the number
+  of the standing judgement, `~stand/<id>`, written when a proposal places a thing on a chain with $FABER), `origin` (the
+  thing's first proposal), `thingAuthor`, the numbers in force with the directions of the standing record. Votes reuse the
+  `vote` order with the verdicts `keep`, `correct`, `retire` + `wrong` (chains with $FABER only; 347 for the wrong kind of
+  verdict). The count is `reviewDecision`; numbers `keptNumbers` (the rule of `approvedNumbers` with the values in force).
+  **A split jury of two** ("it stays as it is") cuts nobody, confirms nothing and leaves the standing judgement where it
+  was: it did not judge (the task does not say; BACKLOG). Rewards are paid at the decision and for late votes of the
+  deciding block, as for proposals. **The effect at the next block**: the decision writes `~revat/<h+1>/<n>`; the start of
+  that block (`reviewStart`, before the withdrawals due, so that a cut reaches what is asked back) applies them in number
+  order: the thing's state record (`retired`, or its numbers), the refund, the cuts, `~stand`, the confirmation. The jury
+  is replaced for silence by `replace` as a proposal's, never drawing the thing's author.
+- **A retired thing is refused by name too** (`registry.js` `find`): before, a name's in-force id could not be retired;
+  now a review leaves the name pointing at a retired id until a new version is approved, and a call by name gets 217.
+  `placeThing` already put a new id in force over a retired one, so "its name may be proposed again by anyone" needed
+  nothing more.
+- **The cut** (`Purse.cut`): min(cut, deposit), from the part that came from the locked amount first (the stake that was
+  never earned bears it first); a part asked back larger than what is left shrinks to it, and with nothing left the
+  withdrawal and its index go. The voter's record keeps `cuts`, `lost`, `last {amount, block, proposal, by}`; `judged`
+  loses the vote (`Purse.uncount`; `freed` stays). The vote is marked `cut` in the judged record, so a vote is cut once.
+- **Planting** (`judge.js` `plant`): at a proposal of a new thing that draws a jury, when `plant` > 0, a confirmed proposal
+  exists and fewer than 16 planted judgements are open: `uniform(seed, 'plant', plant) === 0` decides; the copy is
+  `~conf/<uniform(seed, 'plant-of', count) + 1>` (the first 4,096 confirmations kept, a later review updating an outcome),
+  the juror `uniform(seed, 'plant-seat', seats)`; skipped when that juror is the copy's author. The seed is the draw's, or,
+  when every eligible validator sat and nothing was drawn, the next seed of the block's draw (so the block carries `draw`).
+  The copy is proposal n + 1 with the original's name, id, author, numbers and depends, `shown` the seats of the draw (what
+  `waiting` gives as `jury`): the same keys as any proposal's entry (tested). `proposalsBy` leaves copies out. It ends at the
+  start of block `planted + day`. 1,000 fuel when the chance is drawn (`CHAIN.plantFuel`, in `maxOrderFuel`). **What it
+  does and does not do**, also in `CONTRACT.md`: everything on the chain is public, so a validator that searches the chain
+  can recognise a copy (its id is already in the registry, its outcome in `~conf`); planting catches a validator that
+  votes without judging, not one that cheats with care. The agent passes its AI only the proposal.
+- **The agent.** `questionOf` asks a review's seat with `reviewPrompt` and `REVIEW_SCHEMA` (`readReview` as strict as
+  `readAnswer`; the prompt's bytes recorded, 5054ba91...); `voteFields` takes `keep`/`retire` with `wrong` for a review's
+  seat. A planted judgement has no mark, so it is asked as a proposal. `status().faber` adds `cuts`, `lost`; the agent says
+  one line at each new cut (not once only: each is something that went wrong), naming the proposal and whether a review or
+  a planted judgement found it; the count spoken of is kept in status.json, so a restart does not say it again.
+  `node.participation(pub)` adds `cuts {count, amount, last}` on chains with $FABER (from the state). The system prompt is
+  the charter, then LANGUAGE.md and CHAIN.md. **The demo** runs a chain of a two-block day: four deposits, the pot free while
+  young, new amounts (a seat 5, `young` 0) voted by land 0 and the agents, a review by land 1 (10 paid) that lands 2 and 3
+  retire: the price back, the three approving votes cut (each agent says so), the pot refused 217.
+- **LANGUAGE.md split** (its bound of 200 is not raised again): LANGUAGE.md keeps Era (113 lines, bound 120, with a last line
+  pointing to CHAIN.md); CHAIN.md has the chain (119 lines, bound 130, `review.test.js`), with the verifiers' items of
+  chain-faber settled in it: where an order's receipt is read, the shop's call line, who may read `faber/`, how a withdrawal
+  is paid back, the amounts' bounds, the sum of chances of a split deposit (under the ceiling), the young World.
+
+The proof (`test/review.test.js`, 7 tests, about 1 s): the recorded scenario (`review-scenario.js`, 47 checks, 46 blocks,
+0.7 s in Node; its header lists point 7 in order), head 50a81a54... (`review-head.json`), the same in Node, Chromium and
+Firefox (`engines.mjs`, which runs it now); the shapes; the count and the numbers; the cut; a retired thing refused by name,
+id and from a program, and a review of it or of a rule refused 342; a node with `young` 90 refusing block 4, the first whose
+proposal it prices differently (a node with `cut` changed would agree throughout: the scenario votes all the amounts at
+block 2); the documents' bounds. The agent's: 2 new tests in `agent.test.js` and the demo's.
+
+Deviations: the faber head changed (above) and one check of it moved to faber.test.js; a split jury of two judges nothing;
+a free proposal may be cancelled; refunds counted as created; the cut taken from the locked part first; the node read of the
+agent (`participation`) gives the cuts only on chains with $FABER. Not done here, as the task says: what limits one person
+holding many keys, and the block author's power over a draw (and over the planting's chance). The verification suite's
+scenarios `chain-box` (part 9) and `chain-agent` (part 9) still build a genesis with grants and expect the old faber head
+and the old demo: they fail until the scenario writer updates them.

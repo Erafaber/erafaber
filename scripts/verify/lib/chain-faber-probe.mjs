@@ -14,21 +14,24 @@
 //                         - a late node loaded from the replaying node's snapshot at block SNAP_AT (a
 //                           withdrawal waiting, a second deposit made meanwhile) and the blocks after
 //                           reaches the same end;
-//                         - m.SeatNode (blockchain/src with FIRST.seat 11) and m.WaitNode (FIRST.waitDays 8)
-//                           replay the blocks: the first each refuses and why (null: took them all);
+//                         - m.SeatNode (blockchain/src with FIRST.seat 11), m.WaitNode (FIRST.waitDays 8) and
+//                           m.YoungNode (FIRST.young 40) replay the blocks: the first each refuses and why
+//                           (null: took them all);
 //                         - the draw by deposit (judge.js drawByDeposit) against drawModel below, written
 //                           here from the rule judge.js states, over DRAW_SEEDS seeds: every u of 0 ..
 //                           total - 1 given (`at`), the seats each key holds over all u (exactly k x weight
 //                           for a key that does not sit for certain), the same counts with one deposit split
 //                           over three keys, and with a key that holds a k-th of the weight or more; then
 //                           DRAW_REAL seeds drawn as the chain draws them, their fingerprint;
-//                         - a small chain of its own whose genesis grants 3,000, 1,000 and 999: each key
-//                           deposits all of it; their weights (the ceiling 1,000 caps the first).
-// m: {Node, MemoryStorage, chain, canon, crypto, scenario, faber, judge, SeatNode?, WaitNode?} (node.js,
-// chain.js, canon.js, crypto.js, test/faber-scenario.js, src/faber.js, src/judge.js; the two changed
-// copies' node.js). Keys are shown by role (p0..p9 the participants, d0 d1 the delegated keys).
+//                         - a small chain of its own (its genesis grants nothing: delivery chain-review):
+//                           a voter's vote of all raises the starting amount to 3,000; once it is in force
+//                           three new keys' first orders deposit 3,000, 1,000 and 999 of their locked
+//                           starting amounts; their weights (the ceiling 1,000 caps the first).
+// m: {Node, MemoryStorage, chain, canon, crypto, scenario, faber, judge, SeatNode?, WaitNode?, YoungNode?}
+// (node.js, chain.js, canon.js, crypto.js, test/faber-scenario.js, src/faber.js, src/judge.js; the three
+// changed copies' node.js). Keys are shown by role (p0..p9 the participants, d0 d1 the delegated keys).
 
-export const SNAP_AT = 26;     // p0's and p6's withdrawals wait (paid at 39), p0 deposited 50 more
+export const SNAP_AT = 26;     // three withdrawals asked at block 23 wait (paid at 37)
 export const PROPOSALS = 10;
 export const DRAW_SEEDS = 4;   // seeds whose every u is enumerated
 export const DRAW_REAL = 300;  // seeds drawn as the chain draws (u from the seed)
@@ -39,7 +42,9 @@ export const DRAW_SETS = {
   B: [['x1', 100], ['x2', 100], ['x3', 100], ['k1', 200], ['k2', 250], ['k3', 300], ['k4', 350], ['k5', 400]],
   C: [['y', 700], ['k1', 200], ['k2', 250], ['k3', 300], ['k5', 350]],   // y: 3 x 700 >= 1800, sits for certain
 };
-export const CEILING_GRANTS = [3000, 1000, 999];
+export const CEILING_GRANTS = [3000, 1000, 999];   // the deposits of the ceiling chain (each from a starting amount of CEILING_START)
+export const CEILING_START = 3000;                 // the starting amount the ceiling chain's vote of all puts in force
+export const CEILING_BLOCKS = 12;                  // at most this many blocks for that vote to come into force
 
 /**
  * The draw by deposit as judge.js states it, written again here: while some candidate's k x weight reaches
@@ -148,7 +153,7 @@ export async function faberProbe(m) {
 
   // the nodes of the changed copies
   const changed = {};
-  for (const [k, N] of [['seat', m.SeatNode], ['wait', m.WaitNode]]) {
+  for (const [k, N] of [['seat', m.SeatNode], ['wait', m.WaitNode], ['young', m.YoungNode]]) {
     if (!N) continue;
     const n = await N.create({ genesis: B.genesis, crypto: m.crypto.ed25519 });
     const out = { refused: null, headHeight: null };
@@ -199,11 +204,24 @@ export async function faberProbe(m) {
     const author = await m.crypto.ed25519.signer(H('erafaber-verify-faber-ceiling-author'));
     const q = [];
     for (let i = 0; i < CEILING_GRANTS.length; i++) q.push(await m.crypto.ed25519.signer(H('erafaber-verify-faber-ceiling:' + i)));
-    const genesis = m.chain.makeGenesis('erafaber-verify-faber-ceiling', author.pub, [m.faber.FABER], { chain: 2, day: 2, charter: 'The ceiling chain of the chain-box scenario.\n', grants: q.map((k, i) => ({ to: k.pub, amount: CEILING_GRANTS[i] })) });
+    const voter = await m.crypto.ed25519.signer(H('erafaber-verify-faber-ceiling-voter'));
+    const genesis = m.chain.makeGenesis('erafaber-verify-faber-ceiling', author.pub, [m.faber.FABER], { chain: 2, day: 2, charter: 'The ceiling chain of the chain-box scenario.\n' });
+    ceiling.genesisGrants = genesis.grants === undefined ? null : genesis.grants;
     const n = await m.Node.create({ genesis, signer: author, crypto: m.crypto.ed25519 });
     ceiling.genesisSupply = await n.supply();
+    const put = async (k, fields) => { const s = await n.submit(await m.chain.signOrder(k, n.genesisHash, await n.nextSeq(k.pub), fields)); if (!s.ok) throw new Error('the ceiling chain refused an order: ' + s.why + ' ' + (s.text || '')); };
+    // the voter, active by a first order (its starting amount in deposit), alone raises the starting amount by a vote of all (free: the World is young)
+    await put(voter, { kind: 'deposit', amount: m.faber.FIRST.start, from: 'locked' });
+    await n.author();
+    await put(voter, { kind: 'propose', size: 'amounts', amounts: { ...m.faber.FIRST, start: CEILING_START } });
+    await n.author();
+    const vote = (await n.proposalsBy(voter.pub))[0];
+    await put(voter, { kind: 'ballot', proposal: vote, choice: 'yes' });
+    for (let b = 0; b < CEILING_BLOCKS && (await n.amounts()).start !== CEILING_START; b++) await n.author();
+    ceiling.vote = { state: (await n.proposal(vote)).state, price: (await n.proposal(vote)).price, start: (await n.amounts()).start, height: n.head.height };
+    ceiling.beforeSupply = await n.supply();
     for (let i = 0; i < q.length; i++) {
-      const o = await m.chain.signOrder(q[i], n.genesisHash, await n.nextSeq(q[i].pub), { kind: 'deposit', amount: CEILING_GRANTS[i], from: 'free' });
+      const o = await m.chain.signOrder(q[i], n.genesisHash, await n.nextSeq(q[i].pub), { kind: 'deposit', amount: CEILING_GRANTS[i], from: 'locked' });
       const s = await n.submit(o);
       if (!s.ok) throw new Error('the ceiling chain refused a deposit: ' + s.why + ' ' + (s.text || ''));
     }
@@ -221,7 +239,7 @@ export async function faberProbe(m) {
     ms: Math.round(performance.now() - t0), scenarioMs, replayMs,
     head: r.head, heads: m.crypto.hash(r.heads.join('\n')), blocks: r.blocks,
     checks: r.checks.length, failed: r.checks.filter((c) => !c.ok).map((c) => ({ what: c.what, got: c.got, want: c.want })),
-    params: { ...B.a.params }, genesis: { day: B.genesis.day, chain: B.genesis.chain, grants: B.genesis.grants.map((g) => [who(g.to), g.amount]), seeds: B.genesis.seeds.map((s) => s.name) },
+    params: { ...B.a.params }, genesis: { day: B.genesis.day, chain: B.genesis.chain, grants: B.genesis.grants === undefined ? null : B.genesis.grants.map((g) => [who(g.to), g.amount]), seeds: B.genesis.seeds.map((s) => s.name) },
     roles, nodesAgree, series, replay: { refused: replayRefused, differs: replayDiffers, end: freshEnd }, late, changed, draw, ceiling,
     texts: texts.map((t) => m.crypto.hash(t)),
     blockTexts: texts,

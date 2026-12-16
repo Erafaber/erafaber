@@ -50,14 +50,18 @@
 // amounts}, replaces the amounts in force (~amounts) at its block like a rule; the names faber and
 // amounts are the chain's (334); a rule whose write reach could reach the currency's keys is refused
 // (335); and the start of a block pays back the withdrawals due at it (faber.js payBackDue), after the
-// votes and before the rules that run by themselves.
+// votes and before the rules that run by themselves. Delivery 6, second half: the price is nothing while
+// the free $FABER in existence is under `young`; amounts that come into force take out of the list of
+// validators those whose weight they make 0; the start of a block applies first the reviews decided in
+// the block before and ends the planted judgements whose day is over (review.js reviewStart).
 
 import { compile, declareReach, run, ENDING, LIMITS_V2, REASON_V2 } from './box.js';
 import { canon, parseCanon } from './canon.js';
 import { JUDGE, RULES } from './limits.js';
 import { CHAIN_REASON as R, ERAS, HIDDEN, SEED_OWNER, isLocalName, namesHidden, programId, fullName, parseName } from './registry.js';
-import { JKEY, VOID, delegateOf, held, proposalOf } from './judge.js';
+import { JKEY, VOID, delegateOf, held, proposalOf, leaveBelow } from './judge.js';
 import { Purse, amountsOf, amountsWrite, payBackDue, writesCurrency } from './faber.js';
+import { reviewStart } from './review.js';
 
 /**
  * The states of a vote of all; and VOID (judge.js): approved, but at its block the registry no longer
@@ -209,8 +213,8 @@ export function proposeAll(state, registry, o, ctx) {
   const n = num(state, JKEY.proposals) + 1, ends = h + P.vote;
   const rec = { author: o.signer, block: h, electorate: ctx.active, ends, name, no: 0, size: o.size, state: OPEN, yes: 0 };
   if (P.faber) {
-    // the price of a jury of three, destroyed; the ballots earn nothing
-    const purse = new Purse(state), price = amountsOf(state).seat * JUDGE.jury;
+    // the price of a jury of three (nothing while the World is young), destroyed; the ballots earn nothing
+    const purse = new Purse(state), A = amountsOf(state), price = purse.priceOf(A.seat * JUDGE.jury, A);
     if (!purse.pay(o.signer, price)) return refused(R.noFunds);
     writes.push(...purse.writes());
     rec.price = price;
@@ -299,7 +303,8 @@ export function blockStart(state, registry, params, h) {
           const was = read(state, AKEY.charter, null);
           writes.push([AKEY.charter, canon({ text: read(state, AKEY.text(v.n), ''), version: was === null ? 1 : was.version + 1 })]);
         } else if (rec.size === AMOUNTS) {
-          writes.push(amountsWrite(state, rec.amounts));
+          // and every validator whose weight the new smallest deposit makes 0 leaves the list (its seats stay)
+          writes.push(amountsWrite(state, rec.amounts), ...leaveBelow(state, rec.amounts));
         } else if (registry.ruleCheck(rec.id, rec.name) !== 0) {
           // the program is meanwhile under another name, in force, or retired: nothing to place (never a throw)
           rec.state = VOID;
@@ -316,8 +321,13 @@ export function blockStart(state, registry, params, h) {
     }
     state.apply([writeOpen(keep)]);
   }
-  // $FABER: the withdrawals due at this block, paid back
-  if (params.faber) { const w = payBackDue(state, h); if (w.length) state.apply(w); }
+  // $FABER: the reviews decided in the block before take effect, planted judgements a day old end; then
+  // the withdrawals due at this block are paid back (after the cuts, which reach what is asked back)
+  if (params.faber) {
+    reviewStart(state, registry, h);
+    const w = payBackDue(state, h);
+    if (w.length) state.apply(w);
+  }
   const active = num(state, AKEY.count);
   // the rules that run by themselves
   const ran = [];

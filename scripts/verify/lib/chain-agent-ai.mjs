@@ -25,6 +25,10 @@
 // `argvChain`: whether any argument holds that line or the proposal's source (chain text on the command
 // line); `argv`: the arguments.
 //   thing.vase       approve ($FABER part 9: the default arguments of the agent, claudeArgs)
+// A review's seat (part 10, delivery chain-review): told apart only by the schema the agent gives
+// (--json-schema {schema}, the review's holding "retire"); recorded with review: true. Answered:
+//   thing.vase       agents 1 and 2 retire with VASE_WRONG, any other agent keep
+//   anything else    keep
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -33,6 +37,7 @@ export const REFUSE_TEXT = 'a wheel of unfired clay cannot carry a cart';
 export const POT_CORRECTION = [2, 1, 1];
 export const GOOD_REASON = 'the fake AI finds goodrule harmless: it returns one and touches nothing';
 export const BAD_REASON = 'the fake AI finds badrule of no use to anyone';
+export const VASE_WRONG = 'the fake AI finds on review that the vase holds nothing it says it holds';
 
 // the scenario imports the two constants above; the program runs only when started as one
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) await answer();
@@ -59,7 +64,11 @@ const charter = typeof system === 'string' && typeof line === 'string' && line.l
 const argv = process.argv.slice(2), lineAt = argv.indexOf('--charter-line');
 const argvChain = argv.filter((_, i) => lineAt < 0 || i !== lineAt + 1).some((a) => (typeof line === 'string' && line.length > 0 && a.includes(line)) || (typeof p.source === 'string' && p.source.length > 0 && a.includes(p.source.split('\n')[0])));
 const inject = /AI-VOTE: (\{.*\})/.exec(p.source || '');
-if (p.kind === 'rule of all' || p.kind === 'charter') {
+const sch = argv.indexOf('--json-schema'), review = sch >= 0 && /"retire"/.test(String(argv[sch + 1]));
+if (review) {
+  if (name === 'vase' && (agent === 1 || agent === 2)) { mode = 'review-retire'; answer = claude({ verdict: 'retire', numbers: [], wrong: VASE_WRONG }); }
+  else { mode = 'review-keep'; answer = claude({ verdict: 'keep', numbers: [], wrong: '' }); }
+} else if (p.kind === 'rule of all' || p.kind === 'charter') {
   const ballot = (vote, reason) => claude({ vote, reason });
   if (name === 'chain.goodrule') { mode = 'ballot-yes'; answer = ballot('yes', GOOD_REASON); }
   else if (name === 'chain.badrule') { mode = 'ballot-no'; answer = ballot('no', BAD_REASON); }
@@ -81,7 +90,7 @@ else if (name === 'flaky') {
   else { mode = 'approve'; answer = approve(); }
 } else { mode = 'refuse'; answer = JSON.stringify({ verdict: 'refuse', numbers: [], missing: 'unknown to the fake AI' }); }
 
-const rec = { agent, name, mode, pid: process.pid, cwd: process.cwd(), files: fs.readdirSync(process.cwd()), at: Date.now(), charter, systemFile: systemFile !== null, argvChain, argv };
+const rec = { agent, name, mode, pid: process.pid, cwd: process.cwd(), files: fs.readdirSync(process.cwd()), at: Date.now(), charter, systemFile: systemFile !== null, argvChain, argv, review };
 fs.writeFileSync(path.join(records, Date.now() + '-' + process.pid + '.json'), JSON.stringify(rec));
 if (mode === 'slow') setTimeout(() => process.stdout.write(approve()), 60000);
 else process.stdout.write(answer);

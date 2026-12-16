@@ -41,12 +41,26 @@
 //   - a proposal pays `seat` for each seat drawn from its author's free amount, destroyed (336 when it
 //     cannot); its record keeps the price and the reward of a vote in force when it entered, and the
 //     judgement creates that reward, free, for each valid vote counted in it (votes later in the deciding
-//     block too), to the participant whose seat it is (never to a delegated key).
+//     block too), to the participant whose seat it is (never to a delegated key);
+//   - (delivery 6, second half) the price is nothing while the free $FABER in existence is under the amount
+//     `young`; a validator whose weight falls to 0 (a withdrawal asked, a cut, a smallest deposit raised by
+//     a vote) leaves the list of validators (its seats stay); the proposal that puts a thing in force is
+//     recorded as the judgement that stands for it (~stand), which a review judges (review.js); and when a
+//     jury is drawn and a proposal whose outcome a review confirmed exists, the draw's seed decides, 1 in
+//     `plant`, to give one juror a planted judgement as well: a copy of a confirmed proposal (plant()).
+//
+// THE RECORDS OF REVIEW (review.js writes most of them; here for both):
+//   ~stand/<id>                the proposal (or review) whose judgement put thing id in force as it stands
+//   ~rev/<name>                the review open on thing.<name>     ~revp/<participant>  its open reviews
+//   ~revn                      the reviews open in all             ~revat/<h>/<n>       review n takes effect at h
+//   ~conf/<k>                  {outcome, proposal}: the k-th proposal whose outcome a review confirmed
+//   ~confs, ~confof/<n>        how many; k of proposal n
+//   ~plants                    the planted judgements open [{ends, n}], by n (at most REVIEW.planted)
 
 import { compile, declareReach, ENDING, LIMITS_V2, REASON_V2 } from './box.js';
 import { canon, parseCanon } from './canon.js';
 import { hash } from './crypto.js';
-import { JUDGE } from './limits.js';
+import { JUDGE, REVIEW } from './limits.js';
 import { CHAIN_REASON as R, ERAS, SEED_OWNER, THING_OWNER, HOME_ONLY, isLocalName, namesHidden, parseName, programId, fullName } from './registry.js';
 import { Purse, FKEY, amountsOf, depositWeight, writesCurrency } from './faber.js';
 
@@ -63,6 +77,8 @@ export const moneyOf = (state, ctx) => (ctx && ctx.params && ctx.params.faber ? 
 
 /** The states of a proposal. */
 export const WAITING = 'waiting', APPROVED = 'approved', REFUSED = 'refused', VOID = 'void';
+/** A proposal or review its author cancelled (review.js cancel): it takes no vote, even in the block of its cancel. */
+export const CANCELLED = 'cancelled';
 export { HOME_ONLY };
 
 const pad = (n) => { let s = '' + n; while (s.length < 12) s = '0' + s; return s; };
@@ -77,6 +93,18 @@ export const JKEY = Object.freeze({
   waiting: (pub, n) => '~wait/' + pub + '/' + pad(n),
   waitingOf: (pub) => '~wait/' + pub + '/',
   draws: '~draws',
+});
+export const RKEY = Object.freeze({
+  stand: (id) => '~stand/' + id,
+  open: (name) => '~rev/' + name,
+  per: (pub) => '~revp/' + pub,
+  count: '~revn',
+  due: (h, n) => '~revat/' + pad(h) + '/' + pad(n),
+  dueOf: (h) => '~revat/' + pad(h) + '/',
+  conf: (k) => '~conf/' + pad(k),
+  confs: '~confs',
+  confOf: (n) => '~confof/' + pad(n),
+  plants: '~plants',
 });
 
 /** Thrown when an order needs the block's draw and the block has none (node.js refuses the block). */
@@ -192,10 +220,34 @@ export function eligible(state, exclude, money = null) {
   return { list, scanned };
 }
 
-const drawFuel = (scanned, money = null) => JUDGE_FUEL.draw + (money === null ? JUDGE_FUEL.drawPer : JUDGE_FUEL.drawPerDeposit) * scanned;
+export const drawFuel = (scanned, money = null) => JUDGE_FUEL.draw + (money === null ? JUDGE_FUEL.drawPer : JUDGE_FUEL.drawPerDeposit) * scanned;
+
+/**
+ * The writes that take out of the list of validators those of `pubs` who are enrolled and whose weight
+ * (purse.weight: after the purse's changes) is 0 now; their seats stay, and a later deposit enrols them again.
+ */
+export function leaveAtZero(state, purse, pubs, money) {
+  const gone = [...new Set(pubs)].filter((p) => state.get(JKEY.validator(p)) !== undefined && purse.weight(p, money) === 0).sort();
+  if (gone.length === 0) return [];
+  return [...gone.map((p) => [JKEY.validator(p), null]), count(JKEY.validators, num(state, JKEY.validators) - gone.length)];
+}
+
+/** The writes that take out of the list of validators every enrolled participant whose weight is 0 under `amounts` (a vote on the amounts in force). */
+export function leaveBelow(state, amounts) {
+  const gone = [];
+  let after = null;
+  for (;;) {
+    const batch = state.scan('~val/', after, 1024);
+    for (const k of batch) if (depositWeight(state, k.slice(5), amounts) === 0) gone.push(k);
+    if (batch.length < 1024) break;
+    after = batch[batch.length - 1];
+  }
+  if (gone.length === 0) return [];
+  return [...gone.map((k) => [k, null]), count(JKEY.validators, num(state, JKEY.validators) - gone.length)];
+}
 
 /** The seed of the next draw: from the block's draw and the count of draws (written). */
-function jurySeed(state, ctx, writes) {
+export function jurySeed(state, ctx, writes) {
   const base = ctx === null ? null : ctx.seed();
   if (base === null) throw new NoDraw();
   const n = num(state, JKEY.draws) + 1;
@@ -270,7 +322,8 @@ export function withdraw(state, o, ctx) {
   if (o.amount > purse.int(FKEY.deposit(p))) return refused(R.tooMuch);
   const wait = money.waitDays * ctx.params.day, due = ctx.height + (wait < 1 ? 1 : wait);
   purse.ask(p, o.amount, due);
-  return done({ amount: o.amount, due, weight: purse.weight(p, money) }, purse.writes());
+  // a weight of 0 leaves the list of validators (its seats stay; a later deposit enrols it again)
+  return done({ amount: o.amount, due, weight: purse.weight(p, money) }, [...purse.writes(), ...leaveAtZero(state, purse, [p], money)]);
 }
 
 /** revoke {}: the signer's delegated key signs nothing for it any more (and is a key like any other again). */
@@ -335,27 +388,62 @@ export function propose(state, registry, o, ctx) {
   const fuel = drawFuel(el.scanned, money);
   const numbers = o.numbers || [];
   const size = el.list.length >= JUDGE.jury ? JUDGE.jury : el.list.length === JUDGE.jury - 1 ? JUDGE.jury - 1 : 0;
-  const writes = [...registry.thingRecordWrites(id, o.era, d.reach, o.source), [JKEY.proposals, canon(n)]];
+  const writes = [...registry.thingRecordWrites(id, o.era, d.reach, o.source)];
   const rec = { author: o.signer, block: ctx.height, depends, era: o.era, id, jury: [], name: o.name, numbers, state: WAITING };
   if (money !== null) {
-    // the price of the seats drawn, destroyed; the judgement pays by the amounts in force now
-    const purse = new Purse(state), price = size * money.seat;
+    // the price of the seats drawn (nothing while the World is young), destroyed; the judgement pays by the amounts in force now
+    const purse = new Purse(state), price = purse.priceOf(size * money.seat, money);
     if (!purse.pay(o.signer, price)) return refused(R.noFunds, fuel);
     writes.push(...purse.writes());
     rec.price = price; rec.reward = money.vote;
   }
-  let jury = [];
+  let jury = [], last = n, planted = null, plantFuel = 0;
   if (size > 0) {
-    jury = drawSeats(el.list.length > size ? jurySeed(state, ctx, writes) : '', el.list, size, money !== null);
+    const seed = el.list.length > size ? jurySeed(state, ctx, writes) : null;
+    jury = drawSeats(seed === null ? '' : seed, el.list, size, money !== null);
     rec.jury = jury.map((v) => ({ drawn: ctx.height, validator: v }));
     for (const v of jury) writes.push([JKEY.waiting(v, n), canon(n)]);
     writes.push([JKEY.pending(o.signer), canon(waiting + 1)]);
+    if (money !== null && money.plant > 0) {
+      const p = plant(state, ctx, writes, seed, jury, n, money);
+      plantFuel = p.fuel; planted = p.planted;
+      if (planted !== null) last = planted.proposal;
+    }
   } else {
     rec.state = HOME_ONLY;
     writes.push(...registry.placeThing(id, o.name, o.signer, asRecord(numbers), true));
   }
-  writes.push([JKEY.proposal(n), canon(rec)]);
-  return done({ id, jury, name: fullName(THING_OWNER, o.name), proposal: n, state: rec.state }, writes, fuel);
+  writes.push([JKEY.proposal(n), canon(rec)], [JKEY.proposals, canon(last)]);
+  const result = { id, jury, name: fullName(THING_OWNER, o.name), proposal: n, state: rec.state };
+  if (planted !== null) result.planted = planted; // the node's read of the seats (seatEvents); the record is on the chain
+  return done(result, writes, fuel + plantFuel);
+}
+
+/**
+ * Planting (a chain with $FABER, `plant` above 0): when a jury is drawn for proposal n and a proposal whose
+ * outcome a review confirmed exists (~conf), the chance 1 in amounts.plant, from the draw's seed (or, when
+ * every eligible validator sits and nothing was drawn, a seed of its own), gives one of the jurors a
+ * planted judgement as well: a copy of a confirmed proposal chosen by the seed, numbered n + 1, waiting for
+ * that juror alone, which node.waiting() shows as any proposal. Never to the confirmed proposal's own
+ * author; at most REVIEW.planted open at once; it ends after a day unanswered (review.js). {fuel, planted:
+ * {proposal, validator} | null}.
+ */
+function plant(state, ctx, writes, seed, jury, n, money) {
+  const confs = num(state, RKEY.confs), t = state.get(RKEY.plants), open = t === undefined ? [] : parseCanon(t);
+  if (confs === 0 || open.length >= REVIEW.planted) return { fuel: 0, planted: null };
+  const s = seed === null ? jurySeed(state, ctx, writes) : seed;
+  if (uniform(s, 'plant', money.plant) !== 0) return { fuel: REVIEW.plantFuel, planted: null };
+  const c = parseCanon(state.get(RKEY.conf(uniform(s, 'plant-of', confs) + 1)));
+  const orig = proposalOf(state, c.proposal), validator = jury[uniform(s, 'plant-seat', jury.length)];
+  if (validator === orig.author) return { fuel: REVIEW.plantFuel, planted: null };
+  const m = n + 1, h = ctx.height;
+  const rec = {
+    author: orig.author, block: h, depends: orig.depends, ends: h + ctx.params.day, era: orig.era, id: orig.id,
+    jury: [{ drawn: h, validator }], name: orig.name, numbers: orig.numbers, outcome: c.outcome, planted: c.proposal,
+    reward: money.vote, shown: jury.length, state: WAITING,
+  };
+  writes.push([JKEY.proposal(m), canon(rec)], [JKEY.waiting(validator, m), canon(m)], [RKEY.plants, canon([...open, { ends: rec.ends, n: m }])]);
+  return { fuel: REVIEW.plantFuel, planted: { proposal: m, validator } };
 }
 
 /** approved, refused, or null (not yet): 2 of 3 as soon as two agree; a jury of two, both approve (one refusal refuses). */
@@ -403,7 +491,8 @@ export function vote(state, registry, o, ctx) {
   const rec = proposalOf(state, o.proposal);
   if (rec === null) return refused(R.noProposal);
   if (rec.size !== undefined) return refused(R.notAJury); // a vote of all (rules.js) takes ballots
-  if (rec.state !== WAITING && rec.decided !== ctx.height) return refused(R.decided);
+  // a vote later in the block of a decision still counts; never one in the block of a cancel
+  if (rec.state === CANCELLED || (rec.state !== WAITING && rec.decided !== ctx.height)) return refused(R.decided);
   if (voter === rec.author) return refused(R.ownProposal);
   const seat = rec.jury.find((s) => s.validator === voter);
   if (seat === undefined) return refused(R.notOnJury);
@@ -442,7 +531,11 @@ export function vote(state, registry, o, ctx) {
         rec.approved = approvedNumbers(rec);
         // the same program placed meanwhile by another proposal, or retired: nothing to place
         if (registry.thingCheck(rec.id, rec.name, rec.author) !== 0) rec.state = VOID;
-        else writes.push(...registry.placeThing(rec.id, rec.name, rec.author, asRecord(rec.approved), false));
+        else {
+          writes.push(...registry.placeThing(rec.id, rec.name, rec.author, asRecord(rec.approved), false));
+          // $FABER: this judgement stands for the thing in force, until a review keeps or changes it (review.js)
+          if (purse !== null) writes.push([RKEY.stand(rec.id), canon(o.proposal)]);
+        }
       }
     }
   }
@@ -460,13 +553,15 @@ export function replace(state, registry, o, ctx) {
   const rec = proposalOf(state, o.proposal);
   if (rec === null) return refused(R.noProposal);
   if (rec.size !== undefined) return refused(R.notAJury); // a vote of all has no jury
+  if (rec.planted !== undefined) return refused(R.planted); // one seat, ending by itself after a day
   if (rec.state !== WAITING) return refused(R.decided);
   // the day: the genesis's on a chain of version 2 (chain.js chainParams), JUDGE.day on version 1
   const day = ctx.params ? ctx.params.day : JUDGE.day;
   const due = rec.jury.filter((s) => s.vote === undefined && ctx.height - s.drawn >= day);
   if (due.length === 0) return refused(R.notADay);
   const money = moneyOf(state, ctx);
-  const el = eligible(state, new Set([rec.author, ...rec.jury.map((s) => s.validator)]), money);
+  // a review's jury draws neither the one who asked nor the thing's author
+  const el = eligible(state, new Set([rec.author, ...rec.jury.map((s) => s.validator), ...(rec.thingAuthor === undefined ? [] : [rec.thingAuthor])]), money);
   const fuel = drawFuel(el.scanned, money);
   if (el.list.length === 0) return refused(R.nobodyElse, fuel);
   const k = due.length < el.list.length ? due.length : el.list.length;
@@ -489,7 +584,10 @@ export function replace(state, registry, o, ctx) {
 /**
  * The proposals waiting for the vote of `pub`, or of the participant whose delegated key `pub`
  * is: [{proposal, for, author, name, id, era, source, reach, numbers, depends: [{name, id, source}],
- * drawn, jury}] (drawn: the block of the draw of this seat; jury: the number of seats).
+ * drawn, jury}] (drawn: the block of the draw of this seat; jury: the number of seats). A review's
+ * seat has review: true besides (its numbers: those in force, with their directions; author: the one who
+ * asked); a planted judgement has exactly the shape of a proposal (its jury: the seats of the draw that
+ * planted it).
  */
 export function waitingFor(state, registry, pub) {
   const who = delegateOf(state, pub) || pub;
@@ -501,12 +599,14 @@ export function waitingFor(state, registry, pub) {
       const n = parseCanon(state.get(k)), rec = proposalOf(state, n);
       const prog = registry.record(THING_OWNER, rec.id);
       const seat = rec.jury.find((s) => s.validator === who);
-      out.push({
+      const w = {
         proposal: n, for: who, author: rec.author, name: fullName(THING_OWNER, rec.name), id: rec.id, era: rec.era,
         source: prog.source, reach: prog.reach, numbers: rec.numbers,
         depends: rec.depends.map((x) => { const p = parseName(x.name); const r = registry.record(p.owner, x.id); return { name: x.name, id: x.id, source: r === null ? null : r.source }; }),
-        drawn: seat.drawn, jury: rec.jury.length,
-      });
+        drawn: seat.drawn, jury: rec.shown === undefined ? rec.jury.length : rec.shown,
+      };
+      if (rec.review === true) w.review = true;
+      out.push(w);
     }
     if (batch.length < 1024) break;
     after = batch[batch.length - 1];
@@ -524,7 +624,7 @@ export function proposalsOf(state, author) {
   let after = null;
   for (;;) {
     const batch = state.scan('~prop/', after, 1024);
-    for (const k of batch) if (parseCanon(state.get(k)).author === author) out.push(Number(k.slice(6)));
+    for (const k of batch) { const r = parseCanon(state.get(k)); if (r.author === author && r.planted === undefined) out.push(Number(k.slice(6))); } // a planted copy is no one's proposal
     if (batch.length < 1024) break;
     after = batch[batch.length - 1];
   }
@@ -554,9 +654,10 @@ export function seatsWaiting(state, pub) {
 export function seatEvents(o, r) {
   if (r.receipt.ending !== ENDING.ok) return [];
   if (o.kind === 'vote') return [[o.for !== undefined ? o.for : o.signer, 'voted']];
+  if (o.kind === 'review') return parseCanon(r.result).jury.map((v) => [v, 'drawn']);
   if ((o.kind !== 'propose' && o.kind !== 'replace') || o.size !== undefined) return []; // a vote of all has no seats
   const res = parseCanon(r.result);
-  if (o.kind === 'propose') return res.jury.map((v) => [v, 'drawn']);
+  if (o.kind === 'propose') return [...res.jury.map((v) => [v, 'drawn']), ...(res.planted ? [[res.planted.validator, 'drawn']] : [])];
   const out = [];
   for (const x of res.replaced) out.push([x.was, 'replaced'], [x.now, 'drawn']);
   return out;

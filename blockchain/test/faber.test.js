@@ -16,7 +16,7 @@ import { ed25519, hash } from '../src/crypto.js';
 import { canon } from '../src/canon.js';
 import { StateStore } from '../src/state-store.js';
 import { Registry } from '../src/registry.js';
-import { CHAIN, makeGenesis, genesisHash, orderShape, chainParams, maxOrderFuel, runOrder, readBlock, CHAIN_REASON as R } from '../src/chain.js';
+import { CHAIN, makeGenesis, genesisHash, genesisShape, orderShape, chainParams, maxOrderFuel, runOrder, readBlock, CHAIN_REASON as R } from '../src/chain.js';
 import { drawByDeposit, drawFrom, weightOf } from '../src/judge.js';
 import { FABER, FABER_NAME, FIRST, AMOUNT_BOUNDS, writesCurrency } from '../src/faber.js';
 import { LEDGER } from './chain-ledger.js';
@@ -31,10 +31,10 @@ const J = (v) => JSON.stringify(v);
 let proof = null;
 const theProof = async () => (proof = proof || await faberScenario(ed25519));
 
-/** A chain with $FABER of n participants (p0 granted `grant`), two nodes; FaberBench checks the invariant at every block. */
-async function smallChain(name, n, { grant = 1000, day = 2 } = {}) {
+/** A chain with $FABER of n participants (no grant: it starts young), two nodes; FaberBench checks the invariant at every block. */
+async function smallChain(name, n, { day = 2 } = {}) {
   const keys = await judgeKeys(ed25519, n, name);
-  const genesis = makeGenesis(name, keys.author.pub, [FABER], { chain: 2, day, charter: CHARTER, grants: [{ to: keys.people[0].pub, amount: grant }] });
+  const genesis = makeGenesis(name, keys.author.pub, [FABER], { chain: 2, day, charter: CHARTER });
   const a = await Node.create({ genesis, signer: keys.author }), b = await Node.create({ genesis });
   return new FaberBench(ed25519, keys, [a, b], new MemoryLink().join(a).join(b), genesis, null);
 }
@@ -48,27 +48,26 @@ test('the recorded scenario: three nodes on a chain with $FABER agree on every b
   assert.deepEqual([r.head.height, r.head.hash, r.head.state, hash(r.heads.join('\n'))], [record.height, record.hash, record.state, record.heads], 'the recorded head (faber-record.mjs)');
 });
 
-test('the genesis of a chain with $FABER: the seed faber on version 2, grants in its hash; refused on version 1, with another source, with a seed that writes its keys, grants without it', async () => {
+test('the genesis of a chain with $FABER: the seed faber on version 2, in its hash; refused on version 1, with another source, with a seed that writes its keys, with grants (the genesis grants nothing)', async () => {
   const author = await ed25519.signer('a'.repeat(64)), p = await ed25519.signer('b'.repeat(64));
   const g = (o = {}, seeds = [FABER]) => makeGenesis('g', author.pub, seeds, { chain: 2, charter: 'c', day: 2, ...o });
   assert.deepEqual([chainParams(g()).faber, chainParams(g({}, [LEDGER])).faber, chainParams(makeGenesis('g', author.pub, [LEDGER])).faber], [true, false, false]);
-  const hashes = new Set([g(), g({ grants: [{ to: p.pub, amount: 1 }] }), g({ grants: [{ to: p.pub, amount: 2 }] }), g({}, [FABER, LEDGER])].map(genesisHash));
-  assert.equal(hashes.size, 4, 'the grants and the seeds are in the hash');
-  assert.equal('grants' in g(), false, 'no grants: no field (one value, one text)');
+  const hashes = new Set([g(), g({}, [LEDGER]), g({}, [FABER, LEDGER])].map(genesisHash));
+  assert.equal(hashes.size, 3, 'the seeds are in the hash');
+  assert.equal('grants' in g(), false, 'no grants field');
   const bad = [
     () => makeGenesis('g', author.pub, [FABER]), // version 1
     () => g({}, [{ ...FABER, source: FABER.source + '// another\n' }]),
     () => g({}, [FABER, { ...LEDGER, reach: { read: [], write: ['chain/ledger/*', 'faber/*'] } }]),
     () => g({}, [FABER, { ...LEDGER, reach: { read: [], write: ['{input.who}/*'] } }]),
-    () => g({ grants: [{ to: p.pub, amount: 1 }] }, [LEDGER]),
-    () => g({ grants: [] }), () => g({ grants: [{ to: p.pub, amount: 0 }] }), () => g({ grants: [{ to: p.pub, amount: 1e9 + 1 }] }),
-    () => g({ grants: [{ to: p.pub, amount: 1 }, { to: p.pub, amount: 2 }] }), () => g({ grants: [{ to: 'x', amount: 1 }] }),
+    () => g({ grants: [{ to: p.pub, amount: 1 }] }), () => g({ grants: [{ to: p.pub, amount: 1 }] }, [LEDGER]), () => g({ grants: [] }),
   ];
   for (const f of bad) assert.throws(f, /the genesis/, String(f));
-  // block 0 creates the grants: the totals say so, and the invariant holds
-  const n = await Node.create({ genesis: g({ grants: [{ to: p.pub, amount: 250 }, { to: author.pub, amount: 50 }] }) });
-  assert.deepEqual(await n.supply(), { created: 300, destroyed: 0, total: 300, free: 300, locked: 0, deposit: 0 });
-  assert.deepEqual([(await n.balance(p.pub)).free, (await n.balance(p.pub)).started, invariant(n)], [250, false, '']);
+  assert.notEqual(genesisShape({ ...g(), grants: [{ amount: 1, to: p.pub }] }), '', 'a genesis read with grants is refused');
+  // block 0 creates nothing: the totals say so, and the invariant holds
+  const n = await Node.create({ genesis: g() });
+  assert.deepEqual(await n.supply(), { created: 0, destroyed: 0, cut: 0, total: 0, free: 0, locked: 0, deposit: 0 });
+  assert.deepEqual([(await n.balance(p.pub)).free, (await n.balance(p.pub)).started, invariant(n)], [0, false, '']);
   // a chain without $FABER has none of it
   const m = await Node.create({ genesis: g({}, [LEDGER]) });
   assert.deepEqual([await m.balance(p.pub), await m.supply(), await m.amounts()], [null, null, null]);
@@ -102,8 +101,7 @@ test('the currency\'s keys: only chain.faber writes them; a thing or a rule whos
     assert.equal(writesCurrency({ read: [], write: [p] }, owner), want, p + ' for ' + owner);
   }
   const B = await smallChain('erafaber-faber-keys', 5);
-  for (let i = 1; i <= 4; i++) await B.order(B.p(i), { kind: 'deposit', amount: 100, from: 'locked' });
-  await B.order(B.p(0), { kind: 'deposit', amount: 1, from: 'free' });
+  for (let i = 0; i <= 4; i++) await B.order(B.p(i), { kind: 'deposit', amount: 100, from: 'locked' });
   await B.block(); // 1: everyone active from block 2
   const t = (name, reach) => proposeThing({ name, source: 'fn main(x) { return "' + name + '"; }\n', reach });
   const rule = (name, reach = {}) => ({ kind: 'propose', size: 'rule', name, era: 2, source: 'fn main(x) { return "' + name + '"; }\n', ...(Object.keys(reach).length ? { reach } : {}) });
@@ -162,28 +160,33 @@ test('the draw by deposit through its seeds: splitting one deposit over three ke
 });
 
 test('a replacement draws by the same weights: the seats it gives are drawByDeposit of the block\'s seed over the others\' deposits', { timeout: 120000 }, async () => {
-  const B = await smallChain('erafaber-faber-replace', 8, { grant: 2000 });
-  const deposits = [0, 100, 100, 100, 1000, 400, 250, 120];
-  for (let i = 1; i < 8; i++) await B.order(B.p(i), { kind: 'deposit', amount: 100, from: 'locked' });
+  // weights of their own: the smallest deposit voted down to 10 (free: the World is young), then parts of the starting amounts
+  const B = await smallChain('erafaber-faber-replace', 8);
+  const deposits = [0, 100, 30, 55, 100, 70, 45, 20];
+  for (let i = 0; i < 8; i++) await B.order(B.p(i), { kind: 'deposit', amount: i === 0 ? 100 : deposits[i] - 1, from: 'locked' });
   await B.block(); // 1
-  for (const i of [4, 5, 6, 7]) await B.call(0, FABER_NAME, 'transfer', { to: B.pub(i), amount: deposits[i] - 100 });
+  await B.order(B.p(0), { kind: 'propose', size: 'amounts', amounts: { ...FIRST, deposit: 10 } });
   await B.block(); // 2
-  for (const i of [4, 5, 6, 7]) await B.order(B.p(i), { kind: 'deposit', amount: deposits[i] - 100, from: 'free' });
-  await B.block(); // 3
+  for (let i = 0; i < 8; i++) await B.order(B.p(i), { kind: 'ballot', proposal: 1, choice: 'yes' });
+  await B.block(); await B.block(); await B.block(); // 3: approved; 5: in force
+  assert.equal((await B.a.amounts()).deposit, 10);
+  for (let i = 1; i < 8; i++) await B.order(B.p(i), { kind: 'deposit', amount: 1, from: 'locked' });
+  await B.block(); // 6: each enrolled at its weight
+  assert.deepEqual(await Promise.all(deposits.map(async (d, i) => (await B.a.balance(B.pub(i))).weight)), [100, 100, 30, 55, 100, 70, 45, 20]);
   await B.order(B.p(0), proposeThing(small('cup', 'return 1;')));
-  await B.block(); // 4: a jury of three among seven
-  const jury = (await B.a.proposal(1)).jury.map((s) => s.validator);
+  await B.block(); // 7: a jury of three among seven
+  const jury = (await B.a.proposal(2)).jury.map((s) => s.validator);
   const voter = B.keys.people.find((p) => p.pub === jury[0]);
-  await B.order(voter, { kind: 'vote', proposal: 1, verdict: 'approve' });
-  await B.block(); await B.block(); // 5, 6: a day after the draw
-  await B.order(B.p(0), { kind: 'replace', proposal: 1 });
+  await B.order(voter, { kind: 'vote', proposal: 2, verdict: 'approve' });
+  await B.block(); await B.block(); // 8, 9: a day after the draw
+  await B.order(B.p(0), { kind: 'replace', proposal: 2 });
   const before = Number(B.a.read('~draws'));
-  const r = await B.block(); // 7
+  const r = await B.block(); // 10
   assert.deepEqual(r.reasons, [0]);
   assert.ok(r.draw, 'four others for two seats: drawn');
   const others = (await eligibleOthers(B, [B.pub(0), ...jury]));
   const seed = hash('erafaber-chain-jury:v1\n' + r.block.draw + '\n' + (before + 1));
-  const now = (await B.a.proposal(1)).jury.map((s) => s.validator);
+  const now = (await B.a.proposal(2)).jury.map((s) => s.validator);
   assert.deepEqual(now.slice(1), drawByDeposit(seed, others, 2), 'the same function, the same weights');
   assert.deepEqual(B.checks.filter((c) => !c.ok), []);
 });
@@ -234,13 +237,13 @@ test('the starting amount is applied before its first order runs, and taken back
   assert.deepEqual([v.receipt.reason, v.undo, st.digest()], [R.votesOnly, undefined, before]);
 });
 
-test('the amounts changed by a vote of all come into force at their block; the price of a vote of all is paid by its author and its ballots earn nothing; NEW_AMOUNTS is in bounds', async () => {
+test('the amounts changed by a vote of all come into force at their block; its ballots earn nothing; NEW_AMOUNTS is in bounds', async () => {
   const p = await theProof();
   const a = p.bench.a;
   assert.deepEqual(await a.amounts(), { ...NEW_AMOUNTS, version: 1 });
-  assert.deepEqual([(await a.proposal(5)).state, (await a.proposal(5)).size, (await a.proposal(6)).state], ['in force', 'amounts', 'in force']);
+  assert.deepEqual([(await a.proposal(4)).state, (await a.proposal(4)).size, (await a.proposal(5)).state], ['in force', 'amounts', 'in force']);
   assert.equal(orderShape({ kind: 'propose', size: 'amounts', amounts: NEW_AMOUNTS, signer: 'b'.repeat(64), seq: 1, sig: 'c'.repeat(128) }, 2, true), '');
-  // the ballots of #5 and #6: on the chain, and the participants' free amounts the same before and after their block
-  const t16 = readBlock(a.blockText(16)).block;
+  // the ballots of #4 and #5: on the chain, and the participants' free amounts the same before and after their block
+  const t16 = readBlock(a.blockText(13)).block;
   assert.deepEqual([t16.orders.length, t16.orders.every((o) => o.kind === 'ballot'), t16.receipts.every((x) => x.reason === 0)], [14, true, true]);
 });

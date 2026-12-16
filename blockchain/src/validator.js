@@ -7,7 +7,9 @@
 //   await runValidator(node, signer, judge)  -> [{proposal, ok, why?, text?, hash?}] one for every
 //                                               proposal judged to a vote, or whose judge failed
 //     signer: {pub, sign} (crypto.js): the validator's own key, or the key it delegated its votes to
-//     judge(proposal) -> a vote, or null (no vote now: asked again next time):
+//     judge(proposal) -> a vote, or null (no vote now: asked again next time); for a review's seat
+//       (proposal.review: true) {verdict: 'keep'} | {verdict: 'correct', numbers} | {verdict: 'retire',
+//       wrong: 'what is wrong'}; otherwise:
 //       {verdict: 'approve'} | {verdict: 'correct', numbers: [{name, value}]} |
 //       {verdict: 'refuse', missing: 'what is missing'}
 //     proposal: what node.waiting() gives (source, reach, numbers and their directions, depends with
@@ -32,9 +34,11 @@ const own = (v, k) => Object.prototype.hasOwnProperty.call(v, k);
  */
 export function voteFields(p, v, pub) {
   if (v === null || typeof v !== 'object' || Array.isArray(v)) return { why: 'a vote is a record' };
+  // a review's seat (p.review): keep, correct, or retire with `wrong`, the text of what is wrong
+  const review = p.review === true, yes = review ? 'keep' : 'approve', no = review ? 'retire' : 'refuse', said = review ? 'wrong' : 'missing';
   const fields = { kind: 'vote', proposal: p.proposal, verdict: v.verdict };
-  const numbers = own(v, 'numbers') ? v.numbers : undefined, missing = own(v, 'missing') ? v.missing : undefined;
-  if (v.verdict === 'approve') {
+  const numbers = own(v, 'numbers') ? v.numbers : undefined, missing = own(v, said) ? v[said] : undefined;
+  if (v.verdict === yes) {
     if (numbers !== undefined || missing !== undefined) return { why: 'an approval carries no numbers and no text' };
   } else if (v.verdict === 'correct') {
     if (missing !== undefined) return { why: 'a correction carries no text' };
@@ -43,11 +47,11 @@ export function voteFields(p, v, pub) {
     const declared = new Set((p.numbers || []).map((d) => d.name));
     for (const c of numbers) if (!declared.has(c.name)) return { why: 'a correction names only numbers the proposal declares: ' + JSON.stringify(c.name).slice(0, 80) };
     fields.numbers = numbers.map((c) => ({ name: c.name, value: c.value }));
-  } else if (v.verdict === 'refuse') {
+  } else if (v.verdict === no) {
     if (numbers !== undefined) return { why: 'a refusal carries no numbers' };
-    if (typeof missing !== 'string' || missing.length < 1 || missing.length > JUDGE.text) return { why: 'a refusal says what is missing in 1 to ' + JUDGE.text + ' characters' };
-    fields.missing = missing;
-  } else return { why: 'a verdict is approve, correct or refuse' };
+    if (typeof missing !== 'string' || missing.length < 1 || missing.length > JUDGE.text) return { why: 'a refusal says what is ' + said + ' in 1 to ' + JUDGE.text + ' characters' };
+    fields[said] = missing;
+  } else return { why: review ? 'a review\'s verdict is keep, correct or retire' : 'a verdict is approve, correct or refuse' };
   if (p.for !== pub) fields.for = p.for;
   return { fields };
 }

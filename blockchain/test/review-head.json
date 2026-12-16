@@ -1,0 +1,7 @@
+{
+ "height": 46,
+ "hash": "50a81a54e0596e54102b5b84f01f2bddd45aa31c081071b07a5ad4086333bb3a",
+ "state": "94c476e7dcf57f7c25e938ceffffea825a334b32266f242d494d4a9fdd8274d0",
+ "heads": "e233342339164de6623858db315014b29ba10bc94904925c1fece2d96443491b",
+ "note": "the head of review-scenario.js, and the hash of the heads of the blocks the three nodes ran: the same in Node, Chromium and Firefox"
+}

@@ -19,7 +19,7 @@ import { Node, MemoryStorage } from '../src/node.js';
 import { signOrder, CHAIN_REASON as R } from '../src/chain.js';
 import { JUDGE } from '../src/limits.js';
 import { runValidator, voteFields } from '../src/validator.js';
-import { VOTE_SCHEMA, BALLOT_SCHEMA, REASON_MAX, systemPrompt, userPrompt, judgedData, answerOf, readAnswer, ballotPrompt, ballotData, readBallot, questionOf } from '../agent/prompt.js';
+import { VOTE_SCHEMA, BALLOT_SCHEMA, REVIEW_SCHEMA, REASON_MAX, systemPrompt, userPrompt, judgedData, answerOf, readAnswer, ballotPrompt, ballotData, readBallot, questionOf, reviewPrompt, readReview } from '../agent/prompt.js';
 import { onSignals } from '../agent/index.js';
 import { ballotFields } from '../src/validator.js';
 import { charterText } from '../agent/link.js';
@@ -693,20 +693,28 @@ test('a declared number named __proto__ is placed like any other and read by num
 
 // ---------------------------------------------------------------- the demo and the boundary
 
-test('the demo: a chain in memory with $FABER, four lands, three agents judge a clay pot; deposits, the price paid, each vote rewarded, the balances and the outcome printed', { timeout: 120000 }, async () => {
+test('the demo: a chain in memory with $FABER and no grant, four lands, three agents judge a clay pot for free (the World young), vote new amounts, and retire the pot on review: the refund, the cuts each agent speaks of, the balances printed', { timeout: 120000 }, async () => {
   const lines = [];
   const r = await runDemo({ out: (l) => lines.push(l) });
+  const all = lines.join('\n');
   assert.equal(r.state, 'approved');
   assert.deepEqual(r.approved, [{ name: 'capacity', value: 11 }]);
   assert.equal(lines.filter((l) => /^ {2}land [123] votes (approve|correct capacity = \d+)$/.test(l)).length, 3);
-  assert.ok(lines.some((l) => /^outcome: approved \(capacity 11\); thing.pot is in force, and its view in the box reads \{"capacity":11\}$/.test(l)), lines.join('\n'));
-  assert.ok(r.statuses.every((s) => s.judged === 1 && s.voted === 1));
-  assert.ok(lines.some((l) => /land 0 paid 30 \$FABER \(destroyed\), each vote will earn 10$/.test(l)), lines.join('\n'));
-  // land 0: granted 100, paid 30, its starting amount locked; lands 1..3: 100 in deposit, 10 earned each
-  assert.deepEqual(r.balances.map((b) => [b.free, b.locked, b.deposit]), [[70, 100, 0], [10, 0, 100], [10, 0, 100], [10, 0, 100]]);
-  assert.deepEqual(r.supply, { created: 530, destroyed: 30, total: 500, free: 100, locked: 100, deposit: 300 });
-  assert.ok(lines.some((l) => l === '  $FABER created 530, destroyed 30, in existence 500 = free 100 + locked 100 + deposits 300'), lines.join('\n'));
-  assert.ok(r.statuses.every((s) => s.faber.earned === 10 && s.faber.toFree === 9 && s.faber.deposit === 100 && s.faber.drawn === true), J(r.statuses.map((s) => s.faber)));
+  assert.ok(lines.some((l) => /^outcome: approved \(capacity 11\); thing.pot is in force, and its view in the box reads \{"capacity":11\}$/.test(l)), all);
+  assert.ok(lines.some((l) => /it costs land 0 0 \$FABER: the World is young \(free \$FABER in existence 0, under 1000\); each vote will earn 10$/.test(l)), all);
+  // after the judgement: the rewards the only free $FABER
+  assert.deepEqual(r.afterJudgement.balances.map((b) => [b.free, b.locked, b.deposit]), [[0, 0, 100], [10, 0, 100], [10, 0, 100], [10, 0, 100]]);
+  assert.deepEqual(r.afterJudgement.supply, { created: 430, destroyed: 0, cut: 0, total: 430, free: 30, locked: 0, deposit: 400 });
+  // the review: two retire, the price back, the three approving votes cut 20 each
+  assert.deepEqual([r.review.state, r.review.price, r.review.cuts, r.review.jury.map((s) => s.vote.verdict), r.called.reason], ['retired', 10, 3, ['retire', 'retire'], 217]);
+  assert.equal(lines.filter((l) => /^ {2}land [23] votes retire: /.test(l)).length, 2, all);
+  assert.equal(lines.filter((l) => /^ {2}\[agent of land [123]\] erafaber validator: the land's deposit was cut: its vote on proposal 1 \(found by review 3\) was found wrong, 20 \$FABER taken; the deposit is now 80, 20 \$FABER lost in all$/.test(l)).length, 3, all);
+  assert.ok(lines.some((l) => /^outcome of the review: retired, at the start of block \d+$/.test(l)), all);
+  assert.deepEqual(r.balances.map((b) => [b.free, b.locked, b.deposit, b.cuts, b.lost]), [[0, 0, 100, 0, 0], [10, 0, 80, 1, 20], [20, 0, 80, 1, 20], [20, 0, 80, 1, 20]]);
+  assert.deepEqual(r.supply, { created: 460, destroyed: 10, cut: 60, total: 390, free: 50, locked: 0, deposit: 340 });
+  assert.ok(lines.some((l) => l === '  $FABER created 460, destroyed 10, cut 60, in existence 390 = free 50 + locked 0 + deposits 340'), all);
+  assert.deepEqual(r.participation.map((p) => p.cuts.count), [0, 1, 1, 1]);
+  assert.ok(r.statuses.every((s) => s.faber.cuts === 1 && s.faber.lost === 20 && s.faber.deposit === 80 && s.faber.drawn === false), J(r.statuses.map((s) => s.faber)));
 });
 
 test('on a chain with $FABER the agent\'s status shows the land\'s free, locked and deposited $FABER, what it earned since the agent started and the judgements still missing; a deposit below the smallest is said once', { timeout: 120000 }, async (t) => {
@@ -714,7 +722,7 @@ test('on a chain with $FABER the agent\'s status shows the land\'s free, locked 
   const author = await ed25519.signer(hash('erafaber-agent-faber-author'));
   const lands = [];
   for (let i = 0; i < 4; i++) lands.push(await ed25519.signer(hash('erafaber-agent-faber-land:' + i)));
-  const chain = await MemoryChain.create({ name: 'erafaber-agent-faber', author, faber: true, day: 2, grants: [{ to: lands[0].pub, amount: 200 }] });
+  const chain = await MemoryChain.create({ name: 'erafaber-agent-faber', author, faber: true, day: 2 });
   const gh = chain.node.genesisHash;
   const send = async (signer, fields) => { const r = await chain.send(await signOrder(signer, gh, await chain.node.nextSeq(signer.pub), fields)); assert.ok(r.ok, J(r)); };
   await send(lands[1], { kind: 'deposit', amount: 100, from: 'locked' });
@@ -732,16 +740,16 @@ test('on a chain with $FABER the agent\'s status shows the land\'s free, locked 
   logs.length = 0;
   await chain.block();
   const [a1, a3] = agents;
-  assert.deepEqual(a3.status().faber, { free: 0, locked: 40, deposit: 60, withdrawing: 0, earned: 0, toFree: 10, smallest: 100, weight: 0, drawn: false });
+  assert.deepEqual(a3.status().faber, { free: 0, locked: 40, deposit: 60, withdrawing: 0, earned: 0, toFree: 10, smallest: 100, weight: 0, drawn: false, cuts: 0, lost: 0 });
   assert.deepEqual(logs.map(([i, l]) => [i, /below the smallest deposit \(100\): the land is not drawn/.test(l)]), [[3, true]], 'said once, by the agent of land 3');
   await send(lands[0], thing('cup', 'return 1;'));
-  await chain.block(); // a jury of two (lands 1 and 2: land 3 weighs nothing), 20 paid; land 1's agent votes
+  await chain.block(); // a jury of two (lands 1 and 2: land 3 weighs nothing), free (the World is young); land 1's agent votes
   await send(lands[2], { kind: 'vote', proposal: 1, verdict: 'approve' });
   await chain.block(); // decided: 10 each
   await chain.block();
   const p = await chain.node.proposal(1);
-  assert.deepEqual([p.state, p.price, p.jury.map((s) => s.validator).sort()], ['approved', 20, [lands[1].pub, lands[2].pub].sort()]);
-  assert.deepEqual(a1.status().faber, { free: 10, locked: 0, deposit: 100, withdrawing: 0, earned: 10, toFree: 9, smallest: 100, weight: 100, drawn: true });
+  assert.deepEqual([p.state, p.price, p.jury.map((s) => s.validator).sort()], ['approved', 0, [lands[1].pub, lands[2].pub].sort()]);
+  assert.deepEqual(a1.status().faber, { free: 10, locked: 0, deposit: 100, withdrawing: 0, earned: 10, toFree: 9, smallest: 100, weight: 100, drawn: true, cuts: 0, lost: 0 });
   assert.equal(logs.filter(([i]) => i === 3).length, 1, 'the low deposit is said once, not at every block');
   const l1 = statusLines(a1.status()), l3 = statusLines(a3.status());
   assert.ok(l1.includes('$FABER of the land: free 10, locked 0, deposit 100; earned 10 since the validator started; 9 judgement(s) still to free the starting amount'), l1.join('\n'));
@@ -751,6 +759,75 @@ test('on a chain with $FABER the agent\'s status shows the land\'s free, locked 
   await chain.block();
   assert.deepEqual([a3.status().faber.weight, a3.status().faber.drawn, a3.status().enrolled, logs.filter(([i]) => i === 3).length], [100, true, true, 1]);
   assert.ok(!statusLines(a3.status())[0].includes('below the smallest'));
+  for (const a of agents) await a.stop();
+});
+
+// ---------------------------------------------------------------- review, the cut and planted judgements (delivery 6, second half)
+
+const REVIEW_PROMPT_SHA = '5054ba91a0700353f6d758548e754529d82f5906f758bc944b8353539eae51d7'; // recorded once, as the others
+
+test('the question of a review: fixed bytes for a fixed thing, the thing as the same data as a proposal\'s; only {verdict: keep | correct | retire, numbers, wrong} is a review\'s vote; a planted judgement, shaped as a proposal, gets the proposal\'s question', () => {
+  const R_P = { ...FIXED, review: true };
+  const q = reviewPrompt(R_P);
+  assert.equal(sha(q), REVIEW_PROMPT_SHA);
+  const l = q.split('\n'), data = JSON.parse(l.slice(l.findIndex((x) => / BEGIN -+$/.test(x)) + 1, l.findIndex((x) => / END -+$/.test(x))).join('\n'));
+  assert.deepEqual(data, judgedData(FIXED), 'the same data as a proposal\'s: never its author, number or jury');
+  assert.equal(reviewPrompt({ ...R_P, proposal: 99, author: 'f'.repeat(64), drawn: 1, jury: 2 }), q);
+  assert.deepEqual([questionOf(R_P).user, questionOf(R_P).schema], [q, REVIEW_SCHEMA]);
+  assert.deepEqual([questionOf(FIXED).user, questionOf(FIXED).schema], [userPrompt(FIXED), VOTE_SCHEMA], 'anything without review: true is asked as a proposal (a planted copy too)');
+  const ok = [
+    [{ verdict: 'keep', numbers: [], wrong: '' }, { verdict: 'keep' }],
+    [{ verdict: 'correct', numbers: [{ name: 'capacity', value: 9 }], wrong: '' }, { verdict: 'correct', numbers: [{ name: 'capacity', value: 9 }] }],
+    [{ verdict: 'retire', numbers: [], wrong: 'it leaks' }, { verdict: 'retire', wrong: 'it leaks' }],
+  ];
+  for (const [a, want] of ok) assert.deepEqual(readReview(a, R_P), want, J(a));
+  for (const bad of [{ verdict: 'approve', numbers: [], wrong: '' }, { verdict: 'refuse', numbers: [], wrong: 'x' }, { verdict: 'retire', numbers: [], wrong: '' }, { verdict: 'retire', numbers: [], wrong: '  ' },
+    { verdict: 'keep', numbers: [{ name: 'capacity', value: 1 }], wrong: '' }, { verdict: 'correct', numbers: [{ name: 'colour', value: 1 }], wrong: '' }, { verdict: 'keep', numbers: [], wrong: '', missing: '' },
+    { verdict: 'retire', numbers: [], wrong: 'x'.repeat(JUDGE.text + 1) }, null, []]) assert.equal(readReview(bad, R_P), null, J(bad));
+  assert.deepEqual(voteFields(R_P, { verdict: 'retire', wrong: 'it leaks' }, 'e'.repeat(64)).fields, { kind: 'vote', proposal: 7, verdict: 'retire', wrong: 'it leaks', for: 'a'.repeat(64) });
+  assert.deepEqual(voteFields(R_P, { verdict: 'keep' }, 'a'.repeat(64)).fields, { kind: 'vote', proposal: 7, verdict: 'keep' });
+  assert.ok(voteFields(R_P, { verdict: 'approve' }, 'a'.repeat(64)).why, 'a proposal\'s verdict on a review');
+  assert.ok(voteFields(FIXED, { verdict: 'retire', wrong: 'x' }, 'a'.repeat(64)).why, 'a review\'s verdict on a proposal');
+});
+
+test('on a chain with $FABER the agents judge a review\'s seat with the review\'s question; when the review finds the land\'s vote wrong, its agent says one line, the status shows the cut, and a restart says nothing again', { timeout: 120000 }, async (t) => {
+  const root = scratch(t);
+  const author = await ed25519.signer(hash('erafaber-agent-review-author'));
+  const lands = [];
+  for (let i = 0; i < 4; i++) lands.push(await ed25519.signer(hash('erafaber-agent-review-land:' + i)));
+  const chain = await MemoryChain.create({ name: 'erafaber-agent-review', author, faber: true, day: 2 });
+  const gh = chain.node.genesisHash;
+  const send = async (signer, fields) => { const r = await chain.send(await signOrder(signer, gh, await chain.node.nextSeq(signer.pub), fields)); assert.ok(r.ok, J(r)); };
+  for (let i = 1; i <= 3; i++) await send(lands[i], { kind: 'deposit', amount: 100, from: 'locked' });
+  await chain.block();
+  const logs = [], agents = [], seen = [];
+  const judge = (i) => (p) => { seen.push([i, p.proposal, p.review === true, Object.keys(p).sort().join(',')]); return p.review ? { verdict: 'retire', wrong: 'a cup of nothing' } : { verdict: 'approve' }; };
+  const start = async (i) => Agent.start({ dir: path.join(root, 'land' + i), link: chain.link(), judge: judge(i), log: (l) => logs.push([i, l]) });
+  for (let i = 1; i <= 3; i++) { fs.mkdirSync(path.join(root, 'land' + i), { mode: 0o700 }); writeSettings(path.join(root, 'land' + i), { land: lands[i].pub }); agents.push(await start(i)); }
+  for (let i = 1; i <= 3; i++) await chain.send(await signDelegation(lands[i], agents[i - 1].request));
+  await chain.block();
+  logs.length = 0;
+  await send(lands[0], thing('cup', 'return 1;'));
+  await chain.block(); await chain.block(); // proposed; approved by the three agents
+  assert.equal((await chain.node.proposal(1)).state, 'approved');
+  await send(lands[0], { kind: 'review', program: 'thing.cup' });
+  await chain.block(); await chain.block(); await chain.block(); // asked; retired by the three; in effect
+  const r = await chain.node.proposal(2);
+  assert.deepEqual([r.review, r.state, r.jury.map((s) => s.vote.verdict), r.jury.every((s) => s.vote.by !== undefined)], [true, 'retired', ['retire', 'retire', 'retire'], true], 'voted by the agents\' keys');
+  assert.deepEqual(seen.filter((x) => x[1] === 2).map((x) => x[2]), [true, true, true], 'the judge was given the review\'s seat as one');
+  const cut = logs.filter(([, l]) => /deposit was cut/.test(l));
+  assert.deepEqual(cut.map(([i, l]) => [i, l]), [1, 2, 3].map((i) => [i, 'erafaber validator: the land\'s deposit was cut: its vote on proposal 1 (found by review 2) was found wrong, 20 $FABER taken; the deposit is now 80, 20 $FABER lost in all']));
+  for (const a of agents) assert.deepEqual([a.status().faber.cuts, a.status().faber.lost, a.status().faber.drawn], [1, 20, false]);
+  assert.ok(statusLines(agents[0].status()).some((l) => l.endsWith('; 1 vote(s) found wrong and cut, 20 $FABER taken from the deposit')), statusLines(agents[0].status()).join('\n'));
+  assert.deepEqual((await chain.node.participation(lands[1].pub)).cuts, { count: 1, amount: 20, last: { amount: 20, block: 7, by: 2, proposal: 1 } });
+  await chain.block();
+  assert.equal(logs.filter(([, l]) => /deposit was cut/.test(l)).length, 3, 'once a cut, not at every block');
+  // a restart on the same directory does not say it again
+  await agents[0].stop();
+  logs.length = 0;
+  agents[0] = await start(1);
+  await chain.block();
+  assert.deepEqual(logs.filter(([, l]) => /deposit was cut/.test(l)), []);
   for (const a of agents) await a.stop();
 });
 

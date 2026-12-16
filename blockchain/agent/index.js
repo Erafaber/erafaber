@@ -33,7 +33,7 @@ export function statusLines(s) {
     'judged ' + s.judged + ', failures ' + s.failures + ', given up ' + s.gaveUp + ', votes refused by the chain ' + s.refusedByChain + ', skipped by the daily limit ' + s.skippedByLimit,
     'today ' + s.today.used + ' of ' + s.today.limit + ' judgements',
   ];
-  if (f !== null) out.push('$FABER of the land: free ' + f.free + ', locked ' + f.locked + ', deposit ' + f.deposit + (f.withdrawing ? ' (' + f.withdrawing + ' of it asked back)' : '') + '; earned ' + f.earned + ' since the validator started; ' + (f.toFree > 0 ? f.toFree + ' judgement(s) still to free the starting amount' : 'the starting amount is free'));
+  if (f !== null) out.push('$FABER of the land: free ' + f.free + ', locked ' + f.locked + ', deposit ' + f.deposit + (f.withdrawing ? ' (' + f.withdrawing + ' of it asked back)' : '') + '; earned ' + f.earned + ' since the validator started; ' + (f.toFree > 0 ? f.toFree + ' judgement(s) still to free the starting amount' : 'the starting amount is free') + (f.cuts ? '; ' + f.cuts + ' vote(s) found wrong and cut, ' + f.lost + ' $FABER taken from the deposit' : ''));
   if (s.ballots || s.ballotsWaiting) out.push('votes of all: ' + (s.ballots || 0) + ' ballot(s) sent, ' + (s.ballotsWaiting || 0) + ' waiting' + (s.reasons && s.reasons.length ? '; the last: ' + s.reasons[s.reasons.length - 1].choice + ' on ' + s.reasons[s.reasons.length - 1].name + ', "' + String(s.reasons[s.reasons.length - 1].reason).slice(0, 120) + '"' : ''));
   if (s.unsent > 0) out.push(s.unsent + ' vote(s) signed and waiting to reach the chain (sent again at every pass)');
   if (s.lastError) out.push('last error: ' + s.lastError.text);

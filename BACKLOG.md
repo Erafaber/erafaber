@@ -947,23 +947,56 @@ first entry. The test World keeps this fault until then.
   other weight is at most twice a key's (2,000 at the ceiling), that key holds a seat in every draw and a person
   splitting it could hold more. Only with few validators. Fix, if it matters: a ceiling that follows the total weight
   (at most a k-th of it), so that no key is ever certain.
-- **No bound on everything a genesis grants beyond 64 x 1e9 (`faber.js` `grantsShape`)**, nor on `created` over a
-  long chain (a vote creates at most 1e6; 9e15 is reached after 9e9 votes). Fix, with the World's genesis (delivery
-  9): choose its grant; check the totals stay safe integers.
+- **No bound on `created` over a long chain (`faber.js` `~fabt`).** A vote creates at most 1e6; 9e15 is reached after
+  9e9 votes. Fix, with the World's genesis (delivery 9): check the totals stay safe integers.
 - **The agent's "earned" restarts with the process (`blockchain/agent/agent.js` `#money`).** It counts from what the
   land had earned when this process first saw it; the status file does not keep it. Fix, if wanted: keep the base in
   status.json.
 
+## Blockchain: review (`blockchain/`, delivery `chain-review`)
+
+- **The start of a block does review's work unmetered (`src/review.js` `reviewStart`, `judge.js` `leaveBelow`).** The
+  reviews decided in the block before (at most REVIEW.open, 64) take effect, each reading the record it judges and its
+  jury; planted judgements end (at most 16); and amounts that come into force scan every validator (at most 65,536) to
+  take off those at weight 0. Bounded, as the other work at a block's start (the items of `chain-rules` and
+  `chain-faber`). Fix with them.
+- **Free reviews create $FABER while the World is young (`review.js` `review`).** A review asked while the free $FABER
+  in existence is under `young` costs nothing, and its jury earns 10 a vote as a free proposal's does; so does a planted
+  judgement answered right. A group of players could ask reviews of each other's things only to mint rewards until
+  `young` is reached. The cap is `young` itself (then every review is paid). Fix, if it matters: a lower first `young`,
+  or no reward for a review that keeps the thing unchanged while young.
+- **A review whose thing was replaced meanwhile (`review.js` `conclude`).** If another proposal approves a new version
+  of the thing while its review is open, the review still concludes on the version it reviewed: its cuts and refund
+  happen, its effect on the registry is skipped (the version is retired already). Never seen in play; tested by nothing.
+- **A split jury of two judges nothing (`review.js` `reviewDecision`, STAYS).** One keep and one retire leaves the
+  thing as it is, cuts nobody and confirms nothing, and the judgement that stands for the thing stays the earlier one:
+  a later review judges the same votes again. Settled so (the task left it open); to look at again if juries of two
+  are common.
+- **Planting needs no draw of its own seed (`judge.js` `plant`).** When every eligible validator sits (no draw), the
+  planting's chance takes a seed of its own from the block's draw; the block's author, who chooses which orders a
+  block holds, has the same power over it as over a draw (accepted for now with the draw's).
+- **Deposits keep the World young (`src/faber.js` `Purse.priceOf`).** `young` is tested against the free $FABER only,
+  and a deposit from free lowers it: a holder can deposit to bring it under `young`, propose or review for nothing, and
+  have the deposit back after `waitDays`; validators that deposit their rewards keep proposals free for ever, each
+  still creating its rewards (the recorded scenario does it at block 6). Follows DESIGN.md's wording. Fix: the
+  maintainer decides what the threshold measures (the $FABER created by rewards less destroyed and cut, or free plus
+  deposited less the starting amounts); until then it adds to the item above.
+- **A review never decided never ends (`src/review.js` `review`, `cancel`).** Only its asker may cancel it; a jury of
+  two with one silent juror and nobody to replace it (324) keeps the thing's one review place (343) and one of the 64
+  for ever, so an author can shield its own thing with a second key as the asker. Planted judgements end after a day
+  and votes of all after three; a review does not. Fix: after N days let anyone cancel it, or end it at a block's start
+  as a planted judgement ends; settle its price, say it in CONTRACT.md, add the case to the proof.
+- **A planted judgement keeps the outcome confirmed when it was planted (`src/judge.js` `plant`, `review.js`
+  `votePlanted`).** If a later review flips the confirmation while the copy is open (kept by R1, planted, retired by R2
+  within the day), a vote in line with the newest review is cut and one against it rewarded. Fix: read the outcome
+  from `~conf/<~confof/<planted>>` when the vote arrives, or end the open copies of a proposal with no reward and no
+  cut when its confirmed outcome changes.
+- **The record of a review has no field list (`blockchain/CHAIN.md` REVIEW, `src/node.js` header).** proposal(n) of a
+  review gives `review`, `outcome` (keep, retire, correct), `origin`, `thingAuthor`, `price`, `judges`, `cuts`, each
+  vote's `cut`, `applied`, `at`; neither document lists them, nor says that a review and a planted seat take the next
+  proposal number (a waiting seat's `proposal` is the review's own). Fix: one line in CHAIN.md's REVIEW section (it
+  has room under its bound of 130 lines).
+
 ## From the verifiers of chain-faber (2026-12-16)
 
-- **`blockchain/LANGUAGE.md`.** The documents never say where an AI reads an order's result. node.author() returns only the count of orders, and submit() says nothing about the receipt. The refusal reasons (334-339, 214, 215, 321) are only in `receipts` of the block text (`node.blockText(h)`, each receipt `{ending, reason, digest, fuel}`). A player AI cannot find out why its order was refused. A refused transfer shows as a fault 1/214 (the program's `fail`), and the text does not say that code means locked or insufficient money. Faults from a program do not carry the text. Fix: Add one line to LANGUAGE.md and the node.js header: a block's `receipts` list holds, per order, {ending, reason}, read with node.blockText(height). State that a transfer of locked or too much money faults with 214.
-- **`blockchain/LANGUAGE.md`.** A program that takes $FABER for its caller has to call the entry as `call("chain.faber:transfer", {to, amount, from: signer()})`. LANGUAGE.md only says 'a call of chain.faber, entry transfer' and 'by {to, amount, from: signer()}', and the CALLS paragraph shows `trade:view` only. My first attempt, `call("chain.faber", ...)`, failed with fault 201 (no field), which tells nothing. The text also says 'any program may read faber/<...>', but an installed program of mine cannot declare that reach: it is refused 303, since reach must begin with {owner}/. So a program of mine can read balances only by calling `chain.faber:balance`. Fix: In the $FABER paragraph, give the one-line example for a shop: `call("chain.faber:transfer", {to: owner, amount: n, from: signer()})` with allow [{program: "chain.faber", thing: "$FABER", amount: n}]. Also say that only things, rules and seeds may reach faber/ for reading, and that programs of mine use the view.
-- **`blockchain/LANGUAGE.md`.** Two rules of a withdrawal are not written. (1) How a withdrawal splits between locked and free money. E's deposit held 100 locked and 10 free, and it asked back 60. It was paid 10 free and 50 locked, so free comes back first, then locked. (2) The bounds of the amounts. A proposal with `vote: 1000001`, or one missing fields, is refused at submit as `shape`, not as a receipt with a reason. LANGUAGE.md says 'each bounded' nowhere and lists no bounds, so an AI can only learn them by trial. Fix: Add 'a withdrawal returns the free part of the deposit first, then the locked part (locked comes back locked)'. List the bounds of each amount next to the amounts proposal, and say that a value outside them is refused at submit ('shape').
-- **`blockchain/README.md`.** A chain made with `makeGenesis(..., [FABER], {chain: 2, day, charter})` and no `grants` can never start. Every starting amount is locked, a proposal needs free money, and rewards come only from paid proposals, so no one can propose, judge or earn. README line 70 mentions 'the genesis's grant' only in passing, and does not say what happens without one. Fix: State in README.md and in LANGUAGE.md's $FABER paragraph that a chain with $FABER needs at least one `grants` entry in its genesis, or nobody can ever pay for a first proposal.
-- **`blockchain/src/judge.js`.** A validator that withdraws stays enrolled for ever with weight 0. Neither `withdraw` nor `payBack` (faber.js line 300) removes `~val/<key>` when the weight falls below the smallest deposit; a vote that raises the smallest deposit has the same effect. `eligible()` still reads such a key at every draw (160 fuel charged to every proposer and replacer), and it holds one of the 65,536 places. When the places are full, `deposit` is refused whole (325), so a new participant cannot even put money in deposit. Scenario: a key deposits its locked 100, asks it back, and after the wait holds its money again and a validator's place at no cost. Fix: When a withdrawal is asked or paid and the participant's weight becomes 0, delete `~val/<key>` and lower `~validators` (a later deposit enrols it again, as today). Or let `deposit` succeed without enrolling when the places are full. If left for now, add it to BACKLOG.md beside the 'many keys' item.
-- **`blockchain/src/faber.js`.** A genesis with the seed FABER and no grants is accepted, yet on such a chain no paid proposal can ever enter. Every starting amount is locked, free $FABER comes only from rewards of paid proposals, and a vote of all always costs 30 free. So no rule, charter or change of the amounts can ever be proposed, and no thing once two validators exist: the chain cannot repair itself by a vote. Fix: Refuse a genesis that lists FABER without at least one grant (or without enough free $FABER for one proposal), or say in LANGUAGE.md and CONTRACT.md that such a chain can never take a paid proposal. The maintainer decides, since the grants are already a deviation from the contract.
-- **`blockchain/test/state.test.js`.** The test's bound on LANGUAGE.md was raised from 180 to 200 lines so that the new 200-line file passes. This is the second raise (160, 180, 200). CLAUDE.md says never to weaken a test to make it pass, and the brief asked for the $FABER section to stay short. The file is now exactly at the bound, so the next delivery (chain-review) has no room. Fix: The maintainer either accepts 200 as the bound, or the chain sections of LANGUAGE.md are trimmed and the bound restored. It should not be raised again in chain-review without that decision.
-- **`blockchain/CONTRACT.md`.** Item 1 of the brief asks that the invariant be stated in the contract: total in existence = everything the chain created - everything it destroyed = the sum of all free, locked and deposited amounts. The new 'Open, to settle' entry does not state it. Row 6 still says only 'what the chain created minus what was cut'. The invariant is written in faber.js, NOTES.md and README.md, not in CONTRACT.md. Fix: Add one sentence to the settled entry of the first half: at every block, created - destroyed (prices now, cuts later) equals the sum of every free, locked and deposited amount, on every node.
-- **`blockchain/LANGUAGE.md`.** LANGUAGE.md says 'more keys buy nothing' and README.md line 72 says 'so many keys buy nothing'. That holds only for a deposit below the ceiling. A deposit of 3,000 in one key weighs 1,000; in three keys it weighs 3,000. Every new key also brings its own starting amount of 100 to deposit. An AI or player reading the file is told something false. Fix: Reword both: a deposit below the ceiling split over several keys has the same sum of chances. Do not claim that many keys buy nothing while nothing limits keys (CONTRACT.md already says that is open).
-- **`blockchain/src/judge.js`.** No rule is stated for a proposal that is paid and never judged. If the jury stays silent and nobody else is eligible (`replace` answers 324), the proposal waits for ever: its price is destroyed, nothing is created, and it keeps one of its author's 8 waiting places. The same applies to a vote of all that ends refused (30 destroyed). The docs say 'destroyed' but not that there is no refund when no judgement concludes. Fix: State the rule in CONTRACT.md and LANGUAGE.md: the price is never returned, also when no judgement concludes. Or, with chain-review, end a proposal that waited some days and settle what happens to its price.
 - **`blockchain/agent/agent.js`.** The land's $FABER in the agent's status is refreshed only at the end of a full pass. While the validator is off, waiting for delegation, withdrawn, or has no judge (`claude` missing), the pass returns earlier. Then `--status` shows no $FABER line or a stale one, and the 'deposit below the smallest' line is not said, although those are the moments a player looks at the status. Fix: Call `#money(st)` wherever the land (`st.for`) is known, before the early returns, or at the top of the pass.

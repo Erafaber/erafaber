@@ -29,11 +29,11 @@ export class MemoryChain {
    * A chain whose blocks `author` (a signer) makes: makeGenesis(name, author.pub, seeds, {chain, day,
    * charter}); chain version 2 by default (a rule of all), its charter blockchain/CHARTER.md, its day
    * RULES.day; chain: 1 for a chain of deliveries 3 and 4. faber: true gives it $FABER (the seed FABER
-   * first, src/faber.js), with grants: [{to, amount}] of free $FABER at block 0.
+   * first, src/faber.js), which grants nothing: its first proposals are free while the World is young.
    */
-  static async create({ name = 'erafaber-agent-chain', author, seeds = [], crypto, chain = 2, day, charter, faber = false, grants = null } = {}) {
+  static async create({ name = 'erafaber-agent-chain', author, seeds = [], crypto, chain = 2, day, charter, faber = false } = {}) {
     const all = faber ? [FABER, ...seeds] : seeds;
-    const genesis = chain === 1 ? makeGenesis(name, author.pub, all) : makeGenesis(name, author.pub, all, { chain, ...(day === undefined ? {} : { day }), charter: charter === undefined ? charterText() : charter, ...(grants === null ? {} : { grants }) });
+    const genesis = chain === 1 ? makeGenesis(name, author.pub, all) : makeGenesis(name, author.pub, all, { chain, ...(day === undefined ? {} : { day }), charter: charter === undefined ? charterText() : charter });
     const node = await Node.create({ genesis, signer: author, ...(crypto ? { crypto } : {}) });
     return new MemoryChain(genesis, node);
   }

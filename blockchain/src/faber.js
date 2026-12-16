@@ -4,9 +4,9 @@
 //
 // WHICH CHAINS. A chain of version 2 whose genesis lists the seed program FABER below (chain.faber, the same
 // for every chain that wants the currency) has $FABER (chain.js chainParams(g).faber); every other chain
-// runs exactly as before. Its genesis may name grants, free amounts created at block 0 for named
-// participants: without them nobody could pay the first proposal (every amount but those is locked or
-// earned by judging proposals).
+// runs exactly as before. Its genesis grants nothing (the maintainer, 2026-12-16): while the free $FABER
+// in existence is under the amount `young`, a proposal costs nothing and its validators still earn, so the
+// chain starts by itself from the starting amounts and the rewards of its first judgements.
 //
 // WHAT EACH PARTICIPANT HOLDS, under keys every program may read (a reach of faber/*), whole numbers, a
 // key absent when 0:
@@ -23,30 +23,34 @@
 // by a vote (its name is the chain's, 334).
 //
 // THE NARROW DOOR. Everything else is written by the chain itself, through this module (a Purse), which
-// judge.js, rules.js, chain.js and node.js use; no program and no order reaches it. It creates and destroys
-// at these points only:
+// judge.js, review.js, rules.js, chain.js and node.js use; no program and no order reaches it. It creates
+// and destroys at these points only:
 //   created locked: the starting amount, when a key's first order enters a block (startWrites)
-//   created free:   the reward of a valid vote counted in a concluded judgement (Purse.reward);
-//                   the genesis's grants at block 0 (genesisWrites)
-//   destroyed:      the price of a proposal, from its author's free amount (Purse.pay)
+//   created free:   the reward of a valid vote counted in a concluded judgement, of a review's juror and
+//                   of a planted judgement answered as its known outcome (Purse.reward); the price of a
+//                   review given back to the one who asked when the review changes the thing, and of a
+//                   proposal cancelled by its author (Purse.refund)
+//   destroyed:      the price of a proposal, of a vote of all and of a review, from its payer's free
+//                   amount (Purse.pay; nothing while the free $FABER in existence is under `young`)
+//   cut:            the cut for a wrong vote, from the voter's deposit (Purse.cut)
 // and it moves at these: a deposit from free or locked (Purse.deposit), a withdrawal asked (Purse.ask) and
 // paid back at its block (payBackDue), a starting amount freed after the set number of judgements
 // (Purse.reward).
 //
 // THE CHAIN'S RECORDS (under "~", hidden from every program):
-//   ~fabt            {created, deposit, destroyed, free, locked}: everything created and destroyed, and
-//                    the sum of each kind held
-//   ~fab/<p>         {earned, judged, freed?}: present once p had its starting amount; what its votes
-//                    earned; judged, its valid votes counted in concluded judgements (what frees the
-//                    starting amount; a later rule may count only the votes a review did not find
-//                    wrong); freed: true once the starting amount is free
+//   ~fabt            {created, cut, deposit, destroyed, free, locked}: everything created, cut and
+//                    destroyed, and the sum of each kind held
+//   ~fab/<p>         {earned, judged, freed?, cuts?, lost?, last?}: present once p had its starting amount;
+//                    what its votes earned; judged, its valid votes counted in concluded judgements less
+//                    those a review found wrong (what frees the starting amount); freed: true once the
+//                    starting amount is free (it stays free); cuts, lost, last: how many of its votes were
+//                    cut, the $FABER taken, and the last cut {amount, block, proposal, by}
 //   ~fabdue/<h>/<p>  p's withdrawal is paid at the start of block h
 //   ~amounts         the amounts in force (AMOUNT_NAMES and version); absent: FIRST, version 0
-// THE INVARIANT, at every block: created - destroyed = free + locked + deposit (the sums of every
+// THE INVARIANT, at every block: created - destroyed - cut = free + locked + deposit (the sums of every
 // participant's keys) and each sum is ~fabt's.
 
 import { canon, parseCanon, isRecord, hasFields } from './canon.js';
-import { isParticipant } from './crypto.js';
 import { programId, seed } from './registry.js';
 
 export const FABER_SOURCE = `// chain.faber: $FABER, the currency of the chain (blockchain/src/faber.js), a seed program of the genesis,
@@ -111,14 +115,14 @@ export const FABER_NAME = 'chain.faber', FABER_THING = '$FABER';
  * The first amounts (in force until a vote of all replaces them): a valid vote creates `vote`; a
  * proposal costs `seat` for each seat of its jury drawn; `deposit` is the smallest deposit; `start` the
  * starting amount; `ceiling` the ceiling of a deposit's weight; `judgements` the valid votes that free a
- * starting amount; `waitDays` the days a withdrawal waits.
+ * starting amount; `waitDays` the days a withdrawal waits; `young` the free $FABER in existence under which
+ * a proposal (and a review) costs nothing; `cut` what a wrong vote takes of the deposit; `plant` the chance,
+ * 1 in plant, that a jury's draw plants a judgement (0: never).
  */
-export const FIRST = Object.freeze({ ceiling: 1000, deposit: 100, judgements: 10, seat: 10, start: 100, vote: 10, waitDays: 7 });
+export const FIRST = Object.freeze({ ceiling: 1000, cut: 20, deposit: 100, judgements: 10, plant: 10, seat: 10, start: 100, vote: 10, waitDays: 7, young: 1000 });
 export const AMOUNT_NAMES = Object.freeze(Object.keys(FIRST).sort());
 /** The bounds of each amount, [least, most] (and ceiling >= deposit): every sum stays an exact integer. */
-export const AMOUNT_BOUNDS = Object.freeze({ ceiling: [1, 1e9], deposit: [1, 1e9], judgements: [0, 10000], seat: [0, 1e6], start: [0, 1e6], vote: [0, 1e6], waitDays: [0, 1000] });
-/** The grants a genesis may name, and the most each may be. */
-export const GRANTS = Object.freeze({ most: 64, amount: 1e9 });
+export const AMOUNT_BOUNDS = Object.freeze({ ceiling: [1, 1e9], cut: [0, 1e6], deposit: [1, 1e9], judgements: [0, 10000], plant: [0, 1e6], seat: [0, 1e6], start: [0, 1e6], vote: [0, 1e6], waitDays: [0, 1000], young: [0, 1e9] });
 
 const pad = (n) => { let s = '' + n; while (s.length < 12) s = '0' + s; return s; };
 export const FKEY = Object.freeze({
@@ -146,18 +150,6 @@ export function amountsShape(a) {
   return a.ceiling >= a.deposit ? '' : 'the ceiling of a deposit\'s weight is at least the smallest deposit';
 }
 
-/** '' when g is a list of grants: 1 to GRANTS.most {amount, to}, to a participant named once, amount 1 to GRANTS.amount. */
-export function grantsShape(g) {
-  if (!Array.isArray(g) || g.length < 1 || g.length > GRANTS.most) return 'grants are a list of 1 to ' + GRANTS.most + ' {to, amount}';
-  const seen = new Set();
-  for (const x of g) {
-    if (!isRecord(x) || !hasFields(x, ['amount', 'to']) || !isParticipant(x.to) || seen.has(x.to)) return 'a grant is {to, amount}: a participant, once';
-    if (typeof x.amount !== 'number' || x.amount % 1 !== 0 || x.amount < 1 || x.amount > GRANTS.amount) return 'a grant\'s amount is a whole number from 1 to ' + GRANTS.amount;
-    seen.add(x.to);
-  }
-  return '';
-}
-
 const sameSeed = (s) => s.era === FABER.era && s.source === FABER.source && canon(s.reach) === canon(FABER.reach);
 
 /**
@@ -179,15 +171,16 @@ export function writesCurrency(reach, owner) {
 /** Does the genesis g give its chain $FABER: a chain of version 2 that lists the seed faber? */
 export const hasFaber = (g) => g.chain >= 2 && Array.isArray(g.seeds) && g.seeds.some((s) => s !== null && typeof s === 'object' && s.name === 'faber');
 
-/** '' when g's currency is as it must be (none, or FABER on version 2 with no other seed writing its keys, and grants only with it), else why not. */
+/** '' when g's currency is as it must be (none, or FABER on version 2 with no other seed writing its keys), else why not. */
 export function faberShape(g) {
+  if (g.grants !== undefined) return 'a genesis grants nothing: proposals are free while the World is young';
   const seeds = Array.isArray(g.seeds) ? g.seeds : [];
   const f = seeds.find((s) => s !== null && typeof s === 'object' && s.name === 'faber');
-  if (f === undefined) return g.grants === undefined ? '' : 'grants are of a chain with $FABER (the seed faber)';
+  if (f === undefined) return '';
   if (g.chain < 2) return 'the seed faber (the currency) needs chain version 2';
   if (!sameSeed(f)) return 'the seed faber is the currency: FABER of blockchain/src/faber.js';
   for (const s of seeds) if (s !== f && writesCurrency(s.reach, 'chain')) return 'the seed ' + s.name + ' could write the currency\'s keys (faber/)';
-  return g.grants === undefined ? '' : grantsShape(g.grants);
+  return '';
 }
 
 // ---------------------------------------------------------------- reading
@@ -204,15 +197,22 @@ export function depositWeight(state, p, amounts) {
   return w < amounts.deposit ? 0 : w < amounts.ceiling ? w : amounts.ceiling;
 }
 
-/** What the chain holds of $FABER: {created, destroyed, total (created - destroyed), free, locked, deposit}. */
+/** What the chain holds of $FABER: {created, destroyed, cut, total (created - destroyed - cut), free, locked, deposit}. */
 export function supplyOf(state) {
-  const t = recOf(state, FKEY.totals) || { created: 0, deposit: 0, destroyed: 0, free: 0, locked: 0 };
-  return { created: t.created, destroyed: t.destroyed, total: t.created - t.destroyed, free: t.free, locked: t.locked, deposit: t.deposit };
+  const t = recOf(state, FKEY.totals) || ZERO_TOTALS;
+  return { created: t.created, destroyed: t.destroyed, cut: t.cut, total: t.created - t.destroyed - t.cut, free: t.free, locked: t.locked, deposit: t.deposit };
+}
+
+/** The cuts of p's votes: {count, amount, last: {amount, block, proposal, by} | null}. */
+export function cutsOf(state, p) {
+  const w = recOf(state, FKEY.who(p));
+  return { count: w !== null && w.cuts ? w.cuts : 0, amount: w !== null && w.lost ? w.lost : 0, last: w !== null && w.last ? w.last : null };
 }
 
 /**
  * What p holds and where it stands: {free, locked, deposit, depositLocked, withdrawing, due, weight,
- * started, earned, judged, freed, toFree} (toFree: the valid votes still missing to free its starting amount).
+ * started, earned, judged, freed, toFree, cuts, lost} (toFree: the valid votes still missing to free its
+ * starting amount; cuts and lost: its votes cut, and the $FABER they took).
  */
 export function balanceOf(state, p) {
   const a = amountsOf(state), w = recOf(state, FKEY.who(p));
@@ -222,12 +222,13 @@ export function balanceOf(state, p) {
     depositLocked: intOf(state, FKEY.dlocked(p)), withdrawing: intOf(state, FKEY.out(p)), due: intOf(state, FKEY.due(p)),
     weight: depositWeight(state, p, a), started: w !== null, earned: w === null ? 0 : w.earned, judged, freed,
     toFree: freed || w === null ? 0 : Math.max(0, a.judgements - judged),
+    cuts: w !== null && w.cuts ? w.cuts : 0, lost: w !== null && w.lost ? w.lost : 0,
   };
 }
 
 // ---------------------------------------------------------------- the narrow door
 
-const ZERO_TOTALS = Object.freeze({ created: 0, deposit: 0, destroyed: 0, free: 0, locked: 0 });
+const ZERO_TOTALS = Object.freeze({ created: 0, cut: 0, deposit: 0, destroyed: 0, free: 0, locked: 0 });
 
 /**
  * The chain's changes of $FABER in one order (or one start of a block): reads the state, keeps its own
@@ -264,8 +265,38 @@ export class Purse {
     if (amounts.start > 0) { this.#add(freed ? FKEY.free(p) : FKEY.locked(p), amounts.start); this.#count({ created: amounts.start, [freed ? 'free' : 'locked']: amounts.start }); }
     return true;
   }
-  /** A grant of the genesis: n free created for p. */
-  grant(p, n) { this.#add(FKEY.free(p), n); this.#count({ created: n, free: n }); }
+  /** The free $FABER in existence now (the sum of every free amount). */
+  freeHeld() { return (this.#read(FKEY.totals) || ZERO_TOTALS).free; }
+  /** What a proposal (or a review) of full price `price` costs now: nothing while the free $FABER in existence is under amounts.young. */
+  priceOf(price, amounts) { return this.freeHeld() < amounts.young ? 0 : price; }
+  /** n created free for p: a review's price given back, or a cancelled proposal's. */
+  refund(p, n) { if (n > 0) { this.#add(FKEY.free(p), n); this.#count({ created: n, free: n }); } }
+  /**
+   * The cut of one wrong vote of p: n of its deposit (what is there, when less; its part asked back
+   * included, which shrinks to what is left), from the part that came from the locked amount first, taken
+   * out of existence. Counted in p's record (cuts, lost, last: {...last, amount}). Gives the amount taken.
+   */
+  cut(p, n, last) {
+    const dep = this.int(FKEY.deposit(p)), take = n < dep ? n : dep;
+    const w = { ...(this.#read(FKEY.who(p)) || { earned: 0, judged: 0 }) };
+    w.cuts = (w.cuts || 0) + 1; w.lost = (w.lost || 0) + take; w.last = { ...last, amount: take };
+    this.#write(FKEY.who(p), w);
+    if (take === 0) return 0;
+    const dl = this.int(FKEY.dlocked(p));
+    this.#add(FKEY.deposit(p), -take); this.#add(FKEY.dlocked(p), -(take < dl ? take : dl));
+    const left = dep - take, out = this.int(FKEY.out(p));
+    if (out > left) {
+      if (left > 0) this.#write(FKEY.out(p), left);
+      else { const due = this.int(FKEY.due(p)); this.#write(FKEY.out(p), 0); this.#write(FKEY.due(p), 0); this.#write(FKEY.payAt(due, p), 0); }
+    }
+    this.#count({ deposit: -take, cut: take });
+    return take;
+  }
+  /** One valid vote of p found wrong by a review: it no longer counts towards freeing the starting amount (a freed one stays free). */
+  uncount(p) {
+    const w = this.#read(FKEY.who(p));
+    if (w !== null && w.judged > 0) this.#write(FKEY.who(p), { ...w, judged: w.judged - 1 });
+  }
   /** The price n, destroyed from p's free amount: false (nothing taken) when p has less. */
   pay(p, n) {
     if (this.int(FKEY.free(p)) < n) return false;
@@ -319,14 +350,6 @@ export class Purse {
 export function startWrites(state, p) {
   const purse = new Purse(state);
   return purse.start(p, amountsOf(state)) ? purse.writes() : [];
-}
-
-/** The writes of block 0 of a chain with $FABER: the genesis's grants, created free. */
-export function genesisWrites(genesis) {
-  if (!genesis.grants) return [];
-  const purse = new Purse({ get: () => undefined });
-  for (const g of genesis.grants) purse.grant(g.to, g.amount);
-  return purse.writes();
 }
 
 /** The writes that pay back, at the start of block h, every withdrawal due at h (and remove the index). */

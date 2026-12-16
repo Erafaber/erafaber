@@ -1,7 +1,7 @@
 // The programs of mine the chain's tests install (Era version 2), each with its declared reach. A
 // program of mine reaches only its owner's keys ("<owner's key>/...", declared as {owner}/...),
 // whoever calls it; what participants hold in common is in the seed ledger (chain-ledger.js). What
-// these programs show (blockchain/LANGUAGE.md, "On the chain"):
+// these programs show (blockchain/CHAIN.md):
 // - a mill makes goods for its owner only: it checks caller() against the owner named in the input,
 //   and the reach proves the name (a count written under {owner}/); the ledger names the goods after
 //   the mill: "<owner>.mill:<item>";

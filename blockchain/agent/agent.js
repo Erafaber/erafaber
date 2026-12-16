@@ -48,7 +48,13 @@
 // the same judge, with the same limits, pauses and outbox; the answer is yes or no with a short reason,
 // which stays in the status (`reasons`, the last AGENT.refusals) and never reaches the chain: the ballot
 // carries the choice only. The system prompt is made at each judgement from the charter the node holds
-// in force (a chain of version 1 has none: CHARTER.md), then LANGUAGE.md.
+// in force (a chain of version 1 has none: CHARTER.md), then LANGUAGE.md and CHAIN.md.
+//
+// REVIEWS AND PLANTED JUDGEMENTS (delivery 6, second half). A review's seat (node.waiting(): review: true)
+// is judged by the same judge with the review's question (keep, correct, retire with what is wrong); a
+// planted judgement comes as any proposal and is judged as one: the agent cannot tell it apart and gives
+// its AI nothing more than the proposal. On a chain with $FABER the status shows the cuts of the land's
+// votes (faber.cuts, faber.lost), and the agent says one line each time the land's deposit is cut.
 //
 // STOPPING. stop() ends the pass at once: the judgements running are aborted (judge.abort(): each AI
 // program is killed by its PID, a request to the service aborted), no more are started, and nothing
@@ -77,12 +83,10 @@ export const AGENT = Object.freeze({
 export const STATUS_FILE = 'status.json', DELEGATION_FILE = 'delegation.json';
 const PREFIX = 'erafaber validator: ';
 
-/** The charter and the description of the language, read from blockchain/. */
+/** The charter and the description of the language and of the chain (LANGUAGE.md, then CHAIN.md), read from blockchain/. */
 export function readTexts() {
-  return {
-    charter: fs.readFileSync(new URL('../CHARTER.md', import.meta.url), 'utf8'),
-    language: fs.readFileSync(new URL('../LANGUAGE.md', import.meta.url), 'utf8'),
-  };
+  const read = (f) => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+  return { charter: read('CHARTER.md'), language: read('LANGUAGE.md').trimEnd() + '\n\n' + read('CHAIN.md') };
 }
 
 /** The judge the settings name: {judge, secrets}. Throws (a text without any key) when it cannot be made. */
@@ -121,6 +125,7 @@ export class Agent {
   #delivered = new Set(); // sequence numbers of this key's queued votes the chain holds
   #sendFails = 0; // failed sends in a row
   #earned = null; // {land, at}: what the land's votes had earned when this agent first saw it ($FABER)
+  #cutsSeen = null; // {land, count}: the land's cuts the agent has spoken of (or found on its first look)
 
   constructor(o) {
     this.#dir = o.dir; this.#link = o.link; this.#fixedJudge = o.judge || null;
@@ -150,6 +155,8 @@ export class Agent {
     if (Array.isArray(old.reasons)) this.#status.reasons = old.reasons.slice(-AGENT.refusals);
     this.#texts = readTexts();
     if (old.lastError && typeof old.lastError.text === 'string' && Number.isFinite(old.lastError.at)) this.#status.lastError = { at: old.lastError.at, text: old.lastError.text.slice(0, 500) };
+    // the cuts it spoke of before a restart are not said again
+    if (old.faber && typeof old.for === 'string' && Number.isSafeInteger(old.faber.cuts)) this.#cutsSeen = { land: old.for, count: old.faber.cuts };
     this.#loadSettings();
     this.#node = await Node.create({ genesis: this.#link.genesis, crypto: this.#crypto });
     await this.#catchUp();
@@ -307,7 +314,15 @@ export class Agent {
   async #money(st) {
     const b = await this.#node.balance(st.for), a = await this.#node.amounts();
     if (this.#earned === null || this.#earned.land !== st.for) this.#earned = { land: st.for, at: b.earned };
-    st.faber = { free: b.free, locked: b.locked, deposit: b.deposit, withdrawing: b.withdrawing, earned: b.earned - this.#earned.at, toFree: b.toFree, smallest: a.deposit, weight: b.weight, drawn: b.weight > 0 && st.enrolled };
+    st.faber = { free: b.free, locked: b.locked, deposit: b.deposit, withdrawing: b.withdrawing, earned: b.earned - this.#earned.at, toFree: b.toFree, smallest: a.deposit, weight: b.weight, drawn: b.weight > 0 && st.enrolled, cuts: b.cuts, lost: b.lost };
+    // a cut of the land's deposit: one line each time (it is something going wrong: the AI voted the other way of a review or of a planted judgement)
+    if (this.#cutsSeen === null || this.#cutsSeen.land !== st.for) this.#cutsSeen = { land: st.for, count: b.cuts };
+    else if (b.cuts > this.#cutsSeen.count) {
+      const last = (await this.#node.participation(st.for)).cuts.last, more = b.cuts - this.#cutsSeen.count;
+      this.#cutsSeen.count = b.cuts;
+      const how = last.by === last.proposal ? ' (a planted judgement)' : ' (found by review ' + last.by + ')';
+      this.#say('the land\'s deposit was cut: ' + (more > 1 ? more + ' of its votes were found wrong, the last on proposal ' : 'its vote on proposal ') + last.proposal + how + (more > 1 ? '' : ' was found wrong') + ', ' + last.amount + ' $FABER taken; the deposit is now ' + b.deposit + ', ' + b.lost + ' $FABER lost in all');
+    }
     if (b.weight === 0) this.#sayOnce('deposit', 'the land\'s deposit (' + (b.deposit - b.withdrawing) + ' $FABER, less what it asked back) is below the smallest deposit (' + a.deposit + '): the land is not drawn until it deposits more');
     else this.#said.delete('deposit');
   }

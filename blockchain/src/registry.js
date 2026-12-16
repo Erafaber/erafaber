@@ -86,6 +86,15 @@ export const CHAIN_REASON = Object.freeze({
   tooMuch: 337, // a withdrawal of more than the deposit holds
   withdrawing: 338, // a withdrawal while one waits (one at a time)
   depositTooSmall: 339, // an enrol order of a participant whose deposit (less what it asked back) is below the smallest deposit
+  // review, the cut and planted proposals (review.js; a chain with $FABER)
+  notAsker: 340, // a cancel by someone other than the proposal's author (or the review's asker)
+  tooSoon: 341, // a cancel before a day passed since the proposal entered its block
+  notReviewable: 342, // a review of what is not a thing in force for everyone (a rule of all, a seed, the charter, the amounts, a program of mine, a thing home only or retired)
+  reviewOpen: 343, // a review of a thing that has one open
+  tooManyReviews: 344, // a review past the bounds of open reviews (REVIEW.per of one participant, REVIEW.open in all)
+  tooFewToReview: 345, // a review with fewer than two eligible validators besides the thing's author and the one who asks
+  planted: 346, // a replacement or a cancel of a planted judgement (it takes one vote of its seat, or ends after a day)
+  wrongVerdict: 347, // a verdict of a review (keep, retire) on a proposal, or of a proposal (approve, refuse) on a review
 });
 /** The prefix of the chain's own keys (the registry, the sequence numbers): no program reaches them. */
 export const HIDDEN = '~';
@@ -129,6 +138,14 @@ export const CHAIN_REASON_TEXT = Object.freeze({
   337: 'more than the deposit holds',
   338: 'a withdrawal is waiting already: one at a time',
   339: 'the deposit, less what was asked back, is below the smallest deposit',
+  340: 'only the author of a proposal (the one who asked, for a review) cancels it',
+  341: 'a proposal is cancelled only after a day (the chain\'s) without a decision',
+  342: 'only a thing in force for everyone is reviewed: a rule of all, a seed, the charter and the amounts change by a vote of all',
+  343: 'this thing has a review open: one at a time',
+  344: 'as many reviews are open as one participant, or the chain, may have',
+  345: 'fewer than two eligible validators besides the thing\'s author and the one who asks: no review, and nothing paid',
+  346: 'a planted judgement takes one vote of its seat, or ends after a day: it is not replaced or cancelled',
+  347: 'a review takes keep, correct or retire; a proposal approve, correct or refuse',
 });
 
 export const KEY = Object.freeze({
@@ -307,6 +324,8 @@ export class Registry {
       return { owner: n.owner, name: n.name, as: full2, id: at, program: c.program, reach: c.reach };
     }
     if (st === null) st = this.stateOf(n.owner, at);
+    // a thing a review retired stays the name's last version until another is approved: a call gets nothing
+    if (st.state === RETIRED) return { reason: REASON_V2.retired };
     const home = st.state === HOME_ONLY ? st.author : null;
     if (home !== null && signer !== home) return { reason: REASON_V2.homeOnly };
     const c = this.ready(n.owner, at, home);

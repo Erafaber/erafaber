@@ -81,9 +81,17 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
   not in one parallel call. `chain-faber` again: 96 Edit calls, 7.3 min (`judge.js` 15,
   `chain.js` 13, `engines.mjs` 8). Before the first Edit to a source file, list its changes;
   aim at three Edit calls a file at most, one per region, and fold a late fix into the
-  region's next Edit, not a call of its own.
+  region's next Edit, not a call of its own. Several Edit calls sent in one message are not
+  cheaper: each is checked in turn and costs the same as when sent alone. `chain-review`: 108
+  Edit calls, 12.4 of 19.4 min in tools; the new `review-scenario.js` got 11 Edits after its
+  Write (119 s, one rewrite in a Write is seconds), `judge.js` 11, `chain.js` 10,
+  `faber.test.js` 10, `faber.js` 9 (106 s), `agent.test.js` 7 (117 s). Past three Edits to one
+  file, stop and send the whole file in one Write.
 - A new or changed test file runs first alone under a short bound: `timeout 180 node --test
-  --test-timeout=120000 FILE > $S/t.log 2>&1` (Bash `timeout: 200000`). A run that reaches the
+  --test-timeout=120000 FILE > $S/t.log 2>&1` (Bash `timeout: 200000`); for a file whose
+  usual time is known, bound it at four times that instead (`agent.test.js` about 15 s:
+  `timeout 60`; `chain.test.js` about 31 s: `timeout 120`), so a hang costs one minute, not
+  three (`chain-review` #158: 220 s on `agent.test.js` under `timeout 180`). A run that reaches the
   bound is a hang or a case too big for a check: find it in the log (the last test started),
   fix it or shrink the case, and rerun that file; never raise the bound to 600000, never
   rerun it in the background and poll the log with `sleep` (`chain-rules`: #129 ran 600 s into

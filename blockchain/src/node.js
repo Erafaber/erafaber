@@ -74,8 +74,12 @@
 //   await node.balance(pub)      {free, locked, deposit, depositLocked, withdrawing, due, weight, started,
 //                                earned, judged, freed, toFree} (null on a chain without $FABER)
 //   await node.supply()          {created, destroyed, total, free, locked, deposit} (null without it)
-//   await node.amounts()         the amounts in force {ceiling, deposit, judgements, seat, start, vote,
-//                                waitDays, version} (version 0: the first; null without it)
+//   await node.amounts()         the amounts in force {ceiling, cut, deposit, judgements, plant, seat, start,
+//                                vote, waitDays, young, version} (version 0: the first; null without it)
+// Review, the cut and planted judgements (delivery 6, second half, review.js): a review's seat is in
+// waiting(pub) with review: true; a planted judgement has the shape of any proposal there; proposal(n)
+// gives a review's record (its outcome, the numbers kept, the cuts it made) and a planted one's;
+// participation(pub) also gives `cuts`: {count, amount, last: {amount, block, proposal, by} | null}.
 //
 // One thing at a time: submit, author, receive, view and saveSnapshot wait for one another (a
 // queue of the node), so none starts while another is between its awaits. A block goes into the
@@ -98,7 +102,7 @@ import {
 } from './chain.js';
 import { NoDraw, waitingFor, proposalOf, delegateOf, proposalsOf, seatsWaiting, seatEvents, JKEY } from './judge.js';
 import { blockStart, genesisWrites, activeFrom, actOf, ballotsFor, ballotOf, charterOf, everyOf, openOf } from './rules.js';
-import { genesisWrites as faberGenesisWrites, balanceOf, supplyOf, amountsOf } from './faber.js';
+import { balanceOf, supplyOf, amountsOf, cutsOf } from './faber.js';
 
 /** What an order of a block is given of the block: its height, its draw (null: none) when it asks for it, the chain's params and the count of the active. */
 function drawContext(height, draw, params, active) {
@@ -156,7 +160,6 @@ export class Node {
     // block 0: the seed programs of the genesis, owned by the chain (version 2: and its charter)
     this.#state.apply(this.#registry.seedWrites(o.genesis.seeds));
     if (this.#params.rules) this.#state.apply(genesisWrites(o.genesis));
-    if (this.#params.faber) this.#state.apply(faberGenesisWrites(o.genesis)); // the genesis's grants
     this.#head = { height: 0, hash: this.#genesisHash, state: this.#state.digest() };
   }
 
@@ -233,7 +236,9 @@ export class Node {
   participation(pub) {
     return this.#inTurn(() => {
       const t = this.#seats.get(pub) || [0, 0, 0];
-      return { drawn: t[0], voted: t[1], replaced: t[2], waiting: seatsWaiting(this.#state, pub), since: this.#since };
+      const out = { drawn: t[0], voted: t[1], replaced: t[2], waiting: seatsWaiting(this.#state, pub), since: this.#since };
+      if (this.#params.faber) out.cuts = cutsOf(this.#state, pub); // from the state: every node gives the same
+      return out;
     });
   }
 
@@ -286,7 +291,7 @@ export class Node {
     let fuel = 0, taken = 0, b, h, text;
     // the block's draw, signed before any order runs (it holds nothing an order chooses); kept in
     // the block only when an order taken drew
-    const draws = this.#queue.some((q) => q.order.kind === 'propose' || q.order.kind === 'replace');
+    const draws = this.#queue.some((q) => q.order.kind === 'propose' || q.order.kind === 'replace' || q.order.kind === 'review');
     const draw = draws ? await this.#signer.sign(drawText(this.#genesisHash, height)) : null;
     const P = this.#params;
     state.begin();

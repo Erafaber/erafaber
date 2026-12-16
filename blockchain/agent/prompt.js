@@ -33,7 +33,18 @@
 //   readBallot(answer)               -> {choice: 'yes' | 'no', reason} or null: no other field, a reason of
 //                                       1 to REASON_MAX characters, not blank. The reason stays in the
 //                                       agent's status; the chain gets the choice only
-//   questionOf(p)                    -> {user, schema, read(answer)}: the question for a seat or a ballot
+//   questionOf(p)                    -> {user, schema, read(answer)}: the question for a seat, a review's
+//                                       seat or a ballot
+//
+// A review (delivery 6, second half): a seat of node.waiting() with review: true is a thing in force judged
+// again, its numbers those in force. The same judge answers it with a question of its own:
+//   reviewPrompt(p)                  -> the question: keep, keep with corrected numbers, or retire with what
+//                                       is wrong; the thing as the same untrusted data as a proposal's
+//   REVIEW_SCHEMA                    -> {verdict: "keep" | "correct" | "retire", numbers, wrong}, all required
+//   readReview(answer, p)            -> {verdict: 'keep'} | {verdict: 'correct', numbers} | {verdict:
+//                                       'retire', wrong}, or null, read as strictly as readAnswer
+// A planted judgement (a copy of an earlier proposal) comes as any proposal and gets the proposal's
+// question: nothing in what the AI is given says it is planted.
 
 import { canon } from '../src/canon.js';
 import { hash } from '../src/crypto.js';
@@ -59,6 +70,17 @@ export const VOTE_SCHEMA = Object.freeze({
     missing: { type: 'string' },
   },
   required: ['verdict', 'numbers', 'missing'],
+  additionalProperties: false,
+});
+
+export const REVIEW_SCHEMA = Object.freeze({
+  type: 'object',
+  properties: {
+    verdict: { type: 'string', enum: ['keep', 'correct', 'retire'] },
+    numbers: VOTE_SCHEMA.properties.numbers,
+    wrong: { type: 'string' },
+  },
+  required: ['verdict', 'numbers', 'wrong'],
   additionalProperties: false,
 });
 
@@ -105,6 +127,29 @@ export function userPrompt(p) {
   ].join('\n');
 }
 
+export const isReview = (p) => p !== null && typeof p === 'object' && p.review === true;
+
+export function reviewPrompt(p) {
+  return [
+    'The thing below is in force: a jury approved it, and its numbers are those in force now. A review was asked:',
+    'judge it again by the charter, as it stands. Answer with one JSON object and nothing else:',
+    '{"verdict": "keep" | "correct" | "retire", "numbers": [{"name": "<a number of the thing>", "value": <a whole number>}], "wrong": "<text>"}',
+    'numbers is [] unless the verdict is "correct" (keep it with corrected numbers); then it holds only numbers the thing has, each once.',
+    'wrong is "" unless the verdict is "retire"; then it says what is wrong, in 1 to ' + JUDGE.text + ' characters.',
+    '',
+    ...untrusted(judgedData(p)),
+  ].join('\n');
+}
+
+export function readReview(a, p) {
+  if (!isPlain(a) || !keysAre(a, ['verdict', 'numbers', 'wrong'])) return null;
+  const v = { verdict: a.verdict === 'keep' ? 'approve' : a.verdict === 'retire' ? 'refuse' : a.verdict, numbers: own(a, 'numbers') ? a.numbers : [], missing: own(a, 'wrong') ? a.wrong : '' };
+  if (a.verdict === 'approve' || a.verdict === 'refuse') return null;
+  const r = readAnswer(v, p);
+  if (r === null) return null;
+  return r.verdict === 'approve' ? { verdict: 'keep' } : r.verdict === 'refuse' ? { verdict: 'retire', wrong: r.missing } : r;
+}
+
 export const isBallot = (p) => p !== null && typeof p === 'object' && (p.size === 'rule' || p.size === 'charter' || p.size === 'amounts');
 
 export function ballotData(p) {
@@ -148,6 +193,7 @@ export function readBallot(a) {
 
 export function questionOf(p) {
   if (isBallot(p)) return { user: ballotPrompt(p), schema: BALLOT_SCHEMA, read: (a) => readBallot(a) };
+  if (isReview(p)) return { user: reviewPrompt(p), schema: REVIEW_SCHEMA, read: (a) => readReview(a, p) };
   return { user: userPrompt(p), schema: VOTE_SCHEMA, read: (a) => readAnswer(a, p) };
 }
 

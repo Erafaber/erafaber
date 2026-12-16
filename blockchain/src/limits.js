@@ -75,3 +75,16 @@ export const RULES = Object.freeze({
   proposeFuel: 1000, // a proposal of a rule or of the charter: the vote's records
   decideFuel: 1000, // the ballot that approves: the count and the vote's records
 });
+
+/**
+ * The chain's numbers for review, the cut and planted proposals (blockchain/CONTRACT.md, delivery 6,
+ * second half; a chain with $FABER). A change of any of them is a new version of the chain.
+ */
+export const REVIEW = Object.freeze({
+  per: 2, // reviews one participant asked that are open at once
+  open: 64, // reviews open at once, in all (one a thing)
+  planted: 16, // planted judgements open at once, in all
+  confirmed: 4096, // proposals whose outcome a review confirmed that are kept to be planted (the first ones)
+  fuel: 1000, // a review asked, or a cancel: its records
+  plantFuel: 1000, // a proposal whose draw may plant a judgement: the chance drawn, the copy written
+});

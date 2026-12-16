@@ -190,6 +190,19 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     each browser about 1.6 s). The rest is the parts of earlier deliveries: Node about 36 s
     (judge 12 s, authoring the chain 10 s), then Chromium about 20 s, then Firefox about 38 s
     (judge 17.6 s, vectors 15.5 s), one engine after the other.
+    The `chain-review` build (43.6 min wall, 19.4 in tools, no full suite, 5 partial
+    `node --test` runs, 5.5 min) lost about 7 min to 108 Edit calls (12.4 min; a new file
+    edited 11 times after its Write, five files edited 7 to 11 times), about 2.5 min to
+    `agent.test.js` running 220 s under the 180 s bound (#158; a known file is now bounded at
+    four times its usual time), and 64 s to its final `engines.mjs --chain-only --no-price`
+    (75 s, #186) and `chain-box,chain-agent` scenario (64 s, #188) run one after the other.
+    Its verifiers reuse #186, #188 and its test runs (#155, #158, #198) and rerun none of them.
+    Its verifiers mostly did: the play tester spent 19 s in tools, the reviewer 6 s (but 9.6 min
+    thinking), the fixer 2.1 min (9 partial `node --test` runs, 87 s). The scenario writer made
+    8 `--only` runs (5 min: three `chain-box --no-browser` of about 41 s between edits where a
+    probe of the failing part would do, Chromium 60 s, the final 96 s), 5.2 min of Edit calls,
+    and an 83 s `sed`/`grep` to print one README line (Read with `offset` is instant).
+    `agent.test.js` measured again after the run: 16.3 s, 27 of 27 pass, so its 60 s bound fits.
     Tests of logic that depends on time use simulated
     time (`test/lib/sim-*.js`); real time belongs to the verification scenarios that need a real
     network, browser or process.

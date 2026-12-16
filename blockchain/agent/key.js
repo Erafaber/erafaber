@@ -1,7 +1,7 @@
 // The validator agent's own key, good only for votes (docs/DESIGN.md, "The validator is an agent of
 // its own"): made on the first start in the directory the player names, never the land's key. The
 // land delegates its votes to it with a delegate order the land signs; the chain then lets this key
-// sign votes for the land and nothing else (blockchain/LANGUAGE.md, delegate).
+// sign votes for the land and nothing else (blockchain/CHAIN.md, delegate).
 //
 //   await loadKey(dir, {crypto?})       -> {signer, created, file}: the key of DIR/validator-key.json,
 //                                          made when there is none (the file 0600, the directory 0700);

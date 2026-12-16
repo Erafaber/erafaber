@@ -242,9 +242,9 @@ Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is 
   three players who know each other); to settle before the World opens to strangers.
 - Delivery 6, first half ($FABER), settled (`NOTES.md`, "Blockchain: $FABER"; `blockchain/LANGUAGE.md`, "$FABER";
   `src/faber.js`): **which chains**: one of version 2 whose genesis lists the seed `FABER` (`chain.faber`, in `src/`);
-  any other runs exactly as before (no recorded head and no vector changed). **The genesis may grant** free $FABER
-  (`grants: [{to, amount}]`, at most 64, created at block 0, in its hash): without it nobody could pay the first
-  proposal, since the only other free $FABER is the reward of votes on proposals. (The maintainer, 2026-12-16: the grants go away in the second half; instead proposals cost nothing while the free $FABER in existence is under a threshold, one of the amounts, first value 1,000, and their validators still earn: `docs/DESIGN.md`.) **The amounts held**: free,
+  any other runs exactly as before (no recorded head and no vector changed). The genesis granted free $FABER in
+  this first half; the grants are gone since the second half (below: the maintainer, 2026-12-16, `docs/DESIGN.md`,
+  "Proposals are free while the World is young"). **The amounts held**: free,
   locked, deposit (and the deposit's locked part, the part asked back and its block), keys `faber/...` every program
   may read; `chain.faber` writes free amounts only (transfer, by the caller's own or the signer's within an
   allowance of `$FABER`); the rest only the chain, through `src/faber.js` (`Purse`); a thing or rule whose write
@@ -270,6 +270,44 @@ Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is 
   seat's participant; ballots earn nothing. **The amounts** are `~amounts` (absent: the first ones), each bounded,
   replaced by `propose {size: "amounts", amounts}` as a rule of all; the smallest deposit, the ceiling and the
   judgements that free are read when used, a withdrawal's block when asked.
+- Delivery 6, second half (review, the cut, planted proposals), settled (`NOTES.md`, "Blockchain: review";
+  `blockchain/CHAIN.md`, "REVIEW"; `src/review.js`), on a chain with $FABER only (every other chain, and every recorded
+  head of deliveries 3 to 5, unchanged). **No grants**: a genesis with `grants` is refused; three amounts join the seven
+  (`young` 1,000, `cut` 20, `plant` 10; each bounded, changed by a vote of all); a proposal of a jury, of a rule, of the
+  charter or of the amounts, and a review, costs nothing when it enters a block while the free $FABER in existence is
+  under `young`, and its validators earn as always; its record keeps what it paid. **Weight 0** (a withdrawal asked, a cut,
+  a smallest deposit raised by a vote, read at the block the amounts come into force) takes a validator off the list; a
+  deposit enrols it again; its seats stay. **Cancel** `{proposal}`: a proposal of a jury, or a review, still waiting a day
+  after its block, by its author (by the one who asked): the whole price back, nobody rewarded, the votes cast count for
+  nothing, its place free (340 another, 341 before a day); a vote of all is not cancelled (it ends after three days).
+  **Review** `{program: "thing.<name>"}`: of a thing in force for everyone only (342); one open a thing (343), 2 a
+  participant and 64 in all (344); a jury drawn by deposit among the eligible but the thing's author and the asker, three
+  or two (fewer: 345, nothing paid); the price of a proposal by the same rule. Votes `keep`, `correct` (numbers), `retire`
+  (`wrong`, 1 to 1,024); a proposal's verdicts on a review, or a review's on a proposal, 347. Of three, two that agree on
+  keep or retire decide (later votes of the block count; numbers the median of the keeping votes, of two the least
+  favourable to the author); of two, both retire or both keep (each number the least favourable), one of each: it stays
+  (no cut, nothing confirmed, the price kept). It takes effect at the start of the next block: retired, its version
+  retired (a call by name too is refused 217), its keys kept, its name open to anyone; changed numbers are the thing's.
+  Changed or retired, the asker gets the price back. **The cut**: the review judges the votes of the judgement that stands
+  for the thing (`~stand/<id>`: the first jury, then the last review that kept or changed it); a vote on the other side of
+  keep or retire takes `cut` of its participant's deposit (what is there if less, the part asked back included, which
+  shrinks to what is left; from the part that came from the locked amount first), once (the vote is marked), and is taken
+  off the count that frees the starting amount (a freed one stays free). **Planted**: when a proposal of a new thing draws
+  a jury and confirmed proposals exist (the first proposal of a thing a review kept, outcome approve, or retired, outcome
+  refuse; the first 4,096), the draw's seed (or one of its own when no draw was needed) decides 1 in `plant` to give one
+  juror a copy of one of them, numbered after the proposal, waiting for it alone, with the shape of any proposal in
+  `waiting`; never to the confirmed proposal's author; at most 16 open. A vote on the known side is rewarded and counted, on
+  the other cut as a wrong vote; unanswered, it ends after a day, nothing either way; not replaced or cancelled (346). What
+  it does not do: everything on the chain is public, so a validator that searches the chain recognises a copy (its id is
+  in the registry, its outcome in `~conf`); planting catches a validator that votes without judging, not one that cheats
+  with care. The agent gives its AI the proposal only. **The points of creation and destruction of $FABER**, the only ones:
+  created locked, the starting amount (a key's first order); created free, the reward of each valid vote counted in a
+  concluded judgement, in a review, and of a planted judgement answered on its known side; created free, the price given
+  back to the asker of a review that changed or retired the thing, and to the author of a cancelled proposal; destroyed,
+  the price of a proposal, of a vote of all and of a review (from free, nothing while the World is young); cut, a wrong
+  vote's amount from its deposit. After every block, on every node: created - destroyed - cut = the sum of every free,
+  locked and deposited amount (`~fabt`, `node.supply()`). Two things stay open and accepted for now: nothing limits one
+  person holding many keys, and whoever orders a block has some power over a draw (`NOTES.md`).
 - Delivery 5, settled by the maintainer: a vote lasts at most three days (in blocks) and ends
   early once more than 2/3 of the active participants approved; the rule comes into force one
   day later. Built (`NOTES.md`, "Blockchain: a rule of all"; `blockchain/LANGUAGE.md`, "A rule of all";

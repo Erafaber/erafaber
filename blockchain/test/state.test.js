@@ -225,22 +225,26 @@ test('a host\'s table: resolve(name, version) is asked once a name a run, with 0
   assert.equal(v2('fn main(input) { return 5; }', 'null', { programs: { broken: { source: 'fn (' } } }).result, '5');
 });
 
-test('LANGUAGE.md is one description an AI can hold: at most 200 lines (110, and 90 for the chain: orders, new things, votes, rules of all, $FABER), every built-in and reason in it', () => {
+// The bound of LANGUAGE.md was 200 lines (raised twice for the chain); delivery 6, second half split it: the
+// language stays here at 120 lines at most, the chain went to CHAIN.md with a bound of its own (review.test.js).
+test('LANGUAGE.md is one description of the language an AI can hold: at most 120 lines, every built-in and reason in it; CHAIN.md, what an AI needs on the chain (orders, new things, votes, rules of all, $FABER)', () => {
   const text = fs.readFileSync(new URL('../LANGUAGE.md', import.meta.url), 'utf8');
-  assert.ok(text.split('\n').length - 1 <= 200, text.split('\n').length - 1 + ' lines');
-  // what an AI needs to read balances, deposit, pay for a proposal and transfer (delivery 6, first half)
-  for (const w of ['{kind: "deposit"', '{kind: "withdraw"', 'size: "amounts"', 'chain.faber', 'thing: "$FABER"', 'node.balance(pub)', 'LOCKED', 'FIRST\nPROPOSAL NEEDS FREE $FABER', 'COSTS 10 A SEAT', 'grants']) assert.ok(text.includes(w), w);
-  for (const n of [335, 336, 337, 338, 339]) assert.ok(text.includes(String(n)), n);
-  // what an AI needs to propose a rule, to vote and to write a rule that runs at every block (delivery 5)
-  for (const w of ['{kind: "ballot"', 'size: "rule"', 'size: "charter"', 'every?: true', 'ELECTORATE', 'MORE than 2/3', 'signer() == "chain"', 'input {height}', 'ballots(pub)', 'chain: 2', '64 lowercase hex digits', 'seed(name, source, reach)', '[] has no chain.ledger', 'test/chain-ledger.js']) assert.ok(text.includes(w), w);
-  for (const n of [326, 327, 328, 329, 330, 331, 332, 333, 334]) assert.ok(text.includes(String(n)), n);
+  const chain = fs.readFileSync(new URL('../CHAIN.md', import.meta.url), 'utf8');
+  assert.ok(text.split('\n').length - 1 <= 120, text.split('\n').length - 1 + ' lines');
   for (const name of ['len', 'push', 'has', 'get', 'keys', 'list', 'min', 'max', 'abs', 'join', 'slice', 'compare', 'sort', 'read', 'write', 'delete', 'scan', 'call', 'attempt', 'fail', 'signer', 'caller', 'allowance', 'consume', 'numbers']) assert.ok(text.includes(name + '('), name);
   for (const [k, n] of Object.entries(REASON_V2)) if (n) assert.ok(new RegExp('\\b' + n + '\\b').test(text) || (n >= 121 && n <= 125 && text.includes('121-125')), k + ' ' + n);
   for (const w of ['entry fn', 'view fn', '{owner}', '{input.NAME}', '@3', ':view', 'allow']) assert.ok(text.includes(w), w);
-  // what an AI needs to write every order, a proposal and a vote (delivery 4)
-  for (const kind of ['install', 'retire', 'call', 'enrol', 'delegate', 'revoke', 'propose', 'vote', 'replace']) assert.ok(text.includes('{kind: "' + kind + '"'), kind);
-  for (const w of ['favours', 'depends', 'missing', 'consentText', 'thing.<name>', 'home only', 'HOME ONLY', 'runValidator', 'BY id']) assert.ok(text.includes(w), w);
   assert.ok(!text.includes('{caller}'), 'there is no placeholder of the caller');
+  // what an AI needs to read balances, deposit, pay for a proposal and transfer (delivery 6, first half)
+  for (const w of ['{kind: "deposit"', '{kind: "withdraw"', 'size: "amounts"', 'chain.faber', 'thing: "$FABER"', 'node.balance(pub)', 'LOCKED', 'COSTS 10 A SEAT']) assert.ok(chain.includes(w), w);
+  for (const n of [335, 336, 337, 338, 339]) assert.ok(chain.includes(String(n)), n);
+  // what an AI needs to propose a rule, to vote and to write a rule that runs at every block (delivery 5)
+  for (const w of ['{kind: "ballot"', 'size: "rule"', 'size: "charter"', 'every?: true', 'ELECTORATE', 'MORE than 2/3', 'signer() == "chain"', 'input {height}', 'ballots(pub)', 'chain: 2', '64 lowercase hex digits', 'seed(name, source, reach)', '[] has no chain.ledger', 'test/chain-ledger.js']) assert.ok(chain.includes(w), w);
+  for (const n of [326, 327, 328, 329, 330, 331, 332, 333, 334]) assert.ok(chain.includes(String(n)), n);
+  // what an AI needs to write every order, a proposal and a vote (delivery 4)
+  for (const kind of ['install', 'retire', 'call', 'enrol', 'delegate', 'revoke', 'propose', 'vote', 'replace']) assert.ok(chain.includes('{kind: "' + kind + '"'), kind);
+  for (const w of ['favours', 'depends', 'missing', 'consentText', 'thing.<name>', 'home only', 'HOME ONLY', 'runValidator', 'BY id']) assert.ok(chain.includes(w), w);
+  assert.ok(!chain.includes('{caller}'), 'there is no placeholder of the caller');
 });
 
 test('entries: a Program lists them; the host chooses; a view never writes', () => {

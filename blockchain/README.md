@@ -46,7 +46,7 @@ Delivery 1, the box (Era version 1), delivery 2, state and calls between program
 2), delivery 3, the registry, signed orders and blocks (programs of the size "mine"), and delivery 4,
 proposals and validators (programs of the size "a new thing", judged by a drawn jury), are built:
 `src/`, their tests and vectors in `test/`, and the description given to AIs in
-[LANGUAGE.md](LANGUAGE.md). The reasons behind their numbers are in `NOTES.md`, "Blockchain: the
+[LANGUAGE.md](LANGUAGE.md) (the language) and [CHAIN.md](CHAIN.md) (what is done with it on the chain). The reasons behind their numbers are in `NOTES.md`, "Blockchain: the
 box", "Blockchain: state and calls", "Blockchain: registry and blocks" and "Blockchain: proposals and
 validators". A program is identified with its language version: version 1 programs give what they
 gave before version 2 existed. The validator agent, built after delivery 4 as a delivery of its own,
@@ -62,16 +62,25 @@ them) runs as it did.
 
 Delivery 6 is built in two halves. The first is **$FABER**, the game's one currency, worth nothing outside
 it (`src/faber.js`; `NOTES.md`, "Blockchain: $FABER"): a chain of version 2 whose genesis lists the seed
-program `FABER` (`chain.faber`) has it, and may grant free $FABER at block 0; any other chain runs exactly
-as before. Each participant holds free, locked and deposited $FABER. The chain creates a starting amount
-(100, locked) when a key's first order is in a block, the reward of each valid vote counted in a concluded
-judgement (10, free), and nothing else; it destroys the price of a proposal (10 a seat of its jury, 30 for a
-vote of all). Locked $FABER only goes into a deposit, and becomes free after 10 valid votes: **so your first
-proposal needs free $FABER earned by judging or received from another** (a transfer, or the genesis's
-grant). A deposit of at least 100 makes a validator; its weight in the draw is the deposit, up to 1,000, and
-each seat's chance is proportional to it, so many keys buy nothing. The amounts are an entry of the registry
-changed by a vote of all. The second half, review, the cut for a wrong vote and planted proposals, is the
-next delivery.
+program `FABER` (`chain.faber`) has it; its genesis grants nothing; any other chain runs exactly as before.
+Each participant holds free, locked and deposited $FABER. The chain creates a starting amount (100, locked)
+when a key's first order is in a block, and the reward of each valid vote counted in a concluded judgement (10,
+free); it destroys the price of a proposal (10 a seat of its jury, 30 for a vote of all). **While the free
+$FABER in existence is under `young` (1,000) proposals cost nothing** and their validators still earn: so a
+chain starts by itself. Locked $FABER only goes into a deposit, and becomes free after 10 valid votes. A
+deposit of at least 100 makes a validator; its weight in the draw is the deposit, up to 1,000, and each
+seat's chance is proportional to it, so a deposit under the ceiling split over many keys has the same sum of
+chances. The amounts are an entry of the registry changed by a vote of all.
+
+The second half is **review, the cut and planted proposals** (`src/review.js`; `NOTES.md`, "Blockchain:
+review"): anyone asks a new jury for a thing in force (`review {program}`), paying the price of a proposal;
+the jury keeps it, keeps it with other numbers, or retires it, from the next block on every node; the asker
+gets the price back if the thing changed. The votes of the judgement that stood for the thing that went the
+other way are cut 20 of their deposits. A jury's draw may also give one juror a planted judgement, a copy of
+a proposal whose outcome a review confirmed: a vote of the known side is rewarded, the other side cut. A
+proposal nobody judges for a day may be cancelled by its author, its price back. The language an AI is given
+is in `LANGUAGE.md` (Era) and `CHAIN.md` (the orders, votes, rules of all, $FABER and review); the validator
+agent gives its AI both.
 
 ## The box (`src/`)
 
@@ -94,7 +103,8 @@ next delivery.
 |---|---|
 | `node.js` | a node: the state, the queue of orders, authoring and checking blocks (and their draw), views, snapshots, what a validator reads (`waiting`, `proposal`, `versions`, `validator`, `nextSeq`, `proposalsBy`, `participation`: how often a participant was drawn, voted and was replaced for silence) (`Node`, `MemoryStorage`, `fixedAuthor`); its header has a sketch of how to start a chain |
 | `judge.js` | proposals and validators: enrolment, the key delegated for votes, proposals of new things, the draw (by weight, `weightOf`; with $FABER by deposit, `drawByDeposit`), votes and their count, the median of the numbers, the replacement of a silent seat, home only; with $FABER deposits, withdrawals, the price of a proposal and the reward of its votes |
-| `faber.js` | $FABER: the seed program `FABER` (`chain.faber`: balances read by anyone, transfers of free $FABER), the first amounts and their bounds, and the chain's one door that creates, destroys and moves it (`Purse`: the starting amount, rewards, prices, deposits, withdrawals paid back, a starting amount freed), the reads `balance`, `supply`, `amounts` |
+| `faber.js` | $FABER: the seed program `FABER` (`chain.faber`: balances read by anyone, transfers of free $FABER), the first amounts and their bounds, and the chain's one door that creates, destroys and moves it (`Purse`: the starting amount, rewards, prices, deposits, withdrawals paid back, a starting amount freed), the reads `balance`, `supply`, `amounts`; the price nothing while young; the cut and the refund |
+| `review.js` | review (a new jury for a thing in force, its count, its effect at the next block, the price back), the cut of the votes that stood for the thing, planted judgements answered or ended, cancel |
 | `rules.js` | a rule of all (chain version 2): who is active and the electorate of a vote, proposals of a rule or of the charter, ballots and their count, the start of every block (the active window, votes that end, rules that come into force, the rules that run by themselves), and the reads `ballots`, `active`, `charter` |
 | `validator.js` | `runValidator(node, signer, judge)`: the vote `judge(proposal)` returns, sent once for each proposal waiting for this validator (the only place an AI is plugged in); a judge that fails stops nothing; `voteFields`, `ballotFields`: a judge's vote or ballot checked before it is signed |
 | `chain.js` | the chain's constants (`CHAIN`: the block's fuel, an order's price, its allowances, its versions), the genesis and its seed programs (version 2: its day and its charter; `chainParams`: the lengths of time in blocks), orders and their signatures, running an order into its receipt, blocks and their hash |
@@ -117,7 +127,7 @@ that judging never waits for you to open a chat. You start it once and leave it 
 ```bash
 npm run chain:agent -- --dir ~/erafaber-validator            # start it (node blockchain/agent/index.js --dir DIR)
 npm run chain:agent -- --dir ~/erafaber-validator --status   # what it did: drawn, voted, judged, failures, the last error
-npm run chain:demo                                           # see it work: a chain in memory with $FABER, three agents judge a clay pot
+npm run chain:demo                                           # see it work: a chain in memory with $FABER, three agents judge a clay pot, then retire it on review (the refund, the cuts)
 ```
 
 - **$FABER.** On a chain with the currency your land is drawn only while its deposit is at least the
@@ -197,20 +207,36 @@ node blockchain/test/chain-record.mjs       # records the head of the chain's 1,
 node blockchain/test/judge-record.mjs       # records the head of the scenario of proposals and validators (judge-head.json), the same way
 node blockchain/test/rules-record.mjs       # records the head of the scenario of a rule of all (rules-head.json), the same way
 node blockchain/test/faber-record.mjs       # records the head of the scenario of $FABER (faber-head.json), the same way
+node blockchain/test/review-record.mjs      # records the head of the scenario of review (review-head.json), the same way
 ```
 
+The proof of delivery 6's second half is `test/review.test.js`: the recorded scenario of `review-scenario.js`
+on three nodes of a chain with $FABER and no grant whose day is two blocks, the invariant (created -
+destroyed - cut = every free, locked and deposited amount) checked after every block on every node: free
+proposals while young, paid ones after, free again under `young`; a review that keeps (its price destroyed,
+the dissenting first vote cut), one that retires (the price back, the approvers cut, the thing refused from
+the next block, its keys kept, its name proposed again), one that changes a number (the price back, nobody
+cut, what was made under it following the new number); juries of two in each outcome; a review refused for
+want of validators; a second review judging the first review's votes; a vote cut once; a cut larger than the
+deposit and one reaching a part asked back; a validator off the list at weight 0 and back; a wrong vote not
+counting towards the starting amount; planted judgements answered right, wrong and not at all, and `plant`
+set to 0 by a vote; a cancelled proposal; a late node and one from a snapshot in the middle of a review. Its
+head is in `review-head.json`. Beside it: the orders' shapes, the count and the numbers of a review, the cut of
+a deposit, a node with `young` changed refusing the first block it prices differently, the two documents'
+bounds.
+
 The proof of delivery 6's first half is `test/faber.test.js`: the recorded scenario of `faber-scenario.js` on
-three nodes of a chain with $FABER whose day is two blocks, with the invariant (created - destroyed = every
-free, locked and deposited amount, each sum the chain's own) checked after every block on every node: starting
-amounts once a key, refused orders included; locked $FABER refused in a transfer, an allowance and a proposal;
-deposits from locked and from free, eligibility at exactly 100 and at 99; proposals paid 30 and 20, free at
-home, refused when the author is short by one; rewards for 3 of 3, 2 of 3 with a silent seat, a replaced seat,
-a jury of two, a delegated key's vote (to its participant); the amounts changed by a vote of all with a
-judgement open across the change; the starting amount freed at the set number of votes; withdrawals waiting
-their days and a deposit meanwhile; transfers and a shop that takes $FABER by allowance; a late node and one
-from a snapshot in the middle of a judgement. Its head is in `faber-head.json`, the same in the three engines.
-Beside it: the draw by deposit (each seat's chance exactly k x weight / total, so a deposit split over keys
-has the same sum of chances; the old draw gave about a fifth more), the ceiling, replacements by the same
+three nodes of a chain with $FABER whose day is two blocks, with the invariant checked after every block on
+every node: starting amounts once a key, refused orders included; locked $FABER refused in a transfer, an
+allowance and a proposal; deposits from locked, eligibility at exactly 100 and at 99; proposals free while the
+World is young, then paid 30 and 20, free at home, refused when the author is short by one; rewards for 3 of 3,
+2 of 3 with a silent seat, a replaced seat, a jury of two, a delegated key's vote (to its participant); the
+amounts changed by a vote of all with a judgement open across the change; the starting amount freed at the set
+number of votes; withdrawals waiting their days, a weight of 0 leaving the list; transfers and a shop that takes
+$FABER by allowance; a late node and one from a snapshot in the middle of a judgement. Its head is in
+`faber-head.json` (recorded again by the second half: the genesis grants nothing), the same in the three
+engines. Beside it: the draw by deposit (each seat's chance exactly k x weight / total, so a deposit split over
+keys has the same sum of chances; the old draw gave about a fifth more), the ceiling, replacements by the same
 weights, a node with one amount changed refusing the first block that uses it, the currency's keys written by
 no other program.
 
@@ -240,7 +266,9 @@ times out or answers nonsense, a restart in the middle, a vote the chain refuses
 proposal that talks the AI into something; the daily limit on a simulated clock; the key file's mode;
 the key of the judge by key in no line, error or status; the prompt's bytes for a fixed proposal; the
 node's reads `participation` and `proposalsBy`; the demo; votes of all judged and sent as ballots, the
-charter replaced and the next system prompt following it, a stop that kills the AI program judging.
+charter replaced and the next system prompt following it, a stop that kills the AI program judging; a
+review's seat judged with the review's question (its bytes fixed), a planted judgement asked as any
+proposal, one line when the land's deposit is cut (not again after a restart), the cuts in the status.
 
 The chain's proof is `test/chain.test.js`: three nodes joined by a link in memory (`chain-link.js`) run
 the 1,000 blocks of `chain-scenario.js` (24 participants, the programs of `chain-programs.js`, the seed ledger of
@@ -264,4 +292,5 @@ vector holds its store before (in its options) and after (`storeAfter`).
 
 `docs/DESIGN.md`, the end of "The World is its programs": who is an active participant when one
 person holds many keys, what a vote costs the validator's owner, whether a rule of all can be
-undone, how fast the box is.
+undone, how fast the box is. Accepted for now (delivery 6): nothing limits one person holding many keys, and
+whoever orders a block has some power over a draw.
