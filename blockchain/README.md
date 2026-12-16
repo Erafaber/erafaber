@@ -29,6 +29,9 @@ work on it does not wait for, or block, the game.
   wall clock, no `Math.random`); no runtime dependency.
 - A validator's AI is behind an interface, so the tests use scripted validators and never call
   a real AI.
+- The validator agent (`agent/`) is a Node program outside the box: it may use files, child
+  processes and fetch. Nothing in `src/` imports it, and `src/` stays the same in Node and in a
+  browser.
 - Its tests live in `blockchain/test/` and run with `npm run test:chain`.
 
 ## Order of work
@@ -46,7 +49,8 @@ proposals and validators (programs of the size "a new thing", judged by a drawn 
 [LANGUAGE.md](LANGUAGE.md). The reasons behind their numbers are in `NOTES.md`, "Blockchain: the
 box", "Blockchain: state and calls", "Blockchain: registry and blocks" and "Blockchain: proposals and
 validators". A program is identified with its language version: version 1 programs give what they
-gave before version 2 existed.
+gave before version 2 existed. The validator agent, built after delivery 4 as a delivery of its own,
+is in `agent/` (below, "Your validator"; `NOTES.md`, "Blockchain: the validator agent").
 
 ## The box (`src/`)
 
@@ -67,9 +71,9 @@ gave before version 2 existed.
 
 | File | What it is |
 |---|---|
-| `node.js` | a node: the state, the queue of orders, authoring and checking blocks (and their draw), views, snapshots, what a validator reads (`waiting`, `proposal`, `versions`, `validator`, `nextSeq`) (`Node`, `MemoryStorage`, `fixedAuthor`) |
+| `node.js` | a node: the state, the queue of orders, authoring and checking blocks (and their draw), views, snapshots, what a validator reads (`waiting`, `proposal`, `versions`, `validator`, `nextSeq`, `proposalsBy`, `participation`: how often a participant was drawn, voted and was replaced for silence) (`Node`, `MemoryStorage`, `fixedAuthor`); its header has a sketch of how to start a chain |
 | `judge.js` | proposals and validators: enrolment, the key delegated for votes, proposals of new things, the draw (by weight, `weightOf`), votes and their count, the median of the numbers, the replacement of a silent seat, home only |
-| `validator.js` | `runValidator(node, signer, judge)`: the vote `judge(proposal)` returns, sent once for each proposal waiting for this validator (the only place an AI is plugged in) |
+| `validator.js` | `runValidator(node, signer, judge)`: the vote `judge(proposal)` returns, sent once for each proposal waiting for this validator (the only place an AI is plugged in); a judge that fails stops nothing; `voteFields`: a judge's vote checked before it is signed |
 | `chain.js` | the chain's constants (`CHAIN`: the block's fuel, an order's price, its allowances), the genesis and its seed programs, orders and their signatures, running an order into its receipt, blocks and their hash |
 | `registry.js` | the registry of programs in the state: ids, names, installs, things (`thing.<name>`: in force, home only, retired), versions kept or retired (a replaced version is retired unless the install keeps it; a retire order retires a kept one), what a program of mine may reach (its owner's keys only; the chain's own keys under `~` no program reaches), the seed programs of the genesis (owned by `chain`), the chain's reason codes |
 | `state-store.js` | the state: one store with a digest kept up as keys change (buckets and a tree of SHA-256), and a journal that undoes a refused block |
@@ -82,10 +86,73 @@ SHA-256 of the box's version, the ending and reason codes, the fuel used and the
 in version 2 the keys written and deleted with their value bytes. In version 2 the writes reach the
 store only when the whole run ends ok.
 
+## Your validator (`agent/`)
+
+When your land is drawn to judge a new thing, a small program on your computer does it for you, so
+that judging never waits for you to open a chat. You start it once and leave it running:
+
+```bash
+npm run chain:agent -- --dir ~/erafaber-validator            # start it (node blockchain/agent/index.js --dir DIR)
+npm run chain:agent -- --dir ~/erafaber-validator --status   # what it did: drawn, voted, judged, failures, the last error
+npm run chain:demo                                           # see it work: a chain in memory, three agents judge a clay pot
+```
+
+- **Its own key.** The first start makes `validator-key.json` in the folder you name (readable by you
+  only; it refuses to run if others can read it). It is not your land's key: your land signs once a
+  delegation (the agent writes it to `delegation.json`), and from then on the chain lets this key sign
+  your land's votes and nothing else. A stolen validator key can vote for your land; it can never give
+  an order. Your land withdraws it with a `revoke` order; the agent then stops voting and says so.
+- **The delegation, step by step.** (1) Put your land's public key in `settings.json` `land`: it is
+  the `pub` of your land's signer (64 hex digits), the key your land signs its orders with. (2) Start
+  the agent: it writes `delegation.json`, the `delegate` order your land must sign, and says once that
+  it waits. (3) Your land signs that order and sends it to the chain; when a block holds it, the agent
+  starts voting by itself. **There is no command for step 3 yet:** your land's key lives in the game,
+  and the game signs it for you from delivery 9 on. Until then it is done in code, as the tests and the
+  demo do (`landSigner` is your land's signer, `ed25519.signer(seed)` from `src/crypto.js`, and `chain`
+  whatever takes orders to the chain, here the agent's link):
+
+  ```js
+  import fs from 'node:fs';
+  import { signDelegation } from './blockchain/agent/key.js';
+  const request = JSON.parse(fs.readFileSync(DIR + '/delegation.json', 'utf8'));
+  const order = await signDelegation(landSigner, request);   // refused if landSigner is not request.land
+  await link.send(order);                                    // {ok: true} once the chain takes it
+  ```
+
+  The request is for your land's next sequence number; if your land signs another order first, the
+  agent writes a new `delegation.json` for the new number.
+- **Its AI has no tools.** For each proposal it asks one question: the charter (`CHARTER.md`) and the
+  description of the language as the system prompt, the proposal as data marked untrusted. By default
+  the AI is Claude Code on your plan (`claude -p`, no tools, no MCP servers, no session saved, in an
+  empty temporary folder, killed after 120 s); you may name another AI program, or an AI service with
+  your own key (`settings.json`, `judge`). Only an answer of the fixed shape becomes a vote; anything
+  else is no vote. A proposal written to talk the AI into something can at most get a wrong vote.
+- **Your limits**, in `settings.json` beside the key: `on` (true or false), `perDay` (judgements a day,
+  50), `parallel` (judgements at once, 1), `land` (your land's public key), `judge`. A change takes
+  effect without a restart, at the next block or within half a minute.
+- **Silence.** It prints nothing while things go well. It writes one line when something goes wrong:
+  the delegation is missing or withdrawn, the AI program is missing or fails three times in a row, the
+  daily limit is reached, the settings are refused, it stops.
+- **Not yet:** a chain to join. The game's network is joined by delivery 9 (`settings.json` `link`
+  names the module that links the node; there is none to name today), so for now the agent runs in the
+  tests and in the demo, on a chain in memory.
+
+| File | What it is |
+|---|---|
+| `agent/agent.js` | the agent: the node, the loop at every block, retries with a doubling pause, the daily limit, the status |
+| `agent/prompt.js` | the question's exact layout (the same proposal gives the same bytes), the answer's schema, its strict reading |
+| `agent/judge-command.js` | the judge by command (Claude Code's flags by default, or another program's command line) |
+| `agent/judge-key.js` | the judge by key: the Anthropic Messages API through fetch, structured output, no tools |
+| `agent/key.js` | the vote-only key and the delegation the land signs |
+| `agent/settings.js` | `settings.json`: its defaults and rules |
+| `agent/link.js` | the link by which blocks and orders travel (an interface), and a chain in memory |
+| `agent/index.js`, `agent/demo.js` | the command and the demo |
+| `CHARTER.md` | the charter: what a validator judges by (provisional: delivery 5 moves it into the registry) |
+
 ## Tests (`test/`)
 
 ```bash
-npm run test:chain                          # Node: unit tests, vectors (both orders), price test, memory test, the chain's proof (~40 s)
+npm run test:chain                          # Node: unit tests, vectors (both orders), price test, memory test, the chain's proof, the validator agent (~55 s)
 node blockchain/test/engines.mjs            # every vector, the price test, the chain's 1,000 blocks and the scenario of proposals and validators in Node, Chromium and Firefox (in a worker) (~3 min)
 node blockchain/test/engines.mjs --speed    # also calls a second of the samples and of a trade
 node blockchain/test/engines.mjs --chain-only --chain-speed   # the chain alone, and the blocks a second a node authors and checks
@@ -102,6 +169,15 @@ new version by another author; a thing whose reach is several owners' keys), its
 `judge-head.json` and the same in Node, Chromium and Firefox (`engines.mjs`); the draw close to uniform; a
 proposer that tries 1,000 variations of its proposal draws the same jury; a node restarted from a snapshot in
 the middle of a judgement; blocks whose draw was removed, added or forged refused.
+
+The validator agent's proof is `test/agent.test.js`, with `test/fake-ai.mjs` standing in for `claude`
+(approve, correct, refuse, nonsense, slow, crash, huge output, obey the proposal) and a fake HTTP
+service on this machine for the judge by key (no test reaches the internet): three agents on three
+nodes judge a recorded set of proposals and every node agrees on every block; a judge that throws,
+times out or answers nonsense, a restart in the middle, a vote the chain refuses, a withdrawal, a
+proposal that talks the AI into something; the daily limit on a simulated clock; the key file's mode;
+the key of the judge by key in no line, error or status; the prompt's bytes for a fixed proposal; the
+node's reads `participation` and `proposalsBy`; the demo.
 
 The chain's proof is `test/chain.test.js`: three nodes joined by a link in memory (`chain-link.js`) run
 the 1,000 blocks of `chain-scenario.js` (24 participants, the programs of `chain-programs.js`, the seed ledger of

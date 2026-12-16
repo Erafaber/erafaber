@@ -243,6 +243,18 @@ Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is 
 - Delivery 5, settled by the maintainer: a vote lasts at most three days (in blocks) and ends
   early once more than 2/3 of the active participants approved; the rule comes into force one
   day later.
-- Not in this contract's deliveries 1 to 9: the validator agent itself (the program that runs a
-  node, asks an AI with no tools and signs votes; it is the helper grown, built on this folder right after delivery 4
-  and before delivery 5, as its own delivery), the planet, Safari.
+- Not in this contract's deliveries 1 to 9: the planet, Safari. The validator agent (the program that runs a
+  node, asks an AI with no tools and signs votes) was built after delivery 4 as its own delivery, settled
+  (`NOTES.md`, "Blockchain: the validator agent"; `README.md`, "Your validator"): a Node program in `agent/`, outside
+  the box, imported by nothing in `src/`; a judge by command (Claude Code's `claude -p` with no tools, no MCP server,
+  no session, user settings only, every permission denied, in an empty temporary directory, 120 s, 1 MiB read back,
+  killed by PID; another program by its command line) or by key (the Messages API through fetch, structured output);
+  the charter (`CHARTER.md`, until delivery 5 puts it in the registry) and LANGUAGE.md as the system prompt, the
+  proposal without its author or number as JSON between two marker lines carrying a hash of it; only an answer of
+  the fixed shape is a vote; its own key in `validator-key.json` (0600), delegated by the land, writing the order the
+  land signs; `settings.json` read again at every pass (on, perDay 50, parallel 1, land, judge, link); a failed proposal
+  tried again after 1, 2, 4, 8 minutes, given up after 5 tries; the chain and the node's queue, not a file, keep it from
+  voting twice; one line only when something goes wrong; `node.participation(pub)` (drawn, voted, replaced for
+  silence) counted by each node from the blocks it ran and kept beside its snapshot, not in the state (so no recorded
+  head changed), and `node.proposalsBy(pub)`. The link to other nodes is an interface with a chain in memory behind it:
+  joining it to the helper and to the game's network is delivery 9's.

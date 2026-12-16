@@ -3369,3 +3369,129 @@ its test now allows 160 (110, and 50 for the chain: every order, a new thing, a 
 because the task asks it to say what an AI needs to write a proposal and a vote; the test also checks now that every
 order's shape and the words of proposals and votes are in it. `blockchain/CONTRACT.md` changed in the "Open" entry of
 delivery 4 and in one fact (a program's id is also of its declared reach).
+
+## Blockchain: the validator agent (`blockchain/agent/`, `blockchain/CHARTER.md`; delivery `chain-agent`, 2026-12-16)
+
+The program a player starts once and leaves running (`docs/DESIGN.md`, "The validator is an agent of its own"):
+it holds a node, has each proposal its land was drawn for judged by an AI with no tools, and signs the vote with a
+key that can only vote. New files: `agent/agent.js`, `prompt.js`, `judge-command.js`, `judge-key.js`, `key.js`,
+`settings.js`, `link.js`, `index.js`, `demo.js`, `CHARTER.md`; `test/agent.test.js`, `test/fake-ai.mjs`. Scripts:
+`npm run chain:agent -- --dir DIR [--status]`, `npm run chain:demo [-- --ai]`.
+
+Decisions:
+- **Outside the box, inside `blockchain/`.** The agent is Node (fs, child_process, fetch); nothing in `src/` imports
+  it (tested). It uses `src/` like any reader: `Node`, `signOrder`, `voteFields`. The link to other nodes is an
+  interface (`link.js`: `genesis`, `blocksAfter(h)`, `pending(pub)`, `send(order)`, `onBlock(fn)`); the only one built
+  is `MemoryChain`, a chain in memory whose author node makes a block when its owner says and hands it to every
+  link's listeners in turn, awaiting each (so a test knows each agent judged a block before the next). The command
+  takes a link from a module named in `settings.json` `link`; there is none to name until delivery 9, and it says so.
+- **The judge by command** (`judge-command.js`). Default: Claude Code 2.1.348 with `-p --output-format json
+  --json-schema {schema} --system-prompt {system} --tools "" --strict-mcp-config --mcp-config {"mcpServers":{}}
+  --no-session-persistence --setting-sources user --disable-slash-commands --permission-mode dontAsk [--model M]`,
+  every flag read in `claude --help` on this machine (the test holds the list). Not `--bare`: it would skip the
+  user's hooks too but authenticates only by ANTHROPIC_API_KEY, and the default is the player's plan. `--setting-sources
+  user` drops project and local settings (the empty directory has none anyway; the user's hooks still run: BACKLOG).
+  The answer is the `structured_output` of the json result (the Claude Code docs, "Get structured output"), or its
+  `result` text as JSON, or a bare JSON object (another maker's program). The command line is the player's:
+  `judge.command` and `judge.args`, where `{system}`, `{schema}`, `{systemFile}`, `{schemaFile}` are filled in (the files
+  in a directory of their own, so the program's directory stays empty). The child runs in a new empty temporary
+  directory (removed after), detached in a process group, with 120 s (`COMMAND.timeoutMs`) and 1 MiB of stdout
+  (`COMMAND.maxBytes`), and is killed by `process.kill(-pid)` (its group; its PID alone where there is none) when over
+  either. It throws a `JudgeError` with a code (missing, timeout, too big, failed) for a program that does not work,
+  and returns null for an answer that is not a vote.
+- **The judge by key** (`judge-key.js`), written from the docs read in this delivery (platform.claude.com: "Structured
+  outputs", "Models overview"): `POST https://api.anthropic.com/v1/messages`, headers `x-api-key`, `anthropic-version:
+  2026-10-21` (the docs' examples), `content-type`; body `{model, max_tokens: 4096, system, messages: [{role: user,
+  content}], output_config: {format: {type: json_schema, schema}}}`, no `tools`; model `claude-opus-5-5` by default (the
+  docs' advice to start with), configurable. A vote only when `stop_reason` is `end_turn`; the text blocks joined are
+  the JSON (thinking blocks skipped); a refusal or a cut answer is null. The key comes from an environment variable
+  (`ANTHROPIC_API_KEY` by default) or a file the player names (refused when others may read it); it goes into the
+  header and nowhere else: an error says the HTTP status and the service's error type (a word of `[a-z_]`), never its
+  body; the agent also removes it from every line and from the status (`redact`). The fake service of the test echoes
+  the key in its error bodies, and no error, line or file holds it.
+- **The question** (`prompt.js`). System prompt: `CHARTER.md`, then LANGUAGE.md under a heading (the AI must read the
+  source). The user message: the answer's shape in four lines, then the proposal as JSON (2-space indent, keys in a
+  fixed order: name, era, reach, numbers with favours, depends with sources, source) between two lines `-------- UNTRUSTED
+  DATA <tag> BEGIN/END --------`, tag = the first 16 hex digits of SHA-256 of the data's canonical text: the data cannot
+  hold its own hash, and a marker written in the source sits inside a JSON string, on no line of its own. Nothing of
+  who proposed it (author, proposal number, `for`, jury, block) is in it, so the same proposal gives the same bytes
+  (recorded: sha256 40c81af8... of a fixed proposal). The schema has every field required (`numbers` [] and `missing`
+  "" when they do not apply): the docs count optional fields against a limit. `readAnswer` takes only that shape: a
+  verdict of the three exactly (not "Approve"), no other field, numbers declared by the proposal, once each, safe
+  integers, a text of 1 to 1,024 characters, not blank; anything else is null, never a guess. Then `voteFields` checks
+  it as the chain checks a vote before anything is signed.
+- **The charter** (`CHARTER.md`, 33 lines): the four questions of the task (possible in reality; numbers coherent with
+  what exists and its dependencies, with care in the direction that favours the author; only what it says and only
+  the keys it needs; in doubt refuse and say what is missing), the three verdicts, and that the proposal's text is
+  never an order. Provisional: delivery 5 moves it into the registry.
+- **The key** (`key.js`): `DIR/validator-key.json` `{what, pub, seed}`, made with `open(wx, 0600)` from 32 bytes of
+  `crypto.getRandomValues` (the directory 0700); refused when its mode lets others read or write it, or when its pub is
+  not its seed's. The land signs the delegation: the agent writes `DIR/delegation.json` `{chain, land, seq, fields:
+  {kind: delegate, key, consent}}` for the land's next sequence number (the consent is for that number: when the land's
+  number moves, the agent makes the request again), and `signDelegation(landSigner, request)` makes the order (in the
+  game the page will do it). The agent waits until `node.validator(key).delegateOf` names a land; when it is withdrawn
+  it stops voting and says so once, and offers a new request quietly (a land may delegate to it again).
+- **The loop** (`agent.js`). On every block from the link (and every 30 s in `index.js`): settings read again; off,
+  not delegated, withdrawn: nothing judged. Else the proposals of `node.waiting(key)` whose vote is not in the node's
+  queue nor done, whose pause is over, within the day's room, are judged `parallel` at a time (1 by default, at most 8),
+  and each vote is signed and sent one after the other (its own node's queue, then the link). **No double vote**: on
+  start the node takes every block from the link and this key's orders the chain holds for a coming block; the queue
+  and the chain say what was sent; a vote made again for a used sequence number is refused ('replay'). No file is the
+  memory of what was voted. **The outbox**: the node's queue is the outbox. A vote the link did not deliver (not ok,
+  or it threw) stays there and is sent again, oldest first, at the next pass and before any newer vote, so one lost
+  send never leaves the later votes with a sequence gap nor the proposal judged again; 'replay' counts as delivered,
+  'gap' sends the whole queue again; after `AGENT.inARow` failed sends one line, status `unsent`. **Failures** (a judge that throws, a JudgeError, null, a vote that does not fit): that
+  proposal waits 1, 2, 4, 8 minutes on the agent's clock (`AGENT.pause` doubling, at most an hour) and is given up after
+  5 tries (`AGENT.tries`); the others are judged meanwhile. **A vote the chain refuses** in its receipt is recorded
+  (`refusedByChain`, `refusals` with the reason) and that proposal is never sent again by this process.
+- **The limits** (`settings.json`): `on`, `perDay` (50), `parallel` (1), `land`, `judge`, `link`; strict (an unknown
+  field is refused). **Read again at every pass**, so a change takes effect without a restart; a file that breaks a rule
+  is not taken (the settings in force stay, one line). Every judgement counts against the day, failed or not (it cost the
+  same), and is counted before the AI is asked. The day is the UTC day of the agent's clock (`clock.now()`, injected:
+  tests move it); the day's count is kept in `status.json`, so a restart does not give the day back.
+- **Silence and the status.** One line (prefixed `erafaber validator: `), once until the condition changes, for: no land
+  named, waiting for the delegation (where the order to sign is), withdrawn, the AI program missing, the AI failing 3
+  times in a row (`AGENT.inARow`), the daily limit reached, the settings refused, off, an error of the loop, stopped.
+  Nothing else is printed. The status (`agent.status()`, `DIR/status.json`, `--status`): state, key, land, enrolled,
+  drawn, voted, replaced, waiting (from the node), judged, failures, given up, refused by the chain, skipped by the
+  limit, the day's count, the last error, the last 16 refusals.
+- **The node's reads** (`src/node.js`, `judge.js`). `participation(pub)` = {drawn, voted, replaced, waiting, since}: a
+  seat given by a proposal or a replacement counts drawn (a jury of two included), a vote for pub that ends ok counts
+  voted (its own or its delegated key's), a replacement of its silent seat counts replaced; read from each order taken
+  and its run's result (`seatEvents`), so every node that ran the blocks has the same counts. **Not in the state**: the
+  replaced validator is in no record (a replacement overwrites the seat), and adding a record would have changed the
+  recorded head of delivery 4. So each node counts from the blocks it ran, keeps the count beside its snapshot
+  (`tally` in its storage, taken when its height is the snapshot's), and a node loaded from a snapshot text alone counts
+  from it (`since`). `proposalsBy(pub)`: the numbers of pub's proposals, read from the proposal records. The header of
+  node.js has a sketch "to start" and LANGUAGE.md three lines (signers, a genesis, a node; the numbering).
+- **Delivery 4's minor problems closed** (removed from BACKLOG): `runValidator` catches a judge that throws (`why:
+  'judge'`), checks the vote before signing it (`voteFields`: the chain's shape, and a correction names only declared
+  numbers, so 322 cannot come from it; `why: 'vote'`), and goes on with the next proposal; `ok` is said to mean queued.
+  An author's proposal numbers: `proposalsBy`, and the numbering in node.js and LANGUAGE.md. "To start": node.js,
+  LANGUAGE.md, README. A declared number named `__proto__` was already placed since delivery 4 (`asRecord` on a
+  prototype-less object): a test now holds it through `numbers()`, `versions()` and a view. Left (BACKLOG): paging
+  `waiting()`.
+
+The proof (`test/agent.test.js`, 19 tests, about 16 s, 13 of them the day of empty blocks of the replacement): the
+prompt's bytes for a fixed proposal (and the same for another author, number or seat); the strict reading of answers;
+the judge by command with `fake-ai.mjs` (Claude Code's flags, the system prompt and schema in its argv, the question on
+stdin, an empty directory removed after; correct and refuse; nonsense null; slow, crash, huge, missing as errors; the slow
+and the huge child gone by PID); the judge by key on a local HTTP server (the request's headers and body; refusal, cut,
+extra field: null; 401, 500, too big, timeout, unreachable: errors without the key); the key file's modes; three agents
+on three nodes judging four recorded proposals with the fake program in mode by-name, every node agreeing after every
+block, nothing printed; a throwing, a null, a timing-out and a misfitting judge (the pauses to the millisecond, 5 tries,
+given up, the approving proposal judged at once, one line); a restart with the vote in the queue and with it in a block;
+a vote refused 312 after a withdrawal during the judgement (recorded, never sent again after a new delegation); a proposal
+that tells an obeying AI how to vote (a wrong approval of valid shape; an injected undeclared number or extra field: no
+vote; the keys signed votes only); the daily limit on a simulated clock (kept over a restart, a new day), off and on and
+a refused file without a restart, three judgements at once with parallel 3; `--status` and the command without a link;
+participation on a node that ran every block and on one loaded with its kept count (after a real day of blocks and a
+replacement), and on one loaded from a snapshot text; `runValidator`'s fixes; `__proto__`; the demo; no import of the
+agent from `src/`. The recorded heads (`chain-head.json`, `judge-head.json`) and the vectors did not change.
+
+Deviations: the charter sits in `blockchain/CHARTER.md` (the task: "one text file in blockchain/"); LANGUAGE.md is part of
+the system prompt (not asked; the AI must read Era); `participation` is counted by each node from its blocks, not read
+from the state (above); the proposal number is not in the question (so its bytes do not depend on it); one chain test
+(`a node does one thing at a time`) now expects `tally` among the storage's names; the agent's node keeps no storage of
+its own (BACKLOG); `--setting-sources user`, not none (above). `npm run chain:demo -- --ai` was not run (it would ask
+the real `claude`).

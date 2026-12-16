@@ -73,7 +73,11 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
   (`LANGUAGE.md`, `README.md`, `CONTRACT.md`) get their edits at the end, one per section
   (`chain-validators`: 104 Edit calls, 7.4 min; `state.js` 9 edits 72 s, `LANGUAGE.md` 5 edits
   65 s, the new `judge-scenario.js` 10 edits plus a `python3` replace script; Write calls cost
-  4 s in all). No `sed -i` or `python3` replace in Bash, even for one line.
+  4 s in all). No `sed -i` or `python3` replace in Bash, even for one line. `chain-agent` still
+  spent 5.0 of 7.2 min in tools on Edit: eight edits in a row to the new `agent.test.js`
+  (#71 to #78, about 2 min, one Write would have been seconds) and four to `README.md` (71 s);
+  and its final `node --test` (33 s) and `chain-bo...` scenario (59 s) ran one after the other,
+  not in one parallel call.
 - Send a test run's output to a file (`node --test ... > $S/t.log 2>&1; tail -20 $S/t.log`)
   and read it again with `grep` or `tail` as needed; do not rerun an unchanged command only to
   see other lines of its output (`chain-blocks` rerun: #125 and #126, the same 31 s

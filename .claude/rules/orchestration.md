@@ -154,6 +154,15 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     `chain-validators` verifiers did (no repeat of it); its fixer ran its three final checks in
     sequence (`npm run test:chain` 34 s, `engines.mjs` 181 s, `chain-box` 58 s): the fixer's
     final checks go in one parallel Bash call too, with the touched test files only.
+    The `chain-agent` build (24 min wall, 7.2 in tools, no full suite) still lost about 2.5 min
+    to edit habits (eight edits in a row to a new test file instead of one Write, four README
+    edits) and 33 s to a final test run and scenario in sequence. Its verifiers reuse its
+    `agent.test.js`/`judge.test.js` run and its 59 s scenario run (`--only chain-bo...`).
+    Its verifiers did not all: the scenario writer's final run added the unchanged `chain-box`
+    (96 s against about 12 s for `chain-agent` alone) and the reviewer reran `agent.test.js`
+    (15 s); its fixer made six Edits in a row to `agent.js` (84 s). 12.5 of `agent.test.js`'s
+    15 s is one test authoring a day of blocks (86,400, CPU, not a wait); it is not a reason to
+    skip the file, but one run per change is enough.
     Tests of logic that depends on time use simulated
     time (`test/lib/sim-*.js`); real time belongs to the verification scenarios that need a real
     network, browser or process.

@@ -21,6 +21,7 @@
     { "id": "chain-box", "title": "The box of the blockchain folder: Era version 1 runs a program with fuel, the same result in Node, Chromium and Firefox (blockchain/CONTRACT.md, delivery 1)", "dependsOn": [], "passes": true },
     { "id": "chain-state", "title": "Blockchain: a program reads and writes state by key within a declared reach, calls other programs, and has named entries (blockchain/CONTRACT.md, delivery 2)", "dependsOn": ["chain-box"], "passes": true },
     { "id": "chain-blocks", "title": "Blockchain: the registry of programs, signed calls and blocks; a program of mine; three nodes agree on 1,000 blocks (blockchain/CONTRACT.md, delivery 3)", "dependsOn": ["chain-state"], "passes": true },
-    { "id": "chain-validators", "title": "Blockchain: proposals and validators; a new thing judged by a drawn jury; votes by a delegated key (blockchain/CONTRACT.md, delivery 4)", "dependsOn": ["chain-blocks"], "passes": true }
+    { "id": "chain-validators", "title": "Blockchain: proposals and validators; a new thing judged by a drawn jury; votes by a delegated key (blockchain/CONTRACT.md, delivery 4)", "dependsOn": ["chain-blocks"], "passes": true },
+    { "id": "chain-agent", "title": "Blockchain: the validator agent; a node, an AI with no tools behind judge(), a vote-only key, limits and silence (docs/DESIGN.md, The validator is an agent of its own)", "dependsOn": ["chain-validators"], "passes": true }
   ]
 }

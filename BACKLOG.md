@@ -780,10 +780,6 @@ first entry. The test World keeps this fault until then.
   empty blocks of the recorded scenario are made by the author's node; the two others, whose state equals the
   author's (checked), are loaded from its snapshot instead of checking each (0.2 ms a block each, about 38 s).
   Fix, if a full check is wanted: a node that checks a run of blocks' signatures together.
-- **An author cannot find the number of its own proposal (`blockchain/LANGUAGE.md`, `src/node.js`).** The
-  receipt does not carry it, `waiting` lists jurors' proposals only, and the numbering (1, 2, … in block
-  order) is not written down; a refused author must scan `proposal(n)`. Fix: say in LANGUAGE.md and the
-  node.js header that proposals are numbered from 1 in block order, or add a node read author -> [numbers].
 - **The proposal state `void` is not documented, and a duplicate of a waiting proposal is accepted
   (`blockchain/LANGUAGE.md`, `src/judge.js` `propose`).** A second proposal with the same source and reach
   under another name waits, its jurors vote, and it ends `void` when the first is approved. Fix: add `void`
@@ -794,23 +790,91 @@ first entry. The test World keeps this fault until then.
   a program writing under its owner's key; a home-only thing silently drops reach patterns outside its
   author's keys (calls then fault 209) and runs as `home.<author>.<name>`, which no allowance can name.
   Fix: say each in LANGUAGE.md; make `submit` name the field whose shape failed.
-- **No "to start" sketch (`blockchain/src/node.js` header, `README.md`).** Signers come from crypto.js
-  (`ed25519.generate()`, `ed25519.signer(seed)`), `Node.create` needs the genesis author's signer for
-  `author()`, `consentText` is in chain.js; none of it is said where a reader starts. Fix: a few lines:
-  generate a signer, makeGenesis, Node.create, signOrder, submit, author.
 - **One author can draw many juries for one program (`blockchain/src/judge.js` `propose`).** `thingCheck`
   looks at the placed state only, so the same program may be proposed again while a proposal of it waits
   (eight in one block draw eight juries; one approval puts it in force, the others end `void`), and again
   after a refusal, for fuel only. With five validators two colluders share a jury 3 in 10 times, so eight
   draws give them one about 94% of the time. Fix: refuse a proposal while another of the same id (or same
   author and name) waits; until delivery 6 prices a proposal, say in NOTES.md that proposing again draws again.
-- **`runValidator` and `node.waiting()` are fragile (`blockchain/src/validator.js`, `judge.js` `waitingFor`).**
-  A judge that throws (or returns what `canon` cannot write) stops every later proposal of the run; a vote
-  the chain refuses in its receipt (322) is reported ok; `waiting()` returns every seat at once, each with up
-  to 65,536 characters of source and up to 16 dependencies' sources, and the number of authors is not
-  bounded. Fix: catch per proposal and report `{proposal, ok: false, why}`; check a correction's names against
-  the declared numbers before signing; page `waiting(pub, after, limit)` and give dependency sources once per id.
+- **`node.waiting()` is not paged (`blockchain/src/judge.js` `waitingFor`).** It returns every seat at once,
+  each with up to 65,536 characters of source and up to 16 dependencies' sources, and the number of authors is
+  not bounded (the validator agent reads it at every pass). Fix: page `waiting(pub, after, limit)` and give
+  dependency sources once per id. (The rest of this item, a judge that throws stopping `runValidator` and a
+  correction of an undeclared number signed, was closed by delivery `chain-agent`.)
 - **The cap of 65,536 enrolled validators can be filled by throwaway keys (`blockchain/src/judge.js` `enrol`).**
   An enrol costs its order's fuel only; once full, honest enrolments are refused 325, every draw costs
   1,049,576 fuel and every jury is the filler's. Fix, with delivery 6: a deposit per seat, and a tree of
   cumulative weights that removes the need for the cap.
+
+## Blockchain: the validator agent (`blockchain/agent/`, delivery `chain-agent`)
+
+- **`participation` is not in the state (`blockchain/src/node.js`, `judge.js` `seatEvents`).** Each node counts
+  drawn, voted and replaced from the blocks it ran and keeps the count beside its snapshot; a node loaded from
+  a snapshot text alone (as `judge-scenario.js` loads two nodes after the day) counts from that height
+  (`since`). Putting the counts in the state would have changed the recorded head of delivery 4. Fix, with
+  delivery 6 (rewards read the same records): keep the counts in the state, under `~`, in a new version.
+- **The agent's node keeps no storage (`blockchain/agent/agent.js` `#begin`).** At every start it takes every
+  block from the link again; fine in memory, not for a real chain. Fix, with delivery 9: a storage in DIR
+  (`Node.load`) and a snapshot now and then.
+- **A restarted agent says the daily limit again and counts the skipped proposals again (`agent.js` `#once`).**
+  The day's judgements survive a restart (status.json), the set of proposals already skipped does not: the
+  line is said once more and `skippedByLimit` grows by those proposals again. Fix, if it matters: keep the
+  day's skipped proposal numbers in the status.
+- **Claude Code's user settings still load (`blockchain/agent/judge-command.js` `claudeArgs`).** The judge
+  passes `--setting-sources user` (no project or local settings; the temporary directory has none anyway), so
+  hooks in the player's own `~/.claude/settings.json` run for each judgement. `--bare` would skip them but
+  authenticates only by ANTHROPIC_API_KEY, not the player's plan. A `UserPromptSubmit` hook receives the
+  proposal text, and user CLAUDE.md, plugins and `permissions.allow` rules apply. `claude --help` 2.1.348 also
+  lists `--safe-mode` (all customizations off, auth kept) and `--restricted` (user, project and local settings
+  files ignored). Fix: after one manual `claude -p --safe-mode --json-schema ...` run confirms login and the
+  schema still work, add `--safe-mode` to `claudeArgs` and to the test's flag list.
+- **The AI program gets the agent's whole environment (`judge-command.js` `runOnce`).** Claude Code needs
+  HOME and its own variables; any secret in the agent's environment reaches the program too. Fix, if it
+  matters: a setting that lists the variables passed.
+- **On Windows the program's children are not killed (`judge-command.js` `kill`).** There is no process group:
+  only the program's own PID is killed when over time or bytes. Fix, if Windows players run it: `taskkill /T`.
+- **The README gives no example of a custom judge (`blockchain/README.md`, "Your validator").** The `args`
+  format with `{system}`, `{schema}`, `{systemFile}`, `{schemaFile}`, that `args: null` means Claude Code's
+  flags, and the answer's fixed shape are only in the headers of `judge-command.js` and `settings.js`. Fix: a
+  short `settings.json` example for a command judge and one for a key judge, with the answer shape.
+- **A bad key file ends the command with a stack trace (`blockchain/agent/index.js` `main`).** A key readable by
+  others or damaged makes `prepare` throw; `main` does not catch it (exit 1 and a stack). Fix: catch it, write
+  the one-line message to stderr, return 65 as for the settings.
+- **A clean stop prints a line (`agent.js` `stop`).** Ctrl-C prints "stopped: by SIGINT", though nothing went
+  wrong. Fix, optional: say the stop line only when the player did not ask for it.
+- **Stopping does not stop judging, and a killed agent leaves its AI child (`agent.js` `stop`, `judge-command.js`,
+  `index.js`).** `stop()` waits for the running pass, whose workers judge every proposal already taken (up to
+  120 s each); `process.once` lets a second Ctrl-C end the process at once, and the detached child (own process
+  group, its timer in the dead parent) runs on with its temporary directory. Fix: `judge.stop()` that kills the
+  live children by process group and removes their directories (`keyJudge` aborts its fetch); `Agent.stop()`
+  calls it and the worker loop breaks when stopped; `process.on` so a second signal kills the children first.
+- **A program that exits 0 but leaves a helper holding stdout is a timeout (`judge-command.js` `runOnce`).** The
+  judge waits for `close`; at the time limit `kill()` returns early because `exitCode` is set, so the helper's
+  group is never signalled. Fix: resolve on `exit` code 0 after a short drain; always signal the group
+  (`process.kill(-pid, 'SIGKILL')`, ESRCH ignored) in `finish`.
+- **A proposal is given up after about 15 minutes of failures (`agent.js` `#failed`).** Five tries at 1, 2, 4, 8
+  minutes never reach `pauseMax`, and "given up" lasts for the process's life, though the seat waits a day; a
+  missing program counts as a try and against the day. Fix: a `missing` program is no try and costs no
+  judgement; clear "given up" at the day change or when the judge settings change, or stretch the tries over
+  the seat's day.
+- **A restart counts the chain's old refusals again (`agent.js` `#begin`, `#read`).** `refusedByChain` and
+  `refusals` come back from status.json, then the replay of every block adds them again. Fix: rebuild them
+  from the replay (not from the file) while the node replays from height 0; with a storage (delivery 9), count
+  only blocks above the height saved in the status.
+- **A node that refuses a block of the chain is silent (`agent.js` `#catchUp`, `#onBlock`).** Only `lastError`
+  is set; the node stays behind, sees no new proposal, and the land is replaced for silence. Fix:
+  `#sayOnce('behind', ...)`, cleared when a later block is taken; `height` in `--status`.
+- **A damaged `tally` entry stops `Node.load` (`blockchain/src/node.js` `load`).** `hasFields` checks only that the
+  fields exist, so `seats: [7]` throws; and `tally` is written before `snapshot`, so a crash between them leaves
+  a tally of another height. Fix: check the shape (participant, three non-negative safe integers) and fall
+  back to `since` = snapshot height; name it by height (`tally/<height>`), written before the snapshot, the
+  older deleted after.
+- **Two agents can run on one directory (`agent.js` `#begin`, `#save`).** Each judges every proposal (twice the
+  AI cost), counts its own daily limit and races on `status.json.tmp`; the chain still takes one vote. Fix: a
+  lock file in DIR (`open 'wx'` with the PID, a stale one replaced), removed by `stop()`.
+- **A refusal's text may hold control characters; the AI gets no dependency numbers (`agent/prompt.js`
+  `readAnswer`, `judgedData`).** NUL, ESC sequences and lone surrogates in `missing` are signed into the chain
+  and printed raw by the demo. `waiting()` gives each dependency's source but not its numbers in force, so the
+  charter's second question cannot be answered for `numbers()` reads. Fix: refuse (null) a `missing` with
+  control characters other than newline, and escape on every display; add the dependencies' numbers to
+  `waiting()` and `judgedData` when delivery 5 or 6 next changes the prompt (its recorded bytes change).

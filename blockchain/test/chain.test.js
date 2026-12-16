@@ -716,7 +716,7 @@ test('a node does one thing at a time: a snapshot while a block is made, while a
   const t2 = (await a.author()).text;
   const [sv, rv] = await Promise.all([b.saveSnapshot(), b.receive(t2)]);
   assert.deepEqual([sv.height, rv.ok], [1, true]);
-  assert.deepEqual(await store2.list(''), ['block/000000000002', 'snapshot']);
+  assert.deepEqual(await store2.list(''), ['block/000000000002', 'snapshot', 'tally']); // tally: the count of seats beside the snapshot (participation)
   assert.deepEqual((await Node.load({ genesis: s.genesis, storage: store2 })).head, a.head);
   // (3) one block received twice at once: taken once
   const t3 = (await a.author()).text;

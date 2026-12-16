@@ -30,6 +30,9 @@ pages only through `data-testid`, never visible text.
   changed together with the ones that exercise the delivered files, and the test files you touched:
   one `--only a,b,c` call (the runner schedules them in parallel; two calls in sequence cost
   733 s in `pre-publish-fixes`), once (no second final run unless you changed a file after it).
+  Leave out of it a scenario the builder's report says passed after its last change, when you
+  did not change that scenario or what it runs (`chain-agent`: `--only chain-agent,chain-box`,
+  96 s, repeated the builder's 59 s `chain-box`; `chain-agent` alone takes about 12 s).
   That call must finish in one foreground Bash call (`timeout: 600000`): if the set would take
   every scenario, or would not fit in 600 s, run only the scenarios you added or changed and name
   the others for the launching session's full run (`live-cleanup`: a background run of all eight

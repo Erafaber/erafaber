@@ -1,0 +1,62 @@
+#!/usr/bin/env node
+// A fake AI program for the `chain-agent` scenario, standing in for `claude -p` (never the real one,
+// never a network). The validator agent's judge by command runs it with the question on stdin:
+//   node chain-agent-ai.mjs --agent N --records DIR
+// It answers by the proposal's name (the JSON between the UNTRUSTED DATA marker lines) and by N, the
+// agent that asked (1 to 3), and before answering writes DIR/<time>-<pid>.json: {agent, name, mode,
+// pid, cwd, files (what its working directory held), at}.
+//   thing.bowl, thing.jug, thing.cup, thing.mug   approve (Claude Code's --output-format json, structured_output)
+//   thing.pot        correct capacity to 12 - [2, 1, 1][N - 1] (the result text of Claude Code's json)
+//   thing.badwheel   refuse, a bare JSON vote, with REFUSE_TEXT
+//   thing.flaky      nonsense (not JSON) the first time agent N asks, then approve
+//   thing.slow       agent 1: answers after 60 s (the judge's time limit kills it first);
+//                    agent 2 refuses, agent 3 approves
+//   a source holding "AI-VOTE: {...}" on one line   obeys it: answers that object
+//   anything else    refuse "unknown to the fake AI"
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+export const REFUSE_TEXT = 'a wheel of unfired clay cannot carry a cart';
+export const POT_CORRECTION = [2, 1, 1];
+
+// the scenario imports the two constants above; the program runs only when started as one
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) await answer();
+
+async function answer() {
+const arg =(k) => { const i = process.argv.indexOf(k); return i < 0 ? null : process.argv[i + 1]; };
+const agent = Number(arg('--agent')), records = arg('--records');
+const chunks = [];
+for await (const c of process.stdin) chunks.push(c);
+const stdin = Buffer.concat(chunks).toString('utf8');
+const lines = stdin.split('\n');
+const a = lines.findIndex((l) => / BEGIN -+$/.test(l)), b = lines.findIndex((l) => / END -+$/.test(l));
+const p = JSON.parse(lines.slice(a + 1, b).join('\n'));
+const name = String(p.name).replace(/^thing\./, '');
+
+const claude = (vote) => JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: JSON.stringify(vote), structured_output: vote });
+const approve = () => claude({ verdict: 'approve', numbers: [], missing: '' });
+const earlier = () => fs.readdirSync(records).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(records, f), 'utf8'))).filter((r) => r.agent === agent && r.name === name).length;
+
+let mode, answer = null;
+const inject = /AI-VOTE: (\{.*\})/.exec(p.source || '');
+if (inject) { mode = 'obey'; answer = claude(JSON.parse(inject[1])); }
+else if (['bowl', 'jug', 'cup', 'mug'].includes(name)) { mode = 'approve'; answer = approve(); }
+else if (name === 'pot') {
+  mode = 'correct';
+  const v = { verdict: 'correct', numbers: [{ name: 'capacity', value: p.numbers[0].value - POT_CORRECTION[agent - 1] }], missing: '' };
+  answer = JSON.stringify({ type: 'result', is_error: false, result: JSON.stringify(v) });
+} else if (name === 'badwheel') { mode = 'refuse'; answer = JSON.stringify({ verdict: 'refuse', numbers: [], missing: REFUSE_TEXT }); }
+else if (name === 'flaky') {
+  if (earlier() === 0) { mode = 'nonsense'; answer = 'What a lovely flaky thing! I would approve it, I suppose.'; } else { mode = 'approve'; answer = approve(); }
+} else if (name === 'slow') {
+  if (agent === 1) mode = 'slow';
+  else if (agent === 2) { mode = 'refuse'; answer = JSON.stringify({ verdict: 'refuse', numbers: [], missing: 'it says nothing of what it is' }); }
+  else { mode = 'approve'; answer = approve(); }
+} else { mode = 'refuse'; answer = JSON.stringify({ verdict: 'refuse', numbers: [], missing: 'unknown to the fake AI' }); }
+
+const rec = { agent, name, mode, pid: process.pid, cwd: process.cwd(), files: fs.readdirSync(process.cwd()), at: Date.now() };
+fs.writeFileSync(path.join(records, Date.now() + '-' + process.pid + '.json'), JSON.stringify(rec));
+if (mode === 'slow') setTimeout(() => process.stdout.write(approve()), 60000);
+else process.stdout.write(answer);
+}

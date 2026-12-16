@@ -34,7 +34,9 @@ against 5.7 and 2.5 for the other two).
 Run the test files you need in one `node --test A B` call; never the full `npm test`, `npm run
 test:real` or `npm run verify` (the launching session runs them), and never the full
 `blockchain/test/engines.mjs --speed --chain-speed` (about 200 s): use the builder's numbers,
-and probe a doubted bound with one engine and one case (`--engines node`).
+and probe a doubted bound with one engine and one case (`--engines node`). A test file the
+builder's report says passed is not run again to see that it passes; run it only with a probe
+of your own (`chain-agent`: `agent.test.js` again, 15 s, the builder's result unchanged).
 For each problem give file and line, a concrete scenario, and the fix.
 
 Severity: data loss, a takeover, a freeze or broken determinism is major (blocker if it makes

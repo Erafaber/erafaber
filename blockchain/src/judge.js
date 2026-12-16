@@ -388,4 +388,52 @@ export function waitingFor(state, registry, pub) {
   return out;
 }
 
+/**
+ * The numbers of the proposals `author` made, from the first: proposals are numbered 1, 2, ... in
+ * the order the blocks take them (a proposal refused at once takes no number). Reads every proposal
+ * record (a read of the node, never in a block).
+ */
+export function proposalsOf(state, author) {
+  const out = [];
+  let after = null;
+  for (;;) {
+    const batch = state.scan('~prop/', after, 1024);
+    for (const k of batch) if (parseCanon(state.get(k)).author === author) out.push(Number(k.slice(6)));
+    if (batch.length < 1024) break;
+    after = batch[batch.length - 1];
+  }
+  return out;
+}
+
+/** How many seats of proposals wait for pub's vote now. */
+export function seatsWaiting(state, pub) {
+  let n = 0, after = null;
+  for (;;) {
+    const batch = state.scan(JKEY.waitingOf(pub), after, 1024);
+    n += batch.length;
+    if (batch.length < 1024) break;
+    after = batch[batch.length - 1];
+  }
+  return n;
+}
+
+/**
+ * What an order taken in a block (o, and r: chain.js runOrder's answer) tells of the participants'
+ * seats (node.js participation): [[pub,
+ * 'drawn' | 'voted' | 'replaced'], ...]. A participant is drawn when a proposal or a replacement
+ * seats it (a jury of two included), votes when a vote for it ends ok, is replaced when a replacement
+ * takes its silent seat. Read from the order and its run's result, so every node that ran the block
+ * finds the same; nothing of it is in the state (a later delivery may keep it there).
+ */
+export function seatEvents(o, r) {
+  if (r.receipt.ending !== ENDING.ok) return [];
+  if (o.kind === 'vote') return [[o.for !== undefined ? o.for : o.signer, 'voted']];
+  if (o.kind !== 'propose' && o.kind !== 'replace') return [];
+  const res = parseCanon(r.result);
+  if (o.kind === 'propose') return res.jury.map((v) => [v, 'drawn']);
+  const out = [];
+  for (const x of res.replaced) out.push([x.was, 'replaced'], [x.now, 'drawn']);
+  return out;
+}
+
 export { SEED_OWNER };

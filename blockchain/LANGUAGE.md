@@ -155,3 +155,6 @@ replace, sent by anyone, if another is eligible (else 324). delegate: key may si
 order's seq); one key at a time (311); revoke withdraws it. A node answers waiting(pub), proposal(N),
 versions("<owner>.<name>"), validator(pub); runValidator(node, signer, judge) (src/validator.js) sends
 judge(proposal)'s vote for each waiting one. Refused (5), 309-325: src/registry.js CHAIN_REASON.
+Proposals are numbered 1, 2, ... in the order blocks take them (one refused at once takes none): proposalsBy(pub)
+gives yours. TO START: a signer is ed25519.generate() or ed25519.signer(seed) (src/crypto.js); a chain, makeGenesis(
+name, author.pub, seeds) (chain.js); its node, Node.create({genesis, signer: author}); submit orders, author() blocks.

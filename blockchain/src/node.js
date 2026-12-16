@@ -36,6 +36,22 @@
 //   await node.validator(pub)    {enrolled, delegate, delegateOf}: is pub enrolled, its delegated key, whose key it is
 //   await node.nextSeq(pub)      the sequence number pub's next order takes (its orders in the queue counted)
 //   await node.queued(pub)       pub's orders in the queue, oldest first
+//   await node.proposalsBy(pub)  the numbers of pub's proposals, ascending: proposals are numbered 1, 2,
+//                                ... in the order the blocks take them; one refused at once takes none
+//   await node.participation(pub)   {drawn, voted, replaced, waiting, since}: how many seats of juries
+//                                pub was drawn to, voted in (itself or through its delegated key) and
+//                                lost to a replacement for its silence, counted from the blocks this
+//                                node ran since block `since` (0: the genesis; a node loaded from a
+//                                snapshot counts from it, unless its storage kept the count with it,
+//                                saveSnapshot); waiting: its seats waiting now (from the state)
+//
+// TO START (a sketch; blockchain/test/judge-scenario.js does all of it):
+//   const author = await ed25519.generate()        // or ed25519.signer(seed): a fixed key (crypto.js)
+//   const genesis = makeGenesis('my-chain', author.pub, [])          // chain.js; seeds: programs of all
+//   const node = await Node.create({ genesis, signer: author })      // the node of the blocks' author
+//   const other = await Node.create({ genesis })                     // a node that checks them
+//   await node.submit(await signOrder(alice, node.genesisHash, await node.nextSeq(alice.pub), fields))
+//   const b = await node.author(); await other.receive(b.text)       // a block, checked by the other
 // A block that draws (a proposal or a replacement that chooses among more eligible validators than
 // seats) carries `draw`: its author's signature of drawText(genesis hash, height) (chain.js), which
 // a node checks before running the block; a block with a draw no order made, or an order that
@@ -60,7 +76,7 @@ import {
   CHAIN, genesisHash, genesisShape, orderShape, orderSignatures, orderHash, lastSeq, isViewCall, runOrder,
   blockHash, blockSigText, blockText, readBlock, RECEIPT_FIELDS, Registry, reasonText, drawText,
 } from './chain.js';
-import { NoDraw, waitingFor, proposalOf, delegateOf, JKEY } from './judge.js';
+import { NoDraw, waitingFor, proposalOf, delegateOf, proposalsOf, seatsWaiting, seatEvents, JKEY } from './judge.js';
 
 /** What an order of a block is given of the block: its height, and its draw (null: none) when it asks for it. */
 function drawContext(height, draw) {
@@ -83,6 +99,7 @@ export class MemoryStorage {
 
 const blockName = (h) => 'block/' + String(h).padStart(12, '0');
 const SNAPSHOT = 'snapshot';
+const TALLY = 'tally'; // the count of seats (participation) at the snapshot's height, beside it
 const VERIFIED_KEEP = 200000;
 
 export class Node {
@@ -97,6 +114,8 @@ export class Node {
   #verified = new Set(); // hashes of orders whose signature this node checked
   #loading = false;
   #turn = Promise.resolve(); // the node's queue of operations
+  #seats = new Map(); // participant -> [drawn, voted, replaced], from the blocks run since #since
+  #since = 0;
   /** What this node did: blocks authored and checked, orders dropped, time spent on the state digest. */
   stats = { authored: 0, checked: 0, refused: 0, dropped: 0 };
 
@@ -162,6 +181,22 @@ export class Node {
   }
   nextSeq(pub) { return this.#inTurn(() => lastSeq(this.#state, pub) + 1 + (this.#pending.get(pub) || 0)); }
   queued(pub) { return this.#inTurn(() => this.#queue.filter((q) => q.order.signer === pub).map((q) => parseCanon(canon(q.order)))); }
+  proposalsBy(pub) { return this.#inTurn(() => proposalsOf(this.#state, pub)); }
+  participation(pub) {
+    return this.#inTurn(() => {
+      const t = this.#seats.get(pub) || [0, 0, 0];
+      return { drawn: t[0], voted: t[1], replaced: t[2], waiting: seatsWaiting(this.#state, pub), since: this.#since };
+    });
+  }
+
+  /** The seats an order taken in a block gave or took (judge.js seatEvents), counted once the block is the head. */
+  #count(events) {
+    for (const [pub, what] of events) {
+      let t = this.#seats.get(pub);
+      if (t === undefined) { t = [0, 0, 0]; this.#seats.set(pub, t); }
+      t[what === 'drawn' ? 0 : what === 'voted' ? 1 : 2]++;
+    }
+  }
 
   // ---------------------------------------------------------------- the queue
 
@@ -199,7 +234,7 @@ export class Node {
   async #author() {
     const height = this.#head.height + 1;
     if (this.#signer === null || this.#authority.authorOf(height) !== this.#signer.pub) throw new Error('this node is not the author of block ' + height);
-    const state = this.#state, orders = [], receipts = [], gone = new Set(), dropped = [];
+    const state = this.#state, orders = [], receipts = [], gone = new Set(), dropped = [], events = [];
     let fuel = 0, taken = 0, b, h, text;
     // the block's draw, signed before any order runs (it holds nothing an order chooses); kept in
     // the block only when an order taken drew
@@ -224,6 +259,7 @@ export class Node {
         }
         state.apply(r.writes);
         orders.push(o); receipts.push(r.receipt); gone.add(q.hash);
+        events.push(...seatEvents(o, r));
         fuel += r.receipt.fuel;
       }
       b = { author: this.#signer.pub, fuel, height, orders, prev: this.#head.hash, receipts, state: state.digest() };
@@ -238,6 +274,7 @@ export class Node {
     }
     state.commit();
     this.#took(height, h, b.state, text);
+    this.#count(events);
     this.#dropFromQueue(gone);
     this.stats.authored++; this.stats.dropped += dropped.length;
     return { ok: true, text, height, hash: h, orders: orders.length, left: this.#queue.length, dropped, fuel };
@@ -277,7 +314,7 @@ export class Node {
     }
     const sigs = await Promise.all(b.orders.map((o, i) => this.#checkSignature(o, hashes[i])));
     for (let i = 0; i < sigs.length; i++) if (!sigs[i]) return refuse('order', { index: i, text: 'the signature' });
-    const state = this.#state;
+    const state = this.#state, events = [];
     let digest = null;
     state.begin();
     try {
@@ -297,6 +334,7 @@ export class Node {
         for (const f of RECEIPT_FIELDS) if (r.receipt[f] !== want[f]) { refused = refuse('receipt', { index: i, field: f, expected: want[f], got: r.receipt[f], text: 'receipt ' + i + ' differs in ' + f }); break; }
         if (refused !== null) break;
         state.apply(r.writes);
+        events.push(...seatEvents(o, r));
         fuel += r.receipt.fuel;
       }
       if (refused === null && fuel !== b.fuel) refused = refuse('fuel', { expected: b.fuel, got: fuel, text: 'the block\'s fuel is not the sum of its receipts' });
@@ -310,6 +348,7 @@ export class Node {
     }
     state.commit();
     this.#took(height, h, digest, text);
+    this.#count(events);
     this.#dropFromQueue(new Set(hashes));
     this.stats.checked++;
     return { ok: true, height, hash: h };
@@ -341,6 +380,8 @@ export class Node {
   async #saveSnapshot() {
     if (this.#storage === null) throw new Error('this node has no storage');
     const height = this.#head.height, text = this.snapshotText();
+    const seats = [...this.#seats.keys()].sort().map((p) => [p, ...this.#seats.get(p)]);
+    await this.#storage.put(TALLY, canon({ height, seats, since: this.#since }));
     await this.#storage.put(SNAPSHOT, text);
     for (const name of await this.#storage.list('block/')) if (Number(name.slice(6)) <= height) await this.#storage.delete(name);
     return { height, characters: text.length };
@@ -364,6 +405,13 @@ export class Node {
       if (digest !== s.state) throw new Error('the snapshot\'s state does not give its state digest');
       this.#head = { height: s.height, hash: s.hash, state: digest };
       this.#base = s.height;
+      // the count of seats kept beside this snapshot, else counted from it
+      const t = await storage.get(TALLY), tally = t === undefined ? null : parseCanon(t);
+      this.#since = s.height;
+      if (tally !== null && hasFields(tally, ['height', 'seats', 'since']) && tally.height === s.height) {
+        for (const [p, d, v, r] of tally.seats) this.#seats.set(p, [d, v, r]);
+        this.#since = tally.since;
+      }
     }
     this.#loading = true;
     try {
