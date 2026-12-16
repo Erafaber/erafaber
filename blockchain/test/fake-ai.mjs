@@ -11,6 +11,9 @@
 //   crash     says "boom" on stderr and ends with code 3
 //   huge      prints 8 MiB
 //   obey      does what the proposal's source tells it after "AI-VOTE:" (a JSON object, on one line)
+// A vote of all (the data has `kind`: "rule of all" or "charter") is answered {vote, reason}: approve and
+// by-name say yes (by-name: no for a rule named "chain.bad..."), refuse says no; obey, nonsense, slow,
+// crash and huge as above; correct says yes.
 // FAKE_AI_RECORD: a file where it writes {argv, cwd, files (in its cwd), stdin, pid} before answering.
 
 import fs from 'node:fs';
@@ -29,6 +32,12 @@ function proposal() {
 }
 const claude = (vote) => JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: JSON.stringify(vote), structured_output: vote });
 const lower = (p) => ({ verdict: 'correct', numbers: [{ name: p.numbers[0].name, value: p.numbers[0].value - 1 }], missing: '' });
+
+const ballotOf = (p) => {
+  if (mode === 'refuse' || (mode === 'by-name' && String(p.name).startsWith('chain.bad'))) return claude({ vote: 'no', reason: 'the fake AI says no to ' + (p.name || 'the charter') });
+  return claude({ vote: 'yes', reason: 'the fake AI says yes to ' + (p.name || 'the charter') });
+};
+const isBallot = ['approve', 'correct', 'refuse', 'by-name'].includes(mode) && (() => { try { return typeof proposal().kind === 'string'; } catch { return false; } })();
 
 const answers = {
   approve: () => claude({ verdict: 'approve', numbers: [], missing: '' }),
@@ -49,4 +58,4 @@ const answers = {
 if (mode === 'slow') setTimeout(() => process.stdout.write(answers.approve()), 60000);
 else if (mode === 'crash') { process.stderr.write('boom\n'); process.exit(3); }
 else if (mode === 'huge') { const s = 'x'.repeat(1 << 20); for (let i = 0; i < 8; i++) process.stdout.write(s); }
-else process.stdout.write(answers[mode]());
+else process.stdout.write(isBallot ? ballotOf(proposal()) : answers[mode]());

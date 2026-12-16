@@ -163,6 +163,17 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     (15 s); its fixer made six Edits in a row to `agent.js` (84 s). 12.5 of `agent.test.js`'s
     15 s is one test authoring a day of blocks (86,400, CPU, not a wait); it is not a reason to
     skip the file, but one run per change is enough.
+    The `chain-rules` build (58 min wall, 35 in tools) lost about 18 min to one hang: a
+    `node --test` call with `--test-timeout=600000` ran into the 600 s Bash limit (#129), then a
+    background rerun was polled with `sleep 10` for 500 s (#133); after the fix the same files
+    passed in 19 s. A new or changed test file now runs first alone under `timeout 180` and
+    `--test-timeout=120000`, so a hang costs 3 min, and is found in its log, not waited out.
+    Its final parallel call (`engines.mjs --no-price` with the scenario set, #159) took 569 s,
+    three times `chain-validators`' 182 s; the verifiers reuse it and do not rerun either part.
+    Its verifiers stayed small (scenario 4 `--only` runs, 3.5 min; reviewer 3 s in tools; fixer
+    1.5 min); the play tester spent 5 min on reruns of one probe whose timeout it had raised.
+    `agent-times.mjs` now counts a suite started inside `( ... )`, so a parallel call shows as
+    the suite it ran.
     Tests of logic that depends on time use simulated
     time (`test/lib/sim-*.js`); real time belongs to the verification scenarios that need a real
     network, browser or process.

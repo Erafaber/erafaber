@@ -56,6 +56,22 @@
 //      approved numbers are, field by field, Node's in each browser. A fresh node replays the blocks
 //      before the day to the author's digests; the first block that draws, its draw removed, signed by
 //      another or for another height (re-signed by the author) or changed as relayed, is refused.
+//   8. A rule of all (delivery "chain-rules", blockchain/CONTRACT.md delivery 5, chain version 2): the
+//      recorded scenario of blockchain/test/rules-scenario.js (three nodes in memory on a chain whose
+//      genesis fixes a day of 5 blocks; lib/chain-rules-probe.mjs, the same code in Node and in a worker
+//      of Chromium and of Firefox, lib/chain-rules-worker.mjs) ends on the recorded head
+//      (rules-head.json) with none of its own checks failing; every vote of all ends as RULED states it;
+//      a fresh node replays every block, and what it reads after each (who is active and how many, the
+//      open votes, the rules run at every block, the version in force of each rule, the charter's
+//      version, each block's record of the rules that ran) agrees with a model worked out here from the
+//      block texts alone and the contract's rules (rulesModel: active = an order in the last 7 days of
+//      blocks, its participant for a delegated key, none for an order refused 312; the electorate fixed
+//      at the proposal's block; approved at the first block where yes is more than 2/3 of it, else
+//      refused 3 days after the proposal; in force one day after the end; the rules that run at every
+//      block by name, each within its share); a late node from a snapshot taken between an approval and
+//      its coming into force reaches the same end; the first block that runs rules, its record changed,
+//      is refused; a node built with RULES.delayDays 2 refuses the first block that approves. Every
+//      field equal to Node's in each browser.
 // No speed is checked here: the price test is in npm run test:chain.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -81,10 +97,14 @@ import { REASON_V2 } from '../../../blockchain/src/box.js';
 import * as judgeMod from '../../../blockchain/test/judge-scenario.js';
 import { JUDGE } from '../../../blockchain/src/limits.js';
 import { judgeProbe } from '../lib/chain-judge-probe.mjs';
+import { MemoryStorage } from '../../../blockchain/src/node.js';
+import * as rulesScenarioMod from '../../../blockchain/test/rules-scenario.js';
+import { RULES } from '../../../blockchain/src/limits.js';
+import { rulesProbe, RULES_AT, SNAP_AT, RULE_NAMES } from '../lib/chain-rules-probe.mjs';
 import { launch } from './browser.mjs';
 
 export const name = 'chain-box';
-export const description = 'The box and the chain (blockchain/src, Era v1 and v2, delivery 3): every vector, stores included, in Node, Chromium and Firefox workers, all or nothing on a store, v1 vectors untouched, tampered host functions, endless loops; 1,000 recorded blocks replayed to the recorded head in each engine, tampered blocks refused, a changed price refused; Mallory\'s replaced helper costs Alice only her allowance, changed allowances refused; retired versions refused, kept ones callable until retired, programs naming the chain\'s own records fault with the store unchanged; the recorded judgement (proposals, draws, votes, corrections, refusals, juries of two, home only, a replacement after a day, a delegated key) to the recorded head with the same juries and approved numbers in each engine, changed draws refused';
+export const description = 'The box and the chain (blockchain/src, Era v1 and v2, delivery 3): every vector, stores included, in Node, Chromium and Firefox workers, all or nothing on a store, v1 vectors untouched, tampered host functions, endless loops; 1,000 recorded blocks replayed to the recorded head in each engine, tampered blocks refused, a changed price refused; Mallory\'s replaced helper costs Alice only her allowance, changed allowances refused; retired versions refused, kept ones callable until retired, programs naming the chain\'s own records fault with the store unchanged; the recorded judgement (proposals, draws, votes, corrections, refusals, juries of two, home only, a replacement after a day, a delegated key) to the recorded head with the same juries and approved numbers in each engine, changed draws refused; a rule of all on a short-day chain (votes approved early and refused on time, exactly 2/3 not enough, rules in force a day later, rules run at every block, out of fuel and faulting, the charter replaced, late nodes) to the recorded head with the same electorates, counts and activation blocks in each engine, against a model from the block texts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
@@ -96,6 +116,8 @@ const CHAIN_WORKER = path.join(HERE, '..', 'lib', 'chain-blocks-worker.mjs');
 const CHAIN_RECORD = path.join(BOX, 'test', 'chain-head.json');
 const JUDGE_PROBE = path.join(HERE, '..', 'lib', 'chain-judge-probe.mjs');
 const JUDGE_WORKER = path.join(HERE, '..', 'lib', 'chain-judge-worker.mjs');
+const RULES_PROBE = path.join(HERE, '..', 'lib', 'chain-rules-probe.mjs');
+const RULES_WORKER = path.join(HERE, '..', 'lib', 'chain-rules-worker.mjs');
 
 const MIN_VECTORS = 196;          // the delivery's count: the suite must not silently lose vectors
 const MIN_V1_VECTORS = 196;       // version 1 (delivery chain-box): samples, attacks, faults, language
@@ -166,7 +188,29 @@ const JUDGED = [
   [11, 'tenth', 'p7', 'approved', 3, []],         // two silent seats replaced a day later
   [12, 'board', 'p5', 'approved', 3, [{ name: 'max', value: 280 }]],  // version 2 by another author
 ];
-const JUDGE_TEXTS = { 4: ['pair2 returns 2 and says nothing of what it is for'], 8: ['it does nothing but say spam', 'no use to anyone'] };
+// part 8, a rule of all (delivery 5's proof: blockchain/test/rules-scenario.js)
+const RULES_RECORD = path.join(BOX, 'test', 'rules-head.json');
+const RULES_WORKER_MS = 60000;    // a browser worker's run of the scenario, its replay, the late node, the tampering and the changed delay, at most
+const RULES_MIN_CHECKS = 34;      // the scenario's own checks: it must not silently lose some
+const RULES_BLOCKS = 76;          // blocks of the recorded scenario
+const CONTRACT_DAYS = { activeDays: 7, voteDays: 3, delayDays: 1 };   // blockchain/CONTRACT.md delivery 5: active for 7 days, a vote of 3, in force 1 day after
+const CONTRACT_DAY = 86400;       // a day in blocks when a genesis names none (a block a second)
+const SHORT_DAY = 5;              // the scenario's genesis: a day of 5 blocks (window 35, vote 15, delay 5)
+// what every vote must end as, from the contract's rules applied to the scenario's inputs:
+// [number, name, size, author, state, electorate, yes, no, decided, in force at]
+const RULED = [
+  [1, 'ledger', 'rule', 'p0', 'in force', 7, 6, 0, 4, 9],       // 7 claimed at block 1; the 5th yes (block 4) is more than 2/3 of 7; 4 + a day
+  [2, 'weather', 'rule', 'p1', 'in force', 9, 7, 0, 11, 16],    // p0..p7 and p9 active at block 10; 7 of 9
+  [3, 'spin', 'rule', 'p2', 'in force', 9, 7, 0, 11, 16],       // (its version retired by #9 at 66)
+  [4, 'fault', 'rule', 'p3', 'in force', 9, 7, 0, 11, 16],
+  [5, 'cup', null, 'p6', 'home only', null, null, null, null, null],   // a thing: a jury's proposal, not a vote of all
+  [6, 'charter', 'charter', 'p0', 'in force', 6, 5, 0, 61, 66],  // p0..p5 active at block 60 (p9 left the window at 41); a delegated key's yes among the five
+  [7, 'quiet', 'rule', 'p1', 'refused', 6, 4, 0, 75, null],      // exactly 2/3 (4 of 6) is not enough: refused at 60 + 3 days
+  [8, 'little', 'rule', 'p2', 'refused', 6, 1, 1, 75, null],
+  [9, 'spin', 'rule', 'p3', 'in force', 6, 5, 0, 61, 66],        // spin version 2, no longer run at every block
+];
+const RULES_EVERY = { fault: ENDING.fault, spin: ENDING.outOfFuel, weather: ENDING.ok };   // how each rule that runs at every block ends, every time
+const JUDGE_TEXTS = { 4:['pair2 returns 2 and says nothing of what it is for'], 8: ['it does nothing but say spam', 'no use to anyone'] };
 const LOOP_CALLS = 12;           // endless-loop calls through the worker (two programs, 6 each)
 const TICK_INSIDE_MS = 20;        // a call that long must see a main-thread timer tick while it runs
 const MAX_GAP_MS = 150;           // longest pause of the page's main thread while the loops run
@@ -204,9 +248,13 @@ async function staticServer(files, chain = {}) {
     if (rel === '/chain-judge-probe.mjs') return send('text/javascript', fs.readFileSync(JUDGE_PROBE));
     if (rel === '/chain-judge-worker.mjs') return send('text/javascript', fs.readFileSync(JUDGE_WORKER));
     if (rel === '/blocks.json' && chain.blocksJson) return send('application/json', chain.blocksJson);
-    const pm = /^\/src-price\/([A-Za-z0-9_-]+\.js)$/.exec(rel);   // the copy of blockchain/src with one price changed
-    if (pm && chain.priceDir) {
-      const f = path.join(chain.priceDir, pm[1]);
+    if (rel === '/chain-rules-probe.mjs') return send('text/javascript', fs.readFileSync(RULES_PROBE));
+    if (rel === '/chain-rules-worker.mjs') return send('text/javascript', fs.readFileSync(RULES_WORKER));
+    // the copies of blockchain/src with one price changed (/src-price/) and with RULES.delayDays 2 (/src-delay/)
+    const pm = /^\/src-(price|delay)\/([A-Za-z0-9_-]+\.js)$/.exec(rel);
+    const copyDir = pm && (pm[1] === 'price' ? chain.priceDir : chain.delayDir);
+    if (pm && copyDir) {
+      const f = path.join(copyDir, pm[2]);
       if (!fs.existsSync(f)) { res.writeHead(404); res.end(); return; }
       return send('text/javascript', fs.readFileSync(f));
     }
@@ -398,13 +446,16 @@ export async function run(ctx) {
   } catch (e) {
     r.ok('Node: the proposals and validators part ran to the end', false, String(e?.stack || e).split('\n').slice(0, 3).join(' | '));
   }
-  const cleanup = () => { if (chain.priceDir) fs.rmSync(chain.priceDir, { recursive: true, force: true }); };
+
+  // ---- 8. a rule of all, in Node ----
+  const rules = await rulesNode(r, log);
+  const cleanup = () => { for (const d of [chain.priceDir, rules.delayDir]) if (d) fs.rmSync(d, { recursive: true, force: true }); };
 
   // ---- 3, 4 and 6. Chromium and Firefox ----
   if (ctx?.browser === false) { cleanup(); r.metric('engines', 'skipped (--no-browser)'); return r.result(); }
   let pw;
   try { pw = await import('playwright-core'); } catch (e) { cleanup(); r.ok('playwright-core is installed', false, e.message); return r.result(); }
-  const { srv, base } = await staticServer(files, { blocksJson: chain.texts ? JSON.stringify(chain.texts) : null, priceDir: chain.priceDir });
+  const { srv, base } = await staticServer(files, { blocksJson: chain.texts ? JSON.stringify(chain.texts) : null, priceDir: chain.priceDir, delayDir: rules.delayDir });
   const engines = {};
   r.metric('engines', engines);
   try {
@@ -462,6 +513,9 @@ export async function run(ctx) {
         const t0j = performance.now();
         const judgeRun = page.evaluate(pageWorker, { url: '/chain-judge-worker.mjs', message: {}, ms: JUDGE_WORKER_MS })
           .then((x) => ({ ...x, totalMs: Math.round(performance.now() - t0j) }), (e) => ({ ok: false, error: String(e?.message || e) }));
+        // ---- 8. a rule of all in a worker of the page, beside parts 6 and 7 ----
+        const rulesRun = page.evaluate(pageWorker, { url: '/chain-rules-worker.mjs', message: {}, ms: RULES_WORKER_MS })
+          .then((x) => ({ ...x, totalMs: Math.round(performance.now() - t0j) }), (e) => ({ ok: false, error: String(e?.message || e) }));
         // ---- 6. the chain of blocks in a worker of the page ----
         if (!chain.texts) r.ok(`${E}: the chain's blocks were authored in Node to replay here`, false, 'Node did not author them');
         else {
@@ -480,6 +534,11 @@ export async function run(ctx) {
         if (!j.ok) r.ok(`${E} judgement worker ran to the end`, false, String(j.error).split('\n').slice(0, 3).join(' | '));
         else if (!judgeNode) r.ok(`${E}: Node ran the judgement scenario to compare with`, false, 'Node did not');
         else judgeChecks(r, `${E} worker`, j.judge, judgeNode, judgeNode.record);
+        const ru = await rulesRun;
+        r.metric(`${engine}Rules`, ru.ok ? { ms: ru.rules.ms, scenarioMs: ru.rules.scenarioMs, replayMs: ru.rules.replayMs, totalMs: ru.totalMs } : ru.error);
+        if (!ru.ok) r.ok(`${E} rule-of-all worker ran to the end`, false, String(ru.error).split('\n').slice(0, 3).join(' | '));
+        else if (!rules.node) r.ok(`${E}: Node ran the rule-of-all scenario to compare with`, false, 'Node did not');
+        else rulesChecks(r, `${E} worker`, ru.rules, rules.node, rules.record, rules.model);
         r.equal(`${E}: no page errors`, errs, []);
       } catch (e) {
         r.ok(`${engine} part ran to the end`, false, String(e?.message || e).split('\n')[0]);
@@ -540,6 +599,176 @@ function judgeChecks(r, E, x, node, record) {
   if (node) {
     const pick = (y) => JSON.stringify([y.head, y.heads, y.draws, y.proposals, y.versions, y.views, y.validators, y.replay, y.drawTamper.tries]);
     r.equal(`${E}: juries, draws, votes, approved numbers, versions and validators, field by field, as in Node`, pick(x), pick(node));
+  }
+}
+
+/** Part 8 in Node: the contract's constants, the copy of blockchain/src with RULES.delayDays 2, the probe, the model from the block texts. */
+async function rulesNode(r, log) {
+  const out = { node: null, record: null, model: null, delayDir: null };
+  try {
+    out.record = JSON.parse(fs.readFileSync(RULES_RECORD, 'utf8'));
+    r.equal(`the recorded head of a rule of all (blockchain/test/rules-head.json) is of ${RULES_BLOCKS} blocks`, out.record.height, RULES_BLOCKS);
+    r.equal('the lengths of time in days are the contract\'s (active 7 days, a vote 3, in force 1 day after) and a day is 86,400 blocks when a genesis names none',
+      [RULES.activeDays, RULES.voteDays, RULES.delayDays, RULES.day], [CONTRACT_DAYS.activeDays, CONTRACT_DAYS.voteDays, CONTRACT_DAYS.delayDays, CONTRACT_DAY]);
+    r.ok('the rules that run at every block: their shares fit in the fuel set aside, which leaves the orders most of a block', RULES.share * RULES.every <= RULES.fuel && RULES.fuel < chainMod.CHAIN.blockFuel / 2, short({ share: RULES.share, every: RULES.every, fuel: RULES.fuel, block: chainMod.CHAIN.blockFuel }));
+    const someone = await cryptoMod.ed25519.signer(cryptoMod.hash('erafaber-verify-chain-rules-genesis'));
+    const gs = [rulesScenarioMod.rulesGenesis(someone, SHORT_DAY), rulesScenarioMod.rulesGenesis(someone, SHORT_DAY + 1), chainMod.makeGenesis(rulesScenarioMod.RULES_CHAIN, someone.pub, [ledgerMod.LEDGER], { chain: 2, charter: rulesScenarioMod.CHARTER_1 })];
+    r.equal('the day is in the genesis and its hash: days of 5 and 6 blocks and the default give three chains; the default is the contract\'s day',
+      [new Set(gs.map(chainMod.genesisHash)).size, gs.map((g) => g.day), gs.map((g) => chainMod.chainParams(g).window)], [3, [SHORT_DAY, SHORT_DAY + 1, CONTRACT_DAY], [SHORT_DAY, SHORT_DAY + 1, CONTRACT_DAY].map((d) => d * CONTRACT_DAYS.activeDays)]);
+
+    // the copy of blockchain/src with RULES.delayDays one more, for Node and for the browsers
+    out.delayDir = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-verify-chain-delay-'));
+    const src = path.join(BOX, 'src');
+    for (const f of fs.readdirSync(src)) if (f.endsWith('.js')) fs.copyFileSync(path.join(src, f), path.join(out.delayDir, f));
+    const limits = fs.readFileSync(path.join(out.delayDir, 'limits.js'), 'utf8');
+    const was = 'delayDays: ' + RULES.delayDays + ',', changed = limits.replace(was, 'delayDays: ' + (RULES.delayDays + 1) + ',');
+    r.ok(`the copy of blockchain/src has RULES.delayDays ${RULES.delayDays + 1} (once) instead of ${RULES.delayDays}`, changed !== limits && limits.split(was).length === 2);
+    fs.writeFileSync(path.join(out.delayDir, 'limits.js'), changed);
+    const DelayNode = (await import(pathToFileURL(path.join(out.delayDir, 'node.js')).href)).Node;
+    r.equal('the changed copy\'s limits have the changed delay', (await import(pathToFileURL(path.join(out.delayDir, 'limits.js')).href)).RULES.delayDays, RULES.delayDays + 1);
+
+    const x = await rulesProbe({ Node: ChainNode, MemoryStorage, chain: chainMod, canon: canonMod, crypto: cryptoMod, scenario: rulesScenarioMod, DelayNode });
+    r.metric('nodeRules', { ms: x.ms, scenarioMs: x.scenarioMs, replayMs: x.replayMs, height: x.head.height, checks: x.checks });
+    const P = { window: CONTRACT_DAYS.activeDays * SHORT_DAY, vote: CONTRACT_DAYS.voteDays * SHORT_DAY, delay: CONTRACT_DAYS.delayDays * SHORT_DAY };
+    out.model = rulesModel(x.blockTexts, x.who, P);
+    r.metric('rulesModel', { votes: out.model.votes, refused333: out.model.notInElectorate, firstApproval: out.model.firstApproval });
+    rulesChecks(r, 'Node', x, null, out.record, out.model);
+    log(`rules: ${x.head.height} blocks, ${x.proposals.length} proposals, head ${x.head.hash.slice(0, 16)}`);
+    delete x.blockTexts; delete x.who;
+    out.node = x;
+  } catch (e) {
+    r.ok('Node: the rule-of-all part ran to the end', false, String(e?.stack || e).split('\n').slice(0, 3).join(' | '));
+  }
+  return out;
+}
+
+/**
+ * What the contract's rules give from the block texts alone (nothing of the node's state): who is
+ * active after each block, every vote of all (electorate, yes, no, decision, the block it comes into
+ * force at), the version in force of each rule, the rules that run at every block, the charter's
+ * version and the open votes at every height, and the ballots that break the electorate.
+ * P: {window, vote, delay} in blocks; who: participant -> role.
+ */
+function rulesModel(texts, who, P) {
+  const blocks = texts.map((t) => chainMod.readBlock(t).block), H = blocks.length;
+  const actors = [new Set()], props = [];
+  for (const b of blocks) {
+    const s = new Set();
+    b.orders.forEach((o, i) => {
+      const rc = b.receipts[i];
+      // an order counts for its participant (a delegated key's for the one it votes for), one refused 312 for no one
+      if (rc.reason !== chainMod.CHAIN_REASON.votesOnly) s.add(o.for !== undefined ? o.for : o.signer);
+      if (o.kind === 'propose' && rc.ending === ENDING.ok) props.push({ n: props.length + 1, block: b.height, size: o.size === undefined ? null : o.size, name: o.size === 'charter' ? 'charter' : o.name, every: o.every === true });
+    });
+    actors.push(s);
+  }
+  const activeAt = (h) => { const s = new Set(); for (let k = Math.max(1, h - P.window); k <= Math.min(h - 1, H); k++) for (const x of actors[k]) s.add(x); return s; };
+  const votes = [], problems = [];
+  let notInElectorate = 0;
+  for (const p of props) {
+    if (p.size === null) continue;
+    const E = activeAt(p.block), ends = p.block + P.vote, perBlock = new Map(), voted = new Set();
+    let yes = 0, no = 0;
+    for (const b of blocks) b.orders.forEach((o, i) => {
+      if (o.kind !== 'ballot' || o.proposal !== p.n) return;
+      const rc = b.receipts[i], actor = o.for !== undefined ? o.for : o.signer;
+      if (rc.reason === chainMod.CHAIN_REASON.notInElectorate) { notInElectorate++; if (E.has(actor)) problems.push(`#${p.n} block ${b.height}: ${who[actor]} refused as outside the electorate, but active at block ${p.block}`); }
+      if (rc.ending !== ENDING.ok) return;
+      if (!E.has(actor)) problems.push(`#${p.n} block ${b.height}: a ballot of ${who[actor]} taken, not active at block ${p.block}`);
+      if (voted.has(actor)) problems.push(`#${p.n} block ${b.height}: a second ballot of ${who[actor]} taken`);
+      voted.add(actor);
+      if (o.choice === 'yes') { yes++; perBlock.set(b.height, (perBlock.get(b.height) || 0) + 1); } else no++;
+      p.lastBallot = b.height;
+    });
+    let decided = null, approved = false, cum = 0;
+    for (let d = p.block; d < ends && d <= H; d++) { cum += perBlock.get(d) || 0; if (3 * cum > 2 * E.size) { decided = d; approved = true; break; } }
+    if (!approved && H >= ends) decided = ends;
+    if (p.lastBallot !== undefined && decided !== null && p.lastBallot > decided) problems.push(`#${p.n}: a ballot taken at block ${p.lastBallot}, after the end at ${decided}`);
+    const at = approved ? decided + P.delay : null;
+    votes.push({ n: p.n, name: p.name, size: p.size, every: p.every, block: p.block, electorate: E.size, yes, no, decided, at, approved,
+      state: approved ? (at <= H ? 'in force' : 'approved') : decided !== null ? 'refused' : 'open' });
+  }
+  const atH = (h) => {
+    const versions = {}, every = [];
+    for (const full of RULE_NAMES) {
+      const nm = full.replace(/^chain\./, '');
+      const inForce = votes.filter((v) => v.size === 'rule' && v.name === nm && v.approved && v.at <= h);
+      const n = (nm === 'ledger' ? 1 : 0) + inForce.length;   // chain.ledger is a seed of the genesis
+      versions[full] = n === 0 ? null : n;
+      if (inForce.length && inForce[inForce.length - 1].every) every.push(nm);
+    }
+    every.sort();
+    const open = votes.filter((v) => v.block <= h && !(v.decided !== null && !v.approved && v.decided <= h) && !(v.approved && v.at <= h)).map((v) => v.n);
+    const charter = 1 + votes.filter((v) => v.size === 'charter' && v.approved && v.at <= h).length;
+    const act = activeAt(h + 1);
+    return { count: act.size, active: [...act].map((p) => who[p]).sort(), versions, every, open, charter };
+  };
+  const series = [];
+  for (let h = 1; h <= H; h++) series.push({ h, ...atH(h) });
+  const firstApproval = Math.min(...votes.filter((v) => v.approved).map((v) => v.decided));
+  return { votes, series, problems, notInElectorate, firstApproval };
+}
+
+/** The checks of rulesProbe (lib/chain-rules-probe.mjs), the same for every engine; node: Node's run, to agree with (null in Node); model: rulesModel of Node's blocks. */
+function rulesChecks(r, E, x, node, record, model) {
+  r.equal(`${E}: the rule-of-all scenario's own checks (at least ${RULES_MIN_CHECKS}) that fail`, { checks: x.checks >= RULES_MIN_CHECKS ? 'enough' : x.checks, failed: x.failed }, { checks: 'enough', failed: [] });
+  r.equal(`${E}: the rule-of-all scenario ends on the recorded head (rules-head.json: height, hash, state digest, every block's hash and state)`, [x.head.height, x.head.hash, x.head.state, x.heads], [record.height, record.hash, record.state, record.heads]);
+  r.equal(`${E}: the chain's genesis fixes a day of ${SHORT_DAY} blocks: active for ${CONTRACT_DAYS.activeDays} days, a vote of ${CONTRACT_DAYS.voteDays}, in force ${CONTRACT_DAYS.delayDays} day after (in blocks)`,
+    [x.genesis.chain, x.genesis.day, x.params.day, x.params.window, x.params.vote, x.params.delay], [2, SHORT_DAY, SHORT_DAY, CONTRACT_DAYS.activeDays * SHORT_DAY, CONTRACT_DAYS.voteDays * SHORT_DAY, CONTRACT_DAYS.delayDays * SHORT_DAY]);
+  r.ok(`${E}: the three nodes keep the same votes and end on the same head`, x.nodesAgree === true);
+  const got = x.proposals.map((p, i) => [i + 1, p.name, p.size, p.author, p.state, p.electorate, p.yes, p.no, p.decided, p.at]);
+  r.equal(`${E}: every vote's name, size, author, state, electorate, yes, no, end and block in force (approved early, refused on time, exactly 2/3 not enough, a jury's thing apart)`, JSON.stringify(got), JSON.stringify(RULED));
+  const mv = model.votes.map((v) => [v.n, v.name, v.size, v.state, v.electorate, v.yes, v.no, v.decided, v.at]);
+  const nv = x.proposals.map((p, i) => [i + 1, p.name, p.size, p.state, p.electorate, p.yes, p.no, p.decided, p.at]).filter((v) => v[2] !== null);
+  r.equal(`${E}: every vote of all as the model from the block texts gives it (electorate = the active at its block, yes and no of the ballots taken, the first block with more than 2/3 yes, else ${CONTRACT_DAYS.voteDays} days; in force a day after)`, JSON.stringify(nv), JSON.stringify(mv));
+  r.equal(`${E}: no ballot taken from outside the electorate, twice or after the end, none refused 333 from inside it`, model.problems, []);
+  r.atLeast(`${E}: ballots refused as outside the electorate (one active only after the proposal, one never active, one no longer active)`, model.notInElectorate, 3);
+  r.equal(`${E}: a fresh node replays every block, at each the author's hash and state digest, ending on the same votes, rules, charter and active set`, x.replay, { refused: null, differs: null, end: true });
+  r.equal(`${E}: blocks read after by the fresh node`, x.series.length, RULES_BLOCKS);
+  const bad = [];
+  x.series.forEach((y, i) => {
+    const m = model.series[i];
+    if (!m || canonMod.canon([y.h, y.count, y.active]) !== canonMod.canon([m.h, m.count, m.active]) || y.count !== y.listCount) bad.push({ h: y.h, node: [y.count, y.listCount, y.active], model: m && [m.count, m.active] });
+  });
+  r.equal(`${E}: after every block, the count and the set of the active (node.active, node.activeList) are the model's (an order in the last ${CONTRACT_DAYS.activeDays * SHORT_DAY} blocks)`, bad.slice(0, 3), []);
+  r.ok(`${E}: the count of the active moves (up and down) in the scenario`, new Set(x.series.map((y) => y.count)).size >= 4, short(x.series.map((y) => y.count)));
+  const later = (y) => JSON.stringify([y.h, y.open, y.every, y.charter, y.versions]);
+  r.equal(`${E}: after every block, the open votes, the rules that run at every block, the charter's version and each rule's version in force are the model's`,
+    x.series.map((y, i) => [later(y), model.series[i] ? later(model.series[i]) : null]).filter(([a, b]) => a !== b).slice(0, 2), []);
+  // the blocks where something came into force, read from the fresh node
+  const changes = [];
+  for (let i = 1; i < x.series.length; i++) {
+    const a = x.series[i - 1], b = x.series[i];
+    for (const n of RULE_NAMES) if (a.versions[n] !== b.versions[n]) changes.push([b.h, n, b.versions[n]]);
+    if (a.charter !== b.charter) changes.push([b.h, 'charter', b.charter]);
+  }
+  r.equal(`${E}: the blocks things came into force at, exactly a day after their vote ended (ledger 2 at 9; weather, spin and fault at 16; the charter 2 and spin 2 at 66)`, changes,
+    [[9, 'chain.ledger', 2], [16, 'chain.weather', 1], [16, 'chain.spin', 1], [16, 'chain.fault', 1], [66, 'chain.spin', 2], [66, 'charter', 2]]);
+  // the rules that ran at the start of each block
+  const ranBad = [], everyBad = [];
+  let weatherOk = 0;
+  x.series.forEach((y, i) => {
+    const names = y.ran.map((z) => z[0]), fuel = y.ran.reduce((s, z) => s + z[3], 0);
+    if (JSON.stringify(names) !== JSON.stringify(model.series[i].every)) everyBad.push({ h: y.h, ran: names, model: model.series[i].every });
+    if (names.length > RULES.every || fuel > RULES.fuel || y.ran.some((z) => z[3] > RULES.share)) ranBad.push({ h: y.h, ran: y.ran });
+    for (const [name, ending, , f] of y.ran) {
+      if (ending !== RULES_EVERY[name] || (name === 'spin' && f !== RULES.share)) ranBad.push({ h: y.h, name, ending, fuel: f });
+      if (name === 'weather' && ending === ENDING.ok) weatherOk++;
+    }
+  });
+  r.equal(`${E}: every block's record names the rules in force that run at every block, by name (from ${RULES_AT}: fault, spin, weather; from 66: fault, weather)`, everyBad.slice(0, 3), []);
+  r.equal(`${E}: in every record fault faults, spin runs out of its share (${RULES.share}) and weather ends ok; at most ${RULES.every} rules, each within its share, together within ${RULES.fuel}`, ranBad.slice(0, 3), []);
+  r.equal(`${E}: what the rules wrote: the weather counter is the blocks it ran in (${RULES_BLOCKS - RULES_AT + 1}), its value that of the last block; nothing of the faulting or the out-of-fuel rule kept`,
+    [x.reads.weatherBlocks, x.reads.weatherNow, x.reads.spinAt, x.reads.faultAt, weatherOk], [String(RULES_BLOCKS - RULES_AT + 1), canonMod.canon({ height: RULES_BLOCKS, rain: (RULES_BLOCKS * 7) % 10 }), null, null, RULES_BLOCKS - RULES_AT + 1]);
+  r.equal(`${E}: a late node loaded from the snapshot of block ${SNAP_AT} (approved, not yet in force) and the blocks after reaches the same head, votes, rules, charter and active set`, x.late, { from: SNAP_AT, refused: null, same: true, loadedAt: SNAP_AT });
+  const T = x.tamper, tb = T.tries.filter((t) => !t.changed || t.ok || t.why !== t.expect);
+  r.ok(`${E}: block ${RULES_AT}, the first that runs rules, offered with its record changed (a fuel, an ending, the order, removed; re-signed by the author: "rules") and a digest changed as relayed ("signature"): each refused, the head kept, then the block as made taken`,
+    T.tries.length === 5 && tb.length === 0 && T.headKept === true && T.genuine === true, short(tb.length ? tb : T));
+  r.equal(`${E}: a node with RULES.delayDays ${RULES.delayDays + 1} takes the blocks before the first approval and refuses that block (${model.firstApproval}) on its receipt`,
+    x.delay && [x.delay.refused && x.delay.refused.height, x.delay.refused && x.delay.refused.why, x.delay.headHeight], [model.firstApproval, 'receipt', model.firstApproval - 1]);
+  if (node) {
+    const pick = (y) => JSON.stringify([y.head, y.heads, y.params, y.proposals, y.series, y.replay, y.late, y.tamper.tries, y.delay, y.reads, y.texts]);
+    r.equal(`${E}: block texts, votes, electorates, counts, the active, activation blocks and the rules' records, field by field, as in Node`, pick(x), pick(node));
   }
 }
 

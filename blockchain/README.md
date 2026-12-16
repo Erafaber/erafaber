@@ -52,6 +52,14 @@ validators". A program is identified with its language version: version 1 progra
 gave before version 2 existed. The validator agent, built after delivery 4 as a delivery of its own,
 is in `agent/` (below, "Your validator"; `NOTES.md`, "Blockchain: the validator agent").
 
+Delivery 5, a rule of all, is built as **chain version 2** (`src/rules.js`; `NOTES.md`, "Blockchain: a
+rule of all"): the genesis names its version, the length of a day in blocks and the charter. Who is
+active (an order in the last 7 days of blocks), the vote of the active participants (more than 2/3 of
+the electorate fixed at the proposal's block, at most 3 days), the rule in force a day after the
+approval (the version it replaces retired), the rules the chain calls at the start of every block, and
+the charter in the registry. A chain of version 1 (deliveries 3 and 4, and every recorded proof of
+them) runs as it did.
+
 ## The box (`src/`)
 
 | File | What it is |
@@ -73,8 +81,9 @@ is in `agent/` (below, "Your validator"; `NOTES.md`, "Blockchain: the validator 
 |---|---|
 | `node.js` | a node: the state, the queue of orders, authoring and checking blocks (and their draw), views, snapshots, what a validator reads (`waiting`, `proposal`, `versions`, `validator`, `nextSeq`, `proposalsBy`, `participation`: how often a participant was drawn, voted and was replaced for silence) (`Node`, `MemoryStorage`, `fixedAuthor`); its header has a sketch of how to start a chain |
 | `judge.js` | proposals and validators: enrolment, the key delegated for votes, proposals of new things, the draw (by weight, `weightOf`), votes and their count, the median of the numbers, the replacement of a silent seat, home only |
-| `validator.js` | `runValidator(node, signer, judge)`: the vote `judge(proposal)` returns, sent once for each proposal waiting for this validator (the only place an AI is plugged in); a judge that fails stops nothing; `voteFields`: a judge's vote checked before it is signed |
-| `chain.js` | the chain's constants (`CHAIN`: the block's fuel, an order's price, its allowances), the genesis and its seed programs, orders and their signatures, running an order into its receipt, blocks and their hash |
+| `rules.js` | a rule of all (chain version 2): who is active and the electorate of a vote, proposals of a rule or of the charter, ballots and their count, the start of every block (the active window, votes that end, rules that come into force, the rules that run by themselves), and the reads `ballots`, `active`, `charter` |
+| `validator.js` | `runValidator(node, signer, judge)`: the vote `judge(proposal)` returns, sent once for each proposal waiting for this validator (the only place an AI is plugged in); a judge that fails stops nothing; `voteFields`, `ballotFields`: a judge's vote or ballot checked before it is signed |
+| `chain.js` | the chain's constants (`CHAIN`: the block's fuel, an order's price, its allowances, its versions), the genesis and its seed programs (version 2: its day and its charter; `chainParams`: the lengths of time in blocks), orders and their signatures, running an order into its receipt, blocks and their hash |
 | `registry.js` | the registry of programs in the state: ids, names, installs, things (`thing.<name>`: in force, home only, retired), versions kept or retired (a replaced version is retired unless the install keeps it; a retire order retires a kept one), what a program of mine may reach (its owner's keys only; the chain's own keys under `~` no program reaches), the seed programs of the genesis (owned by `chain`), the chain's reason codes |
 | `state-store.js` | the state: one store with a digest kept up as keys change (buckets and a tree of SHA-256), and a journal that undoes a refused block |
 | `crypto.js` | participants: Ed25519 through WebCrypto behind one interface (fixed test keys from a seed); SHA-256 |
@@ -121,8 +130,12 @@ npm run chain:demo                                           # see it work: a ch
 
   The request is for your land's next sequence number; if your land signs another order first, the
   agent writes a new `delegation.json` for the new number.
-- **Its AI has no tools.** For each proposal it asks one question: the charter (`CHARTER.md`) and the
-  description of the language as the system prompt, the proposal as data marked untrusted. By default
+- **It votes on rules of all too.** When a rule or a new charter is put to a vote of all and your land
+  is in its electorate, the agent has it judged once by the same AI and sends your land's ballot, yes
+  or no; the AI's short reason stays in the status (`--status`), not on the chain. Same limits.
+- **Its AI has no tools.** For each proposal it asks one question: the charter in force on its node
+  (seeded from `CHARTER.md`) and the description of the language as the system prompt, the proposal as
+  data marked untrusted. By default
   the AI is Claude Code on your plan (`claude -p`, no tools, no MCP servers, no session saved, in an
   empty temporary folder, killed after 120 s); you may name another AI program, or an AI service with
   your own key (`settings.json`, `judge`). Only an answer of the fixed shape becomes a vote; anything
@@ -132,7 +145,8 @@ npm run chain:demo                                           # see it work: a ch
   effect without a restart, at the next block or within half a minute.
 - **Silence.** It prints nothing while things go well. It writes one line when something goes wrong:
   the delegation is missing or withdrawn, the AI program is missing or fails three times in a row, the
-  daily limit is reached, the settings are refused, it stops.
+  daily limit is reached, the settings are refused, it stops. Stopping it (Ctrl-C) aborts the judgement
+  running and kills its AI program; a second Ctrl-C ends it at once.
 - **Not yet:** a chain to join. The game's network is joined by delivery 9 (`settings.json` `link`
   names the module that links the node; there is none to name today), so for now the agent runs in the
   tests and in the demo, on a chain in memory.
@@ -147,19 +161,29 @@ npm run chain:demo                                           # see it work: a ch
 | `agent/settings.js` | `settings.json`: its defaults and rules |
 | `agent/link.js` | the link by which blocks and orders travel (an interface), and a chain in memory |
 | `agent/index.js`, `agent/demo.js` | the command and the demo |
-| `CHARTER.md` | the charter: what a validator judges by (provisional: delivery 5 moves it into the registry) |
+| `CHARTER.md` | the charter: what a validator judges by; the text a new chain's genesis is seeded with (`agent/link.js`), then an entry of the registry replaced by a vote of all |
 
 ## Tests (`test/`)
 
 ```bash
 npm run test:chain                          # Node: unit tests, vectors (both orders), price test, memory test, the chain's proof, the validator agent (~55 s)
-node blockchain/test/engines.mjs            # every vector, the price test, the chain's 1,000 blocks and the scenario of proposals and validators in Node, Chromium and Firefox (in a worker) (~3 min)
+node blockchain/test/engines.mjs            # every vector, the price test, the chain's 1,000 blocks, the scenario of proposals and validators and that of a rule of all in Node, Chromium and Firefox (in a worker) (~3 min)
 node blockchain/test/engines.mjs --speed    # also calls a second of the samples and of a trade
 node blockchain/test/engines.mjs --chain-only --chain-speed   # the chain alone, and the blocks a second a node authors and checks
 node blockchain/test/build-vectors.mjs      # adds the vectors of new definitions (vector-defs.js); never rewrites one (--correct state.json: NOTES.md)
 node blockchain/test/chain-record.mjs       # records the head of the chain's 1,000 blocks (chain-head.json) when it is not there; never rewrites it
 node blockchain/test/judge-record.mjs       # records the head of the scenario of proposals and validators (judge-head.json), the same way
+node blockchain/test/rules-record.mjs       # records the head of the scenario of a rule of all (rules-head.json), the same way
 ```
+
+The proof of delivery 5 is `test/rules.test.js`: the recorded scenario of `rules-scenario.js` on three nodes of
+a chain of version 2 whose day is five blocks (chain.ledger replaced by a version that reads the old balances,
+approved early and in force exactly a day after; every refused ballot; exactly 2/3 not enough; a vote that ends
+on time; an inactive participant and one active only after the proposal; a delegated key's ballot and after its
+withdrawal; rules run at every block, one that faults and one out of fuel, with the block's record; the charter
+replaced; nodes that missed the votes joining from the blocks or from a snapshot), its head recorded in
+`rules-head.json` and the same in the three engines; the bounds (votes open, rules run at every block); a node
+with one changed constant refusing the first block that uses it; a changed record of the rules refused.
 
 The proof of delivery 4 is `test/judge.test.js`: the recorded scenario of `judge-scenario.js` on three nodes
 (home only with no and with one other validator, then proposed again; juries of two and of three; 3 of 3 and
@@ -177,7 +201,8 @@ nodes judge a recorded set of proposals and every node agrees on every block; a 
 times out or answers nonsense, a restart in the middle, a vote the chain refuses, a withdrawal, a
 proposal that talks the AI into something; the daily limit on a simulated clock; the key file's mode;
 the key of the judge by key in no line, error or status; the prompt's bytes for a fixed proposal; the
-node's reads `participation` and `proposalsBy`; the demo.
+node's reads `participation` and `proposalsBy`; the demo; votes of all judged and sent as ballots, the
+charter replaced and the next system prompt following it, a stop that kills the AI program judging.
 
 The chain's proof is `test/chain.test.js`: three nodes joined by a link in memory (`chain-link.js`) run
 the 1,000 blocks of `chain-scenario.js` (24 participants, the programs of `chain-programs.js`, the seed ledger of

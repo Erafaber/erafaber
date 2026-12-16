@@ -78,6 +78,14 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
   (#71 to #78, about 2 min, one Write would have been seconds) and four to `README.md` (71 s);
   and its final `node --test` (33 s) and `chain-bo...` scenario (59 s) ran one after the other,
   not in one parallel call.
+- A new or changed test file runs first alone under a short bound: `timeout 180 node --test
+  --test-timeout=120000 FILE > $S/t.log 2>&1` (Bash `timeout: 200000`). A run that reaches the
+  bound is a hang or a case too big for a check: find it in the log (the last test started),
+  fix it or shrink the case, and rerun that file; never raise the bound to 600000, never
+  rerun it in the background and poll the log with `sleep` (`chain-rules`: #129 ran 600 s into
+  the Bash limit, then #133 polled a background rerun for 500 s, 18 min, before the files
+  passed in 19 s at #136). Only once it passes alone does it join the other touched files in
+  one `node --test A B` call.
 - Send a test run's output to a file (`node --test ... > $S/t.log 2>&1; tail -20 $S/t.log`)
   and read it again with `grep` or `tail` as needed; do not rerun an unchanged command only to
   see other lines of its output (`chain-blocks` rerun: #125 and #126, the same 31 s

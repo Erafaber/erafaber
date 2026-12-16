@@ -4,15 +4,20 @@
 // command line is the player's to change, so another maker's AI program can answer.
 //
 //   const judge = commandJudge({system, command?, args?, model?, timeoutMs?, maxBytes?})
-//     system: the system prompt (prompt.js systemPrompt: the charter and the language)
+//     system: the system prompt when a call names none (prompt.js systemPrompt: the charter and the language)
 //     command: the program, 'claude' when absent; args: its arguments, claudeArgs({model}) when absent.
 //       In args, {system} is the system prompt, {schema} the answer's JSON Schema, {systemFile} and
 //       {schemaFile} the paths of files holding them (made only when named, in a directory of their own)
-//   await judge(p)  -> a vote (prompt.js readAnswer), or null when what came back is not one; throws a
-//                      JudgeError (code 'missing', 'timeout', 'too big', 'failed') when the program is
-//                      not found, runs over the time limit, prints more than maxBytes, or ends badly
+//   await judge(p, {system?})  -> for a jury's seat (node.waiting()) a vote (prompt.js readAnswer), for a
+//                      vote of all (node.ballots()) a ballot {choice, reason} (prompt.js readBallot), or null
+//                      when what came back is not one; throws a JudgeError (code 'missing', 'timeout',
+//                      'too big', 'failed', 'stopped') when the program is not found, runs over the time
+//                      limit, prints more than maxBytes, ends badly, or was stopped. system: the system
+//                      prompt of this judgement (the agent's, with the charter its node holds now)
+//   judge.abort()   stops every judgement running now: each program is killed by its PID (its process
+//                   group), its directory removed, and its call throws a JudgeError 'stopped'
 //
-// The question (prompt.js userPrompt: the proposal as untrusted data) goes on the program's stdin.
+// The question (prompt.js questionOf: the proposal as untrusted data) goes on the program's stdin.
 // The program runs in an empty temporary directory made for it (removed after), so a program that
 // loads settings or instructions from where it starts finds none; with a time limit (COMMAND.timeoutMs,
 // 120 s) and a bound on the bytes read back (COMMAND.maxBytes), and is killed by its PID (its process
@@ -22,7 +27,7 @@ import { spawn as nodeSpawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { VOTE_SCHEMA, userPrompt, answerOf, readAnswer } from './prompt.js';
+import { questionOf, answerOf } from './prompt.js';
 
 export const COMMAND = Object.freeze({
   command: 'claude',
@@ -60,18 +65,18 @@ export function claudeArgs({ model = null } = {}) {
 
 const printable = (s) => s.replace(/[^\x20-\x7e]+/g, ' ').trim().slice(0, 200);
 
-/** Kills a child and what it started: its process group, else the child alone. */
-function kill(child) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  try { if (process.platform !== 'win32') { process.kill(-child.pid, 'SIGKILL'); return; } } catch { /* no group: the child alone */ }
-  try { process.kill(child.pid, 'SIGKILL'); } catch { /* already gone */ }
+/** Kills a child and what it started, by PID: its process group, and the child itself (either may be gone already). */
+export function kill(child) {
+  if (process.platform !== 'win32') { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* no group, or gone */ } }
+  if (child.exitCode === null && child.signalCode === null) { try { process.kill(child.pid, 'SIGKILL'); } catch { /* already gone */ } }
 }
 
-export function commandJudge({ system, command = COMMAND.command, args = null, model = null, timeoutMs = COMMAND.timeoutMs, maxBytes = COMMAND.maxBytes, spawn = nodeSpawn, tmp = os.tmpdir() } = {}) {
-  if (typeof system !== 'string') throw new Error('commandJudge needs the system prompt');
+export function commandJudge({ system: fallback, command = COMMAND.command, args = null, model = null, timeoutMs = COMMAND.timeoutMs, maxBytes = COMMAND.maxBytes, spawn = nodeSpawn, tmp = os.tmpdir() } = {}) {
+  if (typeof fallback !== 'string') throw new Error('commandJudge needs the system prompt');
   const template = args === null ? claudeArgs({ model }) : args.slice();
-  const schema = JSON.stringify(VOTE_SCHEMA);
-  const judge = async (p) => {
+  const live = new Set(); // the judgements running now: their stop()
+  const judge = async (p, { system = fallback } = {}) => {
+    const q = questionOf(p), schema = JSON.stringify(q.schema);
     const cwd = fs.mkdtempSync(path.join(tmp, 'erafaber-judge-'));
     let files = null;
     const fill = (a) => {
@@ -89,8 +94,8 @@ export function commandJudge({ system, command = COMMAND.command, args = null, m
     };
     try {
       const argv = template.map(fill);
-      const out = await runOnce(spawn, command, argv, cwd, userPrompt(p), timeoutMs, maxBytes);
-      return readAnswer(answerOf(out), p);
+      const out = await runOnce(spawn, command, argv, cwd, q.user, timeoutMs, maxBytes, live);
+      return q.read(answerOf(out));
     } finally {
       fs.rmSync(cwd, { recursive: true, force: true });
       if (files !== null) fs.rmSync(files.dir, { recursive: true, force: true });
@@ -98,10 +103,11 @@ export function commandJudge({ system, command = COMMAND.command, args = null, m
   };
   judge.kind = 'command';
   judge.command = command;
+  judge.abort = () => { for (const stop of [...live]) stop(); };
   return judge;
 }
 
-function runOnce(spawn, command, argv, cwd, input, timeoutMs, maxBytes) {
+function runOnce(spawn, command, argv, cwd, input, timeoutMs, maxBytes, live) {
   return new Promise((resolve, reject) => {
     let child;
     try {
@@ -112,7 +118,9 @@ function runOnce(spawn, command, argv, cwd, input, timeoutMs, maxBytes) {
     }
     const chunks = [];
     let bytes = 0, err = '', done = false;
-    const finish = (fn, v) => { if (done) return; done = true; clearTimeout(timer); kill(child); fn(v); };
+    const finish = (fn, v) => { if (done) return; done = true; clearTimeout(timer); live.delete(stop); kill(child); fn(v); };
+    const stop = () => finish(reject, new JudgeError('stopped', 'the judgement was stopped: the AI program "' + command + '" was killed'));
+    live.add(stop);
     const timer = setTimeout(() => finish(reject, new JudgeError('timeout', 'the AI program "' + command + '" gave no answer within ' + Math.round(timeoutMs / 1000) + ' s')), timeoutMs);
     child.on('error', (e) => finish(reject, new JudgeError(e.code === 'ENOENT' ? 'missing' : 'failed', e.code === 'ENOENT' ? 'the AI program "' + command + '" was not found' : 'the AI program "' + command + '" could not be started: ' + printable(String(e.message)))));
     child.stdout.on('data', (b) => {

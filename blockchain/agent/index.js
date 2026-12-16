@@ -29,6 +29,7 @@ export function statusLines(s) {
     'judged ' + s.judged + ', failures ' + s.failures + ', given up ' + s.gaveUp + ', votes refused by the chain ' + s.refusedByChain + ', skipped by the daily limit ' + s.skippedByLimit,
     'today ' + s.today.used + ' of ' + s.today.limit + ' judgements',
   ];
+  if (s.ballots || s.ballotsWaiting) out.push('votes of all: ' + (s.ballots || 0) + ' ballot(s) sent, ' + (s.ballotsWaiting || 0) + ' waiting' + (s.reasons && s.reasons.length ? '; the last: ' + s.reasons[s.reasons.length - 1].choice + ' on ' + s.reasons[s.reasons.length - 1].name + ', "' + String(s.reasons[s.reasons.length - 1].reason).slice(0, 120) + '"' : ''));
   if (s.unsent > 0) out.push(s.unsent + ' vote(s) signed and waiting to reach the chain (sent again at every pass)');
   if (s.lastError) out.push('last error: ' + s.lastError.text);
   return out;
@@ -55,12 +56,29 @@ export async function main(argv, { out = (l) => process.stdout.write(l + '\n'), 
   const agent = await Agent.start({ dir, link, log: err });
   const timer = setInterval(() => agent.pass(), LOOK_MS);
   const stop = async (why) => { clearInterval(timer); await agent.stop(why); };
-  return { code: null, agent, stop };
+  return { code: null, agent, stop, abort: () => agent.abort() };
+}
+
+/**
+ * What a signal does (the handler stays installed): the first one stops the agent (the judgements running
+ * are aborted, their AI programs killed by PID) and ends the process; a second one before that is done
+ * kills the AI programs again and ends the process at once.
+ */
+export function onSignals(r, { exit = (c) => process.exit(c), on = (sig, fn) => process.on(sig, fn) } = {}) {
+  let stopping = false;
+  for (const sig of ['SIGINT', 'SIGTERM']) {
+    on(sig, async () => {
+      if (stopping) { r.abort(); exit(130); return; }
+      stopping = true;
+      await r.stop('by ' + sig);
+      exit(0);
+    });
+  }
 }
 
 const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url;
 if (isMain) {
   const r = await main(process.argv.slice(2));
   if (r.code !== null) process.exit(r.code);
-  for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, async () => { await r.stop('by ' + sig); process.exit(0); });
+  onSignals(r);
 }

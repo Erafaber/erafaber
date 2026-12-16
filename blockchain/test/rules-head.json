@@ -1,0 +1,7 @@
+{
+ "height": 76,
+ "hash": "3dde6e62b9842edb111c552844ac969448246e306a903c0ed016c7069835a67b",
+ "state": "a0c54f3afce91998b60e2a94952c5711dec28bb2140310b415453117523e32b9",
+ "heads": "9a5d6f8015e470e70ae953ce166e474cbebafaa01d7e976d606ff0d0e4ebaaee",
+ "note": "the head of rules-scenario.js, and the hash of the heads of the blocks the three nodes ran: the same in Node, Chromium and Firefox"
+}

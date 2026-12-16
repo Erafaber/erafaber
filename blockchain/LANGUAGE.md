@@ -149,12 +149,31 @@ what you call with name@N to keep what your jury read. A VOTE is "approve"; "cor
 [{name, value}] of declared names only (else 322); or "refuse" with missing: what is missing (1 to 1,024
 characters, kept for the author). Each number: the median of the approving votes (approve: the proposed
 value); of two, the one least favourable to the author. Refused: not on the jury 318, the author 319, a
-second vote 320, after the deciding block 321. A seat silent a day (86,400 blocks) is drawn again by
+second vote 320, after the deciding block 321. A seat silent a day (the chain's: below) is drawn again by
 replace, sent by anyone, if another is eligible (else 324). delegate: key may sign your votes, as
 {..., for: you}, and nothing else (312); consent: key's signature of consentText(genesisHash, you, this
 order's seq); one key at a time (311); revoke withdraws it. A node answers waiting(pub), proposal(N),
 versions("<owner>.<name>"), validator(pub); runValidator(node, signer, judge) (src/validator.js) sends
 judge(proposal)'s vote for each waiting one. Refused (5), 309-325: src/registry.js CHAIN_REASON.
 Proposals are numbered 1, 2, ... in the order blocks take them (one refused at once takes none): proposalsBy(pub)
-gives yours. TO START: a signer is ed25519.generate() or ed25519.signer(seed) (src/crypto.js); a chain, makeGenesis(
-name, author.pub, seeds) (chain.js); its node, Node.create({genesis, signer: author}); submit orders, author() blocks.
+gives yours. TO START: a signer is ed25519.generate() or ed25519.signer(seed: 64 lowercase hex digits) (src/crypto.js);
+a chain, makeGenesis(name, author.pub, seeds, {chain: 2, day, charter}) (chain.js; day: blocks a day, 86,400 unless
+said; version 1, without the options, has no rules of all). seeds: [seed(name, source, reach)] (src/registry.js), each
+"chain.<name>"; there are none unless given: [] has no chain.ledger (the ledger of these examples is LEDGER of
+test/chain-ledger.js). Its node, Node.create({genesis, signer: author}); submit orders, author() blocks.
+A RULE OF ALL (version 2). You are ACTIVE while one of your orders, whatever its receipt but 312 (or your delegated key's), is in the 7 days of
+blocks before this one. Any active participant proposes a rule "chain.<name>" (new, or a new version of one in
+force, a seed such as chain.ledger included), or the charter (the text validators judge by, 1 to 16,384, no control character but newline and tab):
+    propose  {kind: "propose", size: "rule", name, era: 2, source, reach?, every?: true, depends?}
+    propose  {kind: "propose", size: "charter", text}      ballot {kind: "ballot", proposal: N, choice: "yes" | "no", for?}
+Refused at once: not active 326, a vote open on that name 327 (one a name, until refused or in force), two of
+yours open 328, 16 open in all 329, a 9th rule that runs at every block 330, the name charter 334, not compiling,
+a reach of ~ keys, a program another vote holds under another name 307. THE ELECTORATE is who was active at the proposal's block, fixed there: one who becomes active
+later neither votes nor counts. One ballot each, final (320); outside the electorate 333; a ballot for a jury's
+proposal 331, a jury's vote for a vote of all 332, after the end 321. Approved at the first block where yes is
+MORE than 2/3 of the electorate (exactly 2/3 is not), else refused 3 days after the proposal. IN FORCE one day
+after the approval: until then calls take the version before; then that one is retired, and what it wrote stays
+for the new version to read. every: true, the chain calls it at the start of every block, before the orders, in
+the order of names: entry main, input {height}, signer() and caller() "chain" (no one signs as chain: check
+signer() == "chain"), 500,000 fuel; a run not ok changes nothing, and the block's `rules` lists each ending. A
+node answers active(pub?), activeList(), ballots(pub) (what you have to answer), ballot(N, pub), charter(), rules().

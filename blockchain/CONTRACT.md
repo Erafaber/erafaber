@@ -242,7 +242,32 @@ Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is 
   three players who know each other); to settle before the World opens to strangers.
 - Delivery 5, settled by the maintainer: a vote lasts at most three days (in blocks) and ends
   early once more than 2/3 of the active participants approved; the rule comes into force one
-  day later.
+  day later. Built (`NOTES.md`, "Blockchain: a rule of all"; `blockchain/LANGUAGE.md`, "A rule of all";
+  `src/rules.js`) as **chain version 2**: a genesis names its version; version 1 (deliveries 3 and 4,
+  their recorded heads) runs unchanged. The genesis of version 2 also holds `day`, the blocks of a day
+  (86,400 when not given; the tests take 5), and the charter's text; every length of time is days of it
+  (active 7, a vote 3, the delay 1, a silent seat 1). **Active** at block h: an order in blocks h - 7 days
+  .. h - 1, whatever its receipt (but 312: an order its signer may not sign counts for no one); a
+  delegated key's order counts for its participant, never for the key (and an active key cannot be
+  delegated: 313). Kept as blocks are applied: a record a participant (its last block, the one before,
+  the open votes it is in) and one key a participant under its last block, deleted at the start of the
+  block it leaves the window; no work grows with the chain. **The electorate** is the set active at the
+  proposal's block, fixed there with its count (a participant active later neither votes nor counts).
+  **Orders**: `propose {size: "rule", name, era, source, reach?, every?, depends?}` (any `chain.<name>`, a
+  seed included, but `charter`), `propose {size: "charter", text}` (1 to 16,384 characters), `ballot
+  {proposal, choice: yes | no, for?}`; proposals share the numbering of delivery 4. Refused at once: not
+  active, a vote open on the name (one a name, until refused or in force), 2 open of its author, 16 open
+  in all, more than 8 rules that run at every block in force or proposed. Approved by the ballot that makes
+  yes more than 2/3 (ballots later in that block count); refused at the start of the block 3 days after
+  the proposal. **In force** at the start of the block `end + 1 day`, before that block's orders; the
+  version replaced retired; the state stays. **Rules that run by themselves**: at the start of every block,
+  after the votes that end and the rules that come into force, the rules in force that declared `every`,
+  by name, entry `main`, input `{height}`, `signer()` and `caller()` `chain`, each within 500,000 fuel of
+  4,000,000 set aside (a block's orders hold the 16,000,000 left); the block holds `rules`, the ending,
+  reason, fuel and digest of each, which every node checks. **The charter** is the registry's entry
+  `~charter`, seeded from the genesis (the agent's chains from `CHARTER.md`), read by `node.charter()`,
+  replaced by a vote like a rule. The validator agent judges votes of all with the same judge (yes or no
+  and a reason kept in its status) and takes the charter from its node.
 - Not in this contract's deliveries 1 to 9: the planet, Safari. The validator agent (the program that runs a
   node, asks an AI with no tools and signs votes) was built after delivery 4 as its own delivery, settled
   (`NOTES.md`, "Blockchain: the validator agent"; `README.md`, "Your validator"): a Node program in `agent/`, outside

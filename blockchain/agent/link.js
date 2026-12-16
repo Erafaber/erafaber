@@ -12,17 +12,25 @@
 // handing each one to every link's listeners in turn and waiting for each: so a test or the demo knows
 // that every agent has taken a block (and judged what it brought) before the next one is made.
 
+import fs from 'node:fs';
 import { Node } from '../src/node.js';
 import { makeGenesis, readBlock } from '../src/chain.js';
+
+/** The charter a new chain is seeded with: blockchain/CHARTER.md. */
+export const charterText = () => fs.readFileSync(new URL('../CHARTER.md', import.meta.url), 'utf8');
 
 export class MemoryChain {
   #blocks = []; // #blocks[i] is the text of block i + 1
   #listeners = new Set();
   constructor(genesis, node) { this.genesis = genesis; this.node = node; }
 
-  /** A chain whose blocks `author` (a signer) makes: makeGenesis(name, author.pub, seeds). */
-  static async create({ name = 'erafaber-agent-chain', author, seeds = [], crypto } = {}) {
-    const genesis = makeGenesis(name, author.pub, seeds);
+  /**
+   * A chain whose blocks `author` (a signer) makes: makeGenesis(name, author.pub, seeds, {chain, day,
+   * charter}); chain version 2 by default (a rule of all), its charter blockchain/CHARTER.md, its day
+   * RULES.day; chain: 1 for a chain of deliveries 3 and 4.
+   */
+  static async create({ name = 'erafaber-agent-chain', author, seeds = [], crypto, chain = 2, day, charter } = {}) {
+    const genesis = chain === 1 ? makeGenesis(name, author.pub, seeds) : makeGenesis(name, author.pub, seeds, { chain, ...(day === undefined ? {} : { day }), charter: charter === undefined ? charterText() : charter });
     const node = await Node.create({ genesis, signer: author, ...(crypto ? { crypto } : {}) });
     return new MemoryChain(genesis, node);
   }

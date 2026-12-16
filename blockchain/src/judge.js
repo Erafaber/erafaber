@@ -182,7 +182,7 @@ export function revoke(state, o) {
  * the author's, is not: a thing approved for everyone could call it for its author only. {id} of
  * the version in force, or null.
  */
-function held(registry, full, author) {
+export function held(registry, full, author) {
   const n = parseName(full);
   const f = registry.find(full, null, 0, author);
   if (n === null || f.reason !== undefined) return null;
@@ -286,6 +286,7 @@ export function vote(state, registry, o, ctx) {
   if (o.for !== undefined && delegateOf(state, o.signer) !== o.for) return refused(R.votesOnly);
   const rec = proposalOf(state, o.proposal);
   if (rec === null) return refused(R.noProposal);
+  if (rec.size !== undefined) return refused(R.notAJury); // a vote of all (rules.js) takes ballots
   if (rec.state !== WAITING && rec.decided !== ctx.height) return refused(R.decided);
   if (voter === rec.author) return refused(R.ownProposal);
   const seat = rec.jury.find((s) => s.validator === voter);
@@ -337,8 +338,11 @@ export function vote(state, registry, o, ctx) {
 export function replace(state, registry, o, ctx) {
   const rec = proposalOf(state, o.proposal);
   if (rec === null) return refused(R.noProposal);
+  if (rec.size !== undefined) return refused(R.notAJury); // a vote of all has no jury
   if (rec.state !== WAITING) return refused(R.decided);
-  const due = rec.jury.filter((s) => s.vote === undefined && ctx.height - s.drawn >= JUDGE.day);
+  // the day: the genesis's on a chain of version 2 (chain.js chainParams), JUDGE.day on version 1
+  const day = ctx.params ? ctx.params.day : JUDGE.day;
+  const due = rec.jury.filter((s) => s.vote === undefined && ctx.height - s.drawn >= day);
   if (due.length === 0) return refused(R.notADay);
   const el = eligible(state, new Set([rec.author, ...rec.jury.map((s) => s.validator)]));
   const fuel = drawFuel(el.scanned);
@@ -428,7 +432,7 @@ export function seatsWaiting(state, pub) {
 export function seatEvents(o, r) {
   if (r.receipt.ending !== ENDING.ok) return [];
   if (o.kind === 'vote') return [[o.for !== undefined ? o.for : o.signer, 'voted']];
-  if (o.kind !== 'propose' && o.kind !== 'replace') return [];
+  if ((o.kind !== 'propose' && o.kind !== 'replace') || o.size !== undefined) return []; // a vote of all has no seats
   const res = parseCanon(r.result);
   if (o.kind === 'propose') return res.jury.map((v) => [v, 'drawn']);
   const out = [];

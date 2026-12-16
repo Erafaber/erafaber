@@ -30,7 +30,11 @@ You get a list of problems with severities and evidence. You may edit any projec
    the full command once. The final checks are independent: the touched test files (not all of
    `npm run test:chain`), `engines.mjs` and the `--only` scenarios go in one Bash call, in
    parallel (`A > a.log 2>&1 & B > b.log 2>&1 & C > c.log 2>&1; wait`), not in sequence
-   (`chain-validators` fix: 34 s + 181 s + 58 s in a row, 273 s where 181 s would do). Send a long run's output to a scratchpad file and grep that file, and
+   (`chain-validators` fix: 34 s + 181 s + 58 s in a row, 273 s where 181 s would do). A test file you added or changed runs first alone under
+   `timeout 180 node --test --test-timeout=120000 FILE`; a run that reaches the bound is a
+   hang to find in its log, not a reason to raise the bound or to poll a background rerun
+   (`chain-rules` build: 600 s into the Bash limit, then a 500 s `sleep 10` poll, for files
+   that pass in 19 s). Send a long run's output to a scratchpad file and grep that file, and
    do not run the command again to see more of its output (`chain-blocks`: `blockchain/test/*.test.js`
    twice in a row, 32 s + 31 s).
    Change files with the Edit tool, not Python or `sed -i` replace scripts in Bash

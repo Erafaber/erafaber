@@ -19,7 +19,10 @@ import { Node, MemoryStorage } from '../src/node.js';
 import { signOrder, CHAIN_REASON as R } from '../src/chain.js';
 import { JUDGE } from '../src/limits.js';
 import { runValidator, voteFields } from '../src/validator.js';
-import { VOTE_SCHEMA, systemPrompt, userPrompt, judgedData, answerOf, readAnswer } from '../agent/prompt.js';
+import { VOTE_SCHEMA, BALLOT_SCHEMA, REASON_MAX, systemPrompt, userPrompt, judgedData, answerOf, readAnswer, ballotPrompt, ballotData, readBallot, questionOf } from '../agent/prompt.js';
+import { onSignals } from '../agent/index.js';
+import { ballotFields } from '../src/validator.js';
+import { charterText } from '../agent/link.js';
 import { commandJudge, claudeArgs, JudgeError } from '../agent/judge-command.js';
 import { keyJudge, readKey, API } from '../agent/judge-key.js';
 import { loadKey, delegationRequest, signDelegation, KEY_FILE } from '../agent/key.js';
@@ -69,12 +72,12 @@ const writeSettings = (dir, s) => fs.writeFileSync(path.join(dir, SETTINGS_FILE)
  * A chain in memory, a fixed author, lands 0..3 (0 proposes), `enrolled` of lands 1..3 enrolled, the
  * first `agents` of them with an agent whose land has delegated to it.
  */
-async function setup(t, { agents = 3, enrolled = agents, judges = [], settings = {}, clock = new SimClock(), env, wrap = (l) => l } = {}) {
+async function setup(t, { agents = 3, enrolled = agents, judges = [], settings = {}, clock = new SimClock(), env, wrap = (l) => l, day } = {}) {
   const root = scratch(t);
   const author = await ed25519.signer(hash('erafaber-agent-test-author'));
   const lands = [];
   for (let i = 0; i < 4; i++) lands.push(await ed25519.signer(hash('erafaber-agent-test-land:' + i)));
-  const chain = await MemoryChain.create({ name: 'erafaber-agent-test', author });
+  const chain = await MemoryChain.create({ name: 'erafaber-agent-test', author, ...(day === undefined ? {} : { day }) });
   const gh = chain.node.genesisHash;
   const send = async (signer, fields) => { const r = await chain.send(await signOrder(signer, gh, await chain.node.nextSeq(signer.pub), fields)); assert.ok(r.ok, J(r)); return r; };
   for (let i = 1; i <= enrolled; i++) await send(lands[i], { kind: 'enrol', on: true });
@@ -699,4 +702,120 @@ test('the demo: a chain in memory, four lands, three agents judge a clay pot; ea
 test('nothing of the agent is imported by blockchain/src', () => {
   const src = path.join(HERE, '..', 'src');
   for (const f of fs.readdirSync(src)) assert.ok(!/from '\.\.\/agent\//.test(fs.readFileSync(path.join(src, f), 'utf8')), f);
+});
+
+// ---------------------------------------------------------------- votes of all (delivery 5)
+
+/** A vote of all as node.ballots() gives it, fixed: a rule, and the charter. */
+const RULE_P = Object.freeze({
+  proposal: 9, for: 'a'.repeat(64), size: 'rule', name: 'chain.weather', id: 'c'.repeat(64), era: 2,
+  source: '// chain.weather: the rain of the world, set at every block\nfn main(x) { write("chain/weather/now", x.height % 10); return 0; }\n',
+  reach: { read: [], write: ['chain/weather/*'] }, every: true,
+  depends: [{ name: 'chain.ledger', id: 'd'.repeat(64), source: 'fn main(x) { return 0; }\n' }],
+  replaces: { id: 'e'.repeat(64), source: 'fn main(x) { return 1; }\n', reach: { read: [], write: [] }, every: false },
+  block: 5, ends: 20, electorate: 7, yes: 2, no: 1,
+});
+const CHARTER_P = Object.freeze({ proposal: 10, for: 'a'.repeat(64), size: 'charter', name: 'chain.charter', text: 'A NEW CHARTER\n', replaces: { text: 'THE OLD CHARTER\n' }, block: 5, ends: 20, electorate: 7, yes: 0, no: 0 });
+const BALLOT_PROMPT_SHA = '937e88c76db6f0c05330c73771b45cc5af8f6f0e980da7af3e5ace236acd8ee9'; // recorded once: a change of the layout is a change of what every AI is asked
+const dataOf = (q) => { const l = q.split('\n'); return JSON.parse(l.slice(l.findIndex((x) => / BEGIN -+$/.test(x)) + 1, l.findIndex((x) => / END -+$/.test(x))).join('\n')); };
+
+test('the question of a vote of all: fixed bytes for a fixed rule or charter, nothing of who proposed it, when, or how it is counted; only {vote, reason} is a ballot', () => {
+  const q = ballotPrompt(RULE_P);
+  assert.equal(sha(q), BALLOT_PROMPT_SHA);
+  assert.equal(ballotPrompt({ ...RULE_P, proposal: 3, for: 'f'.repeat(64), yes: 6, no: 0, electorate: 9, block: 7, ends: 22, id: 'b'.repeat(64) }), q, 'the same bytes whoever votes, whenever, however counted');
+  assert.deepEqual(Object.keys(dataOf(q)), ['kind', 'name', 'era', 'reach', 'every', 'depends', 'source', 'replaces']);
+  assert.deepEqual(dataOf(q), ballotData(RULE_P));
+  assert.ok(!q.includes('a'.repeat(64)) && !q.includes('c'.repeat(64)), 'no key, no id');
+  assert.match(q, /the chain runs it at the start of every block/);
+  const c = ballotPrompt(CHARTER_P);
+  assert.deepEqual(dataOf(c), { kind: 'charter', text: 'A NEW CHARTER\n', replaces: 'THE OLD CHARTER\n' });
+  assert.equal(ballotPrompt({ ...CHARTER_P, proposal: 1 }), c);
+  assert.equal(questionOf(RULE_P).schema, BALLOT_SCHEMA);
+  assert.deepEqual([questionOf(FIXED).user, questionOf(FIXED).schema], [userPrompt(FIXED), VOTE_SCHEMA], 'a jury\'s seat keeps its question');
+  assert.equal(sha(userPrompt(FIXED)), FIXED_PROMPT_SHA);
+  const t = readTexts();
+  assert.equal(systemPrompt('CHARTER X', t.language), systemPrompt('CHARTER X', t.language));
+  assert.ok(systemPrompt('CHARTER X', t.language).startsWith('CHARTER X\n\n# The language of the programs (Era)'));
+  assert.deepEqual(readBallot({ vote: 'yes', reason: 'it is fair' }), { choice: 'yes', reason: 'it is fair' });
+  assert.deepEqual(readBallot({ vote: 'no', reason: 'x'.repeat(REASON_MAX) }), { choice: 'no', reason: 'x'.repeat(REASON_MAX) });
+  for (const bad of [null, [], {}, { vote: 'yes' }, { vote: 'Yes', reason: 'r' }, { vote: 'yes', reason: '' }, { vote: 'yes', reason: '  ' }, { vote: 'no', reason: 'x'.repeat(REASON_MAX + 1) }, { vote: 'yes', reason: 7 }, { vote: 'yes', reason: 'r', choice: 'no' }, { verdict: 'approve', numbers: [], missing: '' }]) assert.equal(readBallot(bad), null, J(bad));
+  assert.deepEqual(ballotFields(RULE_P, { choice: 'no', reason: 'r' }, 'f'.repeat(64)).fields, { kind: 'ballot', proposal: 9, choice: 'no', for: 'a'.repeat(64) }, 'the reason never goes to the chain');
+  assert.deepEqual(ballotFields(RULE_P, { choice: 'yes' }, 'a'.repeat(64)).fields, { kind: 'ballot', proposal: 9, choice: 'yes' });
+  assert.ok(ballotFields(RULE_P, { choice: 'maybe' }, 'f'.repeat(64)).why);
+});
+
+test('the agents vote on rules of all: each judged once by the same judge, sent by the delegated key; the reason in the status, not on the chain; a new charter in force is the system prompt of the next judgement', { timeout: 120000 }, async (t) => {
+  const tmp = scratch(t), record = path.join(tmp, 'record.json');
+  process.env.FAKE_AI_RECORD = record;
+  t.after(() => { delete process.env.FAKE_AI_RECORD; });
+  const E = await setup(t, { agents: 3, settings: { judge: cmdJudge('by-name', { args: [FAKE, 'by-name', ...claudeArgs()] }) }, day: 2 });
+  assert.equal(E.chain.node.params.version, 2, 'the agent\'s chain is of version 2');
+  await E.send(E.lands[0], { kind: 'revoke' }); // refused 314, an order all the same: land 0 is active
+  await E.chain.block();
+  const rule = (name) => ({ kind: 'propose', size: 'rule', name, era: 2, source: 'fn main(x) { return "' + name + '"; }\n' });
+  await E.send(E.lands[0], rule('goodrule'));
+  await E.send(E.lands[0], rule('badrule'));
+  await E.chain.block();
+  const first = JSON.parse(fs.readFileSync(record, 'utf8'));
+  assert.equal(first.argv[first.argv.indexOf('--system-prompt') + 1], systemPrompt(charterText(), readTexts().language), 'the charter of the genesis (CHARTER.md), byte for byte');
+  assert.equal(first.argv[first.argv.indexOf('--json-schema') + 1], J(BALLOT_SCHEMA));
+  await E.chain.block();
+  assert.ok(E.agree());
+  const [good, bad] = [await E.chain.node.proposal(1), await E.chain.node.proposal(2)];
+  assert.deepEqual([good.name, good.state, good.yes, good.electorate, bad.name, bad.state, bad.no], ['goodrule', 'approved', 3, 4, 'badrule', 'open', 3]);
+  for (let i = 0; i < 3; i++) {
+    const a = E.agents[i], s = a.status();
+    assert.deepEqual(E.votesBy(a.pub).map((v) => [v.kind, v.proposal, v.reason]), [['ballot', 1, 0], ['ballot', 2, 0]], 'its key sent two ballots');
+    assert.deepEqual([s.ballots, s.judged, s.today.used, s.failures, s.ballotsWaiting], [2, 2, 2, 0, 0]);
+    assert.deepEqual(s.reasons.map((x) => [x.proposal, x.name, x.choice, x.reason]), [[1, 'chain.goodrule', 'yes', 'the fake AI says yes to chain.goodrule'], [2, 'chain.badrule', 'no', 'the fake AI says no to chain.badrule']]);
+    assert.equal(await E.chain.node.ballot(1, E.lands[i + 1].pub).then((b) => b.by), a.pub, 'the ballot is the land\'s, signed by the agent\'s key');
+  }
+  for (let h = 1; h <= E.chain.node.head.height; h++) for (const o of JSON.parse(E.chain.node.blockText(h)).orders) if (o.kind === 'ballot') assert.deepEqual(Object.keys(o).sort(), ['choice', 'for', 'kind', 'proposal', 'seq', 'sig', 'signer'], 'no reason on the chain');
+  // the charter: land 1 proposes a new one; the agents vote yes; a day later it is the system prompt
+  const NEW = '# A new charter\n\nApprove only what is possible in reality.\n';
+  await E.send(E.lands[1], { kind: 'propose', size: 'charter', text: NEW });
+  await E.chain.block(); await E.chain.block();
+  const c = await E.chain.node.proposal(3);
+  assert.deepEqual([c.size, c.state, c.yes], ['charter', 'approved', 3]);
+  while (E.chain.node.head.height < c.at) await E.chain.block();
+  assert.deepEqual(await E.chain.node.charter(), { text: NEW, version: 2 });
+  for (const a of E.agents) assert.deepEqual(await a.node.charter(), { text: NEW, version: 2 }, 'every agent\'s node holds it');
+  fs.rmSync(record, { force: true });
+  await E.send(E.lands[0], thing('jug', 'return 1;'));
+  await E.chain.block();
+  const next = JSON.parse(fs.readFileSync(record, 'utf8'));
+  assert.equal(next.argv[next.argv.indexOf('--system-prompt') + 1], systemPrompt(NEW, readTexts().language), 'the charter in force, from the node');
+  await E.chain.block();
+  assert.equal((await E.chain.node.proposal(4)).state, 'approved');
+  assert.deepEqual(E.logs, [], 'nothing said while things go well');
+  for (const a of E.agents) await a.stop();
+});
+
+test('stopping stops judging: the judgement running is aborted, its AI program killed by PID and its directory removed, nothing sent; a second signal kills at once', { timeout: 120000 }, async (t) => {
+  const tmp = scratch(t), record = path.join(tmp, 'record.json');
+  process.env.FAKE_AI_RECORD = record;
+  t.after(() => { delete process.env.FAKE_AI_RECORD; });
+  const E = await setup(t, { agents: 1, enrolled: 3, settings: { judge: cmdJudge('slow') } });
+  await E.send(E.lands[0], thing('slowpot', 'return 1;'));
+  const made = E.chain.block(); // the agent's pass on it waits for the slow AI
+  const until = async (fn) => { for (let i = 0; i < 500 && !fn(); i++) await new Promise((r) => setTimeout(r, 10)); return fn(); };
+  assert.ok(await until(() => fs.existsSync(record)), 'the AI program started');
+  const child = JSON.parse(fs.readFileSync(record, 'utf8'));
+  const t0 = Date.now();
+  await E.agents[0].stop();
+  await made;
+  assert.ok(Date.now() - t0 < 5000, 'stopped in ' + (Date.now() - t0) + ' ms, not after the AI\'s 60 s');
+  assert.ok(await gone(child.pid), 'the AI program is gone');
+  assert.ok(!fs.existsSync(child.cwd), 'its directory removed');
+  assert.deepEqual([(await E.chain.node.queued(E.agents[0].pub)).length, E.agents[0].status().failures, E.agents[0].status().state], [0, 0, 'stopped']);
+  // the command's signals: the handler stays; the first stops, a second kills at once
+  const calls = [], handlers = {};
+  let release;
+  const r = { stop: (why) => { calls.push('stop ' + why); return new Promise((res) => { release = res; }); }, abort: () => calls.push('abort') };
+  onSignals(r, { exit: (c) => calls.push('exit ' + c), on: (sig, fn) => { handlers[sig] = fn; } });
+  const firstDone = handlers.SIGINT();
+  await handlers.SIGTERM();
+  release();
+  await firstDone;
+  assert.deepEqual(calls, ['stop by SIGINT', 'abort', 'exit 130', 'exit 0']);
 });

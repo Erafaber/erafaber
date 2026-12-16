@@ -40,16 +40,27 @@
 // agent's clock) and given up after AGENT.tries; the other proposals are judged meanwhile. A vote the
 // chain refuses in its receipt is recorded (refusals) and not sent again. Every judgement counts
 // against the daily limit, failed or not (it cost the player the same).
+//
+// A VOTE OF ALL (delivery 5). Beside the seats of juries, node.ballots(key) gives the open votes of all
+// (a rule, or the charter) the land is in the electorate of and has not answered. Each is judged once by
+// the same judge, with the same limits, pauses and outbox; the answer is yes or no with a short reason,
+// which stays in the status (`reasons`, the last AGENT.refusals) and never reaches the chain: the ballot
+// carries the choice only. The system prompt is made at each judgement from the charter the node holds
+// in force (a chain of version 1 has none: CHARTER.md), then LANGUAGE.md.
+//
+// STOPPING. stop() ends the pass at once: the judgements running are aborted (judge.abort(): each AI
+// program is killed by its PID, a request to the service aborted), no more are started, and nothing
+// judged after the stop is sent.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { Node } from '../src/node.js';
 import { ed25519 } from '../src/crypto.js';
 import { signOrder, readBlock, reasonText } from '../src/chain.js';
-import { voteFields } from '../src/validator.js';
+import { voteFields, ballotFields } from '../src/validator.js';
 import { loadKey, delegationRequest } from './key.js';
 import { readSettings, writeDefaults, DEFAULTS } from './settings.js';
-import { systemPrompt } from './prompt.js';
+import { systemPrompt, isBallot, REASON_MAX } from './prompt.js';
 import { commandJudge } from './judge-command.js';
 import { keyJudge, readKey, redact } from './judge-key.js';
 
@@ -94,7 +105,7 @@ export async function prepare(dir, { crypto = ed25519 } = {}) {
 }
 
 const copy = (x) => JSON.parse(JSON.stringify(x));
-const COUNTS = ['judged', 'refusedByChain', 'failures', 'skippedByLimit', 'gaveUp'];
+const COUNTS = ['judged', 'refusedByChain', 'failures', 'skippedByLimit', 'gaveUp', 'ballots'];
 
 export class Agent {
   #dir; #link; #node = null; #signer; #clock; #log; #env; #crypto;
@@ -103,6 +114,7 @@ export class Agent {
   #status; #tries = new Map(); #done = new Map(); #inFlight = new Set(); #skipped = new Set();
   #said = new Set(); #inARow = 0; #delegated = false; #request = null;
   #running = null; #again = false; #stopped = false; #unsubscribe = null;
+  #texts = null; // CHARTER.md (for a chain without a charter of its own) and LANGUAGE.md
   #turn = Promise.resolve(); // signing and sending, one vote at a time
   #delivered = new Set(); // sequence numbers of this key's queued votes the chain holds
   #sendFails = 0; // failed sends in a row
@@ -128,10 +140,12 @@ export class Agent {
     const p = await prepare(this.#dir, { crypto: this.#crypto });
     this.#signer = p.signer;
     const old = readStatus(this.#dir) || {};
-    this.#status = { state: 'starting', key: this.#signer.pub, for: null, enrolled: false, drawn: 0, voted: 0, replaced: 0, waiting: 0, today: { day: null, used: 0, limit: DEFAULTS.perDay }, lastError: null, refusals: [], height: 0, unsent: 0 };
+    this.#status = { state: 'starting', key: this.#signer.pub, for: null, enrolled: false, drawn: 0, voted: 0, replaced: 0, waiting: 0, ballotsWaiting: 0, today: { day: null, used: 0, limit: DEFAULTS.perDay }, lastError: null, refusals: [], reasons: [], height: 0, unsent: 0 };
     for (const k of COUNTS) this.#status[k] = Number.isSafeInteger(old[k]) ? old[k] : 0;
     if (old.today && Number.isSafeInteger(old.today.day) && Number.isSafeInteger(old.today.used)) this.#status.today = { day: old.today.day, used: old.today.used, limit: DEFAULTS.perDay };
     if (Array.isArray(old.refusals)) this.#status.refusals = old.refusals.slice(-AGENT.refusals);
+    if (Array.isArray(old.reasons)) this.#status.reasons = old.reasons.slice(-AGENT.refusals);
+    this.#texts = readTexts();
     if (old.lastError && typeof old.lastError.text === 'string' && Number.isFinite(old.lastError.at)) this.#status.lastError = { at: old.lastError.at, text: old.lastError.text.slice(0, 500) };
     this.#loadSettings();
     this.#node = await Node.create({ genesis: this.#link.genesis, crypto: this.#crypto });
@@ -164,7 +178,7 @@ export class Agent {
     const b = readBlock(text).block;
     for (let i = 0; i < b.orders.length; i++) {
       const o = b.orders[i];
-      if (o.signer !== this.#signer.pub || o.kind !== 'vote' || b.receipts[i].reason === 0) continue;
+      if (o.signer !== this.#signer.pub || (o.kind !== 'vote' && o.kind !== 'ballot') || b.receipts[i].reason === 0) continue;
       this.#status.refusedByChain++;
       this.#status.refusals.push({ proposal: o.proposal, reason: b.receipts[i].reason, text: reasonText(b.receipts[i].reason), height: b.height });
       if (this.#status.refusals.length > AGENT.refusals) this.#status.refusals.shift();
@@ -221,8 +235,9 @@ export class Agent {
       return this.#save();
     }
     this.#said.delete('judge');
-    const waiting = await this.#node.waiting(this.#signer.pub);
-    const sent = new Set((await this.#node.queued(this.#signer.pub)).filter((o) => o.kind === 'vote').map((o) => o.proposal));
+    // the seats of juries, then the votes of all (proposals share one numbering)
+    const waiting = [...await this.#node.waiting(this.#signer.pub), ...await this.#node.ballots(this.#signer.pub)];
+    const sent = new Set((await this.#node.queued(this.#signer.pub)).filter((o) => o.kind === 'vote' || o.kind === 'ballot').map((o) => o.proposal));
     const ready = waiting.filter((p) => {
       if (sent.has(p.proposal) || this.#done.has(p.proposal) || this.#inFlight.has(p.proposal)) return false;
       const t = this.#tries.get(p.proposal);
@@ -234,12 +249,14 @@ export class Agent {
     if (over.length) this.#sayOnce('limit', 'the daily limit of ' + s.perDay + ' judgements is reached: ' + over.length + ' proposal(s) wait for the next day');
     await this.#save();
     let next = 0;
-    const worker = async () => { while (next < take.length) await this.#judgeOne(take[next++], judge); };
+    const worker = async () => { while (next < take.length && !this.#stopped) await this.#judgeOne(take[next++], judge); };
     const workers = [];
     for (let i = 0; i < Math.min(s.parallel, take.length); i++) workers.push(worker());
     await Promise.all(workers);
+    if (this.#stopped) return;
     const part = await this.#node.participation(st.for);
     st.drawn = part.drawn; st.voted = part.voted; st.replaced = part.replaced; st.waiting = part.waiting;
+    st.ballotsWaiting = (await this.#node.ballots(this.#signer.pub)).length;
     st.enrolled = (await this.#node.validator(st.for)).enrolled; // the land enrols with its own key: this one only votes
     await this.#turn;
     st.unsent = (await this.#node.queued(this.#signer.pub)).filter((o) => !this.#delivered.has(o.seq)).length;
@@ -252,18 +269,35 @@ export class Agent {
     try {
       st.today.used++;
       await this.#save(); // counted before the AI is asked: a crash does not give the day back
+      const ballot = isBallot(p);
       let v = null, why = null, code = null;
       try {
-        v = await judge(copy(p));
-        if (v === null || v === undefined) why = 'the AI answered something that is not a vote';
+        v = await judge(copy(p), { system: await this.#system() });
+        if (v === null || v === undefined) why = 'the AI answered something that is not a ' + (ballot ? 'ballot' : 'vote');
       } catch (e) { why = (e && e.message) || 'the judge failed'; code = e && e.code; }
+      if (this.#stopped) return; // stopped meanwhile: nothing judged now is sent
       if (why === null) {
-        const f = voteFields(p, v, this.#signer.pub);
-        if (f.why !== undefined) why = 'the AI\'s vote does not fit the proposal: ' + f.why;
-        else { await this.#send(n, f.fields); st.judged++; this.#tries.delete(n); this.#inARow = 0; this.#said.delete('failing'); this.#said.delete('missing'); return; }
+        const f = ballot ? ballotFields(p, v, this.#signer.pub) : voteFields(p, v, this.#signer.pub);
+        if (f.why !== undefined) why = 'the AI\'s ' + (ballot ? 'ballot' : 'vote') + ' does not fit the proposal: ' + f.why;
+        else {
+          await this.#send(n, f.fields);
+          st.judged++; this.#tries.delete(n); this.#inARow = 0; this.#said.delete('failing'); this.#said.delete('missing');
+          if (ballot) {
+            st.ballots++;
+            st.reasons.push({ proposal: n, name: p.name, choice: v.choice, reason: redact(String(v.reason || ''), this.#secrets).slice(0, REASON_MAX) });
+            if (st.reasons.length > AGENT.refusals) st.reasons.shift();
+          }
+          return;
+        }
       }
       this.#failed(n, why, code);
     } finally { this.#inFlight.delete(n); }
+  }
+
+  /** The system prompt of a judgement now: the charter the node holds in force (CHARTER.md on a chain of version 1), then LANGUAGE.md. */
+  async #system() {
+    const c = await this.#node.charter();
+    return systemPrompt(c === null ? this.#texts.charter : c.text, this.#texts.language);
   }
 
   #failed(n, why, code) {
@@ -365,10 +399,16 @@ export class Agent {
     fs.renameSync(file + '.tmp', file);
   }
 
+  /** Aborts every judgement running now (each AI program killed by its PID, each request aborted). */
+  abort() {
+    for (const j of [this.#fixedJudge, this.#judge]) if (j && typeof j.abort === 'function') { try { j.abort(); } catch { /* the judge's own trouble */ } }
+  }
+
   async stop(why = 'it was stopped') {
     if (this.#stopped) return;
     this.#stopped = true;
     if (this.#unsubscribe) this.#unsubscribe();
+    this.abort();
     if (this.#running) await this.#running;
     await this.#turn;
     this.#status.state = 'stopped';

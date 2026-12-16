@@ -53,3 +53,25 @@ export const JUDGE = Object.freeze({
   pending: 8, // proposals of one author waiting for their jury at once
   validators: 65536, // participants enrolled as validators at once (a draw reads every one of them)
 });
+
+/**
+ * The chain's numbers for a rule of all (blockchain/CONTRACT.md, delivery 5; chain version 2). The
+ * length of a day is the genesis's own (`day`, RULES.day when none is given): every length of time
+ * below is a number of days of that chain, so a test chain with a short day runs a vote of three
+ * days in a few dozen blocks. A change of any of them is a new version of the chain.
+ */
+export const RULES = Object.freeze({
+  day: 86400, // a day in blocks (a block a second): the genesis's day when it names none
+  maxDay: 4294967296, // the longest day a genesis may name (so 7 days of it stay an exact integer)
+  activeDays: 7, // a participant is active while one of its orders is in the last 7 days of blocks
+  voteDays: 3, // a vote of all lasts at most 3 days of blocks
+  delayDays: 1, // an approved rule comes into force 1 day after the vote ended
+  openPer: 2, // votes of all one participant has proposed that are open at once
+  open: 16, // votes of all open at once, in all (from the proposal until refused or in force)
+  every: 8, // rules that run by themselves at every block, in force or proposed, at most
+  fuel: 4000000, // the fuel of a block set aside for the rules that run by themselves
+  share: 500000, // each one's share of it: fuel / every
+  charter: 16384, // characters of the charter
+  proposeFuel: 1000, // a proposal of a rule or of the charter: the vote's records
+  decideFuel: 1000, // the ballot that approves: the count and the vote's records
+});

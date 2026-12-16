@@ -6,15 +6,17 @@
 //                                                   ANTHROPIC_API_KEY when neither is named) or from a file
 //                                                   the player names (refused when others may read it)
 //   const judge = keyJudge({system, key, model?, url?, timeoutMs?, maxBytes?, fetch?})
-//   await judge(p)  -> a vote (prompt.js readAnswer), or null when the answer is not one (a refusal, an
-//                      answer cut short, another shape); throws a JudgeError ('service', 'timeout', 'too big',
-//                      'unreachable') when the service fails
+//   await judge(p, {system?})  -> a vote (prompt.js readAnswer) for a jury's seat, a ballot {choice,
+//                      reason} (prompt.js readBallot) for a vote of all, or null when the answer is not one
+//                      (a refusal, an answer cut short, another shape); throws a JudgeError ('service',
+//                      'timeout', 'too big', 'unreachable', 'stopped') when the service fails or it was stopped
+//   judge.abort()   aborts every request running now (each throws a JudgeError 'stopped')
 //
 // The key goes only into the request's x-api-key header. It is never logged, never written, never put
 // in an error: an error says the HTTP status and the service's error type, nothing of its body.
 
 import fs from 'node:fs';
-import { VOTE_SCHEMA, userPrompt, readAnswer } from './prompt.js';
+import { questionOf } from './prompt.js';
 import { JudgeError } from './judge-command.js';
 
 export const API = Object.freeze({
@@ -61,33 +63,39 @@ async function readBounded(res, maxBytes) {
   return Buffer.concat(parts.map((p) => Buffer.from(p))).toString('utf8');
 }
 
-export function keyJudge({ system, key, model = API.model, url = API.url, timeoutMs = API.timeoutMs, maxBytes = API.maxBytes, fetch = globalThis.fetch } = {}) {
-  if (typeof system !== 'string') throw new Error('keyJudge needs the system prompt');
+export function keyJudge({ system: fallback, key, model = API.model, url = API.url, timeoutMs = API.timeoutMs, maxBytes = API.maxBytes, fetch = globalThis.fetch } = {}) {
+  if (typeof fallback !== 'string') throw new Error('keyJudge needs the system prompt');
   if (typeof key !== 'string' || !key) throw new Error('keyJudge needs a key');
-  const judge = async (p) => {
+  const live = new Set(); // the AbortControllers of the requests running now
+  const judge = async (p, { system = fallback } = {}) => {
+    const q = questionOf(p);
     const body = JSON.stringify({
       model,
       max_tokens: API.maxTokens,
       system,
-      messages: [{ role: 'user', content: userPrompt(p) }],
-      output_config: { format: { type: 'json_schema', schema: VOTE_SCHEMA } },
+      messages: [{ role: 'user', content: q.user }],
+      output_config: { format: { type: 'json_schema', schema: q.schema } },
     });
     const ctl = new AbortController();
+    let stopped = false;
+    const stop = () => { stopped = true; ctl.abort(); };
+    live.add(stop);
     const timer = setTimeout(() => ctl.abort(), timeoutMs);
+    const ended = () => (stopped ? new JudgeError('stopped', 'the judgement was stopped') : new JudgeError('timeout', 'the AI service gave no answer within ' + Math.round(timeoutMs / 1000) + ' s'));
     let res, text;
     try {
       try {
         res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': API.version }, body, signal: ctl.signal, redirect: 'error' }); // the key never follows a redirect
       } catch (e) {
-        if (ctl.signal.aborted) throw new JudgeError('timeout', 'the AI service gave no answer within ' + Math.round(timeoutMs / 1000) + ' s');
+        if (ctl.signal.aborted) throw ended();
         throw new JudgeError('unreachable', 'the AI service could not be reached (' + (safeWord(e && e.name && e.name.toLowerCase()) || 'error') + ')');
       }
       try { text = await readBounded(res, maxBytes); } catch (e) {
         if (e instanceof JudgeError) throw e;
-        if (ctl.signal.aborted) throw new JudgeError('timeout', 'the AI service gave no answer within ' + Math.round(timeoutMs / 1000) + ' s');
+        if (ctl.signal.aborted) throw ended();
         throw new JudgeError('unreachable', 'the AI service\'s answer was cut off');
       }
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer); live.delete(stop); }
     let v = null;
     try { v = JSON.parse(text); } catch { /* not JSON */ }
     if (!res.ok) {
@@ -98,9 +106,10 @@ export function keyJudge({ system, key, model = API.model, url = API.url, timeou
     const out = v.content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('');
     let a;
     try { a = JSON.parse(out); } catch { return null; }
-    return readAnswer(a, p);
+    return q.read(a);
   };
   judge.kind = 'key';
   judge.secrets = [key];
+  judge.abort = () => { for (const stop of [...live]) stop(); };
   return judge;
 }

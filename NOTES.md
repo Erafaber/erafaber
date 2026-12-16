@@ -3495,3 +3495,120 @@ from the state (above); the proposal number is not in the question (so its bytes
 (`a node does one thing at a time`) now expects `tally` among the storage's names; the agent's node keeps no storage of
 its own (BACKLOG); `--setting-sources user`, not none (above). `npm run chain:demo -- --ai` was not run (it would ask
 the real `claude`).
+
+## Blockchain: a rule of all (`blockchain/src/rules.js`, `blockchain/agent/`; delivery `chain-rules`, 2026-12-16)
+
+Delivery 5 of `blockchain/CONTRACT.md`. New files: `src/rules.js` (who is active, the vote of all, the start of
+every block, the reads); `test/rules-scenario.js`, `rules.test.js`, `rules-record.mjs`, `rules-head.json`.
+Measured on the machine of the deliveries before (Node v26.13.1, Chromium 159.0.8154.6, Firefox 155.0).
+
+Decisions:
+- **Chain version 2, version 1 kept.** Recording who is active writes keys of the state at every block that holds
+  an order, so on the chain as it was every recorded head (`chain-head.json`, `judge-head.json`) would move, and the
+  `chain-box` scenario's check that a refused run changes only the signer's sequence number would fail. As the
+  language does with Era versions, the chain now has versions: a genesis says `chain: 1` (deliveries 3 and 4, run
+  exactly as before; `makeGenesis(name, author, seeds)` still makes one) or `chain: 2` (`makeGenesis(..., {chain: 2,
+  day, charter})`). No recorded head and no vector changed. `CHAIN.version` is now 2 (the newest), `CHAIN.versions`
+  [1, 2]. The agent's chains (`agent/link.js` `MemoryChain`) are of version 2 by default, seeded with `CHARTER.md`,
+  so the `chain-agent` scenario now runs on version 2 (it passes unchanged).
+- **The day is the genesis's.** Version 2's genesis holds `day` (1 to 2^32 blocks, RULES.day = 86,400 when not
+  given) and `charter` (1 to 16,384 characters), both in its hash. `chainParams(genesis)` gives every length in
+  blocks: the active window 7 days, a vote 3, the delay 1, and a silent jury seat's day (version 1 keeps JUDGE.day).
+  The tests and the scenario take a day of 5 blocks (2 in two tests); the recorded proof of a real day stays
+  delivery 4's.
+- **Active** at block h: one of its orders in blocks h - W .. h - 1 (W = 7 days), whatever its receipt; so the set
+  and its count are fixed at a block's start and an order counts from the next block. An order signed by a delegated
+  key counts for its participant, never for the key; one refused 312 (the signer may not sign it at all) counts for
+  no one: otherwise a withdrawn agent key that still sends votes would become active and could not be delegated
+  again (an agent test hung on exactly this). A key that is active cannot be delegated (313, version 2): its own
+  orders would count it in electorates it can never vote in.
+- **What it costs in state** (`rules.js` header): `~act/<p>` {last, before, in} a participant ever active (a few
+  hundred characters: `in` names at most 16 votes), `~actb/<h>/<p>` one key a participant under its last block, `~actn`
+  their count. A participant's first order of a block rewrites its record and moves its key (2 to 4 keys); the start
+  of block h deletes the keys of block h - W - 1 (the participants of one block). Tested: after three windows of
+  blocks, one `~actb` key for the one participant still active. No work grows with the chain's length.
+- **The electorate** is the set active at the proposal's block, fixed there with its count; it is never listed. When
+  a participant's first order of a block is taken, its record still knows its last block before (and `before`, the
+  one before that), so for each open vote it decides once whether it was active at that vote's block and keeps the
+  votes it is in; a vote of the record's own last block is read from `before`. Membership is then exact at any later
+  ballot (`inElectorate`), for at most 16 open votes an update.
+- **Orders** (chain.js header, `orderShape(o, version)`: of version 1 they are no orders): `propose {size: "rule",
+  name, era, source, reach?, every?: true, depends?}`, `propose {size: "charter", text}`, `ballot {proposal, choice:
+  yes | no, for?}`. Proposals share delivery 4's numbering and `~prop/` records (with `size`, `electorate`, `ends`,
+  `yes`, `no`, `decided`, `at`; a rule's `id`, `depends`, `replaces`); a rule's program record `~prog/chain/<id>` is
+  written by its first proposal. Reasons 326 to 334: not active, a vote open on the name (one a name, from the
+  proposal until refused or in force: an approved rule keeps its name until its block), 2 open of the author, 16 open
+  in all, a ninth rule running at every block (in force or proposed, on another name), a ballot for a jury's proposal,
+  a jury's vote or a replacement for a vote of all, outside the electorate, the name `charter`. A second ballot 320,
+  after the end 321, a key not the voter's 312. Fuel: a proposal pays its order, its source as an install
+  (a rule) and RULES.proposeFuel 1,000; the approving ballot RULES.decideFuel 1,000.
+- **The count**: approved by the ballot that makes yes * 3 > electorate * 2 (`decided`, `at` = decided + delay);
+  ballots later in that block count, as delivery 4's votes do. A vote not approved ends refused at the start of
+  block proposal + 3 days: ballots are taken in blocks proposal .. proposal + 3 days - 1.
+- **In force** at the start of block `at`, before the rules that run by themselves and the orders of that block:
+  `Registry.placeRule` makes it a new version of `chain.<name>` and retires the one in force (no `keep` for
+  rules); the state it reads is the old one's (the scenario's ledger 2 reads and moves the coins ledger 1 wrote).
+- **Rules that run by themselves**: `~every`, the names in force that declared `every`, called in name order with
+  entry `main`, input `{height}`, signer and caller `chain` (no one can sign as it, so `signer() == "chain"` tells a
+  rule its block's call from an order's), each within RULES.share = 500,000 of RULES.fuel = 4,000,000 set aside; a
+  block's orders hold the 16,000,000 left (`chainParams.orderFuel`; `maxOrderFuel` is below it, tested). A run not ok
+  changes nothing. The block holds `rules` [{digest, ending, fuel, name, reason}] when one ran (covered by its hash);
+  a checker runs the same and refuses ('rules') a block whose record differs, lacks or adds one (tested, re-signed by
+  the author). A block's cost: the orders' fuel, the rules' fuel, and bounded unmetered work at its start (BACKLOG).
+- **The charter** is `~charter` {text, version}: block 0 of a version 2 chain writes the genesis's; a vote replaces it
+  like a rule (its text kept in `~ptext/<n>`); `node.charter()` reads it.
+- **Node reads**: `params`, `active(pub?)`, `activeList()`, `ballots(pub)` (the open votes pub, or the participant of
+  the key pub, is in the electorate of and has not answered, with the sources a voter needs: the rule's, its
+  dependencies', what it replaces; or the charter's two texts), `ballot(n, pub)`, `charter()`, `rules()`.
+- **The agent votes on rules too.** Each pass takes `waiting()` then `ballots()` (one numbering, so one map of tries,
+  pauses and give-ups), same daily limit, parallel workers and outbox; the judge is called `judge(p, {system})`: the
+  system prompt is made at each judgement from the charter the node holds in force (CHARTER.md on a chain of version
+  1), then LANGUAGE.md. A vote of all gets its own question (`prompt.js` `ballotPrompt`: what it is, `{"vote": "yes" |
+  "no", "reason"}`, the data between the same markers: kind, name, era, reach, every, depends with sources, source,
+  replaces; or the charter's text and the one it replaces; nothing of author, number, block or counts; recorded:
+  sha256 937e88c7... of a fixed rule) and schema (`BALLOT_SCHEMA`); `readBallot` takes only that shape, a reason of 1
+  to 500 characters. The ballot (`validator.js` `ballotFields`) carries the choice only; the reason is in the status
+  (`reasons`, the last 16; `ballots`, `ballotsWaiting`; `--status` says the last). The jury's question's bytes did not
+  change (40c81af8...).
+- **Stopping stops judging** (the BACKLOG item, closed and removed): `judge.abort()` on both judges (by command: every
+  live child killed by its process group and PID, its call rejected 'stopped', its directories removed by the call's
+  own cleanup; by key: every request's AbortController); `Agent.stop()` calls it, the workers take no more proposals,
+  and nothing judged after the stop is sent or counted a failure. `kill()` now always signals the group (an exited
+  child's helpers too). `index.js` `onSignals` keeps the handlers installed (`process.on`): the first signal stops,
+  a second kills the AI programs again and exits 130. Tested with the slow fake AI: stopped in under a second, the PID
+  gone, its directory gone, nothing in the queue.
+
+The proof (`test/rules.test.js`, 7 tests, about 2 s; the agent's 3 more in `agent.test.js`):
+- **The recorded scenario** (`rules-scenario.js`, 34 checks, 76 blocks, 1.6 / 1.3 / 4.4 s in Node / Chromium /
+  Firefox): three nodes joined by a link agree on every block; its header lists, in order, every case point 10 of the
+  task names; its head is recorded in `rules-head.json` (3dde6e62..., the same in the three engines, `engines.mjs`).
+  Late nodes: one that ran nothing replays every block, and two loaded from the author's snapshots of blocks 2 and 61
+  (in the middle of votes) take the blocks after; each gives the same head, the same nine vote records (electorates,
+  counts, activation blocks), the same rules run at every block, charter and active set.
+- The genesis (day and charter in the hash, the defaults, refused values; version 1's genesis has its old fields);
+  the shapes of the new orders on version 2 and no order at all on version 1; the bounds (8 every-rules then 330, the
+  16th open then 329, a third of one author 328, `charter` 334), then the eight run at every block within their
+  shares; a node built with `delayDays: 2` (a copy of `src/`) refuses block 4, the block of the first approval, at
+  its first order's receipt digest (the approving ballot writes `at`); a changed, removed or dropped `rules` record,
+  and one added to a version 1 block, refused; who is active over three windows.
+- `chain.test.js`, `judge.test.js` (the recorded heads of deliveries 3 and 4), the vectors and the `chain-box` and
+  `chain-agent` scenarios pass unchanged.
+
+Deviations from the contract and the task: delivery 5 is a new version of the chain rather than a change of the one
+there was (above); "active" counts an order from the block after it (the set of a block is fixed at its start) and
+not orders refused 312; a ballot is an order of its own kind (`ballot`), not a `vote`; the charter's entry is
+`~charter`, read by `node.charter()` (not a name `chain.charter` that `find()` could take for a program; ballots and
+proposals show it as `chain.charter`); an approved rule keeps its name locked until it is in force; LANGUAGE.md is now
+177 lines (its test allows 180: 110, and 70 for the chain), raised from 160 for "A rule of all"; CHARTER.md says what
+a vote of all is judged by (its header no longer calls it provisional). `CONTRACT.md` changed in the "Open" entry of
+delivery 5 only. `engines.mjs` ran (with `--no-price`: the box did not change) before the last edit of `rules.js`,
+which changed only how `activeList()` starts its scan (a read: no head moves); the Node tests ran after it.
+After review: one program, one name, also across open votes: a rule proposal whose id another open or approved
+and waiting vote holds under another name is refused 307 (two twins would both come into force, and replacing one
+retired the id the other still ran, or the approved twin's activation threw in `placeRule` at every attempt and
+halted the chain); and activation re-checks `ruleCheck`, so a vote whose program the registry no longer takes ends
+`void` (judge.js's state) instead of throwing. A charter (genesis or proposal) has no control character but newline
+and tab and no lone surrogate: it is put word for word before every validator's AI, on the command line by default,
+where one NUL made every judgement fail. A delegation to a key that sent an order earlier in the same block is
+refused 313 too. LANGUAGE.md says how to make seeds (`seed()`, the example ledger in test/chain-ledger.js, `[]` has
+none) and the seed format of `ed25519.signer`.

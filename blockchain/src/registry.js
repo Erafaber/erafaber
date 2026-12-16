@@ -70,6 +70,16 @@ export const CHAIN_REASON = Object.freeze({
   notADay: 323, // a replacement before a day in blocks passed without a vote of any seat
   nobodyElse: 324, // a replacement when no other eligible validator exists (besides the author and the jury)
   tooManyValidators: 325, // an enrol order when JUDGE.validators are enrolled
+  // a rule of all (rules.js, chain version 2)
+  notActive: 326, // a proposal of a rule or of the charter by a participant who is not active
+  voteOpen: 327, // a proposal of a name whose vote is open (from its proposal until it is refused or in force)
+  tooManyOpenOfAuthor: 328, // a proposal of a participant who has RULES.openPer votes open
+  tooManyOpen: 329, // a proposal when RULES.open votes are open
+  tooManyEvery: 330, // a rule that runs at every block past the bound (RULES.every, in force or proposed)
+  notAVoteOfAll: 331, // a ballot for a proposal judged by a jury
+  notAJury: 332, // a jury's vote, or a replacement, for a vote of all
+  notInElectorate: 333, // a ballot by a participant outside the electorate (not active at the proposal's block)
+  reservedName: 334, // a rule named "charter": the charter's name
 });
 /** The prefix of the chain's own keys (the registry, the sequence numbers): no program reaches them. */
 export const HIDDEN = '~';
@@ -86,7 +96,7 @@ export const CHAIN_REASON_TEXT = Object.freeze({
   310: 'not enrolled as a validator',
   311: 'a key is delegated for votes already: withdraw it first',
   312: 'a key delegated for votes signs votes for its participant only',
-  313: 'that key cannot be delegated for votes (the signer, an enrolled key, a key with a delegate or one already)',
+  313: 'that key cannot be delegated for votes (the signer, an enrolled key, a key with a delegate or one already, or, on chain version 2, a key that is active)',
   314: 'no key is delegated for votes',
   315: 'the author does not hold a program the proposal depends on',
   316: 'too many proposals of this author are waiting for their jury',
@@ -99,6 +109,15 @@ export const CHAIN_REASON_TEXT = Object.freeze({
   323: 'no seat has waited a day in blocks for its vote',
   324: 'no other eligible validator to draw',
   325: 'as many validators as the chain holds are enrolled',
+  326: 'only an active participant proposes a rule of all or the charter (one of its orders in the last 7 days of blocks)',
+  327: 'a vote on this name is open: one vote a name, from its proposal until it is refused or in force',
+  328: 'this participant has as many open votes of all as one may',
+  329: 'as many votes of all are open as the chain holds',
+  330: 'as many rules run at every block (in force or proposed) as the chain allows',
+  331: 'this proposal is judged by a jury: it takes votes, not ballots',
+  332: 'this proposal is a vote of all: it takes ballots, not a jury\'s votes or replacements',
+  333: 'not in the electorate of this vote: not active at the block that holds the proposal',
+  334: 'that name is the charter\'s',
 });
 
 export const KEY = Object.freeze({
@@ -310,6 +329,7 @@ export class Registry {
       const st = this.stateOf(n.owner, id), rec = this.record(n.owner, id);
       const v = { version: i + 1, id, state: st.state, source: rec.source, reach: rec.reach };
       if (n.owner === THING_OWNER) { v.author = st.author; v.numbers = st.numbers; }
+      if (st.every === true) v.every = true; // a rule of all that runs at every block
       return v;
     });
   }
@@ -362,6 +382,46 @@ export class Registry {
     }
     writes.push([KEY.state(T, id), canon({ author, name, numbers, state: home ? HOME_ONLY : IN_FORCE })]);
     writes.push([KEY.name(T, name), canon({ id: current, versions })]);
+    writes.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    return writes;
+  }
+
+  // ---------------------------------------------------------------- rules of all (rules.js)
+
+  /**
+   * May the rule program `id` be proposed under the chain's name `name`? 0, or why not: it is in
+   * force already, or the chain's under another name (307), or retired (217).
+   */
+  ruleCheck(id, name) {
+    const st = this.stateOf(SEED_OWNER, id);
+    if (st === null) return 0;
+    if (st.name !== name || st.state === IN_FORCE) return CHAIN_REASON.alreadyInstalled;
+    return st.state === RETIRED ? REASON_V2.retired : 0;
+  }
+
+  /** The record of a rule's program, written by the first proposal of it and never again: its content only. */
+  ruleRecordWrites(id, era, reach, source) {
+    if (this.record(SEED_OWNER, id) !== null) return [];
+    return [[KEY.program(SEED_OWNER, id), canon({ era, owner: SEED_OWNER, reach: { read: reach.read, write: reach.write }, size: 'rule', source })]];
+  }
+
+  /**
+   * The writes that put the rule program `id` in force under the chain's name `name` (a vote of all
+   * approved it and its day has come): a new version of the name; the version in force before is
+   * retired (a rule keeps none). every: it runs by itself at every block (kept in its state).
+   */
+  placeRule(id, name, every) {
+    const O = SEED_OWNER, named = this.name(O, name), writes = [];
+    const st = this.stateOf(O, id);
+    if (st !== null && st.state === RETIRED) throw new Error('placeRule: the rule ' + id + ' is retired and is never placed again');
+    const versions = (named === null ? 0 : named.versions) + 1;
+    if (named !== null && named.id !== id) {
+      const old = this.stateOf(O, named.id);
+      if (old.state === IN_FORCE) writes.push([KEY.state(O, named.id), canon({ ...old, state: RETIRED })]);
+    }
+    const rec = { name, state: IN_FORCE };
+    if (every) rec.every = true;
+    writes.push([KEY.state(O, id), canon(rec)], [KEY.name(O, name), canon({ id, versions })], [KEY.version(O, name, versions), canon(id)]);
     writes.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     return writes;
   }

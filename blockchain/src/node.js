@@ -57,6 +57,19 @@
 // a node checks before running the block; a block with a draw no order made, or an order that
 // draws in a block without one, is refused ('draw').
 //
+// A rule of all (delivery 5, rules.js), on a chain of version 2 (makeGenesis(name, author, seeds,
+// {chain: 2, day, charter})): every block starts with the chain's own work (who stops being active,
+// votes that end, rules that come into force, the rules that run by themselves, whose record the
+// block holds as `rules`), then its orders. Reads, on the state at the head:
+//   node.params                  chainParams of its genesis: {version, rules, day, window, vote, delay, orderFuel}
+//   await node.active(pub?)      at the next block: {at, count, window} (with pub: {at, active, last})
+//   await node.activeList()      {at, count, participants}: every participant active at the next block, in key order
+//   await node.ballots(pub)      the open votes of all pub (or the participant whose delegated key pub is) is
+//                                in the electorate of and has not answered (rules.js ballotsFor)
+//   await node.ballot(n, pub)    pub's ballot in vote n: {block, choice, by?}, or null
+//   await node.charter()         the charter in force {text, version} (null on version 1)
+//   await node.rules()           {every: names of the rules that run at every block, open: the open votes [{n, name, block, ends, at?, every?}]}
+//
 // One thing at a time: submit, author, receive, view and saveSnapshot wait for one another (a
 // queue of the node), so none starts while another is between its awaits. A block goes into the
 // storage before the head moves: a storage that fails leaves the node at the head it had, its
@@ -74,13 +87,14 @@ import { StateStore } from './state-store.js';
 import { HIDDEN } from './registry.js';
 import {
   CHAIN, genesisHash, genesisShape, orderShape, orderSignatures, orderHash, lastSeq, isViewCall, runOrder,
-  blockHash, blockSigText, blockText, readBlock, RECEIPT_FIELDS, Registry, reasonText, drawText,
+  blockHash, blockSigText, blockText, readBlock, RECEIPT_FIELDS, Registry, reasonText, drawText, chainParams,
 } from './chain.js';
 import { NoDraw, waitingFor, proposalOf, delegateOf, proposalsOf, seatsWaiting, seatEvents, JKEY } from './judge.js';
+import { blockStart, genesisWrites, activeFrom, actOf, ballotsFor, ballotOf, charterOf, everyOf, openOf } from './rules.js';
 
-/** What an order of a block is given of the block: its height, and its draw (null: none) when it asks for it. */
-function drawContext(height, draw) {
-  return { height, uses: 0, seed() { if (draw === null) throw new NoDraw(); this.uses++; return draw; } };
+/** What an order of a block is given of the block: its height, its draw (null: none) when it asks for it, the chain's params and the count of the active. */
+function drawContext(height, draw, params, active) {
+  return { height, params, active, uses: 0, seed() { if (draw === null) throw new NoDraw(); this.uses++; return draw; } };
 }
 
 /** The author of every block is one fixed participant. */
@@ -105,7 +119,7 @@ const VERIFIED_KEEP = 200000;
 export class Node {
   #state = new StateStore();
   #registry;
-  #genesis; #genesisHash; #authority; #crypto; #signer; #storage;
+  #genesis; #genesisHash; #authority; #crypto; #signer; #storage; #params;
   #blocks = []; // texts of the blocks held: #blocks[i] is block #base + 1 + i
   #base = 0;
   #head;
@@ -125,13 +139,15 @@ export class Node {
     if (why) throw new Error('not a genesis of this chain: ' + why);
     this.#genesis = o.genesis;
     this.#genesisHash = genesisHash(o.genesis);
+    this.#params = chainParams(o.genesis);
     this.#authority = o.authority || fixedAuthor(o.genesis.author);
     this.#crypto = o.crypto || ed25519;
     this.#signer = o.signer || null;
     this.#storage = o.storage || null;
     this.#registry = new Registry(this.#state);
-    // block 0: the seed programs of the genesis, owned by the chain
+    // block 0: the seed programs of the genesis, owned by the chain (version 2: and its charter)
     this.#state.apply(this.#registry.seedWrites(o.genesis.seeds));
+    if (this.#params.rules) this.#state.apply(genesisWrites(o.genesis));
     this.#head = { height: 0, hash: this.#genesisHash, state: this.#state.digest() };
   }
 
@@ -139,6 +155,7 @@ export class Node {
 
   get head() { return { ...this.#head }; }
   get genesisHash() { return this.#genesisHash; }
+  get params() { return this.#params; }
   get queueLength() { return this.#queue.length; }
   /** The state digest's work so far: {leaves, buckets, nodes} hashed. */
   get digestWork() { return { ...this.#state.work }; }
@@ -182,6 +199,25 @@ export class Node {
   nextSeq(pub) { return this.#inTurn(() => lastSeq(this.#state, pub) + 1 + (this.#pending.get(pub) || 0)); }
   queued(pub) { return this.#inTurn(() => this.#queue.filter((q) => q.order.signer === pub).map((q) => parseCanon(canon(q.order)))); }
   proposalsBy(pub) { return this.#inTurn(() => proposalsOf(this.#state, pub)); }
+  active(pub = null) {
+    return this.#inTurn(() => {
+      const at = this.#head.height + 1, W = this.#params.window;
+      if (pub === null) return { at, count: this.#params.rules ? activeFrom(this.#state, at, W, false).count : 0, window: W };
+      const rec = this.#params.rules ? actOf(this.#state, pub) : null;
+      return { at, active: rec !== null && rec.last >= at - W, last: rec === null ? null : rec.last };
+    });
+  }
+  activeList() {
+    return this.#inTurn(() => {
+      const at = this.#head.height + 1;
+      if (!this.#params.rules) return { at, count: 0, participants: [] };
+      return { at, ...activeFrom(this.#state, at, this.#params.window, true) };
+    });
+  }
+  ballots(pub) { return this.#inTurn(() => (this.#params.rules ? ballotsFor(this.#state, this.#registry, pub, this.#params.window) : [])); }
+  ballot(n, pub) { return this.#inTurn(() => ballotOf(this.#state, n, pub)); }
+  charter() { return this.#inTurn(() => charterOf(this.#state)); }
+  rules() { return this.#inTurn(() => ({ every: everyOf(this.#state), open: openOf(this.#state) })); }
   participation(pub) {
     return this.#inTurn(() => {
       const t = this.#seats.get(pub) || [0, 0, 0];
@@ -201,7 +237,7 @@ export class Node {
   // ---------------------------------------------------------------- the queue
 
   async #submit(o) {
-    const why = orderShape(o);
+    const why = orderShape(o, this.#params.version);
     if (why) return { ok: false, why: 'shape', text: why };
     let text;
     try { text = canon(o); } catch (e) { return { ok: false, why: 'shape', text: e.message }; }
@@ -240,9 +276,12 @@ export class Node {
     // the block only when an order taken drew
     const draws = this.#queue.some((q) => q.order.kind === 'propose' || q.order.kind === 'replace');
     const draw = draws ? await this.#signer.sign(drawText(this.#genesisHash, height)) : null;
-    const ctx = drawContext(height, draw);
+    const P = this.#params;
     state.begin();
     try {
+      // version 2: the chain's own work at the start of the block, before its orders
+      const start = P.rules ? blockStart(state, this.#registry, P, height) : null;
+      const ctx = drawContext(height, draw, P, start === null ? 0 : start.active);
       for (; taken < this.#queue.length; taken++) {
         const q = this.#queue[taken], o = q.order;
         const last = lastSeq(state, o.signer);
@@ -250,7 +289,7 @@ export class Node {
         if (isViewCall(this.#registry, o)) { gone.add(q.hash); dropped.push({ hash: q.hash, why: 'view' }); continue; }
         const uses = ctx.uses;
         const r = runOrder(state, this.#registry, o, ctx);
-        if (fuel + r.receipt.fuel > CHAIN.blockFuel) {
+        if (fuel + r.receipt.fuel > P.orderFuel) {
           ctx.uses = uses; // an order not taken drew nothing
           // an order that no block could hold is dropped, never left to stop the queue for ever
           // (none can be made today: chain.js maxOrderFuel, tested)
@@ -264,6 +303,7 @@ export class Node {
       }
       b = { author: this.#signer.pub, fuel, height, orders, prev: this.#head.hash, receipts, state: state.digest() };
       if (ctx.uses > 0) b.draw = draw;
+      if (start !== null && start.ran.length) b.rules = start.ran;
       h = blockHash(b);
       b.sig = await this.#signer.sign(blockSigText(h));
       text = blockText(b);
@@ -304,10 +344,12 @@ export class Node {
     const h = blockHash(b);
     if (!(await this.#crypto.verify(b.author, b.sig, blockSigText(h)))) return refuse('signature', { text: 'the author\'s signature of the block' });
     if (b.draw !== undefined && !(await this.#crypto.verify(b.author, b.draw, drawText(this.#genesisHash, height)))) return refuse('draw', { text: 'the author\'s signature of the block\'s draw' });
-    if (b.fuel > CHAIN.blockFuel) return refuse('fuel', { text: 'more than the block\'s fuel', expected: CHAIN.blockFuel, got: b.fuel });
+    const P = this.#params;
+    if (b.fuel > P.orderFuel) return refuse('fuel', { text: 'more than the block\'s fuel', expected: P.orderFuel, got: b.fuel });
+    if (b.rules !== undefined && !P.rules) return refuse('rules', { text: 'a block of chain version 1 runs no rules by themselves' });
     const hashes = [];
     for (let i = 0; i < b.orders.length; i++) {
-      const why = orderShape(b.orders[i]);
+      const why = orderShape(b.orders[i], P.version);
       if (why) return refuse('order', { index: i, text: why });
       if (canon(b.orders[i]).length > CHAIN.orderText) return refuse('order', { index: i, text: 'longer than an order may be' });
       hashes[i] = orderHash(b.orders[i]);
@@ -319,7 +361,11 @@ export class Node {
     state.begin();
     try {
       let fuel = 0, refused = null;
-      const ctx = drawContext(height, b.draw === undefined ? null : b.draw);
+      const start = P.rules ? blockStart(state, this.#registry, P, height) : null;
+      if (start !== null && canon(start.ran.length ? start.ran : null) !== canon(b.rules === undefined ? null : b.rules)) {
+        refused = refuse('rules', { text: 'the record of the rules that ran by themselves differs', expected: canon(b.rules === undefined ? [] : b.rules), got: canon(start.ran) });
+      }
+      const ctx = drawContext(height, b.draw === undefined ? null : b.draw, P, start === null ? 0 : start.active);
       for (let i = 0; i < b.orders.length && refused === null; i++) {
         const o = b.orders[i], last = lastSeq(state, o.signer);
         if (o.seq !== last + 1) { refused = refuse('order', { index: i, text: o.seq <= last ? 'a replay' : 'a gap', expected: last + 1, got: o.seq }); break; }

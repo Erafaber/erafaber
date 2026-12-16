@@ -66,17 +66,32 @@
 //   replace  {kind: "replace", signer, seq, proposal, sig}               draws again the seats silent for a day
 // A key delegated for votes signs votes for its participant and nothing else: any other order it signs is
 // refused (312) with its receipt. A block that makes a draw carries `draw` (node.js; blockHash covers it).
+//
+// A RULE OF ALL (delivery 5, rules.js): chain version 2. Version 1 is deliveries 3 and 4, run as it
+// was (the recorded proofs, every chain made before); a genesis says its version. Version 2 adds:
+//   the genesis {author, blockFuel, chain: 2, charter, day, era, name, seeds}: the length of a day in
+//            blocks (every length of time is days of it: chainParams) and the charter's text
+//   propose  {kind: "propose", signer, seq, size: "rule", name, era: 2, source, reach?, every?, depends?, sig}
+//            a rule "chain.<name>" (every: true, present only as true: it runs at every block)
+//   propose  {kind: "propose", signer, seq, size: "charter", text, sig}   text: 1 to RULES.charter characters
+//   ballot   {kind: "ballot", signer, seq, proposal, choice: "yes" | "no", for?, sig}
+// Every order of a block records its participant's activity (rules.js activityWrites, beside the
+// sequence number, outside the receipt's digest); a block starts with the chain's own work
+// (rules.js blockStart) and holds `rules`, the record of the rules that ran by themselves, when one
+// did. A block's orders hold at most blockFuel - RULES.fuel, the rules RULES.fuel.
 
 import { run, digestOf2, LIMITS_V2, ENDING, REASON_TEXT_V2 } from './box.js';
 import { canon, parseCanon, hasFields, isRecord } from './canon.js';
 import { hash, isParticipant, isHash, isSignature } from './crypto.js';
 import { Registry, KEY, CHAIN_REASON, CHAIN_REASON_TEXT, HIDDEN, installFuel, parseName, seedsShape, isLocalName } from './registry.js';
-import { JUDGE } from './limits.js';
+import { JUDGE, RULES } from './limits.js';
 import { JUDGE_FUEL, enrol, delegate, revoke, propose, vote, replace, delegateOf } from './judge.js';
+import { proposeAll, ballot, activityWrites, activeAt, actOf, isRuleRecord } from './rules.js';
 
 /** The fixed constants of the chain. A change of any of them is a new version of the chain. */
 export const CHAIN = Object.freeze({
-  version: 1,
+  version: 2, // the newest version; a genesis names the one its chain runs (versions)
+  versions: Object.freeze([1, 2]),
   era: 2,
   blockFuel: 20000000, // the fuel of one block: two calls at the call's limit, about 0.3 to 0.6 s of ordinary work
   orderFuel: 1000, // every order: its signature, its sequence, its receipt
@@ -111,19 +126,50 @@ export const reasonText = (r) => CHAIN_REASON_TEXT[r] || REASON_TEXT_V2[r] || ''
 
 // ---------------------------------------------------------------- genesis
 
-/** The genesis of a chain: its constants, its first author and its seed programs (registry.js seed()). */
-export function makeGenesis(name, author, seeds = []) {
+/**
+ * The genesis of a chain: its constants, its first author and its seed programs (registry.js seed()).
+ * opts.chain: its version, 1 (deliveries 3 and 4, the default: every chain made before keeps its
+ * genesis and its hash) or 2 (a rule of all), whose genesis also holds opts.day (the blocks of a day,
+ * RULES.day by default: a test chain takes a short one) and opts.charter (the charter's text, required).
+ */
+export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.day, charter = null } = {}) {
   const why = seedsShape(seeds);
   if (why) throw new Error('the genesis: ' + why);
-  return Object.freeze({ author, blockFuel: CHAIN.blockFuel, chain: CHAIN.version, era: CHAIN.era, name, seeds: Object.freeze([...seeds]) });
+  if (chain === 1) return Object.freeze({ author, blockFuel: CHAIN.blockFuel, chain: 1, era: CHAIN.era, name, seeds: Object.freeze([...seeds]) });
+  const g = Object.freeze({ author, blockFuel: CHAIN.blockFuel, chain, charter, day, era: CHAIN.era, name, seeds: Object.freeze([...seeds]) });
+  const bad = genesisShape(g);
+  if (bad) throw new Error('the genesis: ' + bad);
+  return g;
 }
 /** Is g a genesis this version of the chain runs? '' when it is, else why not. */
 export function genesisShape(g) {
-  if (!isRecord(g) || !hasFields(g, ['author', 'blockFuel', 'chain', 'era', 'name', 'seeds'])) return 'a genesis has author, blockFuel, chain, era, name and seeds';
-  if (g.chain !== CHAIN.version || g.era !== CHAIN.era || g.blockFuel !== CHAIN.blockFuel || !isParticipant(g.author) || typeof g.name !== 'string') return 'a genesis of another version of the chain';
+  const v2 = isRecord(g) && g.chain === 2;
+  const fields = v2 ? ['author', 'blockFuel', 'chain', 'charter', 'day', 'era', 'name', 'seeds'] : ['author', 'blockFuel', 'chain', 'era', 'name', 'seeds'];
+  if (!isRecord(g) || !hasFields(g, fields)) return 'a genesis has ' + fields.join(', ');
+  if (!CHAIN.versions.includes(g.chain) || g.era !== CHAIN.era || g.blockFuel !== CHAIN.blockFuel || !isParticipant(g.author) || typeof g.name !== 'string') return 'a genesis of another version of the chain';
+  if (v2) {
+    if (typeof g.day !== 'number' || g.day % 1 !== 0 || g.day < 1 || g.day > RULES.maxDay) return 'a genesis\'s day is a whole number of blocks from 1 to ' + RULES.maxDay;
+    if (!isCharterText(g.charter)) return 'a genesis\'s charter is a text of 1 to ' + RULES.charter + ' characters, with no control character but newline and tab';
+  }
   return seedsShape(g.seeds);
 }
 export const genesisHash = (g) => hash(GENESIS_HEAD + canon(g));
+
+/**
+ * What a chain's genesis fixes of time and of its version: {version, rules (does it run delivery 5),
+ * day, window (a participant is active for it), vote (a vote's length), delay (before an approved rule
+ * comes into force), orderFuel (a block's fuel for its orders)}, every length in blocks. Version 1: the
+ * day is JUDGE.day (a replacement's) and there are no rules of all.
+ */
+export function chainParams(g) {
+  const v2 = g.chain >= 2, day = v2 ? g.day : JUDGE.day;
+  return Object.freeze({
+    version: g.chain, rules: v2, day, window: RULES.activeDays * day, vote: RULES.voteDays * day, delay: RULES.delayDays * day,
+    orderFuel: v2 ? g.blockFuel - RULES.fuel : g.blockFuel,
+  });
+}
+/** The params of a chain of version 1 (runOrder given no params). */
+export const V1_PARAMS = chainParams({ chain: 1, blockFuel: CHAIN.blockFuel });
 
 // ---------------------------------------------------------------- orders
 
@@ -143,6 +189,11 @@ export async function signOrder(signer, chain, seq, fields) {
 
 const isSeq = (n) => typeof n === 'number' && n >= 1 && n % 1 === 0 && n <= 9007199254740991;
 const isText = (x) => typeof x === 'string';
+// the charter is put word for word in front of every validator's AI (agent/, even on a command line):
+// no control character but newline and tab, no lone surrogate
+const CHARTER_BAD = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+/** Is x a charter's text: 1 to RULES.charter characters, no control character but newline and tab, no lone surrogate? */
+export const isCharterText = (x) => typeof x === 'string' && x.length >= 1 && x.length <= RULES.charter && !CHARTER_BAD.test(x);
 const isStringList = (l) => Array.isArray(l) && l.every(isText);
 
 /** Are these the allowances of a call: a list of 1 to CHAIN.allowances {amount, program, thing}? '' when they are, else why not. */
@@ -186,9 +237,52 @@ export function orderSignatures(o, chain) {
   return out;
 }
 
-/** Is o an order of the right shape (not its signature or sequence)? '' when it is, else why not. */
-export function orderShape(o) {
+const isReach = (r) => isRecord(r) && hasFields(r, [], ['read', 'write']) && (r.read === undefined || isStringList(r.read)) && (r.write === undefined || isStringList(r.write));
+const dependsShape = (d) => {
+  if (!Array.isArray(d) || d.length < 1 || d.length > JUDGE.depends) return 'depends is a list of 1 to ' + JUDGE.depends + ' names of programs';
+  const seen = new Set();
+  for (const x of d) {
+    if (parseName(x) === null || seen.has(x)) return 'depends names each program once: "<owner>.<name>"';
+    seen.add(x);
+  }
+  return '';
+};
+
+/** The shape of a proposal of a vote of all and of a ballot (chain version 2): '' or why not. */
+function allShape(o) {
+  if (o.kind === 'ballot') {
+    if (!hasFields(o, ['kind', 'signer', 'seq', 'proposal', 'choice', 'sig'], ['for'])) return 'a ballot has kind, signer, seq, proposal, choice, sig and perhaps for';
+    if (!isSeq(o.proposal)) return 'a ballot\'s proposal is a whole number from 1';
+    if (o.choice !== 'yes' && o.choice !== 'no') return 'a ballot\'s choice is yes or no';
+    if (o.for !== undefined && (!isParticipant(o.for) || o.for === o.signer)) return 'for names the participant a delegated key votes for';
+    return '';
+  }
+  if (o.size === 'rule') {
+    if (!hasFields(o, ['kind', 'signer', 'seq', 'size', 'name', 'era', 'source', 'sig'], ['reach', 'every', 'depends'])) return 'a proposal of a rule has kind, signer, seq, size, name, era, source, sig and perhaps reach, every and depends';
+    if (!isText(o.name) || typeof o.era !== 'number' || !isText(o.source)) return 'a proposal\'s name and source are strings, its era an integer';
+    if (o.reach !== undefined && !isReach(o.reach)) return 'a reach is {read: [...], write: [...]} of strings';
+    if (o.every !== undefined && o.every !== true) return 'every is true, or absent (the rule runs when it is called)';
+    return o.depends === undefined ? '' : dependsShape(o.depends);
+  }
+  if (o.size === 'charter') {
+    if (!hasFields(o, ['kind', 'signer', 'seq', 'size', 'text', 'sig'])) return 'a proposal of the charter has kind, signer, seq, size, text and sig';
+    if (!isCharterText(o.text)) return 'the charter is a text of 1 to ' + RULES.charter + ' characters, with no control character but newline and tab';
+    return '';
+  }
+  return 'a proposal\'s size is rule or charter, or absent (a new thing)';
+}
+
+/**
+ * Is o an order of the right shape (not its signature or sequence) on a chain of `version` (1 when
+ * not said: ballots and proposals of a size are of version 2)? '' when it is, else why not.
+ */
+export function orderShape(o, version = 1) {
   if (!isRecord(o)) return 'an order is a record';
+  if (version >= 2 && (o.kind === 'ballot' || (o.kind === 'propose' && o.size !== undefined))) {
+    const why = allShape(o);
+    if (why) return why;
+    return isParticipant(o.signer) ? isSeq(o.seq) ? isSignature(o.sig) ? '' : 'the signature is 128 hex digits' : 'the sequence number is a whole number from 1' : 'the signer is a public key (64 hex digits, canonical, not of small order)';
+  }
   if (o.kind === 'install') {
     if (!hasFields(o, ['kind', 'signer', 'seq', 'name', 'size', 'era', 'source', 'sig'], ['reach', 'keep'])) return 'an install has kind, signer, seq, name, size, era, source, sig and perhaps reach and keep';
     if (!isText(o.name) || !isText(o.size) || typeof o.era !== 'number' || !isText(o.source)) return 'an install\'s name, size and source are strings, its era an integer';
@@ -231,7 +325,7 @@ export function orderShape(o) {
     if (o.for !== undefined && (!isParticipant(o.for) || o.for === o.signer)) return 'for names the validator a delegated key votes for';
   } else if (o.kind === 'replace') {
     if (!hasFields(o, ['kind', 'signer', 'seq', 'proposal', 'sig']) || !isSeq(o.proposal)) return 'a replace order has kind, signer, seq, proposal (a whole number from 1) and sig';
-  } else return 'the kinds of order are install, call, retire, enrol, delegate, revoke, propose, vote and replace';
+  } else return 'the kinds of order are install, call, retire, enrol, delegate, revoke, propose, vote and replace' + (version >= 2 ? ', and ballot' : '');
   if (!isParticipant(o.signer)) return 'the signer is a public key (64 hex digits, canonical, not of small order)';
   if (!isSeq(o.seq)) return 'the sequence number is a whole number from 1';
   if (!isSignature(o.sig)) return 'the signature is 128 hex digits';
@@ -263,33 +357,53 @@ export function isViewCall(registry, o) {
   return f.reason === undefined && f.program.views.includes(o.entry === undefined ? 'main' : o.entry);
 }
 
-/** The orders of delivery 4 and what runs them (judge.js). */
+/** The orders of deliveries 4 and 5 and what runs them (judge.js, rules.js). */
 const JUDGED = Object.freeze({
   enrol: (state, registry, o, ctx) => enrol(state, o, ctx),
-  delegate: (state, registry, o) => delegate(state, o),
+  delegate: (state, registry, o, ctx) => {
+    // version 2: a key that is active is not bound (its own orders would count it in every electorate it can never vote in)
+    const P = (ctx && ctx.params) || V1_PARAMS;
+    // active at this block, or by an earlier order of this very block (its record's last is this block)
+    if (P.rules && (activeAt(state, o.key, ctx.height, P.window) || (actOf(state, o.key) || { last: -1 }).last === ctx.height)) return { ending: ENDING.refused, reason: CHAIN_REASON.badDelegate, result: '', writes: [], fuel: 0 };
+    return delegate(state, o);
+  },
   revoke: (state, registry, o) => revoke(state, o),
-  propose, vote, replace,
+  propose: (state, registry, o, ctx) => (o.size === undefined ? propose(state, registry, o, ctx) : proposeAll(state, registry, o, ctx)),
+  vote, replace, ballot,
 });
 
 /**
  * Runs one order on the state as it is (its sequence already checked, and that it is no view):
  * {receipt: {ending, reason, fuel, digest}, writes, result, text}. Nothing is applied here: the
- * block applies the writes (the run's and the order's sequence number) when it takes the order.
- * ctx: {height, seed()} of the block (node.js): seed() gives the block's draw, or throws NoDraw
- * (judge.js) when the block carries none; an order that draws asks for it.
+ * block applies the writes (the run's, the order's sequence number and, on version 2, its
+ * participant's activity) when it takes the order.
+ * ctx: {height, seed(), params?, active?} of the block (node.js): seed() gives the block's draw, or
+ * throws NoDraw (judge.js) when the block carries none; an order that draws asks for it. params:
+ * chainParams of the chain (version 1 when absent); active: the count of the participants active at
+ * this block (version 2).
  */
 export function runOrder(state, registry, o, ctx = null) {
+  const r = runOne(state, registry, o, ctx);
+  const P = (ctx && ctx.params) || V1_PARAMS;
+  // every order counts for its participant's activity but one the signer may not sign at all (312: a
+  // delegated key's other orders, or a vote for someone whose key it is not): it counts for no one, so
+  // a withdrawn vote-only key that still sends votes never becomes active (and can be delegated again)
+  if (P.rules && r.receipt.reason !== CHAIN_REASON.votesOnly) r.writes.push(...activityWrites(state, o, ctx.height, P.window));
+  return r;
+}
+
+function runOne(state, registry, o, ctx) {
   const seqWrite = [KEY.seq(o.signer), canon(o.seq)];
   const base = orderFuelOf(o);
   // a key delegated for votes signs votes for its participant only
-  if (delegateOf(state, o.signer) !== null && !(o.kind === 'vote' && o.for !== undefined)) {
+  if (delegateOf(state, o.signer) !== null && !((o.kind === 'vote' || o.kind === 'ballot') && o.for !== undefined)) {
     const r = refusedRun(CHAIN_REASON.votesOnly);
     return { receipt: { digest: r.digest, ending: r.ending, fuel: base, reason: r.reason }, writes: [seqWrite], result: '', text: reasonText(r.reason) };
   }
   const judged = JUDGED[o.kind];
   if (judged !== undefined) {
     const r = judged(state, registry, o, ctx);
-    const fuel = (o.kind === 'propose' ? installFuelOf(o.source) : 0) + r.fuel;
+    const fuel = (o.kind === 'propose' && o.size !== 'charter' ? installFuelOf(o.source) : 0) + r.fuel;
     const receipt = { digest: digestOf2(r.ending, r.reason, fuel, r.result, r.writes), ending: r.ending, fuel: base + fuel, reason: r.reason };
     return { receipt, writes: [...r.writes, seqWrite], result: r.result, text: reasonText(r.reason) };
   }
@@ -326,6 +440,7 @@ const BLOCK_FIELDS = ['author', 'fuel', 'height', 'orders', 'prev', 'receipts', 
 const unsignedBlock = (b) => {
   const u = { author: b.author, fuel: b.fuel, height: b.height, orders: b.orders, prev: b.prev, receipts: b.receipts, state: b.state };
   if (b.draw !== undefined) u.draw = b.draw;
+  if (b.rules !== undefined) u.rules = b.rules; // version 2: the rules that ran by themselves at its start
   return u;
 };
 /** The hash of a block: SHA-256 of its canonical text without the signature. */
@@ -340,7 +455,8 @@ export function readBlock(text) {
   if (typeof text !== 'string') return { bad: 'a block is a text' };
   const b = parseCanon(text);
   if (b === null) return { bad: 'not the canonical text of a block' };
-  if (!hasFields(b, BLOCK_FIELDS, ['draw'])) return { bad: 'a block has ' + BLOCK_FIELDS.join(', ') + ' and perhaps draw' };
+  if (!hasFields(b, BLOCK_FIELDS, ['draw', 'rules'])) return { bad: 'a block has ' + BLOCK_FIELDS.join(', ') + ' and perhaps draw and rules' };
+  if (b.rules !== undefined && !(Array.isArray(b.rules) && b.rules.length >= 1 && b.rules.length <= RULES.every && b.rules.every((x) => isRuleRecord(x) && isHash(x.digest)))) return { bad: 'rules is a list of 1 to ' + RULES.every + ' {name, ending, reason, fuel, digest}' };
   if (!isSeq(b.height) || !isHash(b.prev) || !isParticipant(b.author) || !isHash(b.state) || !isSignature(b.sig) || (b.draw !== undefined && !isSignature(b.draw))) return { bad: 'height, prev, author, state, sig or draw is not of its shape' };
   if (typeof b.fuel !== 'number' || b.fuel < 0 || b.fuel % 1 !== 0) return { bad: 'fuel is a whole number' };
   if (!Array.isArray(b.orders) || !Array.isArray(b.receipts) || b.orders.length !== b.receipts.length) return { bad: 'a block has one receipt for every order' };

@@ -23,7 +23,14 @@
 //      number the proposal does not declare and an answer with an extra order are no vote at all;
 //   6. the player's limit, changed without a restart: agent 3's perDay set to what it used; "mug" is
 //      skipped by it (approved by the other two), one line.
-//   At the end: the outcome of every proposal, the three agents' nodes and a fresh node replaying every
+//   7. a vote of all (delivery "chain-rules", chain version 2, the default of MemoryChain): land 0
+//      proposes two rules; every agent finds them in node.ballots(), has each judged once, and sends a
+//      ballot with its delegated key: goodrule approved by 3 of 4, badrule three no; the AI's reasons in
+//      the status, never on the chain; every judgement's system prompt holds the node's charter (the
+//      chain's own: CHARTER.md with a line of its own added).
+//   8. agent 2 stopped while its AI program is judging a third rule: stop() returns at once, the
+//      program is killed by its PID, no ballot is sent, and no fake AI process is left.
+//   At the end (checked before 7 and 8): the outcome of every proposal, the three agents' nodes and a fresh node replaying every
 //   block on the author's head; every order of an agent's key a vote, at most one a proposal; the AI
 //   programs started in an empty directory that is gone; the status files and `--status` of
 //   blockchain/agent/index.js (a child process) with drawn, voted, seats waiting, judged, failures,
@@ -43,10 +50,12 @@ import { MemoryChain } from '../../../blockchain/agent/link.js';
 import { Agent, AGENT, STATUS_FILE } from '../../../blockchain/agent/agent.js';
 import { signDelegation, KEY_FILE } from '../../../blockchain/agent/key.js';
 import { DEFAULTS, SETTINGS_FILE } from '../../../blockchain/agent/settings.js';
-import { REFUSE_TEXT, POT_CORRECTION } from '../lib/chain-agent-ai.mjs';
+import { RULES } from '../../../blockchain/src/limits.js';
+import { REFUSE_TEXT, POT_CORRECTION, GOOD_REASON, BAD_REASON } from '../lib/chain-agent-ai.mjs';
+import { charterText } from '../../../blockchain/agent/link.js';
 
 export const name = 'chain-agent';
-export const description = 'The validator agent (blockchain/agent): three agents with a fake AI command judge approve, correct, refuse, nonsense then good, a slow AI past its time limit, injected proposals and a daily limit; every node on one head with the expected outcomes; a restart sends no second vote; --status, the key files 0600, silence while all goes well';
+export const description = 'The validator agent (blockchain/agent): three agents with a fake AI command judge approve, correct, refuse, nonsense then good, a slow AI past its time limit, injected proposals and a daily limit; every node on one head with the expected outcomes; a restart sends no second vote; --status, the key files 0600, silence while all goes well; votes of all on rules sent with the delegated keys, reasons kept off the chain, the prompt from the node\'s charter; a stop in the middle of a judgement leaves no AI process and sends nothing';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FAKE_AI = path.join(HERE, '..', 'lib', 'chain-agent-ai.mjs');
@@ -55,11 +64,24 @@ const NODE = process.execPath;
 const SLOW_TIMEOUT_S = 2; // agent 1's judge time limit (the slow AI answers after 60 s)
 const TIMEOUT_S = 30; // the other judges' time limit (a fake answer takes well under a second)
 const PROPOSALS = 11; // bowl pot badwheel flaky jug slow cup teacup ladle kettle mug
+// 7 and 8: the chain's charter is CHARTER.md with this line added, so only a prompt made from the node's charter holds it
+const CHARTER_LINE = 'The chain-agent scenario\'s own charter: its line 7c1e.';
+const STOP_MS = 2000; // 8: stop() in the middle of a judgement returns within this (the judge's time limit is 30 s)
+const GONE_MS = 3000; // 8: the stopped judgement's AI program gone within this
 
 class SimClock { t = Date.UTC(2026, 11, 16, 12); now() { return this.t; } advance(ms) { this.t += ms; } }
 
 const thing = (n, body = 'return 0;', numbers = null, extra = '') => ({ kind: 'propose', name: n, era: 2, source: 'fn main(x) { ' + body + ' }\n// thing.' + n + ': a sample thing of the chain-agent scenario\n' + extra, ...(numbers ? { numbers } : {}) });
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+/** The processes (Linux, /proc) whose command line holds s. */
+const procsNaming = (s) => {
+  const out = [];
+  for (const d of fs.readdirSync('/proc')) {
+    if (!/^\d+$/.test(d) || Number(d) === process.pid) continue;
+    try { if (fs.readFileSync('/proc/' + d + '/cmdline', 'utf8').includes(s)) out.push(Number(d)); } catch { /* gone meanwhile */ }
+  }
+  return out;
+};
 async function until(fn, ms) { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await new Promise((r) => setTimeout(r, 20)); } return !!(await fn()); }
 
 export async function run(ctx) {
@@ -80,12 +102,12 @@ export async function run(ctx) {
     const author = await ed25519.signer(hash('erafaber-verify-chain-agent-author'));
     const lands = [];
     for (let i = 0; i < 4; i++) lands.push(await ed25519.signer(hash('erafaber-verify-chain-agent-land:' + i)));
-    const chain = await MemoryChain.create({ name: 'erafaber-verify-chain-agent', author });
+    const chain = await MemoryChain.create({ name: 'erafaber-verify-chain-agent', author, charter: charterText().trimEnd() + '\n\n' + CHARTER_LINE + '\n' });
     const gh = chain.node.genesisHash;
     const send = async (signer, fields) => chain.send(await signOrder(signer, gh, await chain.node.nextSeq(signer.pub), fields));
     const logs = [[], [], []];
     const dirs = [1, 2, 3].map((i) => path.join(root, 'land' + i));
-    const judgeOf = (i) => ({ kind: 'command', command: NODE, args: [FAKE_AI, '--agent', String(i), '--records', records], timeoutSeconds: i === 1 ? SLOW_TIMEOUT_S : TIMEOUT_S });
+    const judgeOf = (i) => ({ kind: 'command', command: NODE, args: [FAKE_AI, '--agent', String(i), '--records', records, '--system', '{system}', '--charter-line', CHARTER_LINE], timeoutSeconds: i === 1 ? SLOW_TIMEOUT_S : TIMEOUT_S });
     const settingsOf = (i, extra = {}) => ({ ...DEFAULTS, land: lands[i].pub, judge: judgeOf(i), ...extra });
     const start = async (i) => {
       links[i - 1] = chain.link();
@@ -332,9 +354,70 @@ export async function run(ctx) {
     r.ok('the real `claude` (a marker first on PATH) was never started', !fs.existsSync(mark));
     r.metric('lines', logs);
 
-    for (let i = 0; i < 3; i++) await agents[i].stop('the scenario ended');
+    // ---- 7. a vote of all: two rules, each judged once by every agent, the ballots sent with the delegated keys ----
+    fs.writeFileSync(path.join(dirs[2], SETTINGS_FILE), JSON.stringify(settingsOf(3), null, 2)); // agent 3's limit back to the default
+    const linesBefore7 = allLines();
+    const rule = (n, body) => ({ kind: 'propose', size: 'rule', name: n, era: 2, source: 'fn main(x) { ' + body + ' }\n// chain.' + n + ': a rule of the chain-agent scenario\n' });
+    const voteNamed = async (n) => { for (let k = 1; k < 100; k++) { const p = await chain.node.proposal(k); if (p === null) return null; if (p.size === 'rule' && p.name === n) return { n: k, ...p }; } return null; };
+    const active = (await chain.node.active()).count;
+    r.equal('7. the active at the block of the proposals: the four lands (land 0 by its proposals, lands 1 to 3 by their agents\' votes)', active, 4);
+    await send(lands[0], rule('goodrule', 'return 1;'));
+    await send(lands[0], rule('badrule', 'return 0;'));
+    await step(); // taken: every agent judges both, its ballots wait in the chain's queue
+    await step(); // the ballots in a block
+    await step();
+    const good = await voteNamed('goodrule'), badr = await voteNamed('badrule');
+    r.equal('7. goodrule: electorate 4, approved by the three agents\' yes (3 of 4, more than 2/3), in force a day after', good && [good.state, good.electorate, good.yes, good.no, good.at - good.decided], ['approved', 4, 3, 0, RULES.day]);
+    r.equal('7. badrule: three no, still open (it ends refused 3 days after the proposal)', badr && [badr.state, badr.electorate, badr.yes, badr.no], ['open', 4, 0, 3]);
+    for (let i = 0; i < 3; i++) {
+      const bs = ordersBy(keys[i]).filter((o) => o.kind === 'ballot');
+      r.equal(`7. agent ${i + 1}'s key sent one ballot on each rule, for its land, each taken`, bs.map((o) => [o.proposal, o.for === lands[i + 1].pub, o.reason]), [[good.n, true, 0], [badr.n, true, 0]]);
+      const g = await chain.node.ballot(good.n, lands[i + 1].pub), b = await chain.node.ballot(badr.n, lands[i + 1].pub);
+      r.equal(`7. the chain holds land ${i + 1}'s ballots, by its agent's key: yes on goodrule, no on badrule`, [g && g.choice, g && g.by, b && b.choice, b && b.by], ['yes', keys[i], 'no', keys[i]]);
+      r.equal(`7. agent ${i + 1}'s AI asked once on each rule (yes, no)`, ['chain.goodrule', 'chain.badrule'].map((n) => callsOf(i + 1, n).map((c) => c.mode)), [['ballot-yes'], ['ballot-no']]);
+      const s = agents[i].status(), reasons = s.reasons.map((x) => [x.proposal, x.choice, x.reason]);
+      r.ok(`7. agent ${i + 1}'s status keeps the AI's reasons; 2 ballots sent, none waiting`, s.ballots === 2 && s.ballotsWaiting === 0 && reasons.some((x) => x[0] === good.n && x[1] === 'yes' && x[2] === GOOD_REASON) && reasons.some((x) => x[0] === badr.n && x[1] === 'no' && x[2] === BAD_REASON), { ballots: s.ballots, waiting: s.ballotsWaiting, reasons });
+      r.equal(`7. agent ${i + 1}: nothing left to answer (node.ballots)`, (await chain.node.ballots(keys[i])).length, 0);
+      const res = spawnSync(NODE, [INDEX, '--dir', dirs[i], '--status'], { encoding: 'utf8', timeout: 20000 });
+      r.ok(`7. agent ${i + 1}: --status shows the 2 ballots sent`, res.status === 0 && /votes of all: 2 ballot\(s\) sent, 0 waiting/.test(res.stdout), res.stdout + res.stderr);
+    }
+    let blocksText = '';
+    for (let h = 1; h <= chain.node.head.height; h++) blocksText += chain.node.blockText(h);
+    r.ok('7. the AI\'s reasons never reach the chain (in no block)', !blocksText.includes(GOOD_REASON) && !blocksText.includes(BAD_REASON));
+    r.ok('7. every judgement\'s system prompt held the charter the node holds (CHARTER.md and the chain\'s own line)', calls().length > 0 && calls().every((c) => c.charter === true), calls().filter((c) => c.charter !== true).map((c) => [c.agent, c.name]));
+    r.equal('7. silence while the votes of all go well', allLines(), linesBefore7);
+
+    // ---- 8. agent 2 stopped in the middle of a judgement: no child process left, no ballot sent ----
+    await send(lands[1], rule('slowrule', 'return 2;'));
+    const a2 = agents[1];
+    agents[1] = null; // no longer compared with the author's head
+    const pending = step(); // taken: agents 1 and 3 answer; agent 2's AI answers only after 60 s
+    const started = await until(() => callsOf(2, 'chain.slowrule').length === 1, 10000);
+    r.ok('8. agent 2\'s AI program started on slowrule', started);
+    const child = callsOf(2, 'chain.slowrule')[0];
+    const tStop = Date.now();
+    await a2.stop('the scenario ended');
+    const stopMs = Date.now() - tStop;
+    r.metric('stopMs', stopMs);
+    r.below('8. stop() in the middle of a judgement returns (ms; the judge\'s time limit is 30 s)', stopMs, STOP_MS);
+    r.ok('8. the AI program of that judgement is killed by its PID', !!child && await until(() => !alive(child.pid), GONE_MS), 'pid ' + (child && child.pid));
+    r.ok('8. its empty working directory is removed', !!child && !fs.existsSync(child.cwd));
+    const tBlock = Date.now();
+    await pending;
+    r.below('8. the block waits no more for the stopped agent (ms)', Date.now() - tBlock, STOP_MS);
+    r.equal('8. agent 2 stopped, said so once', [a2.status().state, logs[1].length - linesBefore7[1], /stopped: the scenario ended$/.test(logs[1].at(-1) || '')], ['stopped', 1, true]);
+    await step(); await step();
+    const slowr = await voteNamed('slowrule');
+    r.equal('8. slowrule: the yes of agents 1 and 3, nothing of agent 2', slowr && [slowr.state, slowr.yes, slowr.no, await chain.node.ballot(slowr.n, lands[2].pub)], ['open', 2, 0, null]);
+    r.equal('8. no ballot of agent 2\'s key on slowrule in the blocks or in the queue', [ordersBy(keys[1]).filter((o) => o.proposal === (slowr && slowr.n)).length, (await chain.node.queued(keys[1])).length], [0, 0]);
+    r.equal('8. agent 2\'s AI asked once on slowrule, never again', callsOf(2, 'chain.slowrule').length, 1);
+    if (process.platform === 'linux') r.equal('8. no process left whose command line names the scenario\'s AI records (every fake AI program gone)', procsNaming(records), []);
+    r.equal('8. agent 2\'s status.json says stopped', JSON.parse(fs.readFileSync(path.join(dirs[1], STATUS_FILE), 'utf8')).state, 'stopped');
+    r.equal('8. agents 1 and 3 still on the author\'s head after every block', disagree, []);
+
+    for (let i = 0; i < 3; i++) if (agents[i]) await agents[i].stop('the scenario ended');
     r.ok('stopping says so, one line each', logs.every((l) => /stopped: the scenario ended$/.test(l.at(-1) || '')));
-    if (ctx && ctx.outDir) fs.writeFileSync(path.join(ctx.outDir, 'chain-agent.json'), JSON.stringify({ outcomes, statuses: agents.map((a) => a.status()), logs }, null, 2));
+    if (ctx && ctx.outDir) fs.writeFileSync(path.join(ctx.outDir, 'chain-agent.json'), JSON.stringify({ outcomes, statuses: agents.map((a) => a && a.status()), logs }, null, 2));
   } catch (e) {
     r.ok('the scenario ran to the end', false, String(e && e.stack).split('\n').slice(0, 4).join(' | '));
   } finally {

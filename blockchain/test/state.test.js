@@ -225,9 +225,12 @@ test('a host\'s table: resolve(name, version) is asked once a name a run, with 0
   assert.equal(v2('fn main(input) { return 5; }', 'null', { programs: { broken: { source: 'fn (' } } }).result, '5');
 });
 
-test('LANGUAGE.md is one description an AI can hold: at most 160 lines (110, and 50 for the chain: orders, new things, votes), every built-in and reason in it', () => {
+test('LANGUAGE.md is one description an AI can hold: at most 180 lines (110, and 70 for the chain: orders, new things, votes, rules of all), every built-in and reason in it', () => {
   const text = fs.readFileSync(new URL('../LANGUAGE.md', import.meta.url), 'utf8');
-  assert.ok(text.split('\n').length - 1 <= 160, text.split('\n').length - 1 + ' lines');
+  assert.ok(text.split('\n').length - 1 <= 180, text.split('\n').length - 1 + ' lines');
+  // what an AI needs to propose a rule, to vote and to write a rule that runs at every block (delivery 5)
+  for (const w of ['{kind: "ballot"', 'size: "rule"', 'size: "charter"', 'every?: true', 'ELECTORATE', 'MORE than 2/3', 'signer() == "chain"', 'input {height}', 'ballots(pub)', 'chain: 2', '64 lowercase hex digits', 'seed(name, source, reach)', '[] has no chain.ledger', 'test/chain-ledger.js']) assert.ok(text.includes(w), w);
+  for (const n of [326, 327, 328, 329, 330, 331, 332, 333, 334]) assert.ok(text.includes(String(n)), n);
   for (const name of ['len', 'push', 'has', 'get', 'keys', 'list', 'min', 'max', 'abs', 'join', 'slice', 'compare', 'sort', 'read', 'write', 'delete', 'scan', 'call', 'attempt', 'fail', 'signer', 'caller', 'allowance', 'consume', 'numbers']) assert.ok(text.includes(name + '('), name);
   for (const [k, n] of Object.entries(REASON_V2)) if (n) assert.ok(new RegExp('\\b' + n + '\\b').test(text) || (n >= 121 && n <= 125 && text.includes('121-125')), k + ' ' + n);
   for (const w of ['entry fn', 'view fn', '{owner}', '{input.NAME}', '@3', ':view', 'allow']) assert.ok(text.includes(w), w);

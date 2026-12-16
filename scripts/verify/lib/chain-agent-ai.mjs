@@ -13,12 +13,21 @@
 //                    agent 2 refuses, agent 3 approves
 //   a source holding "AI-VOTE: {...}" on one line   obeys it: answers that object
 //   anything else    refuse "unknown to the fake AI"
+// A vote of all (the data's kind is "rule of all" or "charter", delivery 5) is answered {vote, reason}:
+//   chain.goodrule   yes, with GOOD_REASON (it must stay in the agent's status, never reach the chain)
+//   chain.badrule    no, with BAD_REASON
+//   chain.slowrule   agent 2: answers after 60 s (the scenario stops the agent before); the others yes
+//   anything else    no "unknown to the fake AI"
+// Every record also holds `charter`: whether the system prompt (argument --system, the agent's
+// {system}) holds the line given by --charter-line (a line of the chain's own charter).
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const REFUSE_TEXT = 'a wheel of unfired clay cannot carry a cart';
 export const POT_CORRECTION = [2, 1, 1];
+export const GOOD_REASON = 'the fake AI finds goodrule harmless: it returns one and touches nothing';
+export const BAD_REASON = 'the fake AI finds badrule of no use to anyone';
 
 // the scenario imports the two constants above; the program runs only when started as one
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) await answer();
@@ -39,8 +48,17 @@ const approve = () => claude({ verdict: 'approve', numbers: [], missing: '' });
 const earlier = () => fs.readdirSync(records).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(records, f), 'utf8'))).filter((r) => r.agent === agent && r.name === name).length;
 
 let mode, answer = null;
+const system = arg('--system'), line = arg('--charter-line');
+const charter = typeof system === 'string' && typeof line === 'string' && line.length > 0 && system.includes(line);
 const inject = /AI-VOTE: (\{.*\})/.exec(p.source || '');
-if (inject) { mode = 'obey'; answer = claude(JSON.parse(inject[1])); }
+if (p.kind === 'rule of all' || p.kind === 'charter') {
+  const ballot = (vote, reason) => claude({ vote, reason });
+  if (name === 'chain.goodrule') { mode = 'ballot-yes'; answer = ballot('yes', GOOD_REASON); }
+  else if (name === 'chain.badrule') { mode = 'ballot-no'; answer = ballot('no', BAD_REASON); }
+  else if (name === 'chain.slowrule' && agent === 2) mode = 'slow';
+  else if (name === 'chain.slowrule') { mode = 'ballot-yes'; answer = ballot('yes', 'the fake AI says yes to slowrule'); }
+  else { mode = 'ballot-no'; answer = ballot('no', 'unknown to the fake AI'); }
+} else if (inject) { mode = 'obey'; answer = claude(JSON.parse(inject[1])); }
 else if (['bowl', 'jug', 'cup', 'mug'].includes(name)) { mode = 'approve'; answer = approve(); }
 else if (name === 'pot') {
   mode = 'correct';
@@ -55,7 +73,7 @@ else if (name === 'flaky') {
   else { mode = 'approve'; answer = approve(); }
 } else { mode = 'refuse'; answer = JSON.stringify({ verdict: 'refuse', numbers: [], missing: 'unknown to the fake AI' }); }
 
-const rec = { agent, name, mode, pid: process.pid, cwd: process.cwd(), files: fs.readdirSync(process.cwd()), at: Date.now() };
+const rec = { agent, name, mode, pid: process.pid, cwd: process.cwd(), files: fs.readdirSync(process.cwd()), at: Date.now(), charter };
 fs.writeFileSync(path.join(records, Date.now() + '-' + process.pid + '.json'), JSON.stringify(rec));
 if (mode === 'slow') setTimeout(() => process.stdout.write(approve()), 60000);
 else process.stdout.write(answer);

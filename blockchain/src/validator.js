@@ -52,6 +52,19 @@ export function voteFields(p, v, pub) {
   return { fields };
 }
 
+/**
+ * The fields of the ballot order for the vote of all p (as node.ballots() gives it) of the answer b a
+ * judge returned ({choice: 'yes' | 'no', reason?}), signed by `pub`: {fields} or {why}. The reason is
+ * never part of it: the chain takes the choice only.
+ */
+export function ballotFields(p, b, pub) {
+  if (b === null || typeof b !== 'object' || Array.isArray(b)) return { why: 'a ballot is a record' };
+  if (b.choice !== 'yes' && b.choice !== 'no') return { why: 'a ballot\'s choice is yes or no' };
+  const fields = { kind: 'ballot', proposal: p.proposal, choice: b.choice };
+  if (p.for !== pub) fields.for = p.for;
+  return { fields };
+}
+
 export async function runValidator(node, signer, judge) {
   const waiting = await node.waiting(signer.pub);
   const queued = await node.queued(signer.pub);

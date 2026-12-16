@@ -748,6 +748,11 @@ first entry. The test World keeps this fault until then.
   game. Fix: find whether the 40 s is real time that a loaded machine stretches (the two Node
   processes start late) and measure the check in blocks instead, without making it more lenient.
 
+- **`site`: "chromium: second tab shows single-host" failed once (2026-12-16)** in the full gate of
+  delivery `chain-rules`, with `site` running with no other scenario beside it (it was the last one);
+  123 of 124. Run again alone right after, same tree: 124 of 124. The delivery touches nothing the
+  site uses. The check waits 8 s for the second tab; find what the wait depends on before changing it.
+
 ## Blockchain: proposals and validators (`blockchain/`, delivery `chain-validators`)
 
 - **The author of a block that draws can choose its jury (`blockchain/src/node.js`, `judge.js`).** The seed is
@@ -842,16 +847,10 @@ first entry. The test World keeps this fault until then.
   the one-line message to stderr, return 65 as for the settings.
 - **A clean stop prints a line (`agent.js` `stop`).** Ctrl-C prints "stopped: by SIGINT", though nothing went
   wrong. Fix, optional: say the stop line only when the player did not ask for it.
-- **Stopping does not stop judging, and a killed agent leaves its AI child (`agent.js` `stop`, `judge-command.js`,
-  `index.js`).** `stop()` waits for the running pass, whose workers judge every proposal already taken (up to
-  120 s each); `process.once` lets a second Ctrl-C end the process at once, and the detached child (own process
-  group, its timer in the dead parent) runs on with its temporary directory. Fix: `judge.stop()` that kills the
-  live children by process group and removes their directories (`keyJudge` aborts its fetch); `Agent.stop()`
-  calls it and the worker loop breaks when stopped; `process.on` so a second signal kills the children first.
 - **A program that exits 0 but leaves a helper holding stdout is a timeout (`judge-command.js` `runOnce`).** The
-  judge waits for `close`; at the time limit `kill()` returns early because `exitCode` is set, so the helper's
-  group is never signalled. Fix: resolve on `exit` code 0 after a short drain; always signal the group
-  (`process.kill(-pid, 'SIGKILL')`, ESRCH ignored) in `finish`.
+  judge waits for `close`, so the judgement ends only at the time limit, as a timeout (since delivery
+  `chain-rules` `kill()` always signals the group, so the helper is killed then). Fix: resolve on `exit` code 0
+  after a short drain.
 - **A proposal is given up after about 15 minutes of failures (`agent.js` `#failed`).** Five tries at 1, 2, 4, 8
   minutes never reach `pauseMax`, and "given up" lasts for the process's life, though the seat waits a day; a
   missing program counts as a try and against the day. Fix: a `missing` program is no try and costs no
@@ -878,3 +877,50 @@ first entry. The test World keeps this fault until then.
   charter's second question cannot be answered for `numbers()` reads. Fix: refuse (null) a `missing` with
   control characters other than newline, and escape on every display; add the dependencies' numbers to
   `waiting()` and `judgedData` when delivery 5 or 6 next changes the prompt (its recorded bytes change).
+
+## Blockchain: a rule of all (`blockchain/`, delivery `chain-rules`)
+
+- **Being active costs one cheap order a week (`blockchain/src/rules.js` `activityWrites`).** Any order in a block
+  counts, a refused one too (1,000 fuel and its text), and the electorate counts keys: one person with many
+  keys, each sending a refused order every 7 days, enlarges every electorate and can block every vote (more
+  than 2/3 is needed). Fix, with delivery 6 (one person, many keys): weigh the electorate by deposit, or count
+  only orders that end ok.
+- **A vote that can no longer pass waits its three days (`blockchain/src/rules.js` `ballot`).** With more than a
+  third of the electorate voting no, yes can never pass 2/3, but the vote holds its name (327) and a place of
+  the 16 until its end. Fix, if it matters: end it refused at the ballot that makes approval impossible.
+- **The chain's own work at the start of a block is not charged in fuel (`blockchain/src/rules.js` `blockStart`).**
+  It is bounded (the participants of the one block that leaves the window, at most about 20,000 key deletions;
+  at most 16 votes; the rules' 4,000,000 fuel), but a block 7 days after a crowded one deletes its keys unmetered.
+  Fix, if it is measured to matter: spread the deletions (the key of a participant's last block is checked
+  lazily) or count them against the block's fuel.
+- **`node.activeList()` is not paged (`blockchain/src/node.js`).** It returns every participant active at the next
+  block. Fix: `activeList(after, limit)`.
+- **A rule's share of fuel is fixed (`blockchain/src/limits.js` RULES.share).** Each rule that runs at every block
+  gets 500,000 whatever the number in force; what one does not use is not given to the others, and a rule cannot
+  learn its share. Fix, in a new version, if rules need more: divide RULES.fuel among those in force.
+- **One participant can keep a name locked without end (`blockchain/src/rules.js` `proposeAll`).** A vote holds its
+  name (327) from the proposal until refused or in force, a refused vote takes the full three days, and its author
+  may propose the same name again in the block it ends: one key keeps `charter` and `chain.ledger` unchangeable at
+  two cheap orders every three days; eight keys hold all 16 places. Fix, with delivery 6: the author of a refused
+  vote may not propose that name again for a day or more; or end a vote refused once approval is impossible; or
+  let a second vote on a name wait its turn.
+- **LANGUAGE.md's bound was raised from 160 to 180 lines (`blockchain/test/state.test.js`).** The builder raised it
+  so the 177-line file passed (now 179, with how to make seeds and the charter's characters). Fix: the maintainer
+  accepts the bound, or the "A rule of all" section and the rest are trimmed back under 160 and the bound restored.
+- **Reading results needs the source (`blockchain/LANGUAGE.md`).** Not said: a program reads a rule's state only
+  through a view entry (`call("chain.daynight:phase", ...)`); the fields of a block's `receipts` and `rules`; what
+  `proposal(n)` holds for a vote of all (`yes`, `no`, `electorate`, `at`, `decided`, states open / approved / in
+  force / refused / void); `reasonText(code)` (chain.js); `{owner}` in a rule's reach; orders refused at submit come
+  back as `why: 'shape'`. Fix: a short "reading results" paragraph (within the line bound above).
+- **No recipe to run the agent on a short-day chain with the fake AI (`blockchain/README.md`).** The only recipe is
+  `test/agent.test.js` (`MemoryChain.create({day})`, `judge: {kind: 'command', command, args: [fake-ai.mjs, mode],
+  timeoutSeconds}`); `judge.kind` and `timeoutSeconds` are only in settings.js's comment. Fix: a short example in the
+  agent section of README.md, or a demo flag that votes on a rule.
+- **The agent's block handler waits for the judgement (`blockchain/agent/agent.js` `#onBlock`, pre-existing).** It
+  ends with `await this.pass()`, so on `MemoryChain` `chain.block()` waits for the AI (up to its time limit), and on a
+  real link the reception of later blocks may wait up to 120 s a judgement. Fix, by delivery 9 (a real link): run
+  the pass in the background and keep receiving blocks.
+- **A ballot's reason is printed raw by `--status` (`blockchain/agent/prompt.js` `readBallot`, `index.js`
+  `statusLines`).** `readBallot` checks only length and blankness, so an AI steered by a proposal's text can put
+  terminal escapes in front of the player (as the jury's `missing` above). Fix: `readBallot` answers null for a
+  reason with control characters other than newline; `statusLines` replaces non-printable characters.

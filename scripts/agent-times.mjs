@@ -49,7 +49,7 @@ if (fs.existsSync(journal)) {
 }
 
 // Each pattern is tried only at the start of a command segment (after &&, ||, ;, | or a line
-// break, with a leading `time`, `timeout N`, `cd DIR` segment or VAR=value skipped), so a suite
+// break, with a leading `(`, `time`, `timeout N`, `cd DIR` segment or VAR=value skipped), so a suite
 // named inside a grep, a string or a heredoc, or `node --check scripts/verify/run.mjs`, is not a run.
 const SUITES = [
   ['npm test (all)', /^npm (run )?test\b(?!.*--test-name-pattern)|^node --test [^|;&]*\btest\/(\s|$)/],
@@ -58,7 +58,7 @@ const SUITES = [
   ['node --test (part)', /^node --test\b/],
 ];
 const segments = (cmd) => cmd.replace(/"[^"]*"|'[^']*'/g, 'Q').split(/&&|\|\||[;|\n]/).map((s) => s.trim()
-  .replace(/^(?:(?:time|timeout\s+\S+|[A-Za-z_][A-Za-z0-9_]*=\S*)\s+)+/, ''));
+  .replace(/^\(+\s*/, "").replace(/^(?:(?:time|timeout\s+\S+|[A-Za-z_][A-Za-z0-9_]*=\S*)\s+)+/, ''));
 const suiteOf = (cmd) => {
   for (const seg of segments(cmd)) for (const [name, re] of SUITES) if (re.test(seg)) return name;
   return null;
