@@ -48,8 +48,9 @@ if (fs.existsSync(journal)) {
   }
 }
 
-// Each pattern is tried only at the start of a command segment (after &&, ||, ;, | or a line
-// break, with a leading `(`, `time`, `timeout N`, `cd DIR` segment or VAR=value skipped), so a suite
+// Each pattern is tried only at the start of a command segment (after &&, ||, ;, |, a background &
+// or a line break, with any mix of leading `(`, `time`, `timeout N` and VAR=value skipped, as in
+// `time (timeout 590 npm run verify ...)`; a `cd DIR` is its own segment), so a suite
 // named inside a grep, a string or a heredoc, or `node --check scripts/verify/run.mjs`, is not a run.
 // A quoted glob ("blockchain/test/*.test.js") is kept, so a full suite run by hand is not a part.
 const SUITES = [
@@ -63,8 +64,8 @@ const SUITES = [
 ];
 // A call that ran into the 600 s Bash limit, or that polls or sleeps, is waste to look at first.
 const flagOf = (c) => c.s >= 590 ? 'LIMIT' : c.tool === 'Bash' && /\bpgrep -f\b|\bsleep\s+([3-9]\d|\d{3,})\b|\b(until|while)\b[^;]*;\s*do\b[^;]*\bsleep\b/.test(c.what) ? 'POLL' : '';
-const segments = (cmd) => cmd.replace(/"([^"]*)"|'([^']*)'/g, (m, a, b) => /[|;&\n]/.test(a ?? b) ? 'Q' : (a ?? b)).split(/&&|\|\||[;|\n]/).map((s) => s.trim()
-  .replace(/^\(+\s*/, "").replace(/^(?:(?:time|timeout\s+\S+|[A-Za-z_][A-Za-z0-9_]*=\S*)\s+)+/, ''));
+const segments = (cmd) => cmd.replace(/"([^"]*)"|'([^']*)'/g, (m, a, b) => /[|;&\n]/.test(a ?? b) ? 'Q' : (a ?? b)).split(/&&|\|\||(?<![>&])&(?![&>\d])|[;|\n]/).map((s) => s.trim()
+  .replace(/^(?:(?:\(|time\b|timeout\s+\S+|[A-Za-z_][A-Za-z0-9_]*=\S*)\s*)+/, ''));
 const suiteOf = (cmd) => {
   for (const seg of segments(cmd)) for (const [name, re] of SUITES) if (re.test(seg)) return name;
   return null;

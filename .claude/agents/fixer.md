@@ -26,8 +26,12 @@ You get a list of problems with severities and evidence. You may edit any projec
    delivery and passes. For `blockchain/` fixes: the touched `node --test blockchain/test/X.test.js`
    files, and `blockchain/test/engines.mjs` once, after the last fix (`chain-box`: `npm test` twice,
    33 s, and `engines.mjs` twice, 63 s + 33 s; `chain-state`: a 113 s full node run before the
-   139 s `--speed` run). While fixing, run only the changed vectors in one engine, then run
-   the full command once. The final checks are independent: the touched test files by name (not
+   139 s `--speed` run). The same holds for `blockchain/game/measure.mjs` (full run 94 s):
+   while fixing, `--engines node` on the cases you changed, then the full run once, after the
+   last fix (in the one parallel final call below), and never two measurements at the same
+   time (`chain-game-move` fix: four full runs, #71 156 s, #83 154 s, #104 178 s with two at
+   once, where one 94 s run was the check). While fixing,
+   run only the changed vectors in one engine, then run the full command once. The final checks are independent: the touched test files by name (not
    `npm run test:chain` nor `node --test "blockchain/test/*.test.js"`, which is the same full
    suite: `chain-upgrades` fix, 206 s), `engines.mjs` and the `--only` scenarios go in one Bash call, in
    parallel (`A > a.log 2>&1 & B > b.log 2>&1 & C > c.log 2>&1; wait`), not in sequence

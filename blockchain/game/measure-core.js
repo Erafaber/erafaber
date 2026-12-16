@@ -1,0 +1,129 @@
+// The measurement of blockchain/game/MEASURE.md, the same in Node and in a browser's worker (measure-worker.js): each
+// case runs the game's rule in the box as the chain runs it at every block (load.js GameWorld: blockStart's options,
+// the chain's state store) and brings the state digest up to date after every run, as a block does. Timed apart: the
+// box's run (the interpreter, reading and writing the store included), applying its writes to the state, the digest;
+// the lands' orders are timed and counted apart (they are calls the lands pay, not the rule). Nothing of the game
+// (sim/) is imported: the setups and the orders come from measure.mjs.
+//
+//   measureCase(case) -> {name, way, n, runs: [{fuel, ms, msApply, msDigest, ending, keys, chars}], orders, state}
+//   case: {name, way: 'tick' | 'event' | 'chain', game, move, setup, n (ticks a block), ticks, plan: 'moving' | 'replay',
+//          orders (replay: [{tick, plot, units, order}]), share, seed, people (chain: seeds of the lands' keys)}
+import { GameWorld } from './load.js';
+import { GameChain, GAME_FUEL } from './chain-game.js';
+import { canon, parseCanon } from '../src/canon.js';
+
+const now = () => performance.now();
+function lcg(seed) { let s = seed % 2147483648 || 1; return () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648; }
+
+/** A point of land p's own ground (world coordinates in the scale), drawn by rnd. */
+function pointOf(setup, p, rnd) {
+  const W = setup.num.world, col = p % W.grid, row = Math.floor(p / W.grid);
+  const o = { x: W.wild + col * W.step, z: W.wild + row * W.step };
+  const m = 15000, span = W.plot - 2 * m;
+  return { x: o.x + m + Math.floor(rnd() * span), z: o.z + m + Math.floor(rnd() * span) };
+}
+const landsOf = (setup) => setup.owners.map((o, p) => (o ? p : -1)).filter((p) => p >= 0);
+
+/** One order a land for its units standing idle: to a point of its land. {count, fuel, ms, refused}. */
+function moveIdle(g, setup, rnd, event) {
+  const out = { count: 0, fuel: 0, ms: 0, refused: 0, units: 0 };
+  for (const p of landsOf(setup)) {
+    const idle = event
+      ? (g.read('move/u/' + p) || []).filter((u) => u.pts.length === 0).map((u) => u.id)
+      : (g.read('game/u/' + p) || []).filter((u) => u.o.t === 'idle').map((u) => u.id);
+    if (!idle.length) continue;
+    const to = pointOf(setup, p, rnd);
+    const r = event ? g.moveOrder({ plot: p, units: idle, x: to.x, z: to.z }, setup.owners[p]) : g.order(p, idle, { type: 'move', x: to.x, z: to.z }, setup.owners[p]);
+    out.count++; out.units += idle.length; out.fuel += r.fuel; out.ms += r.ms + r.msApply;
+    if (r.ending !== 0) out.refused++;
+  }
+  return out;
+}
+function addTo(a, b) { for (const k of Object.keys(b)) a[k] = (a[k] || 0) + b[k]; }
+
+/** Runs one case. */
+export async function measureCase(c) {
+  if (c.way === 'chain') return chainCase(c);
+  const t0 = now();
+  const share = c.share || GAME_FUEL.ruleShare;
+  const g = new GameWorld({ game: c.game, move: c.move || null, share });
+  // the setup is given the share the rule runs on: the fuel a run may spend on paths is a part of it
+  const su = g.setup({ ...c.setup, n: c.way === 'event' ? 1 : c.n, share });
+  if (su.ending !== 0) throw new Error(c.name + ': the setup ended ' + su.ending + ' ' + su.text);
+  if (c.way === 'event') { const m = g.moveSetup({ n: c.n, tick: 0 }); if (m.ending !== 0) throw new Error(c.name + ': move setup ' + m.text); }
+  g.digest();
+  const rnd = lcg(c.seed || 7);
+  const blocks = Math.ceil(c.ticks / c.n);
+  const runs = [], orders = { count: 0, fuel: 0, ms: 0, refused: 0, units: 0 };
+  const byTick = new Map();
+  for (const o of c.orders || []) { if (!byTick.has(o.tick)) byTick.set(o.tick, []); byTick.get(o.tick).push(o); }
+  let tick = 0;
+  for (let b = 1; b <= blocks; b++) {
+    // the orders of the block (before the rule of the next block)
+    if (c.plan === 'moving') addTo(orders, moveIdle(g, c.setup, rnd, c.way === 'event'));
+    else for (let t = tick - c.n + 1; t <= tick; t++) for (const o of byTick.get(t) || []) { const r = g.order(o.plot, o.units, o.order, c.setup.owners[o.plot]); orders.count++; orders.fuel += r.fuel; orders.ms += r.ms + r.msApply; if (r.ending) orders.refused++; }
+    const r = c.way === 'event' ? g.moveTick(b) : g.tick(b);
+    const t1 = now();
+    g.digest();
+    const msDigest = now() - t1;
+    // done: the ticks the run ended (game.era main ok; fewer than n when its share could not hold them)
+    const done = c.way !== 'event' && r.result && r.result.ok !== undefined ? r.result.ok : c.n;
+    runs.push({ ending: r.ending, fuel: r.fuel, ms: r.ms, msApply: r.msApply, msDigest, keys: r.keys, chars: r.chars, memory: r.memory, done });
+    tick += c.n;
+  }
+  const state = g.sizeOf('');
+  return { name: c.name, way: c.way, n: c.n, ticks: blocks * c.n, runs, orders, state, wallMs: now() - t0, units: su.result.units };
+}
+
+/** A path planned by the view as the tick plans one: the fuel and time of each pair [plot, fx, fz, tx, tz]. */
+export function pathCosts({ game, setup, pairs }) {
+  const g = new GameWorld({ game });
+  g.setup(setup);
+  return pairs.map(([p, fx, fz, tx, tz]) => {
+    const r = g.view('path', { fx, fz, p, tx, tz });
+    return { fuel: r.fuel, ms: r.ms, exp: r.result ? r.result.exp : -1, points: r.result ? r.result.pts.length / 2 : 0, ending: r.ending };
+  });
+}
+
+/** What reading every land's units and writing back only the tick costs: a run of no tick (game/cfg n = 0). */
+export function loadCost({ game, setup }) {
+  const g = new GameWorld({ game });
+  g.setup(setup);
+  const cfg = parseCanon(g.state.get('game/cfg'));
+  g.state.apply([['game/cfg', canon({ ...cfg, n: 0 })]]);
+  const r = g.tick(1);
+  return { fuel: r.fuel, ms: r.ms, ending: r.ending };
+}
+
+/** The same as a tick case, on a node of the chain: every block authored (the rule, the digest, the block's hash and signature). */
+async function chainCase(c) {
+  const { ed25519, hash } = await import('../src/crypto.js');
+  const keys = [];
+  for (const s of c.people) keys.push(await ed25519.signer(hash(s)));
+  const byPub = new Map(keys.map((k) => [k.pub, k]));
+  const gc = await GameChain.create({ crypto: ed25519, game: c.game, setup: { ...c.setup, n: c.n }, people: keys, nodes: 1 });
+  await gc.start();
+  await gc.block();
+  const rnd = lcg(c.seed || 7);
+  const runs = [], orders = { count: 0, fuel: 0, ms: 0, refused: 0, units: 0 };
+  for (let b = 1; b <= Math.ceil(c.ticks / c.n); b++) {
+    for (const p of landsOf(c.setup)) {
+      const idle = JSON.parse(gc.a.read('game/u/' + p)).filter((u) => u.o.t === 'idle').map((u) => u.id);
+      if (!idle.length) continue;
+      const to = pointOf(c.setup, p, rnd);
+      await gc.order(byPub.get(c.setup.owners[p]), p, idle, { type: 'move', x: to.x, z: to.z });
+      orders.count++; orders.units += idle.length;
+    }
+    const r = await gc.block();
+    const rule = r.rules[0] || { fuel: 0, ending: -1 };
+    orders.fuel += r.fuel;
+    runs.push({ ending: rule.ending, fuel: rule.fuel, ms: r.ms, msApply: 0, msDigest: 0, keys: 0, chars: 0, orders: r.receipts.length });
+  }
+  return { name: c.name, way: 'chain', n: c.n, ticks: runs.length * c.n, runs, orders, state: { keys: gc.a.stateSize, chars: 0 }, units: c.setup.units.length };
+}
+
+/** Median and worst of a list. */
+export function spread(xs) {
+  const s = [...xs].sort((a, b) => a - b);
+  return { median: s.length ? s[s.length >> 1] : 0, worst: s.length ? s[s.length - 1] : 0, mean: s.length ? s.reduce((a, b) => a + b, 0) / s.length : 0 };
+}

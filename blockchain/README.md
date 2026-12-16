@@ -82,6 +82,22 @@ proposal nobody judges for a day may be cancelled by its author, its price back.
 is in `LANGUAGE.md` (Era) and `CHAIN.md` (the orders, votes, rules of all, $FABER and review); the validator
 agent gives its AI both.
 
+Delivery 7, **today's game as programs, measured**, is built in parts in [`game/`](game/README.md); the first is
+movement and combat, where the risk of speed is (`NOTES.md`, "Blockchain: the game as programs, movement and
+combat"). `game/game.era` does in Era, on integers, what `sim/units.js` and `sim/nav.js` do in a tick (paths, steps,
+what blocks the way, targets, attacks and shots, damage to units and parts, death), the tick a rule that runs at every
+block and the orders a land's calls; every number it reads is the game's, generated into the state. Replayed on six
+situations recorded in the real game it gives the game's kills at the same ticks and positions within 0.0043 of a
+unit, and its walk grid is the game's cell for cell. The measurement ([`game/MEASURE.md`](game/MEASURE.md),
+`npm run chain:measure`) says the game's results need a rule's share of 10,000,000 a tick a block, which the
+interpreter holds at under one block a second with the price test's margin; without the margin one block a second of
+10 ticks holds every case measured: the WebAssembly engine of delivery 8 is needed before the game moves. A run counts
+its whole work by stated bounds and begins a unit's or a shot's tick only when its share holds it, so no land's order
+can stop the tick: a tick the share cannot hold goes on at the next block, and `setup` refuses a share too small for
+one run of its world. A genesis of version 2 may name the fuel of a block, of its rules and of a rule's share (`makeGenesis(...,
+{blockFuel, ruleFuel, ruleShare})`; absent, the chain's constants, so no genesis made before changed). `game/` reads
+the game only in its recording tools and its tests; nothing in `src/` imports it.
+
 ## The box (`src/`)
 
 | File | What it is |
@@ -108,7 +124,7 @@ agent gives its AI both.
 | `upgrade.js` | improving what exists: a new version marked `change` "same" (its cases run on both versions by every node in a closed store, compared case by case, cheaper in all) or "view" (the compiled code of everything a writing entry runs compared: only views may differ); placing it, and putting a rule's previous view back |
 | `rules.js` | a rule of all (chain version 2): who is active and the electorate of a vote, proposals of a rule or of the charter, ballots and their count, the start of every block (the active window, votes that end, rules that come into force, the rules that run by themselves), and the reads `ballots`, `active`, `charter` |
 | `validator.js` | `runValidator(node, signer, judge)`: the vote `judge(proposal)` returns, sent once for each proposal waiting for this validator (the only place an AI is plugged in); a judge that fails stops nothing; `voteFields`, `ballotFields`: a judge's vote or ballot checked before it is signed |
-| `chain.js` | the chain's constants (`CHAIN`: the block's fuel, an order's price, its allowances, its versions), the genesis and its seed programs (version 2: its day and its charter; `chainParams`: the lengths of time in blocks), orders and their signatures, running an order into its receipt, blocks and their hash |
+| `chain.js` | the chain's constants (`CHAIN`: the block's fuel, an order's price, its allowances, its versions), the genesis and its seed programs (version 2: its day, its charter and, when it names them, the fuel of a block, of its rules and of a rule's share; `chainParams`: the lengths of time in blocks and the fuel), orders and their signatures, running an order into its receipt, blocks and their hash |
 | `registry.js` | the registry of programs in the state: ids, names, installs, things (`thing.<name>`: in force, home only, retired), versions kept or retired (a replaced version is retired unless the install keeps it; a retire order retires a kept one), what a program of mine may reach (its owner's keys only; the chain's own keys under `~` no program reaches), the seed programs of the genesis (owned by `chain`), the chain's reason codes |
 | `state-store.js` | the state: one store with a digest kept up as keys change (buckets and a tree of SHA-256), and a journal that undoes a refused block |
 | `crypto.js` | participants: Ed25519 through WebCrypto behind one interface (fixed test keys from a seed); SHA-256 |
@@ -210,7 +226,23 @@ node blockchain/test/rules-record.mjs       # records the head of the scenario o
 node blockchain/test/faber-record.mjs       # records the head of the scenario of $FABER (faber-head.json), the same way
 node blockchain/test/review-record.mjs      # records the head of the scenario of review (review-head.json), the same way
 node blockchain/test/upgrade-record.mjs     # records the head of the scenario of improving what exists (upgrade-head.json), the same way
+node blockchain/game/record.mjs             # records the game's situations into test/game/ (a fixture there is never rewritten; --check)
+node blockchain/game/numbers.mjs --check    # game/numbers.json is what the game (sim/) gives now
+npm run chain:measure                       # the game's tick in Node, Chromium and Firefox: the tables of game/MEASURE.md (~1.5 min; --quick: Node only)
 ```
+
+The proof of delivery 7's first part is `test/game.test.js`: the numbers the programs read equal the game's (generated by
+`game/numbers.mjs`; the Era text holds none); the integer square root exact and cos and sin within 3e-8 of `sim/dmath.js`
+over wide sets of inputs; the six fixtures of `test/game/` (recorded from the real game by `game/record.mjs`, and still what
+the game gives) replayed on the programs: the same units alive at every snapshot, killed at the same tick by the same land,
+the same wall destroyed at the same tick, positions within 0.01 of a unit, the same last attacker of every unit, the same
+orders refused; the walk grid equal to the game's in every cell, at setup and after the wall falls; a unit obeying only its
+own land's orders; the recorded battle on three nodes of a chain whose genesis names the game's fuel, every block agreed,
+the rule voted in force; a tick of the 24-land start under 65,000 fuel (median) and 2,800,000 (worst); the fuel of every
+run at most its own count and the count at most the share, with every land ordering its units where they cannot go or
+far away during the recorded battles, on the chain's default share, at 10 ticks a block and on a share that cannot hold a
+whole tick (every run ends ok and carries the tick on), and a share too small for a world refused at setup; the genesis's
+fuel parameters and their defaults; the move order as an event (`game/move.era`).
 
 The proof of improving what exists (delivery `chain-upgrades`) is `test/upgrade.test.js`: the recorded scenario of
 `upgrade-scenario.js` on three nodes of a chain with $FABER and a second seed (`chain.board`), the invariant after every

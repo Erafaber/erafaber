@@ -157,17 +157,22 @@ export const reasonText = (r) => CHAIN_REASON_TEXT[r] || REASON_TEXT_V2[r] || ''
  * RULES.day by default: a test chain takes a short one) and opts.charter (the charter's text, required);
  * with the seed FABER (faber.js: the currency), which grants nothing (opts.grants is refused).
  */
-export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.day, charter = null, grants = null } = {}) {
+export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.day, charter = null, grants = null, blockFuel = CHAIN.blockFuel, ruleFuel = RULES.fuel, ruleShare = RULES.share } = {}) {
   const why = seedsShape(seeds);
   if (why) throw new Error('the genesis: ' + why);
   if (grants !== null) throw new Error('the genesis: a genesis grants nothing: proposals are free while the World is young');
+  const fuelGiven = blockFuel !== CHAIN.blockFuel || ruleFuel !== RULES.fuel || ruleShare !== RULES.share;
   if (chain === 1) {
+    if (fuelGiven) throw new Error('the genesis: the fuel of a block and of its rules are parameters of chain version 2 only');
     const g1 = Object.freeze({ author, blockFuel: CHAIN.blockFuel, chain: 1, era: CHAIN.era, name, seeds: Object.freeze([...seeds]) });
     const bad1 = faberShape(g1);
     if (bad1) throw new Error('the genesis: ' + bad1);
     return g1;
   }
-  const g = Object.freeze({ author, blockFuel: CHAIN.blockFuel, chain, charter, day, era: CHAIN.era, name, seeds: Object.freeze([...seeds]) });
+  // the fuel of a block, of the rules that run at every block and of each one (delivery 7: what the game needs) are
+  // written only when one of them is not the chain's constant, so every genesis made before keeps its text and hash
+  const fuel = fuelGiven ? { ruleFuel, ruleShare } : {};
+  const g = Object.freeze({ author, blockFuel, chain, charter, day, era: CHAIN.era, name, ...fuel, seeds: Object.freeze([...seeds]) });
   const bad = genesisShape(g);
   if (bad) throw new Error('the genesis: ' + bad);
   return g;
@@ -176,13 +181,33 @@ export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.d
 export function genesisShape(g) {
   const v2 = isRecord(g) && g.chain === 2;
   const fields = v2 ? ['author', 'blockFuel', 'chain', 'charter', 'day', 'era', 'name', 'seeds'] : ['author', 'blockFuel', 'chain', 'era', 'name', 'seeds'];
-  if (!isRecord(g) || !hasFields(g, fields)) return 'a genesis has ' + fields.join(', ');
-  if (!CHAIN.versions.includes(g.chain) || g.era !== CHAIN.era || g.blockFuel !== CHAIN.blockFuel || !isParticipant(g.author) || typeof g.name !== 'string') return 'a genesis of another version of the chain';
+  if (!isRecord(g) || !hasFields(g, fields, v2 ? ['ruleFuel', 'ruleShare'] : [])) return 'a genesis has ' + fields.join(', ');
+  if (!CHAIN.versions.includes(g.chain) || g.era !== CHAIN.era || (!v2 && g.blockFuel !== CHAIN.blockFuel) || !isParticipant(g.author) || typeof g.name !== 'string') return 'a genesis of another version of the chain';
   if (v2) {
     if (typeof g.day !== 'number' || g.day % 1 !== 0 || g.day < 1 || g.day > RULES.maxDay) return 'a genesis\'s day is a whole number of blocks from 1 to ' + RULES.maxDay;
     if (!isCharterText(g.charter)) return 'a genesis\'s charter is a text of 1 to ' + RULES.charter + ' characters, with no control character but newline and tab';
+    const why = fuelShape(g);
+    if (why) return why;
   }
   return seedsShape(g.seeds) || faberShape(g);
+}
+/** The largest fuel of a block a genesis may name (CHAIN.blockFuel is the smallest). */
+export const MAX_BLOCK_FUEL = 2147483647;
+/**
+ * The fuel parameters of a genesis of version 2: blockFuel from CHAIN.blockFuel (so an order the chain allows always
+ * fits a block: maxOrderFuel) to MAX_BLOCK_FUEL; ruleFuel and ruleShare both present or both absent (absent: RULES.fuel
+ * and RULES.share); a rule's share at most a run's budget (the box's limit, LIMITS_V2.fuel), the rules' fuel room for
+ * RULES.every shares and below the block's, the block's orders keeping at least CHAIN.blockFuel - RULES.fuel.
+ */
+function fuelShape(g) {
+  const whole = (x, lo, hi) => typeof x === 'number' && x % 1 === 0 && x >= lo && x <= hi;
+  if (!whole(g.blockFuel, CHAIN.blockFuel, MAX_BLOCK_FUEL)) return 'a genesis\'s blockFuel is a whole number from ' + CHAIN.blockFuel + ' to ' + MAX_BLOCK_FUEL;
+  if ((g.ruleFuel === undefined) !== (g.ruleShare === undefined)) return 'a genesis names ruleFuel and ruleShare together, or neither';
+  if (g.ruleFuel === undefined) return g.blockFuel === CHAIN.blockFuel ? '' : 'a genesis with another blockFuel names ruleFuel and ruleShare';
+  if (g.ruleFuel === RULES.fuel && g.ruleShare === RULES.share && g.blockFuel === CHAIN.blockFuel) return 'a genesis names ruleFuel and ruleShare only when the fuel is not the chain\'s constants';
+  if (!whole(g.ruleShare, 1, LIMITS_V2.fuel)) return 'a genesis\'s ruleShare is a whole number from 1 to ' + LIMITS_V2.fuel + ' (the budget of a run)';
+  if (!whole(g.ruleFuel, g.ruleShare * RULES.every, g.blockFuel - (CHAIN.blockFuel - RULES.fuel))) return 'a genesis\'s ruleFuel holds ' + RULES.every + ' shares and leaves a block\'s orders at least ' + (CHAIN.blockFuel - RULES.fuel);
+  return '';
 }
 export const genesisHash = (g) => hash(GENESIS_HEAD + canon(g));
 
@@ -196,7 +221,8 @@ export function chainParams(g) {
   const v2 = g.chain >= 2, day = v2 ? g.day : JUDGE.day;
   return Object.freeze({
     version: g.chain, rules: v2, day, window: RULES.activeDays * day, vote: RULES.voteDays * day, delay: RULES.delayDays * day,
-    orderFuel: v2 ? g.blockFuel - RULES.fuel : g.blockFuel,
+    orderFuel: v2 ? g.blockFuel - (g.ruleFuel === undefined ? RULES.fuel : g.ruleFuel) : g.blockFuel,
+    share: g.ruleShare === undefined ? RULES.share : g.ruleShare, // each rule that runs at every block (genesis parameter, delivery 7)
     faber: hasFaber(g), // the currency (faber.js)
   });
 }

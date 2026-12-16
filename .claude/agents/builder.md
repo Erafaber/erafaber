@@ -52,6 +52,10 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
   `chain-state` spent 121 of 128 min thinking for 6.5 min in tools. Settle open design questions
   from the contract and `docs/DESIGN.md`, write each answer in `NOTES.md` once, and move on; a
   question they do not settle goes into your report as a deviation, not into more deliberation.
+  `chain-game-move` again: 41.7 of 47.7 min thinking for 6 min in tools (its edits and tests
+  were lean). After reading, write the plan in one message before the first Edit: the files,
+  each file's changes, the test cases, the measurement's targets and stop rule. Then carry it
+  out; a settled point is not reopened, and a doubt that comes back is a line in the report.
   A tuning run in two engines (`--engines chromium,firefox`, 82 s in `chain-state`) is the
   final run's job, not the loop's. The final checks after your last code change are
   independent: start the full measurement and the scenario set in the same Bash call

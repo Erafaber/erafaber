@@ -220,6 +220,19 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     call that hit the Bash limit `[LIMIT]` and one that sleeps or polls `[POLL]`. The scenario
     writer's 7 `--only` runs (2m44s) and the reviewers' 16 min of thinking with 30 s of tools
     cost no repeated check.
+    The `chain-game-move` build (47.7 min wall, 6.0 in tools, 41.7 thinking, no full suite,
+    2 partial `node --test` runs, 13 s, Edit 52 s) kept every tool rule; its cost was thinking,
+    so the builder now writes its whole plan in one message before the first Edit. Its last
+    checks, the full `blockchain/game/measure.mjs` (94 s, #85) and `--only chain-box,chain-money
+    --engine chromium` (62 s, #106), ran in separate calls. Its verifiers, fixer and re-checker
+    reuse #84 (`node --test`, 33 s), #85 and #106 and rerun none of them unchanged; a fixer that
+    changes the game move reruns `measure.mjs` once, in one engine unless the fix is engine code.
+    Its verifiers did not all: the play tester reran the full `measure.mjs` (95 s) and the
+    fixer ran it four times (#71, #83, #104 with two at once; about 8 min where 1.5 would do),
+    so the play-tester and fixer roles now name `measure.mjs` beside `engines.mjs`. The fixer
+    spent 17.1 of 26.4 min in tools; the scenario writer one final four-scenario run (102 s).
+    `agent-times.mjs` now strips any mix of `(`, `time` and `timeout N` before a suite and
+    splits at a background `&`, so `time (timeout 590 npm run verify --only ...)` counts.
     Tests of logic that depends on time use simulated
     time (`test/lib/sim-*.js`); real time belongs to the verification scenarios that need a real
     network, browser or process.

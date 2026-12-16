@@ -354,6 +354,34 @@ Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is 
   checked against what orders run (its deciders see `replaces.acts`), and its views are then those orders see. **Nesting**: a
   canonical text nests at most 256 lists and records (`canon.js` DEPTH, checked on the text before it is parsed, so a block is data
   or not on every node alike, whatever its stack) and a case's state value at most 64 (the order's shape).
+- Delivery 7, first part (movement and combat; the risk of speed), settled (`NOTES.md`, "Blockchain: the game as programs,
+  movement and combat"; `blockchain/game/README.md`, `MEASURE.md`): **the scale**: integers only, positions and lengths in
+  1/10,000 of a world unit, health in 1/1,000, time in ticks whose every duration is the count the game's own float sequence
+  takes (`game/numbers.mjs`), cos and sin in 1/100,000,000 of thousandths of a degree, path costs in 1/1,000,000 of a cell;
+  every number of the game is data in the state (`game/num`, generated from `sim/`, tested equal), none in the programs;
+  against the recorded game: the same kills at the same ticks, positions within 0.01 (measured 0.0043), the walk grid equal
+  cell for cell. **A tick is a rule**: `chain.game` (`game/game.era`) is a seed of the game's genesis (its entries `setup`,
+  once, and `order`, a land's call: `caller()` must own the plot and every unit), and its version that runs at every block
+  is put in force by a vote of all; `game/cfg` n ticks a run. The fuel of a block, of the rules and of a rule's share are
+  parameters of a genesis of version 2 (`blockFuel`, `ruleFuel`, `ruleShare`; absent: the constants, so every genesis made
+  before keeps its hash), a share at most the box's limit of a call. **A run counts its whole work** by stated bounds
+  above what each piece spends (paths, the units' and the shots' ticks, a part destroyed, reading and writing the
+  state; `game/numbers.mjs` ERA and FUEL) and begins a unit's or a shot's tick only when its share holds it, so no
+  land's order can make the tick run out of fuel and stop the world: a tick the share cannot hold goes on at the next
+  block (`game/cfg` t counts whole ticks; at N ticks a block a run may end fewer), and `setup` refuses a share below
+  what one run of the world may need (the six recorded worlds 227,888 to 399,598; tested with long orders during the
+  recorded battles on 500,000, on 2,400,000 at 10 ticks a block and on 250,000). Paths take at most 80 % of the share
+  and what the rest of the run leaves (20 % of it at least); below the share a situation's searches need, its units
+  start later than the game's. **What the measurement says about row 8**: the
+  recorded situations give the game's results a tick a block only on a share of 10,000,000, which priced at the price
+  test's margin holds 0.38 (Firefox) to 0.68 blocks a second against the 10 the game needs; by the work measured, without
+  that margin, one block a second of 10 ticks holds every case in the three engines (the costliest orders included; 30
+  units a land ends 7 or 8 of its 10 ticks a block), and a tick a block does not hold 30 units a land or the costliest
+  orders, nor 10 units a land, `gate` or `busy` in Firefox. So, on the margin and on the families not yet
+  measured, the WebAssembly engine of delivery 8 is needed before the game moves (row 9), which should run at one block a
+  second of 10 ticks on a genesis that names its fuel; a path search built into the box would buy the most (about 95 times
+  a whole view run, at least 39 % of a moving tick's fuel, and it sets the share). Crafting, gathering, needs, building and
+  the market are the later parts of delivery 7.
 - Delivery 5, settled by the maintainer: a vote lasts at most three days (in blocks) and ends
   early once more than 2/3 of the active participants approved; the rule comes into force one
   day later. Built (`NOTES.md`, "Blockchain: a rule of all"; `blockchain/LANGUAGE.md`, "A rule of all";

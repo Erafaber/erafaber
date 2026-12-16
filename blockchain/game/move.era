@@ -1,0 +1,153 @@
+// move: the move order of Erafaber's game written as an event (blockchain/game/MEASURE.md, "Movement as an event"),
+// beside game.era and on its walk grid. A unit keeps where it left from, its path, the tick it left and the tick it
+// arrives; nothing is done for it at the ticks between. It costs fuel when it is ordered (its path, planned by
+// game.era's view path), when it arrives (the rule at every block finds it in move/a/<tick>) and when something asks
+// where it is (the view where). Same scale as game.era. Keys: move/cfg {n: ticks a block}, move/t the tick of the
+// last block, move/u/<plot> its units, move/a/<1,000,000,000,000 + tick> the units arriving at that tick.
+
+fn akey(t) { return join(["move/a/", 1000000000000 + t], ""); }
+fn ukey(p) { return join(["move/u/", p], ""); }
+// where u is at tick now: along its path, step a tick, from (x, z) at tick t0; w.v
+fn at(u, now, step, v) {
+  v[0] = u.x;
+  v[1] = u.z;
+  let left = (now - u.t0) * step;
+  let i = 0;
+  let pts = u.pts;
+  while left > 0 and i < len(pts) {
+    let dx = pts[i] - v[0];
+    let dz = pts[i + 1] - v[1];
+    let d = isqrt(dx * dx + dz * dz);
+    if d <= left { v[0] = pts[i]; v[1] = pts[i + 1]; left = left - d; i = i + 2; } else {
+      v[0] = v[0] + rdiv(dx * left, d);
+      v[1] = v[1] + rdiv(dz * left, d);
+      left = 0;
+    }
+  }
+}
+fn rdiv(a, b) {
+  if a >= 0 { return (a + b / 2) / b; }
+  return -((b / 2 - a) / b);
+}
+fn isqrt(n) {
+  if n < 2 { return n; }
+  let g = 1;
+  let t = n;
+  while t >= 100 { t = t / 100; g = g * 10; }
+  let x = g * ((t + 25) / 10 + 1);
+  let y = (x + n / x) / 2;
+  while y < x { x = y; y = (x + n / x) / 2; }
+  return x;
+}
+
+// the units of the game's world (game/u) taken into the event form, once
+entry fn setup(x) {
+  if read("move/cfg") != null { fail("set up already"); }
+  write("move/cfg", x.n);
+  write("move/t", x.tick);
+  let lands = read("game/lands");
+  for p in range(0, len(lands.o)) {
+    if lands.o[p] != "" {
+      let us = [];
+      for u in read(join(["game/u/", p], "")) { push(us, {id: u.id, k: u.k, p: p, pts: [], t0: x.tick, ta: x.tick, x: u.x, z: u.z}); }
+      write(ukey(p), us);
+    }
+  }
+  return 0;
+}
+
+// the rule at every block: the ticks of the block, and the units arriving in them
+fn main(x) {
+  if caller() != "chain" { fail("only the chain runs the rule"); }
+  let n = read("move/cfg");
+  if n == null { return null; }
+  let now = x.height * n;
+  write("move/t", now);
+  let last = akey(now);
+  let arrived = 0;
+  while true {
+    let ks = scan("move/a/", null, 1);
+    if len(ks) == 0 { break; }
+    let k = ks[0];
+    if compare(k, last) > 0 { break; }
+    let byPlot = {};
+    for e in read(k) {
+      let p = e[0];
+      let key = join([p], "");
+      if not has(byPlot, key) { byPlot[key] = read(ukey(p)); }
+      for u in byPlot[key] {
+        if u.id == e[1] and len(u.pts) > 0 and u.ta <= now {
+          u.x = u.pts[len(u.pts) - 2];
+          u.z = u.pts[len(u.pts) - 1];
+          u.pts = [];
+          u.t0 = u.ta;
+          arrived = arrived + 1;
+        }
+      }
+    }
+    for key2, us in byPlot { write(join(["move/u/", key2], ""), us); }
+    delete(k);
+  }
+  return arrived;
+}
+
+// a land's move order: {plot, units: [id], x, z}; each unit leaves from where it is at the tick of the last block
+entry fn order(x) {
+  let lands = read("game/lands");
+  let p = x.plot;
+  if p < 0 or p >= len(lands.o) or lands.o[p] == "" or caller() != lands.o[p] { fail("a unit obeys only its own land"); }
+  let now = read("move/t");
+  let num = read("game/num");
+  let us = read(ukey(p));
+  let v = [0, 0];
+  let byTick = {};
+  let ordered = 0;
+  for id in x.units {
+    let k = -1;
+    for i in range(0, len(us)) { if us[i].id == id { k = i; } }
+    if k < 0 { fail("not one of your units"); }
+    let u = us[k];
+    let step = num.units[u.k].step;
+    if step > 0 {
+      at(u, now, step, v);
+      let r = call("chain.game:path", {fx: v[0], fz: v[1], p: p, tx: x.x, tz: x.z});
+      let total = 0;
+      let px = v[0];
+      let pz = v[1];
+      let j = 0;
+      while j < len(r.pts) {
+        total = total + isqrt((r.pts[j] - px) * (r.pts[j] - px) + (r.pts[j + 1] - pz) * (r.pts[j + 1] - pz));
+        px = r.pts[j];
+        pz = r.pts[j + 1];
+        j = j + 2;
+      }
+      u.x = v[0];
+      u.z = v[1];
+      u.t0 = now;
+      u.pts = r.pts;
+      u.ta = now + (total + step - 1) / step;
+      let tkey = akey(u.ta);
+      if not has(byTick, tkey) { byTick[tkey] = []; }
+      push(byTick[tkey], [p, u.id]);
+      ordered = ordered + 1;
+    }
+  }
+  for tk, list2 in byTick {
+    let have = [];
+    let there = scan(tk, null, 1);
+    if len(there) > 0 { if there[0] == tk { have = read(tk); } }
+    for e in list2 { push(have, e); }
+    write(tk, have);
+  }
+  write(ukey(p), us);
+  return ordered;
+}
+
+// where a unit of a land is now: [x, z]
+view fn where(x) {
+  let now = read("move/t");
+  let num = read("game/num");
+  let v = [0, 0];
+  for u in read(ukey(x.plot)) { if u.id == x.id { at(u, now, num.units[u.k].step, v); } }
+  return v;
+}

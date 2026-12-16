@@ -1037,3 +1037,54 @@ first entry. The test World keeps this fault until then.
   `fuel += text` comes before the bound tests, so cases of about 8.3 million characters refused 352 charge about 8.3 million; the
   order still fits `maxOrderFuel()` (its call term dominates), but CONTRACT.md's 1,960,680 and the comment are wrong for it. Fix:
   charge at most `UPGRADE.text + 1` characters on an over-bound refusal, and assert an over-bound receipt under `maxOrderFuel()`.
+- **A path search of the game's programs is confined to a window (`blockchain/game/game.era` findPath).** The box of the start
+  and goal cells grown by 24 cells: a detour wider than 12 units is not found (the best partial path instead), and an unreachable
+  goal expands the window, not the game's 40,000 cells, so the tick's expansion budget may run other searches than the game's. Not
+  seen in the recorded situations. Fix: grow the window and search again when the best cell lies on its edge, or keep world-sized
+  search lists across runs once the box can (a built-in search would end it).
+- **Anyone may run the game's setup first (`blockchain/game/game.era` setup).** It refuses only a second setup; on a real chain the
+  world must be written by the genesis (a genesis step of delivery 9). Fix: seed the state in the genesis, or restrict setup to a
+  key the genesis names.
+- **The event form of movement is the move order only and never plans again (`blockchain/game/move.era`).** Its arrival is the end
+  of the path (the game stops within 0.3), a part built after an order does not stop the walk, and a re-ordered unit's old arrival
+  key stays until its tick (it is skipped). It exists for the measurement; a game on events would need these and combat per tick.
+- **Firefox's clock in a worker counts whole milliseconds (`blockchain/game/measure.mjs`).** Its medians in MEASURE.md are whole
+  numbers; the means and the ns a unit (sums) are what compare. Fix: time several blocks together in Firefox, or give the tables means.
+- **A land's units are one key (`blockchain/game/game.era` save).** A land of 30 rewrites about 9,000 characters whenever one of
+  its units moves; partial writes (MEASURE.md, "What would buy the most") or a key a moving unit would cut it.
+- **The "95 times" of a path search is a whole view run (`blockchain/game/MEASURE.md`, `CONTRACT.md` delivery 7).** The mean
+  of the view `path` (0.36 ms) includes each run's fixed cost (about 0.10 ms: `ctx`, its lists, three reads), and 78 of the 120
+  pairs are straight lines; on the searched pairs the search alone is nearer 70 times the game's. Fix: time many searches inside
+  one run (or subtract a trivial path's run) and restate the ratio, which ranks the first of "What would buy the most".
+- **How an AI gives a unit an order is not written down (`blockchain/game/README.md`).** The order shapes, coordinates in
+  1/10,000, the plot numbering, a land's units under `game/u/<plot>` (id, x, z, hp, s, o), the setup, proposal and ballot before
+  the rule runs from block 4 (`chain-game.js`), and what a refusal 214 means are only in `game.era` and `situations.mjs`; the
+  reason of a refused order is not on the chain. Fix: a short "Giving an order" section with a worked example, and a view that
+  returns why an order would be refused.
+- **The path bounds are stated above what a search spends (`blockchain/game/numbers.mjs` ERA).** On the costliest orders a run
+  counts 8 million of path work and spends about 6.8; on a smaller share the cut comes sooner than the fuel would. A unit whose
+  search window costs more than a run's path work (a world-wide window, about 442,000 at 3 a cell, against 400,000 on the
+  chain's default share) is never searched and walks to its nearest free point. Fix: fit the bounds closer (tested by the
+  same check), and make the window of an unpaid search smaller instead of skipping it.
+- **A run's count is well above its fuel (`blockchain/game/numbers.mjs` FUEL, `game.era` itemMax).** A run spends at most 0.70
+  of what it counts (an idle unit's tick 289 fuel against 1,097 counted), and the margin of one item (`itemMax`, up to about
+  230,000 in the `gate` world, mostly a part destroyed counted at its worst) is kept before every tick's paths: on the
+  default share `busy` ends 8 of 300 runs mid-tick, 30 settlers a land at 10 ticks a block ends 7 or 8 of them, and the
+  shares below 10,000,000 give the paths less than their fuel would. Fix: fit the per-piece bounds closer with the same
+  item probe (each unit's and shot's tick run alone against its count), and bound a destroy by the part's own shapes (its
+  land's shapes that meet its rect, kept at setup) rather than the world's worst.
+- **The fuel bounds are measured, not proven (`blockchain/game/numbers.mjs` ERA, FUEL).** Each stated bound was fitted on
+  the recorded situations and the stress orders (a unit's tick at most 0.66 of its count, a part destroyed 0.42) and every
+  run is checked against its count in `game.test.js`; a branch of the code no situation reaches (a land with hundreds of
+  parts, a station that heals and traps, a long chase through gates) is not measured. Fix: a test that drives every branch
+  of a unit's and a shot's tick with the largest sizes `game/lim` allows and checks each item against its own bound.
+- **A tick split across blocks takes the orders given between its parts (`blockchain/game/game.era` tick).** When a share
+  cannot hold a whole tick, the units not yet ticked act on orders given before the next block, and a unit killed in the
+  first part stays in the state (dead, skipped) until the tick ends, so `order` accepts it. Deterministic, and listed in
+  the README; the game has no such case. Fix: queue orders given while `game/cfg` ph is not 0 and apply them when the
+  tick ends, and refuse a dead unit in `order`.
+- **The game's setup trusts its input (`blockchain/game/game.era` setup).** `game/cfg` sh, the stated bounds (`num.fuel`, `num.nav`)
+  and `n` come from whoever calls setup, which checks only that the share is at least 1. A setup naming a share above the chain's
+  real rule share, bounds of 0 or n = 0 would stop the world for good. Fix with the entry above ("Anyone may run the game's setup
+  first"): seed the state in the genesis (delivery 9), or check `x.num` against the generated numbers and the share against the
+  chain's parameters. Found by the second re-check, 2026-12-16.

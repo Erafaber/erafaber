@@ -18,8 +18,8 @@ import { ENGINE_ENV } from './lib/check.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SELF = fileURLToPath(import.meta.url);
 const ENGINES = ['chromium', 'firefox'];
-const ORDER = ['economy', 'production', 'building', 'combat', 'market', 'determinism', 'chain', 'chain-box', 'chain-money', 'chain-agent', 'live', 'browser', 'site', 'helper', 'relay', 'cloud', 'world', 'one-world', 'ai-world'];
-const TIMEOUT_S = { browser: 120, live: 90, chain: 150, 'chain-box': 360, 'chain-agent': 120, site: 300, helper: 180, relay: 240, cloud: 240, world: 300, 'one-world': 420, 'ai-world': 420 };   // per scenario; everything else gets 90 s
+const ORDER = ['economy', 'production', 'building', 'combat', 'market', 'determinism', 'chain', 'chain-box', 'chain-money', 'chain-game', 'chain-agent', 'live', 'browser', 'site', 'helper', 'relay', 'cloud', 'world', 'one-world', 'ai-world'];
+const TIMEOUT_S = { browser: 120, live: 90, chain: 150, 'chain-box': 360, 'chain-agent': 120, 'chain-game': 120, site: 300, helper: 180, relay: 240, cloud: 240, world: 300, 'one-world': 420, 'ai-world': 420 };   // per scenario; everything else gets 90 s
 const BROWSER_ONLY = ['browser', 'site', 'helper', 'ai-world'];   // skipped by --no-browser
 // What may run together, measured on the maintainer's machine (12 cores, 24 threads; NOTES.md "The
 // verification suite in parallel"). A HEAVY scenario's browsers keep about 11.5 of the 24 threads busy
@@ -35,7 +35,7 @@ const HEAVY = ['browser', 'site', 'helper', 'relay', 'cloud', 'world', 'one-worl
 const ALONE = ['site'];
 // Seconds a scenario takes alone (measured): with several jobs the longest start first, so the
 // suite's wall time is close to its heavy scenarios' time divided by the jobs.
-const EXPECTED_S = { 'ai-world': 240, 'one-world': 215, world: 209, cloud: 172, site: 155, relay: 130, helper: 50, browser: 37, 'chain-box': 95, chain: 27, 'chain-money': 8, 'chain-agent': 12, determinism: 6 };
+const EXPECTED_S = { 'ai-world': 240, 'one-world': 215, world: 209, cloud: 172, site: 155, relay: 130, helper: 50, browser: 37, 'chain-box': 95, chain: 27, 'chain-money': 8, 'chain-game': 22, 'chain-agent': 12, determinism: 6 };
 // Scenarios that hold the same resource never run at the same time: the AI helper's fixed ports
 // (127.0.0.1:47800-47809, helper/link.js DEFAULT_PORTS) are filled by `helper` (helpers and impostors)
 // and scanned by the pages of `site` (its "Connect my AI" checks).

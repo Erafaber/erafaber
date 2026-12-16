@@ -3900,3 +3900,115 @@ and a rule's author are kept on chains with $FABER only; a rule's or seed's vers
 (the task): a scene description and the bridge to Three.js; what limits one person holding many keys; the block author's power over
 a draw. The verification suite's scenarios `chain-box`, `chain-money` and `chain-agent` read the old measure of `young` (the free
 $FABER in existence), the old faber head and the demo's old line: they need the scenario writer.
+
+## Blockchain: the game as programs, movement and combat (`blockchain/game/`, `blockchain/src/chain.js`, `rules.js`; delivery `chain-game-move`, 2026-12-16)
+
+Delivery 7 of `blockchain/CONTRACT.md`, first part: movement and combat of today's game written in Era, compared with the
+recorded game, and the time of a block with 24 lands measured in Node, Chromium and Firefox. New: `blockchain/game/`
+(`game.era`, `move.era`, `numbers.mjs` and `numbers.json`, `load.js`, `chain-game.js`, `situations.mjs`, `record.mjs`,
+`measure.mjs`, `measure-core.js`, `measure-worker.js`, `README.md`, `MEASURE.md`), `blockchain/test/game.test.js` and its
+fixtures `blockchain/test/game/*.json`, `npm run chain:measure`. The game is not changed; `src/` imports nothing of `game/`,
+and `game/` reads `sim/` only in `numbers.mjs`, `situations.mjs`, `record.mjs`, `measure.mjs` and the test.
+
+Decisions:
+- **The scale** (`game/README.md`, the table): positions 1/10,000 of a unit (the square of the world's diagonal, 7.4e12,
+  stays below 2^53; 1/1,000 would drift visibly over hundreds of steps), health 1/1,000, cos and sin 1/100,000,000 of
+  thousandths of a degree (a Taylor series in integers; the setup computes them, as building will), path costs 1/1,000,000 of
+  a cell with f = 1000 g + 1001 h (the game's W 1.001 exactly). Squared comparisons wherever the game compares a distance;
+  `isqrt` (Newton from above a power of ten) once a step, a moving target's sub-step, a line of sight's length.
+- **Time is the game's own float sequence.** The game lowers timers by 0.1 s floats: a cooldown of 1.0 s fires every 11 ticks,
+  not 10 (0.1 subtracted ten times leaves 1.4e-16); repath 1 s is 11 ticks, retaliate 5 s 51, stuck 3 s 30 (a count up: thirty
+  0.1 s floats already exceed 3). `numbers.mjs`
+  counts the ticks each duration takes in the game's exact sequence (countDown, countUp), and a shot's life in sub-steps by
+  weapon and target the same way, so the integers fire, give up and expire on the game's ticks. Timers stop at 0 (the game's go
+  negative): only <= 0 and > 0 are ever asked, and an idle unit's record then stays the same, so it is not written.
+- **Numbers are data.** `numbers.mjs` imports `sim/rules.js` and `sim/config.js` and reads the constants that `units.js`,
+  `nav.js` and `world.js` keep private from their source, each by a pattern that must match (and agree) or it throws; every
+  conversion must be exact in the scale or it throws. `setup` writes the record into `game/num`; the test checks it equals
+  what the game gives and that `game.era` writes none of the game's numbers. The Era version's own numbers (a tile of 48 cells,
+  8 cells an integer, the search window of 24 cells) are in it too, marked as such.
+- **State layout for cost.** One key a land for its units (a run reads 24 lands, not 720 units: fewer reads, 24 leaves for the
+  digest), written only when a unit of it changed (13 fields compared before and after its tick); the walk grid in 3,072 tiles of
+  6 integers (8 cells of 5 bits each: 0 free, 1 solid, 2 + plot a gate of that plot), a cell read with two divisions and no new
+  value (slicing a string makes one, and a run never gives memory back); each plot's parts and stations with the game's 2x2
+  solid index. **Every key exists from setup on and none is deleted**: Era faults on comparing a list or a record with null, so
+  "absent" is never asked of one (`game/ready` is the integer that says the world is set up); empty lists stand for null paths
+  and goals.
+- **The game's algorithms, not new ones**: the same A* (octile heuristic, the same binary heap and neighbour order, no corner
+  cutting, the best cell when the goal cannot be reached, 16 searches a tick within 40,000 expansions), the same smoothing and
+  line test (an integer cell traversal: the corner case is an exact tie), the same nearest free cell, rasterizing (a cell whose
+  centre is inside the shape grown by 0.3, else the cell it stands in), the unit loop in creation order, the shots loop after it.
+  The one change: **a search is confined to the box of its start and goal cells grown by 24 cells**, so its arrays are a window
+  (a world-sized set of four lists costs 295,000 fuel to make), at the price of detours wider than 12 units and of the work an
+  unreachable goal costs (the window, not 40,000 cells). Not seen in the fixtures; listed in `game/README.md`.
+- **The whole run counted, not its paths only** (found in review, twice: first one land's order to a point its units cannot
+  reach made a search cost 4 to more than 10 million fuel; bounding the paths alone to 80 % of the share left the rest
+  unbounded: in the `ballista` battle on the default share the other work of a tick reached 403,784, ordinary long orders
+  pushed the run past 500,000, and from block 98 the rule ran out of fuel, changed nothing, and every later block did the
+  same: the world stood still for good). The box gives no way to read the fuel left, and adding one to the box was not this
+  delivery's to do, so `game.era` counts its own work (`w.f`) by stated bounds above what each piece spends (`numbers.mjs`
+  ERA for the paths, FUEL for the rest: reading the state, a unit's tick and its pieces, a shot's tick and its sub-steps, a
+  part destroyed, writing back, kept apart as `w.res`), charged where the work is done, by its size. Counting rather than
+  reading the fuel left also keeps the game's behaviour independent of the price list. The rules:
+  - an item at a time: a unit's or a shot's tick begins only when the count, the writing back and the most that item may
+    count (`unitMax` from its kind and weapon, `itemMax` the world's worst, from `game/lim`, the largest sizes `setup` finds)
+    are within the share; otherwise the run stops and the next carries the tick on (`game/cfg` ph, i; `game/at` where each
+    unit stood when the tick began, so `fo` and `at` are the tick's own; the dead stay in the state until the tick ends, so
+    the order of `w.all` is the same in every part). `game/cfg` t counts whole ticks; a run's result says how many it ended
+    (`ok`). Chosen over a fixed bound of a tick (derived from the stated bounds: two lines of fire of 52 steps for each of 73 units already pass 500,000)
+    and over doing fewer ticks only (a single tick may not fit). Consequence, listed in README: orders between the parts of
+    a split tick act in it.
+  - paths take at most `nav.pathPart` (80) of 100 of the share and only what is left once the count, the writing back, the
+    last whole tick's counted work (`game/cfg` wk) for each tick still to come and one item's margin are kept, but at least
+    `nav.pathMin` (20) of 100 of the share a run (without it, 10 ticks a block on 500,000 never searched); each search holds
+    room for its unit's walk in the same tick (without it, `busy` on 500,000 split 13 of 200 ticks, with it 8). The nearest
+    free point (a ring of cells at a time), the first line of sight and the smoothing are paid before they are looked at.
+  - `setup` refuses a share below what one run may need at the most (every unit with a whole path of `nav.keep` 16 waypoints,
+    every shot that can fly at once, a tick begun, the costliest item), with that number: above it every run ends at least
+    one item or the paths of a new tick. The six recorded worlds need 227,888 to 399,598; 10 settlers a land 625,668.
+  - the walk of a tick is cut at `lim.wi` steps (a step of the fastest unit crosses at most step / cell + 1 waypoints, and 4
+    more: the bound holds by construction, never reached in the fixtures).
+  The bounds were fitted by measuring each item alone against its count (a unit's tick at most 0.66 of its count, a shot's
+  0.48, a part destroyed 0.42, the state read 0.64 and written 0.50) and are tested on every run of the replays and the stress
+  cases (fuel at most the count, the count at most the share). The count is well above the fuel (a run at most 0.70 of it),
+  so on a tight share a run does less than it could (`BACKLOG.md`). On 10,000,000 the replays are unchanged (the game's
+  results); below it the paths get less than before (MEASURE.md's share table), and (c) 30 a land at 10 ticks a block ends 7
+  or 8 ticks a block.
+- **A destroyed part or station** leaves its plot's lists (and the solid index is made again), and the cells of its box grown by
+  0.3 and a cell are cleared and rasterized again from the solid parts and stations of the plot and the nodes near it, kept
+  with its parts by `setup` (`game/b/<plot>` nd: the nodes whose box meets a rect a destroy of that plot can clear; nodes never
+  change in this part), each shape's raster clipped to the rect and passed over when it misses it: the grid stays the game's
+  (tested after the wall of `ballista` falls), and the tick the wall falls costs 118,806 fuel, not 403,784 (every node of the
+  world read and put again). Parts that rested on it stay: support is building's.
+- **A tick is a rule.** `game.era` is a seed of the game's genesis (`chain.game`: `setup` once, `order` a land's call, `path` and
+  `math` views); a vote of all puts the version that runs at every block in force (`chain-game.js`: the same text and a line,
+  so a new id), as a rule of all comes in; `main` refuses any caller but the chain. An order is valid only when `caller()` owns
+  the plot and every unit named is the plot's (`fail` 214 otherwise; tested in the box and in a block's receipt).
+- **Genesis parameters for fuel (point 7).** `makeGenesis(..., {blockFuel, ruleFuel, ruleShare})` on chain version 2: written
+  in the genesis only when one differs from the constants (so every genesis and recorded head is unchanged: the tests of
+  deliveries 3 to 6 pass as they were); `blockFuel` from `CHAIN.blockFuel` up (an order the chain allows always fits),
+  `ruleShare` at most the box's limit of a call (a run's budget cannot exceed it), `ruleFuel` room for 8 shares and leaving
+  the orders at least 16,000,000. `chainParams` gives `share` and `orderFuel` from them; `blockStart` runs each rule with
+  `params.share`. The test chain of the game names a block of 100,000,000, rules of 80,000,000, a share of 10,000,000.
+- **The reference** (`situations.mjs`, `record.mjs`): the real game headless, needs kept full (the recording throws if a unit
+  ever looks after one), the economy given what a step needs (stock poked, nodes removed under walls); six situations; fixtures
+  of orders, snapshots ([id, x, z, hp, state, order, last attacker]), kills and destructions, never rewritten by the tool, and the
+  test checks they are still what the game gives. Replays: kills and destructions equal (tick, unit, land), positions within
+  0.01 (measured at most 0.0043, the rounding of steps), health within 1/1,000, the same last attacker, the same refused orders;
+  the one difference of state is "hauling" (the game, goods carried home) against "walking". A ballista never reaches another
+  land's wall (range 12, wild strip 12), so the walls fall to archers' shots and the ballista shoots units.
+- **Movement as an event** (`move.era`, the move order only, for the measurement): a unit keeps where it left, its path (from
+  `game.era`'s view, called), the tick it leaves and the tick it reaches the end of its path; arrivals are keys
+  `move/a/<10^12 + tick>` found by a scan of one key; the rule writes `move/t` each block (the only work of a block nobody arrives
+  in, under 400 fuel). Its arrival is the end of the path, not within 0.3, and it never plans again.
+- **The measurement** (`MEASURE.md`): `GameWorld` runs the rule with `blockStart`'s options on the chain's state store and times
+  the box's run, applying the writes and the digest apart; a case on a node of the chain checks it (a block authored: within 1
+  ms in Node and Chromium, 1.2 in Firefox, the block's hash and signature). Lands order their idle units at every block (timed apart). Fuel is equal in the three engines. Quick experiments, fuel
+  only, not kept as tools: a save that writes every land (I/O 504 fuel a unit), every search done twice (searches at least 39 %),
+  the game's own JavaScript search on the same pairs (3.8 microseconds). Measured too: the recorded situations replayed, the
+  costliest orders (settlers sent where they cannot go, by one land and by every land), and the share each replay needs to give
+  the game's results. The verdict: delivery 8 is needed before row 9 (the game's results need a share of 10,000,000, under one
+  block a second at the price test's margin).
+
+Not done (the task): crafting, gathering, needs, building, the market (the later parts of delivery 7); a path search in the box
+and partial writes are proposals for later deliveries; nothing of `sim/`, `client/`, `server/`, `helper/`, `cloud/` changed.

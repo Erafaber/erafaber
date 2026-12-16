@@ -351,7 +351,7 @@ export function blockStart(state, registry, params, h) {
   for (const name of everyOf(state)) {
     const f = registry.find(fullName(SEED_OWNER, name), null, 0, SEED_OWNER, true); // acting (registry.find): a view change never changes what a rule writes
     const r = run(f.program, canon({ height: h }), {
-      version: 2, fuel: RULES.share, memory: LIMITS_V2.memory,
+      version: 2, fuel: params.share === undefined ? RULES.share : params.share, memory: LIMITS_V2.memory,
       store: { get: (k) => state.get(k), scan: (p, a, n, b) => state.scan(p, a, n, b) },
       reach: f.reach, programs: registry.resolver(SEED_OWNER, true), signer: SEED_OWNER, caller: SEED_OWNER, owner: f.owner,
       name: f.as, entry: 'main', hidden: HIDDEN,

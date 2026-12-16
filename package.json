@@ -13,6 +13,7 @@
     "test:chain": "node --test --test-timeout=120000 \"blockchain/test/*.test.js\"",
     "chain:agent": "node blockchain/agent/index.js",
     "chain:demo": "node blockchain/agent/demo.js",
+    "chain:measure": "node blockchain/game/measure.mjs",
     "test:all": "npm test && npm run test:chain && npm run test:real",
     "verify": "node scripts/verify/run.mjs",
     "build:site": "node scripts/build-site.mjs",

@@ -1,0 +1,287 @@
+{
+ "aggro": 80000,
+ "atk": [
+  {
+   "cd": 10,
+   "dmg": 4000,
+   "lf": {},
+   "rng": 12000,
+   "spd": 0,
+   "stp": 0,
+   "vs": 1000
+  },
+  {
+   "cd": 11,
+   "dmg": 14000,
+   "lf": {
+    "settler": 47,
+    "animal": 50,
+    "ballista": 40,
+    "thing": 40
+   },
+   "rng": 90000,
+   "spd": 20000,
+   "stp": 8,
+   "vs": 500
+  },
+  {
+   "cd": 14,
+   "dmg": 24000,
+   "lf": {
+    "settler": 58,
+    "animal": 61,
+    "ballista": 51,
+    "thing": 51
+   },
+   "rng": 110000,
+   "spd": 26000,
+   "stp": 11,
+   "vs": 500
+  },
+  {
+   "cd": 9,
+   "dmg": 8000,
+   "lf": {},
+   "rng": 12000,
+   "spd": 0,
+   "stp": 0,
+   "vs": 1000
+  },
+  {
+   "cd": 20,
+   "dmg": 30000,
+   "lf": {
+    "settler": 63,
+    "animal": 66,
+    "ballista": 56,
+    "thing": 56
+   },
+   "rng": 120000,
+   "spd": 26000,
+   "stp": 11,
+   "vs": 1000
+  }
+ ],
+ "ballistaExtra": 10000,
+ "fuel": {
+  "run": 12000,
+  "save": 3000,
+  "plot": 300,
+  "unit": 400,
+  "unitW": 400,
+  "point": 12,
+  "shot": 400,
+  "shotW": 400,
+  "pq": 60,
+  "at": 30,
+  "tick": 2000,
+  "tickU": 120,
+  "uTick": 600,
+  "combat": 200,
+  "move": 300,
+  "strike": 250,
+  "resolve": 150,
+  "hit": 150,
+  "fire": 400,
+  "walk": 500,
+  "foeFix": 60,
+  "foe": 40,
+  "stn": 150,
+  "rayFix": 300,
+  "ray": 120,
+  "solid": 100,
+  "solidIx": 150,
+  "blk": 400,
+  "blkPart": 300,
+  "blkIx": 8,
+  "blkW": 300,
+  "blkWPart": 300,
+  "blkWIx": 6,
+  "blkNd": 60,
+  "tile": 250,
+  "tileW": 250,
+  "shotT": 600,
+  "shotScan": 40,
+  "sub": 400,
+  "dst": 3000,
+  "dPart": 300,
+  "dIx": 40,
+  "dCell": 20,
+  "cell": 150,
+  "node": 60,
+  "rfix": 300,
+  "rcell": 150,
+  "ev": 150
+ },
+ "maxUnits": 12,
+ "nav": {
+  "allocFuel": 3,
+  "budget": 40000,
+  "cap": 4000,
+  "cell": 5000,
+  "cellFuel": 1200,
+  "cells": 384,
+  "d2": 414214,
+  "diag": 1414214,
+  "freeFuel": 60,
+  "inflate": 3000,
+  "keep": 16,
+  "margin": 24,
+  "max": 40000,
+  "pathMin": 20,
+  "pathPart": 80,
+  "perTick": 16,
+  "searchFuel": 25000,
+  "stepFuel": 100,
+  "row": 8,
+  "tiles": 3072,
+  "unit": 1000000,
+  "w": 1001
+ },
+ "near": {
+  "deliver": 13000,
+  "guard": 4000,
+  "guardAt": 6000,
+  "move": 3000,
+  "reach": 15000
+ },
+ "regen": 100,
+ "repath": 11,
+ "retaliate": 51,
+ "scale": {
+  "pos": 10000,
+  "hp": 1000,
+  "trig": 100000000,
+  "cost": 1000000
+ },
+ "shot": {
+  "pad": 1000,
+  "step": 2500
+ },
+ "slack": 7500,
+ "solid": {
+  "cells": 12,
+  "grid": 20000,
+  "maxY": 16000,
+  "minY": 2500
+ },
+ "stations": {
+  "workbench": {
+   "hl": [],
+   "hp": 120000,
+   "so": true,
+   "sx": 20000,
+   "sz": 10000,
+   "tr": []
+  },
+  "kiln": {
+   "hl": [],
+   "hp": 200000,
+   "so": true,
+   "sx": 20000,
+   "sz": 20000,
+   "tr": []
+  },
+  "furnace": {
+   "hl": [],
+   "hp": 260000,
+   "so": true,
+   "sx": 20000,
+   "sz": 20000,
+   "tr": []
+  },
+  "crate": {
+   "hl": [],
+   "hp": 80000,
+   "so": true,
+   "sx": 15000,
+   "sz": 15000,
+   "tr": []
+  },
+  "bed": {
+   "hl": [],
+   "hp": 60000,
+   "so": true,
+   "sx": 10000,
+   "sz": 20000,
+   "tr": []
+  },
+  "campfire": {
+   "hl": [
+    30000,
+    300
+   ],
+   "hp": 60000,
+   "so": true,
+   "sx": 10000,
+   "sz": 10000,
+   "tr": []
+  },
+  "spike_trap": {
+   "hl": [],
+   "hp": 40000,
+   "so": false,
+   "sx": 10000,
+   "sz": 10000,
+   "tr": [
+    20000,
+    20
+   ]
+  },
+  "sign": {
+   "hl": [],
+   "hp": 30000,
+   "so": true,
+   "sx": 2000,
+   "sz": 10000,
+   "tr": []
+  },
+  "well": {
+   "hl": [],
+   "hp": 180000,
+   "so": true,
+   "sx": 14000,
+   "sz": 14000,
+   "tr": []
+  }
+ },
+ "stuck": 30,
+ "tick": {
+  "hz": 10
+ },
+ "units": {
+  "settler": {
+   "atk": -1,
+   "carry": 10,
+   "hit": 4500,
+   "hp": 60000,
+   "r": 3000,
+   "step": 3500
+  },
+  "animal": {
+   "atk": 3,
+   "carry": 0,
+   "hit": 4500,
+   "hp": 45000,
+   "r": 3000,
+   "step": 5000
+  },
+  "ballista": {
+   "atk": 4,
+   "carry": 0,
+   "hit": 7500,
+   "hp": 150000,
+   "r": 6000,
+   "step": 0
+  }
+ },
+ "world": {
+  "crater": 12,
+  "grid": 5,
+  "plot": 240000,
+  "plots": 25,
+  "size": 1920000,
+  "step": 360000,
+  "wild": 120000
+ }
+}
