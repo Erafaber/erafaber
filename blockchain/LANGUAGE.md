@@ -115,7 +115,7 @@ signOrder(signer, genesisHash, seq, fields) (src/chain.js), seq its next, from 1
     install  {kind: "install", name, size: "mine", era: 2, source, reach?, keep?: true}     a program of mine
     retire   {kind: "retire", name, version: N}       a kept version of the signer's, for ever
     call     {kind: "call", program: "<owner>.<name>", id?, entry?, input: "<JSON text>", allow?}
-    enrol    {kind: "enrol", on: true | false}        become (or stop being) an eligible validator
+    enrol    {kind: "enrol", on: true | false}        become (or stop being) an eligible validator ($FABER: below)
     delegate {kind: "delegate", key, consent}   revoke {kind: "revoke"}               (votes, below)
     propose  {kind: "propose", name, era: 2, source, reach?, numbers?, depends?}       (a new thing, below)
     vote     {kind: "vote", proposal: N, verdict, numbers?, missing?, for?}   replace {kind: "replace", proposal: N}
@@ -177,3 +177,24 @@ for the new version to read. every: true, the chain calls it at the start of eve
 the order of names: entry main, input {height}, signer() and caller() "chain" (no one signs as chain: check
 signer() == "chain"), 500,000 fuel; a run not ok changes nothing, and the block's `rules` lists each ending. A
 node answers active(pub?), activeList(), ballots(pub) (what you have to answer), ballot(N, pub), charter(), rules().
+$FABER, the game's one currency (worth nothing outside it), on a chain whose genesis lists the seed FABER (src/faber.js;
+makeGenesis(..., {chain: 2, day, charter, grants?: [{to, amount}]}): free $FABER given at block 0). You hold FREE (it moves
+and pays), LOCKED and a DEPOSIT. When your first order is in a block (whatever its receipt) the chain creates your starting
+amount, 100, LOCKED, before that order runs: it can only go into your deposit, never be transferred, spent or taken by an
+allowance; it becomes free all at once after 10 valid votes of yours counted in concluded judgements. SO YOUR FIRST
+PROPOSAL NEEDS FREE $FABER EARNED BY JUDGING OR RECEIVED FROM ANOTHER.
+    deposit  {kind: "deposit", amount, from: "free" | "locked"}   into your deposit; it enrols you once it reaches 100
+    withdraw {kind: "withdraw", amount}   asked back: paid at the start of the block 7 days later, what is left then
+transfer: a call of chain.faber, entry transfer, input {to, amount}: your free $FABER to a participant; a program takes yours
+by {to, amount, from: signer()} within allow [{program: "chain.faber", thing: "$FABER", amount}]. node.balance(pub) {free,
+locked, deposit, depositLocked, withdrawing, due, weight, earned, judged, freed, toFree}, node.supply(), node.amounts(); any
+program may read faber/<free|locked|deposit|dlocked|out|due>/<key> (view chain.faber:balance {holder}); only chain.faber writes.
+THE DRAW: your weight is your deposit less what you asked back, at most 1,000, none below 100; each seat's chance is k x your
+weight / all the weight (more keys buy nothing; at a k-th of all of it you sit for sure). enrol {on: false} leaves the draw,
+the deposit kept; on again needs 100 in deposit (339). A NEW THING COSTS 10 A SEAT DRAWN (30; 20 for a jury of two; nothing at
+home) of your free $FABER, destroyed (336 if short); each valid vote counted in its judgement (a late one of its deciding block
+too) creates 10, free, for the seat's participant, never its delegated key; a silent or replaced seat earns nothing. A vote
+of all costs 30; ballots earn nothing. propose {kind: "propose", size: "amounts", amounts: {ceiling, deposit, judgements, seat,
+start, vote, waitDays}} replaces them as a rule; a judgement pays by the amounts of its proposal's block. Refused: 335 a write
+reach that could reach faber/, 334 the names faber and amounts, 336 not enough, 337 more than the deposit, 338 a withdrawal
+waits already, 339 a deposit below 100.

@@ -9,8 +9,9 @@
 // the chain's signature cases (signature-cases.js: every engine must give the chain's answer) and its
 // 1,000 blocks (chain-scenario.js, in a worker in the browsers) and the scenario of proposals and
 // validators (judge-scenario.js, three nodes, a day in blocks) and the scenario of a rule of all
-// (rules-scenario.js, chain version 2, a short day) and fails unless each head is the one recorded in
-// chain-head.json, judge-head.json and rules-head.json (--no-chain: not; --chain-only: only that; --chain-speed: also
+// (rules-scenario.js, chain version 2, a short day) and the scenario of $FABER (faber-scenario.js) and fails
+// unless each head is the one recorded in chain-head.json, judge-head.json, rules-head.json and
+// faber-head.json (--no-chain: not; --chain-only: only that; --chain-speed: also
 // the blocks a second a node authors and checks with 24 and 1,000 calls a block, chain-speed.js).
 // Serves blockchain/ read-only on a port the system picks (never 3000) and closes it at the end.
 import fs from 'node:fs';
@@ -29,6 +30,7 @@ import { chainSpeed } from './chain-speed.js';
 import { signatureFailures } from './signature-cases.js';
 import { judgeSummary } from './judge-scenario.js';
 import { rulesSummary } from './rules-scenario.js';
+import { faberSummary } from './faber-scenario.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
@@ -43,6 +45,7 @@ const outFile = arg('--out', null);
 const RECORD = JSON.parse(fs.readFileSync(path.join(here, 'chain-head.json'), 'utf8'));
 const JUDGE_RECORD = JSON.parse(fs.readFileSync(path.join(here, 'judge-head.json'), 'utf8'));
 const RULES_RECORD = JSON.parse(fs.readFileSync(path.join(here, 'rules-head.json'), 'utf8'));
+const FABER_RECORD = JSON.parse(fs.readFileSync(path.join(here, 'faber-head.json'), 'utf8'));
 /** The cases of --chain-speed: [calls a block, blocks measured]. */
 const SPEED_CASES = [[24, 40], [1000, 4]];
 
@@ -77,9 +80,10 @@ async function chainInPage({ blocks, cases }) {
   const head = await ask({ op: 'head', blocks });
   const judge = await ask({ op: 'judge' });
   const rules = await ask({ op: 'rules' });
+  const faber = await ask({ op: 'faber' });
   const speed = [];
   for (const [calls, n] of cases) speed.push(await ask({ op: 'speed', calls, blocks: n }));
-  return { head, judge, rules, speed, signatures };
+  return { head, judge, rules, faber, speed, signatures };
 }
 
 async function inPage({ files, names, withPrice, withSpeed }) {
@@ -147,6 +151,12 @@ const chainReport = (engine, r) => {
     console.log(`${engine}: a rule of all, ${j.height} blocks on three nodes, ${j.checks} checks${j.failed.length ? ', FAILED: ' + j.failed.join('; ') : ''}, head ${j.hash.slice(0, 16)}: ${same2 ? 'the recorded head' : 'DIFFERENT from the record ' + RULES_RECORD.hash.slice(0, 16)} (${(r.rules.ms / 1000).toFixed(1)} s)`);
     if (!same2) failed = true;
   }
+  // delivery 6, first half: the recorded scenario of $FABER on three nodes (faber-scenario.js)
+  if (!r.faber.ok) { console.log(`${engine}: $FABER FAILED ${r.faber.error.split('\n')[0]}`); failed = true; } else {
+    const j = r.faber.value, same3 = ['height', 'hash', 'state', 'heads'].every((k) => j[k] === FABER_RECORD[k]) && j.failed.length === 0;
+    console.log(`${engine}: $FABER, ${j.height} blocks on three nodes, ${j.checks} checks${j.failed.length ? ', FAILED: ' + j.failed.join('; ') : ''}, head ${j.hash.slice(0, 16)}: ${same3 ? 'the recorded head' : 'DIFFERENT from the record ' + FABER_RECORD.hash.slice(0, 16)} (${(r.faber.ms / 1000).toFixed(1)} s)`);
+    if (!same3) failed = true;
+  }
   for (const s of r.speed) {
     if (!s.ok) { console.log(`  chain speed FAILED ${s.error.split('\n')[0]}`); failed = true; continue; }
     const v = s.value;
@@ -198,9 +208,12 @@ try {
     const t2 = performance.now();
     const rules = { ok: true, value: await rulesSummary(ed25519) };
     rules.ms = performance.now() - t2;
+    const t3 = performance.now();
+    const faber = { ok: true, value: await faberSummary(ed25519) };
+    faber.ms = performance.now() - t3;
     const speed = [];
     if (withChainSpeed) for (const [calls, n] of SPEED_CASES) speed.push({ ok: true, value: await chainSpeed(ed25519, calls, n) });
-    chainReport('node ' + process.version, { head, judge, rules, speed, signatures: await signatureFailures(ed25519) });
+    chainReport('node ' + process.version, { head, judge, rules, faber, speed, signatures: await signatureFailures(ed25519) });
   }
   const pw = await import('playwright-core');
   for (const engine of ['chromium', 'firefox']) {
@@ -226,5 +239,5 @@ try {
   }
 } finally { server.close(); }
 if (outFile) fs.writeFileSync(outFile, JSON.stringify(report, null, 1));
-console.log(failed ? 'engines: FAILED' : 'engines: ' + (chainOnly ? '' : 'every vector gives the same ending, fuel, result and digest in ' + Object.keys(report).join(', ') + (withPrice ? '; the price test holds in each' : '') + '; ') + (withChain ? 'every signature case, the chain\'s 1,000 blocks and the scenario of proposals and validators and the scenario of a rule of all give the recorded heads in each' : ''));
+console.log(failed ? 'engines: FAILED' : 'engines: ' + (chainOnly ? '' : 'every vector gives the same ending, fuel, result and digest in ' + Object.keys(report).join(', ') + (withPrice ? '; the price test holds in each' : '') + '; ') + (withChain ? 'every signature case, the chain\'s 1,000 blocks and the scenarios of proposals and validators, of a rule of all and of $FABER give the recorded heads in each' : ''));
 process.exitCode = failed ? 1 : 0;

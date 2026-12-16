@@ -245,6 +245,12 @@ asks, validators are drawn again.
   10 for each validator of its jury (30 with three, 20 while the jury is two), what they earn, so a judgement creates as much as its proposal spent; the
   smallest deposit is 100, which is the locked starting amount; a wrong vote takes 20 of the
   deposit; the ceiling of a deposit's weight is 1,000.
+- **Proposals are free while the World is young** (decided by the maintainer on 2026-12-16, after
+  the first build showed that nobody could pay the first proposal: every starting amount is locked
+  and free $FABER comes only from judging paid proposals). While the free $FABER in existence is
+  under a threshold (first value 1,000, one of the amounts, changed as a rule of all) a proposal
+  costs nothing and its validators still earn; from then on it costs its price. Nobody starts with
+  free $FABER written by hand: the genesis grants nothing.
 - Open: that a rich player may spread deposits over several lands, each at
   the ceiling, and that one who opens many lands collects many starting amounts (both need
   what makes a land costly to open); that validators can vote their own reward up.

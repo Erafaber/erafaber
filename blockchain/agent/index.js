@@ -23,12 +23,17 @@ const USAGE = 'usage: node blockchain/agent/index.js --dir DIR [--status]';
 /** The status as a few lines for the player. */
 export function statusLines(s) {
   if (s === null) return ['no status yet: the validator has not run in this directory'];
+  const f = s.faber || null;
+  const note = f !== null
+    ? (f.weight === 0 ? ' (the land\'s deposit is below the smallest deposit, ' + f.smallest + ' $FABER: it is never drawn until it deposits more)' : s.enrolled ? '' : ' (the land is not enrolled: it is never drawn until it enrols)')
+    : s.enrolled ? '' : ' (the land is not enrolled: it is never drawn until it enrols)';
   const out = [
-    'validator ' + s.state + (s.for ? ' for the land ' + s.for + (s.enrolled ? '' : ' (the land is not enrolled: it is never drawn until it enrols)') : '') + ', its key ' + s.key,
+    'validator ' + s.state + (s.for ? ' for the land ' + s.for + note : '') + ', its key ' + s.key,
     'drawn ' + s.drawn + ', voted ' + s.voted + ', replaced for silence ' + s.replaced + ', seats waiting ' + s.waiting + ' (the chain\'s records)',
     'judged ' + s.judged + ', failures ' + s.failures + ', given up ' + s.gaveUp + ', votes refused by the chain ' + s.refusedByChain + ', skipped by the daily limit ' + s.skippedByLimit,
     'today ' + s.today.used + ' of ' + s.today.limit + ' judgements',
   ];
+  if (f !== null) out.push('$FABER of the land: free ' + f.free + ', locked ' + f.locked + ', deposit ' + f.deposit + (f.withdrawing ? ' (' + f.withdrawing + ' of it asked back)' : '') + '; earned ' + f.earned + ' since the validator started; ' + (f.toFree > 0 ? f.toFree + ' judgement(s) still to free the starting amount' : 'the starting amount is free'));
   if (s.ballots || s.ballotsWaiting) out.push('votes of all: ' + (s.ballots || 0) + ' ballot(s) sent, ' + (s.ballotsWaiting || 0) + ' waiting' + (s.reasons && s.reasons.length ? '; the last: ' + s.reasons[s.reasons.length - 1].choice + ' on ' + s.reasons[s.reasons.length - 1].name + ', "' + String(s.reasons[s.reasons.length - 1].reason).slice(0, 120) + '"' : ''));
   if (s.unsent > 0) out.push(s.unsent + ' vote(s) signed and waiting to reach the chain (sent again at every pass)');
   if (s.lastError) out.push('last error: ' + s.lastError.text);

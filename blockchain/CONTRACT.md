@@ -175,7 +175,7 @@ Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is 
 | 3 | **The registry, signed calls and blocks.** A program of mine | Three nodes in memory run 1,000 blocks of calls and agree on every digest; a node with one changed price disagrees at the first block that uses it |
 | 4 | **Proposals and validators.** A new thing | Scripted validators approve, correct and refuse; the draw is the same on every node and cannot be steered by the proposer; too few validators leaves the program at home |
 | 5 | **A rule of all.** The vote, the delay, activation; rules called at every block; the charter | A rule replaces another at the agreed block on every node; a node that missed the vote and syncs later reaches the same state |
-| 6 | **Review and $FABER.** Balances, the reward of a vote, the price of a proposal, deposits, the draw weighted by deposit, the cut for a wrong vote, planted test proposals | A reviewed program changes from a block on and what was made under it follows; the total of $FABER equals what the chain created minus what was cut, on every node; splitting a deposit over many keys does not raise the chance of being drawn; a starting amount cannot be moved or spent before its judgements |
+| 6 | **Review and $FABER.** Balances, the reward of a vote, the price of a proposal, deposits, the draw weighted by deposit, the cut for a wrong vote, planted test proposals. Built in two halves: $FABER first (balances, rewards, prices, deposits, the draw by deposit, the locked starting amount, the amounts), then review, the cut and planted proposals | A reviewed program changes from a block on and what was made under it follows; the total of $FABER equals what the chain created minus what was cut, on every node; splitting a deposit over many keys does not raise the chance of being drawn; a starting amount cannot be moved or spent before its judgements |
 | 7 | **Today's game as programs, measured.** The game's rules written in Era, outside the game, with the game's own scenarios as the reference | Each family (crafting, gathering, needs, building, market, movement, combat) gives the results of `sim/` on recorded games; the time of one block with 24 lands is measured in the three engines |
 | 8 | **The WebAssembly engine**, only if delivery 7 shows the interpreter does not fit | Every vector gives the same result, the same ending and the same fuel as the interpreter, in the three engines; the faults the study found in candidate B have vectors |
 | 9 | **The game moves onto the chain.** `sim/chain.js` and the rules are replaced; a new World starts | The verification suite of the game passes on the new chain |
@@ -240,6 +240,36 @@ Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is 
   that decides 1,000.
 - Delivery 6: nothing limits one person holding many keys for now (the maintainer, 2026-12-15:
   three players who know each other); to settle before the World opens to strangers.
+- Delivery 6, first half ($FABER), settled (`NOTES.md`, "Blockchain: $FABER"; `blockchain/LANGUAGE.md`, "$FABER";
+  `src/faber.js`): **which chains**: one of version 2 whose genesis lists the seed `FABER` (`chain.faber`, in `src/`);
+  any other runs exactly as before (no recorded head and no vector changed). **The genesis may grant** free $FABER
+  (`grants: [{to, amount}]`, at most 64, created at block 0, in its hash): without it nobody could pay the first
+  proposal, since the only other free $FABER is the reward of votes on proposals. (The maintainer, 2026-12-16: the grants go away in the second half; instead proposals cost nothing while the free $FABER in existence is under a threshold, one of the amounts, first value 1,000, and their validators still earn: `docs/DESIGN.md`.) **The amounts held**: free,
+  locked, deposit (and the deposit's locked part, the part asked back and its block), keys `faber/...` every program
+  may read; `chain.faber` writes free amounts only (transfer, by the caller's own or the signer's within an
+  allowance of `$FABER`); the rest only the chain, through `src/faber.js` (`Purse`); a thing or rule whose write
+  reach could reach `faber/` is refused (335), `faber` and `amounts` are names no vote takes (334). **The starting
+  amount** is created locked when a key's first order is in a block, before that order runs, whatever its receipt
+  (as delivery 5 counts activity), never for an order with `for` or signed by a delegated key; it is freed, with the
+  deposit's locked part, at the vote that brings the participant's count of valid votes in concluded judgements
+  (`~fab/<key>` `judged`, the counter a later rule may restrict to votes not found wrong) to `judgements`.
+  **Deposits**: orders `deposit {amount, from: free | locked}` and `withdraw {amount}`; `enrol` stays as on/off: a
+  deposit enrols once its weight is above 0, `enrol {on: true}` needs the smallest deposit (339), `{on: false}` keeps
+  the deposit. A withdrawal, one at a time (338), is paid at the start of block `h + waitDays days` (at least the
+  next), what is left of it then, free part first, the locked part locked again; until then it stays in the deposit
+  (the chain reaches it: the next delivery's cut) and weighs nothing. **The draw**: the weight is the deposit less
+  what is asked back, at most the ceiling, none below the smallest deposit; the seats are drawn by `drawByDeposit`
+  (systematic sampling on an order taken from the seed), not by delivery 4's draw without putting back, which
+  rewards splitting (one key of 300 among 1,000 more: 0.64 chance of a seat; the same deposit on three keys, 0.78
+  seats a draw): each key holds a seat with a chance of exactly k x weight / total, no rounding, so the sum of a
+  split deposit's chances is the same; a key of a k-th of the total or more sits for certain (one key holds one seat,
+  so splitting such a key can gain; it happens only while all the other weight is at most k - 1 times the key's: at
+  the ceiling of 1,000 and three seats, at most 2,000). 160 fuel a participant read. **Price and reward**: a new thing pays `seat` for each seat drawn from its author's free $FABER, destroyed
+  (336 when short); a vote of all `seat` x 3; the proposal's record keeps its price and the reward in force when it
+  entered, created free for each valid vote counted in its judgement (a late vote of the deciding block too) to the
+  seat's participant; ballots earn nothing. **The amounts** are `~amounts` (absent: the first ones), each bounded,
+  replaced by `propose {size: "amounts", amounts}` as a rule of all; the smallest deposit, the ceiling and the
+  judgements that free are read when used, a withdrawal's block when asked.
 - Delivery 5, settled by the maintainer: a vote lasts at most three days (in blocks) and ends
   early once more than 2/3 of the active participants approved; the rule comes into force one
   day later. Built (`NOTES.md`, "Blockchain: a rule of all"; `blockchain/LANGUAGE.md`, "A rule of all";

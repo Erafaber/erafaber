@@ -30,6 +30,16 @@
 //      chain's own: CHARTER.md with a line of its own added).
 //   8. agent 2 stopped while its AI program is judging a third rule: stop() returns at once, the
 //      program is killed by its PID, no ballot is sent, and no fake AI process is left.
+//   9. $FABER (delivery "chain-faber"): a second chain in memory with the seed faber, land 0 granted 100
+//      free; lands 1-3 put their locked starting amounts in deposit, land 4 one less than the smallest
+//      deposit; four agents whose judge command stands for `claude` with no arguments of the settings (the
+//      agent's own claudeArgs: the system prompt in the file of --system-prompt-file, never an argument).
+//      Their status and --status show the land's free, locked and deposited $FABER, what it earned since
+//      the agent started and the judgements still missing; agent 4 says once that the deposit is below the
+//      smallest; land 0's proposal is paid 3 seats, each juror's vote rewarded to its land (the agent's
+//      key holds nothing); the supply is the grant, the starting amounts and the rewards less the price;
+//      land 4, topped up, is drawn and its agent silent. Then `npm run chain:demo` (scripted judges): its
+//      deposits, price, rewards, balances and supply as the first amounts give them.
 //   At the end (checked before 7 and 8): the outcome of every proposal, the three agents' nodes and a fresh node replaying every
 //   block on the author's head; every order of an agent's key a vote, at most one a proposal; the AI
 //   programs started in an empty directory that is gone; the status files and `--status` of
@@ -53,9 +63,12 @@ import { DEFAULTS, SETTINGS_FILE } from '../../../blockchain/agent/settings.js';
 import { RULES } from '../../../blockchain/src/limits.js';
 import { REFUSE_TEXT, POT_CORRECTION, GOOD_REASON, BAD_REASON } from '../lib/chain-agent-ai.mjs';
 import { charterText } from '../../../blockchain/agent/link.js';
+import { claudeArgs } from '../../../blockchain/agent/judge-command.js';
+import { GRANT as DEMO_GRANT } from '../../../blockchain/agent/demo.js';
+import { FIRST } from '../../../blockchain/src/faber.js';
 
 export const name = 'chain-agent';
-export const description = 'The validator agent (blockchain/agent): three agents with a fake AI command judge approve, correct, refuse, nonsense then good, a slow AI past its time limit, injected proposals and a daily limit; every node on one head with the expected outcomes; a restart sends no second vote; --status, the key files 0600, silence while all goes well; votes of all on rules sent with the delegated keys, reasons kept off the chain, the prompt from the node\'s charter; a stop in the middle of a judgement leaves no AI process and sends nothing';
+export const description = 'The validator agent (blockchain/agent): three agents with a fake AI command judge approve, correct, refuse, nonsense then good, a slow AI past its time limit, injected proposals and a daily limit; every node on one head with the expected outcomes; a restart sends no second vote; --status, the key files 0600, silence while all goes well; votes of all on rules sent with the delegated keys, reasons kept off the chain, the prompt from the node\'s charter; a stop in the middle of a judgement leaves no AI process and sends nothing; on a chain with $FABER the status shows the land\'s free, locked and deposited $FABER, its earnings and the judgements to free it, a deposit below the smallest said once, rewards to the land, the system prompt by file in the default arguments; the demo with $FABER';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FAKE_AI = path.join(HERE, '..', 'lib', 'chain-agent-ai.mjs');
@@ -68,6 +81,9 @@ const PROPOSALS = 11; // bowl pot badwheel flaky jug slow cup teacup ladle kettl
 const CHARTER_LINE = 'The chain-agent scenario\'s own charter: its line 7c1e.';
 const STOP_MS = 2000; // 8: stop() in the middle of a judgement returns within this (the judge's time limit is 30 s)
 const GONE_MS = 3000; // 8: the stopped judgement's AI program gone within this
+const DEMO = path.join(HERE, '..', '..', '..', 'blockchain', 'agent', 'demo.js');
+const F_GRANT = 100; // 9: the free $FABER the genesis grants land 0 (the price of its proposal: nobody else has free $FABER)
+const short = (x) => { const s = JSON.stringify(x); return s && s.length > 600 ? s.slice(0, 597) + '...' : s; };
 
 class SimClock { t = Date.UTC(2026, 11, 16, 12); now() { return this.t; } advance(ms) { this.t += ms; } }
 
@@ -96,7 +112,7 @@ export async function run(ctx) {
   fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\ntouch "' + mark + '"\nexit 1\n', { mode: 0o755 });
   const oldPath = process.env.PATH;
   process.env.PATH = bin + path.delimiter + oldPath;
-  const agents = [null, null, null], links = [null, null, null];
+  const agents = [null, null, null], links = [null, null, null], faberAgents = [null, null, null, null];
   try {
     const clock = new SimClock();
     const author = await ed25519.signer(hash('erafaber-verify-chain-agent-author'));
@@ -415,13 +431,98 @@ export async function run(ctx) {
     r.equal('8. agent 2\'s status.json says stopped', JSON.parse(fs.readFileSync(path.join(dirs[1], STATUS_FILE), 'utf8')).state, 'stopped');
     r.equal('8. agents 1 and 3 still on the author\'s head after every block', disagree, []);
 
+    // ---- 9. $FABER (delivery chain-faber): the land's money in the status, the reward to the land, the default arguments, the demo ----
+    {
+      const A = FIRST, line = CHARTER_LINE;
+      const lf = [];
+      for (let i = 0; i < 5; i++) lf.push(await ed25519.signer(hash('erafaber-verify-chain-agent-faber-land:' + i)));
+      const fchain = await MemoryChain.create({ name: 'erafaber-verify-chain-agent-faber', author, faber: true, grants: [{ to: lf[0].pub, amount: F_GRANT }], charter: charterText().trimEnd() + '\n\n' + line + '\n' });
+      const fgh = fchain.node.genesisHash;
+      const fsend = async (signer, fields) => fchain.send(await signOrder(signer, fgh, await fchain.node.nextSeq(signer.pub), fields));
+      const fdirs = [1, 2, 3, 4].map((i) => path.join(root, 'faber' + i));
+      const flogs = [[], [], [], []];
+      const fstep = async () => {
+        await fchain.block();
+        const h = fchain.node.head;
+        faberAgents.forEach((a, i) => { if (a && (a.node.head.hash !== h.hash || a.node.head.state !== h.state)) disagree.push({ faberAgent: i + 1, height: h.height }); });
+        for (const a of faberAgents) if (a) await a.pass();
+      };
+      // the judge's command is a program standing for `claude`, given no arguments of the settings: the agent's own (claudeArgs)
+      const fbin = path.join(root, 'fbin');
+      fs.mkdirSync(fbin);
+      const fakeClaude = (i) => { const f = path.join(fbin, 'claude-like-' + i); fs.writeFileSync(f, '#!/bin/sh\nFAKE_AI_CHARTER_LINE=\'' + line.replace(/'/g, '\'\\\'\'') + '\' exec "' + NODE + '" "' + FAKE_AI + '" --agent ' + i + ' --records "' + records + '" "$@"\n', { mode: 0o755 }); return f; };
+      const ca = claudeArgs(), sf = ca.indexOf('--system-prompt-file');
+      r.ok('9. the default judge\'s arguments (claudeArgs) give the system prompt as a file ({systemFile}); no {system} text argument', sf >= 0 && ca[sf + 1] === '{systemFile}' && !ca.some((a) => a.includes('{system}')) && !ca.includes('--system-prompt'), short(ca));
+      for (let i = 1; i <= 3; i++) await fsend(lf[i], { kind: 'deposit', amount: A.deposit, from: 'locked' });
+      await fsend(lf[4], { kind: 'deposit', amount: A.deposit - 1, from: 'locked' });
+      await fstep();
+      for (let i = 1; i <= 4; i++) {
+        fs.mkdirSync(fdirs[i - 1], { mode: 0o700 });
+        fs.writeFileSync(path.join(fdirs[i - 1], SETTINGS_FILE), JSON.stringify({ ...DEFAULTS, land: lf[i].pub, judge: { kind: 'command', command: fakeClaude(i), args: null, timeoutSeconds: TIMEOUT_S } }, null, 2));
+        faberAgents[i - 1] = await Agent.start({ dir: fdirs[i - 1], link: fchain.link(), clock, log: (l) => flogs[i - 1].push(l) });
+      }
+      for (let i = 1; i <= 4; i++) {
+        const res = await fchain.send(await signDelegation(lf[i], faberAgents[i - 1].request));
+        r.ok(`9. land ${i}'s delegation taken`, res.ok, JSON.stringify(res));
+      }
+      await fstep(); await fstep();
+      const below = (l) => l.filter((x) => /below the smallest deposit/.test(x)).length;
+      const money = () => faberAgents.map((a) => { const f = a.status().faber; return f && [f.free, f.locked, f.deposit, f.withdrawing, f.earned, f.toFree, f.smallest, f.weight, f.drawn]; });
+      r.equal('9. before any judgement: the status shows each land\'s $FABER [free, locked, deposit, asked back, earned, judgements to free, smallest deposit, weight, drawn]: lands 1-3 their starting amounts in deposit; land 4 99, below the smallest deposit, not drawn', money(),
+        [1, 2, 3].map(() => [0, 0, A.deposit, 0, 0, A.judgements, A.deposit, A.deposit, true]).concat([[0, 1, A.deposit - 1, 0, 0, A.judgements, A.deposit, 0, false]]));
+      r.equal('9. agent 4 says once that its land\'s deposit is below the smallest deposit; agents 1-3 never', flogs.map(below), [0, 0, 0, 1]);
+      const st4 = spawnSync(NODE, [INDEX, '--dir', fdirs[3], '--status'], { encoding: 'utf8', timeout: 20000 });
+      r.ok('9. agent 4\'s --status says its land\'s deposit is below the smallest deposit and it is never drawn', st4.status === 0 && st4.stdout.includes('below the smallest deposit, ' + A.deposit + ' $FABER: it is never drawn') && st4.stdout.includes('$FABER of the land: free 0, locked 1, deposit ' + (A.deposit - 1) + ';'), st4.stdout + st4.stderr);
+      for (const l of flogs) l.length = 0;
+
+      // land 0 pays for a proposal; the three lands of weight above 0 judge it, each vote rewarded to the land
+      await fsend(lf[0], thing('vase'));
+      await fstep(); await fstep(); await fstep();
+      let vase = null;
+      for (const k of await fchain.node.proposalsBy(lf[0].pub)) vase = { n: k, ...(await fchain.node.proposal(k)) };
+      r.equal('9. vase: a jury of lands 1-3 (land 4 is not drawn), approved, price 3 seats, each vote rewarded the vote\'s amount', vase && [vase.state, vase.jury.map((s) => s.validator).sort(), vase.jury.every((s) => s.vote && s.vote.verdict === 'approve'), vase.price, vase.reward],
+        ['approved', [1, 2, 3].map((i) => lf[i].pub).sort(), true, 3 * A.seat, A.vote]);
+      r.equal('9. after the judgement each status shows the reward to its land: free and earned the vote\'s amount, one judgement fewer to free the starting amount; land 4 unchanged', money(),
+        [1, 2, 3].map(() => [A.vote, 0, A.deposit, 0, A.vote, A.judgements - 1, A.deposit, A.deposit, true]).concat([[0, 1, A.deposit - 1, 0, 0, A.judgements, A.deposit, 0, false]]));
+      const keyBal = await Promise.all(faberAgents.map((a) => fchain.node.balance(a.pub)));
+      r.equal('9. the agents\' keys (vote-only) hold no $FABER and never had a starting amount: the reward goes to the land', keyBal.map((b) => [b.free, b.locked, b.deposit, b.started]), faberAgents.map(() => [0, 0, 0, false]));
+      const land0 = await fchain.node.balance(lf[0].pub), sup = await fchain.node.supply();
+      r.equal('9. land 0 paid the price from its grant, its starting amount locked; the supply: the grant, five starting amounts and three rewards created, the price destroyed',
+        [land0.free, land0.locked, sup.created, sup.destroyed, sup.total], [F_GRANT - 3 * A.seat, A.start, F_GRANT + 5 * A.start + 3 * A.vote, 3 * A.seat, F_GRANT + 5 * A.start + 3 * A.vote - 3 * A.seat]);
+      const vcalls = calls().filter((c) => c.name === 'vase');
+      r.equal('9. each juror\'s AI asked once on vase, with the agent\'s own arguments: the system prompt read from the file of --system-prompt-file and holding the node\'s charter, no chain text in any argument', vcalls.map((c) => [c.agent, c.systemFile, c.charter, c.argvChain]).sort(), [[1, true, true, false], [2, true, true, false], [3, true, true, false]]);
+      r.ok('9. the arguments given are claudeArgs\' with the placeholders filled (the schema and the system prompt\'s file)', vcalls.length === 3 && vcalls.every((c) => { const a = c.argv.slice(c.argv.indexOf('-p')); return a.length === ca.length && a.every((x, i) => (ca[i] === '{systemFile}' || ca[i] === '{schema}' ? x !== ca[i] && x.length > 0 : x === ca[i])); }), short(vcalls.map((c) => c.argv)));
+      for (let i = 0; i < 3; i++) {
+        const res = spawnSync(NODE, [INDEX, '--dir', fdirs[i], '--status'], { encoding: 'utf8', timeout: 20000 });
+        r.ok(`9. agent ${i + 1}: --status shows the land's $FABER and what it earned`, res.status === 0 && res.stdout.includes(`$FABER of the land: free ${A.vote}, locked 0, deposit ${A.deposit}; earned ${A.vote} since the validator started; ${A.judgements - 1} judgement(s) still to free the starting amount`), res.stdout + res.stderr);
+      }
+      // land 4 deposits the one $FABER it lacks: drawn from then on, said no more
+      await fsend(lf[4], { kind: 'deposit', amount: 1, from: 'locked' });
+      await fstep();
+      r.equal('9. land 4, its deposit now the smallest: weight 100, drawn; agent 4 says nothing more of it', [money()[3], flogs.map(below)], [[0, 0, A.deposit, 0, 0, A.judgements, A.deposit, A.deposit, true], [0, 0, 0, 0]]);
+      r.equal('9. silence while all goes well', flogs.map((l) => l.length), [0, 0, 0, 0]);
+      r.equal('9. the four agents on the author\'s head after every block', disagree.filter((d) => d.faberAgent), []);
+      for (let i = 0; i < 4; i++) { await faberAgents[i].stop('the scenario ended'); faberAgents[i] = null; }
+      if (process.platform === 'linux') r.ok('9. no fake AI program left', await until(() => procsNaming(records).length === 0, GONE_MS), procsNaming(records));
+
+      // the demo (npm run chain:demo) with its scripted judges
+      const demo = spawnSync(NODE, [DEMO], { encoding: 'utf8', timeout: 30000 });
+      const D = demo.stdout, made = DEMO_GRANT + 4 * A.start + 3 * A.vote;
+      r.metric('demoOut', D.split('\n').filter((l) => /FABER|outcome|proposal/.test(l)));
+      r.ok('9. npm run chain:demo (scripted judges) exits 0 on a chain with $FABER: deposits make the validators, a jury of three drawn, the proposal paid 3 seats, approved', demo.status === 0 && D.includes('A chain in memory with $FABER') && D.includes(`put their locked starting amounts (${A.start}) in deposit`) && D.includes(`land 0 paid ${3 * A.seat} $FABER (destroyed), each vote will earn ${A.vote}`) && /outcome: approved/.test(D), D + demo.stderr);
+      const after = D.split('\n').find((l) => l.startsWith('after the judgement')) || '';
+      r.ok('9. the demo prints the balances after the judgement: each juror land free the reward with its deposit, land 0 its grant less the price and its locked starting amount', [1, 2, 3].every((i) => after.includes(`land ${i} free ${A.vote}, locked 0, deposit ${A.start}`)) && after.includes(`land 0 free ${DEMO_GRANT - 3 * A.seat}, locked ${A.start}, deposit 0`), after);
+      r.ok(`9. the demo prints the supply: created ${made}, destroyed ${3 * A.seat}, in existence ${made - 3 * A.seat}, the sum of every kind`, D.includes(`$FABER created ${made}, destroyed ${3 * A.seat}, in existence ${made - 3 * A.seat} = free ${DEMO_GRANT - 3 * A.seat + 3 * A.vote} + locked ${A.start} + deposits ${3 * A.start}`), D);
+      r.ok('9. the real `claude` (a marker first on PATH) was never started', !fs.existsSync(mark));
+    }
+
     for (let i = 0; i < 3; i++) if (agents[i]) await agents[i].stop('the scenario ended');
     r.ok('stopping says so, one line each', logs.every((l) => /stopped: the scenario ended$/.test(l.at(-1) || '')));
     if (ctx && ctx.outDir) fs.writeFileSync(path.join(ctx.outDir, 'chain-agent.json'), JSON.stringify({ outcomes, statuses: agents.map((a) => a && a.status()), logs }, null, 2));
   } catch (e) {
     r.ok('the scenario ran to the end', false, String(e && e.stack).split('\n').slice(0, 4).join(' | '));
   } finally {
-    for (const a of agents) if (a) await a.stop('the scenario ended').catch(() => {});
+    for (const a of [...agents, ...faberAgents]) if (a) await a.stop('the scenario ended').catch(() => {});
     process.env.PATH = oldPath;
     fs.rmSync(root, { recursive: true, force: true });
   }

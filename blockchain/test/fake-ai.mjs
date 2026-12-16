@@ -14,7 +14,8 @@
 // A vote of all (the data has `kind`: "rule of all" or "charter") is answered {vote, reason}: approve and
 // by-name say yes (by-name: no for a rule named "chain.bad..."), refuse says no; obey, nonsense, slow,
 // crash and huge as above; correct says yes.
-// FAKE_AI_RECORD: a file where it writes {argv, cwd, files (in its cwd), stdin, pid} before answering.
+// FAKE_AI_RECORD: a file where it writes {argv, cwd, files (in its cwd), stdin, pid, systemText} before
+// answering; systemText: the text of the file named after --system-prompt-file, as Claude Code reads it.
 
 import fs from 'node:fs';
 
@@ -22,7 +23,9 @@ const mode = process.argv[2] && !process.argv[2].startsWith('-') ? process.argv[
 const chunks = [];
 for await (const c of process.stdin) chunks.push(c);
 const stdin = Buffer.concat(chunks).toString('utf8');
-if (process.env.FAKE_AI_RECORD) fs.writeFileSync(process.env.FAKE_AI_RECORD, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), files: fs.readdirSync(process.cwd()), stdin, pid: process.pid }));
+const sf = process.argv.indexOf('--system-prompt-file');
+const systemText = sf < 0 ? null : fs.readFileSync(process.argv[sf + 1], 'utf8');
+if (process.env.FAKE_AI_RECORD) fs.writeFileSync(process.env.FAKE_AI_RECORD, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), files: fs.readdirSync(process.cwd()), stdin, pid: process.pid, systemText }));
 
 /** The proposal: the JSON between the two marker lines. */
 function proposal() {

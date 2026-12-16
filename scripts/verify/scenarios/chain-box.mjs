@@ -72,6 +72,31 @@
 //      its coming into force reaches the same end; the first block that runs rules, its record changed,
 //      is refused; a node built with RULES.delayDays 2 refuses the first block that approves. Every
 //      field equal to Node's in each browser.
+//   9. $FABER (delivery "chain-faber", blockchain/CONTRACT.md delivery 6, first half): the recorded
+//      scenario of blockchain/test/faber-scenario.js (three nodes in memory on a chain of version 2 with
+//      the seed faber, a day of 2 blocks, a grant of 1,000 to p0; lib/chain-faber-probe.mjs, the same code
+//      in Node and in a worker of Chromium and of Firefox, lib/chain-faber-worker.mjs) ends on the
+//      recorded head (faber-head.json) with none of its own checks failing and its three nodes on the
+//      same balances; a fresh node replays every block, and what it reads after each (every key's
+//      balance, the supply, the amounts, every proposal's price, reward, jury and votes) agrees with a
+//      model worked out here from the block texts and the contract's rules (faberModel): the sum of
+//      every key's free, locked and deposited amounts is the chain's created - destroyed after every
+//      block, and each kind's sum its total; a block creates the starting amount once for each key whose
+//      first order it holds (a delegated key's never) and the reward of every vote counted in a judgement
+//      it concludes (the reward kept by the proposal), and destroys the price of every proposal that
+//      enters it (a jury's seats x the seat price in force, three seats for a vote of all, nothing at
+//      home); a key's locked money (locked and the deposit's locked part) never moves but at its start
+//      and at once when its counted votes reach the judgements in force; the weight is the deposit less
+//      what is asked back, 0 below the smallest deposit, at most the ceiling; a withdrawal waits its
+//      days and pays its free part first; every jury of three drawn is the draw by deposit recomputed
+//      here from the block's draw and the weights before it (drawModel, written from judge.js's
+//      statement); the amounts in force are the vote's from its block of coming into force. A late node
+//      from a snapshot during a withdrawal; a node with FIRST.seat 11 refuses the first block whose
+//      proposal pays, one with FIRST.waitDays 8 takes every block (no withdrawal is asked under the
+//      first amounts: what a withdrawal waits is the amounts in force). The draw by deposit over every
+//      u: k x weight seats for each key, one deposit split over three keys holds exactly the seats it
+//      held whole, a key of a k-th of the weight or more sits always; a deposit of 3,000 weighs the
+//      ceiling (1,000). Every field equal to Node's in each browser.
 // No speed is checked here: the price test is in npm run test:chain.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -80,7 +105,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Report, engineOn } from '../lib/check.mjs';
+import { Report, engineOn, stable } from '../lib/check.mjs';
 import { run as boxRun, sha256, ENDING, REASON, LIMITS, MemoryStore, PRICES_V2 } from '../../../blockchain/src/box.js';
 import { VECTOR_FILES, sourceOf, inputOf, runVectors } from '../../../blockchain/test/vectors.js';
 import { Node as ChainNode } from '../../../blockchain/src/node.js';
@@ -101,10 +126,14 @@ import { MemoryStorage } from '../../../blockchain/src/node.js';
 import * as rulesScenarioMod from '../../../blockchain/test/rules-scenario.js';
 import { RULES } from '../../../blockchain/src/limits.js';
 import { rulesProbe, RULES_AT, SNAP_AT, RULE_NAMES } from '../lib/chain-rules-probe.mjs';
+import * as faberScenarioMod from '../../../blockchain/test/faber-scenario.js';
+import * as faberMod from '../../../blockchain/src/faber.js';
+import * as judgeSrcMod from '../../../blockchain/src/judge.js';
+import { faberProbe, drawModel, SNAP_AT as FABER_SNAP_AT, DRAW_SETS, DRAW_K, DRAW_SEEDS, CEILING_GRANTS } from '../lib/chain-faber-probe.mjs';
 import { launch } from './browser.mjs';
 
 export const name = 'chain-box';
-export const description = 'The box and the chain (blockchain/src, Era v1 and v2, delivery 3): every vector, stores included, in Node, Chromium and Firefox workers, all or nothing on a store, v1 vectors untouched, tampered host functions, endless loops; 1,000 recorded blocks replayed to the recorded head in each engine, tampered blocks refused, a changed price refused; Mallory\'s replaced helper costs Alice only her allowance, changed allowances refused; retired versions refused, kept ones callable until retired, programs naming the chain\'s own records fault with the store unchanged; the recorded judgement (proposals, draws, votes, corrections, refusals, juries of two, home only, a replacement after a day, a delegated key) to the recorded head with the same juries and approved numbers in each engine, changed draws refused; a rule of all on a short-day chain (votes approved early and refused on time, exactly 2/3 not enough, rules in force a day later, rules run at every block, out of fuel and faulting, the charter replaced, late nodes) to the recorded head with the same electorates, counts and activation blocks in each engine, against a model from the block texts';
+export const description = 'The box and the chain (blockchain/src, Era v1 and v2, delivery 3): every vector, stores included, in Node, Chromium and Firefox workers, all or nothing on a store, v1 vectors untouched, tampered host functions, endless loops; 1,000 recorded blocks replayed to the recorded head in each engine, tampered blocks refused, a changed price refused; Mallory\'s replaced helper costs Alice only her allowance, changed allowances refused; retired versions refused, kept ones callable until retired, programs naming the chain\'s own records fault with the store unchanged; the recorded judgement (proposals, draws, votes, corrections, refusals, juries of two, home only, a replacement after a day, a delegated key) to the recorded head with the same juries and approved numbers in each engine, changed draws refused; a rule of all on a short-day chain (votes approved early and refused on time, exactly 2/3 not enough, rules in force a day later, rules run at every block, out of fuel and faulting, the charter replaced, late nodes) to the recorded head with the same electorates, counts and activation blocks in each engine, against a model from the block texts; $FABER on a short-day chain (starting amounts, deposits, the draw by deposit, paid proposals, rewards, a freed starting amount, a withdrawal, the amounts changed by a vote) to the recorded head with the same balances and totals in each engine, created - destroyed = every balance after every block, against a model from the block texts; a split deposit holds the same seats, the ceiling caps a deposit\'s weight';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
@@ -118,6 +147,8 @@ const JUDGE_PROBE = path.join(HERE, '..', 'lib', 'chain-judge-probe.mjs');
 const JUDGE_WORKER = path.join(HERE, '..', 'lib', 'chain-judge-worker.mjs');
 const RULES_PROBE = path.join(HERE, '..', 'lib', 'chain-rules-probe.mjs');
 const RULES_WORKER = path.join(HERE, '..', 'lib', 'chain-rules-worker.mjs');
+const FABER_PROBE = path.join(HERE, '..', 'lib', 'chain-faber-probe.mjs');
+const FABER_WORKER = path.join(HERE, '..', 'lib', 'chain-faber-worker.mjs');
 
 const MIN_VECTORS = 196;          // the delivery's count: the suite must not silently lose vectors
 const MIN_V1_VECTORS = 196;       // version 1 (delivery chain-box): samples, attacks, faults, language
@@ -210,7 +241,16 @@ const RULED = [
   [9, 'spin', 'rule', 'p3', 'in force', 6, 5, 0, 61, 66],        // spin version 2, no longer run at every block
 ];
 const RULES_EVERY = { fault: ENDING.fault, spin: ENDING.outOfFuel, weather: ENDING.ok };   // how each rule that runs at every block ends, every time
-const JUDGE_TEXTS = { 4:['pair2 returns 2 and says nothing of what it is for'], 8: ['it does nothing but say spam', 'no use to anyone'] };
+// part 9, $FABER (delivery 6, first half: blockchain/test/faber-scenario.js)
+const FABER_RECORD = path.join(BOX, 'test', 'faber-head.json');
+const FABER_WORKER_MS = 60000;    // a browser worker's run of the scenario, its replay, the late node, the changed copies, the draws and the ceiling chain, at most
+const FABER_MIN_CHECKS = 37;      // the scenario's own checks: it must not silently lose some
+const FABER_BLOCKS = 40;          // blocks of the recorded scenario
+const FABER_DAY = 2;              // the scenario's genesis: a day of 2 blocks (a withdrawal waits 7 days = 14 blocks)
+const FABER_GRANT = 1000;         // the genesis grants p0 1,000 free $FABER
+const FABER_PROPOSALS = 10;       // proposals of the scenario (#5 the amounts, #6 a rule)
+// docs/DESIGN.md "$FABER: validating is the mining" and blockchain/CONTRACT.md delivery 6: the first amounts
+const CONTRACT_AMOUNTS = { ceiling: 1000, deposit: 100, judgements: 10, seat: 10, start: 100, vote: 10, waitDays: 7 };const JUDGE_TEXTS = { 4:['pair2 returns 2 and says nothing of what it is for'], 8: ['it does nothing but say spam', 'no use to anyone'] };
 const LOOP_CALLS = 12;           // endless-loop calls through the worker (two programs, 6 each)
 const TICK_INSIDE_MS = 20;        // a call that long must see a main-thread timer tick while it runs
 const MAX_GAP_MS = 150;           // longest pause of the page's main thread while the loops run
@@ -250,9 +290,12 @@ async function staticServer(files, chain = {}) {
     if (rel === '/blocks.json' && chain.blocksJson) return send('application/json', chain.blocksJson);
     if (rel === '/chain-rules-probe.mjs') return send('text/javascript', fs.readFileSync(RULES_PROBE));
     if (rel === '/chain-rules-worker.mjs') return send('text/javascript', fs.readFileSync(RULES_WORKER));
-    // the copies of blockchain/src with one price changed (/src-price/) and with RULES.delayDays 2 (/src-delay/)
-    const pm = /^\/src-(price|delay)\/([A-Za-z0-9_-]+\.js)$/.exec(rel);
-    const copyDir = pm && (pm[1] === 'price' ? chain.priceDir : chain.delayDir);
+    if (rel === '/chain-faber-probe.mjs') return send('text/javascript', fs.readFileSync(FABER_PROBE));
+    if (rel === '/chain-faber-worker.mjs') return send('text/javascript', fs.readFileSync(FABER_WORKER));
+    // the copies of blockchain/src with one price changed (/src-price/), with RULES.delayDays 2 (/src-delay/),
+    // with FIRST.seat 11 (/src-seat/) and with FIRST.waitDays 8 (/src-wait/)
+    const pm = /^\/src-(price|delay|seat|wait)\/([A-Za-z0-9_-]+\.js)$/.exec(rel);
+    const copyDir = pm && { price: chain.priceDir, delay: chain.delayDir, seat: chain.seatDir, wait: chain.waitDir }[pm[1]];
     if (pm && copyDir) {
       const f = path.join(copyDir, pm[2]);
       if (!fs.existsSync(f)) { res.writeHead(404); res.end(); return; }
@@ -449,13 +492,16 @@ export async function run(ctx) {
 
   // ---- 8. a rule of all, in Node ----
   const rules = await rulesNode(r, log);
-  const cleanup = () => { for (const d of [chain.priceDir, rules.delayDir]) if (d) fs.rmSync(d, { recursive: true, force: true }); };
+
+  // ---- 9. $FABER, in Node ----
+  const faber = await faberNode(r, log);
+  const cleanup = () => { for (const d of [chain.priceDir, rules.delayDir, faber.seatDir, faber.waitDir]) if (d) fs.rmSync(d, { recursive: true, force: true }); };
 
   // ---- 3, 4 and 6. Chromium and Firefox ----
   if (ctx?.browser === false) { cleanup(); r.metric('engines', 'skipped (--no-browser)'); return r.result(); }
   let pw;
   try { pw = await import('playwright-core'); } catch (e) { cleanup(); r.ok('playwright-core is installed', false, e.message); return r.result(); }
-  const { srv, base } = await staticServer(files, { blocksJson: chain.texts ? JSON.stringify(chain.texts) : null, priceDir: chain.priceDir, delayDir: rules.delayDir });
+  const { srv, base } = await staticServer(files, { blocksJson: chain.texts ? JSON.stringify(chain.texts) : null, priceDir: chain.priceDir, delayDir: rules.delayDir, seatDir: faber.seatDir, waitDir: faber.waitDir });
   const engines = {};
   r.metric('engines', engines);
   try {
@@ -516,6 +562,9 @@ export async function run(ctx) {
         // ---- 8. a rule of all in a worker of the page, beside parts 6 and 7 ----
         const rulesRun = page.evaluate(pageWorker, { url: '/chain-rules-worker.mjs', message: {}, ms: RULES_WORKER_MS })
           .then((x) => ({ ...x, totalMs: Math.round(performance.now() - t0j) }), (e) => ({ ok: false, error: String(e?.message || e) }));
+        // ---- 9. $FABER in a worker of the page, beside parts 6, 7 and 8 ----
+        const faberRun = page.evaluate(pageWorker, { url: '/chain-faber-worker.mjs', message: {}, ms: FABER_WORKER_MS })
+          .then((x) => ({ ...x, totalMs: Math.round(performance.now() - t0j) }), (e) => ({ ok: false, error: String(e?.message || e) }));
         // ---- 6. the chain of blocks in a worker of the page ----
         if (!chain.texts) r.ok(`${E}: the chain's blocks were authored in Node to replay here`, false, 'Node did not author them');
         else {
@@ -539,6 +588,11 @@ export async function run(ctx) {
         if (!ru.ok) r.ok(`${E} rule-of-all worker ran to the end`, false, String(ru.error).split('\n').slice(0, 3).join(' | '));
         else if (!rules.node) r.ok(`${E}: Node ran the rule-of-all scenario to compare with`, false, 'Node did not');
         else rulesChecks(r, `${E} worker`, ru.rules, rules.node, rules.record, rules.model);
+        const fa = await faberRun;
+        r.metric(`${engine}Faber`, fa.ok ? { ms: fa.faber.ms, scenarioMs: fa.faber.scenarioMs, replayMs: fa.faber.replayMs, drawMs: fa.faber.draw.ms, totalMs: fa.totalMs } : fa.error);
+        if (!fa.ok) r.ok(`${E} $FABER worker ran to the end`, false, String(fa.error).split('\n').slice(0, 3).join(' | '));
+        else if (!faber.node) r.ok(`${E}: Node ran the $FABER scenario to compare with`, false, 'Node did not');
+        else faberChecks(r, `${E} worker`, fa.faber, faber.node, faber.record, faber.model);
         r.equal(`${E}: no page errors`, errs, []);
       } catch (e) {
         r.ok(`${engine} part ran to the end`, false, String(e?.message || e).split('\n')[0]);
@@ -769,6 +823,249 @@ function rulesChecks(r, E, x, node, record, model) {
   if (node) {
     const pick = (y) => JSON.stringify([y.head, y.heads, y.params, y.proposals, y.series, y.replay, y.late, y.tamper.tries, y.delay, y.reads, y.texts]);
     r.equal(`${E}: block texts, votes, electorates, counts, the active, activation blocks and the rules' records, field by field, as in Node`, pick(x), pick(node));
+  }
+}
+
+/** Part 9 in Node: the contract's first amounts, the copies of blockchain/src with FIRST.seat 11 and FIRST.waitDays 8, the probe, the model from the block texts. */
+async function faberNode(r, log) {
+  const out = { node: null, record: null, model: null, seatDir: null, waitDir: null };
+  try {
+    out.record = JSON.parse(fs.readFileSync(FABER_RECORD, 'utf8'));
+    r.equal(`the recorded head of $FABER (blockchain/test/faber-head.json) is of ${FABER_BLOCKS} blocks`, out.record.height, FABER_BLOCKS);
+    const F = faberMod.FIRST;
+    r.equal('the first amounts of blockchain/src/faber.js are the contract\'s (a valid vote 10, a seat 10, the smallest deposit 100, the starting amount 100, the ceiling 1,000, 10 judgements, 7 days)', { ...F }, CONTRACT_AMOUNTS);
+    const src = path.join(BOX, 'src');
+    const copy = (prefix, was, now) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+      for (const f of fs.readdirSync(src)) if (f.endsWith('.js')) fs.copyFileSync(path.join(src, f), path.join(dir, f));
+      const text = fs.readFileSync(path.join(dir, 'faber.js'), 'utf8'), changed = text.replace(was, now);
+      r.ok(`the copy of blockchain/src has "${now}" (once) instead of "${was}" in faber.js`, changed !== text && text.split(was).length === 2);
+      fs.writeFileSync(path.join(dir, 'faber.js'), changed);
+      return dir;
+    };
+    out.seatDir = copy('erafaber-verify-faber-seat-', 'seat: ' + F.seat + ',', 'seat: ' + (F.seat + 1) + ',');
+    out.waitDir = copy('erafaber-verify-faber-wait-', 'waitDays: ' + F.waitDays + ' }', 'waitDays: ' + (F.waitDays + 1) + ' }');
+    const imp = (dir, f) => import(pathToFileURL(path.join(dir, f)).href);
+    r.equal('the changed copies\' first amounts: a seat one more, a withdrawal a day longer', [(await imp(out.seatDir, 'faber.js')).FIRST.seat, (await imp(out.waitDir, 'faber.js')).FIRST.waitDays], [F.seat + 1, F.waitDays + 1]);
+    const SeatNode = (await imp(out.seatDir, 'node.js')).Node, WaitNode = (await imp(out.waitDir, 'node.js')).Node;
+    const x = await faberProbe({ Node: ChainNode, MemoryStorage, chain: chainMod, canon: canonMod, crypto: cryptoMod, scenario: faberScenarioMod, faber: faberMod, judge: judgeSrcMod, SeatNode, WaitNode });
+    r.metric('nodeFaber', { ms: x.ms, scenarioMs: x.scenarioMs, replayMs: x.replayMs, drawMs: x.draw.ms, height: x.head.height, checks: x.checks });
+    out.model = faberModel(x);
+    r.metric('faberModel', { starts: out.model.starters.flat().length, draws: out.model.juries.length, delegated: out.model.delegated });
+    faberChecks(r, 'Node', x, null, out.record, out.model);
+    log(`faber: ${x.head.height} blocks, head ${x.head.hash.slice(0, 16)}, supply ${JSON.stringify(x.series.at(-1).supply)}`);
+    delete x.blockTexts; delete x.who;
+    out.node = x;
+  } catch (e) {
+    r.ok('Node: the $FABER part ran to the end', false, String(e?.stack || e).split('\n').slice(0, 3).join(' | '));
+  }
+  return out;
+}
+
+/**
+ * What the block texts give, with the contract's rules (Node's run, which has the texts and the keys):
+ * every block's orders by role with their reasons; the keys whose starting amount each block must create
+ * (a key's first order with no `for`, not a key delegated for votes); the juries of three recomputed:
+ * for every proposal whose block drew once (~draws one more) and no order before it in the block changes
+ * a weight, the seed SHA-256("erafaber-chain-jury:v1\n" + the block's draw + "\n" + the count of draws),
+ * the candidates every enrolled key of weight above 0 before the block but the author, in key order,
+ * drawn by drawModel.
+ */
+function faberModel(x) {
+  const S = x.series, roleOf = (p) => (p === undefined ? null : x.who[p] || (p === x.authorPub ? 'author' : 'other'));
+  const pubOf = Object.fromEntries(Object.entries(x.who).map(([p, k]) => [k, p]));
+  const blocks = [], seen = new Set(), delegated = new Set(), starters = [[]];
+  x.blockTexts.forEach((t, i) => {
+    const b = chainMod.readBlock(t).block, st = [];
+    const orders = b.orders.map((o, j) => ({ kind: o.kind, size: o.size === undefined ? null : o.size, signer: roleOf(o.signer), for: o.for === undefined ? null : roleOf(o.for), reason: b.receipts[j].reason, amounts: o.amounts || null, amount: o.amount === undefined ? null : o.amount }));
+    b.orders.forEach((o, j) => {
+      const s = orders[j].signer;
+      if (o.for === undefined && !delegated.has(s) && !seen.has(s)) { seen.add(s); st.push(s); }
+      if (o.kind === 'delegate' && b.receipts[j].reason === 0) delegated.add(roleOf(o.key));
+    });
+    blocks.push({ h: i + 1, draw: b.draw === undefined ? null : b.draw, orders });
+    starters.push(st);
+  });
+  const juries = [], skipped = [];
+  for (let h = 1; h < S.length; h++) {
+    if (S[h].draws - S[h - 1].draws !== 1) continue;
+    const p = S[h].props.find((q) => q && q.jury && q.block === h && q.jury.some((s) => s[1] === h));
+    const M = blocks[h - 1];
+    const at = p ? M.orders.findIndex((o) => o.kind === 'propose' && o.size === null && o.signer === p.author && o.reason === 0) : -1;
+    if (!p || at < 0 || M.orders.slice(0, at).some((o) => ['deposit', 'withdraw', 'enrol'].includes(o.kind)) || M.draw === null) { skipped.push(h); continue; }
+    const cands = [];
+    x.roles.forEach((k, i) => { if (k !== p.author && S[h - 1].enrolled[i] && S[h - 1].bal[i].weight > 0) cands.push({ pub: pubOf[k], weight: S[h - 1].bal[i].weight }); });
+    cands.sort((a, b) => (a.pub < b.pub ? -1 : 1));
+    const seed = cryptoMod.hash('erafaber-chain-jury:v1\n' + M.draw + '\n' + (S[h - 1].draws + 1));
+    const want = drawModel(cryptoMod.hash, seed, cands, DRAW_K).map(roleOf).sort();
+    juries.push({ h, proposal: S[h].props.indexOf(p) + 1, candidates: cands.length, got: p.jury.filter((s) => s[1] === h).map((s) => s[0]).sort(), want });
+  }
+  return { blocks, starters, delegated: [...delegated], juries, skipped };
+}
+
+/** The checks of faberProbe (lib/chain-faber-probe.mjs), the same for every engine; node: Node's run, to agree with (null in Node); model: faberModel of Node's blocks. */
+function faberChecks(r, E, x, node, record, model) {
+  const S = x.series, R = chainMod.CHAIN_REASON, K = x.roles, ix = (k) => K.indexOf(k);
+  r.equal(`${E}: the $FABER scenario's own checks (at least ${FABER_MIN_CHECKS}) that fail`, { checks: x.checks >= FABER_MIN_CHECKS ? 'enough' : x.checks, failed: x.failed }, { checks: 'enough', failed: [] });
+  r.equal(`${E}: the $FABER scenario ends on the recorded head (faber-head.json: height, hash, state digest, every block's hash and state)`, [x.head.height, x.head.hash, x.head.state, x.heads], [record.height, record.hash, record.state, record.heads]);
+  r.ok(`${E}: its three nodes end on the same head, balances of every key, supply, amounts and proposals`, x.nodesAgree === true);
+  r.equal(`${E}: the genesis: chain version 2, a day of ${FABER_DAY} blocks, the seed faber, a grant of ${FABER_GRANT} to p0; the node's params have $FABER`,
+    [x.genesis.chain, x.genesis.day, x.genesis.seeds.includes('faber'), x.genesis.grants, x.params.faber, x.params.day], [2, FABER_DAY, true, [['p0', FABER_GRANT]], true, FABER_DAY]);
+  r.equal(`${E}: a fresh node replays the ${FABER_BLOCKS} blocks, at each the author's hash and state digest, ending on the same balances, supply, amounts and proposals`, [x.replay, S.length], [{ refused: null, differs: null, end: true }, FABER_BLOCKS + 1]);
+  r.equal(`${E}: a late node loaded from the snapshot of block ${FABER_SNAP_AT} (two withdrawals waiting, a deposit made meanwhile) and the blocks after reaches the same end`, x.late, { from: FABER_SNAP_AT, loadedAt: FABER_SNAP_AT, refused: null, same: true });
+
+  // the invariant, on the fresh node's reads, after every block
+  const sum = (s, k) => s.bal.reduce((a, b) => a + b[k], 0);
+  const inv = S.filter((s) => { const f = sum(s, 'free'), l = sum(s, 'locked'), d = sum(s, 'deposit'), t = s.supply; return t.total !== t.created - t.destroyed || f + l + d !== t.total || f !== t.free || l !== t.locked || d !== t.deposit; })
+    .map((s) => ({ h: s.h, supply: s.supply, free: sum(s, 'free'), locked: sum(s, 'locked'), deposit: sum(s, 'deposit') }));
+  r.equal(`${E}: after every block (0 to ${FABER_BLOCKS}) created - destroyed is the sum of every key's free, locked and deposited $FABER (node.balance), and each kind's sum is the chain's total of it`, inv.slice(0, 3), []);
+  r.equal(`${E}: at block 0 only the grant exists (${FABER_GRANT} free), and the amounts in force are the contract's first ones (version 0)`, [S[0].supply, S[0].amounts], [{ created: FABER_GRANT, destroyed: 0, total: FABER_GRANT, free: FABER_GRANT, locked: 0, deposit: 0 }, { ...CONTRACT_AMOUNTS, version: 0 }]);
+  const neg = [];
+  S.forEach((s) => s.bal.forEach((b, i) => { for (const k of ['free', 'locked', 'deposit', 'depositLocked', 'withdrawing']) if (!Number.isSafeInteger(b[k]) || b[k] < 0) neg.push([s.h, K[i], k, b[k]]); if (b.depositLocked > b.deposit || b.withdrawing > b.deposit) neg.push([s.h, K[i], 'deposit below its parts']); }));
+  r.equal(`${E}: every amount of every key after every block a whole number, none below 0, a deposit never less than its locked part or what is asked back`, neg.slice(0, 3), []);
+  r.equal(`${E}: the delegated keys hold nothing and never had a starting amount`, S.filter((s) => s.bal.slice(10).some((b) => b.free || b.locked || b.deposit || b.started || b.earned)).map((s) => s.h), []);
+
+  // the amounts in force: the first, then each approved vote's from its block of coming into force
+  const amountVotes = S.at(-1).props.filter((p) => p && p.size === 'amounts' && p.state === 'in force').sort((a, b) => a.at - b.at);
+  const amountsBad = [];
+  for (const s of S) {
+    const v = amountVotes.filter((p) => p.at <= s.h), want = v.length ? { ...v.at(-1).amounts, version: v.length } : { ...CONTRACT_AMOUNTS, version: 0 };
+    if (stable(s.amounts) !== stable(want)) amountsBad.push({ h: s.h, got: s.amounts, want });
+  }
+  r.equal(`${E}: the amounts in force after every block: the first until the vote's block of coming into force (${amountVotes.map((p) => p.at).join(', ')}), then the vote's (vote ${amountVotes.map((p) => p.amounts.vote).join(', ')}, judgements ${amountVotes.map((p) => p.amounts.judgements).join(', ')})`, [amountVotes.length, amountsBad.slice(0, 2)], [1, []]);
+
+  // what each block creates and destroys
+  const voted = (p) => p.jury.filter((s) => s[2] !== null).length;
+  const flows = [];
+  if (model) {
+    for (let h = 1; h < S.length; h++) {
+      const cur = S[h], prev = S[h - 1], A = cur.amounts;
+      const entered = cur.props.filter((p) => p && p.block === h), concluded = cur.props.filter((p) => p && p.jury && p.decided === h);
+      const want = { created: A.start * model.starters[h].length + concluded.reduce((a, p) => a + voted(p) * p.reward, 0), destroyed: entered.reduce((a, p) => a + p.price, 0) };
+      const got = { created: cur.supply.created - prev.supply.created, destroyed: cur.supply.destroyed - prev.supply.destroyed };
+      if (got.created !== want.created || got.destroyed !== want.destroyed) flows.push({ h, got, want, starters: model.starters[h] });
+    }
+    r.equal(`${E}: each block creates the starting amount for every key whose first order it holds (no \`for\`, not a delegated key) and the reward of every vote counted in the judgements it concludes, and destroys the price of every proposal entering it; nothing else`, flows.slice(0, 3), []);
+    const started = [];
+    for (let h = 1; h < S.length; h++) K.forEach((k, i) => { if (S[h].bal[i].started !== S[h - 1].bal[i].started && !model.starters[h].includes(k)) started.push([h, k]); if (model.starters[h].includes(k) && (S[h - 1].bal[i].started || !S[h].bal[i].started)) started.push([h, k, 'not started here']); });
+    r.equal(`${E}: a key's starting amount comes once, at the block of its first order (refused orders too); the delegated key ${model.delegated.join(', ')} never`, [started, model.starters.flat().sort()], [[], K.slice(0, 10).sort()]);
+  }
+
+  // price and reward of each proposal, by the amounts in force when it entered
+  const priced = [];
+  S.at(-1).props.forEach((p, i) => {
+    if (!p) return;
+    const e = S[p.block], A = e.amounts, at = e.props[i];
+    const want = p.size !== 'thing' ? [3 * A.seat, null] : at.state === 'home only' ? [0, A.vote] : [at.jury.length * A.seat, A.vote];
+    if (p.price !== want[0] || p.reward !== want[1] || at.price !== p.price) priced.push({ n: i + 1, size: p.size, state: at.state, jury: at.jury && at.jury.length, got: [p.price, p.reward], want });
+  });
+  r.equal(`${E}: every proposal's price is a seat's price in force at its block for each seat drawn (nothing at home), three seats for a vote of all; its reward the vote's in force at its block (none for a vote of all)`, priced, []);
+  const across = S.at(-1).props.filter((p) => p && p.jury && p.decided && S[p.block].amounts.version !== S[p.decided].amounts.version);
+  r.ok(`${E}: a judgement open across the change of the amounts pays its votes the reward in force when its proposal entered`, across.length >= 1 && across.every((p) => p.reward === S[p.block].amounts.vote && p.reward !== S[p.decided].amounts.vote), short(across.map((p) => [p.name, p.block, p.decided, p.reward])));
+
+  // each key's rewards, counted votes, locked money, freeing, weight
+  const keyBad = [];
+  for (let h = 1; h < S.length; h++) {
+    const cur = S[h], prev = S[h - 1], A = cur.amounts;
+    const concluded = cur.props.filter((p) => p && p.jury && p.decided === h);
+    K.forEach((k, i) => {
+      const b = cur.bal[i], a = prev.bal[i];
+      const seats = concluded.flatMap((p) => p.jury.filter((s) => s[0] === k && s[2] !== null).map(() => p.reward));
+      if (b.earned - a.earned !== seats.reduce((x, y) => x + y, 0) || b.judged - a.judged !== seats.length) keyBad.push([h, k, 'reward', b.earned - a.earned, seats]);
+      const L0 = a.locked + a.depositLocked, L1 = b.locked + b.depositLocked;
+      const flips = !a.freed && b.freed, mustFlip = !a.freed && b.judged > a.judged && b.judged >= A.judgements;
+      if (flips !== mustFlip) keyBad.push([h, k, 'freed', b.freed, b.judged, A.judgements]);
+      const start = model ? model.starters[h].includes(k) : !a.started && b.started;
+      const wantL = flips ? 0 : start ? L0 + A.start : L0;
+      if (L1 !== wantL) keyBad.push([h, k, 'locked', L0, L1, wantL]);
+      const toFree = b.freed || !b.started ? 0 : Math.max(0, A.judgements - b.judged);
+      if (b.toFree !== toFree) keyBad.push([h, k, 'toFree', b.toFree, toFree]);
+      const w = b.deposit - b.withdrawing, weight = w < A.deposit ? 0 : Math.min(w, A.ceiling);
+      if (b.weight !== weight) keyBad.push([h, k, 'weight', b.weight, weight]);
+    });
+  }
+  r.equal(`${E}: after every block, every key: its earnings and counted votes grow by its seats' votes in the judgements concluded (the proposal's reward each); its locked money (locked + the deposit's locked part) moves only at its start (+ the starting amount) and when its counted votes reach the judgements in force (all of it freed, at once); the judgements still missing; its weight is the deposit less what is asked back, 0 below the smallest deposit, at most the ceiling`, keyBad.slice(0, 4), []);
+  const freedAt = K.map((k, i) => S.findIndex((s) => s.bal[i].freed)).filter((h) => h > 0);
+  const flat = [];
+  if (model) model.blocks.forEach((M) => M.orders.forEach((o) => flat.push({ h: M.h, ...o })));
+  const p7 = model ? flat.filter((o) => o.signer === 'p7') : null;
+  if (model) r.ok(`${E}: p7, with only its locked starting amount, is refused a transfer, a payment by allowance and a proposal; its 100 stays locked`, p7.length >= 3 && p7.every((o) => o.reason !== 0) && ['call', 'propose'].every((k) => p7.some((o) => o.kind === k)) && S.at(-1).bal[ix('p7')].locked === CONTRACT_AMOUNTS.start && S.every((s) => s.bal[ix('p7')].free === 0), short(p7));
+
+  // withdrawals: asked, waiting their days, paid back (its free part first)
+  const asks = [], wBad = [];
+  K.forEach((k, i) => {
+    for (let h = 1; h < S.length; h++) {
+      const a = S[h - 1].bal[i], b = S[h].bal[i];
+      if (a.withdrawing !== 0 || b.withdrawing === 0) continue;
+      const w = b.withdrawing, due = h + S[h].amounts.waitDays * FABER_DAY;
+      asks.push([k, h, w, b.due]);
+      if (b.due !== due) wBad.push([k, h, 'due', b.due, due]);
+      for (let g = h + 1; g < Math.min(due, S.length); g++) if (S[g].bal[i].withdrawing !== w || S[g].bal[i].deposit < S[g - 1].bal[i].deposit) wBad.push([k, g, 'paid before its day']);
+      if (due < S.length) {
+        const p = S[due - 1].bal[i], q = S[due].bal[i], pay = Math.min(w, p.deposit), pf = Math.min(pay, p.deposit - p.depositLocked), earned = q.earned - p.earned;
+        if (q.withdrawing !== 0 || q.due !== 0 || p.deposit - q.deposit !== pay || q.free - p.free - earned !== pf || q.locked - p.locked !== pay - pf) wBad.push([k, due, 'payback', p, q]);
+      } else wBad.push([k, h, 'its day is after the last block']);
+    }
+  });
+  const accepted = model ? flat.filter((o) => o.kind === 'withdraw' && o.reason === 0).map((o) => [o.signer, o.h, o.amount]) : asks.map((a) => a.slice(0, 3));
+  r.equal(`${E}: every withdrawal accepted (${short(accepted)}) waits the days in force at its block (x ${FABER_DAY} blocks), counts for nothing in the weight meanwhile, and is paid back at the start of its block: what is left, the deposit's free part first, the rest locked again`, [asks.map((a) => a.slice(0, 3)), wBad.slice(0, 3)], [accepted, []]);
+
+  // juries: drawn among the enrolled of weight above 0, never the author; recomputed from the block's draw
+  const seatBad = [];
+  S.at(-1).props.forEach((p, n) => { if (p && p.jury) for (const s of p.jury) { const i = ix(s[0]), d = S[s[1]]; if (s[0] === p.author || i < 0 || !(d.enrolled[i] || S[s[1] - 1].enrolled[i]) || (d.bal[i].weight === 0 && S[s[1] - 1].bal[i].weight === 0)) seatBad.push([n + 1, s]); } });
+  r.equal(`${E}: every seat of every jury is a key enrolled with a weight above 0 at its draw, never the proposal's author (p6, at 99, never sits)`, [seatBad, S.at(-1).props.some((p) => p && p.jury && p.jury.some((s) => s[0] === 'p6'))], [[], false]);
+  if (model) {
+    const drawBlocks = S.filter((s, h) => h > 0 && s.draws > S[h - 1].draws).map((s) => s.h);
+    r.equal(`${E}: every jury of three drawn (blocks ${drawBlocks.join(', ')}) is the draw by deposit recomputed from the block's draw, the count of draws and the weights before the block (drawModel)`,
+      [model.skipped, model.juries.map((j) => j.h), model.juries.filter((j) => j.got.join() !== j.want.join())], [[], drawBlocks, []]);
+  }
+
+  // refused for want of free $FABER
+  if (model) {
+    const short336 = flat.filter((o) => o.kind === 'propose' && o.reason === R.noFunds);
+    r.ok(`${E}: a proposal whose author lacks the price is refused (${R.noFunds}) with nothing taken: ${short336.map((o) => o.signer + '@' + o.h).join(', ')}`, short336.length >= 2 && short336.every((o) => S[o.h - 1].bal[ix(o.signer)].free < 3 * S[o.h].amounts.seat), short(short336));
+    const proposed = flat.filter((o) => o.kind === 'propose' && o.reason === 0).length;
+    r.equal(`${E}: one proposal record for each proposal accepted (${FABER_PROPOSALS})`, [proposed, S.at(-1).props.filter(Boolean).length], [FABER_PROPOSALS, FABER_PROPOSALS]);
+  }
+
+  // what the scenario must have held for the checks above to mean something
+  const P = S.at(-1).props.filter(Boolean);
+  const cover = {
+    juriesOfThree: P.filter((p) => p.jury && p.jury.length === 3).length, juryOfTwo: P.filter((p) => p.jury && p.jury.length === 2).length,
+    home: P.filter((p) => p.state === 'home only' && p.price === 0).length, votesOfAll: P.filter((p) => p.size !== 'thing').length,
+    silentSeats: P.filter((p) => p.jury && p.decided && p.jury.some((s) => s[2] === null)).length, replaced: P.filter((p) => p.jury && p.jury.some((s) => s[1] > p.block)).length,
+    freed: freedAt.length > 0, withdrawals: asks.length, delegatedVote: P.some((p) => p.jury && p.jury.some((s) => s[3] !== null && s[3] !== s[0])),
+  };
+  r.equal(`${E}: the scenario holds juries of three, a jury of two, a proposal at home, two votes of all, a silent seat, a replaced seat, a freed starting amount, two withdrawals and a delegated key's vote`, cover,
+    { juriesOfThree: 6, juryOfTwo: 1, home: 1, votesOfAll: 2, silentSeats: 1, replaced: 1, freed: true, withdrawals: 2, delegatedVote: true });
+
+  // a node with one amount changed
+  let seatFirst = null, waitFirst = null;
+  for (let h = 1; h < S.length && seatFirst === null; h++) if (S[h].amounts.version === 0 && S[h].props.some((p) => p && p.block === h && p.price > 0)) seatFirst = h;
+  for (let h = 1; h < S.length && waitFirst === null; h++) if (S[h].amounts.version === 0 && S[h].bal.some((b, i) => b.withdrawing > 0 && S[h - 1].bal[i].withdrawing === 0)) waitFirst = h;
+  const c = x.changed || {};
+  r.equal(`${E}: a node with FIRST.seat ${CONTRACT_AMOUNTS.seat + 1} takes the blocks before the first that prices a proposal and refuses that block (${seatFirst}) on its receipt`,
+    c.seat && [c.seat.refused && c.seat.refused.height, c.seat.refused && c.seat.refused.why, c.seat.headHeight], [seatFirst, 'receipt', seatFirst - 1]);
+  r.equal(`${E}: a node with FIRST.waitDays ${CONTRACT_AMOUNTS.waitDays + 1} ${waitFirst === null ? 'takes every block: no withdrawal is asked while the first amounts are in force (a withdrawal waits the days in force)' : 'refuses block ' + waitFirst + ', the first withdrawal under the first amounts'}`,
+    c.wait && [c.wait.refused && c.wait.refused.height, c.wait.headHeight], waitFirst === null ? [null, FABER_BLOCKS] : [waitFirst, waitFirst - 1]);
+
+  // the draw by deposit over every u
+  const D = x.draw, w = (set) => Object.fromEntries(DRAW_SETS[set].map(([k, v]) => [k, v]));
+  const exact = (set, left) => D.counts[set].range === D.counts[set].total && D.counts[set].per.every((cnt) => Object.entries(cnt).every(([k, n]) => n === left * w(set)[k]));
+  r.equal(`${E}: judge.js's draw by deposit gives the seats drawModel (written from its statement) gives, for every u of ${DRAW_SEEDS} seeds and ${D.real.n} seeds drawn as the chain draws; ${DRAW_K} different keys each time`, [D.modelDiffers, D.real.differs, D.notK, D.twice], [0, 0, 0, 0]);
+  r.ok(`${E}: over every u, each key holds exactly ${DRAW_K} x its weight seats (a chance of ${DRAW_K} x weight / total, no rounding)`, exact('A', DRAW_K) && exact('B', DRAW_K), short([D.counts.A.per[0], D.counts.B.per[0]]));
+  const split = D.counts.A.per.map((a, i) => { const b = D.counts.B.per[i]; return [a.x, b.x1 + b.x2 + b.x3, ['k1', 'k2', 'k3', 'k4', 'k5'].every((k) => a[k] === b[k])]; });
+  r.equal(`${E}: one deposit of 300 split over three keys of 100 holds, for every seed, exactly the seats it held whole (rounding 0), and every other key's seats are unchanged`, split, D.counts.A.per.map(() => [DRAW_K * 300, DRAW_K * 300, true]));
+  const C = D.counts.C, cw = w('C');
+  r.ok(`${E}: a key of a ${DRAW_K}-th of the weight or more (700 of 1,800) sits for every u; the others share the ${DRAW_K - 1} seats left by weight`, C.per.every((cnt) => cnt.y === C.range && ['k1', 'k2', 'k3', 'k5'].every((k) => cnt[k] === (DRAW_K - 1) * cw[k])), short(C.per[0]));
+  const Q = x.ceiling, F = CONTRACT_AMOUNTS;
+  r.equal(`${E}: deposits of ${CEILING_GRANTS.join(', ')} weigh ${CEILING_GRANTS.map((g) => Math.min(g, F.ceiling)).join(', ')}: above the ceiling a deposit buys nothing more; each enrolled; the supply the grants and three starting amounts`,
+    [Q.reasons, Q.balances.map((b) => [b.deposit, b.weight]), Q.enrolled, Q.genesisSupply.created, Q.supply],
+    [[0, 0, 0], CEILING_GRANTS.map((g) => [g, Math.min(g, F.ceiling)]), [true, true, true], CEILING_GRANTS.reduce((a, b) => a + b, 0), { created: CEILING_GRANTS.reduce((a, b) => a + b, 0) + 3 * F.start, destroyed: 0, total: CEILING_GRANTS.reduce((a, b) => a + b, 0) + 3 * F.start, free: 0, locked: 3 * F.start, deposit: CEILING_GRANTS.reduce((a, b) => a + b, 0) }]);
+
+  if (node) {
+    const pick = (y) => JSON.stringify([y.head, y.heads, y.params, y.genesis, y.series, y.replay, y.late, y.changed, y.draw.counts, y.draw.real, y.ceiling, y.texts]);
+    r.equal(`${E}: block texts, every key's balance after every block, the supply, the amounts, prices, rewards, juries, the draws and the ceiling chain, field by field, as in Node`, pick(x), pick(node));
   }
 }
 

@@ -70,6 +70,13 @@
 //   await node.charter()         the charter in force {text, version} (null on version 1)
 //   await node.rules()           {every: names of the rules that run at every block, open: the open votes [{n, name, block, ends, at?, every?}]}
 //
+// $FABER (delivery 6, faber.js), on a chain whose genesis lists the seed faber (node.params.faber):
+//   await node.balance(pub)      {free, locked, deposit, depositLocked, withdrawing, due, weight, started,
+//                                earned, judged, freed, toFree} (null on a chain without $FABER)
+//   await node.supply()          {created, destroyed, total, free, locked, deposit} (null without it)
+//   await node.amounts()         the amounts in force {ceiling, deposit, judgements, seat, start, vote,
+//                                waitDays, version} (version 0: the first; null without it)
+//
 // One thing at a time: submit, author, receive, view and saveSnapshot wait for one another (a
 // queue of the node), so none starts while another is between its awaits. A block goes into the
 // storage before the head moves: a storage that fails leaves the node at the head it had, its
@@ -91,6 +98,7 @@ import {
 } from './chain.js';
 import { NoDraw, waitingFor, proposalOf, delegateOf, proposalsOf, seatsWaiting, seatEvents, JKEY } from './judge.js';
 import { blockStart, genesisWrites, activeFrom, actOf, ballotsFor, ballotOf, charterOf, everyOf, openOf } from './rules.js';
+import { genesisWrites as faberGenesisWrites, balanceOf, supplyOf, amountsOf } from './faber.js';
 
 /** What an order of a block is given of the block: its height, its draw (null: none) when it asks for it, the chain's params and the count of the active. */
 function drawContext(height, draw, params, active) {
@@ -148,6 +156,7 @@ export class Node {
     // block 0: the seed programs of the genesis, owned by the chain (version 2: and its charter)
     this.#state.apply(this.#registry.seedWrites(o.genesis.seeds));
     if (this.#params.rules) this.#state.apply(genesisWrites(o.genesis));
+    if (this.#params.faber) this.#state.apply(faberGenesisWrites(o.genesis)); // the genesis's grants
     this.#head = { height: 0, hash: this.#genesisHash, state: this.#state.digest() };
   }
 
@@ -218,6 +227,9 @@ export class Node {
   ballot(n, pub) { return this.#inTurn(() => ballotOf(this.#state, n, pub)); }
   charter() { return this.#inTurn(() => charterOf(this.#state)); }
   rules() { return this.#inTurn(() => ({ every: everyOf(this.#state), open: openOf(this.#state) })); }
+  balance(pub) { return this.#inTurn(() => (this.#params.faber ? balanceOf(this.#state, pub) : null)); }
+  supply() { return this.#inTurn(() => (this.#params.faber ? supplyOf(this.#state) : null)); }
+  amounts() { return this.#inTurn(() => (this.#params.faber ? amountsOf(this.#state) : null)); }
   participation(pub) {
     return this.#inTurn(() => {
       const t = this.#seats.get(pub) || [0, 0, 0];
@@ -237,7 +249,7 @@ export class Node {
   // ---------------------------------------------------------------- the queue
 
   async #submit(o) {
-    const why = orderShape(o, this.#params.version);
+    const why = orderShape(o, this.#params.version, this.#params.faber);
     if (why) return { ok: false, why: 'shape', text: why };
     let text;
     try { text = canon(o); } catch (e) { return { ok: false, why: 'shape', text: e.message }; }
@@ -291,6 +303,7 @@ export class Node {
         const r = runOrder(state, this.#registry, o, ctx);
         if (fuel + r.receipt.fuel > P.orderFuel) {
           ctx.uses = uses; // an order not taken drew nothing
+          if (r.undo) state.apply(r.undo); // and made no starting amount
           // an order that no block could hold is dropped, never left to stop the queue for ever
           // (none can be made today: chain.js maxOrderFuel, tested)
           if (orders.length === 0) { gone.add(q.hash); dropped.push({ hash: q.hash, why: 'too much fuel' }); continue; }
@@ -349,7 +362,7 @@ export class Node {
     if (b.rules !== undefined && !P.rules) return refuse('rules', { text: 'a block of chain version 1 runs no rules by themselves' });
     const hashes = [];
     for (let i = 0; i < b.orders.length; i++) {
-      const why = orderShape(b.orders[i], P.version);
+      const why = orderShape(b.orders[i], P.version, P.faber);
       if (why) return refuse('order', { index: i, text: why });
       if (canon(b.orders[i]).length > CHAIN.orderText) return refuse('order', { index: i, text: 'longer than an order may be' });
       hashes[i] = orderHash(b.orders[i]);

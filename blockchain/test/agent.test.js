@@ -154,10 +154,11 @@ test('the answer: only a vote of the fixed shape, of the numbers the proposal de
 
 // ---------------------------------------------------------------- the judge by command
 
-// the flags of `claude --help` of Claude Code 2.1.348 that claudeArgs uses (each read in its help)
-const HELP_FLAGS = ['-p', '--output-format', '--json-schema', '--system-prompt', '--tools', '--strict-mcp-config', '--mcp-config', '--no-session-persistence', '--setting-sources', '--disable-slash-commands', '--permission-mode', '--model'];
+// the flags of `claude --help` of Claude Code 2.1.348 that claudeArgs uses (each read in its help;
+// --system-prompt-file in the help's "--system-prompt[-file]", and taken by its parser)
+const HELP_FLAGS = ['-p', '--output-format', '--json-schema', '--system-prompt-file', '--tools', '--strict-mcp-config', '--mcp-config', '--no-session-persistence', '--setting-sources', '--disable-slash-commands', '--permission-mode', '--model'];
 
-test('a judge by command: Claude Code\'s flags, the charter as the system prompt, the question on stdin, an empty directory removed after', async (t) => {
+test('a judge by command: Claude Code\'s flags, the charter as the system prompt through a file (no chain text on the command line), the question on stdin, an empty directory removed after', async (t) => {
   const tmp = scratch(t), record = path.join(tmp, 'record.json');
   process.env.FAKE_AI_RECORD = record;
   t.after(() => { delete process.env.FAKE_AI_RECORD; });
@@ -169,7 +170,10 @@ test('a judge by command: Claude Code\'s flags, the charter as the system prompt
   const judge = commandJudge({ system, command: NODE, args: [FAKE, 'approve', ...args], tmp });
   assert.deepEqual(await judge(FIXED), { verdict: 'approve' });
   const r = JSON.parse(fs.readFileSync(record, 'utf8'));
-  assert.equal(r.argv[r.argv.indexOf('--system-prompt') + 1], system);
+  assert.equal(r.systemText, system, 'the system prompt, byte for byte, from the file --system-prompt-file names');
+  assert.ok(!r.argv.includes('--system-prompt') && !r.argv.some((a) => a.includes('THE CHARTER')), 'no text of the chain on the command line');
+  const spf = r.argv[r.argv.indexOf('--system-prompt-file') + 1];
+  assert.ok(path.basename(spf) === 'system.txt' && path.dirname(spf) !== r.cwd && !fs.existsSync(spf), 'in a directory of its own, removed after');
   assert.equal(r.argv[r.argv.indexOf('--json-schema') + 1], J(VOTE_SCHEMA));
   assert.equal(r.argv[r.argv.indexOf('--model') + 1], 'claude-opus-5-5');
   assert.equal(r.stdin, userPrompt(FIXED), 'the question, byte for byte, on stdin');
@@ -689,7 +693,7 @@ test('a declared number named __proto__ is placed like any other and read by num
 
 // ---------------------------------------------------------------- the demo and the boundary
 
-test('the demo: a chain in memory, four lands, three agents judge a clay pot; each vote and the outcome printed', { timeout: 120000 }, async () => {
+test('the demo: a chain in memory with $FABER, four lands, three agents judge a clay pot; deposits, the price paid, each vote rewarded, the balances and the outcome printed', { timeout: 120000 }, async () => {
   const lines = [];
   const r = await runDemo({ out: (l) => lines.push(l) });
   assert.equal(r.state, 'approved');
@@ -697,6 +701,57 @@ test('the demo: a chain in memory, four lands, three agents judge a clay pot; ea
   assert.equal(lines.filter((l) => /^ {2}land [123] votes (approve|correct capacity = \d+)$/.test(l)).length, 3);
   assert.ok(lines.some((l) => /^outcome: approved \(capacity 11\); thing.pot is in force, and its view in the box reads \{"capacity":11\}$/.test(l)), lines.join('\n'));
   assert.ok(r.statuses.every((s) => s.judged === 1 && s.voted === 1));
+  assert.ok(lines.some((l) => /land 0 paid 30 \$FABER \(destroyed\), each vote will earn 10$/.test(l)), lines.join('\n'));
+  // land 0: granted 100, paid 30, its starting amount locked; lands 1..3: 100 in deposit, 10 earned each
+  assert.deepEqual(r.balances.map((b) => [b.free, b.locked, b.deposit]), [[70, 100, 0], [10, 0, 100], [10, 0, 100], [10, 0, 100]]);
+  assert.deepEqual(r.supply, { created: 530, destroyed: 30, total: 500, free: 100, locked: 100, deposit: 300 });
+  assert.ok(lines.some((l) => l === '  $FABER created 530, destroyed 30, in existence 500 = free 100 + locked 100 + deposits 300'), lines.join('\n'));
+  assert.ok(r.statuses.every((s) => s.faber.earned === 10 && s.faber.toFree === 9 && s.faber.deposit === 100 && s.faber.drawn === true), J(r.statuses.map((s) => s.faber)));
+});
+
+test('on a chain with $FABER the agent\'s status shows the land\'s free, locked and deposited $FABER, what it earned since the agent started and the judgements still missing; a deposit below the smallest is said once', { timeout: 120000 }, async (t) => {
+  const root = scratch(t);
+  const author = await ed25519.signer(hash('erafaber-agent-faber-author'));
+  const lands = [];
+  for (let i = 0; i < 4; i++) lands.push(await ed25519.signer(hash('erafaber-agent-faber-land:' + i)));
+  const chain = await MemoryChain.create({ name: 'erafaber-agent-faber', author, faber: true, day: 2, grants: [{ to: lands[0].pub, amount: 200 }] });
+  const gh = chain.node.genesisHash;
+  const send = async (signer, fields) => { const r = await chain.send(await signOrder(signer, gh, await chain.node.nextSeq(signer.pub), fields)); assert.ok(r.ok, J(r)); };
+  await send(lands[1], { kind: 'deposit', amount: 100, from: 'locked' });
+  await send(lands[2], { kind: 'deposit', amount: 100, from: 'locked' });
+  await send(lands[3], { kind: 'deposit', amount: 60, from: 'locked' });
+  await chain.block();
+  const logs = [], agents = [];
+  for (const i of [1, 3]) {
+    const dir = path.join(root, 'land' + i);
+    fs.mkdirSync(dir, { mode: 0o700 });
+    writeSettings(dir, { land: lands[i].pub });
+    agents.push(await Agent.start({ dir, link: chain.link(), judge: () => ({ verdict: 'approve' }), log: (l) => logs.push([i, l]) }));
+  }
+  for (const a of agents) await chain.send(await signDelegation(lands[a === agents[0] ? 1 : 3], a.request));
+  logs.length = 0;
+  await chain.block();
+  const [a1, a3] = agents;
+  assert.deepEqual(a3.status().faber, { free: 0, locked: 40, deposit: 60, withdrawing: 0, earned: 0, toFree: 10, smallest: 100, weight: 0, drawn: false });
+  assert.deepEqual(logs.map(([i, l]) => [i, /below the smallest deposit \(100\): the land is not drawn/.test(l)]), [[3, true]], 'said once, by the agent of land 3');
+  await send(lands[0], thing('cup', 'return 1;'));
+  await chain.block(); // a jury of two (lands 1 and 2: land 3 weighs nothing), 20 paid; land 1's agent votes
+  await send(lands[2], { kind: 'vote', proposal: 1, verdict: 'approve' });
+  await chain.block(); // decided: 10 each
+  await chain.block();
+  const p = await chain.node.proposal(1);
+  assert.deepEqual([p.state, p.price, p.jury.map((s) => s.validator).sort()], ['approved', 20, [lands[1].pub, lands[2].pub].sort()]);
+  assert.deepEqual(a1.status().faber, { free: 10, locked: 0, deposit: 100, withdrawing: 0, earned: 10, toFree: 9, smallest: 100, weight: 100, drawn: true });
+  assert.equal(logs.filter(([i]) => i === 3).length, 1, 'the low deposit is said once, not at every block');
+  const l1 = statusLines(a1.status()), l3 = statusLines(a3.status());
+  assert.ok(l1.includes('$FABER of the land: free 10, locked 0, deposit 100; earned 10 since the validator started; 9 judgement(s) still to free the starting amount'), l1.join('\n'));
+  assert.ok(l3[0].includes('(the land\'s deposit is below the smallest deposit, 100 $FABER: it is never drawn until it deposits more)'), l3[0]);
+  // land 3 deposits the rest of its starting amount: drawn from now on, nothing more said
+  await send(lands[3], { kind: 'deposit', amount: 40, from: 'locked' });
+  await chain.block();
+  assert.deepEqual([a3.status().faber.weight, a3.status().faber.drawn, a3.status().enrolled, logs.filter(([i]) => i === 3).length], [100, true, true, 1]);
+  assert.ok(!statusLines(a3.status())[0].includes('below the smallest'));
+  for (const a of agents) await a.stop();
 });
 
 test('nothing of the agent is imported by blockchain/src', () => {
@@ -757,7 +812,7 @@ test('the agents vote on rules of all: each judged once by the same judge, sent 
   await E.send(E.lands[0], rule('badrule'));
   await E.chain.block();
   const first = JSON.parse(fs.readFileSync(record, 'utf8'));
-  assert.equal(first.argv[first.argv.indexOf('--system-prompt') + 1], systemPrompt(charterText(), readTexts().language), 'the charter of the genesis (CHARTER.md), byte for byte');
+  assert.equal(first.systemText, systemPrompt(charterText(), readTexts().language), 'the charter of the genesis (CHARTER.md), byte for byte');
   assert.equal(first.argv[first.argv.indexOf('--json-schema') + 1], J(BALLOT_SCHEMA));
   await E.chain.block();
   assert.ok(E.agree());
@@ -784,7 +839,7 @@ test('the agents vote on rules of all: each judged once by the same judge, sent 
   await E.send(E.lands[0], thing('jug', 'return 1;'));
   await E.chain.block();
   const next = JSON.parse(fs.readFileSync(record, 'utf8'));
-  assert.equal(next.argv[next.argv.indexOf('--system-prompt') + 1], systemPrompt(NEW, readTexts().language), 'the charter in force, from the node');
+  assert.equal(next.systemText, systemPrompt(NEW, readTexts().language), 'the charter in force, from the node');
   await E.chain.block();
   assert.equal((await E.chain.node.proposal(4)).state, 'approved');
   assert.deepEqual(E.logs, [], 'nothing said while things go well');

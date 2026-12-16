@@ -79,7 +79,13 @@ export const CHAIN_REASON = Object.freeze({
   notAVoteOfAll: 331, // a ballot for a proposal judged by a jury
   notAJury: 332, // a jury's vote, or a replacement, for a vote of all
   notInElectorate: 333, // a ballot by a participant outside the electorate (not active at the proposal's block)
-  reservedName: 334, // a rule named "charter": the charter's name
+  reservedName: 334, // a rule named "charter" (the charter's name), or on a chain with $FABER "faber" or "amounts"
+  // $FABER (faber.js, judge.js, rules.js; a chain whose genesis has the currency)
+  currencyKeys: 335, // a thing or a rule whose declared write reach could reach the currency's keys (faber/...)
+  noFunds: 336, // not enough $FABER of the kind needed: free for a price or a deposit from free, locked for a deposit from locked
+  tooMuch: 337, // a withdrawal of more than the deposit holds
+  withdrawing: 338, // a withdrawal while one waits (one at a time)
+  depositTooSmall: 339, // an enrol order of a participant whose deposit (less what it asked back) is below the smallest deposit
 });
 /** The prefix of the chain's own keys (the registry, the sequence numbers): no program reaches them. */
 export const HIDDEN = '~';
@@ -117,7 +123,12 @@ export const CHAIN_REASON_TEXT = Object.freeze({
   331: 'this proposal is judged by a jury: it takes votes, not ballots',
   332: 'this proposal is a vote of all: it takes ballots, not a jury\'s votes or replacements',
   333: 'not in the electorate of this vote: not active at the block that holds the proposal',
-  334: 'that name is the charter\'s',
+  334: 'that name is the chain\'s own: charter, and on a chain with $FABER faber and amounts',
+  335: 'only chain.faber writes the currency\'s keys (faber/...): a write reach that could reach them is refused',
+  336: 'not enough $FABER: free for a price or a deposit from free, locked for a deposit from locked',
+  337: 'more than the deposit holds',
+  338: 'a withdrawal is waiting already: one at a time',
+  339: 'the deposit, less what was asked back, is below the smallest deposit',
 });
 
 export const KEY = Object.freeze({

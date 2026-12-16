@@ -1,9 +1,12 @@
 #!/usr/bin/env node
-// The validator agent's demo (npm run chain:demo): one process starts a chain in memory with four
-// lands, three of them with a validator agent of their own (a directory each, in the system's temporary
-// directory, removed at the end). The three lands enrol and delegate their votes to their agents' keys;
-// land 0 proposes a clay pot with a capacity; the agents judge it and vote; the demo prints each vote
-// and the outcome, then asks the pot in force, through the box, the capacity it holds.
+// The validator agent's demo (npm run chain:demo): one process starts a chain in memory with $FABER and
+// four lands, three of them with a validator agent of their own (a directory each, in the system's
+// temporary directory, removed at the end). The genesis grants land 0 some free $FABER (the price of its
+// proposal: nobody else has free $FABER yet); lands 1, 2 and 3 put their locked starting amounts in
+// deposit, which makes them validators, and delegate their votes to their agents' keys; land 0 proposes a
+// clay pot with a capacity, paying 10 for each seat drawn; the agents judge it and vote; the demo prints
+// each vote, the outcome and the balances (each vote rewarded 10 $FABER, free, to its land), then asks the
+// pot in force, through the box, the capacity it holds.
 //
 //   npm run chain:demo           scripted judges (no AI): approve, and two corrections of the capacity
 //   npm run chain:demo -- --ai   each agent asks the AI program of its settings (Claude Code, `claude -p`
@@ -48,21 +51,31 @@ export const SCRIPTED = [
   () => ({ verdict: 'correct', numbers: [{ name: 'capacity', value: 11 }] }),
 ];
 
+/** The free $FABER the genesis grants land 0: the price of its proposal (nobody else has free $FABER yet). */
+export const GRANT = 100;
+
 const voteText = (v) => (v.verdict === 'correct' ? 'correct ' + v.numbers.map((n) => n.name + ' = ' + n.value).join(', ') : v.verdict === 'refuse' ? 'refuse: ' + v.missing : v.verdict);
 
 export async function runDemo({ ai = false, out = (l) => process.stdout.write(l + '\n'), blocks = 12 } = {}) {
   const lands = [];
   for (let i = 0; i < 4; i++) lands.push(await ed25519.generate());
   const name = (pub) => 'land ' + lands.findIndex((l) => l.pub === pub);
-  const chain = await MemoryChain.create({ name: 'erafaber-demo', author: lands[0] });
+  const chain = await MemoryChain.create({ name: 'erafaber-demo', author: lands[0], faber: true, grants: [{ to: lands[0].pub, amount: GRANT }] });
   const gh = chain.node.genesisHash;
   const send = async (signer, fields) => chain.send(await signOrder(signer, gh, await chain.node.nextSeq(signer.pub), fields));
-  out('A chain in memory: four lands; lands 1, 2 and 3 have a validator agent (' + (ai ? 'each asks its AI program: ' + DEFAULTS.judge.command + ' -p, no tools' : 'scripted judges') + ').');
+  const balances = async (what) => {
+    const s = await chain.node.supply();
+    out(what + ': ' + (await Promise.all(lands.map(async (l, i) => { const b = await chain.node.balance(l.pub); return 'land ' + i + ' free ' + b.free + ', locked ' + b.locked + ', deposit ' + b.deposit; }))).join('; '));
+    out('  $FABER created ' + s.created + ', destroyed ' + s.destroyed + ', in existence ' + s.total + ' = free ' + s.free + ' + locked ' + s.locked + ' + deposits ' + s.deposit);
+  };
+  out('A chain in memory with $FABER: four lands; lands 1, 2 and 3 have a validator agent (' + (ai ? 'each asks its AI program: ' + DEFAULTS.judge.command + ' -p, no tools' : 'scripted judges') + ').');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-demo-'));
   const agents = [];
   try {
-    for (let i = 1; i <= 3; i++) await send(lands[i], { kind: 'enrol', on: true });
+    const A = await chain.node.amounts();
+    for (let i = 1; i <= 3; i++) await send(lands[i], { kind: 'deposit', amount: A.start, from: 'locked' });
     await chain.block();
+    await balances('the genesis granted land 0 ' + GRANT + ' free $FABER; lands 1, 2 and 3 put their locked starting amounts (' + A.start + ') in deposit and are validators');
     for (let i = 1; i <= 3; i++) {
       const dir = path.join(root, 'land' + i);
       fs.mkdirSync(dir, { mode: 0o700 });
@@ -71,13 +84,13 @@ export async function runDemo({ ai = false, out = (l) => process.stdout.write(l 
     }
     for (let i = 1; i <= 3; i++) await chain.send(await signDelegation(lands[i], agents[i - 1].request));
     await chain.block();
-    out('lands 1, 2 and 3 enrolled and delegated their votes to their agents\' keys: ' + agents.map((a) => a.status().state).join(', '));
+    out('lands 1, 2 and 3 delegated their votes to their agents\' keys: ' + agents.map((a) => a.status().state).join(', '));
     await send(lands[0], POT);
     out('land 0 proposes thing.pot, a clay pot: capacity ' + POT.numbers[0].value + ' litres (a higher capacity favours its author)');
     let n = null, shown = new Set(), p = null;
     for (let b = 0; b < blocks; b++) {
       await chain.block();
-      if (n === null) { const mine = await chain.node.proposalsBy(lands[0].pub); if (mine.length) { n = mine[0]; out('proposal ' + n + ': a jury of ' + (await chain.node.proposal(n)).jury.length + ' drawn'); } }
+      if (n === null) { const mine = await chain.node.proposalsBy(lands[0].pub); if (mine.length) { n = mine[0]; const q = await chain.node.proposal(n); out('proposal ' + n + ': a jury of ' + q.jury.length + ' drawn; land 0 paid ' + q.price + ' $FABER (destroyed), each vote will earn ' + q.reward); } }
       if (n === null) continue;
       p = await chain.node.proposal(n);
       for (const s of p.jury) if (s.vote && !shown.has(s.validator)) { shown.add(s.validator); out('  ' + name(s.validator) + ' votes ' + voteText(s.vote)); }
@@ -90,7 +103,9 @@ export async function runDemo({ ai = false, out = (l) => process.stdout.write(l 
       tail = ' (' + p.approved.map((x) => x.name + ' ' + x.value).join(', ') + '); thing.pot is in force, and its view in the box reads ' + v.result;
     } else if (p.state === 'refused') tail = ': ' + p.jury.filter((s) => s.vote && s.vote.missing).map((s) => s.vote.missing).join(' / ');
     out('outcome: ' + p.state + tail);
-    return { state: p.state, approved: p.approved || null, votes: p.jury.map((s) => s.vote || null), statuses: agents.map((a) => a.status()) };
+    await balances('after the judgement, each vote rewarded ' + p.reward + ' $FABER, free, to its land');
+    for (const a of agents) await a.pass();
+    return { state: p.state, approved: p.approved || null, votes: p.jury.map((s) => s.vote || null), statuses: agents.map((a) => a.status()), supply: await chain.node.supply(), balances: await Promise.all(lands.map((l) => chain.node.balance(l.pub))) };
   } finally {
     for (const a of agents) await a.stop('the demo ended');
     fs.rmSync(root, { recursive: true, force: true });

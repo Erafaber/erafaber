@@ -11,7 +11,9 @@
 //          (the demo's scripted judges, tests); clock: {now() -> ms} (the day of the daily limit);
 //     log(line): where the agent's few lines go (stderr by default)
 //   agent.status()      what it did: {state, key, for, enrolled (is the land a validator), drawn, voted, replaced, waiting, judged, refusedByChain,
-//                       failures, skippedByLimit, gaveUp, today: {day, used, limit}, lastError, refusals, height, unsent}
+//                       failures, skippedByLimit, gaveUp, today: {day, used, limit}, lastError, refusals, height, unsent; on a chain
+//                       with $FABER faber: {free, locked, deposit, withdrawing, earned (since this agent started), toFree
+//                       (judgements still missing to free the starting amount), smallest, weight, drawn}}
 //   await agent.pass()  one look at the proposals now (a new block or a timer calls it; it never runs twice at once)
 //   await agent.stop(why?)
 //
@@ -118,6 +120,7 @@ export class Agent {
   #turn = Promise.resolve(); // signing and sending, one vote at a time
   #delivered = new Set(); // sequence numbers of this key's queued votes the chain holds
   #sendFails = 0; // failed sends in a row
+  #earned = null; // {land, at}: what the land's votes had earned when this agent first saw it ($FABER)
 
   constructor(o) {
     this.#dir = o.dir; this.#link = o.link; this.#fixedJudge = o.judge || null;
@@ -258,6 +261,7 @@ export class Agent {
     st.drawn = part.drawn; st.voted = part.voted; st.replaced = part.replaced; st.waiting = part.waiting;
     st.ballotsWaiting = (await this.#node.ballots(this.#signer.pub)).length;
     st.enrolled = (await this.#node.validator(st.for)).enrolled; // the land enrols with its own key: this one only votes
+    if (this.#node.params.faber) await this.#money(st);
     await this.#turn;
     st.unsent = (await this.#node.queued(this.#signer.pub)).filter((o) => !this.#delivered.has(o.seq)).length;
     return this.#save();
@@ -292,6 +296,20 @@ export class Agent {
       }
       this.#failed(n, why, code);
     } finally { this.#inFlight.delete(n); }
+  }
+
+  /**
+   * $FABER (a chain with the currency): the land's free, locked and deposited amounts, what its votes earned
+   * since this agent started, the judgements still missing to free its starting amount; one line, once,
+   * while the land's deposit is below the smallest deposit (the land is not drawn). The reward goes to the
+   * land: this key can only vote.
+   */
+  async #money(st) {
+    const b = await this.#node.balance(st.for), a = await this.#node.amounts();
+    if (this.#earned === null || this.#earned.land !== st.for) this.#earned = { land: st.for, at: b.earned };
+    st.faber = { free: b.free, locked: b.locked, deposit: b.deposit, withdrawing: b.withdrawing, earned: b.earned - this.#earned.at, toFree: b.toFree, smallest: a.deposit, weight: b.weight, drawn: b.weight > 0 && st.enrolled };
+    if (b.weight === 0) this.#sayOnce('deposit', 'the land\'s deposit (' + (b.deposit - b.withdrawing) + ' $FABER, less what it asked back) is below the smallest deposit (' + a.deposit + '): the land is not drawn until it deposits more');
+    else this.#said.delete('deposit');
   }
 
   /** The system prompt of a judgement now: the charter the node holds in force (CHARTER.md on a chain of version 1), then LANGUAGE.md. */

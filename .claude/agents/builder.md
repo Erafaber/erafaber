@@ -43,7 +43,8 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
   `live-cleanup`). Run each test file set again only after changing what it tests.
 - Measurements (benchmarks, price or speed runs such as `blockchain/test/engines.mjs`): while
   tuning, measure in one engine on the cases you changed (`--engines node`, `--no-price` or
-  without `--speed` when that is not what you changed); run the full multi-engine measurement
+  without `--speed` when that is not what you changed; the price test is 30 of 33.5 s of a
+  Node-only `--no-chain` run, so leave it out of every tuning run that does not touch the box); run the full multi-engine measurement
   once, after your last change, and do not rerun an identical command to average out noise
   (`chain-box`: `engines.mjs --speed` twice in a row, 72 s + 76 s, after a 57 s run). For a
   tuning loop, write the targets and the method down first (which cases, which bound, when to
@@ -77,7 +78,10 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
   spent 5.0 of 7.2 min in tools on Edit: eight edits in a row to the new `agent.test.js`
   (#71 to #78, about 2 min, one Write would have been seconds) and four to `README.md` (71 s);
   and its final `node --test` (33 s) and `chain-bo...` scenario (59 s) ran one after the other,
-  not in one parallel call.
+  not in one parallel call. `chain-faber` again: 96 Edit calls, 7.3 min (`judge.js` 15,
+  `chain.js` 13, `engines.mjs` 8). Before the first Edit to a source file, list its changes;
+  aim at three Edit calls a file at most, one per region, and fold a late fix into the
+  region's next Edit, not a call of its own.
 - A new or changed test file runs first alone under a short bound: `timeout 180 node --test
   --test-timeout=120000 FILE > $S/t.log 2>&1` (Bash `timeout: 200000`). A run that reaches the
   bound is a hang or a case too big for a check: find it in the log (the last test started),

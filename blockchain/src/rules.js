@@ -43,11 +43,21 @@
 // before h, so for every open vote it decides, once, whether it was active at that vote's block, and
 // keeps the votes it is in (`in`); a vote of block h itself is read from `before`.
 
+//
+// $FABER (delivery 6, faber.js), on a chain whose genesis has the currency (params.faber): a proposal of a
+// vote of all costs the price of a jury of three (amounts.seat * JUDGE.jury), destroyed from its author's
+// free amount (336), and its ballots earn nothing; a third kind of vote of all, {size: "amounts",
+// amounts}, replaces the amounts in force (~amounts) at its block like a rule; the names faber and
+// amounts are the chain's (334); a rule whose write reach could reach the currency's keys is refused
+// (335); and the start of a block pays back the withdrawals due at it (faber.js payBackDue), after the
+// votes and before the rules that run by themselves.
+
 import { compile, declareReach, run, ENDING, LIMITS_V2, REASON_V2 } from './box.js';
 import { canon, parseCanon } from './canon.js';
-import { RULES } from './limits.js';
+import { JUDGE, RULES } from './limits.js';
 import { CHAIN_REASON as R, ERAS, HIDDEN, SEED_OWNER, isLocalName, namesHidden, programId, fullName, parseName } from './registry.js';
 import { JKEY, VOID, delegateOf, held, proposalOf } from './judge.js';
+import { Purse, amountsOf, amountsWrite, payBackDue, writesCurrency } from './faber.js';
 
 /**
  * The states of a vote of all; and VOID (judge.js): approved, but at its block the registry no longer
@@ -58,6 +68,8 @@ export const OPEN = 'open', APPROVED = 'approved', REFUSED = 'refused', IN_FORCE
 export { VOID };
 /** The name of the charter's vote, and of the charter as readers see it (chain.charter). */
 export const CHARTER = 'charter';
+/** On a chain with $FABER: the name of a vote on the amounts (chain.amounts), and the currency's name. */
+export const AMOUNTS = 'amounts', FABER_SEED = 'faber';
 
 const pad = (n) => { let s = '' + n; while (s.length < 12) s = '0' + s; return s; };
 export const AKEY = Object.freeze({
@@ -156,10 +168,11 @@ export function proposeAll(state, registry, o, ctx) {
   if (o.size === 'rule') {
     if (!ERAS.includes(o.era)) return refused(R.eraUnknown);
     if (!isLocalName(o.name)) return refused(R.badName);
-    if (o.name === CHARTER) return refused(R.reservedName);
+    if (o.name === CHARTER || (P.faber && (o.name === AMOUNTS || o.name === FABER_SEED))) return refused(R.reservedName);
     const d = declareReach(o.reach);
     if (!d.ok) return refused(REASON_V2.reachInvalid);
     if (namesHidden(d.reach)) return refused(REASON_V2.hiddenKey);
+    if (P.faber && writesCurrency(d.reach, SEED_OWNER)) return refused(R.currencyKeys);
     if (o.source.length > LIMITS_V2.source) return refused(REASON_V2.sourceTooLong);
     const c = compile(o.source, o.era);
     if (!c.ok) return refused(c.reason);
@@ -182,7 +195,7 @@ export function proposeAll(state, registry, o, ctx) {
     const named = registry.name(SEED_OWNER, name);
     replaces = named === null ? null : named.id;
     writes.push(...registry.ruleRecordWrites(id, o.era, d.reach, o.source));
-  } else name = CHARTER;
+  } else name = o.size === AMOUNTS ? AMOUNTS : CHARTER;
   if (state.get(AKEY.vote(name)) !== undefined) return refused(R.voteOpen);
   const mine = num(state, AKEY.author(o.signer));
   if (mine >= RULES.openPer) return refused(R.tooManyOpenOfAuthor);
@@ -195,7 +208,15 @@ export function proposeAll(state, registry, o, ctx) {
   }
   const n = num(state, JKEY.proposals) + 1, ends = h + P.vote;
   const rec = { author: o.signer, block: h, electorate: ctx.active, ends, name, no: 0, size: o.size, state: OPEN, yes: 0 };
+  if (P.faber) {
+    // the price of a jury of three, destroyed; the ballots earn nothing
+    const purse = new Purse(state), price = amountsOf(state).seat * JUDGE.jury;
+    if (!purse.pay(o.signer, price)) return refused(R.noFunds);
+    writes.push(...purse.writes());
+    rec.price = price;
+  }
   if (o.size === 'rule') { rec.depends = depends; rec.era = o.era; rec.id = id; rec.replaces = replaces; if (every) rec.every = true; }
+  else if (o.size === AMOUNTS) rec.amounts = o.amounts;
   else writes.push([AKEY.text(n), canon(o.text)]);
   const entry = { block: h, ends, n, name };
   if (every) entry.every = true;
@@ -277,6 +298,8 @@ export function blockStart(state, registry, params, h) {
         if (rec.size === CHARTER) {
           const was = read(state, AKEY.charter, null);
           writes.push([AKEY.charter, canon({ text: read(state, AKEY.text(v.n), ''), version: was === null ? 1 : was.version + 1 })]);
+        } else if (rec.size === AMOUNTS) {
+          writes.push(amountsWrite(state, rec.amounts));
         } else if (registry.ruleCheck(rec.id, rec.name) !== 0) {
           // the program is meanwhile under another name, in force, or retired: nothing to place (never a throw)
           rec.state = VOID;
@@ -293,6 +316,8 @@ export function blockStart(state, registry, params, h) {
     }
     state.apply([writeOpen(keep)]);
   }
+  // $FABER: the withdrawals due at this block, paid back
+  if (params.faber) { const w = payBackDue(state, h); if (w.length) state.apply(w); }
   const active = num(state, AKEY.count);
   // the rules that run by themselves
   const ran = [];
@@ -348,6 +373,13 @@ export function activeFrom(state, h, W, list) {
 /** What a voter reads of an open vote: the program and what it replaces, or the charter's texts. */
 function describe(state, registry, rec, n) {
   const out = { proposal: n, size: rec.size, name: fullName(SEED_OWNER, rec.name), block: rec.block, ends: rec.ends, electorate: rec.electorate, yes: rec.yes, no: rec.no };
+  if (rec.size === AMOUNTS) {
+    const now = amountsOf(state), replaces = {};
+    for (const k of Object.keys(rec.amounts)) replaces[k] = now[k];
+    out.amounts = rec.amounts;
+    out.replaces = replaces;
+    return out;
+  }
   if (rec.size === CHARTER) {
     const c = charterOf(state);
     out.text = read(state, AKEY.text(n), '');

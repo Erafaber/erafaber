@@ -79,14 +79,24 @@
 // sequence number, outside the receipt's digest); a block starts with the chain's own work
 // (rules.js blockStart) and holds `rules`, the record of the rules that ran by themselves, when one
 // did. A block's orders hold at most blockFuel - RULES.fuel, the rules RULES.fuel.
+//
+// $FABER (delivery 6, faber.js): a chain of version 2 whose genesis lists the seed faber (FABER) has the
+// currency; its genesis may hold grants: [{to, amount}] (free $FABER created at block 0). It adds:
+//   deposit  {kind: "deposit", signer, seq, amount, from: "free" | "locked", sig}   into the signer's deposit
+//   withdraw {kind: "withdraw", signer, seq, amount, sig}                          part of it asked back
+//   propose  {kind: "propose", signer, seq, size: "amounts", amounts, sig}          a vote of all on the amounts
+// and the starting amount: when a key's first order enters a block (whatever its receipt, but never for
+// an order with `for` or signed by a key delegated for votes: those are refused 312 or count for a
+// participant who has its own), the chain creates it before that order runs (faber.js startWrites).
 
 import { run, digestOf2, LIMITS_V2, ENDING, REASON_TEXT_V2 } from './box.js';
 import { canon, parseCanon, hasFields, isRecord } from './canon.js';
 import { hash, isParticipant, isHash, isSignature } from './crypto.js';
 import { Registry, KEY, CHAIN_REASON, CHAIN_REASON_TEXT, HIDDEN, installFuel, parseName, seedsShape, isLocalName } from './registry.js';
 import { JUDGE, RULES } from './limits.js';
-import { JUDGE_FUEL, enrol, delegate, revoke, propose, vote, replace, delegateOf } from './judge.js';
+import { JUDGE_FUEL, enrol, delegate, revoke, propose, vote, replace, deposit, withdraw, delegateOf } from './judge.js';
 import { proposeAll, ballot, activityWrites, activeAt, actOf, isRuleRecord } from './rules.js';
+import { hasFaber, faberShape, amountsShape, startWrites } from './faber.js';
 
 /** The fixed constants of the chain. A change of any of them is a new version of the chain. */
 export const CHAIN = Object.freeze({
@@ -105,6 +115,7 @@ export const CHAIN = Object.freeze({
   thing: LIMITS_V2.thing, // characters of the name of a thing in an allowance (256)
   drawFuel: JUDGE_FUEL.draw, // a proposal or a replacement: its draw, or the finding that nobody can be drawn
   drawPer: JUDGE_FUEL.drawPer, // and every enrolled participant read for it
+  drawPerDeposit: JUDGE_FUEL.drawPerDeposit, // on a chain with $FABER: every enrolled participant read and ranked
   decideFuel: JUDGE_FUEL.decide, // the vote that decides a proposal
 });
 
@@ -130,13 +141,21 @@ export const reasonText = (r) => CHAIN_REASON_TEXT[r] || REASON_TEXT_V2[r] || ''
  * The genesis of a chain: its constants, its first author and its seed programs (registry.js seed()).
  * opts.chain: its version, 1 (deliveries 3 and 4, the default: every chain made before keeps its
  * genesis and its hash) or 2 (a rule of all), whose genesis also holds opts.day (the blocks of a day,
- * RULES.day by default: a test chain takes a short one) and opts.charter (the charter's text, required).
+ * RULES.day by default: a test chain takes a short one) and opts.charter (the charter's text, required);
+ * with the seed FABER (faber.js: the currency), opts.grants: [{to, amount}], free $FABER created at block 0.
  */
-export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.day, charter = null } = {}) {
+export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.day, charter = null, grants = null } = {}) {
   const why = seedsShape(seeds);
   if (why) throw new Error('the genesis: ' + why);
-  if (chain === 1) return Object.freeze({ author, blockFuel: CHAIN.blockFuel, chain: 1, era: CHAIN.era, name, seeds: Object.freeze([...seeds]) });
-  const g = Object.freeze({ author, blockFuel: CHAIN.blockFuel, chain, charter, day, era: CHAIN.era, name, seeds: Object.freeze([...seeds]) });
+  if (chain === 1) {
+    const g1 = Object.freeze({ author, blockFuel: CHAIN.blockFuel, chain: 1, era: CHAIN.era, name, seeds: Object.freeze([...seeds]) });
+    const bad1 = faberShape(g1);
+    if (bad1) throw new Error('the genesis: ' + bad1);
+    return g1;
+  }
+  const g = { author, blockFuel: CHAIN.blockFuel, chain, charter, day, era: CHAIN.era, name, seeds: Object.freeze([...seeds]) };
+  if (grants !== null) g.grants = Object.freeze(grants.map((x) => Object.freeze({ amount: x.amount, to: x.to })));
+  Object.freeze(g);
   const bad = genesisShape(g);
   if (bad) throw new Error('the genesis: ' + bad);
   return g;
@@ -145,13 +164,13 @@ export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.d
 export function genesisShape(g) {
   const v2 = isRecord(g) && g.chain === 2;
   const fields = v2 ? ['author', 'blockFuel', 'chain', 'charter', 'day', 'era', 'name', 'seeds'] : ['author', 'blockFuel', 'chain', 'era', 'name', 'seeds'];
-  if (!isRecord(g) || !hasFields(g, fields)) return 'a genesis has ' + fields.join(', ');
+  if (!isRecord(g) || !hasFields(g, fields, v2 ? ['grants'] : [])) return 'a genesis has ' + fields.join(', ') + (v2 ? ' and perhaps grants' : '');
   if (!CHAIN.versions.includes(g.chain) || g.era !== CHAIN.era || g.blockFuel !== CHAIN.blockFuel || !isParticipant(g.author) || typeof g.name !== 'string') return 'a genesis of another version of the chain';
   if (v2) {
     if (typeof g.day !== 'number' || g.day % 1 !== 0 || g.day < 1 || g.day > RULES.maxDay) return 'a genesis\'s day is a whole number of blocks from 1 to ' + RULES.maxDay;
     if (!isCharterText(g.charter)) return 'a genesis\'s charter is a text of 1 to ' + RULES.charter + ' characters, with no control character but newline and tab';
   }
-  return seedsShape(g.seeds);
+  return seedsShape(g.seeds) || faberShape(g);
 }
 export const genesisHash = (g) => hash(GENESIS_HEAD + canon(g));
 
@@ -166,6 +185,7 @@ export function chainParams(g) {
   return Object.freeze({
     version: g.chain, rules: v2, day, window: RULES.activeDays * day, vote: RULES.voteDays * day, delay: RULES.delayDays * day,
     orderFuel: v2 ? g.blockFuel - RULES.fuel : g.blockFuel,
+    faber: hasFaber(g), // the currency (faber.js)
   });
 }
 /** The params of a chain of version 1 (runOrder given no params). */
@@ -248,8 +268,12 @@ const dependsShape = (d) => {
   return '';
 };
 
-/** The shape of a proposal of a vote of all and of a ballot (chain version 2): '' or why not. */
-function allShape(o) {
+/** The shape of a proposal of a vote of all and of a ballot (chain version 2; faber: the chain has $FABER): '' or why not. */
+function allShape(o, faber) {
+  if (faber && o.kind === 'propose' && o.size === 'amounts') {
+    if (!hasFields(o, ['kind', 'signer', 'seq', 'size', 'amounts', 'sig'])) return 'a proposal of the amounts has kind, signer, seq, size, amounts and sig';
+    return amountsShape(o.amounts);
+  }
   if (o.kind === 'ballot') {
     if (!hasFields(o, ['kind', 'signer', 'seq', 'proposal', 'choice', 'sig'], ['for'])) return 'a ballot has kind, signer, seq, proposal, choice, sig and perhaps for';
     if (!isSeq(o.proposal)) return 'a ballot\'s proposal is a whole number from 1';
@@ -269,19 +293,28 @@ function allShape(o) {
     if (!isCharterText(o.text)) return 'the charter is a text of 1 to ' + RULES.charter + ' characters, with no control character but newline and tab';
     return '';
   }
-  return 'a proposal\'s size is rule or charter, or absent (a new thing)';
+  return 'a proposal\'s size is rule or charter' + (faber ? ' or amounts' : '') + ', or absent (a new thing)';
 }
 
 /**
  * Is o an order of the right shape (not its signature or sequence) on a chain of `version` (1 when
- * not said: ballots and proposals of a size are of version 2)? '' when it is, else why not.
+ * not said: ballots and proposals of a size are of version 2), with $FABER or not (deposit, withdraw and a
+ * proposal of the amounts are of a chain with it)? '' when it is, else why not.
  */
-export function orderShape(o, version = 1) {
+export function orderShape(o, version = 1, faber = false) {
   if (!isRecord(o)) return 'an order is a record';
+  const signed = () => (isParticipant(o.signer) ? isSeq(o.seq) ? isSignature(o.sig) ? '' : 'the signature is 128 hex digits' : 'the sequence number is a whole number from 1' : 'the signer is a public key (64 hex digits, canonical, not of small order)');
   if (version >= 2 && (o.kind === 'ballot' || (o.kind === 'propose' && o.size !== undefined))) {
-    const why = allShape(o);
-    if (why) return why;
-    return isParticipant(o.signer) ? isSeq(o.seq) ? isSignature(o.sig) ? '' : 'the signature is 128 hex digits' : 'the sequence number is a whole number from 1' : 'the signer is a public key (64 hex digits, canonical, not of small order)';
+    const why = allShape(o, faber);
+    return why || signed();
+  }
+  if (faber && o.kind === 'deposit') {
+    if (!hasFields(o, ['kind', 'signer', 'seq', 'amount', 'from', 'sig']) || !isSeq(o.amount) || (o.from !== 'free' && o.from !== 'locked')) return 'a deposit has kind, signer, seq, amount (a whole number from 1), from ("free" or "locked") and sig';
+    return signed();
+  }
+  if (faber && o.kind === 'withdraw') {
+    if (!hasFields(o, ['kind', 'signer', 'seq', 'amount', 'sig']) || !isSeq(o.amount)) return 'a withdraw order has kind, signer, seq, amount (a whole number from 1) and sig';
+    return signed();
   }
   if (o.kind === 'install') {
     if (!hasFields(o, ['kind', 'signer', 'seq', 'name', 'size', 'era', 'source', 'sig'], ['reach', 'keep'])) return 'an install has kind, signer, seq, name, size, era, source, sig and perhaps reach and keep';
@@ -325,7 +358,7 @@ export function orderShape(o, version = 1) {
     if (o.for !== undefined && (!isParticipant(o.for) || o.for === o.signer)) return 'for names the validator a delegated key votes for';
   } else if (o.kind === 'replace') {
     if (!hasFields(o, ['kind', 'signer', 'seq', 'proposal', 'sig']) || !isSeq(o.proposal)) return 'a replace order has kind, signer, seq, proposal (a whole number from 1) and sig';
-  } else return 'the kinds of order are install, call, retire, enrol, delegate, revoke, propose, vote and replace' + (version >= 2 ? ', and ballot' : '');
+  } else return 'the kinds of order are install, call, retire, enrol, delegate, revoke, propose, vote and replace' + (version >= 2 ? ', and ballot' : '') + (faber ? ', deposit and withdraw' : '');
   if (!isParticipant(o.signer)) return 'the signer is a public key (64 hex digits, canonical, not of small order)';
   if (!isSeq(o.seq)) return 'the sequence number is a whole number from 1';
   if (!isSignature(o.sig)) return 'the signature is 128 hex digits';
@@ -337,7 +370,7 @@ export const orderFuelOf = (o) => CHAIN.orderFuel + (canon(o).length >> CHAIN.or
 /** The fuel of an install's own work: CHAIN.installFuel and CHAIN.installChar a character of its source, up to the source's limit. */
 export const installFuelOf = (source) => installFuel(CHAIN.installFuel, CHAIN.installChar, typeof source === 'string' && source.length > LIMITS_V2.source ? LIMITS_V2.source : source);
 /** The most fuel one order can use (a call at the call's limit, or an install or a proposal and its draw, of the longest text): below a block's fuel. */
-export const maxOrderFuel = () => CHAIN.orderFuel + (CHAIN.orderText >> CHAIN.orderShift) + Math.max(CHAIN.callFuel, CHAIN.installFuel + CHAIN.installChar * LIMITS_V2.source + CHAIN.drawFuel + CHAIN.drawPer * JUDGE.validators);
+export const maxOrderFuel = () => CHAIN.orderFuel + (CHAIN.orderText >> CHAIN.orderShift) + Math.max(CHAIN.callFuel, CHAIN.installFuel + CHAIN.installChar * LIMITS_V2.source + CHAIN.drawFuel + Math.max(CHAIN.drawPer, CHAIN.drawPerDeposit) * JUDGE.validators);
 
 /** The participant's last sequence number in the state (0 before their first order). */
 export const lastSeq = (state, pub) => { const t = state.get(KEY.seq(pub)); return t === undefined ? 0 : parseCanon(t); };
@@ -370,6 +403,8 @@ const JUDGED = Object.freeze({
   revoke: (state, registry, o) => revoke(state, o),
   propose: (state, registry, o, ctx) => (o.size === undefined ? propose(state, registry, o, ctx) : proposeAll(state, registry, o, ctx)),
   vote, replace, ballot,
+  deposit: (state, registry, o, ctx) => deposit(state, o, ctx),
+  withdraw: (state, registry, o, ctx) => withdraw(state, o, ctx),
 });
 
 /**
@@ -381,10 +416,19 @@ const JUDGED = Object.freeze({
  * throws NoDraw (judge.js) when the block carries none; an order that draws asks for it. params:
  * chainParams of the chain (version 1 when absent); active: the count of the participants active at
  * this block (version 2).
+ * On a chain with $FABER the starting amount of a key's first order is applied to the state here, before
+ * the order runs; `undo` (then present) gives the writes that take it back, for an author that does not
+ * take the order into its block after all.
  */
 export function runOrder(state, registry, o, ctx = null) {
-  const r = runOne(state, registry, o, ctx);
   const P = (ctx && ctx.params) || V1_PARAMS;
+  let undo = null;
+  if (P.faber && o.for === undefined && delegateOf(state, o.signer) === null) {
+    const pre = startWrites(state, o.signer);
+    if (pre.length) { undo = pre.map(([k]) => { const t = state.get(k); return [k, t === undefined ? null : t]; }); state.apply(pre); }
+  }
+  const r = runOne(state, registry, o, ctx);
+  if (undo !== null) r.undo = undo;
   // every order counts for its participant's activity but one the signer may not sign at all (312: a
   // delegated key's other orders, or a vote for someone whose key it is not): it counts for no one, so
   // a withdrawn vote-only key that still sends votes never becomes active (and can be delegated again)
@@ -403,7 +447,7 @@ function runOne(state, registry, o, ctx) {
   const judged = JUDGED[o.kind];
   if (judged !== undefined) {
     const r = judged(state, registry, o, ctx);
-    const fuel = (o.kind === 'propose' && o.size !== 'charter' ? installFuelOf(o.source) : 0) + r.fuel;
+    const fuel = (o.kind === 'propose' && o.size !== 'charter' && o.size !== 'amounts' ? installFuelOf(o.source) : 0) + r.fuel;
     const receipt = { digest: digestOf2(r.ending, r.reason, fuel, r.result, r.writes), ending: r.ending, fuel: base + fuel, reason: r.reason };
     return { receipt, writes: [...r.writes, seqWrite], result: r.result, text: reasonText(r.reason) };
   }

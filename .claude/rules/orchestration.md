@@ -174,6 +174,22 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     1.5 min); the play tester spent 5 min on reruns of one probe whose timeout it had raised.
     `agent-times.mjs` now counts a suite started inside `( ... )`, so a parallel call shows as
     the suite it ran.
+    The `chain-faber` build (34.9 min wall, 11.9 in tools, no full suite, four partial
+    `node --test` runs of 50 s in all, its final `engines.mjs` with a test run in one 195 s
+    parallel call, #167) kept the test rules; 23 min went to thinking and 7.3 min to about 96
+    Edit calls (`judge.js` 15, `chain.js` 13, `engines.mjs` 8, `rules.js` 7 for 68 s, `node.js`
+    7, `README.md` 7), the same as `chain-validators`: the count of Edit calls per file is the
+    cost, not their size. Its verifiers reuse #167 and its `chain`, `judge`, `agent`, `faber`
+    and `state` test runs (#90, #116, #141, #160) and run none of them again. That final run
+    included the price test though neither `box.js` nor the price files had changed (the price
+    test is 30.1 of 33.5 s of `engines.mjs --engines node --no-chain`, measured).
+    Its verifiers kept the rules, with no fixer: the scenario writer made 4 `--only` runs
+    (3.6 min: `chain-box` without a browser 42 s, then Chromium 59 s, then the final two-engine
+    `chain-box,chain-agent` 101 s), the reviewer spent 16 s in tools, and the play tester 43 s.
+    `chain-box` now takes 100 s, and `chain-faber` adds only about 4 s of that (Node 0.8 s,
+    each browser about 1.6 s). The rest is the parts of earlier deliveries: Node about 36 s
+    (judge 12 s, authoring the chain 10 s), then Chromium about 20 s, then Firefox about 38 s
+    (judge 17.6 s, vectors 15.5 s), one engine after the other.
     Tests of logic that depends on time use simulated
     time (`test/lib/sim-*.js`); real time belongs to the verification scenarios that need a real
     network, browser or process.

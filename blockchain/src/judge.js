@@ -28,19 +28,38 @@
 // than seats, all of them sit and nothing is drawn. Nothing the proposer chooses is in the seed: not
 // its bytes, its sequence number, nor the block it lands in, whose draw it cannot know before the
 // block is made. What the block's author can do is in NOTES.md ("Blockchain: proposals and validators").
+//
+// $FABER (delivery 6, faber.js), on a chain whose genesis has the currency (ctx.params.faber):
+//   - the weight of an enrolled participant is its deposit less what it asked back, capped at the
+//     ceiling, and 0 (not eligible) below the smallest deposit (weightOf);
+//   - the seats are drawn by drawByDeposit: each participant holds a seat with a chance of exactly k
+//     times its weight over the total weight (k seats), so splitting a deposit over many keys gives the
+//     same sum of chances (a participant whose weight is a k-th of the total or more sits for certain);
+//   - a deposit order puts free or locked $FABER in deposit and enrols the participant once its weight
+//     is above 0; enrol {on: true} is refused below the smallest deposit (339); {on: false} leaves the draw
+//     with the deposit kept; withdraw asks part of the deposit back (paid after the waiting days);
+//   - a proposal pays `seat` for each seat drawn from its author's free amount, destroyed (336 when it
+//     cannot); its record keeps the price and the reward of a vote in force when it entered, and the
+//     judgement creates that reward, free, for each valid vote counted in it (votes later in the deciding
+//     block too), to the participant whose seat it is (never to a delegated key).
 
 import { compile, declareReach, ENDING, LIMITS_V2, REASON_V2 } from './box.js';
 import { canon, parseCanon } from './canon.js';
 import { hash } from './crypto.js';
 import { JUDGE } from './limits.js';
 import { CHAIN_REASON as R, ERAS, SEED_OWNER, THING_OWNER, HOME_ONLY, isLocalName, namesHidden, parseName, programId, fullName } from './registry.js';
+import { Purse, FKEY, amountsOf, depositWeight, writesCurrency } from './faber.js';
 
 /** The fuel of this delivery's work beyond an order's own (chain.js CHAIN holds them too). */
 export const JUDGE_FUEL = Object.freeze({
   draw: 1000, // a draw (or the finding that nobody can be drawn): the seed, the jury's records
   drawPer: 16, // and every enrolled participant read for it (65,536 of them: 16.7 ms, 15.9 ns a unit)
+  drawPerDeposit: 160, // on a chain with $FABER: its deposit read, and its rank hashed when the seats are drawn
   decide: 1000, // a vote that decides: the jury counted, the thing placed in the registry
 });
+
+/** The amounts in force when the order's chain has $FABER, else null (ctx: the block's context, chain.js runOrder). */
+export const moneyOf = (state, ctx) => (ctx && ctx.params && ctx.params.faber ? amountsOf(state) : null);
 
 /** The states of a proposal. */
 export const WAITING = 'waiting', APPROVED = 'approved', REFUSED = 'refused', VOID = 'void';
@@ -66,10 +85,11 @@ export class NoDraw extends Error {
 }
 
 /**
- * The weight of an enrolled participant in the draw: one each. Delivery 6 replaces this, and only
- * this, by the weight of its deposit (with its ceiling); nothing else of the draw changes.
+ * The weight of an enrolled participant in the draw: one each on a chain without $FABER; with it
+ * (money: the amounts in force), its deposit less what it asked back, capped at the ceiling, 0 below
+ * the smallest deposit.
  */
-export const weightOf = (state, pub) => 1; // eslint-disable-line no-unused-vars
+export const weightOf = (state, pub, money = null) => (money === null ? 1 : depositWeight(state, pub, money));
 
 const num = (state, key) => { const t = state.get(key); return t === undefined ? 0 : parseCanon(t); };
 const sortWrites = (w) => w.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
@@ -107,8 +127,54 @@ export function drawFrom(seed, candidates, k) {
   return out;
 }
 
-/** The enrolled participants not in `exclude`, of weight above 0, in key order; and how many were read. */
-export function eligible(state, exclude) {
+/**
+ * k of the candidates [{pub, weight}] (in key order), drawn so that each holds a seat with a chance of
+ * exactly k * weight / total (a chain with $FABER): all of them, in key order, when there are no more
+ * than k. First, while some candidate's k * weight reaches the total weight of those left, it sits for
+ * certain (in key order) and k and the total shrink. Then the others are put in an order no one chooses,
+ * by SHA-256 of "erafaber-chain-seat:v1\n" + seed + "\n" + key (then the key), and laid end to end, each
+ * k * weight long, on a line of k * total; one whole number u from 0 to total - 1 (uniform()) gives the
+ * k points u, u + total, ..., and the candidate under each point sits. A candidate shorter than the step
+ * holds at most one point, and holds one for exactly k * weight of the total values of u: so the chances
+ * of keys add up, and one deposit split over many keys has the same sum of chances (no rounding: u and
+ * every length are whole numbers). The order changes with every draw, so where a key sorts gives no one
+ * two seats together more often.
+ */
+export function drawByDeposit(seed, candidates, k, at = null) { // at: u given (tests count the seats of every u)
+  if (candidates.length <= k) return candidates.map((c) => c.pub);
+  let pool = candidates.slice(), left = k;
+  const out = [];
+  for (;;) {
+    let total = 0;
+    for (const c of pool) total += c.weight;
+    const sure = new Set(pool.filter((c) => left * c.weight >= total).map((c) => c.pub));
+    if (sure.size === 0) break;
+    for (const c of pool) if (sure.has(c.pub)) out.push(c.pub);
+    left -= sure.size;
+    pool = pool.filter((c) => !sure.has(c.pub));
+    if (left === 0) return out;
+    if (pool.length <= left) { for (const c of pool) out.push(c.pub); return out; }
+  }
+  let total = 0;
+  for (const c of pool) total += c.weight;
+  const key = hash('erafaber-chain-seat:v1\n' + seed).slice(0, 32); // 128 bits of the seed: a rank is two blocks of SHA-256
+  const ranked = pool.map((c) => ({ c, r: parseInt(hash(key + c.pub).slice(0, 12), 16) })); // 48 bits, an exact integer
+  ranked.sort((a, b) => (a.r !== b.r ? a.r - b.r : a.c.pub < b.c.pub ? -1 : 1));
+  const u = at === null ? uniform(seed, 'u', total) : at;
+  let i = 0, end = left * ranked[0].c.weight;
+  for (let j = 0; j < left; j++) {
+    const point = u + j * total;
+    while (point >= end) { i++; end += left * ranked[i].c.weight; }
+    out.push(ranked[i].c.pub);
+  }
+  return out;
+}
+
+/** The seats of a draw: drawByDeposit on a chain with $FABER, else drawFrom (deliveries 4 and 5, unchanged). */
+export const drawSeats = (seed, candidates, k, byDeposit) => (byDeposit ? drawByDeposit(seed, candidates, k) : drawFrom(seed, candidates, k));
+
+/** The enrolled participants not in `exclude`, of weight above 0 (money: the amounts in force, or null), in key order; and how many were read. */
+export function eligible(state, exclude, money = null) {
   const list = [];
   let after = null, scanned = 0;
   for (;;) {
@@ -117,7 +183,7 @@ export function eligible(state, exclude) {
       scanned++;
       const pub = k.slice(5);
       if (exclude.has(pub)) continue;
-      const weight = weightOf(state, pub);
+      const weight = weightOf(state, pub, money);
       if (weight > 0) list.push({ pub, weight });
     }
     if (batch.length < 1024) break;
@@ -126,7 +192,7 @@ export function eligible(state, exclude) {
   return { list, scanned };
 }
 
-const drawFuel = (scanned) => JUDGE_FUEL.draw + JUDGE_FUEL.drawPer * scanned;
+const drawFuel = (scanned, money = null) => JUDGE_FUEL.draw + (money === null ? JUDGE_FUEL.drawPer : JUDGE_FUEL.drawPerDeposit) * scanned;
 
 /** The seed of the next draw: from the block's draw and the count of draws (written). */
 function jurySeed(state, ctx, writes) {
@@ -142,11 +208,17 @@ function jurySeed(state, ctx, writes) {
 /** Is `key` a key delegated for votes (it signs only votes for its participant)? */
 export const delegateOf = (state, key) => { const t = state.get(JKEY.delegateOf(key)); return t === undefined ? null : parseCanon(t); };
 
-/** enrol {on}: on true, the signer becomes an eligible validator; false, it stops being one (its seats stay). */
+/**
+ * enrol {on}: on true, the signer becomes an eligible validator; false, it stops being one (its seats
+ * stay). With $FABER, on true needs a deposit of at least the smallest (339): a depositor who wants no
+ * seat for a while enrols off and keeps its deposit; a deposit enrols it again.
+ */
 export function enrol(state, o, ctx) {
   const k = JKEY.validator(o.signer), n = num(state, JKEY.validators), was = state.get(k) !== undefined;
   if (o.on) {
     if (was) return refused(R.enrolled);
+    const money = moneyOf(state, ctx);
+    if (money !== null && depositWeight(state, o.signer, money) === 0) return refused(R.depositTooSmall);
     if (n >= JUDGE.validators) return refused(R.tooManyValidators);
     return done({ enrolled: true }, [[k, canon(ctx.height)], count(JKEY.validators, n + 1)]);
   }
@@ -164,6 +236,41 @@ export function delegate(state, o) {
   if (state.get(JKEY.delegate(A)) !== undefined) return refused(R.hasDelegate);
   if (K === A || state.get(JKEY.validator(K)) !== undefined || state.get(JKEY.delegate(K)) !== undefined || state.get(JKEY.delegateOf(K)) !== undefined) return refused(R.badDelegate);
   return done({ delegate: K }, [[JKEY.delegate(A), canon(K)], [JKEY.delegateOf(K), canon(A)]]);
+}
+
+/**
+ * deposit {amount, from: "free" | "locked"} (a chain with $FABER): amount of the signer's free or locked
+ * $FABER into its deposit (336 when it has less). The signer is enrolled by it once its weight is above 0
+ * (325 when the chain holds as many validators as it may).
+ */
+export function deposit(state, o, ctx) {
+  const money = amountsOf(state), purse = new Purse(state);
+  if (!purse.deposit(o.signer, o.from, o.amount)) return refused(R.noFunds);
+  const writes = purse.writes(), k = JKEY.validator(o.signer);
+  let enrolled = state.get(k) !== undefined;
+  const weight = purse.weight(o.signer, money);
+  if (!enrolled && weight > 0) {
+    const n = num(state, JKEY.validators);
+    if (n >= JUDGE.validators) return refused(R.tooManyValidators);
+    writes.push([k, canon(ctx.height)], count(JKEY.validators, n + 1));
+    enrolled = true;
+  }
+  return done({ deposit: purse.int(FKEY.deposit(o.signer)), enrolled, weight }, writes);
+}
+
+/**
+ * withdraw {amount} (a chain with $FABER): amount of the signer's deposit asked back, paid at the start
+ * of the block waitDays days later (at least the next block): what is left of it then, the part that
+ * came from the locked amount locked again. Meanwhile it counts for nothing in the draw and stays in the
+ * deposit. Refused: 338 one waits already, 337 more than the deposit.
+ */
+export function withdraw(state, o, ctx) {
+  const money = amountsOf(state), purse = new Purse(state), p = o.signer;
+  if (purse.int(FKEY.out(p)) > 0) return refused(R.withdrawing);
+  if (o.amount > purse.int(FKEY.deposit(p))) return refused(R.tooMuch);
+  const wait = money.waitDays * ctx.params.day, due = ctx.height + (wait < 1 ? 1 : wait);
+  purse.ask(p, o.amount, due);
+  return done({ amount: o.amount, due, weight: purse.weight(p, money) }, purse.writes());
 }
 
 /** revoke {}: the signer's delegated key signs nothing for it any more (and is a key like any other again). */
@@ -207,6 +314,8 @@ export function propose(state, registry, o, ctx) {
   const d = declareReach(o.reach);
   if (!d.ok) return refused(REASON_V2.reachInvalid);
   if (namesHidden(d.reach)) return refused(REASON_V2.hiddenKey);
+  const money = moneyOf(state, ctx);
+  if (money !== null && writesCurrency(d.reach, fullName(THING_OWNER, o.name))) return refused(R.currencyKeys);
   if (o.source.length > LIMITS_V2.source) return refused(REASON_V2.sourceTooLong);
   const c = compile(o.source, o.era);
   if (!c.ok) return refused(c.reason);
@@ -222,15 +331,22 @@ export function propose(state, registry, o, ctx) {
   const waiting = num(state, JKEY.pending(o.signer));
   if (waiting >= JUDGE.pending) return refused(R.tooManyWaiting);
   const n = num(state, JKEY.proposals) + 1;
-  const el = eligible(state, new Set([o.signer]));
-  const fuel = drawFuel(el.scanned);
+  const el = eligible(state, new Set([o.signer]), money);
+  const fuel = drawFuel(el.scanned, money);
   const numbers = o.numbers || [];
+  const size = el.list.length >= JUDGE.jury ? JUDGE.jury : el.list.length === JUDGE.jury - 1 ? JUDGE.jury - 1 : 0;
   const writes = [...registry.thingRecordWrites(id, o.era, d.reach, o.source), [JKEY.proposals, canon(n)]];
   const rec = { author: o.signer, block: ctx.height, depends, era: o.era, id, jury: [], name: o.name, numbers, state: WAITING };
+  if (money !== null) {
+    // the price of the seats drawn, destroyed; the judgement pays by the amounts in force now
+    const purse = new Purse(state), price = size * money.seat;
+    if (!purse.pay(o.signer, price)) return refused(R.noFunds, fuel);
+    writes.push(...purse.writes());
+    rec.price = price; rec.reward = money.vote;
+  }
   let jury = [];
-  if (el.list.length >= JUDGE.jury - 1) {
-    const size = el.list.length >= JUDGE.jury ? JUDGE.jury : JUDGE.jury - 1;
-    jury = drawFrom(el.list.length > size ? jurySeed(state, ctx, writes) : '', el.list, size);
+  if (size > 0) {
+    jury = drawSeats(el.list.length > size ? jurySeed(state, ctx, writes) : '', el.list, size, money !== null);
     rec.jury = jury.map((v) => ({ drawn: ctx.height, validator: v }));
     for (const v of jury) writes.push([JKEY.waiting(v, n), canon(n)]);
     writes.push([JKEY.pending(o.signer), canon(waiting + 1)]);
@@ -301,6 +417,8 @@ export function vote(state, registry, o, ctx) {
   const wait = JKEY.waiting(voter, o.proposal);
   if (state.get(wait) !== undefined) writes.push([wait, null]);
   let fuel = 0;
+  // $FABER: the reward of the proposal's record for each valid vote counted in the concluded judgement
+  const purse = rec.reward !== undefined ? new Purse(state) : null;
   if (rec.state !== WAITING) {
     // decided earlier in this block: the vote counts, the outcome stays (two agree already)
     // its numbers are placed again only while the program is still the version in force under its
@@ -310,12 +428,14 @@ export function vote(state, registry, o, ctx) {
       rec.approved = approvedNumbers(rec);
       writes.push(...registry.placeThing(rec.id, rec.name, rec.author, asRecord(rec.approved), false));
     }
+    if (purse !== null) purse.reward(voter, rec.reward, amountsOf(state));
   } else {
     const outcome = decision(rec.jury);
     if (outcome !== null) {
       fuel = JUDGE_FUEL.decide;
       rec.state = outcome;
       rec.decided = ctx.height;
+      if (purse !== null) { const A = amountsOf(state); for (const s of rec.jury) if (s.vote !== undefined) purse.reward(s.validator, rec.reward, A); }
       for (const s of rec.jury) if (s.vote === undefined) writes.push([JKEY.waiting(s.validator, o.proposal), null]);
       writes.push(count(JKEY.pending(rec.author), num(state, JKEY.pending(rec.author)) - 1));
       if (outcome === APPROVED) {
@@ -326,6 +446,7 @@ export function vote(state, registry, o, ctx) {
       }
     }
   }
+  if (purse !== null) writes.push(...purse.writes());
   writes.push([JKEY.proposal(o.proposal), canon(rec)]);
   return done({ proposal: o.proposal, state: rec.state }, writes, fuel);
 }
@@ -344,12 +465,13 @@ export function replace(state, registry, o, ctx) {
   const day = ctx.params ? ctx.params.day : JUDGE.day;
   const due = rec.jury.filter((s) => s.vote === undefined && ctx.height - s.drawn >= day);
   if (due.length === 0) return refused(R.notADay);
-  const el = eligible(state, new Set([rec.author, ...rec.jury.map((s) => s.validator)]));
-  const fuel = drawFuel(el.scanned);
+  const money = moneyOf(state, ctx);
+  const el = eligible(state, new Set([rec.author, ...rec.jury.map((s) => s.validator)]), money);
+  const fuel = drawFuel(el.scanned, money);
   if (el.list.length === 0) return refused(R.nobodyElse, fuel);
   const k = due.length < el.list.length ? due.length : el.list.length;
   const writes = [];
-  const picks = drawFrom(el.list.length > k ? jurySeed(state, ctx, writes) : '', el.list, k);
+  const picks = drawSeats(el.list.length > k ? jurySeed(state, ctx, writes) : '', el.list, k, money !== null);
   const replaced = [];
   for (let i = 0; i < picks.length; i++) {
     const s = due[i];

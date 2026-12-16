@@ -1,0 +1,7 @@
+{
+ "height": 40,
+ "hash": "987b9497f022995ffe44b20aba9f03e193f1f5874502cc57a860e0efa0ce5f19",
+ "state": "5bf087df02645c7f444b58c300cd79c5d21710a4e783d125b346410ed36c0619",
+ "heads": "9faeb803af4f8f2f733bb10f787684f079faf30f90678d771478a6eb17904cee",
+ "note": "the head of faber-scenario.js, and the hash of the heads of the blocks the three nodes ran: the same in Node, Chromium and Firefox"
+}

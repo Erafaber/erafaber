@@ -105,10 +105,11 @@ export function userPrompt(p) {
   ].join('\n');
 }
 
-export const isBallot = (p) => p !== null && typeof p === 'object' && (p.size === 'rule' || p.size === 'charter');
+export const isBallot = (p) => p !== null && typeof p === 'object' && (p.size === 'rule' || p.size === 'charter' || p.size === 'amounts');
 
 export function ballotData(p) {
   if (p.size === 'charter') return { kind: 'charter', text: p.text, replaces: p.replaces && typeof p.replaces.text === 'string' ? p.replaces.text : '' };
+  if (p.size === 'amounts') return { kind: 'amounts of $FABER', amounts: p.amounts, replaces: p.replaces || null };
   const r = p.replaces;
   return {
     kind: 'rule of all',
@@ -125,7 +126,9 @@ export function ballotData(p) {
 export function ballotPrompt(p) {
   const what = p.size === 'charter'
     ? 'The proposal below is a new charter (what validators judge by), voted on by every active participant.'
-    : 'The proposal below is a rule of all, voted on by every active participant: once in force it binds everyone' + (p.every === true ? ', and the chain runs it at the start of every block' : '') + '.';
+    : p.size === 'amounts'
+      ? 'The proposal below replaces the amounts of $FABER, the game\'s currency (what a valid vote earns, what a proposal costs a seat, the smallest deposit, the starting amount, the ceiling of a deposit\'s weight, the judgements that free a starting amount, the days a withdrawal waits), voted on by every active participant.'
+      : 'The proposal below is a rule of all, voted on by every active participant: once in force it binds everyone' + (p.every === true ? ', and the chain runs it at the start of every block' : '') + '.';
   return [
     what,
     'Vote on it by the charter. Answer with one JSON object and nothing else:',

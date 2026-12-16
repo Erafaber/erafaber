@@ -44,14 +44,16 @@ export class JudgeError extends Error {
  * Claude Code with nothing but the question: print mode, the answer as JSON of the schema, the
  * charter as the whole system prompt, no tools, no MCP server, no session saved, no project or local
  * settings, no slash commands, every permission request denied. Only flags `claude --help` lists
- * (Claude Code 2.1.348).
+ * (Claude Code 2.1.348). The system prompt (the charter, which is the chain's text) goes through a file
+ * (`--system-prompt-file`, which the help names with --system-prompt[-file]), so no text of the chain is
+ * ever an argument of the command line; the schema is the agent's own, fixed (prompt.js).
  */
 export function claudeArgs({ model = null } = {}) {
   const args = [
     '-p',
     '--output-format', 'json',
     '--json-schema', '{schema}',
-    '--system-prompt', '{system}',
+    '--system-prompt-file', '{systemFile}',
     '--tools', '',
     '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
     '--no-session-persistence',
