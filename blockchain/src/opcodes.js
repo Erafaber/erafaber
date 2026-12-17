@@ -64,6 +64,11 @@ export const OP = Object.freeze({
   NUMBERS: 85, // R[a] = numbers(): a new record of the numbers approved for the program running now ({} when none)
   // Era version 3 only (the compilers of versions 1 and 2 never make it)
   PATH: 86, // R[a] = path(R[b], R[c]): a path searched on a grid of the store (paths.js)
+  // Era version 4 only (the compilers of versions 1 to 3 never make them)
+  FUEL: 87, // R[a] = fuel(): the fuel the run has left, this instruction paid
+  FCMP: 88, // R[a] = fcmp(R[b], R[c]): -1, 0 or 1 of two decimals [m, k] (doubles.js)
+  FADD: 89, // R[a] = fadd(R[b], R[c]): a new decimal, the sum rounded as IEEE 754 rounds it
+  FSUB: 90, // R[a] = fsub(R[b], R[c]): a new decimal, max(0, R[b] - R[c]) rounded as IEEE 754 rounds it
 });
 
 /** Elements or fields of a literal made by one instruction (MKLIST, MKREC, APPEND, MERGE). */

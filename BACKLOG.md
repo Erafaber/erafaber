@@ -1163,3 +1163,21 @@ first entry. The test World keeps this fault until then.
 - **The suite grows by about 58 s of CPU against the brief's 30 s** (`game-work`, `game-needs`, `game-long`, and about
   7 s more in `game.test.js`; the long replay, 3,000 ticks of 72 units beside the game, is the largest part). For the
   maintainer to decide; otherwise compare every land in full only every k ticks, stocks and deaths every tick.
+
+## From the verifiers of chain-era-v4 (2026-12-17)
+
+- **The setup floor guarantees progress by margin, not by construction** (`blockchain/game/game.era` `tick` and
+  `setup`): a resumed tick holds its own work (`F.tick + U * F.tickU`) in `w.res` and also spends it from `fuel()`, so it
+  needs about twice that work within the budget; the floor counts it once and relies on the slack of the load and
+  write-back bounds. It holds on every recorded world at its floor today (probe: start, gate, dying, busy, guard-raid,
+  ballista at the floor, n = 1 and 10, no run stuck). Fix: add `F.tick + U * F.tickU` a second time to the floor, or a
+  test that runs every situation at its floor and asserts progress in every run, and say in the comment what it relies on.
+- **The run's result `f` and the path budget read the configured share, not the run's budget** (`game.era` end of `main`,
+  `f: w.sh - left + w.res`; the path budget's `least`, `w.sh / 100 * w.num.nav.pathMin`): when a run's budget differs
+  from `game/cfg`'s share (a region running on a share of its own), `f` is no longer the fuel spent plus what was held
+  (negative on a smaller budget), so the tests' `spent <= f <= share` says nothing. Fix: read `fuel()` once at the start
+  of `main` and compute `f` from it; say in README.md that `pathMin` is a part of the configured share.
+- **The same-behaviour check of a new version runs its cases on one budget** (`blockchain/src/upgrade.js`, `fuel:
+  UPGRADE.fuel`, 50,000): a version 4 program can branch on `fuel()`, so it can match the old version on every case at
+  that budget and behave otherwise on another. Validators still read the source. Fix: say so in CONTRACT.md ("A new
+  version") and CHAIN.md, or run each case of a version 4 program on a second budget in `sameCheck` and require the same.

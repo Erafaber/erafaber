@@ -38,11 +38,14 @@ export const HP_ERROR = 1; // 1/1000 of a health point (the game's floats of hea
  * 45,945, worst 1,983,243, the tick of 16 paths (bounds 65,000 and 2,800,000); with the box's search (Era version 3,
  * chain-box-paths): median 54,997 (the run's own count of its work included), worst 169,999. Since the settlers'
  * needs are in the tick (delivery chain-game-work: every unit's three needs decay every tick, so every land's units
- * are written back every tick, and its health and needs are the game's doubles): median 137,790, worst 241,536, the
- * bounds restated (about 1.16 and 1.41 times what they bound).
+ * are written back every tick, and its health and needs are the game's doubles): a median of 137,790 and a worst of
+ * 241,536, the bounds 160,000 and 340,000. Since the tick reads fuel() and the doubles are the box's decimals (Era version 4,
+ * delivery chain-era-v4): median 148,914, worst 264,333, the bounds restated with the margins of before (about 1.16
+ * and 1.41 times what they bound). (Before the fix pass of chain-era-v4 raised version 4's fixed part of a key
+ * compared in a record, lookupPad 32 to 80: 120,759 and 221,088, bounds 140,000 and 311,000.)
  */
-export const START_TICK_FUEL = 160000;
-export const START_WORST_FUEL = 340000;
+export const START_TICK_FUEL = 173000;
+export const START_WORST_FUEL = 373000;
 
 test('the numbers the programs read are generated from the game, and equal its own', () => {
   assert.deepEqual(gameNumbers(), NUM, 'numbers.json is what blockchain/game/numbers.mjs makes from sim/ now');
@@ -309,18 +312,21 @@ test('the whole run is bounded, not its paths only: long orders in the battles n
   // again every 30 ticks, every land orders its other settlers to a far corner of the world: searches that fill the
   // path work, beside the battle's movement, combat, shots and walk grid made again. On the chain's default share a
   // tick a block (ballista on WORK_SHARE), on 2,400,000 at 10 ticks a block, and on 320,000, a share that cannot hold
-  // a whole tick of the battle (its ticks go on across runs). That share was 250,000 until delivery chain-game-work:
-  // since the needs, the goods and the loot are in the tick, one run of the battle's world may need 302,076 (setup's
-  // floor), so 250,000 is refused at setup; 320,000 is the same case above the new floor
+  // the run's work (its ticks go on across runs, some runs ending inside a tick). That share was 250,000 until delivery
+  // chain-game-work: since the needs, the goods and the loot are in the tick, one run of the battle's world may need
+  // 302,076 (setup's floor), so 250,000 is refused at setup; 320,000 is the same case above the new floor. Since the
+  // tick reads the fuel it has left (Era version 4, delivery chain-era-v4) a whole tick of the battle always fits the
+  // floor (the floor is counted by stated bounds; a tick spends at most 120,723), so the case runs 10 ticks a block on
+  // 320,000: the run's ticks then go on across runs, and runs end inside a tick
   const far = [{ x: 1900000, z: 20000 }, { x: 20000, z: 1900000 }, { x: 960000, z: 960000 }];
-  const cases = [['ballista', 1, WORK_SHARE], ['busy', 1, RULES.share], ['guard-raid', 1, RULES.share], ['ballista', 10, 2400000], ['busy', 10, 2400000], ['guard-raid', 10, 2400000], ['guard-raid', 1, 320000]];
+  const cases = [['ballista', 1, WORK_SHARE], ['busy', 1, RULES.share], ['guard-raid', 1, RULES.share], ['ballista', 10, 2400000], ['busy', 10, 2400000], ['guard-raid', 10, 2400000], ['guard-raid', 10, 320000]];
   for (const [name, n, share] of cases) {
     const fx = fixture(name), s = situation(name), g = new GameWorld({ game: GAME, share });
     const su = g.setup(setupOf(s.world, s.owners, n, share));
     assert.equal(su.ending, 0, `${name}, share ${share}: ${su.text}`);
     const given = new Set(fx.orders.flatMap((o) => o.units));
     const runs = Math.ceil(200 / n), t0 = g.read('game/cfg').t;
-    let at = progress(g), split = 0, searched = 0;
+    let at = progress(g), split = 0, searched = 0, inside = 0;
     for (let b = 1; b <= runs; b++) {
       const r = g.tick(b), where = `${name}, n ${n}, share ${share}, run ${b}`;
       assert.equal(r.ending, 0, `${where}: ${r.text}`);
@@ -329,6 +335,7 @@ test('the whole run is bounded, not its paths only: long orders in the battles n
       const now = progress(g);
       assert.ok(after(now, at), `${where}: the tick went on (${at} then ${now})`);
       at = now;
+      if (now[1] !== 0) inside++;
       if (r.result.ok < n) split++;
       searched += r.result.pn;
       for (const o of fx.orders.filter((x) => Math.ceil(x.tick / n) === b)) g.order(o.plot, o.units, o.order, ownerName(o.plot));
@@ -342,7 +349,8 @@ test('the whole run is bounded, not its paths only: long orders in the battles n
     const ticks = g.read('game/cfg').t - t0;
     assert.ok(searched > 0, `${name}, share ${share}: the units searched`);
     if (share >= RULES.share) assert.ok(ticks >= 0.9 * runs * n, `${name}, n ${n}, share ${share}: ${ticks} ticks in ${runs} runs (${split} runs ended fewer than ${n})`);
-    else assert.ok(split > 0 && ticks > 0.4 * runs, `${name}, share ${share}: ticks go on across runs (${ticks} ticks in ${runs} runs, ${split} ended none)`);
+    // below the chain's share: a whole tick fits the floor, so every run ends at least one (ticks >= runs)
+    else assert.ok(split > 0 && inside > 0 && ticks >= runs, `${name}, share ${share}: ticks go on across runs (${ticks} ticks in ${runs} runs, ${split} ended fewer than ${n}, ${inside} inside a tick)`);
   }
 });
 

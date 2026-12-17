@@ -47,7 +47,13 @@ the World as it is:
 - **3f. A rule of all.** The vote of all active lands, more than 2/3, in force at an agreed
   block. The first rule of today moves into the registry and is changed by a vote.
 - **3g. Today's game becomes the first programs**, one family at a time (crafting, gathering,
-  needs, building, market, combat), the World never stopping.
+  needs, building, market, combat), the World never stopping. Since the scale study
+  (`blockchain/study/scale/`, decided by the maintainer on 2026-12-17) in this order, rows 8 to 13 of
+  `blockchain/CONTRACT.md`: Era version 4 (a program reads the fuel it has left, the game's decimal
+  arithmetic built in, long keys priced by length; done); the game's state by region; needs and
+  timers computed when read; building and the market as programs; the game moves onto the chain
+  (the test World of 24 lands, every node running every region, Chrome and its family only); then
+  the WebAssembly engine, a certain step. Not built.
 - **3h. Knowledge and the interface.** The right to make a thing: teaching, studying a specimen,
   reinventing. Interface programs, apart from the player's key.
 
@@ -58,16 +64,23 @@ Earth at its real size. Each step ends playable:
 
 - **4a. The study.** Scale (a step against a metre, a land against a place), the public data
   sets and their size in a static site, what is habitable, how a tab holds a planet. No code;
-  its result is the stage contract.
+  its result is the stage contract. The part on how the World holds N players is done
+  (`blockchain/study/scale/`, decided on 2026-12-17: regions of one land checked by a jury of 3,
+  `docs/DESIGN.md` "The World in regions"); the scale of a step against a metre and the public
+  data are not.
 - **4b. A planet in one tab.** Real coordinates, the coarse real data, an endless map of
-  invisible cells, a hash and a save per cell. The player chooses a habitable place and starts
+  invisible regions (a digest and a save per region: row 9 of `blockchain/CONTRACT.md`), the ground
+  program answering a region's grid (row 22). The player chooses a habitable place and starts
   there. Playable alone.
 - **4c. Exploring.** The map starts hidden; settlers travel and reveal it; the explorer's AI
   describes what a place holds according to reality, and other lands' AIs judge the
   description as they judge an invention. Barriers stop settlers.
-- **4d. The shared planet.** Cells checked by the nearest lands (order blocks stamped by the
-  checkers, signed results per cell, the pending bag, fraud proofs), raids and trade across
-  cell lines, juries and trade between lands that are far apart.
+- **4d. The shared planet.** Regions checked by a jury of 3 drawn by deposit (until 2026-12-17:
+  cells checked by the nearest lands), its draw out of the producer's reach, the cut of the whole
+  deposit for a false result, the common chain as a tree of the regions' digests; crossings in
+  peace as messages, fights that join regions under a ceiling, regions asleep and awake, all of it
+  over the real relay (rows 14 to 19 of `blockchain/CONTRACT.md`); trade between lands that are far
+  apart. Open: who orders the blocks; one person holding many keys, urgent before it.
 - **4e. Genesis of the World.** Formats frozen; the test World of 24 lands is discarded and
   everyone starts on the planet. Transport inventions (boat, cart, clothing for the ice) gain
   their effect. The first version of the explorer page.

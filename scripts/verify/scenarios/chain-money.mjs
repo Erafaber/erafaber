@@ -71,7 +71,7 @@ import { upgradeProbe, SNAP_AT as U_SNAP_AT, BOUND, OLD_RULE } from '../lib/chai
 import { launch } from './browser.mjs';
 
 export const name = 'chain-money';
-export const description = 'Review, the cut and planted proposals (blockchain, delivery 6 second half), and improving what exists (chain-upgrades): the recorded review scenario on a short-day chain with no grant (free then paid proposals, reviews that keep, retire and change a number, juries of two, a refused review, cuts once, larger than a deposit and of a part asked back, planted judgements right, wrong and unanswered, plant 0 by a vote, a cancelled proposal) to the recorded head with the same balances, cuts and totals in Node, Chromium and Firefox; created - destroyed - cut = every balance after every block, each block\'s creation, destruction and cuts against a model from the block texts; what the World has earned; a late node mid-review; a node with young changed refused; the recorded upgrade scenario (same-behaviour versions checked on their cases, refused at once for a differing result, key, ending, not cheaper, bounds, reach, a case outside; view-only changes of a thing, a rule and a seed judged by a jury, false ones refused; a review nobody decides) to its head with the same versions, fuel per case and balances in every engine; nodes with the old young rule and a bound changed refused';
+export const description = 'Review, the cut and planted proposals (blockchain, delivery 6 second half), and improving what exists (chain-upgrades): the recorded review scenario on a short-day chain with no grant (free then paid proposals, reviews that keep, retire and change a number, juries of two, a refused review, cuts once, larger than a deposit and of a part asked back, planted judgements right, wrong and unanswered, plant 0 by a vote, a cancelled proposal) to the recorded head with the same balances, cuts and totals in Node and Chromium (Chromium-family only since chain-era-v4); created - destroyed - cut = every balance after every block, each block\'s creation, destruction and cuts against a model from the block texts; what the World has earned; a late node mid-review; a node with young changed refused; the recorded upgrade scenario (same-behaviour versions checked on their cases, refused at once for a differing result, key, ending, not cheaper, bounds, reach, a case outside; view-only changes of a thing, a rule and a seed judged by a jury, false ones refused; a review nobody decides) to its head with the same versions, fuel per case and balances in every engine; nodes with the old young rule and a bound changed refused';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
@@ -209,10 +209,12 @@ export async function run(ctx) {
   const engines = {};
   r.metric('engines', engines);
   try {
-    for (const engine of ['chromium', 'firefox']) {
+    // the chain's engines: Chromium-family only since delivery chain-era-v4 (blockchain/CONTRACT.md, "The World in
+    // regions": Firefox is not a node of the World), so the workers run in Chromium, never Firefox
+    for (const engine of ['chromium']) {
       if (!engineOn(engine)) { engines[engine] = 'not run (--engine)'; continue; }
       let browser;
-      try { browser = engine === 'chromium' ? (await launch(pw.chromium)).browser : await pw.firefox.launch({ headless: true }); } catch (e) {
+      try { browser = (await launch(pw[engine])).browser; } catch (e) {
         r.ok(`a cached ${engine} starts`, false, String(e.message).split('\n')[0]);
         continue;
       }

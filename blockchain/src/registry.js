@@ -47,8 +47,10 @@ export const SIZES = Object.freeze(['mine', 'thing', 'rule']);
 export const ERAS = Object.freeze([2]);
 /** The language versions a chain of version 3 runs: version 2 and Era version 3 (the path search built into the box). */
 export const ERAS_V3 = Object.freeze([2, 3]);
+/** The language versions a chain of version 4 runs: versions 2 and 3 and Era version 4 (fuel(), the decimals, the long-key price). */
+export const ERAS_V4 = Object.freeze([2, 3, 4]);
 /** The language versions a chain of `version` runs. */
-export const erasOf = (version) => (version >= 3 ? ERAS_V3 : ERAS);
+export const erasOf = (version) => (version >= 4 ? ERAS_V4 : version >= 3 ? ERAS_V3 : ERAS);
 
 /** The reasons the chain adds to the box's (an ending refused, 5). */
 export const CHAIN_REASON = Object.freeze({

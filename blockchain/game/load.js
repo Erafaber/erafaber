@@ -28,10 +28,11 @@ export const MOVE_NAME = 'move';
 const HIDDEN = '~';
 const SEED = 'chain';
 
-/** The language versions of the programs: game.era calls the path search built into the box (Era version 3), and
- * land.era is of the same version; move.era is of version 2. */
-export const GAME_ERA = 3;
-export const LAND_ERA = 3;
+/** The language versions of the programs: game.era calls the path search built into the box (Era version 3), reads
+ * the fuel it has left and keeps the game's doubles as the box's decimals (Era version 4), and land.era is of the
+ * same version; move.era is of version 2. */
+export const GAME_ERA = 4;
+export const LAND_ERA = 4;
 export const MOVE_ERA = 2;
 /** The programs as a genesis lists them (registry.js seed shape): {era, name, reach, source}. */
 export const gameSeed = (source) => ({ era: GAME_ERA, name: GAME_NAME, reach: GAME_REACH, source });

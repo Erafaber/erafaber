@@ -9,7 +9,7 @@
 
 import { compile, run, PRICE_FACTOR, MemoryStore, declareReach } from '../src/box.js';
 import { TRADE_REACH } from './vector-defs.js';
-import { ordinaryCases, WORST, WORST_V2, WORST_V3 } from './price-cases.js';
+import { ordinaryCases, WORST, WORST_V2, WORST_V3, WORST_V4, REPRICED_IN_V4 } from './price-cases.js';
 import { P1_INPUT, p2Input, p3Input } from './samples.js';
 
 /** The samples the ordinary time is measured on, from the texts of the vectors' programs. */
@@ -46,14 +46,15 @@ export function perUnit(c, ms = 30, rounds = 3) {
 }
 
 /**
- * The whole test. Returns {ordinary, factor, rows, worst, passed}: `ordinary` is the median time
+ * The whole test. Returns {ordinary, factor, rows, worst, worstV4, passed}: `ordinary` is the median time
  * per unit of the samples, every row of WORST has its ratio to it, `passed` is true when every
- * ratio is at most PRICE_FACTOR (after the retries).
+ * ratio is at most PRICE_FACTOR (after the retries); `worstV4` is the worst row of the work a program of
+ * Era version 4 can do (every row but those of earlier versions whose price version 4 changed: REPRICED_IN_V4).
  */
 export function priceTest(samples, { ms = 30, rounds = 3, retries = 2 } = {}) {
   const ordinaryRound = () => ordinaryCases(samples).map((c) => perUnit(c, ms, rounds));
   const before = ordinaryRound();
-  const rows = [...WORST, ...WORST_V2, ...WORST_V3].map((c) => ({ case: c, ...perUnit(c, ms, rounds) }));
+  const rows = [...WORST, ...WORST_V2, ...WORST_V3, ...WORST_V4].map((c) => ({ case: c, ...perUnit(c, ms, rounds) }));
   const after = ordinaryRound();
   const ordinaryRows = before.map((b, i) => (after[i].ns < b.ns ? after[i] : b));
   const sorted = ordinaryRows.map((r) => r.ns).sort((x, y) => x - y);
@@ -67,7 +68,9 @@ export function priceTest(samples, { ms = 30, rounds = 3, retries = 2 } = {}) {
     delete row.case;
   }
   const worst = rows.reduce((w, r) => (r.ratio > w.ratio ? r : w), rows[0]);
-  return { ordinary, ordinaryRows, factor: PRICE_FACTOR, rows, worst, passed: rows.every((r) => r.ratio <= PRICE_FACTOR) };
+  const v4 = rows.filter((r) => !REPRICED_IN_V4.includes(r.id));
+  const worstV4 = v4.reduce((w, r) => (r.ratio > w.ratio ? r : w), v4[0]);
+  return { ordinary, ordinaryRows, factor: PRICE_FACTOR, rows, worst, worstV4, passed: rows.every((r) => r.ratio <= PRICE_FACTOR) };
 }
 
 /** Calls a second of the samples (the study's inputs), each the best of `rounds` rounds of `ms`: a whole call, text in, result and digest out. */

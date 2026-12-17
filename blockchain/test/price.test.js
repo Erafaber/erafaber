@@ -7,12 +7,27 @@ import assert from 'node:assert/strict';
 import { PRICE_FACTOR, PRICES, PRICES_V2 } from '../src/box.js';
 import { OP } from '../src/opcodes.js';
 import { priceTest, samplesOf } from './price-measure.js';
-import { WORST, WORST_V2, WORST_V3 } from './price-cases.js';
-import { PRICES_V3 } from '../src/prices.js';
+import { WORST, WORST_V2, WORST_V3, WORST_V4, REPRICED_IN_V4 } from './price-cases.js';
+import { PRICES_V3, PRICES_V4, lookupFuel, lookupFuel4, bits } from '../src/prices.js';
 import { programFiles } from './build-vectors.mjs';
 
 test('every instruction and built-in has a worst case in the price test', () => {
-  const named = new Set([...WORST, ...WORST_V2, ...WORST_V3].flatMap((c) => c.of.replace(/\(K\)/g, '').split(/\s+/)));
+  const named = new Set([...WORST, ...WORST_V2, ...WORST_V3, ...WORST_V4].flatMap((c) => c.of.replace(/\(K\)/g, '').split(/\s+/)));
+  // version 4 keeps every price of version 3 but the fixed part of a key compared, and adds fuel(), the decimals and one
+  // formula: a key's characters beyond the first 32 count four times when it is looked up in a record
+  assert.equal(PRICES_V4.version, 4);
+  for (const k of Object.keys(PRICES_V3)) if (k !== 'version' && k !== 'lookupPad') assert.equal(PRICES_V4[k], PRICES_V3[k], 'version 4 keeps the price ' + k + ' of version 3');
+  assert.equal(PRICES_V4.lookupPad, 80);
+  for (const [n, len] of [[1, 0], [1, 32], [2000, 32], [60000, 7]]) assert.equal(lookupFuel4(n, len), (bits(n) * (len + 80)) >> 7, `a key of ${len} in ${n} fields`);
+  for (const [n, len] of [[30000, 13], [100, 16], [8, 16], [14000, 64]]) assert.ok(lookupFuel4(n, len) > lookupFuel(n, len), `a key of ${len} in ${n} fields costs more than at version 3`);
+  assert.equal(lookupFuel4(1, 60000), (60080 + 3 * 59968) >> 7);
+  assert.ok(lookupFuel4(1, 60000) > 3.9 * lookupFuel(1, 60000), 'a key of 60,000 about four times');
+  for (const of of ['FUEL', 'FCMP', 'FADD', 'FSUB']) assert.ok(WORST_V4.some((c) => c.of.split(' ').includes(of)), of);
+  // the fix pass's cases: a short key the host keeps as a slice of a two-byte string, in records of many keys sharing its prefix
+  for (const of of ['HAS', 'GETI', 'SETI']) assert.ok(WORST_V4.some((c) => c.of === of && c.version === 4 && /sliced key of (13|16|64)/.test(c.id) && /8,000/.test(c.id)), of + ': a short sliced key in a large record');
+  // each case of an earlier version that version 4 prices otherwise is there again at version 4
+  for (const id of REPRICED_IN_V4) assert.ok([...WORST, ...WORST_V2, ...WORST_V4].some((c) => c.id === id), id);
+  for (const of of ['HAS', 'GETI']) assert.ok(WORST_V4.filter((c) => c.of === of && c.version === 4 && /60,000/.test(c.id)).length >= 1 && WORST_V4.some((c) => c.of === of && c.version === 2), of + ': the checker\'s case at versions 2 and 4');
   const covered = (op) => named.has(op) || (op.endsWith('K') && named.has(op.slice(0, -1)));
   for (const op of Object.keys(OP)) assert.ok(covered(op), op + ' has no worst case');
   assert.ok(named.has('input') && named.has('result'), 'the walls');
@@ -36,4 +51,7 @@ test('the worst time per unit stays within the factor of the ordinary time per u
   const r = priceTest(samplesOf(programFiles()));
   const over = r.rows.filter((row) => row.ratio > PRICE_FACTOR).map((row) => `${row.of} "${row.id}": ${row.ratio.toFixed(2)} times (${row.ns.toFixed(1)} ns a unit)`);
   assert.deepEqual(over, [], `ordinary ${r.ordinary.toFixed(2)} ns a unit; over the factor ${PRICE_FACTOR}:\n${over.join('\n')}`);
+  // what a program of Era version 4 can do at the worst (printed, not bounded tighter than the factor: one machine's time)
+  const w = r.worst, w4 = r.worstV4;
+  console.log(`price test: ordinary ${r.ordinary.toFixed(2)} ns a unit; worst ${w.of} "${w.id}" ${w.ratio.toFixed(2)} times; worst of version 4 ${w4.of} "${w4.id}" ${w4.ratio.toFixed(2)} times`);
 });

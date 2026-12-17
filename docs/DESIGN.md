@@ -47,7 +47,9 @@ pathfinding budgets, every piece of unit state serialised.
 *and* more than 2/3 of eligible lands by count. Weight grows with the square root of a
 land's own production (trade, gifts and raid loot do not count) and is capped. Offline
 lands are in truce and outside the active set. Equivocation is provable and costs the
-validator its weight.
+validator its weight. (Since 2026-12-17 "The World in regions" replaces this for checking the
+World's runs: a jury of 3 drawn by deposit runs each region's block again, and one honest juror
+stops a false result.)
 
 **Joining.** Open: anyone may claim a land, drawn by lot, followed by a probation period
 with no validator weight and no jury duty.
@@ -61,9 +63,14 @@ the open tab over localhost, paired with a one-time code and a delegated key lim
 game commands. Later the same helper may keep validating with the tab closed. The in-game
 AI chat and the judging queue use the same link.
 
-**Browsers.** Chrome, Edge and Firefox on desktop are supported as full nodes. Safari is
-best effort. Phones are light clients: they verify signatures and send commands but do not
-simulate or validate.
+**Browsers.** The World on the chain supports Chrome and the browsers of its family (Edge,
+Brave, Opera) on desktop as full nodes, and every limit is planned on their figures; Firefox is
+not a node of it (decided by the maintainer on 2026-12-17: the scale study measured Firefox 1.6 to
+1.9 times slower than Chrome on the box when fresh, and about twice as slow after about five
+minutes of an open tab, cause not found). Until then this read "Chrome, Edge and Firefox on desktop are supported as
+full nodes"; the published game of stage 2 keeps Firefox until the game moves onto the chain.
+Safari is best effort. Phones are light clients: they verify signatures and send commands but do
+not simulate or validate.
 
 **Explorer.** A page of the site reading from the local node: blocks and commands, lands,
 the invention tree with authors, jury votes and current holders of each piece of
@@ -92,24 +99,31 @@ joins the World.
 gather, trade and raid up to 3 plots from their own land, across any internal division,
 from the first version of the shared world.
 
-**Underneath.** One tab cannot simulate thousands of lands, so the map is split into
-invisible cells of one plot each. A tab runs the 7×7 cells around its land; beyond that the
-camera shows what the tabs running those cells broadcast, about a second late. Every fact
-has one deciding cell (where the thing is; for a raid, the defender's), and what crosses a
-cell line travels as a numbered receipt.
+**Underneath.** One tab cannot simulate thousands of lands, so the World is computed by
+regions of one land each ("The World in regions", 2026-12-17). A tab runs the region of its own
+land, those joined to it by a fight, and those it is drawn to check; beyond them the camera shows
+what the tabs running those regions send, about a second late. Every fact has one deciding
+region; for a fight the regions are joined into one run, and what crosses a border in peace
+travels as a numbered message. (Until 2026-12-17 a tab ran the 7×7 cells around its land: 49
+lands need about 17,000,000 fuel of a run, above the box's limit of one.)
 
-**Who checks.** Each cell is checked by the nearest eligible lands that are online, with the
-dual quorum. Nothing is final with fewer than 9 distinct checkers; below that the area is
-marked unwitnessed. The checkers, not the sender, stamp the time of an order, so no order
-can be placed in the past.
+**Who checks.** Each region's block is checked by a jury of 3, drawn by deposit among every node
+with a deposit; one honest juror stops a false result. (Until 2026-12-17: the nearest eligible
+lands online, with the dual quorum, nothing final with fewer than 9 distinct checkers; the study
+showed that the nearest lands are something a cheat can arrange, and that nine checkers would be
+ten lands of work for every node.) The checkers, not the sender, stamp the time of an order, so
+no order can be placed in the past.
 
-**What the player will notice.** Every order starts 0.5 to 1 s later. What crosses a cell
-line arrives up to 0.2 s later. What leaves an area (loot carried home, goods sold,
-knowledge) stays pending for 2 minutes.
+**What the player will notice.** An order shows at once: the screen runs the rule ahead for the
+player's own units, and its block comes 1 to 2 s later; when the block differs, the screen
+corrects what it guessed (measured: the cheapest form of the guess was off by more than a unit in
+12 % to 17 % of the unit-seconds of a busy scene). Until 2026-12-17 this read "every order starts
+0.5 to 1 s later"; "what crosses a cell line arrives up to 0.2 s later" was never measured. What
+leaves an area (loot carried home, goods sold, knowledge) stays pending for 2 minutes.
 
 **Fraud.** The world never goes back in time. During the 2 minutes, a proven fraud cancels
 only what was pending. A fraud proven later is punished and cleaned up instead of undone:
-the signers of the wrong result lose their weight, counterfeit items are deleted wherever
+the signers of the wrong result lose their whole deposit (until 2026-12-17: their weight), counterfeit items are deleted wherever
 they are (the ledger knows each item's origin), and the cheater's land pays the victims
 from its own stock. What the fraud already destroyed stays destroyed.
 
@@ -135,6 +149,43 @@ the site.
 
 **Not designed yet.** The network between tabs at this scale, the detail of the order
 blocks, phones, rule upgrades, and measurements in real browsers.
+
+## The World in regions (decided, not built yet)
+
+Decided by the maintainer on 2026-12-17, on the scale study (`blockchain/study/scale/REPORT.md`;
+the answers are its `DECISIONS.md`). It says how the World is computed and checked when it holds
+many players; where the section above differs, this one holds. The detail, and the order in which
+it is built, are in `blockchain/CONTRACT.md` ("The World in regions", the table of deliveries).
+
+- **Regions of one land.** The player's computer runs its own land's region; a jury runs it again.
+  What leaves a region waits two minutes for objections.
+- **The jury of a run is 3, on every block**, drawn by deposit. Every computer with a deposit may be
+  drawn; checking a run is redoing the calculation, so it needs no AI, and it is unpaid: a duty that
+  goes with the deposit. The programs proposed are still judged by AIs.
+- **The draw of that jury is out of the producer's reach.** The study found that the draw used for
+  proposals lets the author of a block find a jury of accomplices in 0.1 s. The seed must be
+  something the producer can neither choose nor know when it fixes its result: a requirement, to
+  be designed and attacked before the jury of runs is built.
+- **A result proven false costs the whole deposit**, of whoever computed it and of every juror who
+  signed it.
+- **A fight across a border joins the regions** into one run while it lasts; the tick sees the
+  neighbour's units near the border, and a ceiling limits how many lands may be joined.
+- **Needs and timers are computed when read**, not at every tick; walking and work stay ticked.
+- **The far view's summary** of a region (its ground and buildings) is part of what the jury checks,
+  remade only when they change; where the units are stays a look. **A look has a fuel limit of
+  100,000 for one thing**, so an approved look that is bad cannot freeze the screen of all who see it.
+- **A region whose only player is away**: while the World is small the common chain keeps a
+  compressed copy; past a measured size (300,000 lands would be about 4 GB on every computer) the
+  keeping passes to the region's last jurors.
+- **The screen guesses ahead** for the player's own units (above, "What the player will notice").
+- **Chrome and its family only** (above, "Browsers"). The safety margin of the box's prices stays 10
+  until the worst case is measured on more than one machine; then it is set, never below 5.
+- **The engine**: the small changes first (a program reads the fuel it has left; the game's
+  decimal arithmetic built into the box; every lookup of a long key priced by its length), and a
+  WebAssembly engine right after the game moves onto the chain, a certain step: no limits on what
+  fits inside a land.
+- **Open**: who orders the blocks; one person holding many keys, now urgent (many keys would also
+  buy seats on one's own jury); the network at this scale.
 
 ## The planet (decided, not built yet)
 
@@ -214,7 +265,8 @@ always a call to a program that exists; there is no other kind of order.
 | A new thing | an item, a machine, a building, a unit | three validators drawn by lot, 2 of 3; with no jury yet, on the home land only |
 | A rule of all | how hunger works, how much a settler carries | a vote of all active lands, more than 2/3, in force some days later at an agreed block |
 
-**The validators are AIs.** A land with an AI linked is a validator. A validator's AI receives
+**The validators are AIs** (of proposals: a juror of a region's run is any computer with a deposit
+and needs no AI, "The World in regions"). A land with an AI linked is a validator. A validator's AI receives
 the program and its numbers without knowing whose it is, judges it and returns a vote signed by
 its land: approve, approve with corrected numbers, or refuse naming what is missing. The AI
 votes alone; its human is not asked (the human may give it standing guidance). The computers
@@ -317,8 +369,10 @@ screen and needs no approval; the look of a new thing comes with its proposal an
 with it; the views everyone starts with (the ground, the panels, the map) are rules of all.
 A change of the view alone always goes to three validators, whatever the size of the program
 (it cannot change the World, only how it is seen).
-Open: the set of drawing primitives and how it grows; how often a view runs (on change, not
-every frame) and its fuel; views drawn on a phone.
+Settled on 2026-12-17 ("The World in regions"): one look has a fuel limit of 100,000 for one thing,
+and the far view's summary of a region is checked state. Open: the set of drawing primitives and
+how it grows; how often a view runs (the study proposes on change, not every frame, handed only the
+fields it declares); views drawn on a phone.
 
 **Programs on the player's own machine** stay possible and need no approval: the AI may write
 any program that plays through the helper with the same tools and limits. Others see only its
@@ -353,7 +407,9 @@ that those operators then see the address. Other players can still see a land's 
 and when it is active.
 
 **What crosses the relays.** Signed commands and blocks, not the state of the world: every
-tab re-runs the world from the commands. Only messages from lands registered on the chain
+tab re-runs the world from the commands. With the World in regions (2026-12-17) some state does
+cross: a juror drawn to a region it does not hold, a newcomer and a looker are sent a region's
+state under its digest (13,680 bytes deflated for a land of 10, measured) or the fields they draw. Only messages from lands registered on the chain
 are listened to, so strangers cannot flood a room.
 
 ## The test phase of the World (decided, not built yet)

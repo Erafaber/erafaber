@@ -112,10 +112,11 @@ import { review, cancel, voteAny } from './review.js';
 
 /** The fixed constants of the chain. A change of any of them is a new version of the chain. */
 export const CHAIN = Object.freeze({
-  version: 3, // the newest version; a genesis names the one its chain runs (versions)
-  versions: Object.freeze([1, 2, 3]),
+  version: 4, // the newest version; a genesis names the one its chain runs (versions)
+  versions: Object.freeze([1, 2, 3, 4]),
   era: 2, // the language version a genesis of chain version 1 or 2 names
   era3: 3, // and one of version 3 (version 2 with Era version 3: the path search built into the box; registry.js erasOf)
+  era4: 4, // and one of version 4 (version 2 with Era versions 3 and 4: fuel(), the decimals, the long-key price)
   blockFuel: 20000000, // the fuel of one block: two calls at the call's limit, about 0.3 to 0.6 s of ordinary work
   orderFuel: 1000, // every order: its signature, its sequence, its receipt
   orderShift: 2, // and its canonical text, a unit for 4 characters (read, hashed, checked, kept): so a block's size is bounded by its fuel
@@ -179,10 +180,10 @@ export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.d
   return g;
 }
 /** The language version the genesis of a chain of `version` names (version 3: Era version 3, the path search). */
-const eraOf = (version) => (version >= 3 ? CHAIN.era3 : CHAIN.era);
+const eraOf = (version) => (version >= 4 ? CHAIN.era4 : version >= 3 ? CHAIN.era3 : CHAIN.era);
 /** Is g a genesis this version of the chain runs? '' when it is, else why not. */
 export function genesisShape(g) {
-  const v2 = isRecord(g) && (g.chain === 2 || g.chain === 3);
+  const v2 = isRecord(g) && (g.chain === 2 || g.chain === 3 || g.chain === 4);
   const fields = v2 ? ['author', 'blockFuel', 'chain', 'charter', 'day', 'era', 'name', 'seeds'] : ['author', 'blockFuel', 'chain', 'era', 'name', 'seeds'];
   if (!isRecord(g) || !hasFields(g, fields, v2 ? ['ruleFuel', 'ruleShare'] : [])) return 'a genesis has ' + fields.join(', ');
   if (!CHAIN.versions.includes(g.chain) || g.era !== eraOf(g.chain) || (!v2 && g.blockFuel !== CHAIN.blockFuel) || !isParticipant(g.author) || typeof g.name !== 'string') return 'a genesis of another version of the chain';

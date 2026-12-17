@@ -61,6 +61,17 @@ export const LIMITS_V3 = Object.freeze({
 });
 
 /**
+ * The limits of Era version 4: every limit of version 3, unchanged, and the bound of the exponent of a decimal of the
+ * built-ins fcmp, fadd and fsub (doubles.js): [m, k] stands for m / 2^k, |k| at most `exponent`, so k + 1 and k - 1
+ * stay exact integers. Version 1 to 3 programs keep theirs.
+ */
+export const LIMITS_V4 = Object.freeze({
+  ...LIMITS_V3,
+  version: 4,
+  exponent: 1099511627776, // 2^40
+});
+
+/**
  * The chain's numbers for proposals and validators (blockchain/CONTRACT.md, delivery 4): fixed
  * numbers of the chain, not of the box (no program sees them). A change of any of them is a new
  * version of the chain, never an edit of this one.

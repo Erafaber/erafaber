@@ -463,3 +463,78 @@ export function pathDefs() {
     { id: 'path: a program of version 3 may not name a function path (107)', source: 'fn path(a, b) { return 0; }\nfn main(input) { return path(1, 2); }', budget: { version: 3 }, expect: 'refused', reason: REASON.nameTaken },
   ];
 }
+
+// ---------------------------------------------------------------- Era version 4 (delivery chain-era-v4)
+//
+// fuel(): what the run has left, this instruction paid; part of the language's meaning at every point of a run, so a
+// `sweep` vector runs its program on EVERY fuel budget from..to and keeps one digest of all the runs (vectors.js): any
+// engine must give the interpreter's fuel inside a run, not only at its end. The decimals fcmp, fadd, fsub on their
+// edges and outside their domain. The long-key price of version 4, and a program's own version's price through calls.
+
+const D52 = 4503599627370496, DMX = 9007199254740991;
+const v4 = (budget = {}) => ({ version: 4, ...budget });
+const dd = (a, b) => `[${a[0]}, ${a[1]}], [${b[0]}, ${b[1]}]`;
+const LONG = rep('q', 2000);
+export function era4Defs() {
+  const op = (name, a, b) => `fn main(input) { return ${name}(${dd(a, b)}); }`;
+  const decimals = [
+    ['1 + 1', 'fadd', [D52, 52], [D52, 52]], ['1 + 0.5', 'fadd', [D52, 52], [D52, 53]], ['0 + x', 'fadd', [0, 0], [D52 + 3, 40]],
+    ['x + 0', 'fadd', [D52 + 3, 40], [0, 7]], ['a tie to even, one exponent', 'fadd', [D52 + 1, 52], [D52 + 2, 52]],
+    ['the largest mantissas, shift 1 (a binade crossed)', 'fadd', [DMX, 52], [DMX, 53]], ['shift 53, a tie, even kept', 'fadd', [D52, 0], [D52, 53]],
+    ['shift 53, a tie, odd rounded up', 'fadd', [D52 + 1, 0], [D52, 53]], ['shift 53, above the tie', 'fadd', [D52, 0], [D52 + 1, 53]],
+    ['shift 54: the smaller lost', 'fadd', [D52, 0], [DMX, 54]], ['the carry into the next binade', 'fadd', [DMX, 52], [D52 + 1, 104]],
+    ['1 - 1 = 0', 'fsub', [D52, 52], [D52, 52]], ['0.5 - 1 = 0 (never below)', 'fsub', [D52, 53], [D52, 52]], ['x - 0', 'fsub', [D52 + 9, 30], [0, 0]],
+    ['one exponent, normalized again', 'fsub', [D52 + 1, 52], [D52, 52]], ['shift 1, normalized by every step', 'fsub', [D52, 52], [DMX, 53]],
+    ['shift 53, the mantissa at its smallest', 'fsub', [D52, 0], [3 * 2 ** 51, 53]], ['shift 53, below three quarters', 'fsub', [D52, 0], [D52 + 1, 53]],
+    ['shift 54, a mantissa above its smallest', 'fsub', [D52 + 1, 0], [D52, 54]], ['shift 55: the smaller lost', 'fsub', [D52 + 1, 0], [D52, 55]],
+    ['a borrow across the binade, rounded', 'fsub', [D52, 10], [D52 + 12345, 70]],
+    ['zero and zero', 'fcmp', [0, 0], [0, 99]], ['zero and a decimal', 'fcmp', [0, 0], [D52, -1099511627776]], ['the exponents decide', 'fcmp', [DMX, 53], [D52, 52]],
+    ['the mantissas decide', 'fcmp', [D52 + 2, 52], [D52 + 1, 52]], ['equal', 'fcmp', [D52 + 2, 52], [D52 + 2, 52]],
+  ];
+  const callee = (source, era = 4) => ({ source, era });
+  const sweep = (id, source, extra = {}, top = null) => ({ id: 'sweep: ' + id, sweep: true, top, source, budget: v4(extra) });
+  return [
+    // fuel()
+    { id: 'version 4: fuel() is what the run has left, the instruction paid', source: 'fn main(input) { let a = fuel(); let b = fuel(); return [a, b, a - b]; }', budget: v4({ fuel: 1000 }), expect: 'ok' },
+    { id: 'version 4: fuel() on the limit\'s budget', source: 'fn main(input) { return fuel(); }', budget: v4(), expect: 'ok' },
+    { id: 'version 4: fuel() after the input is copied in (an input of 1,000 integers)', source: 'fn main(input) { return fuel(); }', input: J(Array.from({ length: 1000 }, (_, i) => i)), budget: v4({ fuel: 100000 }), expect: 'ok' },
+    { id: 'version 4: fuel() in a callee is the caller\'s fuel, less the call', source: 'fn main(input) { let a = fuel(); let b = call("p", [1, 2, 3]); return [a, b, fuel()]; }', budget: v4({ fuel: 5000, programs: { p: callee('fn main(input) { return fuel(); }') } }), expect: 'ok' },
+    { id: 'version 4: what a faulted callee spent under attempt stays spent', source: 'fn main(input) { let a = fuel(); let r = attempt("q", 0); return [a, r, fuel()]; }', budget: v4({ fuel: 5000, programs: { q: callee('fn main(input) { let s = 0; for i in range(0, 50) { s = s + i; } return s / 0; }') } }), expect: 'ok' },
+    { id: 'version 4: a callee of version 4 reads fuel() under a caller of version 3', source: 'fn main(input) { return call("p", 0); }', budget: { version: 3, fuel: 5000, programs: { p: callee('fn main(input) { return [fuel(), fadd([4503599627370496, 52], [4503599627370496, 52])]; }') } }, expect: 'ok' },
+    { id: 'version 4: a loop stopped by fuel(), what returning costs kept', source: 'fn main(input) { let x = 0; while fuel() > 12 { x = x + 1; } return x; }', budget: v4({ fuel: 500 }), expect: 'ok' },
+    { id: 'version 3 has no fuel() (106)', source: 'fn main(input) { return fuel(); }', budget: { version: 3 }, expect: 'refused', reason: REASON.unknownName },
+    { id: 'version 3 has no fadd (106)', source: op('fadd', [D52, 52], [D52, 52]), budget: { version: 3 }, expect: 'refused', reason: REASON.unknownName },
+    { id: 'version 4: a function may not be named fuel (107)', source: 'fn fuel() { return 0; }\nfn main(input) { return 0; }', budget: v4(), expect: 'refused', reason: REASON.nameTaken },
+    { id: 'version 4: a function may not be named fcmp (107)', source: 'fn fcmp(a, b) { return 0; }\nfn main(input) { return 0; }', budget: v4(), expect: 'refused', reason: REASON.nameTaken },
+    { id: 'version 4: fuel() takes no argument (108)', source: 'fn main(input) { return fuel(1); }', budget: v4(), expect: 'refused', reason: REASON.argumentCount },
+    { id: 'version 4 keeps the programs of version 3 (the same result and fuel, its own digest)', source: 'fn main(input) { let l = [3, 1, 2]; return [sort(l), join(["a", 1], "-"), has({a: 1}, "a")]; }', budget: v4(), expect: 'ok' },
+    { id: 'version 4: a path search as in version 3', source: 'fn main(input) { return path({key: "g/", cols: 8, rows: 8, tile: 8, per: 8, bits: 5}, {from: [1, 1], to: [15, 9], unit: 2, win: [0, 0, 7, 7], max: 64, line: true}); }', budget: v4({ reach: { read: ['g/*'] } }), expect: 'ok' },
+    // the decimals
+    ...decimals.map(([what, name, a, b]) => ({ id: `version 4: ${name} ${what}`, source: op(name, a, b), budget: v4(), expect: 'ok' })),
+    { id: 'version 4: fadd gives a new list (changing it changes neither argument)', source: `fn main(input) { let a = [0, 0]; let b = [${D52}, 52]; let c = fadd(a, b); c[0] = 5; let d = fsub(b, a); d[1] = 7; return [a, b, c, d]; }`, budget: v4(), expect: 'ok' },
+    { id: 'version 4: a decimal that is not a list is a fault (205)', source: `fn main(input) { return fadd(1, [${D52}, 52]); }`, budget: v4(), expect: 'fault', reason: REASON.wrongKind },
+    { id: 'version 4: a decimal of three integers is a fault (205)', source: `fn main(input) { return fcmp([${D52}, 52, 0], [${D52}, 52]); }`, budget: v4(), expect: 'fault', reason: REASON.wrongKind },
+    { id: 'version 4: a decimal of a string is a fault (205)', source: `fn main(input) { return fsub([${D52}, "52"], [${D52}, 52]); }`, budget: v4(), expect: 'fault', reason: REASON.wrongKind },
+    { id: 'version 4: a mantissa below 2^52 is a fault (208)', source: `fn main(input) { return fadd([${D52 - 1}, 52], [${D52}, 52]); }`, budget: v4(), expect: 'fault', reason: REASON.badArgument },
+    { id: 'version 4: a negative mantissa is a fault (208)', source: `fn main(input) { return fcmp([-${D52}, 52], [${D52}, 52]); }`, budget: v4(), expect: 'fault', reason: REASON.badArgument },
+    { id: 'version 4: an exponent beyond 2^40 is a fault (208)', source: `fn main(input) { return fsub([${D52}, 1099511627777], [${D52}, 52]); }`, budget: v4(), expect: 'fault', reason: REASON.badArgument },
+    { id: 'version 4: a decimal made with no memory left (out of memory)', source: `fn main(input) { let x = []; while true { x = fadd([${D52}, 52], [${D52}, 60]); } return 0; }`, budget: v4({ memory: 20000 }), expect: 'out of memory' },
+    { id: 'version 4: fadd with less fuel than its price (out of fuel)', source: `fn main(input) { let a = [${D52}, 52]; return fadd(a, a); }`, budget: v4({ fuel: 109 }), expect: 'out of fuel' },
+    // the long-key price, and each program at its own version's price
+    { id: 'version 4: has of a key of 2,000 characters costs more than in version 3 (version 3)', source: `fn main(input) { return has(input, "${LONG}"); }`, input: J({ [LONG]: 1 }), budget: { version: 3 }, expect: 'ok' },
+    { id: 'version 4: has of a key of 2,000 characters costs more than in version 3 (version 4)', source: `fn main(input) { return has(input, "${LONG}"); }`, input: J({ [LONG]: 1 }), budget: v4(), expect: 'ok' },
+    { id: 'version 4: r[k], get, an assignment and a loop over a record of keys of 2,000 characters', source: `fn main(input) { let r = input; let k = keys(r)[0]; let a = r[k]; let b = get(r, k, 0); r[k] = 3; let n = 0; for key, v in r { n = n + v; } return [a, b, n]; }`, input: J({ [LONG + 'a']: 1, [LONG + 'b']: 2 }), budget: v4(), expect: 'ok' },
+    { id: 'version 4: a callee of version 3 pays version 3\'s price for its long keys', source: `fn main(input) { let a = fuel(); let r = call("p", input); return [r, a - fuel()]; }`, input: J({ [LONG]: 1 }), budget: v4({ programs: { p: callee(`fn main(input) { return has(input, "${LONG}"); }`, 3) } }), expect: 'ok' },
+    { id: 'version 4: a callee of version 4 pays version 4\'s price for its long keys', source: `fn main(input) { let a = fuel(); let r = call("p", input); return [r, a - fuel()]; }`, input: J({ [LONG]: 1 }), budget: v4({ programs: { p: callee(`fn main(input) { return has(input, "${LONG}"); }`, 4) } }), expect: 'ok' },
+    { id: 'version 4: after a callee of version 3 faults under attempt, the caller pays version 4\'s price again', source: `fn main(input) { let r = attempt("p", input); let a = fuel(); let b = has(input, "${LONG}"); return [r, a - fuel(), b]; }`, input: J({ [LONG]: 1 }), budget: v4({ programs: { p: callee(`fn main(input) { let b = has(input, "${LONG}"); return 1 / 0; }`, 3) } }), expect: 'ok' },
+    // every budget
+    sweep('fuel() read at every turn of a loop', 'fn main(input) { let l = []; for i in range(0, 20) { push(l, fuel()); } return l; }'),
+    sweep('work begun only while fuel() holds it, the result written', 'fn main(input) { let n = 0; let s = 0; while fuel() > 120 { s = s + n * n; n = n + 1; } return [n, s, fuel()]; }', {}, 2500),
+    sweep('fuel() in a callee and after a callee that faults under attempt', 'fn main(input) { let a = fuel(); let b = call("p", [1, 2]); let c = attempt("q", 0); return [a, b, c, fuel()]; }', { programs: { p: callee('fn main(input) { return [fuel(), len(input)]; }'), q: callee('fn main(input) { let x = fuel(); let s = 0; for i in range(0, 30) { s = s + i; } return s / 0; }') } }),
+    sweep('fuel() between store reads, writes and a scan', 'fn main(input) { write("k/a", [1, 2, 3]); let a = fuel(); let v = read("k/a"); let b = fuel(); let l = scan("k/", null, 10); delete("k/b"); return [a, b, v, l, fuel()]; }', { store: { 'k/b': '{"x":1}' }, reach: { write: ['k/*'] } }),
+    sweep('decimals summed while fuel() holds the next', `fn main(input) { let d = [${D52}, 52]; let n = 0; while fuel() > 150 { d = fadd(d, [${D52 + 1}, 60]); d = fsub(d, [${D52}, 63]); n = n + 1; } return [n, d, fcmp(d, [${D52}, 51])]; }`, {}, 3000),
+    sweep('fuel() 150 calls deep', 'fn down(n) { if n == 0 { return fuel(); } return down(n - 1); }\nfn main(input) { return [down(150), fuel()]; }'),
+    sweep('a decimal fault after work', `fn main(input) { let s = 0; for i in range(0, 40) { s = s + fuel() % 7; } return fadd([${D52}, 52], [s, 1]); }`),
+    sweep('a key of 2,000 characters looked up, fuel() read around it', `fn main(input) { let a = fuel(); let b = has(input, "${LONG}"); let c = fuel(); let r = input; r["${LONG}"] = 2; return [a - c, b, fuel()]; }`, {}, null),
+  ].map((d) => (d.sweep && d.id.includes('2,000') ? { ...d, input: J({ [LONG]: 1 }) } : d));
+}

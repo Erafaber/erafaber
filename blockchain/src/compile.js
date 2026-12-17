@@ -48,6 +48,10 @@ BUILTINS_V2.numbers = [OP.NUMBERS, 0];
 const BUILTINS_V3 = dict();
 for (const k in BUILTINS_V2) BUILTINS_V3[k] = BUILTINS_V2[k];
 BUILTINS_V3.path = [OP.PATH, 2];
+/** The built-ins of version 4: those of version 3, the fuel the run has left and the decimals (doubles.js). */
+const BUILTINS_V4 = dict();
+for (const k in BUILTINS_V3) BUILTINS_V4[k] = BUILTINS_V3[k];
+BUILTINS_V4.fuel = [OP.FUEL, 0]; BUILTINS_V4.fcmp = [OP.FCMP, 2]; BUILTINS_V4.fadd = [OP.FADD, 2]; BUILTINS_V4.fsub = [OP.FSUB, 2];
 /** The built-ins that change the store or the signer's allowances: none may be reached from a reading entry. */
 const WRITES = dict();
 WRITES[OP.WRITE] = true; WRITES[OP.DELETE] = true; WRITES[OP.CONSUME] = true;
@@ -819,6 +823,6 @@ const ENTRY_SHAPE = 111, VIEW_WRITES = 112; // codes.js REASON_V2
 export function compileSource(source, version = 1) {
   if (typeof source !== 'string') throw new CompileError(REASON.sourceNotText, 'the source is not text', 0);
   if (source.length > LIMITS.source) throw new CompileError(REASON.sourceTooLong, 'the source is longer than ' + LIMITS.source + ' characters', 0);
-  const B = version >= 3 ? BUILTINS_V3 : version >= 2 ? BUILTINS_V2 : BUILTINS;
+  const B = version >= 4 ? BUILTINS_V4 : version >= 3 ? BUILTINS_V3 : version >= 2 ? BUILTINS_V2 : BUILTINS;
   return generate(parse(tokenize(source), B, version), B, version);
 }

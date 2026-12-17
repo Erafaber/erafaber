@@ -22,6 +22,48 @@ fuel.
 - **Not measured yet:** building and the market (the third part of delivery 7), recruits, wanderers, more than 12 units
   a land. They only add work. The detail is below.
 
+## Era version 4: measured again (delivery chain-era-v4, 2026-12-17)
+
+The bullets above and the sections below are the measurement of delivery chain-game-work (Era version 3, three
+engines). Since then the tick reads the fuel it has left (`fuel()`) instead of counting its work by stated bounds, and
+the game's doubles are the box's decimals (`fcmp`, `fadd`, `fsub`); Firefox is no longer measured (the World on the
+chain supports the Chromium family only: `blockchain/study/scale/DECISIONS.md` D10). Version 4 also prices a key
+looked up in a record otherwise: a larger fixed part for each key compared (`lookupPad` 80, not 32) and a key's
+characters past 32 four times (`prices.js` PRICES_V4). The fix pass of the delivery found that a short key the host keeps
+as a slice of a two-byte string, in a record of many keys sharing its prefix, cost 5.3 to 6.0 times the ordinary unit at
+version 3's price whatever its length (every compare goes the host's slow way); the long-key price alone did not cover
+it. The fixed part makes every lookup of version 4 dearer, and the game's fuel rose with it (the column "first
+measured" is the delivery's first run, before the fix pass). One full run (`npm run chain:measure`, Node v26.13.1, then
+Chromium 159, one machine, nothing else running); fuel is the same in both engines.
+
+| | before (Era version 3) | first measured (version 4, lookupPad 32) | now (version 4) | the scale study said |
+|---|---|---|---|---|
+| w(a), 24 lands of 3 working, 10 ticks a block: the share every block needs to end its ticks | 3,000,000 | 1,500,000 | **2,000,000** | 1,500,000 (both changes; 1,750,000 for the same world as Era 3's) |
+| w(b), 24 lands of 10 working, the same | 8,500,000 | 3,750,000 | **5,000,000** | 3,750,000 (both; 4,000,000 for the same world), at most 4,250,000 with the count alone |
+| w(c), 24 lands of 30 working, the same | more than 10,000,000 | 9,250,000 | **more than 10,000,000** (7 or 8 of its 10 ticks a block) | did not end on 10,000,000 with the count alone (its checker) |
+| w(b): fuel of a block, median / worst | 3,453,885 / 3,909,586 | 2,759,739 / 3,247,699 | 3,933,024 / 4,604,237 | 2,769,347 / 3,257,307 (the decimals built in) |
+| a region of one land of 10 working (w(b) cut to land 0), 10 ticks a block: fuel median / worst | 162,369 / 205,689 (the regions front) | 134,222 / 178,129 | 185,472 / 240,959 | |
+| the same region: the share every block needs (steps of 10,000) | 570,000 (the regions front) | 340,000 | **400,000** | 225,000 to 270,000, a guess |
+| the 24-land start replayed: fuel of a tick, median / worst | 137,790 / 241,536 | 120,759 / 221,088 | 148,914 / 264,333 | |
+| the price test: the worst of what a program of version 4 can do, times the ordinary unit | 7.7 (Node, the long key) | 2.9 Node, 3.3 Chromium; but 6.0 for a short sliced key, a case the test did not have | **3.2 Node** (the walled-off path search; the short sliced keys 2.0 to 3.1), **3.3 Node and 3.5 Chromium** in engines.mjs's shorter test (a loop over an empty record; a store write of keys outside ASCII, at version 2's price) | 3.2 |
+
+**Where a number differs from the study's.** Every share is above the study's: the study measured the count and the
+decimals at version 3's price of a lookup, and version 4's price of a lookup is higher (above). The region of one land
+needs 400,000, not 225,000 to 270,000: the study guessed by the ratio of share to worst fuel of 24 lands (1.09 to 1.31),
+but a run keeps room for the writing back and for the most one unit may do, which does not shrink with the region (the
+ratio is 1.66 here). It is 30 % less than the 570,000 of the regions front. setup's floors did not change (they are
+stated bounds, not prices). The worst of the price test is about the study's 3.2 in Node and 3.5 in Chromium's shorter
+run, on cases version 4 does not reprice (one machine).
+
+**What it says.** By the margin of the price test (the share times the rule's time a unit times 10 within a second),
+one block a second of 10 ticks allows a share of about 8,250,000 in Node and in Chromium (the rule's 12.1 ns a unit for
+w(b) in both, this run with nothing beside it; the delivery's first run, beside other tests, measured 18.7 and 17.4 and
+so about 5,350,000 and 5,750,000): w(b), 24 lands of 10, fits in both on 5,000,000 (it did not before version 4), w(c)
+does not. A region of one land needs 400,000, so a node runs its own region and three it is drawn to check with
+1,600,000, about a fifth of the margin; by the time measured a region's block of 10 ticks took 2.8 ms in Node and 2.4 ms
+in Chromium. A genesis whose rule has a share S needs ruleFuel of at least 8 S and blockFuel of at least 8 S +
+16,000,000 (below).
+
 Words used below: **fuel** is the chain's count of the work a program does (the same on every node and engine);
 **the box** is the interpreter that runs a program within a budget of fuel; **a rule's share** is the fuel the box
 gives a rule that runs at every block (the chain's default 500,000; a genesis may name another); **the count** is the

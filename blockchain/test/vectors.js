@@ -16,10 +16,27 @@
 // A batch vector runs one program on many inputs: {id, batch: true, source, inputs: [text...],
 // budget?, expect: [[ending, reason, fuel, result], ...], digest: SHA-256 of the runs' digests
 // joined by "\n"}.
+// A sweep vector (Era version 4, era4.json) runs one program on one input on EVERY fuel budget from..to: {id,
+// sweep: [from, to], source, input?, budget (the fuel of each run is the sweep's), counts: {ending code: runs},
+// last: [ending, reason, fuel, result] of the largest budget, digest: SHA-256 of the runs' digests joined by "\n"}.
+// A program that reads fuel() depends on the count at every point it reads it: this proves it in each engine.
 
 import { sha256 } from '../src/box.js';
 
-export const VECTOR_FILES = ['samples.json', 'attacks.json', 'faults.json', 'language.json', 'state.json', 'paths.json'];
+export const VECTOR_FILES = ['samples.json', 'attacks.json', 'faults.json', 'language.json', 'state.json', 'paths.json', 'era4.json'];
+
+/** Runs a sweep vector (or its definition with `sweep: [from, to]`) on every budget: {count, counts, last, digest}. */
+export async function sweepRuns(v, source, runOne) {
+  const digests = [], counts = {};
+  let last = null;
+  for (let f = v.sweep[0]; f <= v.sweep[1]; f++) {
+    const r = await runOne(source, inputOf(v), { ...(v.budget || {}), fuel: f });
+    digests.push(r.digest);
+    counts[r.ending] = (counts[r.ending] || 0) + 1;
+    last = [r.ending, r.reason, r.fuel, r.result];
+  }
+  return { count: digests.length, counts, last, digest: sha256(digests.join('\n')) };
+}
 export const RESULT_INLINE = 4096; // results longer than this are kept as their length and SHA-256
 
 const joinParts = (parts) => { let out = ''; for (const [text, times] of parts) for (let i = 0; i < times; i++) out += text; return out; };
@@ -75,10 +92,22 @@ const short = (x) => { const s = JSON.stringify(x); return s === undefined ? 'no
  */
 export async function runVectors(sets, files, runOne) {
   const failures = [];
-  let count = 0;
+  let count = 0, budgets = 0;
   for (const [file, vectors] of sets) {
     for (const v of vectors) {
       const source = sourceOf(v, files);
+      if (v.sweep) {
+        // counted as one run (a vector), as a runner that makes one call a vector counts it; its budgets apart
+        const s = await sweepRuns(v, source, runOne);
+        count++;
+        budgets += s.count;
+        const diffs = [];
+        if (JSON.stringify(s.counts) !== JSON.stringify(v.counts)) diffs.push('endings of the sweep: expected ' + short(v.counts) + ', got ' + short(s.counts));
+        if (JSON.stringify(s.last) !== JSON.stringify(v.last)) diffs.push('the largest budget: expected ' + short(v.last) + ', got ' + short(s.last));
+        if (s.digest !== v.digest) diffs.push('digest of the sweep: expected ' + v.digest + ', got ' + s.digest);
+        if (diffs.length) failures.push({ file, id: v.id, differences: diffs });
+        continue;
+      }
       if (v.batch) {
         const digests = [];
         const diffs = [];
@@ -100,5 +129,5 @@ export async function runVectors(sets, files, runOne) {
       if (diffs.length) failures.push({ file, id: v.id, differences: diffs });
     }
   }
-  return { count, failures };
+  return { count, failures, budgets };
 }

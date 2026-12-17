@@ -4206,3 +4206,129 @@ in Era beside the first part. The game is not changed.
   compares with its own Node run.
 - **Suite time** (one machine, files in parallel): game.test.js 10 to 17 s; game-work 17 s, game-needs 13 s, game-long
   28 s, in parallel with the others.
+
+## Blockchain: Era version 4, and the scale study's decisions written down (`blockchain/src/doubles.js`, `limits.js`, `prices.js`, `opcodes.js`, `compile.js`, `machine.js`, `box.js`, `registry.js`, `chain.js`, `blockchain/game/`, `blockchain/test/`, `blockchain/CONTRACT.md`, `docs/DESIGN.md`, `ROADMAP.md`; delivery `chain-era-v4`, 2026-12-17)
+
+Two parts. Part A writes the maintainer's answers to the scale study (`blockchain/study/scale/DECISIONS.md`) into the
+settled texts. Part B is row 8 of the new table, Era version 4, with the game's tick on it.
+
+- **Where the decisions are written.** `blockchain/CONTRACT.md` has a new section, "The World in regions", with D1 to
+  D15 in the contract's words. It also has short notes where an old sentence would now be false: the opening's order,
+  the vectors' engines, "Fuel" (the factor; fuel inside a run, C6), the limits (the look's 100,000, C11), the versions,
+  the block and the rules (C1, C2), $FABER (C9), and many keys made urgent (C13). `docs/DESIGN.md` has a section of the
+  same name plus notes in "Validators and quorum", "Browsers" (G11), "Underneath", "Who checks", "What the player will
+  notice", "Fraud" (G1 to G5), "The validators are AIs" (G7), the views' open point (G8) and "What crosses the relays"
+  (G6). `ROADMAP.md` updates 3g, 4a, 4b and 4d. Where DECISIONS.md differs from the report's recommendation, it is what is
+  written: the WebAssembly engine is a certain delivery right after the game moves (D8); Chromium only (D10); the screen
+  guesses ahead (D11); the chain keeps a copy of a sleeping region (D14). Each old sentence that changed keeps its former
+  wording after "until 2026-12-17". G9 and G10 (the planet's scale, the ground answering a grid) are proposals the
+  maintainer did not decide, so they stay proposals (ROADMAP 4b names the second). The table of deliveries keeps rows 1
+  to 7 and replaces rows 8 and 9 with rows 8 to 22. These follow section 5 of the report: its step 2 is dropped, its step
+  16 is row 13, and row 14 cannot start before D3's seed is designed. Every row is marked not built except row 8.
+- **Era version 4 = version 3 + `fuel()`, `fcmp`, `fadd`, `fsub` and one price formula.** Opcodes 87 to 90.
+  `BUILTINS_V4`. `LIMITS_V4` (version 4, `exponent` 2^40). `PRICES_V4` (version 4, `lookupLong` 64, `lookupLongMul` 3,
+  `fcmp` 2, `fadd` 5). The digest header is `era 4 prices 4 limits 4`. A program of versions 1 to 3 compiles and runs as
+  before: every vector and recorded head is unchanged (engines.mjs, Node and Chromium; the full chain suite).
+  `state.test.js` VERSIONS is now [1, 2, 3, 4], as chain-box-paths did for 3.
+- **`fuel()`** returns the machine's fuel counter once its own unit is paid. Calls between programs share the counter,
+  so a callee reads what the run has left. It costs nothing beyond its unit (price test: 0.25 to 0.66 of the ordinary
+  unit).
+- **The decimals, from the study's prototype, with two deliberate changes.** (1) The domain is checked: a list of two
+  integers [m, k] with m = 0 or 2^52 <= m < 2^53, and |k| <= 2^40. Anything else is a fault: 205 when it is not a list of
+  two integers, 208 otherwise. Outside that domain the prototype's integer steps could pass 2^53 and round, which the
+  contract forbids. (2) The result is always a new list. The prototype, like the old Era functions, returned an argument
+  itself in some cases; a new list keeps "fadd gives a new decimal" true without exceptions. Neither change alters the
+  game: game.era never changes a double in place and makes only normalized ones (lockstep and fixtures equal). Prices
+  are the study's: fcmp 1 + 2; fadd and fsub 1 + 5 plus a list of two (256 of memory). Measured at 0.3 to 1.6 of the
+  ordinary unit. Tests compare all three with the host's doubles: 100,000 pairs plus the edges of a binade in
+  `era4.test.js`, and the game's 6,500 pairs through `view math` in `game-work.test.js`.
+- **The long-key price applies to every lookup in a record** (r.f, r[k], has, get, an assignment, a turn of a loop over
+  a record). The formula is `lookupFuel4 = (bits(n) * (len + 32 + 3 * max(0, len - 64))) >> 7`: the same up to 64
+  characters, about four times for a long key. The store's own lookups (state.js; keys of at most 1,024) keep version
+  2's price. The study measured the store's worst at 3.1 times, under the margin, and the checker named record lookups
+  only. **A program pays its own version's price, whoever calls it.** machine.js keeps `lookupFuel` as a module binding,
+  set from the running program's version when a run starts and whenever the program changes (a call, its return, a fault
+  unwound by attempt). So a version 3 callee of a version 4 program costs what it always cost. Vectors cover both
+  directions.
+- **The price test** gains `WORST_V4`: fuel(), the decimals on their longest paths, the checker's two adv-price cases
+  (has(r, x) and r[x] with a two-byte slice of 60,000 characters) at versions 2 and 4, get and set of that key at version
+  4, and the study's literal-key case again at version 4. `REPRICED_IN_V4` names the three earlier-version cases that
+  version 4 reprices; `priceTest` reports `worstV4`, the worst over every other row. Results: Node alone 2.92 (the
+  walled-off path search) and 3.10 under load (an empty-record loop); Chromium 3.34 (the walled-off search). The long
+  keys at version 4 cost 0.8 to 2.1; the old prices give 3.1 to 8.0. PRICE_FACTOR stays 10 (D9). The price test file runs
+  in about 41 s.
+- **The vectors** are in `era4.json`: 63 vectors. 55 are single runs: fuel() at the start, after the input, in a callee,
+  after an attempt's fault, in a v4 callee of a v3 caller; the built-ins refused at version 3 and their names taken;
+  26 decimal edges; 7 domain faults, out of memory and out of fuel; and long-key prices across calls and attempt. The
+  other 8 are **sweeps**, a new kind in vectors.js: one program run on every fuel budget from 0 to what it needs (9,214
+  runs). The vector keeps the endings counted, the last run and one digest of all the digests. They pass in Node and in
+  Chromium through box-worker.js (engines.mjs and the chain-box scenario's worker part). runVectors counts a sweep as one
+  run (`budgets` separately), because the chain-box scenario fingerprints one call per vector and compares the counts.
+- **Chain version 4**: `CHAIN.versions` is [1, 2, 3, 4]; a genesis names `era: 4` and the chain runs Era 2, 3 and 4
+  (`registry.js` `ERAS_V4`). Chains 1 to 3 are unchanged; an Era 4 install or seed there is refused with 306
+  (`era4.test.js`, three nodes agree on chain 4).
+- **The game on version 4** (`GAME_ERA` = `LAND_ERA` = 4, `GAME_CHAIN_VERSION` = 4). game.era gets the study's six
+  replacements (`withFuel`): the checks of paths, of a shot, of the tick and of a unit read `fuel()` against `w.res` plus
+  the item's stated most. The tick's own work is held in `w.res` until the tick ends, and `w.wk` is now the fuel the
+  tick really spent. `dcmp`, `dadd` and `dsub` are removed and their calls renamed to the built-ins (`withDoubles`).
+  `w.f` still counts by stated bounds (paths keep their own budget by it). The result's `f` was `w.f + w.res`, the count,
+  which may now pass the share. It is now `w.sh - fuel() + w.res`: the fuel spent when the writing back began, plus what
+  was held for it. So the tests' `spent <= f <= share` still checks the guarantee that matters. `setup`'s floor stays by
+  stated bounds (233,022 for the one-land region; the six worlds 280,278 to 459,288), which is conservative now. A run on
+  any budget at or above the floor begins at least one piece of work. With fuel(), liveness no longer depends on the
+  share in `game/cfg` equalling the run's budget.
+- **What stays the same, measured**: every fixture replay (kills, positions, the walk grid), every lockstep situation
+  with the same parted lands (gather 2, long 2, the others 0), the three nodes on the recorded battle, and every
+  liveness test. No fixture digest changed: the fixtures are the game's recordings. The state digests of the game's
+  chain do change, because the program text is in the registry and `game/cfg` keeps `wk`. No head of the game's chain
+  is recorded.
+- **Two tests changed with the count, stated in them.** (1) The liveness case "a share that cannot hold a whole tick"
+  (`guard-raid` on 320,000, a tick a block) can no longer split a tick: one tick spends at most 120,723 and the floor is
+  302,076. Every battle at its floor ran 200 whole ticks (measured). The case now runs 10 ticks a block on 320,000, so a
+  run cannot hold its work, and it asserts that runs end inside a tick (`inside > 0`), a check it did not have. (2) The
+  start's bounds were restated with the margins of before, from 160,000 and 340,000 to 140,000 and 311,000 (measured
+  median 120,759 and worst 221,088). The chain-game scenario reads both from game.test.js's comment.
+- **Measured** (`MEASURE.md`, "Era version 4: measured again"; one full run in Node and Chromium beside engines.mjs and
+  two scenarios). w(a) at 10 ticks a block needs 1,500,000 (was 3,000,000) and w(b) 3,750,000 (was 8,500,000). These are
+  the study's numbers with both changes; its 4,000,000 was the share from which the world equals Era 3's, which I did
+  not measure. w(c) needs 9,250,000 (it did not fit the call's limit before). A region of one land of 10 needs 340,000,
+  with a worst block of 178,129 and a median of 134,222: more than the study's guess of 225,000 to 270,000. The reserve
+  for the writing back and for the largest item does not shrink with a region: the share is 1.91 times its worst fuel,
+  against 1.15 on 24 lands. That is still 40 % below the 570,000 of the regions front. By the margin (the share times the
+  rule's ns times 10), one block a second of 10 ticks allows about 5,350,000 in Node and 5,750,000 in Chromium, so w(b)
+  now fits in both.
+- **Firefox leaves the chain.** engines.mjs and measure.mjs default to Node and Chromium, and run Firefox only when it
+  is named. The chain's unit tests never ran Firefox. The chain-* verification scenarios are in `scripts/verify/`, which
+  this delivery does not own, and still run Firefox: the scenario writer must remove it there (D10). The game's own
+  scenarios keep Firefox.
+- **LANGUAGE.md** stays at 120 lines. It names version 4 in its first lines, has two lines for fuel() and the decimals,
+  adds the long-key price and the new prices to FUEL IN SHORT, and says chain 4 runs Era 4. The example line of join
+  and sort was folded into join's line to make room. CHAIN.md has one more clause on `{chain: 4}`, still within its 130 lines.
+- **Fix pass: the price of a lookup at version 4 (supersedes the numbers of the two bullets "Measured" and of
+  `PRICES_V4` above).** The review found short keys beating the price: a key of 13 to 64 characters that the host keeps
+  as a slice of a two-byte string (V8 makes a slice of 13 or more characters a view of its parent), looked up in a record
+  of thousands of one-byte keys sharing its prefix, cost 5.3 to 6.0 times the ordinary unit (has, r[x], r[x] = v), at
+  version 2's price and at version 4's, whatever its length. Measured in Node (scratch benchmarks of `values.js find`):
+  every compare of such a key goes the host's slow way, about 17 to 25 ns each instead of about 5; a flat two-byte key
+  against one-byte keys is slow too (about 3 times), and turning the slice into a flat string does not make it one-byte,
+  so making the host hand flat strings would not have closed it. So the price: `PRICES_V4.lookupPad` 80 (was 32: each
+  key compared charges 80/128 of a unit beside its characters) and `lookupLong` 32 (was 64). The price test has five new
+  cases at version 4 (has with a sliced key of 13 and 64 in a record of 8,000, r[x] of 16 in 8,000, r[x] = 1 of 13 in
+  8,000, has of 16 in a record of 100), and the first test checks they are there. They were 4.5 to 6.0 times at the
+  earlier price and are 2.0 to 3.1 now; the worst of version 4 is 3.2 (Node, the walled-off path search, which version 4
+  does not reprice) and, in engines.mjs's shorter test, 3.3 Node and 3.5 Chromium (a loop over an empty record, a store
+  write of keys outside ASCII at version 2's price). The price test takes 48 s (41 s before the five cases).
+  **What it cost the game**: every lookup is dearer, so the tick's fuel rose 20 to 40 % (the start's median tick 120,759
+  to 148,914, worst 221,088 to 264,333; game.test.js's bounds restated with the same margins, 173,000 and 373,000). The
+  results are the same: every recorded situation and lockstep replay passes as before; the replays by share are the
+  game's on 1,000,000 and more, as before (below it a run holds less work than before, so where a situation starts to
+  differ moved). Measured again (one full run, Node then Chromium, nothing beside it): w(a) at 10 ticks
+  a block needs 2,000,000, w(b) 5,000,000 (fuel median 3,933,024, worst 4,604,237), w(c) more than 10,000,000 (7 or 8 of
+  10 ticks a block), the region of one land of 10 400,000 (median 185,472, worst 240,959, ratio 1.66). These are above
+  the study's 1,500,000, 3,750,000 to 4,250,000 and 225,000 to 270,000, which used version 3's price of a lookup. By the
+  margin w(b) still fits a block a second of 10 ticks in both engines (12.1 ns a unit in each in this run: about
+  8,250,000 allowed). setup's floors did not change. `era4.json` was written again (it is new in this delivery; 4
+  vectors' fuel, 2 results that return fuel() and one sweep changed); the vectors of versions 1 to 3 and every recorded
+  head are unchanged. Also: `measure.mjs --help` prints its usage and an unknown flag is an error (it started the full
+  run); the liveness case below the chain's share now asserts every run ends at least one tick (`ticks >= runs`, was
+  `> 0.4 * runs`).

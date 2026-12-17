@@ -6,11 +6,21 @@
 
 import { LIMITS } from './limits.js';
 import { ENDING, REASON, REASON_V2 } from './codes.js';
-import { stringFuel, lookupFuel, moveFuel, copyFuel, listMemory, recordMemory, PRICES } from './prices.js';
+import { stringFuel, lookupFuel as lookupFuelV1, lookupFuel4, moveFuel, copyFuel, listMemory, recordMemory, PRICES, PRICES_V4 } from './prices.js';
 import { Rec, find, Stop, newArray } from './values.js';
 import { isArray, Int32, copyArray } from './capture.js';
+import { checkDecimals, fcmp, fadd, fsub } from './doubles.js';
 
 const MAX = 9007199254740991;
+/**
+ * The price of finding a key in a record is the running program's own version's (Era version 4 charges long keys
+ * more: prices.js PRICES_V4): set when a run starts and whenever the program running changes (a call between programs,
+ * its return, an attempt's fault unwound), so a program of version 1 to 3 costs what it cost, whoever calls it.
+ */
+let lookupFuel = lookupFuelV1;
+const lookupOf = (parts) => (parts.version >= 4 ? lookupFuel4 : lookupFuelV1);
+/** Era version 4: fuel of fcmp, of fadd and fsub, and the memory of the new decimal fadd and fsub make. */
+const FCMP_FUEL = PRICES_V4.fcmp, FADD_FUEL = PRICES_V4.fadd, DECIMAL_MEM = listMemory(2);
 
 // One register file and one return stack for every run: a run never reads a register it did not
 // write (the compiler's scopes make sure of it), and the registers a run used are cleared after it.
@@ -48,6 +58,7 @@ export function execute(p, input, fuel, memory, memoryBudget, w = null, fn = p.m
   let mem = memory, pc = entries[fn], base = 0, depth = 0, hw = frames[fn];
   // the depth at which a RET returns to another program (version 2), -1 when none
   let boundary = -1, inWorld = false, pending = null;
+  lookupFuel = lookupOf(p);
   R[0] = input;
   for (;;) {
   try {
@@ -60,6 +71,7 @@ export function execute(p, input, fuel, memory, memoryBudget, w = null, fn = p.m
         const d = w.unwind(e.reason);
         depth = d; pc = retPc[d]; base = retBase[d];
         cur = retParts[d]; code = cur.code; K = cur.K; shapes = cur.shapes; entries = cur.entries; frames = cur.frames;
+        lookupFuel = lookupOf(cur);
         R[base + retDst[d]] = w.unwound;
         boundary = w.boundary();
       }
@@ -485,6 +497,7 @@ export function execute(p, input, fuel, memory, memoryBudget, w = null, fn = p.m
             depth--;
             pc = retPc[depth]; base = retBase[depth];
             cur = retParts[depth]; code = cur.code; K = cur.K; shapes = cur.shapes; entries = cur.entries; frames = cur.frames;
+            lookupFuel = lookupOf(cur);
             retParts[depth] = null;
             boundary = w.boundary();
             R[base + retDst[depth]] = out;
@@ -633,6 +646,7 @@ export function execute(p, input, fuel, memory, memoryBudget, w = null, fn = p.m
           depth++;
           base += SLOTS;
           cur = w.calleeParts; code = cur.code; K = cur.K; shapes = cur.shapes; entries = cur.entries; frames = cur.frames;
+          lookupFuel = lookupOf(cur);
           pc = entries[w.calleeFn];
           const end = base + frames[w.calleeFn];
           if (end > hw) hw = end;
@@ -697,6 +711,24 @@ export function execute(p, input, fuel, memory, memoryBudget, w = null, fn = p.m
           inWorld = true; w.fuel = fuel; w.mem = mem;
           R[base + a] = w.path(R[base + b], R[base + c]);
           fuel = w.fuel; mem = w.mem; inWorld = false; break;
+        }
+        // ---- Era version 4: the fuel left, the decimals (doubles.js)
+        case 87: R[base + a] = fuel; break; // FUEL: what the run has left, this instruction's unit paid
+        case 88: { // FCMP
+          const x = R[base + b], y = R[base + c];
+          checkDecimals(x, y, 'fcmp');
+          if (FCMP_FUEL > fuel) { fuel = 0; throw new Stop(ENDING.outOfFuel, REASON.none, 'out of fuel'); }
+          fuel -= FCMP_FUEL;
+          R[base + a] = fcmp(x, y); break;
+        }
+        case 89: case 90: { // FADD, FSUB
+          const x = R[base + b], y = R[base + c], plus = code[pc] === 89;
+          checkDecimals(x, y, plus ? 'fadd' : 'fsub');
+          if (FADD_FUEL > fuel) { fuel = 0; throw new Stop(ENDING.outOfFuel, REASON.none, 'out of fuel'); }
+          fuel -= FADD_FUEL;
+          mem += DECIMAL_MEM;
+          if (mem > memoryBudget) { mem -= DECIMAL_MEM; throw new Stop(ENDING.outOfMemory, REASON.none, 'out of memory'); }
+          R[base + a] = plus ? fadd(x, y) : fsub(x, y); break;
         }
         default: throw new Error('box defect: an instruction the machine does not have');
       }

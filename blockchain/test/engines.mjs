@@ -1,6 +1,9 @@
-// node blockchain/test/engines.mjs [--engines node,chromium,firefox] [--no-price] [--speed] [--no-chain] [--chain-only] [--chain-speed] [--out FILE]
-// Runs every conformance vector of blockchain/test/vectors/ in Node and in the cached Chromium and
-// Firefox (playwright-core, as scripts/verify/ launches them; nothing is downloaded), in each
+// node blockchain/test/engines.mjs [--engines node,chromium] [--no-price] [--speed] [--no-chain] [--chain-only] [--chain-speed] [--out FILE]
+// Runs every conformance vector of blockchain/test/vectors/ in Node and in the cached Chromium
+// (playwright-core, as scripts/verify/ launches them; nothing is downloaded), in each
+// browser through box-worker.js. The World on the chain supports the Chromium family only (the maintainer, 2026-12-17,
+// blockchain/study/scale/DECISIONS.md D10): Firefox is not a node of it and is not run unless named (--engines
+// firefox, not a supported engine: nothing is planned on its figures), in each
 // browser through box-worker.js, the box in a worker of its own. Every vector runs twice, in its
 // order and in reverse order, so that no result depends on what ran before. Fails on any
 // difference of ending, reason, result bytes, fuel or digest: from the vectors' expectation, and
@@ -37,7 +40,7 @@ import { upgradeSummary } from './upgrade-scenario.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
-const engines = arg('--engines', 'node,chromium,firefox').split(',');
+const engines = arg('--engines', 'node,chromium').split(',');
 const withPrice = !process.argv.includes('--no-price');
 const withSpeed = process.argv.includes('--speed');
 const chainOnly = process.argv.includes('--chain-only');
@@ -192,6 +195,8 @@ const summarize = (engine, r) => {
     if (r.price.failed) { console.log(`  price test FAILED to run: ${r.price.failed}`); failed = true; } else {
       const w = r.price.worst;
       console.log(`  price test: ordinary ${r.price.ordinary.toFixed(2)} ns a unit; worst ${w.of} "${w.id}" ${w.ns.toFixed(2)} ns, ${w.ratio.toFixed(2)} times (factor ${r.price.factor}): ${r.price.passed ? 'holds' : 'FAILS'}`);
+      const w4 = r.price.worstV4;
+      if (w4) console.log(`  the worst of Era version 4 (the cases it prices otherwise left out): ${w4.of} "${w4.id}" ${w4.ns.toFixed(2)} ns, ${w4.ratio.toFixed(2)} times`);
       for (const row of r.price.rows) if (row.ratio > r.price.factor) console.log(`    over the factor: ${row.of} "${row.id}" ${row.ratio.toFixed(2)}`);
       if (!r.price.passed) failed = true;
     }

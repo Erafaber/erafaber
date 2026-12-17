@@ -112,9 +112,23 @@
 //      cell beside the corner blocked, each answer the exact BigInt reference's and the same with its fuel in every
 //      engine, and a question at the largest unit + 1 refused; and the price test's rule (price-measure.js priceTest) on the adversarial grids of
 //      price-cases.js WORST_V3 in each engine: the worst time a unit of fuel within PRICE_FACTOR of the ordinary one.
+//  11. Era version 4 (delivery chain-era-v4: fuel(), the decimals built in, the long-key price, chain version 4):
+//      era4.json's vectors (sweeps over every fuel budget among them) run in parts 1 and 3 with the others; here
+//      lib/chain-era4-probe.mjs in Node and in a worker of Chromium (lib/chain-era4-worker.mjs, alone on the page after
+//      part 10): fuel() read at several points of six programs on their least budget, one less, a few more and the
+//      limit, every read moving by exactly the budget; fadd, fsub and fcmp against the Era functions game.era had in
+//      version 3 (read from git at ERA3_REF) on more than 11,000 pairs of decimals and against the host's doubles;
+//      chain version 3 refusing Era 4 (306, 304), chain version 4 running Era 2, 3 and 4 with the Era 2 and 3 calls at
+//      their fuel of chain 3; the price test's rule on WORST_V4. Versions 1 to 3 untouched: every vector file but
+//      era4.json and every recorded head of blockchain/test byte-identical to ERA3_REF.
+// Since delivery chain-era-v4 the chain runs on Chromium-family browsers only (blockchain/CONTRACT.md, "The World in
+// regions"): the browser parts run in Chromium, never Firefox.
 // No other speed is checked here: the whole price test is in npm run test:chain.
-import { pathsProbe } from '../lib/chain-paths-probe.mjs';
+import { pathsProbe, pathPrice } from '../lib/chain-paths-probe.mjs';
 import { pathsChecks } from '../lib/chain-paths-checks.mjs';
+import { era4Probe } from '../lib/chain-era4-probe.mjs';
+import { era4Checks } from '../lib/chain-era4-checks.mjs';
+import { WORST_V4 } from '../../../blockchain/test/price-cases.js';
 import { gridStore, ordinaryCases, WORST_V3 } from '../../../blockchain/test/price-cases.js';
 import { perUnit, samplesOf } from '../../../blockchain/test/price-measure.js';
 import * as boxMod from '../../../blockchain/src/box.js';
@@ -153,7 +167,7 @@ import { faberProbe, drawModel, SNAP_AT as FABER_SNAP_AT, DRAW_SETS, DRAW_K, DRA
 import { launch } from './browser.mjs';
 
 export const name = 'chain-box';
-export const description = 'The box and the chain (blockchain/src, Era v1, v2 and v3, delivery 3): the path search built into the box (Era v3) on an unreachable goal, a maze, a gate and generated grids with the same path, cells expanded and fuel in Node, Chromium and Firefox, refused in earlier versions and on chain version 2, its price within the factor in each engine;every vector, stores included, in Node, Chromium and Firefox workers, all or nothing on a store, v1 vectors untouched, tampered host functions, endless loops; 1,000 recorded blocks replayed to the recorded head in each engine, tampered blocks refused, a changed price refused; Mallory\'s replaced helper costs Alice only her allowance, changed allowances refused; retired versions refused, kept ones callable until retired, programs naming the chain\'s own records fault with the store unchanged; the recorded judgement (proposals, draws, votes, corrections, refusals, juries of two, home only, a replacement after a day, a delegated key) to the recorded head with the same juries and approved numbers in each engine, changed draws refused; a rule of all on a short-day chain (votes approved early and refused on time, exactly 2/3 not enough, rules in force a day later, rules run at every block, out of fuel and faulting, the charter replaced, late nodes) to the recorded head with the same electorates, counts and activation blocks in each engine, against a model from the block texts; $FABER on a short-day chain (starting amounts, deposits, the draw by deposit, paid proposals, rewards, a freed starting amount, a withdrawal, the amounts changed by a vote) to the recorded head with the same balances and totals in each engine, created - destroyed = every balance after every block, against a model from the block texts; a split deposit holds the same seats, the ceiling caps a deposit\'s weight';
+export const description = 'The box and the chain (blockchain/src, Era v1 to v4, delivery 3): Era v4 (fuel() read at several points on several budgets, moving by exactly the budget; fadd, fsub, fcmp equal to the Era functions game.era had and to IEEE doubles on 11,000 pairs; chain 3 refusing it, chain 4 running Era 2, 3 and 4 at their fuel; its price within the factor) in Node and Chromium, v1 to v3 vectors and recorded heads byte-identical; the path search built into the box (Era v3) on an unreachable goal, a maze, a gate and generated grids with the same path, cells expanded and fuel in Node and Chromium, refused in earlier versions and on chain version 2, its price within the factor in each engine; every vector, stores included, in Node and Chromium workers, all or nothing on a store, v1 vectors untouched, tampered host functions, endless loops; 1,000 recorded blocks replayed to the recorded head in each engine, tampered blocks refused, a changed price refused; Mallory\'s replaced helper costs Alice only her allowance, changed allowances refused; retired versions refused, kept ones callable until retired, programs naming the chain\'s own records fault with the store unchanged; the recorded judgement (proposals, draws, votes, corrections, refusals, juries of two, home only, a replacement after a day, a delegated key) to the recorded head with the same juries and approved numbers in each engine, changed draws refused; a rule of all on a short-day chain (votes approved early and refused on time, exactly 2/3 not enough, rules in force a day later, rules run at every block, out of fuel and faulting, the charter replaced, late nodes) to the recorded head with the same electorates, counts and activation blocks in each engine, against a model from the block texts; $FABER on a short-day chain (starting amounts, deposits, the draw by deposit, paid proposals, rewards, a freed starting amount, a withdrawal, the amounts changed by a vote) to the recorded head with the same balances and totals in each engine, created - destroyed = every balance after every block, against a model from the block texts; a split deposit holds the same seats, the ceiling caps a deposit\'s weight';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
@@ -176,6 +190,14 @@ const MIN_V2_VECTORS = 130;       // version 2 (deliveries chain-state and chain
 const MIN_V2_RUNS = 127;          // of them, those run in version 2 (the others test version 1 and an unknown version)
 const MIN_V2_NOT_OK = 70;         // version 2 runs that do not end ok, each checked for all or nothing
 const VECTORS_REF = '9492732';    // the commit of delivery 1 (the box): its vector files must stay byte-identical
+// delivery chain-era-v4: the last commit with Era version 3 the newest (the scale study); its vector files (all but
+// era4.json), its recorded heads and game.era's Era functions of the decimals (dnorm, dcmp, dadd, dsub) are read from it
+const ERA3_REF = 'f7a4d10';
+const ERA4_FILE = 'era4.json';
+const MIN_ERA4_VECTORS = 63, MIN_ERA4_SWEEPS = 8, MIN_ERA4_BUDGETS = 9000;   // the builder's 63 vectors, 8 sweeps, 9,214 runs
+const RECORDED_HEADS = ['chain-head.json', 'judge-head.json', 'rules-head.json', 'faber-head.json', 'review-head.json', 'upgrade-head.json'];
+const BROWSERS = ['chromium'];    // the chain's engines: Chromium-family only since delivery chain-era-v4 (Firefox is not a node of the World)
+const ERA4_WORKER_MS = 60000;     // a browser worker's fuel reads, decimals, chains and price measurement, at most
 const V1_FILES = ['samples.json', 'attacks.json', 'faults.json', 'language.json'];
 // the delivery's proof (blockchain/CONTRACT.md, delivery 2): [id prefix, ending, reason]
 const PROOF = [
@@ -312,7 +334,7 @@ async function staticServer(files, chain = {}) {
     if (rel === '/chain-rules-worker.mjs') return send('text/javascript', fs.readFileSync(RULES_WORKER));
     if (rel === '/chain-faber-probe.mjs') return send('text/javascript', fs.readFileSync(FABER_PROBE));
     if (rel === '/chain-faber-worker.mjs') return send('text/javascript', fs.readFileSync(FABER_WORKER));
-    if (rel === '/chain-paths-probe.mjs' || rel === '/chain-paths-worker.mjs') return send('text/javascript', fs.readFileSync(path.join(HERE, '..', 'lib', rel.slice(1))));
+    if (/^\/chain-(paths|era4)-(probe|worker|checks)\.mjs$/.test(rel) && rel !== '/chain-paths-checks.mjs') return send('text/javascript', fs.readFileSync(path.join(HERE, '..', 'lib', rel.slice(1))));
     // the copies of blockchain/src with one price changed (/src-price/), with RULES.delayDays 2 (/src-delay/),
     // with FIRST.seat 11 (/src-seat/), with FIRST.waitDays 8 (/src-wait/) and with FIRST.young YOUNG_COPY (/src-young/)
     const pm = /^\/src-(price|delay|seat|wait|young)\/([A-Za-z0-9_-]+\.js)$/.exec(rel);
@@ -529,6 +551,37 @@ export async function run(ctx) {
   } catch (e) {
     r.ok('Node: the path search part ran to the end', false, String(e?.stack || e).split('\n').slice(0, 3).join(' | '));
   }
+
+  // ---- 11. Era version 4 (delivery chain-era-v4), in Node ----
+  const era4Mods = { ENDING, CHAIN_REASON: registryMod.CHAIN_REASON, PRICE_FACTOR: boxMod.PRICE_FACTOR, WORST_V4 };
+  const e4 = byFile[ERA4_FILE] || [];
+  r.atLeast(`version 4 vectors (${ERA4_FILE})`, e4.length, MIN_ERA4_VECTORS);
+  r.atLeast(`${ERA4_FILE}: sweep vectors (one program on every fuel budget of a range)`, e4.filter((v) => v.sweep).length, MIN_ERA4_SWEEPS);
+  r.atLeast('Node: runs of the sweep vectors (every budget, each against its sweep\'s digest)', fwd.budgets, MIN_ERA4_BUDGETS);
+  r.ok(`${ERA4_FILE}: every vector runs at version 4 but those that show what version 3 refuses or keeps`, e4.every((v) => (v.budget && v.budget.version) === 4 || /version 3/.test(v.id)), short(e4.filter((v) => (v.budget && v.budget.version) !== 4 && !/version 3/.test(v.id)).map((v) => v.id)));
+  let era3Decimals = '';
+  try {
+    const sameAsRef = (rel) => { const old = execFileSync('git', ['show', `${ERA3_REF}:${rel}`], { cwd: ROOT, maxBuffer: 1 << 28 }); const now = path.join(ROOT, rel); return fs.existsSync(now) && fs.readFileSync(now).equals(old); };
+    const older = execFileSync('git', ['ls-tree', '-r', '--name-only', ERA3_REF, '--', 'blockchain/test/vectors'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
+    const changed = older.filter((f) => !sameAsRef(f));
+    r.ok(`versions 1 to 3 untouched: every vector file of ${ERA3_REF} (${older.length}, paths.json and state.json among them; all but ${ERA4_FILE}) byte-identical`, older.length >= 7 && older.some((f) => f.endsWith('/paths.json')) && changed.length === 0, short(changed));
+    const heads = RECORDED_HEADS.filter((f) => !sameAsRef('blockchain/test/' + f));
+    r.ok(`every recorded head of blockchain/test (${RECORDED_HEADS.join(', ')}) byte-identical to ${ERA3_REF}`, heads.length === 0, short(heads));
+    const g = execFileSync('git', ['show', `${ERA3_REF}:blockchain/game/game.era`], { cwd: ROOT, encoding: 'utf8' });
+    const a = g.indexOf('fn dnorm('), b = g.indexOf('fn ctx(');
+    era3Decimals = a > 0 && b > a ? g.slice(a, b).replace(/\n\/\/ -{10,}[^\n]*\n/g, '\n') : '';
+    r.ok(`game.era of ${ERA3_REF} holds the Era functions of the decimals (dnorm, dcmp, dadd, dsub)`, ['fn dnorm(', 'fn dcmp(', 'fn dadd(', 'fn dsub('].every((f) => era3Decimals.includes(f)));
+  } catch (e) { r.ok(`git knows ${ERA3_REF} (the last commit of Era version 3)`, false, String(e.message).split('\n')[0]); }
+  let era4Node = null;
+  try {
+    era4Node = await era4Probe({ box: boxMod, chain: chainMod, Node: ChainNode, MemoryStorage, crypto: cryptoMod, canon: canonMod, era3Decimals,
+      price: { pathPrice, perUnit, ordinaryCases, WORST_V4, samples: samplesOf(files), factor: boxMod.PRICE_FACTOR } });
+    r.metric('nodeEra4', { ms: era4Node.ms, totalMs: era4Node.totalMs, pairs: era4Node.decimals.pairs, fuel3: era4Node.decimals.fuel3, fuel4: era4Node.decimals.fuel4, worstPrice: era4Node.price && Math.max(...era4Node.price.rows.map((q) => q.ratio)) });
+    era4Checks(r, 'Node', era4Node, null, era4Mods);
+    log(`era 4: ${era4Node.reads.length} fuel() programs, ${era4Node.decimals.pairs} pairs of decimals, chain 4 head ${era4Node.chains.v4.head.hash.slice(0, 16)}, ${era4Node.totalMs} ms`);
+  } catch (e) {
+    r.ok('Node: the Era version 4 part ran to the end', false, String(e?.stack || e).split('\n').slice(0, 3).join(' | '));
+  }
   const cleanup = () => { for (const d of [chain.priceDir, rules.delayDir, faber.seatDir, faber.waitDir, faber.youngDir]) if (d) fs.rmSync(d, { recursive: true, force: true }); };
 
   // ---- 3, 4 and 6. Chromium and Firefox ----
@@ -539,10 +592,10 @@ export async function run(ctx) {
   const engines = {};
   r.metric('engines', engines);
   try {
-    for (const engine of ['chromium', 'firefox']) {
+    for (const engine of BROWSERS) {
       if (!engineOn(engine)) { engines[engine] = 'not run (--engine)'; continue; }
       let browser;
-      try { browser = engine === 'chromium' ? (await launch(pw.chromium)).browser : await pw.firefox.launch({ headless: true }); } catch (e) {
+      try { browser = (await launch(pw[engine])).browser; } catch (e) {
         r.ok(`a cached ${engine} starts`, false, String(e.message).split('\n')[0]);
         continue;
       }
@@ -633,6 +686,12 @@ export async function run(ctx) {
         if (!pa.ok) r.ok(`${E} path search worker ran to the end`, false, String(pa.error).split('\n').slice(0, 3).join(' | '));
         else if (!pathsNode) r.ok(`${E}: Node ran the path search part to compare with`, false, 'Node did not');
         else pathsChecks(r, `${E} worker`, pa.paths, pathsNode, pathMods);
+        // ---- 11. Era version 4 in a worker of its own, alone on the page after part 10 (it measures its price) ----
+        const e4w = await page.evaluate(pageWorker, { url: '/chain-era4-worker.mjs', message: { era3Decimals }, ms: ERA4_WORKER_MS });
+        r.metric(`${engine}Era4`, e4w.ok ? { ms: e4w.era4.ms, totalMs: e4w.era4.totalMs, worstPrice: e4w.era4.price && Math.max(...e4w.era4.price.rows.map((q) => q.ratio)) } : e4w.error);
+        if (!e4w.ok) r.ok(`${E} Era version 4 worker ran to the end`, false, String(e4w.error).split('\n').slice(0, 3).join(' | '));
+        else if (!era4Node) r.ok(`${E}: Node ran the Era version 4 part to compare with`, false, 'Node did not');
+        else era4Checks(r, `${E} worker`, e4w.era4, era4Node, era4Mods);
         r.equal(`${E}: no page errors`, errs, []);
       } catch (e) {
         r.ok(`${engine} part ran to the end`, false, String(e?.message || e).split('\n')[0]);

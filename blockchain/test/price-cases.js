@@ -271,3 +271,64 @@ export const WORST_V3 = [
   v3case({ of: 'PATH', id: 'the smallest call: from and to in one cell, the line first', options: () => ({ reach: READ_G }), source: pathLoop('{key: "g/", cols: 8, rows: 8, tile: 8, per: 8, bits: 5}', '{from: [1, 1], to: [1, 1], unit: 2, win: [0, 0, 0, 0], max: 0, line: true}') }),
   v3case({ of: 'PATH', id: 'the largest question: every field, 16 values passed, nothing paid beyond the fixed price', source: pathLoop('{key: "g/", cols: 8, rows: 8, tile: 8, per: 8, bits: 5}', '{cost: [1000, 1414, 1000], from: [1, 1], fuel: 0, goal: [7, 7], line: true, max: 64, pass: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], smooth: 64, start: [0, 0], to: [15, 15], unit: 2, win: [0, 0, 7, 7]}') }),
 ];
+
+// ---------------------------------------------------------------- Era version 4: fuel(), the decimals, the long-key price
+//
+// fuel() alone; the decimals on their longest ways (a binade crossed by a sum, a difference normalized by every step of
+// the shift, the exact rounding of a tie, zeros); and the lookups of a long key that version 4 prices by its length:
+// the case the scale study found (has with a literal key of 60,000 characters against a key of an input outside
+// Latin-1) and the two its checker added (blockchain/study/scale/engine/CHECK.md, "Long keys in other operations": a key
+// that the host keeps two characters wide although every character is Latin-1, a slice of a wider string, looked up by
+// has and by r[x] in a record of one key of one-byte characters), each at version 2 (the price before, within the
+// factor) and at version 4 (the price of version 4), and the same key read by get and set again.
+
+const T52 = 4503599627370496, MX53 = 9007199254740991;
+const v4case = (c) => ({ version: 4, ...c });
+const K60 = rep('k', 60000);
+/** The checker's input: a of 60,000 characters and one outside Latin-1 (so slices of it are two-byte strings), r a record of one key of K60. */
+const twoByteInput = () => JSON.stringify({ a: K60 + 'ā', r: { [K60]: 1 } });
+const SLICED = 'let r = input.r; let x = slice(input.a, 0, 60000);';
+/** r: n one-byte keys of L characters sharing their first L - 6; a: the last of them and one character outside Latin-1. */
+const prefixInput = (n, L) => () => {
+  const p = rep('k', L - 6), r = {};
+  for (let i = 0; i < n; i++) r[p + (100000 + i)] = i;
+  return JSON.stringify({ r, a: p + (100000 + n - 1) + 'ā' });
+};
+export const WORST_V4 = [
+  v4case({ of: 'FUEL', id: 'fuel() again and again', source: loop('x = fuel();', 'let x = 0;') }),
+  v4case({ of: 'FCMP', id: 'fcmp of two decimals of one exponent, the mantissas compared', source: loop('c = fcmp(a, b); c = fcmp(b, a);', `let a = [${T52 + 1}, 52]; let b = [${T52 + 2}, 52]; let c = 0;`) }),
+  v4case({ of: 'FCMP', id: 'fcmp of zero and a decimal', source: loop('c = fcmp(a, b); c = fcmp(b, a);', `let a = [0, 0]; let b = [${MX53}, -1099511627776]; let c = 0;`) }),
+  v4case({ of: 'FADD', id: 'fadd that crosses a binade (shift 1, the mantissas at their largest)', source: loop('x = fadd(a, b);', `let a = [${MX53}, 52]; let b = [${MX53}, 53]; let x = a;`), fuel: 10000000 }),
+  v4case({ of: 'FADD', id: 'fadd of one exponent, a tie rounded to even', source: loop('x = fadd(a, b);', `let a = [${T52 + 1}, 52]; let b = [${T52 + 2}, 52]; let x = a;`), fuel: 10000000 }),
+  v4case({ of: 'FADD', id: 'fadd shifted 53 (the tie of the last bit)', source: loop('x = fadd(a, b);', `let a = [${T52 + 1}, 0]; let b = [${T52}, 53]; let x = a;`), fuel: 10000000 }),
+  v4case({ of: 'FSUB', id: 'fsub shifted 1 that leaves 1, normalized by every step', source: loop('x = fsub(a, b);', `let a = [${T52}, 52]; let b = [${MX53}, 53]; let x = a;`), fuel: 10000000 }),
+  v4case({ of: 'FSUB', id: 'fsub of one exponent that leaves 1, normalized by every step', source: loop('x = fsub(a, b);', `let a = [${T52 + 1}, 52]; let b = [${T52}, 52]; let x = a;`), fuel: 10000000 }),
+  v4case({ of: 'FSUB', id: 'fsub shifted 53, the mantissa at its smallest', source: loop('x = fsub(a, b);', `let a = [${T52}, 0]; let b = [${3 * 2 ** 51}, 53]; let x = a;`), fuel: 10000000 }),
+  v4case({ of: 'FADD FSUB', id: 'fadd and fsub until memory runs out', source: loop('x = fadd(a, b); x = fsub(a, b);', `let a = [${T52 + 7}, 40]; let b = [${T52 + 3}, 47]; let x = a;`) }),
+  // the long keys: version 2 (the earlier price) and version 4 (the new one)
+  v2case({ of: 'HAS', id: 'has(r, x): a key of 60,000 that the host keeps two-byte, against a one-byte key (version 2)', input: twoByteInput, source: loop('b = has(r, x);', SLICED + ' let b = true;') }),
+  v2case({ of: 'GETI', id: 'r[x]: a key of 60,000 that the host keeps two-byte, against a one-byte key (version 2)', input: twoByteInput, source: loop('v = r[x];', SLICED + ' let v = 0;') }),
+  v4case({ of: 'HAS', id: 'has(r, x): a key of 60,000 that the host keeps two-byte, against a one-byte key (version 4)', input: twoByteInput, source: loop('b = has(r, x);', SLICED + ' let b = true;') }),
+  v4case({ of: 'GETI', id: 'r[x]: a key of 60,000 that the host keeps two-byte, against a one-byte key (version 4)', input: twoByteInput, source: loop('v = r[x];', SLICED + ' let v = 0;') }),
+  v4case({ of: 'GET', id: 'get(r, x, 0): a key of 60,000 that the host keeps two-byte (version 4)', input: twoByteInput, source: loop('v = get(r, x, 0);', SLICED + ' let v = 0;') }),
+  v4case({ of: 'SETI', id: 'r[x] = 1: a key of 60,000 that the host keeps two-byte, set again (version 4)', input: twoByteInput, source: loop('r[x] = 1;', SLICED) }),
+  v4case({ of: 'HAS', id: 'a literal key of 60,000 characters against a key of an input outside Latin-1 (version 4)', input: () => '{"r":{"' + K60 + '":1},"z":"ā"}', source: loop(`b = has(r, "${K60}");`, 'let r = input.r; let b = true;') }),
+  // the fix pass's cases: a short key that the host keeps as a slice of a two-byte string (13 characters or more), in a
+  // record of many one-byte keys sharing its prefix (every compare of the search goes the host's slow way, whatever its
+  // length): 5.3 times the ordinary unit at version 3's price in a record of 30,000 (8,000 here: the same 13 compares,
+  // a smaller input to read)
+  ...[[13, 'HAS', 'b = has(r, x); ', 'let b = true;'], [16, 'GETI', 'v = r[x]; ', 'let v = 0;'], [64, 'HAS', 'b = has(r, x); ', 'let b = true;']].map(([L, of, body, pre]) =>
+    v4case({ of, id: `${of === 'HAS' ? 'has(r, x)' : 'r[x]'}: a sliced key of ${L} two-byte characters in a record of 8,000 one-byte keys sharing its prefix`, fuel: 4000000, input: prefixInput(8000, L), source: loop(rep(body, 8), `let r = input.r; let x = slice(input.a, 0, ${L}); ${pre}`) })),
+  v4case({ of: 'SETI', id: 'r[x] = 1: a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix, set again', fuel: 4000000, input: prefixInput(8000, 13), source: loop(rep('r[x] = 1; ', 8), 'let r = input.r; let x = slice(input.a, 0, 13);') }),
+  v4case({ of: 'HAS', id: 'has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix', input: prefixInput(100, 16), source: loop(rep('b = has(r, x); ', 8), 'let r = input.r; let x = slice(input.a, 0, 16); let b = true;') }),
+];
+/**
+ * The cases of earlier versions whose work version 4 prices otherwise (the long keys): left out of the worst of
+ * version 4 (price-measure.js worstV4), each with its version 4 case in WORST_V4. They stay in the test at their own
+ * version's price, within the factor.
+ */
+export const REPRICED_IN_V4 = [
+  'a literal key of 60,000 characters against a key of an input outside Latin-1',
+  'has(r, x): a key of 60,000 that the host keeps two-byte, against a one-byte key (version 2)',
+  'r[x]: a key of 60,000 that the host keeps two-byte, against a one-byte key (version 2)',
+];

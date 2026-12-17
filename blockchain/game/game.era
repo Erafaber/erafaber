@@ -1,7 +1,8 @@
 // game: the tick of Erafaber (sim/units.js, sim/needs.js, sim/nav.js) as a rule of all; blockchain/game/README.md.
 // Integers only: positions in 1/10,000 of a world unit, a part's health in 1/1,000, time in ticks, cos and sin in
 // 1/100,000,000, path costs in 1/1,000,000 of a cell; a unit's health, needs, harvest time and meal time are the
-// game's own doubles, [m, k] = m / 2^k, added and subtracted here as IEEE 754 does (to the nearest, ties to even).
+// game's own doubles, [m, k] = m / 2^k, added, subtracted and compared by the box's decimals (Era version 4: fadd,
+// fsub, fcmp, IEEE 754's rounding in integers).
 // Every number of the game is read from game/num (setup writes it from sim/: numbers.json); none is in this text.
 // This file holds two programs: this one, the tick (chain.game), and from the line "// ==== chain.land" a land's
 // orders and the setup (chain.land): a source holds at most 65,536 characters (load.js programsOf).
@@ -12,9 +13,10 @@
 // game/n/<k> the walk grid (tile k = row * 8 + column / 48: 6 integers of 8 cells of 5 bits: 0 free, 1 solid, 2 +
 // plot a gate); game/shots; game/pq the path queue; game/s/<plot> {c: storage, s: stock}; game/r/<k> the nodes of
 // region k (the plot grid's cell k, wild strips with it); game/ni node -> region; game/wt the water; game/loot.
-// The fuel of a run: a run counts its own work, w.f, by stated bounds above what each piece spends (game/num fuel and
-// nav), keeps w.res for the writing back, and begins a unit's or a shot's tick only when w.f + w.res + the most one
-// may count is within its share: it never ends out of fuel; a tick its share cannot hold goes on at the next block.
+// The fuel of a run: a run keeps w.res for the writing back (and the tick's own work until the tick ends), and begins
+// a unit's or a shot's tick only when w.res + the most one may cost (stated bounds, game/num fuel and nav) is within
+// the fuel it has left, read by fuel() (Era version 4): it never ends out of fuel; a tick the fuel left cannot hold
+// goes on at the next block. w.f still counts the work by the stated bounds (paths' own budget is kept by it).
 // A record is never compared with ==: "none" is {} (a care, a node, a plan), told by has(r, "k") or a flag.
 // Stubs (README.md): truce, wanderers, recruits, building, the market, the parts on a destroyed part, the angle.
 
@@ -49,100 +51,9 @@ fn dnorm(w, m, k) {
   for sh in [32, 16, 8, 4, 2, 1] { if a < P[53 - sh] { a = a * P[sh]; b = b + sh; } }
   return [a, b];
 }
-fn dcmp(a, b) {
-  if a[0] == 0 { if b[0] == 0 { return 0; } return -1; }
-  if b[0] == 0 { return 1; }
-  if a[1] != b[1] { if a[1] < b[1] { return 1; } return -1; }
-  if a[0] == b[0] { return 0; }
-  if a[0] < b[0] { return -1; }
-  return 1;
-}
-fn dmin(a, b) { if dcmp(a, b) <= 0 { return a; } return b; }
-// a + b, rounded as IEEE 754 rounds it
-fn dadd(w, a, b) {
-  if a[0] == 0 { return b; }
-  if b[0] == 0 { return a; }
-  let x = a;
-  let y = b;
-  if a[1] > b[1] or (a[1] == b[1] and a[0] < b[0]) { x = b; y = a; }
-  let ma = x[0];
-  let k = x[1];
-  let mb = y[0];
-  let s = y[1] - k;
-  let P = w.P;
-  let MX = 9007199254740991;
-  if s >= 54 { return x; }
-  if s == 0 {
-    let c = ma % 2 + mb % 2;
-    let m = ma / 2 + mb / 2;
-    if c == 2 or (c == 1 and m % 2 == 1) { m = m + 1; }
-    return [m, k - 1];
-  }
-  let q = 0;
-  let r = mb;
-  let up = 0;
-  let tie = false;
-  if s == 53 { if mb == P[52] { tie = true; } else { up = 1; } } else {
-    q = mb / P[s];
-    r = mb % P[s];
-    let h = P[s - 1];
-    if r > h { up = 1; } else if r == h { tie = true; }
-  }
-  if ma <= MX - q {
-    let m2 = ma + q;
-    if tie and m2 % 2 == 1 { up = 1; }
-    if up == 1 {
-      if m2 == MX { return [P[52], k - 1]; }
-      m2 = m2 + 1;
-    }
-    return [m2, k];
-  }
-  let m3 = ma / 2 + q / 2;
-  let c2 = ma % 2 + q % 2;
-  if c2 == 2 { m3 = m3 + 1; } else if c2 == 1 { if r != 0 or m3 % 2 == 1 { m3 = m3 + 1; } }
-  return [m3, k - 1];
-}
-// max(0, a - b), rounded as IEEE 754 rounds it
-fn dsub(w, a, b) {
-  if b[0] == 0 { return a; }
-  if dcmp(a, b) <= 0 { return [0, 0]; }
-  let P = w.P;
-  let MX = 9007199254740991;
-  let T = P[52];
-  let ma = a[0];
-  let k = a[1];
-  let mb = b[0];
-  let s = b[1] - k;
-  if s >= 55 { return a; }
-  if s == 0 { return dnorm(w, ma - mb, k); }
-  if s >= 53 {
-    if ma > T {
-      if s == 54 { return a; }
-      if mb == T { if ma % 2 == 1 { return [ma - 1, k]; } return a; }
-      return [ma - 1, k];
-    }
-    if s == 53 { if mb >= 3 * P[51] { return [MX - 1, k + 1]; } return [MX, k + 1]; }
-    if mb == T { return [T, k]; }
-    return [MX, k + 1];
-  }
-  let q = mb / P[s];
-  let r = mb % P[s];
-  let A = ma - q;
-  if A > T or (A == T and r == 0) {
-    if r == 0 { return [A, k]; }
-    let h = P[s - 1];
-    if r > h or (r == h and A % 2 == 1) { return [A - 1, k]; }
-    return [A, k];
-  }
-  if s == 1 { return dnorm(w, A + (A - r), k + 1); }
-  let q2 = r / P[s - 1];
-  let r2 = r % P[s - 1];
-  let h2 = P[s - 2];
-  if A == T and q2 == 0 { if r2 > h2 { return [MX, k + 1]; } return [T, k]; }
-  let B = A + (A - q2);
-  if r2 > h2 or (r2 == h2 and B % 2 == 1) { return [B - 1, k + 1]; }
-  return [B, k + 1];
-}
+// the game's doubles are the box's decimals (Era version 4): fcmp(a, b), fadd(a, b) = a + b and fsub(a, b) =
+// max(0, a - b), each rounded as IEEE 754 rounds it, a new list each (these were Era functions until chain-era-v4)
+fn dmin(a, b) { if fcmp(a, b) <= 0 { return a; } return b; }
 
 // ---------------------------------------------------------------- the world in a run
 
@@ -726,7 +637,7 @@ fn paths(w, left) {
   let q = w.pq;
   let F = w.fu;
   let kp = 2 * w.keep * F.point;
-  let avail = w.sh - w.f - w.res;
+  let avail = fuel() - w.res;
   let least = min(avail, w.sh / 100 * w.num.nav.pathMin - (w.pb - w.pleft));
   let room = min(w.pleft, max(avail - left * w.wk - w.im, least));
   let need = w.psrch + 2 * F.tile + w.pcall + kp + F.pq;
@@ -774,7 +685,7 @@ fn paths(w, left) {
 // the needs below num.need.low (each slows a walk, a harvest and an attack)
 fn lowN(w, u) {
   let n = 0;
-  for v in u.nd { if dcmp(v, w.nd.low) < 0 { n = n + 1; } }
+  for v in u.nd { if fcmp(v, w.nd.low) < 0 { n = n + 1; } }
   return n;
 }
 // walks towards (x, z): 0 arrived, 1 moving, 2 waiting for a path, 3 stuck
@@ -910,11 +821,11 @@ fn tickGather(w, u) {
   if d2(u.x, u.z, nd.x, nd.z) <= H.reach * H.reach {
     u.pa = [];
     u.s = "harvesting";
-    u.hv = dadd(w, u.hv, H.inc[lowN(w, u)]);
+    u.hv = fadd(u.hv, H.inc[lowN(w, u)]);
     let iv = H.iv[max(0, tier - T.tl)];
     let got = 0;
-    while dcmp(u.hv, iv) >= 0 and nd.a > 0 and ld + got < cap {
-      u.hv = dsub(w, u.hv, iv);
+    while fcmp(u.hv, iv) >= 0 and nd.a > 0 and ld + got < cap {
+      u.hv = fsub(u.hv, iv);
       nd.a = nd.a - 1;
       got = got + 1;
       if nd.a == 0 { nd.rg = w.t + 1 + T.rg; }
@@ -983,7 +894,7 @@ fn decay(w, u) {
   if has(w.wks, u.s) { m = 1; }
   let c = u.cr;
   let sl = has(c, "k") and (c.k == "collapse" or (c.k == "sleep" and c.on));
-  for j in range(0, nk) { if j != 2 or not sl { u.nd[j] = dsub(w, u.nd[j], N.dec[j][m]); } }
+  for j in range(0, nk) { if j != 2 or not sl { u.nd[j] = fsub(u.nd[j], N.dec[j][m]); } }
   if nk > 2 and u.nd[2][0] == 0 and not sl {
     careEnd(w, u, 0);
     u.cr = care(2, "collapse", 0, 0);
@@ -992,7 +903,7 @@ fn decay(w, u) {
   let ci = -1;
   for k in range(0, 2) {
     if u.nd[k][0] == 0 {
-      u.hp = dsub(w, u.hp, N.zero[k]);
+      u.hp = fsub(u.hp, N.zero[k]);
       if ci < 0 or N.zr[ci] < N.zr[k] { ci = k; }
     }
   }
@@ -1062,7 +973,7 @@ fn wantCare(w, u, at, only) {
       let v = u.nd[k];
       let thr = N.ab[k];
       if home { thr = N.seek[k]; }
-      if dcmp(v, thr) <= 0 and not (held and v[0] > 0) and u.cc[k] <= 0 {
+      if fcmp(v, thr) <= 0 and not (held and v[0] > 0) and u.cc[k] <= 0 {
         let plan = planNeed(w, u, k);
         if has(plan, "k") {
           u.g = [];
@@ -1088,7 +999,7 @@ fn recheck(w, u, at) {
   for i0 in range(0, len(N.order)) { if N.order[i0] == c.n { rank = i0; } }
   let to = N.ab[c.n];
   if home { to = N.seek[c.n]; }
-  let ownLow = dcmp(u.nd[c.n], to) <= 0;
+  let ownLow = fcmp(u.nd[c.n], to) <= 0;
   for i in range(0, len(N.order)) {
     let k = N.order[i];
     if k != c.n and k < len(u.nd) and u.cc[k] <= 0 and (i < rank or not ownLow) {
@@ -1096,7 +1007,7 @@ fn recheck(w, u, at) {
       let em = k != 2 and v[0] == 0;
       let thr = N.ab[k];
       if home { thr = N.seek[k]; }
-      let low = i < rank and (c.k == "sleep" or arrived) and dcmp(v, thr) <= 0 and u.ch <= 0;
+      let low = i < rank and (c.k == "sleep" or arrived) and fcmp(v, thr) <= 0 and u.ch <= 0;
       if em or low {
         let plan = planNeed(w, u, k);
         if has(plan, "k") {
@@ -1152,15 +1063,15 @@ fn tickCare(w, u) {
   }
   if c.k == "eat" {
     u.s = "eating";
-    c.e = dadd(w, c.e, N.dt);
-    while dcmp(c.e, N.eat) >= 0 {
-      c.e = dsub(w, c.e, N.eat);
+    c.e = fadd(c.e, N.dt);
+    while fcmp(c.e, N.eat) >= 0 {
+      c.e = fsub(c.e, N.eat);
       let s = stock(w, u.p);
       if get(s.s, "food", 0) <= 0 { careEnd(w, u, N.nofood); return; }
       s.s = badd(w, s.s, one("food", 1), -1);
       stockW(w, u.p);
-      u.nd[0] = dmin(dadd(w, u.nd[0], N.food), N.full);
-      if dcmp(u.nd[0], N.until) >= 0 { careEnd(w, u, 0); return; }
+      u.nd[0] = dmin(fadd(u.nd[0], N.food), N.full);
+      if fcmp(u.nd[0], N.until) >= 0 { careEnd(w, u, 0); return; }
     }
     return;
   }
@@ -1179,18 +1090,18 @@ fn tickCare(w, u) {
     u.s = "sleeping";
     let rate = N.gnd;
     if c.bd != "" { rate = N.bed; }
-    u.nd[2] = dmin(dadd(w, u.nd[2], rate), N.full);
-    if dcmp(u.nd[2], N.wake) >= 0 { careEnd(w, u, 0); }
+    u.nd[2] = dmin(fadd(u.nd[2], rate), N.full);
+    if fcmp(u.nd[2], N.wake) >= 0 { careEnd(w, u, 0); }
     return;
   }
   if c.k == "collapse" {
     u.s = "sleeping";
     u.pa = [];
     c.ac = c.ac + 1;
-    u.nd[2] = dmin(dadd(w, u.nd[2], N.gnd), N.full);
+    u.nd[2] = dmin(fadd(u.nd[2], N.gnd), N.full);
     if c.ac >= N.fall {
       careEnd(w, u, 0);
-      if plotAt(w, u.x, u.z) != u.p and dcmp(u.nd[2], N.wake) < 0 { let pl = planSleep(w, u); pl.ab = true; u.cr = pl; }
+      if plotAt(w, u.x, u.z) != u.p and fcmp(u.nd[2], N.wake) < 0 { let pl = planSleep(w, u); pl.ab = true; u.cr = pl; }
     }
     return;
   }
@@ -1288,7 +1199,7 @@ fn kill(w, u, byPlot, cause) {
 fn damageUnit(w, t, amount, by, byPlot) {
   w.f = w.f + w.fu.hit;
   if t.hp[0] == 0 { return false; }
-  t.hp = dsub(w, t.hp, amount);
+  t.hp = fsub(t.hp, amount);
   w.dirty[t.p] = true;
   if by != null { t.ri = by; t.rt = w.num.retaliate; }
   if t.hp[0] == 0 { kill(w, t, byPlot, null); }
@@ -1452,14 +1363,14 @@ fn autoCombat(w, u, at, fo) {
 fn act(w, u, at, fo) {
   if decay(w, u) { return; }
   let K = w.kinds[u.k];
-  if at == u.p and dcmp(u.hp, K.hd) < 0 and not empty(u) {
+  if at == u.p and fcmp(u.hp, K.hd) < 0 and not empty(u) {
     let j = blk(w, u.p);
     w.f = w.f + len(w.bl[j].st) * w.fu.stn;
     let nh = 0;
     for st in w.bl[j].st {
       if len(st.hl) > 0 { if d2(u.x, u.z, st.x, st.z) <= st.hl[0] * st.hl[0] { nh = nh + 1; } }
     }
-    u.hp = dmin(dadd(w, u.hp, w.nd.heal[min(nh, len(w.nd.heal) - 1)]), K.hd);
+    u.hp = dmin(fadd(u.hp, w.nd.heal[min(nh, len(w.nd.heal) - 1)]), K.hd);
   }
   if at >= 0 and at != u.p and u.tc <= 0 {
     let j2 = blk(w, at);
@@ -1556,7 +1467,7 @@ fn tickShots(w) {
   while j < ns {
     let s = w.shots[j];
     let pf = w.atk[s.pf];
-    if w.f + w.res + w.is + pf.stp * w.iss > w.sh {
+    if w.res + w.is + pf.stp * w.iss > fuel() {
       w.ci = len(keep);
       for k2 in range(j, ns) { push(keep, w.shots[k2]); }
       w.shots = keep;
@@ -1617,21 +1528,23 @@ fn tickShots(w) {
   return true;
 }
 // a tick, or the rest of the one in progress (game/cfg ph, i), in the game's order: the paths of the queue, every
-// unit by its number, the shots, the loot, the dead taken out. A unit's or a shot's tick begins only when the run's
-// count, the writing back and the most one item may count are within the share; else the next run carries it on.
+// unit by its number, the shots, the loot, the dead taken out. A unit's or a shot's tick begins only when the writing
+// back and the most one item may cost are within the fuel left (fuel()); else the next run carries it on. The tick's
+// own work (own) is held with the writing back until the tick ends: it is not all spent yet.
 // `left`: the ticks still to come in this run, this one included. True when the tick ended
 fn tick(w, left) {
   let F = w.fu;
   let all = w.all;
   let U = len(all);
   let own = F.tick + U * F.tickU;
-  if w.f + w.res + own > w.sh { return false; }
+  if w.res + own > fuel() { return false; }
   w.f = w.f + own;
-  let f0 = w.f;
+  w.res = w.res + own;
+  let f0 = fuel();
   let whole = w.ph == 0;
   if whole {
     paths(w, left);
-    f0 = w.f;
+    f0 = fuel();
     w.ats = [];
     for u in all { push(w.ats, plotAt(w, u.x, u.z)); }
     w.atw = true;
@@ -1648,7 +1561,7 @@ fn tick(w, left) {
     while w.ci < U {
       let u2 = all[w.ci];
       if u2.hp[0] > 0 {
-        if w.f + w.res + unitMax(w, u2) > w.sh { return false; }
+        if w.res + unitMax(w, u2) > fuel() { return false; }
         w.f = w.f + F.uTick;
         tickUnit(w, u2, w.ats[w.ci], fo);
       }
@@ -1677,14 +1590,16 @@ fn tick(w, left) {
   w.ph = 0;
   w.ci = 0;
   w.t = w.t + 1;
-  if whole { w.wk = w.f - f0 + own; }
+  w.res = w.res - own;
+  if whole { w.wk = f0 - fuel() + own; }
   return true;
 }
 
 // ---------------------------------------------------------------- entries
 
 // the rule that runs at every block: game/cfg n ticks of the game, as many as the rule's share holds; ok: the ticks
-// this run ended
+// this run ended; f: the fuel spent when the writing back began (the share less fuel()) and what was held for it, at
+// most the share when the run was given it
 fn main(x) {
   if caller() != "chain" { fail("only the chain runs the tick"); }
   if read("game/ready") == null { return null; }
@@ -1695,8 +1610,9 @@ fn main(x) {
     if not tick(w, w.n - k) { break; }
     k = k + 1;
   }
+  let left = fuel();
   save(w);
-  return {ev: w.ev, f: w.f + w.res, ok: w.t - t0, pc: w.pc, pn: w.pn, ph: w.ph, t: w.t};
+  return {ev: w.ev, f: w.sh - left + w.res, ok: w.t - t0, pc: w.pc, pn: w.pn, ph: w.ph, t: w.t};
 }
 
 // [cos, sin] of md thousandths of a degree, times 100,000,000 (exact at multiples of 90 degrees; chain.land's setup
@@ -1739,9 +1655,9 @@ view fn math(x) {
     if x.op == "isqrt" { push(out, isqrt(a)); }
     if x.op == "sincos" { push(out, sincos(a)); }
     if x.op == "rdiv" { push(out, rdiv(a[0], a[1])); }
-    if x.op == "dadd" { push(out, dadd(w, a[0], a[1])); }
-    if x.op == "dsub" { push(out, dsub(w, a[0], a[1])); }
-    if x.op == "dcmp" { push(out, dcmp(a[0], a[1])); }
+    if x.op == "dadd" { push(out, fadd(a[0], a[1])); }
+    if x.op == "dsub" { push(out, fsub(a[0], a[1])); }
+    if x.op == "dcmp" { push(out, fcmp(a[0], a[1])); }
   }
   return out;
 }

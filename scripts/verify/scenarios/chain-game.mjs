@@ -31,7 +31,18 @@
 // the battle's genesis must say so, the start's worst tick is now within the chain's default share, and the tests' fuel
 // bounds of the start are restated to the new measure with the margin of before (at most MARGIN times what they bound:
 // delivery chain-game-move set 65,000 over a median of 45,945 and 2,800,000 over a worst of 1,983,243, 1.41 times).
+// Delivery chain-era-v4: the game's programs are of Era version 4 (the tick counts by fuel() and keeps its doubles as
+// the box's decimals) on chain version 4; every check above holds as before (the same worlds, the same lockstep with
+// sim/), the genesis now names chain 4 and Era GAME_ERA. (5) Node: the floor share. For the recorded battles guard-raid
+// and ballista, at 1 and 10 ticks a block: setup names what one run may need (the floor) and refuses one unit less;
+// on exactly the floor, the battle's orders replayed and, after every block, every land ordering every living settler
+// to a far corner of the world (searches that fill the path work): every run ends ok within the floor, carries the
+// tick on, a whole tick in every run at 1 a block, ticks going on across runs at 10.
+// The chain runs on Chromium-family browsers only since delivery chain-era-v4 (blockchain/CONTRACT.md, "The World in
+// regions"): the browser part runs in Chromium, never Firefox.
 // No interface: no data-testid.
+import { GameWorld, GAME_ERA } from '../../../blockchain/game/load.js';
+import { ownerName } from '../../../blockchain/game/situations.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import http from 'node:http';
@@ -53,7 +64,7 @@ import { RULES } from '../../../blockchain/src/limits.js';
 import { NEEDS } from '../../../sim/rules.js';
 
 export const name = 'chain-game';
-export const description = 'The game as programs (blockchain/game, delivery 7 first and second part): the recorded guard-raid battle and a short working day (gathering, hauling, eating, crafting) on two-node game chains, to the same head, heads and fuel in Node, Chromium and Firefox, the units alive and (the working day) the stocks, positions, health and needs the real game gives; the quick measurement (npm run chain:measure -- --quick and its cases, the working crowd among them, with the 24-land start replayed) with identical fuel in the three engines and the start under the tests\' fuel bounds as stated; milliseconds printed, not checked';
+export const description = 'The game as programs (blockchain/game, delivery 7 first and second part): the recorded guard-raid battle and a short working day (gathering, hauling, eating, crafting) on two-node game chains, to the same head, heads and fuel in Node and Chromium (Era version 4 on chain version 4, Chromium-family only since chain-era-v4), the units alive and (the working day) the stocks, positions, health and needs the real game gives; the quick measurement (npm run chain:measure -- --quick and its cases, the working crowd among them, with the 24-land start replayed) with identical fuel in both engines and the start under the tests\' fuel bounds as stated; the battles on exactly the floor share setup names, with heavy orders every block: every run ok within it, the tick carried on; milliseconds printed, not checked';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
@@ -73,6 +84,12 @@ const TOOL_CASES = 4;           // the quick cases the tool runs: the first ones
 const WORK_BASE = 'craft', WORK_TICKS = 300, WORK_N = 1, WORK_SNAP = 25, WORK_A = 13, WORK_B = 14;
 const NEED = ['hunger', 'thirst', 'energy'];
 const D = NUM.scale.pos;
+// (5) the floor share: the battles and ticks a block, a share far below any floor (setup answers with the floor), the
+// ticks played, the far corners the heavy orders name (world units of the fixtures), the least ticks a run at 10 a block
+const FLOOR_CASES = [['guard-raid', 1], ['guard-raid', 10], ['ballista', 1], ['ballista', 10]];
+const FLOOR_PROBE = 1000, FLOOR_TICKS = 200, FLOOR_MIN_RATE = 0.4;   // 0.4: game.test.js's bound of ticks across runs
+const FAR = [{ x: 1900000, z: 20000 }, { x: 20000, z: 1900000 }, { x: 960000, z: 960000 }];
+const BROWSERS = ['chromium'];    // the chain's engines: Chromium-family only since delivery chain-era-v4
 
 /** A bound the tests state, read from blockchain/test/game.test.js (importing it would run its tests). */
 const testText = () => fs.readFileSync(path.join(BOX, 'test', 'game.test.js'), 'utf8');
@@ -206,7 +223,7 @@ function runTool(outFile) {
 function battleChecks(r, E, x, fx, battle, node) {
   const tick0 = (battle.orders.filter((o) => o.tick === 0)).length;
   r.ok(`${E}: the setup Node built names the battle's land keys as owners`, x.ownersMatch);
-  r.equal(`${E}: the battle's genesis is of chain version ${GAME_CHAIN_VERSION} with Era version 3 (the box's path search)`, x.genesis, { chain: GAME_CHAIN_VERSION, era: 3 });
+  r.equal(`${E}: the battle's genesis is of chain version ${GAME_CHAIN_VERSION} with Era version ${GAME_ERA} (the box's path search)`, x.genesis, { chain: GAME_CHAIN_VERSION, era: GAME_ERA });
   r.equal(`${E}: blocks of the battle (setup, proposal, ballot and tick 0, then a tick a block)`, x.blocks, fx.ticks + 3);
   r.equal(`${E}: the head's height`, x.head.height, fx.ticks + 3);
   r.equal(`${E}: blocks the two nodes did not agree on`, x.disagree, 0);
@@ -236,7 +253,7 @@ function workChecks(r, E, x, job, node) {
   const { work, ref } = job;
   const blocks = 3 + work.ticks / work.n;
   r.ok(`${E}: the working day's setup names the land keys as owners`, x.ownersMatch);
-  r.equal(`${E}: the working day's genesis is of chain version ${GAME_CHAIN_VERSION} with Era version 3`, x.genesis, { chain: GAME_CHAIN_VERSION, era: 3 });
+  r.equal(`${E}: the working day's genesis is of chain version ${GAME_CHAIN_VERSION} with Era version ${GAME_ERA}`, x.genesis, { chain: GAME_CHAIN_VERSION, era: GAME_ERA });
   r.equal(`${E}: the working day's blocks (setup, proposal, ballot and tick 0, then a tick a block) and the head's height`, [x.blocks, x.head.height], [blocks, blocks]);
   r.equal(`${E}: working-day blocks the two nodes did not agree on`, x.disagree, 0);
   r.equal(`${E}: the working day's checker node ends on the author's head`, x.checkerHead, x.head);
@@ -403,6 +420,59 @@ export async function run(ctx) {
     log(tool.out.split('\n').filter((l) => l.startsWith('|') || l.startsWith('measure')).join('\n'));
   }
 
+  // ---------------------------------------------------------------- (5) the floor share (delivery chain-era-v4)
+  {
+    const tf = performance.now(), floors = {};
+    const where = (g) => { const c = g.read('game/cfg'); return [c.t, c.ph, c.i]; };
+    const after = (a, b) => a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));
+    for (const [nm, n] of FLOOR_CASES) {
+      const C = `the floor share, "${nm}" at ${n} a block`;
+      try {
+        const set = (share) => { const s = situation(nm); return setupOf(s.world, s.owners, n, share); };
+        const probe = new GameWorld({ game, share: FLOOR_PROBE }).setup(set(FLOOR_PROBE));
+        const m = /one run may need (\d+)/.exec(probe.text || ''), floor = m ? Number(m[1]) : NaN;
+        r.ok(`${C}: setup on ${FLOOR_PROBE} is refused, naming what one run may need (the floor)`, probe.ending === ENDING.fault && floor > FLOOR_PROBE, short([probe.ending, probe.text]));
+        if (!(floor > FLOOR_PROBE)) continue;
+        const under = new GameWorld({ game, share: floor - 1 }).setup(set(floor - 1));
+        const g = new GameWorld({ game, share: floor }), su = g.setup(set(floor));
+        r.equal(`${C}: setup refused one unit under the floor (${floor - 1}), taken on the floor (${floor})`, [under.ending, su.ending], [ENDING.fault, ENDING.ok]);
+        if (su.ending !== ENDING.ok) continue;
+        const fxn = fixture(nm), runs = Math.ceil(FLOOR_TICKS / n), t1 = g.read('game/cfg').t;
+        let at = where(g), notOk = [], over = [], stuck = [], notWhole = [], split = 0, heavy = 0, heavyRefused = 0, worst = 0;
+        for (let b = 1; b <= runs; b++) {
+          const x = g.tick(b), now = where(g);
+          if (x.ending !== ENDING.ok) notOk.push([b, x.ending, x.reason, x.text]);
+          else {
+            worst = Math.max(worst, x.fuel);
+            if (!(x.fuel <= x.result.f && x.result.f <= floor)) over.push([b, x.fuel, x.result.f]);
+            if (x.result.ok < n) split++;
+          }
+          if (!after(now, at)) stuck.push([b, at, now]);
+          if (n === 1 && !(now[0] === at[0] + 1 && now[1] === 0)) notWhole.push([b, at, now]);
+          at = now;
+          for (const o of fxn.orders.filter((y) => Math.ceil(y.tick / n) === b)) g.order(o.plot, o.units, o.order, ownerName(o.plot));
+          // heavy orders: every land sends every living settler of its own to a far corner, every block
+          const by = new Map();
+          for (const u of g.units().values()) if (u.k === 'settler' && u.hp[0] > 0) { if (!by.has(u.p)) by.set(u.p, []); by.get(u.p).push(u.id); }
+          let i = 0;
+          for (const [p, ids] of by) { heavy++; if (g.order(p, ids, { type: 'move', ...FAR[(i++ + b) % FAR.length] }, ownerName(p)).ending !== ENDING.ok) heavyRefused++; }
+        }
+        const ticks = g.read('game/cfg').t - t1;
+        floors[`${nm} ${n}`] = { floor, worst, ticks, runs, split, heavy };
+        r.ok(`${C}: ${heavy} heavy orders given (every land's every living settler to a far corner, every block), every one taken`, heavy >= runs && heavyRefused === 0, `${heavyRefused} refused`);
+        r.equal(`${C}: runs of the tick that do not end ok`, notOk.slice(0, 3), []);
+        r.equal(`${C}: runs whose fuel is over what the run counted, or that counted more than the floor`, over.slice(0, 3), []);
+        r.equal(`${C}: runs that did not carry the tick on (a unit's or a shot's tick at least, or a new tick's paths)`, stuck.slice(0, 3), []);
+        if (n === 1) r.equal(`${C}: runs that did not end a whole tick (since Era version 4 a tick fits the floor)`, [notWhole.slice(0, 3), ticks], [[], runs]);
+        else r.ok(`${C}: the ticks go on across runs (some runs end fewer than ${n} ticks; ${ticks} ticks in ${runs} runs)`, split > 0 && ticks > FLOOR_MIN_RATE * runs, short(floors[`${nm} ${n}`]));
+      } catch (e) {
+        r.ok(`${C}: ran to the end`, false, String(e?.stack || e).split('\n').slice(0, 3).join(' | '));
+      }
+    }
+    r.metric('floorShare', floors);
+    ms.floor = Math.round(performance.now() - tf);
+  }
+
   // ---------------------------------------------------------------- the browsers
   if (ctx?.browser === false) { r.metric('engines', 'skipped (--no-browser)'); r.metric('seconds', Math.round((performance.now() - t0) / 1000)); return r.result(); }
   let pw;
@@ -411,10 +481,10 @@ export async function run(ctx) {
   const engines = {};
   r.metric('engines', engines);
   try {
-    for (const engine of ['chromium', 'firefox']) {
+    for (const engine of BROWSERS) {
       if (!engineOn(engine)) { engines[engine] = 'not run (--engine)'; continue; }
       let browser;
-      try { browser = engine === 'chromium' ? (await launch(pw.chromium)).browser : await pw.firefox.launch({ headless: true }); } catch (e) {
+      try { browser = (await launch(pw[engine])).browser; } catch (e) {
         r.ok(`a cached ${engine} starts`, false, String(e.message).split('\n')[0]);
         continue;
       }

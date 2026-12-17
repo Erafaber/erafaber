@@ -82,3 +82,20 @@ test('state.json holds the proof of delivery 2: trades through declared keys, bo
   assert.deepEqual(ending('depth passes through calls: 200 calls between programs inside one another end ok'), ['ok', 0]);
   assert.ok(state.length >= 100);
 });
+
+test('era4.json holds Era version 4: fuel() on every budget (sweeps), the decimals, the long-key price', () => {
+  const era4 = load('era4.json');
+  const sweeps = era4.filter((v) => v.sweep);
+  assert.ok(sweeps.length >= 8, sweeps.length + ' sweeps');
+  for (const v of sweeps) {
+    assert.equal(v.budget.version, 4, v.id);
+    assert.equal(v.sweep[0], 0, v.id + ': from a budget of 0');
+    assert.ok(v.counts[ENDING_NAMES.indexOf('out of fuel')] > 0 && (v.counts[0] || 0) + (v.counts[1] || 0) > 0, v.id + ': budgets that run out and budgets that end');
+    assert.ok(/fuel\(\)/.test(v.source), v.id + ' reads fuel()');
+  }
+  assert.ok(sweeps.reduce((n, v) => n + v.sweep[1] + 1, 0) > 5000, 'thousands of budgets');
+  for (const v of era4.filter((x) => !x.sweep)) assert.ok(v.budget && [3, 4].includes(v.budget.version), v.id);
+  for (const w of ['fcmp', 'fadd', 'fsub', 'fuel()', 'version 3 has no', '2,000 characters']) assert.ok(era4.some((v) => v.id.includes(w)), w);
+  const fuel = (id) => era4.find((v) => v.id === id).fuel;
+  assert.ok(fuel('version 4: has of a key of 2,000 characters costs more than in version 3 (version 4)') > fuel('version 4: has of a key of 2,000 characters costs more than in version 3 (version 3)'));
+});

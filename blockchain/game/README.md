@@ -9,7 +9,7 @@ part. The game is not changed; `blockchain/src` imports nothing from it.
 
 | File | What it is |
 |---|---|
-| `game.era` | two programs, split at the line `// ==== chain.land` (`load.js programsOf`): a source holds at most 65,536 characters, and the two together do not fit one. **`chain.game`** (Era version 3, its paths searched by the box's `path`): the tick (`main`, a rule of all that runs at every block), a path as the tick plans it (`view route`), the integer maths and the doubles for the tests (`view math`). **`chain.land`** (Era version 3): a land's order (`order`), its craft (`craft`), its weapons (`equip`), and the world written once (`setup`). The functions both need are the same text in both. |
+| `game.era` | two programs, split at the line `// ==== chain.land` (`load.js programsOf`): a source holds at most 65,536 characters, and the two together do not fit one. **`chain.game`** (Era version 4 since delivery chain-era-v4: its paths searched by the box's `path`, the fuel it has left read by `fuel()`, its doubles the box's decimals `fcmp`, `fadd`, `fsub`): the tick (`main`, a rule of all that runs at every block), a path as the tick plans it (`view route`), the integer maths and the decimals for the tests (`view math`). **`chain.land`** (Era version 4): a land's order (`order`), its craft (`craft`), its weapons (`equip`), and the world written once (`setup`). The functions both need are the same text in both. |
 | `move.era` | the move order written as an event (`chain.move`): ordered, arriving, asked where it is; for the measurement |
 | `numbers.json` | every number of the game the programs read. `numbers.mjs` generates it from `sim/rules.js` and `sim/config.js`, and from the private constants of `sim/units.js`, `sim/needs.js`, `sim/nav.js` and `sim/world.js`, each read from its source by a pattern that must match |
 | `load.js` | the programs run in the box exactly as the chain runs them (`GameWorld`: blockStart's options, the chain's state store and digest); no game import |
@@ -34,7 +34,7 @@ Era has integers only; the game computes on floats (`sim/dmath.js`). The program
 | Quantity | Unit | Largest error against the game, measured |
 |---|---|---|
 | position, length, distance | 1/10,000 of a world unit (the world is 1,920,000 wide; a square of a distance stays below 2^53) | a unit's position at every snapshot of the six recorded situations of the first part: 0.0043 of a unit (stated bound 0.01); a distance is the floor of the exact square root, less than 1/10,000 below the game's `dhypot` |
-| a unit's health, hunger, thirst and tiredness, the time of a harvest under way and of a meal | the game's own double, kept as [m, k] = m / 2^k with m from 2^52 below 2^53 (0 is [0, 0]): added, subtracted and compared in integers with the rounding of IEEE 754 (to the nearest, ties to even) | none: equal, bit for bit, at every tick of the six replays of the second part (`game-lockstep.js`), and on 6,500 pairs of doubles against JavaScript's own (`game-work.test.js`). A threshold is crossed at the game's tick: with the exact rationals hunger reaches 0 one tick earlier than in the game (6,000 against 6,001 ticks from 100) |
+| a unit's health, hunger, thirst and tiredness, the time of a harvest under way and of a meal | the game's own double, kept as [m, k] = m / 2^k with m from 2^52 below 2^53 (0 is [0, 0]): added, subtracted and compared in integers with the rounding of IEEE 754 (to the nearest, ties to even), since Era version 4 by the box's decimals (Era functions before: the same world after every block) | none: equal, bit for bit, at every tick of the six replays of the second part (`game-lockstep.js`), and on 6,500 pairs of doubles against JavaScript's own (`game-work.test.js`). A threshold is crossed at the game's tick: with the exact rationals hunger reaches 0 one tick earlier than in the game (6,000 against 6,001 ticks from 100) |
 | a part's or a station's health | 1/1,000 of a point | equal (damage is whole thousandths) |
 | time | ticks (0.1 s) | none: each duration of the game is the number of ticks its own float sequence takes (`numbers.mjs` countDown, countUp, countReach): a cooldown of 1.0 s lasts 11 ticks, a meal's time and a harvest's are the doubles themselves |
 | a walk's step with needs low | 1/10,000, the game's `speed x 0.7^n x dt` rounded | below 1/20,000 a step; exact but for three needs low (1,200.5 rounded to 1,200) |
@@ -102,9 +102,13 @@ online and fail if a land enters truce), no notices or counts of kills, no angle
 ## The fuel of a run
 
 A rule that runs out of fuel changes nothing (`rules.js blockStart`), and the next block would start from the same
-state: the world would stop for every land, for good. The box gives a run no way to read the fuel it has left, so the
-tick counts its own work (`w.f`) by stated bounds above what each piece spends, keeps apart what writing the state back
-may cost (`w.res`), and never begins a piece it cannot pay:
+state: the world would stop for every land, for good. Until Era version 4 the box gave a run no way to read the fuel
+it has left, so the tick counted its own work (`w.f`) by stated bounds above what each piece spends and stopped where
+the count would pass its share, about twice what it spent. Since delivery chain-era-v4 it reads `fuel()`: it keeps
+apart what writing the state back may cost (`w.res`, and the tick's own work until the tick ends), and begins a piece
+only when that and the piece's stated most are within the fuel it has left, so it never begins a piece it cannot pay
+(the study's six replacements, `blockchain/study/scale/engine/lib/variants.js`; the result's `f` is the fuel spent when
+the writing back began and what was held for it). The stated bounds stay, for the most of each piece:
 
 - **The bounds** (`numbers.mjs` ERA and FUEL, written into `game/num`) cover a path search (the box's search pays
   what it spends, which never passes what it is given) and all the rest. That includes reading and writing a unit by
@@ -113,8 +117,9 @@ may cost (`w.res`), and never begins a piece it cannot pay:
   of care or gathering, a region of nodes read and written, a node looked at for a replacement, a stock read and
   written, goods taken from a bag (one sort of integers) and a bag made again, loot looked at and dropped, a bed left,
   a shot, a part destroyed (with its land's stock read and written, for a crate). They are charged where the work is done, by its size.
-- **An item at a time.** A unit's or a shot's tick begins only when the count so far, the writing back and the most
-  that item may count are within the share. That most is `itemMax`, from the world's largest sizes (`game/lim`): the
+- **An item at a time.** A unit's or a shot's tick begins only when the writing back and the most that item may
+  cost are within the fuel left (before Era version 4: the count so far, the writing back and that most within the
+  share). That most is `itemMax`, from the world's largest sizes (`game/lim`): the
   kinds of goods the world can hold, its heaps of loot, its nodes in a region, its water, its beds. When they are not
   within the share, the run stops there and the next run carries the tick on.
 - **Paths take what the rest leaves**, as in the first part: at most `nav.pathPart` (80) of 100 of the share, and

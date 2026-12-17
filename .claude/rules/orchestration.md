@@ -264,6 +264,23 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     `measure.mjs` and `situations.mjs`). Re-check #6 slept 20 s on a finished log. Next
     delivery: one full measurement by the builder, one by the fixer only if it touches the
     measured code.
+    The `chain-era-v4` build (37.4 min wall, 14.6 in tools, 22.8 thinking, no full suite,
+    10 partial `node --test` runs, 3.2 min, Edit 4.5 min) kept the suite rules: its final
+    full `measure.mjs` ran beside its other final check in one parallel call (#169, 358 s,
+    shorter than `chain-game-work`'s 456 s in sequence). Its largest avoidable cost was a
+    78 s `vectors.test.js` alone (#178) after #165 (every chain test file but price, 38 s) and
+    #169; a test file is rerun only after an edit to what it covers. Its verifiers, fixer and
+    re-checker reuse #99 (game tests), #117 (price, 41 s), #165, #169 (`--out` files and logs
+    in the scratchpad) and #178 and rerun none of them unchanged; a repeat of #169 costs 6 min.
+    Whole run (checkpoint 2): build 37.4 min, fix 28.2 (18.9 in tools), scenario 12.9, review
+    12.1, play 3.1, re-check 1.6. The fixer changed `src/prices.js` (the box), so its full
+    `measure.mjs` (#50 node 274 s, #51 Chromium 61 s), `engines.mjs` (#62, 144 s) and price
+    test (#90, 158 s) were each the one allowed run; the price test also ran twice while tuning
+    (#37 70 s, #41 48 s), where one probe of the changed cases would do. The reviewer slept 50 s
+    on a background probe (#42). The play tester's `measure.mjs --help` (#11, 120 s) ran a
+    measurement because the script ignored unknown flags; it now prints its usage for `--help`
+    and exits 2 on an unknown flag (0.2 s, measured). `vectors.test.js` alone takes 3.7 s
+    (7 of 7 pass, measured after the run): the build's 78 s (#178) was load, not the file.
     Tests of logic that depends on time use simulated
     time (`test/lib/sim-*.js`); real time belongs to the verification scenarios that need a real
     network, browser or process.

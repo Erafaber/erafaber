@@ -168,3 +168,29 @@ export const PRICES_V3 = Object.freeze({
   pathCellMem: 80, // a cell the run's largest window grows by: its cost, parent, marks, code and tile (buffers kept and grown by doubling)
   pathHeapMem: 32, // an entry the run's largest open set grows by
 });
+
+/**
+ * The price list of Era version 4: every price of version 3, unchanged, but one formula, and the prices of fuel() and
+ * of the decimal built-ins (doubles.js). The formula: finding a key in a record (r.f, r[k], has, get, an assignment,
+ * a turn of `for k, v in r`) charges a larger fixed part for each key compared (lookupPad 80, not 32) and a key's
+ * characters beyond the first lookupLong lookupLongMul times more, since a key compared with keys the host keeps in
+ * another width of characters (or as a slice of a wider string) costs about four times as much: each compare a fixed
+ * cost of its own, whatever the key's length, and each character about four times (the scale study's checker,
+ * blockchain/study/scale/engine/CHECK.md: has(r, x) and r[x] with a key of 60,000 characters 7.7 times the ordinary
+ * unit at version 3's price; the fix pass of chain-era-v4: a sliced key of 13 to 64 characters in a record of 30,000
+ * keys 5.3 times). The store's own lookups (keys of at most 1,024) keep version 2's.
+ * fuel() is its instruction's unit only. The measurement behind each number: NOTES.md, "Blockchain: Era version 4".
+ */
+export const PRICES_V4 = Object.freeze({
+  ...PRICES_V3,
+  version: 4,
+  lookupPad: 80, // the fixed part of a key compared, in characters (version 3: 32)
+  lookupLong: 32, // characters of a key at the fixed part's price
+  lookupLongMul: 3, // each character beyond them counts this many times more
+  fcmp: 2, // fcmp(a, b): two decimals checked and compared
+  fadd: 5, // fadd(a, b) and fsub(a, b): checked, added or subtracted with IEEE 754's rounding; and the memory of a list of two
+});
+
+const P4 = PRICES_V4;
+/** Extra fuel of finding a key of `length` characters in a record of n fields, in Era version 4. */
+export const lookupFuel4 = (n, length) => (bits(n) * (length + P4.lookupPad + (length > P4.lookupLong ? (length - P4.lookupLong) * P4.lookupLongMul : 0))) >> P4.lookupShift;

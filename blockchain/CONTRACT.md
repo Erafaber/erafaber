@@ -16,10 +16,15 @@ study in `blockchain/study/REPORT.md`. Decided by the maintainer on 2026-12-15:
 
 The second decision has a known cost (`REPORT.md`, "What the speed means for a block of one
 second"): the interpreter runs a 64x64 path search 200 to 350 times a second, so rules that
-search paths for many units every second do not fit it. Delivery 7 measures today's game on the
-interpreter; if it does not fit one block a second with 24 lands, the WebAssembly engine
-(delivery 8) comes before the game moves (delivery 9). Nothing is cut from the box to make it
-fit.
+search paths for many units every second do not fit it. Delivery 7 measured today's game on the
+interpreter (until 2026-12-17 this paragraph said: if it does not fit one block a second with 24
+lands, the WebAssembly engine, delivery 8, comes before the game moves, delivery 9). The scale
+study (`blockchain/study/scale/REPORT.md`) and the maintainer's decisions on it (`DECISIONS.md`,
+2026-12-17) replaced that order: the small changes of the engine first (Era version 4), then the
+game's state by region, then the game onto the chain, and the WebAssembly engine right after it, a
+certain delivery and not one a measurement must ask for ("no limits on what fits inside a land").
+The order is the table of deliveries below; "The World in regions" says what was decided. Nothing
+is cut from the box to make it fit.
 
 ## Rules of this folder
 
@@ -33,8 +38,9 @@ fit.
   a browser, so that a page's scripts cannot change its results.
 - Tests in `blockchain/test/`, run with `npm run test:chain`. Every delivery adds conformance
   vectors (`blockchain/test/vectors/`): a program, an input, a budget, and the exact result,
-  fuel and digest expected. The vectors run in Node, Chromium and Firefox; a difference between
-  engines fails the delivery.
+  fuel and digest expected. The vectors run in Node and Chromium; a difference between engines
+  fails the delivery. (They ran in Firefox too until delivery chain-era-v4: since 2026-12-17 the
+  World on the chain supports the browsers of the Chromium family only, "The World in regions".)
 - `blockchain/study/` is evidence, not product: nothing imports from it. Code is written again
   in `blockchain/src/` with the study's prototype as the reference.
 - Never weaken a test or a vector to make it pass. A change of the language, of a price or of a
@@ -61,7 +67,13 @@ whose work grows with its data: copying a value in or out, comparing strings (by
 sorting or listing keys (n log n), making a list or a record (by size). The price list is a
 table in one file, with a version. Its test: for every instruction and built-in, the measured
 worst time per unit on the slowest supported engine stays within a stated factor (to be set by
-delivery 1, at most 20) of the ordinary time per unit. A price that fails this is a defect.
+delivery 1, at most 20) of the ordinary time per unit. A price that fails this is a defect. The
+factor is 10 (delivery 1) and stays 10 until the worst case is measured on more than one machine;
+then it is set, never below 5 (the maintainer, 2026-12-17). **Fuel is a part of a run's meaning at
+every point of it**, not only its total: since Era version 4 a program reads the fuel it has left
+(`fuel()`) and may decide by it, so any engine must give the interpreter's fuel inside a run, at
+every instruction, and a vector that reads it runs on every budget (named by the scale study's
+checker, `blockchain/study/scale/engine/CHECK.md`).
 
 **Memory** is counted in a unit that bounds bytes (a cell per element and per field is not
 enough: the study took a process from 53 MB to 218 MB inside the default budget). Delivery 1
@@ -70,7 +82,11 @@ defines the unit and proves the bound.
 **Limits are fixed numbers of the chain**, not arguments of the caller: source size, nesting of
 source and of values, call depth, fuel per call, fuel per block, memory per call, size of an
 input and of a result. A caller cannot ask for more. The study's values are the start (source
-65,536 characters, nesting 64, call depth 200, result 1,048,576 characters).
+65,536 characters, nesting 64, call depth 200, result 1,048,576 characters). Decided with the World
+in regions (2026-12-17): a look (a view run for the screen) has a fuel limit of 100,000 for one
+thing; and, derived from the limits there are, the path grid of Era version 3 (1,048,576 cells)
+bounds a region at about 460 units a side, and the fuel of a call (10,000,000) bounds how many
+lands one run may join.
 
 **What the language gains over the prototype**, each with its prices and vectors: reading and
 writing the state a little at a time (below); calling another program of the registry, with the
@@ -113,9 +129,15 @@ delivery 3 showed that a program reaching its caller's keys lets one participant
 **Versions of the box.** A program is identified with its language version and runs as its version did, whatever came
 after: version 1 (delivery 1), version 2 (delivery 2: the store, reach, calls, entries, text and sort; its limits and
 prices `LIMITS_V2`, `PRICES_V2`), version 3 (delivery chain-box-paths: version 2 and `path(grid, ask)`, the path search
-built into the box; `LIMITS_V3`, `PRICES_V3`, every limit and price of version 2 unchanged). A chain names in its genesis
-the versions its programs may be written in: chain versions 1 and 2 run Era version 2 only, chain version 3 (version 2
-with Era version 3) Era versions 2 and 3; a chain made before a version keeps its heads.
+built into the box; `LIMITS_V3`, `PRICES_V3`, every limit and price of version 2 unchanged), version 4 (delivery
+chain-era-v4: version 3 and `fuel()`, the fuel the run has left, and the decimals `fcmp`, `fadd`, `fsub`, the game's
+doubles [m, k] = m / 2^k with IEEE 754's rounding in integers; `LIMITS_V4`, `PRICES_V4`, every limit and price of
+version 3 unchanged but one formula: a key looked up in a record pays a larger fixed part for each key compared, 80 in
+place of 32, and its characters past the first 32 four times). A
+chain names in its genesis the versions its programs may be written in: chain versions 1 and 2 run Era version 2 only,
+chain version 3 (version 2 with Era version 3) Era versions 2 and 3, chain version 4 (version 2 with Era version 4) Era
+versions 2, 3 and 4; a chain made before a version keeps its heads. A program runs at its own version's prices, whoever
+calls it.
 
 ## The chain
 
@@ -128,10 +150,12 @@ with Era version 3) Era versions 2 and 3; a chain made before a version keeps it
   signature. A node checks the signature and the sequence, runs the program in the box with the
   chain's limits, and applies its writes if it ended `ok`.
 - **A block** holds calls, proposals and votes, in order, with the digest of the state after
-  it. Every node runs the block and compares the digest.
+  it. Every node runs the block and compares the digest. (With the World in regions, below, this
+  is true of the common chain's block; a region's block is run by its producer and its jury.)
 - **Rules that run by themselves** are programs of the size "rule of all" that the chain calls
   at every block, in a fixed order, each within its share of the block's fuel. A rule that runs
-  out of fuel changes nothing in that block and the block says so.
+  out of fuel changes nothing in that block and the block says so. (A region's rule runs while
+  the region is awake, on a share of its own; a sleeping region is not run.)
 - **Proposals and validators.** A proposal carries the program and what it declares. For "a
   new thing" the chain draws three validators from the block's own data; each returns a signed
   vote (approve, approve with corrected numbers, refuse with what is missing); 2 of 3 decide;
@@ -169,11 +193,67 @@ with Era version 3) Era versions 2 and 3; a chain made before a version keeps it
   Planted proposals are earlier proposals whose outcome a review confirmed, shown again
   unannounced. The amounts are an entry of the registry, changed as a rule of all;
   they start as: a valid vote 10, a proposal 10 for each validator of its jury (30, or 20 with a jury of two), the smallest deposit and the starting amount 100,
-  the cut for a wrong vote 20, the ceiling of a deposit's weight 1,000.
+  the cut for a wrong vote 20, the ceiling of a deposit's weight 1,000. Decided with the World in
+  regions: a proven false digest of a region's run costs the whole deposit, of the producer and of
+  every juror who signed it; jurors of runs are not paid, so it adds no point of creation.
+
+## The World in regions (decided by the maintainer on 2026-12-17; not built)
+
+The scale study (`blockchain/study/scale/REPORT.md`, its three fronts and their checks) asked how the
+World holds many players on one planet; the maintainer's answers are `blockchain/study/scale/DECISIONS.md`
+(D1 to D15). Where they differ from the study's recommendation, they hold. What follows is decided; each
+part is built by a delivery of the table below, with its test.
+
+- **Regions of one land.** The World is computed by regions; a region is one land and the ground
+  around it. The player's node runs its own region; a node also runs the regions joined to it by a
+  fight and those it is drawn to check. The common chain (deliveries 3 to 6: registry, orders,
+  proposals, votes, review, $FABER) stays one chain that every node runs.
+- **A region's block** is run by its producer, the player's node, and run again by a jury; what
+  leaves the region (loot carried home, goods sold, knowledge) waits two minutes for objections. A
+  region's rule runs while the region is awake, on a share of its own.
+- **The jury of runs: 3 on every block of a region**, drawn by deposit (`drawByDeposit`) among every
+  node with a deposit. A juror runs the block again and signs the digest it finds: it needs no AI,
+  and it is not paid; it is a duty that goes with the deposit. One honest juror stops a false
+  result. Proposals stay judged by drawn AIs, as above.
+- **The seed of that draw is out of the producer's reach**: something the producer can neither choose
+  nor know when it fixes its result. The draw of proposals ("whoever orders a block has some power
+  over a draw", accepted in delivery 6) is not acceptable for runs: the study's checker found a jury
+  of accomplices for a block's author in 0.1 s. A requirement, **to be designed and attacked before
+  the jury of runs is built**.
+- **The cut for a proven false digest** is the whole deposit, of the producer and of every juror who
+  signed it.
+- **The state digest** is one for each region, and a tree of the regions' digests on the common chain.
+- **A fight across a border joins the regions**: while they fight they are run as one, the tick sees
+  the neighbour's units in a border zone, and a ceiling limits how many lands may be joined (the fuel
+  of a call bounds it today). Peaceful crossings are messages between regions.
+- **Needs and timers are computed when read** (a value and a rate), not ticked; walking and work
+  stay ticked.
+- **The far view's summary** of a region, its ground and its buildings, is checked state, remade only
+  when they change; where the units are stays a look, which nothing checks. A look has a fuel limit of
+  100,000 for one thing.
+- **A region whose only player is away**: while the World is small the common chain keeps a
+  compressed copy of the sleeping region's state; past a measured size the keeping passes to the
+  region's last jurors (300,000 lands would be about 4 GB on every node).
+- **The screen runs the rule ahead** for the player's own units, so an order shows at once. Its
+  known cost, measured by the study: the cheapest form was off by more than a unit in 12 % to 17 % of
+  the unit-seconds of a busy scene, so a visible correction must be handled, and the node does that
+  work again when the block comes.
+- **Browsers: the Chromium family only.** The World on the chain supports Chrome and the browsers of
+  its family; Firefox is not a node of it, and every limit is planned on Chromium's figures. The
+  Firefox investigation of the study (its step 2) is dropped. The published game of stage 2 is not
+  this chain and keeps Firefox until the game moves onto it (row 12).
+- **The margin**: the price test's factor stays 10 until the worst case is measured on more than one
+  machine, then it is set, never below 5 ("Fuel" above).
+- **New things of the chain, not built**: messages between regions; joining and parting; a region
+  asleep and awake; the hand-over of a region's state to a juror under its digest.
+- **Open, not settled by the study**: who orders the blocks, of the common chain and of a region; one
+  person holding many keys, **urgent** now (with juries of runs, many keys also buy seats on one's own
+  jury; delivery 6's open point below); the network at this scale (no delay of it was measured).
 
 ## Deliveries, in order
 
-Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is usable alone.
+Each ends with `npm run test:chain` green in Node and Chromium (Firefox left the chain's tests with
+delivery chain-era-v4), and is usable alone.
 
 | # | Delivery | It is done when |
 |---|---|---|
@@ -183,9 +263,27 @@ Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is 
 | 4 | **Proposals and validators.** A new thing | Scripted validators approve, correct and refuse; the draw is the same on every node and cannot be steered by the proposer; too few validators leaves the program at home |
 | 5 | **A rule of all.** The vote, the delay, activation; rules called at every block; the charter | A rule replaces another at the agreed block on every node; a node that missed the vote and syncs later reaches the same state |
 | 6 | **Review and $FABER.** Balances, the reward of a vote, the price of a proposal, deposits, the draw weighted by deposit, the cut for a wrong vote, planted test proposals. Built in two halves: $FABER first (balances, rewards, prices, deposits, the draw by deposit, the locked starting amount, the amounts), then review, the cut and planted proposals | A reviewed program changes from a block on and what was made under it follows; the total of $FABER equals what the chain created minus what was cut, on every node; splitting a deposit over many keys does not raise the chance of being drawn; a starting amount cannot be moved or spent before its judgements |
-| 7 | **Today's game as programs, measured.** The game's rules written in Era, outside the game, with the game's own scenarios as the reference | Each family (crafting, gathering, needs, building, market, movement, combat) gives the results of `sim/` on recorded games; the time of one block with 24 lands is measured in the three engines |
-| 8 | **The WebAssembly engine**, only if delivery 7 shows the interpreter does not fit | Every vector gives the same result, the same ending and the same fuel as the interpreter, in the three engines; the faults the study found in candidate B have vectors |
-| 9 | **The game moves onto the chain.** `sim/chain.js` and the rules are replaced; a new World starts | The verification suite of the game passes on the new chain |
+| 7 | **Today's game as programs, measured.** The game's rules written in Era, outside the game, with the game's own scenarios as the reference (built: movement and combat, work and needs; building and the market are row 11) | Each family (crafting, gathering, needs, building, market, movement, combat) gives the results of `sim/` on recorded games; the time of one block with 24 lands is measured in the three engines |
+| 8 | **Era version 4 and prices version 4** (built: delivery chain-era-v4). `fuel()`, the decimals `fcmp`, `fadd`, `fsub`, every lookup of a long key priced by its length; the game's tick counts by the fuel it has left | The vectors in Node and Chromium; every fuel budget of the programs that read `fuel()`; the price test with the checker's two cases; the game's liveness tests on the new count; every recorded situation and the comparison beside `sim/` as before |
+| 9 | **The game's state by region** (not built): positions local to a region, one key a thing, a digest a region, the walk grid a region's own; one node still runs all 24 lands | The recorded situations against `sim/`, as today; the fuel and share of a region of one land, the bytes of its state |
+| 10 | **Needs and timers computed when read** (not built); a walker's track in its record | Needs equal to the game's at every tick checked, in Node and Chromium; the track within 0.0045 of a unit |
+| 11 | **Building and the market as programs** (not built; the third part of row 7), the market on the common chain | Their recorded games against `sim/` |
+| 12 | **The game moves onto the chain** (not built). `sim/chain.js` and the rules are replaced; the test World of 24 lands, every node running every region; a new World starts | The verification suite of the game passes on the new chain, in Chromium |
+| 13 | **The WebAssembly engine** (not built), a certain delivery right after row 12 | Every vector gives the interpreter's result, ending and fuel, inside a run too (on every budget), in Node and Chromium; the faults the study found in candidate B have vectors |
+| 14 | **A region's run checked by a jury** (not built; not before the seed of its draw is designed and attacked): the hand-over of a state under its digest, the run again, the draw with its new seed, the cut | Nodes in memory: a planted false digest is stopped by one honest juror; the checker's seed-grinding probe finds no friendly jury |
+| 15 | **The common chain as a tree of the regions' digests** (not built) | A node checks its own branch only; a false child is refused |
+| 16 | **Crossing a border in peace** (not built): a unit, goods, a shot as messages | The study's peaceful crossings, equal unit by unit |
+| 17 | **Fights across a border** (not built): the border zone in the tick, joining and parting, the ceiling | The study's five battles equal at every tick; the checker's raid sent as a plain move gives the one-world result; `busy` against a new reference with the path limit a region's |
+| 18 | **Regions asleep and awake** (not built): the compressed copy on the common chain while the World is small, its last jurors' past a measured size | A region sleeps, its player's node is lost, it wakes from the kept copy under its digest |
+| 19 | **Over the real relay** (not built) | `npm run test:real`: two machines' regions, a jury, a join, a lost message |
+| 20 | **Views** (not built): values in and out, run on change, the fields they declare, the fuel limit of a look, scenes sent to the page in pieces; the screen running the rule ahead | One look gives one scene in Node and Chromium; a look that loops ends at its limit |
+| 21 | **Lookers and the far view** (not built): following by drawn fields, a region's summary of ground and buildings as checked state | A looker's picture equals the state under the region's digest |
+| 22 | **The planet** (not built): regions named by a tree of quarters, the ground program answering a grid, a region opened when first reached | Positions never leave a region's frame; the ground the same in Node and Chromium |
+
+Rows 8 to 22 replaced, on 2026-12-17, rows 8 (the WebAssembly engine, only if delivery 7 showed the interpreter does not
+fit) and 9 (the game moves onto the chain) of 2026-12-15: they are the order of construction of the scale study (its section 5)
+as the maintainer changed it. Its step 2 (Firefox over a long run) is dropped, and its step 16 (the WebAssembly engine, only if
+a measurement asked) is row 13. Row 14 must not start before the seed of its draw is designed.
 
 ## Open, to settle inside the delivery named
 
@@ -246,7 +344,9 @@ Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is 
   each order pays its text, a proposal its source and its draw (1,000 and 16 an enrolled participant), the vote
   that decides 1,000.
 - Delivery 6: nothing limits one person holding many keys for now (the maintainer, 2026-12-15:
-  three players who know each other); to settle before the World opens to strangers.
+  three players who know each other); to settle before the World opens to strangers. **Urgent**
+  since the World in regions (2026-12-17): with juries of runs, many keys also buy seats on one's
+  own jury; it must be settled before row 14.
 - Delivery 6, first half ($FABER), settled (`NOTES.md`, "Blockchain: $FABER"; `blockchain/LANGUAGE.md`, "$FABER";
   `src/faber.js`): **which chains**: one of version 2 whose genesis lists the seed `FABER` (`chain.faber`, in `src/`);
   any other runs exactly as before (no recorded head and no vector changed). The genesis granted free $FABER in
@@ -361,6 +461,8 @@ Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is 
   checked against what orders run (its deciders see `replaces.acts`), and its views are then those orders see. **Nesting**: a
   canonical text nests at most 256 lists and records (`canon.js` DEPTH, checked on the text before it is parsed, so a block is data
   or not on every node alike, whatever its stack) and a case's state value at most 64 (the order's shape).
+- (The three entries of delivery 7 below use the row numbers of 2026-12-15: their row 8, the WebAssembly engine, is now
+  row 13; their row 9, the game on the chain, is now row 12.)
 - Delivery 7, first part (movement and combat; the risk of speed), settled (`NOTES.md`, "Blockchain: the game as programs,
   movement and combat"; `blockchain/game/README.md`, `MEASURE.md`): **the scale**: integers only, positions and lengths in
   1/10,000 of a world unit, health in 1/1,000, time in ticks whose every duration is the count the game's own float sequence
@@ -444,6 +546,30 @@ Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is 
   tighter count or row 8, and Firefox needs row 8. **Era version 3's `path`**: its unit is at
   most 65,536 (it was 1,048,576, where a line of sight's product could pass 2^53 and round). Every product is now below
   2^52 and exact; no vector or recorded head changed.
+- Row 8, Era version 4 (delivery chain-era-v4), settled (`NOTES.md`, "Blockchain: Era version 4"; `LANGUAGE.md`;
+  `src/doubles.js`; `game/MEASURE.md`): **`fuel()`** is the fuel the run has left once its own unit is paid (calls between
+  programs share it; it costs nothing more). **The decimals** `fcmp(a, b)`, `fadd(a, b)`, `fsub(a, b)` (= max(0, a - b)):
+  a decimal is a list of two integers [m, k], m = 0 or 2^52 <= m < 2^53, |k| <= 2^40 (`LIMITS_V4.exponent`); another list
+  is a fault 205 (not two integers) or 208; the result is always a new list; fcmp costs 1 + 2, fadd and fsub 1 + 5 and the
+  memory of a list of two; equal to the host's IEEE 754 doubles on 100,000 pairs and the edges of a binade. **The long
+  key**: `lookupFuel4` charges a fixed part of 80 (not 32) for each key compared and a key's characters past 32 four
+  times in every lookup of a record (r.f, r[k], has, get, an assignment, a turn of a loop over a record), the store's
+  own lookups (keys of at most 1,024) unchanged; a program pays its own version's price, whoever calls it (the machine
+  switches it with the program running). The fixed part answers the fix pass's finding: a short key the host keeps as a
+  slice of a two-byte string, in a record of many keys sharing its prefix, cost 5.3 to 6.0 times the ordinary unit at
+  the earlier price, whatever its length. The price test gained the decimals, `fuel()`, the checker's two cases at
+  versions 2 and 4, the study's case again at version 4 and five short sliced keys; the worst of the work a version 4
+  program can do is 3.2 (Node; 3.3 in engines.mjs's shorter test) and 3.5 (Chromium) times the ordinary unit, on cases
+  version 4 does not reprice, the long keys 1.1 to 2.1 and the short sliced keys 2.0 to 3.1 at version 4. **Chain version 4** runs Era 2, 3 and 4 (306 for Era 4
+  on chains 1 to 3); every recorded head and vector of versions 1 to 3 unchanged; `era4.json` holds 63 vectors, 8 of them
+  sweeps of every fuel budget (9,214 runs), the same in Node and Chromium. **The game on version 4**: the tick begins a
+  piece of work only when what it holds for the writing back and the piece's stated most are within `fuel()` (the study's
+  six replacements, the tick's own work held until the tick ends); its doubles are the decimals; `setup` keeps its floor
+  by stated bounds; every recorded situation and the lockstep replays give what they gave. Measured (Node and Chromium,
+  the same fuel): w(a) needs a share of 2,000,000 and w(b) 5,000,000 at 10 ticks a block (before 3,000,000 and 8,500,000;
+  the study said 1,500,000 and 3,750,000 at the earlier price of a lookup), w(c) more than 10,000,000, a region of one
+  land of 10 at 10 ticks a block 400,000 for a worst block of 240,959 (the study guessed 225,000 to 270,000; the regions
+  front 570,000). Firefox left the chain's tests and measurements.
 - Delivery 5, settled by the maintainer: a vote lasts at most three days (in blocks) and ends
   early once more than 2/3 of the active participants approved; the rule comes into force one
   day later. Built (`NOTES.md`, "Blockchain: a rule of all"; `blockchain/LANGUAGE.md`, "A rule of all";
@@ -472,7 +598,8 @@ Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is 
   `~charter`, seeded from the genesis (the agent's chains from `CHARTER.md`), read by `node.charter()`,
   replaced by a vote like a rule. The validator agent judges votes of all with the same judge (yes or no
   and a reason kept in its status) and takes the charter from its node.
-- Not in this contract's deliveries 1 to 9: the planet, Safari. The validator agent (the program that runs a
+- Not in this contract's deliveries: Safari (until 2026-12-17 this line read "deliveries 1 to 9: the planet, Safari"; the
+  planet is row 22). The validator agent (the program that runs a
   node, asks an AI with no tools and signs votes) was built after delivery 4 as its own delivery, settled
   (`NOTES.md`, "Blockchain: the validator agent"; `README.md`, "Your validator"): a Node program in `agent/`, outside
   the box, imported by nothing in `src/`; a judge by command (Claude Code's `claude -p` with no tools, no MCP server,

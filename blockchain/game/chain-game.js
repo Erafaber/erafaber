@@ -1,5 +1,5 @@
-// The game's programs on a chain of nodes (blockchain/game/README.md, "On the chain"): a genesis of chain version 3
-// (version 2 with Era version 3, whose box searches paths) whose seeds are the two programs of game.era (chain.game,
+// The game's programs on a chain of nodes (blockchain/game/README.md, "On the chain"): a genesis of chain version 4
+// (version 2 with Era version 4: the box searches paths, a program reads its fuel, the decimals) whose seeds are the two programs of game.era (chain.game,
 // the tick, and chain.land, whose setup, orders, crafts and weapons are calls of the lands), the version of the tick
 // that runs at every block put in force by a vote of all, then a block a run of the rule. Plain ES module, the same in
 // Node and in a browser; nothing of the game (sim/) is imported.
@@ -12,8 +12,9 @@ import { Node, MemoryStorage } from '../src/node.js';
 import { makeGenesis, signOrder, genesisHash, readBlock } from '../src/chain.js';
 import { canon } from '../src/canon.js';
 import { gameSeed, landSeed, programsOf, GAME_REACH, GAME_NAME, GAME_ERA, LAND_NAME } from './load.js';
-/** The version of the chain the game runs on: version 3, the first whose programs may call the box's path search. */
-export const GAME_CHAIN_VERSION = 3;
+/** The version of the chain the game runs on: version 4, the first whose programs may be of Era version 4 (the game's
+ * programs read fuel() and use the decimals; version 3 was the first with the box's path search). */
+export const GAME_CHAIN_VERSION = 4;
 
 export const GAME_CHAIN = 'erafaber-game-test';
 export const CHARTER = 'The charter of the game test chain: approve what is possible in reality.\n';

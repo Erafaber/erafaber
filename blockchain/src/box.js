@@ -34,9 +34,9 @@
 // never the reader's text or the line, which travel beside it. In version 2 the writes reach the
 // store only when the run ends ok; otherwise the store is left as it was.
 
-import { LIMITS, LIMITS_V2, LIMITS_V3 } from './limits.js';
+import { LIMITS, LIMITS_V2, LIMITS_V3, LIMITS_V4 } from './limits.js';
 import { ENDING, ENDING_NAMES, REASON, REASON_TEXT, REASON_V2, REASON_TEXT_V2 } from './codes.js';
-import { PRICES, PRICES_V2, PRICES_V3, PRICE_FACTOR } from './prices.js';
+import { PRICES, PRICES_V2, PRICES_V3, PRICES_V4, PRICE_FACTOR } from './prices.js';
 import { compileSource, CompileError } from './compile.js';
 import { readInput, writeResult, Stop, quote, Rec } from './values.js';
 import { execute } from './machine.js';
@@ -46,18 +46,20 @@ import { declare, Reach } from './reach.js';
 import { MemoryStore, isStore, isStoreData } from './store.js';
 import { World } from './state.js';
 
-export { LIMITS, LIMITS_V2, LIMITS_V3, ENDING, ENDING_NAMES, REASON, REASON_TEXT, REASON_V2, REASON_TEXT_V2, PRICES, PRICES_V2, PRICES_V3, PRICE_FACTOR, sha256, MemoryStore, Reach };
+export { LIMITS, LIMITS_V2, LIMITS_V3, LIMITS_V4, ENDING, ENDING_NAMES, REASON, REASON_TEXT, REASON_V2, REASON_TEXT_V2, PRICES, PRICES_V2, PRICES_V3, PRICES_V4, PRICE_FACTOR, sha256, MemoryStore, Reach };
 /** declareReach(data): a declaration of reach checked and made canonical, {ok, reach: {read, write, text, digest}} or {ok: false, text}. */
 export { declare as declareReach };
 
 /** The language versions of the box. A program is identified with its version. */
-export const VERSIONS = freeze([1, 2, 3]);
+export const VERSIONS = freeze([1, 2, 3, 4]);
 /** The newest version of the box: the language, the compiler, the prices and the limits together. */
-export const VERSION = 3;
+export const VERSION = 4;
 const HEADER = 'era 1 prices ' + PRICES.version + ' limits ' + LIMITS.version + '\n';
 const HEADER_V2 = 'era 2 prices ' + PRICES_V2.version + ' limits ' + LIMITS_V2.version + '\n';
 const HEADER_V3 = 'era 3 prices ' + PRICES_V3.version + ' limits ' + LIMITS_V3.version + '\n';
-const isVersion = (v) => v === 1 || v === 2 || v === 3;
+const HEADER_V4 = 'era 4 prices ' + PRICES_V4.version + ' limits ' + LIMITS_V4.version + '\n';
+const isVersion = (v) => v === 1 || v === 2 || v === 3 || v === 4;
+const VERSIONS_TEXT = 'the box has language versions 1, 2, 3 and 4';
 
 /** A compiled program. Only compile() makes one; its parts cannot be reached or forged. */
 export class Program {
@@ -129,9 +131,22 @@ function ended3(ending, reason, fuel, memory, result, text, line, writes = NO_WR
   });
 }
 
+/** The digest of an ending of version 4: as version 2's, under the header of version 4. */
+export function digestOf4(ending, reason, fuel, result, writes) {
+  return sha256(result + writesText(writes), HEADER_V4 + ending + '\n' + reason + '\n' + fuel + '\n');
+}
+
+function ended4(ending, reason, fuel, memory, result, text, line, writes = NO_WRITES) {
+  return freeze({
+    ending, name: ENDING_NAMES[ending], reason, fuel, memory, result,
+    digest: digestOf4(ending, reason, fuel, result, writes),
+    text: text || (reason ? REASON_TEXT_V2[reason] : ''), line: line || 0, writes,
+  });
+}
+
 /** Compiles a source text in language `version`: {ok: true, program} or {ok: false, ending, reason, text, line}. */
 export function compile(source, version = 1) {
-  if (!isVersion(version)) return freeze({ ok: false, ending: ENDING.refused, reason: REASON_V2.versionUnknown, text: 'the box has language versions 1, 2 and 3', line: 0 });
+  if (!isVersion(version)) return freeze({ ok: false, ending: ENDING.refused, reason: REASON_V2.versionUnknown, text: VERSIONS_TEXT, line: 0 });
   try {
     return freeze({ ok: true, program: new Program(compileSource(source, version), SECRET) });
   } catch (e) {
@@ -302,9 +317,9 @@ function runOnce(program, input, options) {
   const asked = o && o.version !== undefined ? o.version : undefined;
   const given = typeof program === 'string' ? null : Program.parts(program);
   const version = asked !== undefined ? asked : given !== null ? given.version : 1;
-  if (!isVersion(version)) return ended2(ENDING.refused, REASON_V2.versionUnknown, 0, 0, '', 'the box has language versions 1, 2 and 3');
+  if (!isVersion(version)) return ended2(ENDING.refused, REASON_V2.versionUnknown, 0, 0, '', VERSIONS_TEXT);
   if (given !== null && given.version !== version) return ended2(ENDING.refused, REASON_V2.versionUnknown, 0, 0, '', 'the program was compiled in version ' + given.version);
-  const end = version === 1 ? ended : version === 2 ? ended2 : ended3;
+  const end = version === 1 ? ended : version === 2 ? ended2 : version === 3 ? ended3 : ended4;
   if (!isBudget(fuelBudget, LIMITS.fuel) || !isBudget(memoryBudget, LIMITS.memory)) {
     return end(ENDING.refused, REASON.budget, 0, 0, '', 'a budget must be a whole number from 0 to the limit (fuel ' + LIMITS.fuel + ', memory ' + LIMITS.memory + ')');
   }

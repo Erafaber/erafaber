@@ -37,7 +37,9 @@ test:real` or `npm run verify` (the launching session runs them), and never the 
 and probe a doubted bound with one engine and one case (`--engines node`). A test file the
 builder's report says passed is not run again to see that it passes; run it only with a probe
 of your own (`chain-agent`: `agent.test.js` again, 15 s, the builder's result unchanged).
-For each problem give file and line, a concrete scenario, and the fix.
+A probe runs in the foreground and writes its output to a file you read once it returns; never
+`run_in_background` with a `sleep` to wait for it (`chain-era-v4`: a 50 s `sleep 50` poll on a
+background price probe). For each problem give file and line, a concrete scenario, and the fix.
 
 Severity: data loss, a takeover, a freeze or broken determinism is major (blocker if it makes
 the delivery unusable); hardening is minor. Skip style.

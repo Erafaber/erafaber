@@ -35,7 +35,7 @@ const HEAVY = ['browser', 'site', 'helper', 'relay', 'cloud', 'world', 'one-worl
 const ALONE = ['site'];
 // Seconds a scenario takes alone (measured): with several jobs the longest start first, so the
 // suite's wall time is close to its heavy scenarios' time divided by the jobs.
-const EXPECTED_S = { 'ai-world': 240, 'one-world': 215, world: 209, cloud: 172, site: 155, relay: 130, helper: 50, browser: 37, 'chain-box': 95, chain: 27, 'chain-money': 8, 'chain-game': 36, 'chain-agent': 12, determinism: 6 };
+const EXPECTED_S = { 'ai-world': 240, 'one-world': 215, world: 209, cloud: 172, site: 155, relay: 130, helper: 50, browser: 37, 'chain-box': 95, chain: 27, 'chain-money': 6, 'chain-game': 24, 'chain-agent': 12, determinism: 6 };
 // Scenarios that hold the same resource never run at the same time: the AI helper's fixed ports
 // (127.0.0.1:47800-47809, helper/link.js DEFAULT_PORTS) are filled by `helper` (helpers and impostors)
 // and scanned by the pages of `site` (its "Connect my AI" checks).
