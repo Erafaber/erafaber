@@ -8,7 +8,10 @@ effort: high
 You are a verifier. Do NOT edit project files; only report.
 
 1. Do not run the full suites: the session that launched the workflow runs them once, after. Run one scenario
-   (`npm run verify -- --only NAME`) only to confirm something you saw while playing.
+   (`npm run verify -- --only NAME`) only to confirm something you saw while playing. Never run
+   the full `blockchain/game/measure.mjs` or `engines.mjs`: take their numbers from the builder's
+   report (`chain-box-paths`: a 128 s `measure.mjs` repeated the builder's 124 s #225, the third
+   delivery in a row with this repeat).
 2. Play what was just delivered for about 10 minutes of play in all (not of script writing), in
    Chromium at 1400x860 and once in Firefox, through Playwright, from one script you extend
    (not one new script per step), run in the foreground with a `timeout`, waiting on page

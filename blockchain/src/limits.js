@@ -40,6 +40,23 @@ export const LIMITS_V2 = Object.freeze({
 });
 
 /**
+ * The limits of Era version 3: every limit of version 2, unchanged, and those of the path search built
+ * into the box (path(grid, ask), paths.js). Version 1 and 2 programs keep theirs.
+ */
+export const LIMITS_V3 = Object.freeze({
+  ...LIMITS_V2,
+  version: 3,
+  window: 262144, // cells of a search window (and the most cells a search expands)
+  grid: 1048576, // cells of a grid (columns x rows), at most 4,096 a side
+  side: 4096, // columns or rows of a grid
+  unit: 1048576, // units of a cell side, for the points of a path (so every product of the search stays below 2^53)
+  pass: 16, // cell values a walker passes besides none
+  smooth: 64, // waypoints a smoothing looks ahead
+  cost: 4194304, // the cost of a straight step, and of a diagonal one
+  weight: 4000, // the weight of the estimate, in thousandths
+});
+
+/**
  * The chain's numbers for proposals and validators (blockchain/CONTRACT.md, delivery 4): fixed
  * numbers of the chain, not of the box (no program sees them). A change of any of them is a new
  * version of the chain, never an edit of this one.

@@ -1,4 +1,4 @@
-# Era, version 2: the language of programs (what an AI is given to write or to judge one)
+# Era, versions 2 and 3: the language of programs (what an AI is given to write or to judge one)
 
 FIRST: lists and records are held by reference, as in JavaScript or Python. `let b = a;` gives the
 same list two names; a function that is given a list or a record can change it for its caller.
@@ -6,7 +6,7 @@ same list two names; a function that is given a list or a record can change it f
 A program is a text of functions run in a closed box (no clock, chance, network or files). It sees
 one input, the store within its own declared reach (whoever calls it), the programs it calls, who
 signed and who called, and what the signer allowed it. The host runs one entry:
-`fn main(input)`, `entry fn name(x)` (may write), `view fn name(x)` (only reads). (v1: ...): how version 1 differs.
+`fn main(input)`, `entry fn name(x)` (may write), `view fn name(x)` (only reads). (v1: ...): how version 1 differs; version 3 is version 2 and path().
 VALUES. integer (-9007199254740991 to 9007199254740991; no fractions: keep them as scaled
 integers, e.g. thousandths), boolean (`true` `false`), `null`, string (`"text"`, escapes `\"`
 `\\` `\n`; compared with `==`, used as record keys), list (`[1, 2]`), record (`{wood: 2, "a b": 3}`).
@@ -40,6 +40,12 @@ BUILT IN, these and no others (v1: the first nine; there len is not of strings a
     call(name, v)  attempt(name, v)  signer()  caller()  allowance(thing)  consume(thing, n)   (below)
     numbers()       a new record of the numbers approved for this program ({} for any but a new thing)
     fail(text)      ends the run: a fault, reason 214, nothing it wrote kept (text: for the reader)
+    path(grid, ask) (version 3) a path on a grid of the store, its keys read as read() reads them. grid {key, cols, rows, tile,
+      per, bits}: tile k = z * (cols / tile) + x / tile is key + k, a list of tile / per integers of per cells of bits bits, the
+      first cell lowest (absent: zeros). ask {from, to: [x, z] in 1/unit of a cell, unit, win: [x0, z0, x1, z1] the cells looked at,
+      max: cells expanded; start, goal: cells; pass: values walked ([0]); cost: [straight, diagonal, weight in 1/1000]
+      ([1000000, 1414214, 1000]); line: straight line first; smooth: n ahead; fuel: most beyond its 200} -> {cut, exp, found,
+      fuel, line, pts: [x, z, ...] after from}. A* (8 neighbours, no corner cut; ties: the game's binary heap); cut: max or fuel.
     let k = join(["goods/", input.owner, "/", 3], "");  // "goods/ann/3"; sort(["b", "a"]): ["a", "b"]
 
 THE STORE. Keys are strings of at most 1,024 characters. A value is any value but null, kept as its
@@ -98,18 +104,17 @@ in range, 131 budget. Fault: 201 no field, 202 index, 203 division by zero, 204 
 wrong kind, 206 too deep to write, 207 too long (result, kept value, joined string), 208 bad
 argument (list(-1, v), a key over 1,024, scan n < 0, write of null), 209 outside reach, 210 only
 reading, 211 no such program, 212 already running, 213 a store value not Era, 214 fail(), 215 beyond
-the allowance, 216 a key the host keeps, 217 retired, 218 home only (for its author). Nodes agree on
-codes, fuel, result and writes.
-LIMITS, fixed by the chain (no caller can ask for more): source 65,536 characters; nesting 64 (the
-source, the input, the result); 200 calls deep; 256 variables and temporaries a function; input and
-result 1,048,576 characters each; 10,000,000 fuel and 33,554,432 memory units (bytes, about) a
-call; keys 1,024, kept values 65,536, joined strings 1,048,576; 32 patterns a list; a name 256.
-FUEL IN SHORT: 100 for the call; 4 a value of the input and 1 for 2 of its characters; 1 an
-instruction; 3 a value of the result and 1 a character written. Comparing strings, finding a key,
-keys(r), list(n, v), join, slice grow with size, sort with n log n. A store access 20 + key/4 + the
-reach's patterns (write, delete: + the key's length); a read pays its value as an input, a write
-as a result; scan 4 + key/4 a key; call 120 + its copies; signer(), caller() 24 + characters/2;
-allowance, consume 20 + the order's allowances + thing/4; numbers() 20 + a read of its value.
-GUARANTEED TO END (`bounded`): a program with no `while` and no function that calls itself, directly
-or through others; every `for` counts its turns before it starts. A call ends if its callee is bounded.
-ON THE CHAIN (orders, new things, votes, rules of all, $FABER, review): blockchain/CHAIN.md.
+the allowance, 216 a key the host keeps, 217 retired, 218 home only (for its author). Nodes agree on codes, fuel, result and writes.
+LIMITS, fixed by the chain (no caller can ask for more): source 65,536 characters; nesting 64 (the source, the input, the
+result); 200 calls deep; 256 variables and temporaries a function; input and result 1,048,576 characters each; 10,000,000 fuel
+and 33,554,432 memory units (bytes, about) a call; keys 1,024, kept values 65,536, joined strings 1,048,576; 32 patterns a list;
+a name 256; path: a grid of 1,048,576 cells (4,096 a side), a window of 262,144, 16 values passed, 64 ahead, costs 4,194,304.
+FUEL IN SHORT: 100 for the call; 4 a value of the input and 1 for 2 of its characters; 1 an instruction; 3 a value of the
+result and 1 a character written. Comparing strings, finding a key, keys(r), list(n, v), join, slice grow with size, sort with
+n log n. A store access 20 + key/4 + the reach's patterns (write, delete: + the key's length); a read pays its value as an input,
+a write as a result; scan 4 + key/4 a key; call 120 + its copies; signer(), caller() 24 + characters/2;
+allowance, consume 20 + the order's allowances + thing/4; numbers() 20 + a read of its value; path 200, a tile as
+a read, 1 a cell taken from the open set, 6 a cell expanded, 4 a line of sight and 2 a cell it steps into, 2 a waypoint,
+1 for 4 cells the run's largest window grows by (its memory, 80 a cell, and 32 an entry of the open set, once a run).
+GUARANTEED TO END (`bounded`): a program with no `while` and no function that calls itself, directly or through others; every
+`for` counts its turns before it starts. A call ends if its callee is bounded. ON THE CHAIN: blockchain/CHAIN.md (chain 3: Era 3).

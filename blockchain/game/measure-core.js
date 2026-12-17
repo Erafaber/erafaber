@@ -80,7 +80,7 @@ export function pathCosts({ game, setup, pairs }) {
   const g = new GameWorld({ game });
   g.setup(setup);
   return pairs.map(([p, fx, fz, tx, tz]) => {
-    const r = g.view('path', { fx, fz, p, tx, tz });
+    const r = g.view('route', { fx, fz, p, tx, tz });
     return { fuel: r.fuel, ms: r.ms, exp: r.result ? r.result.exp : -1, points: r.result ? r.result.pts.length / 2 : 0, ending: r.ending };
   });
 }

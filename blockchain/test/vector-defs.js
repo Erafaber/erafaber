@@ -381,7 +381,8 @@ export function stateDefs(files) {
     { id: 'entries: in version 1, entry and view do not mark entries', source: 'view fn view(state) { return 0; }\nfn main(input) { return 0; }', expect: 'refused', reason: REASON.syntax },
     { id: 'version 1 keeps its names: fn read compiles', source: 'fn read(x) { return x; }\nfn main(input) { return read(1); }', expect: 'ok' },
     { id: 'version 2: read is a built-in, fn read is refused', source: 'fn read(x) { return x; }\nfn main(input) { return read(1); }', budget: v2(), expect: 'refused', reason: REASON.nameTaken },
-    { id: 'version 2: a language version the box does not have is refused', source: 'fn main(input) { return 0; }', budget: { version: 3 }, expect: 'refused', reason: REASON_V2.versionUnknown },
+    // asked version 3 until Era version 3 existed (delivery chain-box-paths): the same ending, fuel and digest for a version the box still does not have
+    { id: 'version 2: a language version the box does not have is refused', source: 'fn main(input) { return 0; }', budget: { version: 99 }, expect: 'refused', reason: REASON_V2.versionUnknown },
     { id: 'version 2: the same program and input as version 1, its own digest', source: 'fn main(input) { return [1, {b: 2, a: 3}]; }', budget: v2(), expect: 'ok' },
 
     // ---- who a program is dealing with, and the signer's allowances (delivery 3: the maintainer's decision)
@@ -412,5 +413,53 @@ export function stateDefs(files) {
     { id: 'sort: integers and strings together is a fault', source: 'fn main(input) { return sort([1, "1"]); }', budget: v2(), expect: 'fault', reason: REASON.wrongKind },
     { id: 'sort: a list of lists is a fault', source: 'fn main(input) { return sort([[1], [0]]); }', budget: v2(), expect: 'fault', reason: REASON.wrongKind },
     { id: 'sort: 10,000 integers', source: 'fn main(input) { let l = []; let x = 7; for i in range(0, 10000) { x = (x * 75 + 74) % 65537; push(l, x); } let s = sort(l); let ok = true; for i in range(1, len(s)) { if s[i - 1] > s[i] { ok = false; } } return [ok, s[0], s[9999], len(s)]; }', budget: v2(), expect: 'ok' },
+  ];
+}
+
+// ---------------------------------------------------------------- Era version 3: the path search built into the box
+
+import { gridStore } from './price-cases.js';
+
+/** A grid of 32 x 32 cells, tiles of 16 (8 cells an integer, 5 bits a cell), as Era writes it. */
+const G32 = '{key: "g/", cols: 32, rows: 32, tile: 16, per: 8, bits: 5}';
+const g32 = (cell, all = false) => gridStore({ cols: 32, rows: 32, tile: 16, per: 8, bits: 5, cell, all });
+/** A wall on column 16 with a gap at row 20 (value 1), a gate of walker 3 (value 5) at row 4. */
+const wall = (x, z) => (x !== 16 ? 0 : z === 20 ? 0 : z === 4 ? 5 : 1);
+const ringAround = (cx, cz) => (x, z) => (Math.max(Math.abs(x - cx), Math.abs(z - cz)) === 2 ? 1 : 0);
+const v3 = (store, extra = {}) => ({ version: 3, store, reach: { read: ['g/*'] }, ...extra });
+const ask = (fields) => 'fn main(input) { return path(' + G32 + ', {' + fields + '}); }';
+
+export function pathDefs() {
+  return [
+    { id: 'path: an open field, the straight line holds', source: ask('from: [15, 15], to: [615, 405], unit: 20, win: [0, 0, 31, 31], max: 1000, line: true'), budget: v3({}), expect: 'ok' },
+    { id: 'path: round a wall through its gap, smoothed 12 ahead', source: ask('from: [110, 210], to: [510, 210], unit: 20, win: [0, 0, 31, 31], max: 1000, line: true, smooth: 12'), budget: v3(g32(wall)), expect: 'ok' },
+    { id: 'path: round a wall, not smoothed (every cell centre)', source: ask('from: [110, 210], to: [510, 210], unit: 20, win: [0, 0, 31, 31], max: 1000'), budget: v3(g32(wall)), expect: 'ok' },
+    { id: 'path: through the gate its walker passes (pass [0, 5])', source: ask('from: [290, 90], to: [370, 90], unit: 20, win: [0, 0, 31, 31], max: 1000, pass: [0, 5], line: true'), budget: v3(g32(wall)), expect: 'ok' },
+    { id: 'path: the same gate shut to another walker: round by the gap', source: ask('from: [290, 90], to: [370, 90], unit: 20, win: [0, 0, 31, 31], max: 1000, pass: [0, 6], line: true, smooth: 12'), budget: v3(g32(wall)), expect: 'ok' },
+    { id: 'path: the goal walled off: every cell of the window expanded, the path to the nearest', source: ask('from: [30, 30], to: [500, 500], unit: 20, win: [0, 0, 31, 31], max: 2000'), budget: v3(g32(ringAround(25, 25))), expect: 'ok' },
+    { id: 'path: cut at its most cells (max 10)', source: ask('from: [30, 30], to: [500, 500], unit: 20, win: [0, 0, 31, 31], max: 10'), budget: v3(g32(ringAround(25, 25))), expect: 'ok' },
+    { id: 'path: cut at its own fuel (fuel 150)', source: ask('from: [30, 30], to: [500, 500], unit: 20, win: [0, 0, 31, 31], max: 2000, fuel: 150'), budget: v3(g32(ringAround(25, 25))), expect: 'ok' },
+    { id: 'path: its own fuel 0, nothing paid beyond its fixed price', source: ask('from: [30, 30], to: [500, 500], unit: 20, win: [0, 0, 31, 31], max: 2000, fuel: 0, line: true'), budget: v3({}), expect: 'ok' },
+    { id: 'path: the run out of fuel in the middle of a search', source: ask('from: [30, 30], to: [500, 500], unit: 20, win: [0, 0, 31, 31], max: 2000'), budget: v3(g32(ringAround(25, 25)), { fuel: 3000 }), expect: 'out of fuel' },
+    { id: 'path: the run out of memory (the window)', source: ask('from: [30, 30], to: [500, 500], unit: 20, win: [0, 0, 31, 31], max: 2000'), budget: v3({}, { memory: 50000 }), expect: 'out of memory' },
+    { id: 'path: a search by cost alone (weight 0), the window a part of the grid', source: ask('cost: [1000, 1414, 0], from: [30, 30], to: [610, 30], unit: 20, win: [0, 0, 31, 12], max: 2000'), budget: v3(g32(wall)), expect: 'ok' },
+    { id: 'path: start and goal cells given, beside from and to', source: ask('from: [30, 30], to: [610, 610], start: [2, 2], goal: [28, 28], unit: 20, win: [0, 0, 31, 31], max: 2000, smooth: 4'), budget: v3(g32(wall)), expect: 'ok' },
+    { id: 'path: the run\'s own write of a tile is what it searches', source: 'fn main(input) { write("g/40", [1, 1]); write("g/42", [1, 1]); return path(' + G32 + ', {from: [30, 410], to: [610, 410], unit: 20, win: [0, 0, 31, 31], max: 1000, line: true}); }', budget: { version: 3, reach: { write: ['g/*'] } }, expect: 'ok' },
+    { id: 'path: a key a cell (tile 1, per 1, bits 1)', source: 'fn main(input) { return path({key: "c/", cols: 8, rows: 8, tile: 1, per: 1, bits: 1}, {from: [1, 1], to: [15, 1], unit: 2, win: [0, 0, 7, 7], max: 64, smooth: 8}); }', budget: { version: 3, store: gridStore({ key: 'c/', cols: 8, rows: 8, tile: 1, per: 1, bits: 1, cell: (x, z) => (x === 4 && z < 6 ? 1 : 0) }), reach: { read: ['c/*'] } }, expect: 'ok' },
+    { id: 'path: a tile not of its shape is a fault (208)', source: ask('from: [30, 30], to: [610, 30], unit: 20, win: [0, 0, 31, 31], max: 100'), budget: v3({ 'g/0': '[1, 2, 3]' }), expect: 'fault', reason: REASON.badArgument },
+    { id: 'path: a cell value above its bits is a fault (208)', source: ask('from: [30, 30], to: [610, 30], unit: 20, win: [0, 0, 31, 31], max: 100'), budget: v3({ 'g/0': '[1099511627776, 0]' }), expect: 'fault', reason: REASON.badArgument },
+    { id: 'path: a tile outside the declared reach is a fault (209)', source: ask('from: [30, 30], to: [610, 30], unit: 20, win: [0, 0, 31, 31], max: 100'), budget: { version: 3, reach: { read: ['h/*'] } }, expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'path: a tile the host keeps for itself is a fault (216)', source: 'fn main(input) { return path({key: "~g/", cols: 8, rows: 8, tile: 8, per: 8, bits: 5}, {from: [1, 1], to: [15, 1], unit: 2, win: [0, 0, 7, 7], max: 64}); }', budget: { version: 3, reach: { read: ['*'] }, hidden: '~' }, expect: 'fault', reason: REASON_V2.hiddenKey },
+    { id: 'path: the grid is a record (205)', source: 'fn main(input) { return path([1], {from: [1, 1], to: [1, 1], unit: 2, win: [0, 0, 0, 0], max: 0}); }', budget: v3({}), expect: 'fault', reason: REASON.wrongKind },
+    { id: 'path: a field the question does not have (208)', source: ask('from: [30, 30], to: [610, 30], unit: 20, win: [0, 0, 31, 31], max: 100, maxx: 1'), budget: v3({}), expect: 'fault', reason: REASON.badArgument },
+    { id: 'path: a window outside the grid (208)', source: ask('from: [30, 30], to: [610, 30], unit: 20, win: [0, 0, 32, 31], max: 100'), budget: v3({}), expect: 'fault', reason: REASON.badArgument },
+    { id: 'path: a point outside the grid (208)', source: ask('from: [30, 30], to: [640, 30], unit: 20, win: [0, 0, 31, 31], max: 100'), budget: v3({}), expect: 'fault', reason: REASON.badArgument },
+    { id: 'path: the start outside the window (208)', source: ask('from: [30, 30], to: [610, 30], unit: 20, win: [5, 0, 31, 31], max: 100'), budget: v3({}), expect: 'fault', reason: REASON.badArgument },
+    { id: 'path: a tile that does not divide the columns (208)', source: 'fn main(input) { return path({key: "g/", cols: 30, rows: 8, tile: 16, per: 8, bits: 5}, {from: [1, 1], to: [1, 1], unit: 2, win: [0, 0, 0, 0], max: 0}); }', budget: v3({}), expect: 'fault', reason: REASON.badArgument },
+    { id: 'path: from is a list of two integers (205)', source: ask('from: [30], to: [610, 30], unit: 20, win: [0, 0, 31, 31], max: 100'), budget: v3({}), expect: 'fault', reason: REASON.wrongKind },
+    { id: 'path: version 2 has no path (106)', source: ask('from: [30, 30], to: [610, 30], unit: 20, win: [0, 0, 31, 31], max: 100'), budget: { version: 2, reach: { read: ['g/*'] } }, expect: 'refused', reason: REASON.unknownName },
+    { id: 'path: version 3 keeps the programs of version 2 (the same result and fuel, its own digest)', source: 'fn main(input) { let l = [3, 1, 2]; return [sort(l), join(["a", 1], "-")]; }', budget: { version: 3 }, expect: 'ok' },
+    { id: 'path: cut at its own fuel in the middle of the search (fuel 1500): the best path so far', source: ask('from: [30, 30], to: [500, 500], unit: 20, win: [0, 0, 31, 31], max: 2000, fuel: 1500, smooth: 12'), budget: v3(g32(ringAround(25, 25))), expect: 'ok' },
+    { id: 'path: a program of version 3 may not name a function path (107)', source: 'fn path(a, b) { return 0; }\nfn main(input) { return path(1, 2); }', budget: { version: 3 }, expect: 'refused', reason: REASON.nameTaken },
   ];
 }

@@ -15,6 +15,7 @@ import { Rec, find, Stop, newArray, readInput, writeResult } from './values.js';
 import { resolve, holds, holdsPrefix, resolveWork, filledChars, startsWith, EMPTY_SET } from './reach.js';
 import { Overlay } from './store.js';
 import { isArray, sliceText, joinParts, charCodeAt } from './capture.js';
+import { pathSearch } from './paths.js';
 
 const L2 = LIMITS_V2;
 // what follows the host's prefix in `past` (World): L2.key times U+FFFF, made once with the captured
@@ -89,6 +90,8 @@ export class World {
   // what enter() and unwind() give the machine
   calleeParts = null; calleeFn = 0; calleeInput = null; unwound = null;
   tName = ''; tVersion = 0; tEntry = '';
+  // Era version 3, path(): the largest window and open set this run's searches used (their memory is charged once)
+  pathCells = 0; pathHeap = 0;
 
   /**
    * store: the store (the interface of store.js); table(name, version) -> {parts, reach, owner}
@@ -174,6 +177,35 @@ export class World {
     if (text === undefined || text === null) return null;
     return this.parse(text, false);
   }
+
+  /**
+   * A read for a built-in that spends within a budget of its own (path, Era version 3): read() as get()
+   * does it, at get()'s prices, but each charge through pay(units), which charges or answers false; on
+   * false nothing more is done and the read gives undefined. The value, or null when the key is not there.
+   */
+  readPaid(key, pay) {
+    const rs = this.read, ov = this.overlay;
+    if (!pay(P.store + keyFuel(key.length) + reachFuel(rs.n, rs.chars) + lookupFuel(ov.k.length, key.length))) return undefined;
+    this.visible(key, 'read');
+    if (!holds(rs, key)) throw fault(REASON.outsideReach, "read of '" + shown(key) + "' is outside the declared reach");
+    const i = find(ov.k, key);
+    const ours = i >= 0, text = ours ? ov.v[i] : this.store.get(key);
+    if (text === undefined || text === null) return null;
+    if (!ours && (typeof text !== 'string' || text.length > L2.value)) throw fault(REASON.storeValue, 'a value in the store is not an Era value');
+    const first = text.length >> P.inputShift;
+    if (!pay(first)) return undefined;
+    let r;
+    try { r = readInput(text, false); } catch (e) {
+      if (e instanceof Stop) throw fault(REASON.storeValue, 'a value in the store is not an Era value: ' + e.text);
+      throw e;
+    }
+    if (!pay(r.fuel - first)) return undefined;
+    this.alloc(r.memory);
+    return readInput(text, true).value;
+  }
+
+  /** path(grid, ask): a path searched on a grid of the store (paths.js). */
+  path(grid, ask) { return pathSearch(this, grid, ask); }
 
   /** Puts key's new value text (null: deleted) into the overlay. */
   set(key, text) {

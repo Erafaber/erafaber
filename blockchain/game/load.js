@@ -23,24 +23,27 @@ export const MOVE_NAME = 'move';
 const HIDDEN = '~';
 const SEED = 'chain';
 
+/** The language versions of the programs: game.era calls the path search built into the box (Era version 3); move.era is of version 2. */
+export const GAME_ERA = 3;
+export const MOVE_ERA = 2;
 /** The programs as a genesis lists them (registry.js seed shape): {era, name, reach, source}. */
-export const gameSeed = (source) => ({ era: 2, name: GAME_NAME, reach: GAME_REACH, source });
-export const moveSeed = (source) => ({ era: 2, name: MOVE_NAME, reach: MOVE_REACH, source });
+export const gameSeed = (source) => ({ era: GAME_ERA, name: GAME_NAME, reach: GAME_REACH, source });
+export const moveSeed = (source) => ({ era: MOVE_ERA, name: MOVE_NAME, reach: MOVE_REACH, source });
 
 export class GameWorld {
   #state = new StateStore();
   #game; #move; #table; #share;
   constructor({ game, move = null, share = RULES.share } = {}) {
-    const c = compile(game, 2);
+    const c = compile(game, GAME_ERA);
     if (!c.ok) throw new Error(`game.era is refused: ${c.reason} ${c.text} (line ${c.line})`);
     this.#game = c.program;
     if (move !== null) {
-      const m = compile(move, 2);
+      const m = compile(move, MOVE_ERA);
       if (!m.ok) throw new Error(`move.era is refused: ${m.reason} ${m.text} (line ${m.line})`);
       this.#move = m.program;
     }
-    this.#table = { ['chain.' + GAME_NAME]: { source: game, reach: GAME_REACH, owner: SEED } };
-    if (move !== null) this.#table['chain.' + MOVE_NAME] = { source: move, reach: MOVE_REACH, owner: SEED };
+    this.#table = { ['chain.' + GAME_NAME]: { source: game, reach: GAME_REACH, owner: SEED, era: GAME_ERA } };
+    if (move !== null) this.#table['chain.' + MOVE_NAME] = { source: move, reach: MOVE_REACH, owner: SEED, era: MOVE_ERA };
     this.#share = share;
   }
   get state() { return this.#state; }
@@ -49,7 +52,7 @@ export class GameWorld {
   #run(program, name, reach, entry, input, who, fuel) {
     const t0 = performance.now();
     const r = run(program, canon(input), {
-      version: 2, fuel, memory: LIMITS_V2.memory,
+      version: program.version, fuel, memory: LIMITS_V2.memory,
       store: { get: (k) => this.#state.get(k), scan: (p, a, n, b) => this.#state.scan(p, a, n, b) },
       reach, programs: this.#table, signer: who, caller: who, owner: SEED, name: 'chain.' + name, entry, hidden: HIDDEN,
     });

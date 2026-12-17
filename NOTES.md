@@ -4012,3 +4012,86 @@ Decisions:
 
 Not done (the task): crafting, gathering, needs, building, the market (the later parts of delivery 7); a path search in the box
 and partial writes are proposals for later deliveries; nothing of `sim/`, `client/`, `server/`, `helper/`, `cloud/` changed.
+
+## Blockchain: a path search built into the box (`blockchain/src/paths.js`, `box.js`, `compile.js`, `machine.js`, `state.js`, `limits.js`, `prices.js`, `chain.js`, `registry.js`, `blockchain/game/`; delivery `chain-box-paths`, 2026-12-16)
+
+- **Versions.** Era version 3 is version 2 and one built-in, `path(grid, ask)` (opcode PATH 86, `BUILTINS_V3`; `LIMITS_V3`,
+  `PRICES_V3`: every limit and price of version 2 unchanged; digest header `era 3 prices 3 limits 3`). A version 1 or 2 program
+  compiles and runs as before (`path` is an unknown name there, 106; a function of that name stays allowed in version 2). Chain
+  version 3 is version 2 whose genesis says `era: 3` and whose programs may be of Era 2 or 3 (`registry.js` `erasOf`,
+  `Registry(state, eras)`, `seedsShape(seeds, eras)`; judge and rules read `registry.eras`); chains 1 and 2 keep `[2]`, so an
+  Era 3 install there is refused 306. Every run the chain makes passes the program's own version (`f.program.version`), which
+  for chains 1 and 2 is always 2: every recorded head is unchanged (engines.mjs, the three engines). Two tests of earlier
+  deliveries named the versions and follow them: `state.test.js` VERSIONS [1, 2, 3]; the vector "version 2: a language
+  version the box does not have is refused" asked version 3 and now asks 99 (`state.json` and `vector-defs.js`, the same
+  ending, fuel and digest; `vectors.test.js`).
+- **The grid is a value of the store**, within the program's read reach, not a value the program passes: the walk grid is
+  147,456 cells in 3,072 keys and a search reads a few dozen of them; passing it would mean reading every key into the run
+  first (3,072 reads a run). Layout: `{key, cols, rows, tile, per, bits}`, a tile `tile` cells of one row under `key` + k
+  (k = z * cols / tile + x / tile), a list of tile / per integers, per cells of bits bits each, the first cell the lowest digit
+  (the game's own tiles: 48, 8, 5); an absent key is a tile of zeros (sparse grids cost nothing); a tile of another shape or a
+  digit at or above 2^(per x bits) is a fault 208 naming the key. Tiles are read through the World as `read()` reads (reach,
+  hidden keys, the run's own writes, the same price), cached for the call only (the store may change between calls).
+- **One built-in, not two**: the straight line first (`line`) and the smoothing (`smooth`: look ahead n, the game's 12) are
+  options of the search. Measured on the Era search, every line of sight done twice: lines were 10.4 % of a run's fuel in
+  `start`, 18.3 % in `busy`, 1.2 % in `guard-raid`, 0.4 % in `gate`, a quarter to a half of the path work; once the search
+  was built in, lines left in Era would have been most of it. A program that wants a line of sight alone asks `max: 0, line:
+  true`. Lines look only inside the window (a cell outside it is not walkable), so the call reads a bounded set of tiles; the
+  game's look at the whole grid, the same unless a unit stands more than 24 cells from its nearest free cell.
+- **Ties: the game's heap, not a total order (a deviation from the task).** The task asked for a total order of ties in the
+  open set. Measured: (f, push order), (f, reverse push order) and (f, cell in row order) each give the game's results on five
+  of the six fixtures and leave `start` at tick 175 (u526 by 0.68, u551 by 0.45 of a unit, the bound 0.01): at tick 151 two of
+  its settlers go round an obstacle north or south at exactly equal cost (equal in the game's floats too), and the game's binary
+  heap decides. So the open set is that heap with its steps fixed in `paths.js` (push: up while the parent's f is larger; pop:
+  the last to the top, down to the smaller child, the right one only when strictly smaller, while it is smaller): a function of
+  the pushes alone, integers only, the same in every engine, and written again in `paths.test.js`'s reference. With it the
+  box's paths are the Era search's on every tick of the six fixtures (compared tick by tick against the earlier game.era), so
+  there is no difference of tie-breaking to list against the Era search; f = 1000 g + weight h, h octile in the same costs.
+- **Price** (`PRICES_V3`, measured with the price test's own `perUnit` in Node: ordinary 13.5 ns a unit): a call 200 (checks,
+  the answer); a tile as `read()`; 1 a cell taken from the open set; 6 a cell expanded (eight neighbours, up to three cells
+  looked at each, a push each); 4 a line of sight and 2 a cell it steps into; 2 a waypoint; 1 for 4 cells the run's largest
+  window grows by. First set at 300 / 2 / 10 (worst 1.97 times the ordinary unit), lowered once to these (worst 2.89 times:
+  the goal walled off on the largest window with every tile present), within the factor 10 with room for the browsers
+  (engines.mjs: the price test holds in Chromium and Firefox). The adversarial grids (`price-cases.js` WORST_V3): the goal
+  walled off on a window of 262,144 (no tile, every tile, weight 0), a maze of 512 x 256 smoothed 64 ahead, an open field
+  smoothed with every line clear, the straight line across the largest window, a key a cell, whole rows of 512 large integers
+  a key, the smallest call, the largest question. Every charge goes through one `pay()` before its work: the call's own
+  `ask.fuel` (the most beyond its fixed price) cuts the search (best path so far, `cut: true`) where a step would pass it; the
+  waypoints of the longest path possible so far are held in reserve during the search, so returning them is always paid; the
+  run's fuel ends it out of fuel like any work. `fuel` in the answer is what the call charged (fixed price, tiles included).
+- **Memory, bounded and stated.** The window's buffers (cost, parent, two marks, the cell's code and its tile: 37 bytes a
+  cell) and the open set (12 bytes an entry) are module-level typed arrays kept between calls and grown by doubling, marked by
+  a search number so that nothing is cleared between searches; the window is at most 262,144 cells (9.7 MB of host memory) and
+  the open set at most 1 + 8 times the cells expanded, which the memory budget bounds (32 units an entry: about one million
+  entries, 24 MB with the doubling). A run is charged 80 units a cell of its largest window and 32 an entry of its largest open
+  set, once (the World keeps both high-water marks): a run of many searches does not pay a window again, as the Era search kept
+  its arrays a run.
+- **game.era on Era version 3.** `findPath` keeps the Era work around the search (the nearest free point of the start and of
+  a blocked goal, the window of nav.margin cells) and calls `path` with the game's costs, `pass: [0, 2 + p]`, `smooth: 12`,
+  `line` when the goal is free, `max` nav.cap and `fuel` what the run's path work has left; a search the box cannot begin
+  (`pts: []`) sends the unit to its nearest free point, as before. The game counts the cell a search stops at: `exp + 1` when
+  cut at max. The view `path` is renamed `route` (`path` is a built-in name in version 3; `move.era`, `measure-core.js` and
+  the tests follow). Since the box reads the walk grid from the store, a tile a destroyed part changed is written at the next
+  `paths` of the run (`w.tdl`), counted when it changes, and a part destroyed counts its tiles written twice (itemMax; the
+  setup floor of `gate` 399,598 -> 406,598, the others unchanged). The Era side's tile reads during paths are paid from the
+  path work, and a ring of nearestFree holds room for every tile it may read. Stated bounds restated (`numbers.mjs` ERA):
+  searchFuel 25,000 -> 2,000 (the Era work around a search), callFuel 400 (a bound of the box's fixed price), cellFuel,
+  stepFuel and allocFuel removed (the box's search is paid by what it charges); `numbers.json` regenerated.
+- **Tests.** `paths.test.js` (new, under a second): 300 generated grids (tiles of 1 to 16, 1 to 8 cells an integer, 2 to 5
+  bits, gates, windows, weights 0 to 2,500, lines, smoothing 1 to 64) against a plain search written there (the same waypoints,
+  cells expanded, found and cut; and the least cost, by Dijkstra, when the weight is at most 1,000); run again identical; out
+  of fuel half way, nothing written; `ask.fuel` bounds the call; a window's memory charged once a run, out of memory below it;
+  nine shapes refused with their texts; versions 1 and 2 have no path; chain 2 refuses an Era 3 seed and install (306), chain
+  3 runs three searches on three nodes that agree. 30 vectors in `paths.json` (run in the three engines by engines.mjs and the
+  chain-box scenario). `game.test.js` (the liveness tests unchanged in what they assert): START_WORST_FUEL 2,800,000 ->
+  240,000 (measured 164,804 to 169,999); the check that the costliest searches were among the view's requests asked for one of
+  more than 1,000,000 fuel and now asks for one that reached nav.cap cells (the box's costliest is 156,330); the recorded
+  battle on three nodes runs on chain version 3. The price test grows by 10 cases (about 6 s of the suite).
+- **The measurement again** (`MEASURE.md`, one full run): paths at least 4.6 % / 4.0 % of the fuel of moving units (before 41 /
+  39 %); the worst blocks of the replays 81,323 to 248,345 (before 440,063 to 4,330,083); the share that gives the game's
+  results a tick a block 1,000,000 (500,000 for all but `busy`; before 10,000,000); a search of the start's settlers 1,766 fuel
+  and 23.7 microseconds (6 times the game's JavaScript; quick experiment, Node); by the limits one block a second of 10 ticks
+  holds today's game in the three engines and the costliest orders in Node and Chromium. The verdict, restated: the
+  WebAssembly engine is no longer needed for movement and combat in Node and Chromium; reading and writing the units (24 % of a
+  block of 30 settlers a land) and the units' own tick are now the largest costs. `measure.mjs` gained the shares 250,000 and
+  350,000 (a share below a world's floor printed "refused at setup") and the paths-twice experiment as a tool.

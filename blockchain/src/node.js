@@ -160,7 +160,7 @@ export class Node {
     this.#crypto = o.crypto || ed25519;
     this.#signer = o.signer || null;
     this.#storage = o.storage || null;
-    this.#registry = new Registry(this.#state);
+    this.#registry = new Registry(this.#state, this.#params.eras);
     // block 0: the seed programs of the genesis, owned by the chain (version 2: and its charter)
     this.#state.apply(this.#registry.seedWrites(o.genesis.seeds, this.#params.faber));
     if (this.#params.rules) this.#state.apply(genesisWrites(o.genesis));
@@ -432,7 +432,7 @@ export class Node {
     if (f.reason !== undefined) return { ending: ENDING.refused, reason: f.reason, result: '', text: reasonText(f.reason) };
     if (!f.program.views.includes(entry)) return { ending: ENDING.refused, reason: REASON_V2.noEntry, result: '', text: 'not a reading entry of the program' };
     return run(f.program, input, {
-      version: CHAIN.era, fuel: CHAIN.callFuel, memory: CHAIN.callMemory,
+      version: f.program.version, fuel: CHAIN.callFuel, memory: CHAIN.callMemory,
       store: { get: (k) => this.#state.get(k), scan: (p, a, n, b) => this.#state.scan(p, a, n, b) },
       reach: f.reach, programs: this.#registry.resolver(caller), signer: caller, caller, owner: f.owner, name: f.as, entry, hidden: HIDDEN, numbers: f.numbers,
     });
@@ -469,7 +469,7 @@ export class Node {
       const s = parseCanon(text);
       if (s === null || !hasFields(s, ['chain', 'hash', 'height', 'pairs', 'state']) || s.chain !== this.#genesisHash || !isHash(s.hash)) throw new Error('the snapshot is damaged or of another chain');
       this.#state = StateStore.fromPairs(s.pairs);
-      this.#registry = new Registry(this.#state);
+      this.#registry = new Registry(this.#state, this.#params.eras);
       const digest = this.#state.digest();
       if (digest !== s.state) throw new Error('the snapshot\'s state does not give its state digest');
       this.#head = { height: s.height, hash: s.hash, state: digest };

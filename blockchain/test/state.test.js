@@ -33,7 +33,7 @@ test('version 1 is untouched: its results have no writes, its limits and prices 
   assert.deepEqual(Object.keys(r).sort(), ['digest', 'ending', 'fuel', 'line', 'memory', 'name', 'reason', 'result', 'text']);
   assert.equal(r.digest, digestOf(r.ending, r.reason, r.fuel, r.result));
   assert.equal(compile('fn main(input) { return 0; }').program.version, 1);
-  assert.deepEqual(VERSIONS, [1, 2]);
+  assert.deepEqual(VERSIONS, [1, 2, 3]); // version 3 (delivery chain-box-paths): version 2 and the path search
   assert.equal(LIMITS.version, 1); assert.equal(LIMITS_V2.version, 2);
   for (const k of Object.keys(LIMITS)) if (k !== 'version') assert.equal(LIMITS_V2[k], LIMITS[k], k);
   assert.equal(PRICES.version, 1); assert.equal(PRICES_V2.version, 2);

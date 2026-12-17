@@ -102,7 +102,7 @@
 import { run, digestOf2, LIMITS_V2, ENDING, REASON_TEXT_V2 } from './box.js';
 import { canon, parseCanon, hasFields, isRecord } from './canon.js';
 import { hash, isParticipant, isHash, isSignature } from './crypto.js';
-import { Registry, KEY, CHAIN_REASON, CHAIN_REASON_TEXT, HIDDEN, installFuel, parseName, seedsShape, isLocalName } from './registry.js';
+import { Registry, KEY, CHAIN_REASON, CHAIN_REASON_TEXT, HIDDEN, installFuel, parseName, seedsShape, isLocalName, erasOf } from './registry.js';
 import { JUDGE, RULES, REVIEW, UPGRADE } from './limits.js';
 import { changeShape } from './upgrade.js';
 import { JUDGE_FUEL, enrol, delegate, revoke, propose, vote, replace, deposit, withdraw, delegateOf } from './judge.js';
@@ -112,9 +112,10 @@ import { review, cancel, voteAny } from './review.js';
 
 /** The fixed constants of the chain. A change of any of them is a new version of the chain. */
 export const CHAIN = Object.freeze({
-  version: 2, // the newest version; a genesis names the one its chain runs (versions)
-  versions: Object.freeze([1, 2]),
-  era: 2,
+  version: 3, // the newest version; a genesis names the one its chain runs (versions)
+  versions: Object.freeze([1, 2, 3]),
+  era: 2, // the language version a genesis of chain version 1 or 2 names
+  era3: 3, // and one of version 3 (version 2 with Era version 3: the path search built into the box; registry.js erasOf)
   blockFuel: 20000000, // the fuel of one block: two calls at the call's limit, about 0.3 to 0.6 s of ordinary work
   orderFuel: 1000, // every order: its signature, its sequence, its receipt
   orderShift: 2, // and its canonical text, a unit for 4 characters (read, hashed, checked, kept): so a block's size is bounded by its fuel
@@ -158,7 +159,7 @@ export const reasonText = (r) => CHAIN_REASON_TEXT[r] || REASON_TEXT_V2[r] || ''
  * with the seed FABER (faber.js: the currency), which grants nothing (opts.grants is refused).
  */
 export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.day, charter = null, grants = null, blockFuel = CHAIN.blockFuel, ruleFuel = RULES.fuel, ruleShare = RULES.share } = {}) {
-  const why = seedsShape(seeds);
+  const why = seedsShape(seeds, erasOf(chain));
   if (why) throw new Error('the genesis: ' + why);
   if (grants !== null) throw new Error('the genesis: a genesis grants nothing: proposals are free while the World is young');
   const fuelGiven = blockFuel !== CHAIN.blockFuel || ruleFuel !== RULES.fuel || ruleShare !== RULES.share;
@@ -172,24 +173,26 @@ export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.d
   // the fuel of a block, of the rules that run at every block and of each one (delivery 7: what the game needs) are
   // written only when one of them is not the chain's constant, so every genesis made before keeps its text and hash
   const fuel = fuelGiven ? { ruleFuel, ruleShare } : {};
-  const g = Object.freeze({ author, blockFuel, chain, charter, day, era: CHAIN.era, name, ...fuel, seeds: Object.freeze([...seeds]) });
+  const g = Object.freeze({ author, blockFuel, chain, charter, day, era: eraOf(chain), name, ...fuel, seeds: Object.freeze([...seeds]) });
   const bad = genesisShape(g);
   if (bad) throw new Error('the genesis: ' + bad);
   return g;
 }
+/** The language version the genesis of a chain of `version` names (version 3: Era version 3, the path search). */
+const eraOf = (version) => (version >= 3 ? CHAIN.era3 : CHAIN.era);
 /** Is g a genesis this version of the chain runs? '' when it is, else why not. */
 export function genesisShape(g) {
-  const v2 = isRecord(g) && g.chain === 2;
+  const v2 = isRecord(g) && (g.chain === 2 || g.chain === 3);
   const fields = v2 ? ['author', 'blockFuel', 'chain', 'charter', 'day', 'era', 'name', 'seeds'] : ['author', 'blockFuel', 'chain', 'era', 'name', 'seeds'];
   if (!isRecord(g) || !hasFields(g, fields, v2 ? ['ruleFuel', 'ruleShare'] : [])) return 'a genesis has ' + fields.join(', ');
-  if (!CHAIN.versions.includes(g.chain) || g.era !== CHAIN.era || (!v2 && g.blockFuel !== CHAIN.blockFuel) || !isParticipant(g.author) || typeof g.name !== 'string') return 'a genesis of another version of the chain';
+  if (!CHAIN.versions.includes(g.chain) || g.era !== eraOf(g.chain) || (!v2 && g.blockFuel !== CHAIN.blockFuel) || !isParticipant(g.author) || typeof g.name !== 'string') return 'a genesis of another version of the chain';
   if (v2) {
     if (typeof g.day !== 'number' || g.day % 1 !== 0 || g.day < 1 || g.day > RULES.maxDay) return 'a genesis\'s day is a whole number of blocks from 1 to ' + RULES.maxDay;
     if (!isCharterText(g.charter)) return 'a genesis\'s charter is a text of 1 to ' + RULES.charter + ' characters, with no control character but newline and tab';
     const why = fuelShape(g);
     if (why) return why;
   }
-  return seedsShape(g.seeds) || faberShape(g);
+  return seedsShape(g.seeds, erasOf(g.chain)) || faberShape(g);
 }
 /** The largest fuel of a block a genesis may name (CHAIN.blockFuel is the smallest). */
 export const MAX_BLOCK_FUEL = 2147483647;
@@ -224,6 +227,7 @@ export function chainParams(g) {
     orderFuel: v2 ? g.blockFuel - (g.ruleFuel === undefined ? RULES.fuel : g.ruleFuel) : g.blockFuel,
     share: g.ruleShare === undefined ? RULES.share : g.ruleShare, // each rule that runs at every block (genesis parameter, delivery 7)
     faber: hasFaber(g), // the currency (faber.js)
+    eras: erasOf(g.chain), // the language versions its programs may be written in (version 3: Era version 3 too)
   });
 }
 /** The params of a chain of version 1 (runOrder given no params). */
@@ -527,7 +531,7 @@ function runOne(state, registry, o, ctx) {
   if (f.reason !== undefined) r = refusedRun(f.reason);
   else {
     r = run(f.program, o.input, {
-      version: CHAIN.era, fuel: CHAIN.callFuel, memory: CHAIN.callMemory,
+      version: f.program.version, fuel: CHAIN.callFuel, memory: CHAIN.callMemory,
       store: { get: (k) => state.get(k), scan: (p, a, n, b) => state.scan(p, a, n, b) }, // read only: the block applies the writes
       reach: f.reach, programs: registry.resolver(o.signer, true), signer: o.signer, caller: o.signer, owner: f.owner,
       name: f.as, entry: o.entry === undefined ? 'main' : o.entry, allowances: o.allow, hidden: HIDDEN, numbers: f.numbers,

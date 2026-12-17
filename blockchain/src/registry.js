@@ -43,8 +43,12 @@ import { hash, isParticipant, isHash } from './crypto.js';
 
 /** The sizes of program; only "mine" is installed by an order in this version of the chain ("rule": the seed programs). */
 export const SIZES = Object.freeze(['mine', 'thing', 'rule']);
-/** The language versions the chain runs. */
+/** The language versions a chain of version 1 or 2 runs. */
 export const ERAS = Object.freeze([2]);
+/** The language versions a chain of version 3 runs: version 2 and Era version 3 (the path search built into the box). */
+export const ERAS_V3 = Object.freeze([2, 3]);
+/** The language versions a chain of `version` runs. */
+export const erasOf = (version) => (version >= 3 ? ERAS_V3 : ERAS);
 
 /** The reasons the chain adds to the box's (an ending refused, 5). */
 export const CHAIN_REASON = Object.freeze({
@@ -239,12 +243,12 @@ export function namesHidden(reach) {
  * of one id (the same source and reach under two names would write one record). '' when they are,
  * else why not.
  */
-export function seedsShape(seeds) {
+export function seedsShape(seeds, eras = ERAS) {
   if (!Array.isArray(seeds)) return 'the seed programs are a list';
   const names = new Set(), ids = new Set();
   for (const s of seeds) {
     if (s === null || typeof s !== 'object' || Object.keys(s).sort().join(',') !== 'era,name,reach,source') return 'a seed program is {era, name, reach, source}';
-    if (!ERAS.includes(s.era) || !isLocalName(s.name) || names.has(s.name) || typeof s.source !== 'string') return 'a seed program has a language version the chain runs, a name of its own and a source';
+    if (!eras.includes(s.era) || !isLocalName(s.name) || names.has(s.name) || typeof s.source !== 'string') return 'a seed program has a language version the chain runs, a name of its own and a source';
     names.add(s.name);
     const d = declareReach(s.reach);
     if (!d.ok || d.reach.text !== canon({ read: s.reach.read, write: s.reach.write })) return 'a seed program\'s reach is valid and canonical {read, write}';
@@ -279,9 +283,10 @@ export const homeName = (author, name) => 'home.' + author + '.' + name;
 const refusedInstall = (reason) => ({ ending: ENDING.refused, reason, result: '', writes: [] });
 
 export class Registry {
-  /** state: the chain's store (get and scan). */
-  constructor(state) {
+  /** state: the chain's store (get and scan); eras: the language versions the chain runs (erasOf its version). */
+  constructor(state, eras = ERAS) {
     this.state = state;
+    this.eras = eras;
     this.compiled = new Map(); // id -> {program, reach}
   }
 
@@ -521,7 +526,7 @@ export class Registry {
    */
   install(signer, o) {
     if (o.size !== 'mine') return refusedInstall(CHAIN_REASON.sizeNotBuilt);
-    if (!ERAS.includes(o.era)) return refusedInstall(CHAIN_REASON.eraUnknown);
+    if (!this.eras.includes(o.era)) return refusedInstall(CHAIN_REASON.eraUnknown);
     if (!isLocalName(o.name)) return refusedInstall(CHAIN_REASON.badName);
     const d = declareReach(o.reach);
     if (!d.ok) return refusedInstall(REASON_V2.reachInvalid);

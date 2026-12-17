@@ -175,7 +175,7 @@ export function proposeAll(state, registry, o, ctx) {
   const writes = [];
   let fuel = RULES.proposeFuel;
   if (o.size === 'rule') {
-    if (!ERAS.includes(o.era)) return refused(R.eraUnknown);
+    if (!registry.eras.includes(o.era)) return refused(R.eraUnknown);
     if (!isLocalName(o.name)) return refused(R.badName);
     if (o.name === CHARTER || (P.faber && (o.name === AMOUNTS || o.name === FABER_SEED))) return refused(R.reservedName);
     const d = declareReach(o.reach);
@@ -351,7 +351,7 @@ export function blockStart(state, registry, params, h) {
   for (const name of everyOf(state)) {
     const f = registry.find(fullName(SEED_OWNER, name), null, 0, SEED_OWNER, true); // acting (registry.find): a view change never changes what a rule writes
     const r = run(f.program, canon({ height: h }), {
-      version: 2, fuel: params.share === undefined ? RULES.share : params.share, memory: LIMITS_V2.memory,
+      version: f.program.version, fuel: params.share === undefined ? RULES.share : params.share, memory: LIMITS_V2.memory,
       store: { get: (k) => state.get(k), scan: (p, a, n, b) => state.scan(p, a, n, b) },
       reach: f.reach, programs: registry.resolver(SEED_OWNER, true), signer: SEED_OWNER, caller: SEED_OWNER, owner: f.owner,
       name: f.as, entry: 'main', hidden: HIDDEN,

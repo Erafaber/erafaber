@@ -181,7 +181,7 @@ function runCase(registry, program, v, c) {
   const store = new MemoryStore();
   for (const k of sortStrings(Object.keys(c.state))) store.put(k, canon(c.state[k]));
   return run(program, c.input, {
-    version: 2, fuel: UPGRADE.fuel, memory: LIMITS_V2.memory, store,
+    version: program.version, fuel: UPGRADE.fuel, memory: LIMITS_V2.memory, store,
     reach: v.reach, programs: registry.resolver(null, true), signer: c.signer, caller: c.caller, owner: v.owner,
     name: v.as, entry: c.entry, hidden: HIDDEN, numbers: v.numbers,
   });

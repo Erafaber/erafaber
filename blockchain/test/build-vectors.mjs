@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { run, ENDING_NAMES, sha256 } from '../src/box.js';
-import { sampleDefs, attackDefs, faultDefs, languageDefs, stateDefs } from './vector-defs.js';
+import { sampleDefs, attackDefs, faultDefs, languageDefs, stateDefs, pathDefs } from './vector-defs.js';
 import { sourceOf, inputOf, observed, differences } from './vectors.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -52,7 +52,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const ci = process.argv.indexOf('--correct'), correct = ci > 0 ? process.argv[ci + 1] : null;
   if (correct !== null && correct !== 'state.json') throw new Error('--correct is for state.json only (Era version 2, NOTES.md)');
   const files = programFiles();
-  const sets = { 'samples.json': sampleDefs(files), 'attacks.json': attackDefs(files), 'faults.json': faultDefs(), 'language.json': languageDefs(), 'state.json': stateDefs(files) };
+  const sets = { 'samples.json': sampleDefs(files), 'attacks.json': attackDefs(files), 'faults.json': faultDefs(), 'language.json': languageDefs(), 'state.json': stateDefs(files), 'paths.json': pathDefs() };
   let changed = 0, errors = 0;
   for (const [name, defs] of Object.entries(sets)) {
     const file = path.join(dir, name);

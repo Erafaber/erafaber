@@ -218,3 +218,56 @@ export const WORST_V2 = [
   v2case({ of: 'SORT', id: '20,000 short strings', input: () => prefixRecord(20000, ''), source: loop('x = sort(k);', 'let k = keys(input.r); let x = [];'), fuel: 10000000 }),
   v2case({ of: 'SORT', id: '500 strings of 1,000 characters outside Latin-1 sharing 990', source: `fn main(input) { let p = "${rep('ā', 990)}"; let l = []; for i in range(0, 500) { push(l, join([p, 1000000000 - i * 7], "")); } let x = []; while true { x = sort(l); } return 0; }`, fuel: 10000000 }),
 ];
+
+// ---------------------------------------------------------------- Era version 3: the path search (paths.js)
+//
+// Grids kept in the store as paths.js reads them, built here: the largest window (262,144 cells), the goal walled
+// off so that every cell is expanded, a maze whose path is the longest, every tile present or none, a key a cell,
+// whole rows of large integers a key; smoothing that looks 64 ahead along a long straight path, the straight line
+// across the window, the smallest call. Each case calls path again and again until its fuel or memory runs out.
+
+/** The store of a grid: every tile that is not all zero, as paths.js keeps it; cell(x, z) its value. */
+export function gridStore({ key = 'g/', cols, rows, tile, per, bits, cell, all = false }) {
+  const out = {}, n = tile / per;
+  for (let z = 0; z < rows; z++) {
+    for (let tc = 0; tc < cols / tile; tc++) {
+      const ints = [];
+      let any = false;
+      for (let i = 0; i < n; i++) {
+        let v = 0;
+        for (let j = per - 1; j >= 0; j--) { const c = cell(tc * tile + i * per + j, z); v = v * 2 ** bits + c; if (c) any = true; }
+        ints.push(v);
+      }
+      if (any || all) out[key + (z * (cols / tile) + tc)] = '[' + ints.join(',') + ']';
+    }
+  }
+  return out;
+}
+const v3case = (c) => ({ version: 3, fuel: 2000000, ...c });
+const G512 = '{key: "g/", cols: 512, rows: 512, tile: 64, per: 8, bits: 5}';
+const READ_G = { read: ['g/*'] };
+/** The goal cell (500, 500) walled off by a ring of solid cells two cells around it. */
+const walledGoal = (x, z) => (Math.max(Math.abs(x - 500), Math.abs(z - 500)) === 2 ? 1 : 0);
+/** Walls on every odd row, open at one end, the other end at the next wall: the longest path there is. */
+const maze = (x, z) => (z % 2 === 1 && x !== (z % 4 === 1 ? 511 : 0) ? 1 : 0);
+const pathLoop = (grid, ask, pre = '') => `fn main(input) { ${pre} let g = ${grid}; while true { let r = path(g, ${ask}); } return 0; }`;
+
+export const WORST_V3 = [
+  v3case({ of: 'PATH', id: 'the goal walled off: every cell of a window of 262,144 expanded, no tile present', options: () => ({ store: gridStore({ cols: 512, rows: 512, tile: 64, per: 8, bits: 5, cell: walledGoal }), reach: READ_G }),
+    source: pathLoop(G512, '{from: [5, 5], to: [1001, 1001], unit: 2, win: [0, 0, 511, 511], max: 262144}') }),
+  v3case({ of: 'PATH', id: 'the goal walled off: every cell of a window of 262,144 expanded, every tile present', options: () => ({ store: gridStore({ cols: 512, rows: 512, tile: 64, per: 8, bits: 5, cell: walledGoal, all: true }), reach: READ_G }),
+    source: pathLoop(G512, '{from: [5, 5], to: [1001, 1001], unit: 2, win: [0, 0, 511, 511], max: 262144}') }),
+  v3case({ of: 'PATH', id: 'the goal walled off, every estimate weighed 0 (equal f everywhere: a search by cost alone)', options: () => ({ store: gridStore({ cols: 512, rows: 512, tile: 64, per: 8, bits: 5, cell: walledGoal }), reach: READ_G }),
+    source: pathLoop(G512, '{cost: [1000000, 1414214, 0], from: [5, 5], to: [1001, 1001], unit: 2, win: [0, 0, 511, 511], max: 262144}') }),
+  v3case({ of: 'PATH', id: 'a maze of 512 x 256: a path of 65,000 waypoints, smoothed 64 ahead', fuel: 10000000, options: () => ({ store: gridStore({ cols: 512, rows: 256, tile: 64, per: 8, bits: 5, cell: maze }), reach: READ_G }),
+    source: pathLoop('{key: "g/", cols: 512, rows: 256, tile: 64, per: 8, bits: 5}', '{from: [1, 1], to: [1023, 509], unit: 2, win: [0, 0, 511, 255], max: 262144, smooth: 64}') }),
+  v3case({ of: 'PATH', id: 'an open field: a path of 511 waypoints, smoothed 64 ahead (every line clear)', options: () => ({ reach: READ_G }), source: pathLoop(G512, '{cost: [1000, 1000, 1000], from: [1, 1], to: [1023, 601], unit: 2, win: [0, 0, 511, 511], max: 262144, smooth: 64}') }),
+  v3case({ of: 'PATH', id: 'the straight line across a window of 262,144, every tile present', options: () => ({ store: gridStore({ cols: 512, rows: 512, tile: 64, per: 8, bits: 5, cell: () => 0, all: true }), reach: READ_G }),
+    source: pathLoop(G512, '{from: [1, 1], to: [1023, 1021], unit: 2, win: [0, 0, 511, 511], max: 0, line: true}') }),
+  v3case({ of: 'PATH', id: 'a key a cell: a window of 64 x 64, every cell a store read', options: () => ({ store: gridStore({ cols: 64, rows: 64, tile: 1, per: 1, bits: 1, cell: (x, z) => (x === 40 && z > 0 ? 1 : 0), all: true }), reach: READ_G }),
+    source: pathLoop('{key: "g/", cols: 64, rows: 64, tile: 1, per: 1, bits: 1}', '{from: [1, 1], to: [127, 1], unit: 2, win: [0, 0, 63, 63], max: 4096, line: true, smooth: 64}') }),
+  v3case({ of: 'PATH', id: 'whole rows a key: 64 rows of 4,096 cells, 512 large integers a tile', options: () => ({ store: gridStore({ cols: 4096, rows: 64, tile: 4096, per: 8, bits: 5, cell: (x, z) => (x === 2000 && z < 63 ? 1 : (x * 7 + z) % 5 === 0 ? 3 : 0), all: true }), reach: READ_G }),
+    source: pathLoop('{key: "g/", cols: 4096, rows: 64, tile: 4096, per: 8, bits: 5}', '{from: [1, 1], to: [8189, 1], unit: 2, win: [0, 0, 4095, 63], max: 262144, pass: [0, 3]}') }),
+  v3case({ of: 'PATH', id: 'the smallest call: from and to in one cell, the line first', options: () => ({ reach: READ_G }), source: pathLoop('{key: "g/", cols: 8, rows: 8, tile: 8, per: 8, bits: 5}', '{from: [1, 1], to: [1, 1], unit: 2, win: [0, 0, 0, 0], max: 0, line: true}') }),
+  v3case({ of: 'PATH', id: 'the largest question: every field, 16 values passed, nothing paid beyond the fixed price', source: pathLoop('{key: "g/", cols: 8, rows: 8, tile: 8, per: 8, bits: 5}', '{cost: [1000, 1414, 1000], from: [1, 1], fuel: 0, goal: [7, 7], line: true, max: 64, pass: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], smooth: 64, start: [0, 0], to: [15, 15], unit: 2, win: [0, 0, 7, 7]}') }),
+];

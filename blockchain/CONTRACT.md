@@ -110,6 +110,13 @@ delivery 3 showed that a program reaching its caller's keys lets one participant
 - **No program reaches the chain's own records** (sequence numbers, the registry), whatever its
   reach declares and whoever approved it: the chain refuses it, not the validators.
 
+**Versions of the box.** A program is identified with its language version and runs as its version did, whatever came
+after: version 1 (delivery 1), version 2 (delivery 2: the store, reach, calls, entries, text and sort; its limits and
+prices `LIMITS_V2`, `PRICES_V2`), version 3 (delivery chain-box-paths: version 2 and `path(grid, ask)`, the path search
+built into the box; `LIMITS_V3`, `PRICES_V3`, every limit and price of version 2 unchanged). A chain names in its genesis
+the versions its programs may be written in: chain versions 1 and 2 run Era version 2 only, chain version 3 (version 2
+with Era version 3) Era versions 2 and 3; a chain made before a version keeps its heads.
+
 ## The chain
 
 - **Registry.** An entry has a name that stays and parts with versions of their own (what it does;
@@ -382,6 +389,29 @@ Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is 
   second of 10 ticks on a genesis that names its fuel; a path search built into the box would buy the most (about 95 times
   a whole view run, at least 39 % of a moving tick's fuel, and it sets the share). Crafting, gathering, needs, building and
   the market are the later parts of delivery 7.
+- Delivery 7, the path search built into the box (delivery chain-box-paths), settled (`NOTES.md`, "Blockchain: a path
+  search built into the box"; `LANGUAGE.md`; `src/paths.js`; `game/MEASURE.md`): **Era version 3** is version 2 and
+  `path(grid, ask)`; **chain version 3** is version 2 whose programs may be of Era version 2 or 3 (versions 1 and 2 refuse
+  Era version 3: 306; every recorded head and vector unchanged, but the vector that asked an unknown version 3 now asks 99).
+  **The grid is a value of the store**, not one the program passes: the walk grid is 147,456 cells in 3,072 keys of which a
+  search reads a few dozen; passing it as a value would read every key into the run first. Tiles of one row (`key` + k, a
+  list of integers of `per` cells of `bits` bits; an absent key: zeros), read as `read()` reads a key (the reach, the
+  run's own writes, its price). **One built-in**: the straight line first and the smoothing are options of the search, not a
+  second built-in, since lines were 10 to 18 % of a run's fuel in the Era search (measured: lines done twice). **Ties**: the
+  open set is the game's binary heap with its steps fixed (a total order of ties was asked; (f, push order), its reverse and
+  (f, cell) all left the 24-land start's results at tick 175 by 0.45 to 0.68 of a unit, where the game's units go round an
+  obstacle either way at an exactly equal cost; the heap's steps give the Era search's paths on every tick of the six
+  fixtures). **Price**: a call 200; a tile as a read; 1 a cell taken from the open set; 6 a cell expanded; 4 a line of sight
+  and 2 a cell it steps; 2 a waypoint; the run's largest window 1 for 4 cells it grows by; memory 80 a window cell and 32 an
+  entry of the open set, once a run; worst 2.9 times the ordinary time a unit in Node (price test, factor 10; Chromium and
+  Firefox hold). `ask.fuel` bounds what a call spends beyond its fixed price: the search is cut there, never out of fuel
+  unless the run's fuel is less. **The measurement again**: the share that gives the game's results a tick a block is
+  1,000,000 (500,000, the chain's default, for five of the six), paths at least 4 % of the fuel of moving units, the worst
+  blocks of the replays 81,000 to 248,000; by the limits one block a second of 10 ticks holds today's game in the three
+  engines and the costliest orders in Node and Chromium: **row 8 is no longer needed for movement and combat in Node and
+  Chromium**; in Firefox it is for the costliest orders by the margin and a tick a block at 10 blocks a second, and whether
+  row 8 comes before row 9 is to be decided on the families not yet measured. The largest cost is now the units' own tick
+  and reading and writing them (24 % of a block of 30 settlers a land).
 - Delivery 5, settled by the maintainer: a vote lasts at most three days (in blocks) and ends
   early once more than 2/3 of the active participants approved; the rule comes into force one
   day later. Built (`NOTES.md`, "Blockchain: a rule of all"; `blockchain/LANGUAGE.md`, "A rule of all";

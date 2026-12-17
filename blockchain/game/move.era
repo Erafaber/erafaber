@@ -1,7 +1,7 @@
 // move: the move order of Erafaber's game written as an event (blockchain/game/MEASURE.md, "Movement as an event"),
 // beside game.era and on its walk grid. A unit keeps where it left from, its path, the tick it left and the tick it
 // arrives; nothing is done for it at the ticks between. It costs fuel when it is ordered (its path, planned by
-// game.era's view path), when it arrives (the rule at every block finds it in move/a/<tick>) and when something asks
+// game.era's view route, the box's path search since Era version 3), when it arrives (the rule at every block finds it in move/a/<tick>) and when something asks
 // where it is (the view where). Same scale as game.era. Keys: move/cfg {n: ticks a block}, move/t the tick of the
 // last block, move/u/<plot> its units, move/a/<1,000,000,000,000 + tick> the units arriving at that tick.
 
@@ -110,7 +110,7 @@ entry fn order(x) {
     let step = num.units[u.k].step;
     if step > 0 {
       at(u, now, step, v);
-      let r = call("chain.game:path", {fx: v[0], fz: v[1], p: p, tx: x.x, tz: x.z});
+      let r = call("chain.game:route", {fx: v[0], fz: v[1], p: p, tx: x.x, tz: x.z});
       let total = 0;
       let px = v[0];
       let pz = v[1];

@@ -44,6 +44,10 @@ BUILTINS_V2.compare = [OP.COMPARE, 2]; BUILTINS_V2.sort = [OP.SORT, 1];
 BUILTINS_V2.signer = [OP.SIGNER, 0]; BUILTINS_V2.caller = [OP.CALLER, 0];
 BUILTINS_V2.allowance = [OP.ALLOWANCE, 1]; BUILTINS_V2.consume = [OP.CONSUME, 2];
 BUILTINS_V2.numbers = [OP.NUMBERS, 0];
+/** The built-ins of version 3: those of version 2 and the path search (paths.js). */
+const BUILTINS_V3 = dict();
+for (const k in BUILTINS_V2) BUILTINS_V3[k] = BUILTINS_V2[k];
+BUILTINS_V3.path = [OP.PATH, 2];
 /** The built-ins that change the store or the signer's allowances: none may be reached from a reading entry. */
 const WRITES = dict();
 WRITES[OP.WRITE] = true; WRITES[OP.DELETE] = true; WRITES[OP.CONSUME] = true;
@@ -815,6 +819,6 @@ const ENTRY_SHAPE = 111, VIEW_WRITES = 112; // codes.js REASON_V2
 export function compileSource(source, version = 1) {
   if (typeof source !== 'string') throw new CompileError(REASON.sourceNotText, 'the source is not text', 0);
   if (source.length > LIMITS.source) throw new CompileError(REASON.sourceTooLong, 'the source is longer than ' + LIMITS.source + ' characters', 0);
-  const B = version >= 2 ? BUILTINS_V2 : BUILTINS;
+  const B = version >= 3 ? BUILTINS_V3 : version >= 2 ? BUILTINS_V2 : BUILTINS;
   return generate(parse(tokenize(source), B, version), B, version);
 }

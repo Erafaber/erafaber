@@ -1,5 +1,5 @@
-// The game's programs on a chain of nodes (blockchain/game/README.md, "On the chain"): a genesis of chain version 2
-// whose seed is game.era (chain.game: its setup and its orders are calls of the lands), the version of it that runs
+// The game's programs on a chain of nodes (blockchain/game/README.md, "On the chain"): a genesis of chain version 3
+// (version 2 with Era version 3, whose box searches paths) whose seed is game.era (chain.game: its setup and its orders are calls of the lands), the version of it that runs
 // at every block put in force by a vote of all, then a block a run of the rule. Plain ES module, the same in Node and
 // in a browser; nothing of the game (sim/) is imported.
 //
@@ -10,7 +10,9 @@
 import { Node, MemoryStorage } from '../src/node.js';
 import { makeGenesis, signOrder, genesisHash, readBlock } from '../src/chain.js';
 import { canon } from '../src/canon.js';
-import { gameSeed, GAME_REACH, GAME_NAME } from './load.js';
+import { gameSeed, GAME_REACH, GAME_NAME, GAME_ERA } from './load.js';
+/** The version of the chain the game runs on: version 3, the first whose programs may call the box's path search. */
+export const GAME_CHAIN_VERSION = 3;
 
 export const GAME_CHAIN = 'erafaber-game-test';
 export const CHARTER = 'The charter of the game test chain: approve what is possible in reality.\n';
@@ -23,7 +25,7 @@ export class GameChain {
   constructor(o) { Object.assign(this, o); }
   static async create({ crypto, game, setup, people, fuel = GAME_FUEL, nodes = 3 }) {
     const author = people[0];
-    const genesis = makeGenesis(GAME_CHAIN, author.pub, [gameSeed(game)], { chain: 2, day: 1, charter: CHARTER, ...fuel });
+    const genesis = makeGenesis(GAME_CHAIN, author.pub, [gameSeed(game)], { chain: GAME_CHAIN_VERSION, day: 1, charter: CHARTER, ...fuel });
     const list = [await Node.create({ genesis, signer: author, crypto, storage: new MemoryStorage() })];
     for (let i = 1; i < nodes; i++) list.push(await Node.create({ genesis, crypto }));
     return new GameChain({ crypto, game, setup, people, genesis, gh: genesisHash(genesis), nodes: list, heads: [] });
@@ -56,7 +58,7 @@ export class GameChain {
     const p0 = this.people[0];
     await this.call(p0, 'setup', this.setup);
     const b1 = await this.block();
-    await this.submit(p0, { kind: 'propose', size: 'rule', name: GAME_NAME, era: 2, source: everyVersion(this.game), reach: GAME_REACH, every: true });
+    await this.submit(p0, { kind: 'propose', size: 'rule', name: GAME_NAME, era: GAME_ERA, source: everyVersion(this.game), reach: GAME_REACH, every: true });
     const b2 = await this.block();
     await this.submit(p0, { kind: 'ballot', proposal: 1, choice: 'yes' });
     return [b1, b2];

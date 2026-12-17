@@ -23,6 +23,7 @@ export const isArray = Array.isArray;
 /** The host's Array constructor: new ArrayOf(n) is an array of length n, filled by index. */
 export const ArrayOf = Array;
 export const Int32 = Int32Array;
+export const Float64 = Float64Array;
 export const Bytes = Uint8Array;
 /** textOfBytes(bytes): the text whose character i is bytes[i] (String.fromCharCode applied to them). */
 const applyFn = bindCall(Function.prototype.apply);

@@ -19,7 +19,7 @@
 
 import { sha256 } from '../src/box.js';
 
-export const VECTOR_FILES = ['samples.json', 'attacks.json', 'faults.json', 'language.json', 'state.json'];
+export const VECTOR_FILES = ['samples.json', 'attacks.json', 'faults.json', 'language.json', 'state.json', 'paths.json'];
 export const RESULT_INLINE = 4096; // results longer than this are kept as their length and SHA-256
 
 const joinParts = (parts) => { let out = ''; for (const [text, times] of parts) for (let i = 0; i < times; i++) out += text; return out; };

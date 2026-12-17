@@ -89,9 +89,18 @@ what blocks the way, targets, attacks and shots, damage to units and parts, deat
 block and the orders a land's calls; every number it reads is the game's, generated into the state. Replayed on six
 situations recorded in the real game it gives the game's kills at the same ticks and positions within 0.0043 of a
 unit, and its walk grid is the game's cell for cell. The measurement ([`game/MEASURE.md`](game/MEASURE.md),
-`npm run chain:measure`) says the game's results need a rule's share of 10,000,000 a tick a block, which the
-interpreter holds at under one block a second with the price test's margin; without the margin one block a second of
-10 ticks holds every case measured: the WebAssembly engine of delivery 8 is needed before the game moves. A run counts
+`npm run chain:measure`) first said the game's results need a rule's share of 10,000,000 a tick a block, which the
+interpreter held at under one block a second with the price test's margin; its search of paths was 39 % of the fuel of
+moving units and nearly all of the worst blocks. So the path search is built into the box: **Era version 3** is version
+2 and `path(grid, ask)` (`src/paths.js`; `LANGUAGE.md`; `NOTES.md`, "Blockchain: a path search built into the box"), A*
+on a grid the program keeps in the store (tiles of packed cells, read as `read()` reads them, within its reach), the
+straight line first and smoothing as options, priced by the cells it expands, the tiles it reads, the lines it steps
+and the waypoints it gives, never more than the fuel the program gives it; **chain version 3** is version 2 whose
+programs may be of Era version 2 or 3 (a chain of version 1 or 2 refuses a program of Era version 3; every recorded
+head unchanged). `game.era` searches with it: the game's results now need a share of 1,000,000 (500,000, the chain's
+default, for five of the six recorded situations), paths are at least 4 % of the fuel, and by the limits one block a
+second of 10 ticks holds today's game in the three engines and the costliest orders in Node and Chromium: the
+WebAssembly engine is no longer needed for movement and combat in Node and Chromium (MEASURE.md). A run counts
 its whole work by stated bounds and begins a unit's or a shot's tick only when its share holds it, so no land's order
 can stop the tick: a tick the share cannot hold goes on at the next block, and `setup` refuses a share too small for
 one run of its world. A genesis of version 2 may name the fuel of a block, of its rules and of a rule's share (`makeGenesis(...,
@@ -104,8 +113,9 @@ the game only in its recording tools and its tests; nothing in `src/` imports it
 |---|---|
 | `box.js` | the box: `compile(source, version)`, `run(program or source, inputText, options)`, `digestOf`, `digestOf2`, `tableOf` (the options are at its top) |
 | `box-worker.js` | the box in a worker of its own, for a page (the message protocol is at its top) |
-| `limits.js` | the chain's fixed limits: source, nesting, depth, fuel, memory, input, result; version 2: keys, kept values, strings, reach, names |
-| `prices.js` | the price lists of versions 1 and 2 (fuel and memory), and the factor of the price test |
+| `limits.js` | the chain's fixed limits: source, nesting, depth, fuel, memory, input, result; version 2: keys, kept values, strings, reach, names; version 3: a grid's and a search window's cells, the values passed, the smoothing, the costs |
+| `prices.js` | the price lists of versions 1, 2 and 3 (fuel and memory), and the factor of the price test |
+| `paths.js` | Era version 3's `path(grid, ask)`: the grid read from the store, A* in a window with the game's heap, the straight line first, smoothing, the answer; its buffers kept between calls, their memory charged once a run |
 | `codes.js` | the six endings and the reason codes (`REASON_V2`: those version 2 adds) |
 | `compile.js`, `opcodes.js`, `machine.js` | the compiler and the register machine (calls between programs are frames of its own stack) |
 | `store.js` | the store's interface (get, put, delete, scan), `MemoryStore`, and the overlay that holds a run's writes |
@@ -238,7 +248,8 @@ the game gives) replayed on the programs: the same units alive at every snapshot
 the same wall destroyed at the same tick, positions within 0.01 of a unit, the same last attacker of every unit, the same
 orders refused; the walk grid equal to the game's in every cell, at setup and after the wall falls; a unit obeying only its
 own land's orders; the recorded battle on three nodes of a chain whose genesis names the game's fuel, every block agreed,
-the rule voted in force; a tick of the 24-land start under 65,000 fuel (median) and 2,800,000 (worst); the fuel of every
+the rule voted in force (a chain of version 3 since the box searches); a tick of the 24-land start under 65,000 fuel
+(median) and 240,000 (worst; 2,800,000 with the search in Era); the fuel of every
 run at most its own count and the count at most the share, with every land ordering its units where they cannot go or
 far away during the recorded battles, on the chain's default share, at 10 ticks a block and on a share that cannot hold a
 whole tick (every run ends ok and carries the tick on), and a share too small for a world refused at setup; the genesis's
@@ -334,8 +345,15 @@ included, reaches the chain's own records (`~`).
 study's attacks on candidate A (`attacks.json`), the three faults the study found in it
 (`faults.json`), every ending, reason and limit (`language.json`), and Era version 2 (`state.json`:
 the store, reach, calls, entries, signer and caller, allowances, text and sort, and the trade of
-`programs/trade.era`); a version 2
-vector holds its store before (in its options) and after (`storeAfter`).
+`programs/trade.era`), and Era version 3 (`paths.json`: the path search on small grids, its cuts, its own fuel,
+out of fuel and memory, shapes refused, no path in version 2); a version 2 or 3
+vector holds its store before (in its options) and after (`storeAfter`). The proof of the path search is
+`test/paths.test.js`: 300 generated grids against a plain search written in the test (the same waypoints, cells
+expanded, found and cut, and the least cost when the estimate is not weighed above it), the same result and fuel again,
+out of fuel in the middle, its own fuel as a bound, a window's memory charged once a run, shapes refused with their
+texts, no path in versions 1 and 2, a chain of version 2 refusing it and one of version 3 running it on three nodes; the
+price test has its adversarial grids (`price-cases.js` WORST_V3: the goal walled off on the largest window, a maze, a
+key a cell, whole rows a key, the smallest call), run in the three engines by `test/engines.mjs`.
 
 ## What is open
 

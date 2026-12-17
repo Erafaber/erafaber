@@ -24,15 +24,18 @@ export const SCALE = Object.freeze({ pos: 10000, hp: 1000, trig: 100000000, cost
 /**
  * The Era version's own numbers, not the game's: the walk grid's tile (cells a key), the search window, and the
  * bounds of path work by fuel (README.md, "Paths"): a search expands at most `cap` cells (the game: 40,000), and a
- * run spends on paths at most `pathPart` of 100 of the rule's share, counted at stated bounds of the fuel of a
- * search (`searchFuel`: its fixed work and its waypoints written), of a cell it expands (`cellFuel`, its waypoint
- * written included), of a cell a line of sight crosses (`stepFuel`), of a cell of a search window made larger
- * (`allocFuel`) and of a cell looked at for the nearest free point (`freeFuel`); a path keeps at most `keep`
- * waypoints. The rest of a run is counted too (README.md, "The fuel of a run"): `FUEL` gives a stated bound of
- * each piece of work of the tick, of reading the state and of writing it back; game.test.js checks that the count
- * is above the fuel every run spends, and that no order makes a run end out of fuel.
+ * run spends on paths at most `pathPart` of 100 of the rule's share. Since Era version 3 the box searches (path):
+ * a run's path work pays what the box's search spends (it never spends more than it is given: the search is cut
+ * there), its fixed price (`callFuel`, a bound above PRICES_V3.path), the Era work around it (`searchFuel`), each
+ * tile of the walk grid the Era side reads (FUEL.tile) and each cell looked at for the nearest free point
+ * (`freeFuel`); a path keeps at most `keep` waypoints. Before Era version 3 (delivery chain-game-move) the Era
+ * search was counted at searchFuel 25,000, cellFuel 1,200 a cell expanded, stepFuel 100 a cell a line of sight
+ * crossed and allocFuel 3 a cell of a larger window. The rest of a run is counted too (README.md, "The fuel of a
+ * run"): `FUEL` gives a stated bound of each piece of work of the tick, of reading the state and of writing it back;
+ * game.test.js checks that the count is above the fuel every run spends, and that no order makes a run end out of
+ * fuel.
  */
-export const ERA = Object.freeze({ tile: 48, perInt: 8, margin: 24, cap: 4000, pathPart: 80, pathMin: 20, searchFuel: 25000, cellFuel: 1200, stepFuel: 100, allocFuel: 3, freeFuel: 60, keep: 16 });
+export const ERA = Object.freeze({ tile: 48, perInt: 8, margin: 24, cap: 4000, pathPart: 80, pathMin: 20, searchFuel: 2000, callFuel: 400, freeFuel: 60, keep: 16 });
 /**
  * The stated bounds of the fuel of a run's work outside the path searches (game.era, "the fuel of a run"): run and
  * save the fixed work of a run and of its writing back; plot a land's units read and written; unit, unitW a unit
@@ -146,9 +149,9 @@ export function gameNumbers() {
     fuel: { ...FUEL },
     maxUnits: UNITS.MAX_PER_LAND,
     nav: {
-      allocFuel: ERA.allocFuel, budget: PATH_EXPAND_BUDGET, cap: ERA.cap, cell: exact(CONFIG.NAV_CELL, D, 'NAV_CELL'), cellFuel: ERA.cellFuel, cells, d2: Math.round((Math.SQRT2 - 1) * SCALE.cost),
+      budget: PATH_EXPAND_BUDGET, callFuel: ERA.callFuel, cap: ERA.cap, cell: exact(CONFIG.NAV_CELL, D, 'NAV_CELL'), cells, d2: Math.round((Math.SQRT2 - 1) * SCALE.cost),
       diag: Math.round(Math.SQRT2 * SCALE.cost), freeFuel: ERA.freeFuel, inflate: exact(P.inflate, D, 'inflate'), keep: ERA.keep, margin: ERA.margin, max: P.pathMaxExpand,
-      pathMin: ERA.pathMin, pathPart: ERA.pathPart, perTick: P.pathsPerTick, searchFuel: ERA.searchFuel, stepFuel: ERA.stepFuel, row: cells / ERA.tile, tiles: (cells / ERA.tile) * cells, unit: SCALE.cost, w: exact(P.w, 1000, 'W'),
+      pathMin: ERA.pathMin, pathPart: ERA.pathPart, perTick: P.pathsPerTick, searchFuel: ERA.searchFuel, row: cells / ERA.tile, tiles: (cells / ERA.tile) * cells, unit: SCALE.cost, w: exact(P.w, 1000, 'W'),
     },
     near: {
       deliver: exact(RAID.REACH - P.deliverLess, D, 'deliver'), guard: exact(P.guardNear, D, 'guard near'), guardAt: exact(P.guardAt, D, 'guard at'),

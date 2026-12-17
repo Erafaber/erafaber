@@ -146,3 +146,25 @@ export const joinFuel = (n, ints, chars) => n + ints * P2.joinInteger + shift(ch
 export const sliceFuel = (chars) => chars >> P2.sliceShift;
 /** Extra fuel of sorting n elements; `chars`: the characters of the strings among them. */
 export const sortFuelOf = (n, chars) => n + shift(bits(n) * (n * P2.sortItem + shift(chars, P2.sortCharShift)), P2.sortShift2);
+
+/**
+ * The price list of Era version 3: every price of version 2, unchanged, and those of the path search
+ * built into the box (path(grid, ask), paths.js). Each is charged before the work it pays, and a
+ * search that its own budget (ask.fuel) cannot pay stops there (cut). A tile of the grid is read as
+ * read() reads a key: its price is read()'s, the key, the reach and the value. The measurement behind
+ * each number: NOTES.md, "Blockchain: a path search built into the box".
+ */
+export const PRICES_V3 = Object.freeze({
+  ...PRICES_V2,
+  version: 3,
+  path: 200, // a call: the grid and the question checked, the walkable values set, the answer made
+  pathGrowShift: 2, // the run's largest window grown by n cells: n >> pathGrowShift (its buffers made larger)
+  pathPop: 1, // a cell taken from the open set (the heap's work)
+  pathCell: 6, // a cell expanded: its eight neighbours looked at, each pushed into the open set at most once
+  pathLine: 4, // a line of sight begun (the straight line first, each look of the smoothing)
+  pathStep: 2, // a cell a line of sight steps into (at most three cells looked at)
+  pathPoint: 2, // a waypoint of the path returned
+  // memory
+  pathCellMem: 80, // a cell the run's largest window grows by: its cost, parent, marks, code and tile (buffers kept and grown by doubling)
+  pathHeapMem: 32, // an entry the run's largest open set grows by
+});

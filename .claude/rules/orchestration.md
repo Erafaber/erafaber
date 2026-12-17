@@ -233,6 +233,19 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     spent 17.1 of 26.4 min in tools; the scenario writer one final four-scenario run (102 s).
     `agent-times.mjs` now strips any mix of `(`, `time` and `timeout N` before a suite and
     splits at a background `&`, so `time (timeout 590 npm run verify --only ...)` counts.
+    The `chain-box-paths` build (47.7 min wall, 16.5 in tools, 31.3 thinking, 5 partial
+    `node --test` runs, 25 s) kept the final-call form: #224 ran `engines.mjs` beside its
+    `verify --only` scenarios (214 s, one parallel call), then #225 the full `measure.mjs`
+    (124 s) alone, which is right (both time the engines; two measurements never run at
+    once). Its waste was 132 Edit calls (7.5 min; `paths.js` 15 after its Write, the game
+    README 9 in a row, `box.js` 9), about 4 min over a three-a-file budget, and one
+    `node --test "blockchain/test/*.test.js"` (38 s, #199), the full chain suite; the builder
+    role now counts Edits per file and names that glob as the full suite. Its verifiers,
+    fixer and re-checker reuse #199, #224 and #225 and rerun none of them unchanged.
+    Its verifiers mostly did, with no fixer: the scenario writer made 3 `--only` runs (3.4 min:
+    Chromium `chain-box` 73 s and `chain-game` 9 s while iterating, the final two-engine 120 s),
+    the reviewer 19 s in tools; the play tester reran the full `measure.mjs` (128 s, 2.1 min),
+    so that ban now opens the play-tester role, in its first rule.
     Tests of logic that depends on time use simulated
     time (`test/lib/sim-*.js`); real time belongs to the verification scenarios that need a real
     network, browser or process.

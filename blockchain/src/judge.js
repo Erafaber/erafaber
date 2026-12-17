@@ -371,7 +371,7 @@ const asRecord = (list) => { const r = Object.create(null); for (const x of list
 export function propose(state, registry, o, ctx) {
   // owner: a thing; or, for a change of the view alone (change "view", size "rule"), a rule of all or a seed of the chain (upgrade.js)
   const owner = o.size === 'rule' ? SEED_OWNER : THING_OWNER;
-  if (!ERAS.includes(o.era)) return refused(R.eraUnknown);
+  if (!registry.eras.includes(o.era)) return refused(R.eraUnknown);
   if (!isLocalName(o.name)) return refused(R.badName);
   if (owner === SEED_OWNER && RESERVED.includes(o.name)) return refused(R.reservedName);
   const d = declareReach(o.reach);

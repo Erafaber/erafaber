@@ -33,9 +33,13 @@ const D = NUM.scale.pos;
 /** The stated errors (README.md, "The scale"): a unit's position against the game's, at any snapshot. */
 export const POSITION_ERROR = 100; // 0.01 of a world unit, in the scale (measured at most 0.0043)
 export const HP_ERROR = 1; // 1/1000 of a health point (the game's floats of healing)
-/** The fuel bounds of a tick of the 24-land start (measured: median 45,945, worst 1,983,243, the tick of 16 paths). */
+/**
+ * The fuel bounds of a tick of the 24-land start. Measured with the Era search (delivery chain-game-move): median
+ * 45,945, worst 1,983,243, the tick of 16 paths (bounds 65,000 and 2,800,000); with the box's search (Era version 3,
+ * chain-box-paths): median 54,997 (the run's own count of its work included), worst 169,999.
+ */
 export const START_TICK_FUEL = 65000;
-export const START_WORST_FUEL = 2800000;
+export const START_WORST_FUEL = 240000;
 
 test('the numbers the programs read are generated from the game, and equal its own', () => {
   assert.deepEqual(gameNumbers(), NUM, 'numbers.json is what blockchain/game/numbers.mjs makes from sim/ now');
@@ -268,17 +272,19 @@ test('no order of any land makes a run of the tick end out of fuel: path work is
   // the stated bounds (numbers.mjs ERA) bound the fuel of the costliest searches: unreachable, long, and cut
   const s = situation('gate'), g = new GameWorld({ game: GAME });
   g.setup(setupOf(s.world, s.owners, 1));
-  const base = g.view('path', { fx: 100000, fz: 100000, tx: 100000, tz: 100000, p: 0 }).fuel;
+  const base = g.view('route', { fx: 100000, fz: 100000, tx: 100000, tz: 100000, p: 0 }).fuel;
   let worst = 0;
   for (const u of [...g.units().values()].filter((x) => x.k === 'settler' && x.p !== 8 && x.n % 4 === 0)) {
     for (const to of [enclosed(), { x: 1919999 - u.x, z: 1919999 - u.z }]) {
-      const r = g.view('path', { fx: u.x, fz: u.z, tx: to.x, tz: to.z, p: u.p });
+      const r = g.view('route', { fx: u.x, fz: u.z, tx: to.x, tz: to.z, p: u.p });
       assert.equal(r.ending, 0, r.text);
       assert.ok(r.fuel - base <= r.result.work, `a search of ${r.result.exp} cells: ${r.fuel - base} fuel, counted ${r.result.work}`);
-      worst = Math.max(worst, r.fuel);
+      worst = Math.max(worst, r.result.exp);
     }
   }
-  assert.ok(worst > 1000000, 'the costliest searches were among them');
+  // since the box searches (Era version 3) the costliest search is far below the 1,000,000 fuel the Era search took:
+  // the costliest are those that expand the most cells a search may, nav.cap (the game counts the one it stops at)
+  assert.ok(worst > NUM.nav.cap, `the costliest searches were among them (${worst} cells expanded at most)`);
 });
 
 /** Where a tick stands in the state: [the last whole tick, the part in progress, the next unit or shot of it]. */

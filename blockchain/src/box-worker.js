@@ -22,7 +22,7 @@ const KEEP = 256;
 const compiled = new Map();
 
 function programOf(source, version) {
-  if (source.length > LIMITS.source || (version !== 1 && version !== 2)) return compile(source, version); // refused: never kept
+  if (source.length > LIMITS.source || (version !== 1 && version !== 2 && version !== 3)) return compile(source, version); // refused: never kept
   const key = version + ':' + source;
   let c = compiled.get(key);
   if (c === undefined) {

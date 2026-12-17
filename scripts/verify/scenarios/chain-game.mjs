@@ -16,6 +16,10 @@
 //     A quick case of every land ordering its settlers where they cannot go stays within the game chain's share.
 // (3) Node: the same start, and that case, on the chain's default share of a rule (RULES.share): every tick ends ok
 //     within it, since the path work a run may do is a part of the share (blockchain/game/README.md, "Paths").
+// Delivery chain-box-paths: the game runs on chain version 3 (Era version 3), whose box searches paths (path(grid, ask));
+// the battle's genesis must say so, the start's worst tick is now within the chain's default share, and the tests' fuel
+// bounds of the start are restated to the new measure with the margin of before (at most MARGIN times what they bound:
+// delivery chain-game-move set 65,000 over a median of 45,945 and 2,800,000 over a worst of 1,983,243, 1.41 times).
 // No interface: no data-testid.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -28,7 +32,7 @@ import { launch } from './browser.mjs';
 import { battleProbe, landSeed } from '../lib/chain-game-probe.mjs';
 import { situation, setupOf, crowd, LANDS, unreachableOrders } from '../../../blockchain/game/situations.mjs';
 import { fixtureFile } from '../../../blockchain/game/record.mjs';
-import { GameChain, GAME_FUEL } from '../../../blockchain/game/chain-game.js';
+import { GameChain, GAME_FUEL, GAME_CHAIN_VERSION } from '../../../blockchain/game/chain-game.js';
 import { measureCase, loadCost, spread } from '../../../blockchain/game/measure-core.js';
 import { ed25519, hash } from '../../../blockchain/src/crypto.js';
 import { ENDING } from '../../../blockchain/src/box.js';
@@ -133,6 +137,7 @@ function runTool(outFile) {
 function battleChecks(r, E, x, fx, battle, node) {
   const tick0 = (battle.orders.filter((o) => o.tick === 0)).length;
   r.ok(`${E}: the setup Node built names the battle's land keys as owners`, x.ownersMatch);
+  r.equal(`${E}: the battle's genesis is of chain version ${GAME_CHAIN_VERSION} with Era version 3 (the box's path search)`, x.genesis, { chain: GAME_CHAIN_VERSION, era: 3 });
   r.equal(`${E}: blocks of the battle (setup, proposal, ballot and tick 0, then a tick a block)`, x.blocks, fx.ticks + 3);
   r.equal(`${E}: the head's height`, x.head.height, fx.ticks + 3);
   r.equal(`${E}: blocks the two nodes did not agree on`, x.disagree, 0);
@@ -206,7 +211,12 @@ export async function run(ctx) {
     r.equal('the 24-land start replayed: ticks measured', st.runs.length, fixture(START).ticks);
     r.atMost('the 24-land start: median fuel of a tick (START_TICK_FUEL)', sf.median, START_TICK_FUEL);
     r.atMost('the 24-land start: worst fuel of a tick (START_WORST_FUEL)', sf.worst, START_WORST_FUEL);
-    r.ok('the 24-land start\'s worst tick is above the chain\'s default share of a rule (it plans paths: MEASURE.md)', sf.worst > RULES.share, `${sf.worst} against ${RULES.share}`);
+    // delivery chain-box-paths: the box searches the paths; the bounds restated to the new measure, with the margin of before
+    const MARGIN = 1.5, ERA_SEARCH_WORST = 1983243;   // the start's worst tick with the search in Era (delivery chain-game-move)
+    r.atMost('the 24-land start\'s worst tick is within the chain\'s default share of a rule (RULES.share: the box searches its paths)', sf.worst, RULES.share);
+    r.below('START_WORST_FUEL restated below the worst tick the Era search took (1,983,243)', START_WORST_FUEL, ERA_SEARCH_WORST);
+    r.atMost(`START_WORST_FUEL over the measured worst tick (${sf.worst}): the margin of before`, START_WORST_FUEL / sf.worst, MARGIN);
+    r.atMost(`START_TICK_FUEL over the measured median tick (${sf.median}): the margin of before`, START_TICK_FUEL / sf.median, MARGIN);
     const un = node.cases.find((c) => c.name === UNREACHABLE);
     r.atMost(`${UNREACHABLE}: the worst tick's fuel (GAME_FUEL.ruleShare)`, fuelOf(un).worst, GAME_FUEL.ruleShare);
     const moving = node.cases[0];

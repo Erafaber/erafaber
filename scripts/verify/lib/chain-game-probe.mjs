@@ -53,6 +53,7 @@ export async function battleProbe({ GameChain, ed25519, hash, game, setup, battl
   const heads = blocks.map((b) => b.head.hash + ':' + b.head.state).join('\n');
   return {
     ownersMatch,
+    genesis: { chain: c.genesis.chain, era: c.genesis.era },   // delivery chain-box-paths: chain version 3, Era version 3
     head: c.a.head,
     checkerHead: c.nodes[1].head,
     headsHash: hash(heads),

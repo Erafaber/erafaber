@@ -72,7 +72,9 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
   two Edit calls at the end, not one per entry (`chain-blocks`: six NOTES edits, 2.9 min).
 - `npm test` runs every game test file; for `blockchain/` changes run only
   `node --test blockchain/test/A.test.js ...` (not `npm test` or `npm run test:chain` as a
-  routine check: `chain-box` ran `npm test` four times).
+  routine check: `chain-box` ran `npm test` four times), and not `node --test
+  "blockchain/test/*.test.js"`, which is the same full suite (`chain-box-paths` #199, 38 s):
+  name the touched test files.
 - Change files with the Edit tool (or Write for a new file), not `python3 - <<'EOF'` replace
   scripts or `sed -i` in Bash: a Bash edit waits on the command check and gives no error when
   the old text is not found (`chain-blocks`: seven Python replace scripts, 120 s; 3 s for
@@ -96,7 +98,12 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
   Edit calls, 12.4 of 19.4 min in tools; the new `review-scenario.js` got 11 Edits after its
   Write (119 s, one rewrite in a Write is seconds), `judge.js` 11, `chain.js` 10,
   `faber.test.js` 10, `faber.js` 9 (106 s), `agent.test.js` 7 (117 s). Past three Edits to one
-  file, stop and send the whole file in one Write.
+  file, stop and send the whole file in one Write. `chain-box-paths` still: 132 Edit calls,
+  7.5 of 16.5 min in tools; the new `paths.js` got 15 Edits after its Write (five in a row
+  straight after it, #51 to #55, and six in a row at #149 to #155), `game/README.md` 9 in a
+  row at the end, `box.js` 9 (81 s), `chain.js` 7 (46 s). Count before each Edit: the fourth
+  Edit to a file, or the second Edit to a file you wrote in this run, is a Write of the whole
+  file instead; a doc whose changes span more than three sections is one Write too.
 - A new or changed test file runs first alone under a short bound: `timeout 180 node --test
   --test-timeout=120000 FILE > $S/t.log 2>&1` (Bash `timeout: 200000`); for a file whose
   usual time is known, bound it at four times that instead (`agent.test.js` about 15 s:

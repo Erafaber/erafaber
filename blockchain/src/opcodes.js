@@ -62,6 +62,8 @@ export const OP = Object.freeze({
   ALLOWANCE: 83, // R[a] = allowance(R[b]): what is left of the thing the signer allowed this program
   CONSUME: 84, // R[a] = consume(R[b], R[c]): takes R[c] of that allowance (a fault when more is asked)
   NUMBERS: 85, // R[a] = numbers(): a new record of the numbers approved for the program running now ({} when none)
+  // Era version 3 only (the compilers of versions 1 and 2 never make it)
+  PATH: 86, // R[a] = path(R[b], R[c]): a path searched on a grid of the store (paths.js)
 });
 
 /** Elements or fields of a literal made by one instruction (MKLIST, MKREC, APPEND, MERGE). */

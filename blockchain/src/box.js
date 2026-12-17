@@ -34,9 +34,9 @@
 // never the reader's text or the line, which travel beside it. In version 2 the writes reach the
 // store only when the run ends ok; otherwise the store is left as it was.
 
-import { LIMITS, LIMITS_V2 } from './limits.js';
+import { LIMITS, LIMITS_V2, LIMITS_V3 } from './limits.js';
 import { ENDING, ENDING_NAMES, REASON, REASON_TEXT, REASON_V2, REASON_TEXT_V2 } from './codes.js';
-import { PRICES, PRICES_V2, PRICE_FACTOR } from './prices.js';
+import { PRICES, PRICES_V2, PRICES_V3, PRICE_FACTOR } from './prices.js';
 import { compileSource, CompileError } from './compile.js';
 import { readInput, writeResult, Stop, quote, Rec } from './values.js';
 import { execute } from './machine.js';
@@ -46,16 +46,18 @@ import { declare, Reach } from './reach.js';
 import { MemoryStore, isStore, isStoreData } from './store.js';
 import { World } from './state.js';
 
-export { LIMITS, LIMITS_V2, ENDING, ENDING_NAMES, REASON, REASON_TEXT, REASON_V2, REASON_TEXT_V2, PRICES, PRICES_V2, PRICE_FACTOR, sha256, MemoryStore, Reach };
+export { LIMITS, LIMITS_V2, LIMITS_V3, ENDING, ENDING_NAMES, REASON, REASON_TEXT, REASON_V2, REASON_TEXT_V2, PRICES, PRICES_V2, PRICES_V3, PRICE_FACTOR, sha256, MemoryStore, Reach };
 /** declareReach(data): a declaration of reach checked and made canonical, {ok, reach: {read, write, text, digest}} or {ok: false, text}. */
 export { declare as declareReach };
 
 /** The language versions of the box. A program is identified with its version. */
-export const VERSIONS = freeze([1, 2]);
+export const VERSIONS = freeze([1, 2, 3]);
 /** The newest version of the box: the language, the compiler, the prices and the limits together. */
-export const VERSION = 2;
+export const VERSION = 3;
 const HEADER = 'era 1 prices ' + PRICES.version + ' limits ' + LIMITS.version + '\n';
 const HEADER_V2 = 'era 2 prices ' + PRICES_V2.version + ' limits ' + LIMITS_V2.version + '\n';
+const HEADER_V3 = 'era 3 prices ' + PRICES_V3.version + ' limits ' + LIMITS_V3.version + '\n';
+const isVersion = (v) => v === 1 || v === 2 || v === 3;
 
 /** A compiled program. Only compile() makes one; its parts cannot be reached or forged. */
 export class Program {
@@ -114,9 +116,22 @@ function ended2(ending, reason, fuel, memory, result, text, line, writes = NO_WR
   });
 }
 
+/** The digest of an ending of version 3: as version 2's, under the header of version 3. */
+export function digestOf3(ending, reason, fuel, result, writes) {
+  return sha256(result + writesText(writes), HEADER_V3 + ending + '\n' + reason + '\n' + fuel + '\n');
+}
+
+function ended3(ending, reason, fuel, memory, result, text, line, writes = NO_WRITES) {
+  return freeze({
+    ending, name: ENDING_NAMES[ending], reason, fuel, memory, result,
+    digest: digestOf3(ending, reason, fuel, result, writes),
+    text: text || (reason ? REASON_TEXT_V2[reason] : ''), line: line || 0, writes,
+  });
+}
+
 /** Compiles a source text in language `version`: {ok: true, program} or {ok: false, ending, reason, text, line}. */
 export function compile(source, version = 1) {
-  if (version !== 1 && version !== 2) return freeze({ ok: false, ending: ENDING.refused, reason: REASON_V2.versionUnknown, text: 'the box has language versions 1 and 2', line: 0 });
+  if (!isVersion(version)) return freeze({ ok: false, ending: ENDING.refused, reason: REASON_V2.versionUnknown, text: 'the box has language versions 1, 2 and 3', line: 0 });
   try {
     return freeze({ ok: true, program: new Program(compileSource(source, version), SECRET) });
   } catch (e) {
@@ -287,9 +302,9 @@ function runOnce(program, input, options) {
   const asked = o && o.version !== undefined ? o.version : undefined;
   const given = typeof program === 'string' ? null : Program.parts(program);
   const version = asked !== undefined ? asked : given !== null ? given.version : 1;
-  if (version !== 1 && version !== 2) return ended2(ENDING.refused, REASON_V2.versionUnknown, 0, 0, '', 'the box has language versions 1 and 2');
+  if (!isVersion(version)) return ended2(ENDING.refused, REASON_V2.versionUnknown, 0, 0, '', 'the box has language versions 1, 2 and 3');
   if (given !== null && given.version !== version) return ended2(ENDING.refused, REASON_V2.versionUnknown, 0, 0, '', 'the program was compiled in version ' + given.version);
-  const end = version === 1 ? ended : ended2;
+  const end = version === 1 ? ended : version === 2 ? ended2 : ended3;
   if (!isBudget(fuelBudget, LIMITS.fuel) || !isBudget(memoryBudget, LIMITS.memory)) {
     return end(ENDING.refused, REASON.budget, 0, 0, '', 'a budget must be a whole number from 0 to the limit (fuel ' + LIMITS.fuel + ', memory ' + LIMITS.memory + ')');
   }
@@ -304,7 +319,7 @@ function runOnce(program, input, options) {
   }
   // version 2: the context of the call, checked before anything runs
   let world = null, fn = parts.main;
-  if (version === 2) {
+  if (version >= 2) {
     const entry = o && o.entry !== undefined ? o.entry : 'main';
     const e = typeof entry === 'string' ? parts.entryMap[entry] : undefined;
     if (e === undefined) return end(ENDING.refused, REASON_V2.noEntry, 0, 0, '', 'the program has no entry ' + entry);
@@ -356,5 +371,5 @@ function runOnce(program, input, options) {
   for (let i = 0; i < ov.k.length; i++) writes[i] = freeze([ov.k[i], ov.v[i]]);
   freeze(writes);
   handOver(world.store, writes);
-  return ended2(ENDING.ok, REASON.none, fuelBudget - w.fuelLeft, r.memory, w.text, '', 0, writes);
+  return end(ENDING.ok, REASON.none, fuelBudget - w.fuelLeft, r.memory, w.text, '', 0, writes);
 }

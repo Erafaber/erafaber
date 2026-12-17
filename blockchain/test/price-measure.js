@@ -9,7 +9,7 @@
 
 import { compile, run, PRICE_FACTOR, MemoryStore, declareReach } from '../src/box.js';
 import { TRADE_REACH } from './vector-defs.js';
-import { ordinaryCases, WORST, WORST_V2 } from './price-cases.js';
+import { ordinaryCases, WORST, WORST_V2, WORST_V3 } from './price-cases.js';
 import { P1_INPUT, p2Input, p3Input } from './samples.js';
 
 /** The samples the ordinary time is measured on, from the texts of the vectors' programs. */
@@ -53,7 +53,7 @@ export function perUnit(c, ms = 30, rounds = 3) {
 export function priceTest(samples, { ms = 30, rounds = 3, retries = 2 } = {}) {
   const ordinaryRound = () => ordinaryCases(samples).map((c) => perUnit(c, ms, rounds));
   const before = ordinaryRound();
-  const rows = [...WORST, ...WORST_V2].map((c) => ({ case: c, ...perUnit(c, ms, rounds) }));
+  const rows = [...WORST, ...WORST_V2, ...WORST_V3].map((c) => ({ case: c, ...perUnit(c, ms, rounds) }));
   const after = ordinaryRound();
   const ordinaryRows = before.map((b, i) => (after[i].ns < b.ns ? after[i] : b));
   const sorted = ordinaryRows.map((r) => r.ns).sort((x, y) => x - y);

@@ -99,7 +99,22 @@
 //      held whole, a key of a k-th of the weight or more sits always; a deposit of 3,000 (a starting
 //      amount raised to 3,000 by a vote of all) weighs the ceiling (1,000). Every field equal to Node's in
 //      each browser. The review, the cut and planted judgements (delivery chain-review) are chain-money's.
-// No speed is checked here: the price test is in npm run test:chain.
+//  10. The path search built into the box (delivery chain-box-paths, Era version 3, chain version 3):
+//      lib/chain-paths-probe.mjs in Node and in a worker of Chromium and of Firefox (lib/chain-paths-worker.mjs,
+//      alone on the page once the other workers are done): grids of the store searched twice each (the goal walled
+//      off, a maze as it is, smoothed and by cost alone, a gate open to its land and shut to another, the straight
+//      line, cut at its most cells and at its own fuel, the run out of fuel in the middle, generated grids), the same
+//      path, cells expanded, fuel, memory and digest in every engine; in Node each unsmoothed generated path checked
+//      cell by cell against its grid and, found, against the least cost (Dijkstra); earlier versions cannot name it,
+//      chain version 2 refuses an Era 3 program (306), version 3 runs searches on three nodes that agree, with the
+//      same heads in every engine; and the price test's rule (price-measure.js priceTest) on the adversarial grids of
+//      price-cases.js WORST_V3 in each engine: the worst time a unit of fuel within PRICE_FACTOR of the ordinary one.
+// No other speed is checked here: the whole price test is in npm run test:chain.
+import { pathsProbe } from '../lib/chain-paths-probe.mjs';
+import { pathsChecks } from '../lib/chain-paths-checks.mjs';
+import { gridStore, ordinaryCases, WORST_V3 } from '../../../blockchain/test/price-cases.js';
+import { perUnit, samplesOf } from '../../../blockchain/test/price-measure.js';
+import * as boxMod from '../../../blockchain/src/box.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
@@ -135,7 +150,7 @@ import { faberProbe, drawModel, SNAP_AT as FABER_SNAP_AT, DRAW_SETS, DRAW_K, DRA
 import { launch } from './browser.mjs';
 
 export const name = 'chain-box';
-export const description = 'The box and the chain (blockchain/src, Era v1 and v2, delivery 3): every vector, stores included, in Node, Chromium and Firefox workers, all or nothing on a store, v1 vectors untouched, tampered host functions, endless loops; 1,000 recorded blocks replayed to the recorded head in each engine, tampered blocks refused, a changed price refused; Mallory\'s replaced helper costs Alice only her allowance, changed allowances refused; retired versions refused, kept ones callable until retired, programs naming the chain\'s own records fault with the store unchanged; the recorded judgement (proposals, draws, votes, corrections, refusals, juries of two, home only, a replacement after a day, a delegated key) to the recorded head with the same juries and approved numbers in each engine, changed draws refused; a rule of all on a short-day chain (votes approved early and refused on time, exactly 2/3 not enough, rules in force a day later, rules run at every block, out of fuel and faulting, the charter replaced, late nodes) to the recorded head with the same electorates, counts and activation blocks in each engine, against a model from the block texts; $FABER on a short-day chain (starting amounts, deposits, the draw by deposit, paid proposals, rewards, a freed starting amount, a withdrawal, the amounts changed by a vote) to the recorded head with the same balances and totals in each engine, created - destroyed = every balance after every block, against a model from the block texts; a split deposit holds the same seats, the ceiling caps a deposit\'s weight';
+export const description = 'The box and the chain (blockchain/src, Era v1, v2 and v3, delivery 3): the path search built into the box (Era v3) on an unreachable goal, a maze, a gate and generated grids with the same path, cells expanded and fuel in Node, Chromium and Firefox, refused in earlier versions and on chain version 2, its price within the factor in each engine;every vector, stores included, in Node, Chromium and Firefox workers, all or nothing on a store, v1 vectors untouched, tampered host functions, endless loops; 1,000 recorded blocks replayed to the recorded head in each engine, tampered blocks refused, a changed price refused; Mallory\'s replaced helper costs Alice only her allowance, changed allowances refused; retired versions refused, kept ones callable until retired, programs naming the chain\'s own records fault with the store unchanged; the recorded judgement (proposals, draws, votes, corrections, refusals, juries of two, home only, a replacement after a day, a delegated key) to the recorded head with the same juries and approved numbers in each engine, changed draws refused; a rule of all on a short-day chain (votes approved early and refused on time, exactly 2/3 not enough, rules in force a day later, rules run at every block, out of fuel and faulting, the charter replaced, late nodes) to the recorded head with the same electorates, counts and activation blocks in each engine, against a model from the block texts; $FABER on a short-day chain (starting amounts, deposits, the draw by deposit, paid proposals, rewards, a freed starting amount, a withdrawal, the amounts changed by a vote) to the recorded head with the same balances and totals in each engine, created - destroyed = every balance after every block, against a model from the block texts; a split deposit holds the same seats, the ceiling caps a deposit\'s weight';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
@@ -294,6 +309,7 @@ async function staticServer(files, chain = {}) {
     if (rel === '/chain-rules-worker.mjs') return send('text/javascript', fs.readFileSync(RULES_WORKER));
     if (rel === '/chain-faber-probe.mjs') return send('text/javascript', fs.readFileSync(FABER_PROBE));
     if (rel === '/chain-faber-worker.mjs') return send('text/javascript', fs.readFileSync(FABER_WORKER));
+    if (rel === '/chain-paths-probe.mjs' || rel === '/chain-paths-worker.mjs') return send('text/javascript', fs.readFileSync(path.join(HERE, '..', 'lib', rel.slice(1))));
     // the copies of blockchain/src with one price changed (/src-price/), with RULES.delayDays 2 (/src-delay/),
     // with FIRST.seat 11 (/src-seat/), with FIRST.waitDays 8 (/src-wait/) and with FIRST.young YOUNG_COPY (/src-young/)
     const pm = /^\/src-(price|delay|seat|wait|young)\/([A-Za-z0-9_-]+\.js)$/.exec(rel);
@@ -497,6 +513,19 @@ export async function run(ctx) {
 
   // ---- 9. $FABER, in Node ----
   const faber = await faberNode(r, log);
+
+  // ---- 10. the path search built into the box (Era version 3), in Node ----
+  const pathMods = { ENDING, REASON, REASON_V2, CHAIN_REASON: registryMod.CHAIN_REASON, PRICES_V3: boxMod.PRICES_V3, WORST_V3 };
+  const PATHS_WORKER_MS = 90000;    // a browser worker's cases, chains and price measurement, at most
+  let pathsNode = null;
+  try {
+    pathsNode = await pathsProbe({ box: boxMod, gridStore, chain: chainMod, Node: ChainNode, MemoryStorage, crypto: cryptoMod, canon: canonMod, price: { perUnit, ordinaryCases, WORST_V3, samples: samplesOf(files) } });
+    r.metric('nodePaths', { ms: pathsNode.ms, casesMs: pathsNode.casesMs, priceMs: pathsNode.price.ms });
+    pathsChecks(r, 'Node', pathsNode, null, pathMods);
+    log(`paths: ${pathsNode.cases.length} cases, chain 3 head ${pathsNode.chain.v3.head.hash.slice(0, 16)}, price ${pathsNode.price.ms} ms`);
+  } catch (e) {
+    r.ok('Node: the path search part ran to the end', false, String(e?.stack || e).split('\n').slice(0, 3).join(' | '));
+  }
   const cleanup = () => { for (const d of [chain.priceDir, rules.delayDir, faber.seatDir, faber.waitDir, faber.youngDir]) if (d) fs.rmSync(d, { recursive: true, force: true }); };
 
   // ---- 3, 4 and 6. Chromium and Firefox ----
@@ -595,6 +624,12 @@ export async function run(ctx) {
         if (!fa.ok) r.ok(`${E} $FABER worker ran to the end`, false, String(fa.error).split('\n').slice(0, 3).join(' | '));
         else if (!faber.node) r.ok(`${E}: Node ran the $FABER scenario to compare with`, false, 'Node did not');
         else faberChecks(r, `${E} worker`, fa.faber, faber.node, faber.record, faber.model);
+        // ---- 10. the path search in a worker of its own, alone on the page (it measures its price) ----
+        const pa = await page.evaluate(pageWorker, { url: '/chain-paths-worker.mjs', message: {}, ms: PATHS_WORKER_MS });
+        r.metric(`${engine}Paths`, pa.ok ? { ms: pa.paths.ms, casesMs: pa.paths.casesMs, priceMs: pa.paths.price && pa.paths.price.ms } : pa.error);
+        if (!pa.ok) r.ok(`${E} path search worker ran to the end`, false, String(pa.error).split('\n').slice(0, 3).join(' | '));
+        else if (!pathsNode) r.ok(`${E}: Node ran the path search part to compare with`, false, 'Node did not');
+        else pathsChecks(r, `${E} worker`, pa.paths, pathsNode, pathMods);
         r.equal(`${E}: no page errors`, errs, []);
       } catch (e) {
         r.ok(`${engine} part ran to the end`, false, String(e?.message || e).split('\n')[0]);

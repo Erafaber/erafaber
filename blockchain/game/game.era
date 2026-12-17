@@ -87,12 +87,13 @@ fn ctx(num) {
   return {num: num, t: cfg.t, n: cfg.n, pb: cfg.pb, sh: cfg.sh, ph: cfg.ph, ci: cfg.i, wk: cfg.wk, fu: num.fuel, f: 0, res: 0, im: 0, iu: 0, iw: 0, ir: 0, is: 0, iss: 0, pt: false,
     lim: 0, ats: [], at0: 0, atw: false, keep: nv.keep, pfr: nv.freeFuel, ixc: 0, C: nv.cell, N: nv.cells, row: nv.row, size: nw.size, wild: nw.wild, step: nw.step,
     ps: nw.plot, grid: nw.grid, plots: nw.plots, pu: nv.unit, pdg: nv.diag, pd2: nv.d2, pm: nv.margin, pmax: min(nv.max, nv.cap), pw: nv.w,
-    pper: nv.perTick, pbud: nv.budget, pleft: cfg.pb, psrch: nv.searchFuel, pcf: nv.cellFuel, pstp: nv.stepFuel, palc: nv.allocFuel, pc: 0, pn: 0, ls: 0, inf: nv.inflate, atk: num.atk, kinds: num.units, owners: lands.o, sp: lands.sp,
-    tk: list(nv.tiles, -1), td: [], tkj: [], tdj: [], fresh: false, bk: list(nw.plots, -1), bl: [], bid: [], bdirty: [],
+    pper: nv.perTick, pbud: nv.budget, pleft: cfg.pb, psrch: nv.searchFuel, pcall: nv.callFuel, pc: 0, pn: 0, inf: nv.inflate, atk: num.atk, kinds: num.units, owners: lands.o, sp: lands.sp,
+    tk: list(nv.tiles, -1), td: [], tkj: [], tdj: [], tdn: [], tdl: [], fresh: false, bk: list(nw.plots, -1), bl: [], bid: [], bdirty: [],
     units: list(nw.plots, 0), dirty: list(nw.plots, false), byId: {}, all: [], killed: false, shots: [], shots0: 0,
     pq: [], pqi: 0, pqn: 0, ev: [], v: [0, 0], tg: {k: 0, u: 0, e: 0, p: -1}, hitPlot: -1,
-    agen: 0, asz: 0, ag: [], ap: [], as: [], acl: [], hf: [], hn: [], hs: 0,
-    dx: [1, -1, 0, 0, 1, 1, -1, -1], dz: [0, 0, 1, -1, 1, -1, 1, -1],
+    // the walk grid as the box's path search reads it (Era version 3, path): the tiles game/n/<k>, 48 cells of a row,
+    // 8 cells an integer, 5 bits a cell; the costs of a step and the estimate's weight are the game's (nav)
+    gr: {bits: 5, cols: nv.cells, key: "game/n/", per: 8, rows: nv.cells, tile: 48}, pcost: [nv.unit, nv.diag, nv.w],
     p32: [1, 32, 1024, 32768, 1048576, 33554432, 1073741824, 34359738368]};
 }
 fn ukey(p) { return join(["game/u/", p], ""); }
@@ -152,7 +153,7 @@ fn itemMax(w, U) {
   let blk1 = F.blk + L.mp * F.blkPart + (L.ixn + ixc) * F.blkIx + F.blkW + L.mp * F.blkWPart + (L.ixn + ixc) * F.blkWIx + 2 * L.nd * F.blkNd;
   let sol = F.solid + L.ixm * F.solidIx;
   let dst = 0;
-  if L.mp > 0 { dst = F.dst + L.mp * F.dPart + L.ixn * F.dIx + ixc * F.dCell + L.rc * F.cell + L.rt * (F.tile + F.tileW) + L.nd * F.node + L.dw + F.ev; }
+  if L.mp > 0 { dst = F.dst + L.mp * F.dPart + L.ixn * F.dIx + ixc * F.dCell + L.rc * F.cell + L.rt * (F.tile + 2 * F.tileW) + L.nd * F.node + L.dw + F.ev; }
   w.iu = F.uTick + F.combat + 2 * F.strike + F.resolve + 3 * F.hit + 2 * F.ev + 2 * (F.foeFix + U * F.foe) + 2 * L.st * F.stn + 3 * blk1 + dst;
   w.iw = F.move + L.wi * (F.walk + 2 * F.tile);
   w.ir = F.fire + F.shotW + 2 * (F.rayFix + L.rs * (F.ray + sol)) + 4 * blk1;
@@ -270,11 +271,12 @@ fn tileOf(w, k) {
   if j >= 0 { return j; }
   let t = [0, 0, 0, 0, 0, 0];
   if not w.fresh { t = read(join(["game/n/", k], "")); }
-  // a tile read during the paths is in their stated bounds (findPath); elsewhere it is counted here
-  if not w.pt { w.f = w.f + w.fu.tile; }
+  // a tile read during the paths is paid from their work (a ring of nearestFree holds room for its tiles)
+  if w.pt { w.pleft = w.pleft - w.fu.tile; } else { w.f = w.f + w.fu.tile; }
   push(w.td, t);
   push(w.tkj, k);
   push(w.tdj, false);
+  push(w.tdn, false);
   j = len(w.td) - 1;
   w.tk[k] = j;
   return j;
@@ -294,6 +296,9 @@ fn setCode(w, cx, cz, c) {
   t[i] = t[i] + (c - (t[i] / m) % 32) * m;
   if not w.tdj[j] { w.res = w.res + w.fu.tileW; }
   w.tdj[j] = true;
+  // the box's path search reads the tiles from the store: a tile changed is written before the next paths (paths),
+  // counted here (a part destroyed counts its tiles written twice: itemMax)
+  if not w.tdn[j] { w.tdn[j] = true; push(w.tdl, j); w.f = w.f + w.fu.tileW; }
 }
 // a cell of a shape: solid wins over a gate; a gate only takes a free cell
 fn mark(w, cx, cz, val, rect) {
@@ -384,53 +389,9 @@ fn isFree(w, cx, cz, p) {
   let c = code(w, cx, cz);
   return c == 0 or c == 2 + p;
 }
-// every cell the segment touches is free for p's units (a corner passed exactly needs both side cells)
-fn lineClear(w, x1, z1, x2, z2, p) {
-  let C = w.C;
-  let mine = 2 + p;
-  let cx = fdiv(x1, C);
-  let cz = fdiv(z1, C);
-  let ex = fdiv(x2, C);
-  let ez = fdiv(z2, C);
-  let c0 = code(w, cx, cz);
-  if c0 != 0 and c0 != mine { return false; }
-  if cx == ex and cz == ez { return true; }
-  let dx = x2 - x1;
-  let dz = z2 - z1;
-  let sx = -1;
-  if dx > 0 { sx = 1; }
-  let sz = -1;
-  if dz > 0 { sz = 1; }
-  let adx = abs(dx);
-  let adz = abs(dz);
-  let bx = x1 - cx * C;
-  if dx > 0 { bx = (cx + 1) * C - x1; }
-  let bz = z1 - cz * C;
-  if dz > 0 { bz = (cz + 1) * C - z1; }
-  let limit = abs(ex - cx) + abs(ez - cz);
-  let step = 0;
-  while step < limit and (cx != ex or cz != ez) {
-    let d = 0;
-    if adx == 0 { d = 1; } else if adz == 0 { d = -1; } else { d = bx * adz - bz * adx; }
-    if d == 0 {
-      let a1 = code(w, cx + sx, cz);
-      if a1 != 0 and a1 != mine { return false; }
-      let a2 = code(w, cx, cz + sz);
-      if a2 != 0 and a2 != mine { return false; }
-      cx = cx + sx;
-      cz = cz + sz;
-      bx = bx + C;
-      bz = bz + C;
-    } else if d < 0 { cx = cx + sx; bx = bx + C; } else { cz = cz + sz; bz = bz + C; }
-    let c1 = code(w, cx, cz);
-    if c1 != 0 and c1 != mine { return false; }
-    step = step + 1;
-  }
-  return true;
-}
 // the closest free point to (x, z) into w.v: itself when free, else the centre of the nearest free cell (each ring
-// of cells looked at is paid from the run's path work, nav.freeFuel a cell; a ring it cannot pay is not looked at:
-// the nearest found so far, or the point itself)
+// of cells looked at is paid from the run's path work, nav.freeFuel a cell and the tiles it reads, with room held for
+// every tile it may read; a ring it cannot pay is not looked at: the nearest found so far, or the point itself)
 fn nearestFree(w, x, z, p) {
   let n = w.N;
   let C = w.C;
@@ -447,7 +408,9 @@ fn nearestFree(w, x, z, p) {
       if minD * minD > bestD { break; }
     }
     let ring = max(1, 8 * r) * w.pfr;
-    if ring > w.pleft { break; }
+    // the tiles a ring may read: each of its rows, at most (2r + 1) / 48 + 2 tiles
+    let tiles = min(2 * r + 1, n) * ((2 * r + 1) / 48 + 2) * w.fu.tile;
+    if ring + tiles > w.pleft { break; }
     w.pleft = w.pleft - ring;
     let xa = c0x - r;
     let xb = c0x + r;
@@ -472,62 +435,17 @@ fn nearestFree(w, x, z, p) {
   w.v[0] = (best % n) * C + C / 2;
   w.v[1] = (best / n) * C + C / 2;
 }
-fn octile(cx, cz, gx, gz, U, D2) {
-  let dx = abs(cx - gx);
-  let dz = abs(cz - gz);
-  if dx > dz { return dx * U + D2 * dz; }
-  return dz * U + D2 * dx;
-}
-fn hpush(w, f, node) {
-  let hf = w.hf;
-  let hn = w.hn;
-  let i = w.hs;
-  if i == len(hf) { push(hf, 0); push(hn, 0); }
-  w.hs = i + 1;
-  while i > 0 {
-    let pp = (i - 1) / 2;
-    if hf[pp] <= f { break; }
-    hf[i] = hf[pp];
-    hn[i] = hn[pp];
-    i = pp;
-  }
-  hf[i] = f;
-  hn[i] = node;
-}
-fn hpop(w) {
-  let hf = w.hf;
-  let hn = w.hn;
-  let top = hn[0];
-  let size = w.hs - 1;
-  w.hs = size;
-  if size > 0 {
-    let f = hf[size];
-    let node = hn[size];
-    let i = 0;
-    while true {
-      let c = 2 * i + 1;
-      if c >= size { break; }
-      if c + 1 < size and hf[c + 1] < hf[c] { c = c + 1; }
-      if hf[c] >= f { break; }
-      hf[i] = hf[c];
-      hn[i] = hn[c];
-      i = c;
-    }
-    hf[i] = f;
-    hn[i] = node;
-  }
-  return top;
-}
-// A* on the cells from (fx, fz) to (tx, tz) for p's units, inside a window of the two cells grown by
-// nav.margin cells: {pts: the waypoints [x, z, ...] after from, reached, exp: cells expanded}
+// a path for p's units from (fx, fz) to (tx, tz), searched by the box (path, Era version 3): A* on the walk grid
+// inside a window of the start and goal cells grown by nav.margin cells, the straight line first when the goal is
+// free, the waypoints smoothed (each the farthest of the next 12 it sees in a straight line). {pts: the waypoints
+// [x, z, ...] after from, reached, exp: the cells expanded as the game counts them}. The run's path work pays the
+// Era work of a search (nav.searchFuel), the tiles it reads and the rings of nearestFree (as they are read), and
+// the box's search: its fixed price (at most nav.callFuel) and what it spends, which the box keeps within what is
+// left (ask.fuel: the search is cut there, its smoothing too); a search it cannot begin leaves the unit to go to
+// its nearest free point
 fn findPath(w, fx, fz, tx, tz, p) {
   let n = w.N;
   let C = w.C;
-  let mine = 2 + p;
-  let U = w.pu;
-  let DG = w.pdg;
-  let D2 = w.pd2;
-  let W = w.pw;
   w.pleft = w.pleft - w.psrch;
   nearestFree(w, fx, fz, p);
   let spx = w.v[0];
@@ -540,142 +458,25 @@ fn findPath(w, fx, fz, tx, tz, p) {
   if toBlocked { nearestFree(w, tx, tz, p); gpx = w.v[0]; gpz = w.v[1]; }
   let gx = gpx / C;
   let gz = gpz / C;
-  if not toBlocked {
-    let lc = lineCost(w, fx, fz, tx, tz);
-    if lc > w.pleft { return {cl: 0, exp: 0, pts: [spx, spz], reached: false}; }
-    lineWork(w, lc);
-    if lineClear(w, fx, fz, tx, tz, p) { return {cl: 0, exp: 0, pts: [tx, tz], reached: true}; }
-  }
   let M = w.pm;
   let x0 = max(0, min(sx, gx) - M);
   let x1 = min(n - 1, max(sx, gx) + M);
   let z0 = max(0, min(sz, gz) - M);
   let z1 = min(n - 1, max(sz, gz) + M);
-  let ww = x1 - x0 + 1;
-  let size = ww * (z1 - z0 + 1);
-  // a larger window than the run has made yet is paid by its cells (nav.allocFuel a cell); one the run's path work
-  // cannot pay is not searched: the unit goes to its nearest free point and asks again when it is stuck
-  if size > w.asz and size * w.palc > w.pleft { return {cl: 0, exp: 0, pts: [spx, spz], reached: false}; }
-  if size > w.asz { w.pleft = w.pleft - size * w.palc; w.ag = list(size, 0); w.ap = list(size, 0); w.as = list(size, 0); w.acl = list(size, 0); w.asz = size; w.agen = 0; }
-  w.agen = w.agen + 1;
-  let gen = w.agen;
-  let G = w.ag;
-  let PA = w.ap;
-  let SE = w.as;
-  let CL = w.acl;
-  w.hs = 0;
-  let start = (sz - z0) * ww + sx - x0;
-  let goal = (gz - z0) * ww + gx - x0;
-  G[start] = 0;
-  PA[start] = -1;
-  SE[start] = gen;
-  let h0 = octile(sx, sz, gx, gz, U, D2);
-  hpush(w, W * h0, start);
-  let best = start;
-  let bestH = h0;
-  let bestG = 0;
-  let expanded = 0;
-  let found = false;
-  let DX = w.dx;
-  let DZ = w.dz;
-  let maxE = max(0, min(w.pmax, w.pleft / w.pcf - 1));
-  while w.hs > 0 {
-    let cur = hpop(w);
-    if CL[cur] == gen { continue; }
-    CL[cur] = gen;
-    if cur == goal { found = true; best = cur; break; }
-    let cx = cur % ww + x0;
-    let cz = cur / ww + z0;
-    let gc = G[cur];
-    let hc = octile(cx, cz, gx, gz, U, D2);
-    if hc < bestH or (hc == bestH and gc < bestG) { best = cur; bestH = hc; bestG = gc; }
-    expanded = expanded + 1;
-    if expanded > maxE { break; }
-    for k in range(0, 8) {
-      let ddx = DX[k];
-      let ddz = DZ[k];
-      let nx = cx + ddx;
-      let nz = cz + ddz;
-      if nx < x0 or nx > x1 or nz < z0 or nz > z1 { continue; }
-      let ni = cur + ddz * ww + ddx;
-      if CL[ni] == gen { continue; }
-      let c = code(w, nx, nz);
-      if c != 0 and c != mine { continue; }
-      let st = U;
-      if ddx != 0 and ddz != 0 {
-        let ca = code(w, nx, cz);
-        if ca != 0 and ca != mine { continue; }
-        let cb = code(w, cx, nz);
-        if cb != 0 and cb != mine { continue; }
-        st = DG;
-      }
-      let ng = gc + st;
-      if SE[ni] == gen and ng >= G[ni] { continue; }
-      SE[ni] = gen;
-      G[ni] = ng;
-      PA[ni] = cur;
-      hpush(w, 1000 * ng + W * octile(nx, nz, gx, gz, U, D2), ni);
-    }
-  }
-  w.pleft = w.pleft - expanded * w.pcf;
-  let cells = [];
-  let cc = best;
-  while cc != -1 { push(cells, cc); cc = PA[cc]; }
-  let reached = found and not toBlocked;
-  let pts = [fx, fz];
-  let i = len(cells) - 1;
-  if fdiv(fx, C) == sx and fdiv(fz, C) == sz { i = i - 1; }
-  while i >= 0 {
-    let ce = cells[i];
-    push(pts, (ce % ww + x0) * C + C / 2);
-    push(pts, (ce / ww + z0) * C + C / 2);
-    i = i - 1;
-  }
-  if reached {
-    if len(pts) > 2 { pts[len(pts) - 2] = tx; pts[len(pts) - 1] = tz; } else { push(pts, tx); push(pts, tz); }
-  } else if len(pts) == 2 { push(pts, spx); push(pts, spz); }
-  return {cl: len(cells), exp: expanded, pts: smooth(w, pts, p), reached: reached};
+  if w.pleft < w.pcall { return {exp: 0, pts: [spx, spz], reached: false}; }
+  let r = path(w.gr, {cost: w.pcost, from: [fx, fz], fuel: w.pleft - w.pcall, goal: [gx, gz], line: not toBlocked, max: w.pmax, pass: [0, 2 + p], smooth: 12, start: [sx, sz], to: [gpx, gpz], unit: C, win: [x0, z0, x1, z1]});
+  w.pleft = w.pleft - r.fuel;
+  // the game counts the cell a search stops at when it reaches its most cells
+  let exp = r.exp;
+  if r.cut and exp == w.pmax { exp = exp + 1; }
+  if len(r.pts) == 0 { return {exp: exp, pts: [spx, spz], reached: false}; }
+  return {exp: exp, pts: r.pts, reached: r.found and not toBlocked};
 }
-// what a line of sight from (x1, z1) to (x2, z2) is counted for: the cells it may cross, at nav.stepFuel a cell
-fn lineCost(w, x1, z1, x2, z2) {
-  let C = w.C;
-  return (1 + abs(fdiv(x2, C) - fdiv(x1, C)) + abs(fdiv(z2, C) - fdiv(z1, C))) * w.pstp;
-}
-fn lineWork(w, cost) {
-  w.pleft = w.pleft - cost;
-  w.ls = w.ls + cost / w.pstp;
-}
-// the waypoints after the first, each the farthest of the next 12 it sees in a straight line (a line the run's
-// path work cannot pay is not looked at: the rest of the waypoints as they are, cell centres, still clear)
-fn smooth(w, pts, p) {
-  let np = len(pts) / 2;
-  let out = [];
-  if np <= 2 {
-    for k in range(2, len(pts)) { push(out, pts[k]); }
-    return out;
-  }
-  let i = 0;
-  let last = np - 1;
-  while i < last {
-    let next = i + 1;
-    let lastOk = i + 1;
-    let j = i + 2;
-    while j <= last and j - lastOk <= 12 {
-      let lc = lineCost(w, pts[2 * i], pts[2 * i + 1], pts[2 * j], pts[2 * j + 1]);
-      if lc > w.pleft { break; }
-      lineWork(w, lc);
-      if lineClear(w, pts[2 * i], pts[2 * i + 1], pts[2 * j], pts[2 * j + 1], p) { next = j; lastOk = j; }
-      j = j + 1;
-    }
-    push(out, pts[2 * next]);
-    push(out, pts[2 * next + 1]);
-    i = next;
-  }
-  return out;
-}
-// a path as the tick would plan it now, read by anyone (and by the event form of movement, move.era)
-view fn path(x) {
+// a path as the tick would plan it now, read by anyone (and by the event form of movement, move.era): work is what
+// the run's path work would pay for it
+view fn route(x) {
   let w = ctx(read("game/num"));
+  w.pt = true;
   let r = findPath(w, x.fx, x.fz, x.tx, x.tz, x.p);
   r.work = w.pb - w.pleft;
   return r;
@@ -699,6 +500,11 @@ fn requestPath(w, u, x, z) {
 // search the run cannot pay for keeps its place in the queue for the next run; a path keeps at most nav.keep
 // waypoints, and a unit at the end of a path cut there asks again at once
 fn paths(w, left) {
+  // the tiles a part destroyed changed in this run, written before the box's search reads them (counted by setCode)
+  if len(w.tdl) > 0 {
+    for j in w.tdl { write(join(["game/n/", w.tkj[j]], ""), w.td[j]); w.tdn[j] = false; }
+    w.tdl = [];
+  }
   let n = 0;
   let used = 0;
   let q = w.pq;
@@ -707,13 +513,15 @@ fn paths(w, left) {
   let avail = w.sh - w.f - w.res;
   let least = min(avail, w.sh / 100 * w.num.nav.pathMin - (w.pb - w.pleft));
   let room = min(w.pleft, max(avail - left * w.wk - w.im, least));
-  if room <= w.psrch + kp + F.pq { return; }
+  // a search needs at least its Era work, its first two tiles and the fixed price of the box's search
+  let need = w.psrch + 2 * F.tile + w.pcall + kp + F.pq;
+  if room <= need { return; }
   let p0 = w.pleft;
   w.pleft = room;
   w.pt = true;
   // a unit given a path walks in this tick: room for its walk (w.iw) is held from the paths, not spent
   let held = 0;
-  while w.pqi < len(q) and n < w.pper and (n == 0 or used < w.pbud) and w.pleft > w.psrch + kp + F.pq + w.iw {
+  while w.pqi < len(q) and n < w.pper and (n == 0 or used < w.pbud) and w.pleft > need + w.iw {
     let id = q[w.pqi];
     w.pqi = w.pqi + 1;
     w.pleft = w.pleft - F.pq;

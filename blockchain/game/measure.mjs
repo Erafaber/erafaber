@@ -87,14 +87,15 @@ const job = { cases, paths: quick ? null : { setup: setups.a, pairs }, load: { s
 // ---------------------------------------------------------------- the share a replay needs to give the game's results
 // (fuel and results are the same in every engine: Node only). The path work a run may do is a part of the share
 // (README.md, "Paths"): below what a situation's searches need, its paths take more ticks than the game's.
-const FIDELITY_SHARES = [500000, 1000000, 2000000, 3000000, 4000000, 6000000, 10000000];
+const FIDELITY_SHARES = [250000, 350000, 500000, 1000000, 2000000, 3000000, 4000000, 6000000, 10000000];
 function fidelity() {
   const out = [];
   for (const name of SITUATIONS) {
     const fx = JSON.parse(fs.readFileSync(fixtureFile(name), 'utf8')), row = { name, shares: [] };
     for (const share of FIDELITY_SHARES) {
       const s = situation(name), g = new GameWorld({ game: GAME, share });
-      g.setup(setupOf(s.world, s.owners, 1, share));
+      // a share below what one run of the world may need is refused at setup (README.md, "The fuel of a run")
+      if (g.setup(setupOf(s.world, s.owners, 1, share)).ending !== 0) { row.shares.push({ share, refused: true }); continue; }
       const kills = [];
       let first = null, worst = 0, notOk = 0;
       for (let t = 0; t <= fx.ticks; t++) {
@@ -117,6 +118,24 @@ function fidelity() {
   return out;
 }
 const setupsScale = setups.a.num.scale.pos;
+
+// ---------------------------------------------------------------- the part of a run's fuel in its path searches
+// (Node only): (a) and (c) a tick a block, all moving, 200 ticks, with every search of the tick done twice (the same
+// answer, the second kept): the difference is at least what the searches spend (the first one's path work also
+// lowers what the run may spend on later searches, so the difference is a lower bound)
+const TWICE = 'let r0 = findPath(w, u.x, u.z, u.g[0], u.g[1], u.p);\n    let r = findPath(w, u.x, u.z, u.g[0], u.g[1], u.p);';
+const GAME_TWICE = GAME.replace('let r = findPath(w, u.x, u.z, u.g[0], u.g[1], u.p);', TWICE);
+async function pathsPart() {
+  if (GAME_TWICE === GAME) throw new Error('measure: game.era no longer has the search of paths() this measurement doubles');
+  const out = [];
+  for (const k of ['a', 'c']) {
+    const c = { name: k, way: 'tick', n: 1, ticks: T, plan: 'moving', setup: setups[k], seed: 7 };
+    const once = await measureCase({ ...c, game: GAME }), twice = await measureCase({ ...c, game: GAME_TWICE });
+    const sum = (x) => x.runs.reduce((a, r) => a + r.fuel, 0);
+    out.push({ name: k, once: sum(once), twice: sum(twice) });
+  }
+  return out;
+}
 const POSITION_ERROR = 0.01; // game.test.js: a unit's position within 0.01 of the game's
 
 // ---------------------------------------------------------------- the engines
@@ -125,7 +144,7 @@ async function inNode() {
   for (const c of job.cases) out.cases.push(await measureCase({ ...c, game: GAME, move: MOVE }));
   if (job.paths) out.paths = pathCosts({ ...job.paths, game: GAME });
   if (job.load) out.load = loadCost({ ...job.load, game: GAME });
-  if (!quick) out.fidelity = fidelity();
+  if (!quick) { out.fidelity = fidelity(); out.pathsPart = await pathsPart(); }
   return out;
 }
 const ALLOWED = /^\/(src|game)\/[A-Za-z0-9._/-]+\.(js|json|era)$/;
@@ -193,8 +212,9 @@ function print(engine, r) {
   if (r.load) console.log(`load: reading the units of 24 lands of 30 and writing back the tick alone: ${f0(r.load.fuel)} fuel, ${f2(r.load.ms)} ms`);
   if (r.fidelity) {
     console.log(`\nthe replays against the game by the rule's share (a tick a block): | situation | ${FIDELITY_SHARES.map(f0).join(' | ')} |`);
-    for (const row of r.fidelity) console.log(`| ${row.name} | ${row.shares.map((x) => (x.notOk ? `${x.notOk} not ok` : x.same ? 'the game\'s' : `from tick ${x.first}, up to ${x.worst === Infinity ? 'a unit missing' : x.worst.toFixed(2)}${x.sameKills ? '' : ', kills differ'}`)).join(' | ')} |`);
+    for (const row of r.fidelity) console.log(`| ${row.name} | ${row.shares.map((x) => (x.refused ? 'refused at setup' : x.notOk ? `${x.notOk} not ok` : x.same ? 'the game\'s' : `from tick ${x.first}, up to ${x.worst === Infinity ? 'a unit missing' : x.worst.toFixed(2)}${x.sameKills ? '' : ', kills differ'}`)).join(' | ')} |`);
   }
+  if (r.pathsPart) for (const p of r.pathsPart) console.log(`the path searches of ${T} ticks, ${p.name} all moving: at least ${f0(p.twice - p.once)} of ${f0(p.once)} fuel (${((p.twice - p.once) / p.once * 100).toFixed(1)} %; every search done twice, the difference)`);
   report[engine] = { ...r, load: r.load, machine: os.loadavg().map((x) => x.toFixed(2)).join(' ') };
 }
 

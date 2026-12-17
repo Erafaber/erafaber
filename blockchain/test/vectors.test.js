@@ -58,7 +58,7 @@ test('state.json holds the proof of delivery 2: trades through declared keys, bo
   const ending = (id) => { const v = byId.get(id); assert.ok(v, id); return [ENDING_NAMES[v.ending], v.reason]; };
   const same = (v) => JSON.stringify(Object.entries(v.storeAfter).sort()) === JSON.stringify(Object.entries(v.budget.store || {}).sort());
   for (const v of state) {
-    assert.equal(v.budget && v.budget.version, v.id.startsWith('entries: in version 1') || v.id.startsWith('version 1 ') ? undefined : v.id.includes('version the box does not have') ? 3 : 2, v.id);
+    assert.equal(v.budget && v.budget.version, v.id.startsWith('entries: in version 1') || v.id.startsWith('version 1 ') ? undefined : v.id.includes('version the box does not have') ? 99 : 2, v.id); // 99: it was 3 until Era version 3 existed (chain-box-paths)
     if (v.ending !== 0 && v.storeAfter) assert.ok(same(v), v.id + ': a run that does not end ok changes nothing');
   }
   const ok = byId.get('trade: 4 wood for 20 coins, both sides change');
