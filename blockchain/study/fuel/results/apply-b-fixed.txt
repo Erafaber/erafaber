@@ -1,0 +1,17 @@
+
+== b. carry-over by the box: the game's own group ticks (unchanged programs), a share given a slice at a time
+| case | slice | runs | the same fuel and result as in one run | suspensions | the two worlds' states | a suspended run holds: characters median / worst, lists and records, of them reached twice | its writes so far (characters, worst) |
+|---|---|---|---|---|---|---|---|
+| one land of 10, working | 1,000 | 100 | 100 | 5,323 | equal | 16,268 / 32,192, 699, 63 | 6,449 |
+| one land of 10, working | 7,000 | 100 | 100 | 726 | equal | 16,337 / 32,042, 697, 57 | 6,312 |
+| one land of 10, working | 50,000 | 100 | 100 | 75 | equal | 16,824 / 31,898, 697, 51 | 5,686 |
+| guard-raid, a tick a block | 5,000 | 2,760 | 2,760 | 9,080 | equal | 10,307 / 40,931, 853, 54 | 15,921 |
+| w(b): 24 lands of 10, working | 20,000 | 439 | 439 | 1,914 | equal | 53,331 / 263,422, 7,159, 744 | 132,611 |
+Chromium, one land, slices of 1,000: 100 of 100 runs the same as in one run, the states equal
+the machine that can be suspended (it keeps the fuel and memory each instruction began with): one land, ms a block 9.81 and 9.06, today's machine 9.98 and 9.39 (Node, two runs each, in turn)
+
+machine: AMD Ryzen 9 5900X 12-Core Processor, 24 threads, load 0.97 0.81 0.96
+
+real	0m13.707s
+user	0m17.995s
+sys	0m0.843s

@@ -1,0 +1,69 @@
+
+== a. the checkpoint, a toy tick of 64 items (48 to 129 light, every 16th heavy; the heaviest costs 4,655; its stated most 13,000)
+one run that holds the whole tick: 43,222 fuel in today's form, 46,015 with a commit an item (6.5 % more: where it stands written an item, the commits)
+| the share of a run | today's form (begin an item only when its most fits): runs, fuel | the checkpoint's form (commit an item): runs, fuel |
+|---|---|---|
+| 2,000 | never ends: no item may begin | never ends: the heaviest item does not fit |
+| 5,000 | never ends: no item may begin | 12, 58,745 |
+| 8,000 | never ends: no item may begin | 8, 56,792 |
+| 12,000 | never ends: no item may begin | 4, 47,162 |
+| 14,000 | 32, 49,859 | 4, 50,445 |
+| 16,000 | 12, 45,490 | 4, 56,445 |
+| 20,000 | 5, 44,018 | 3, 48,445 |
+| 30,000 | 3, 43,622 | 2, 50,008 |
+| 50,000 | 2, 43,419 | 1, 46,015 |
+| 100,000 | 1, 43,222 | 1, 46,015 |
+every run's digest, Node against Chromium: the same (3a63c37250a80caf)
+a commit: priced 11 fuel here (a store access and its instruction); a loop of write and commit runs at 3.5 ns a unit, of write alone 5.5 (Node; the commit itself is a mark)
+
+the game's own ticks (derived from the fuel left at each fuel() of every run, variant count; the programs were not rewritten):
+| case | runs traced | today: the share a region needs (measured) | a run's spending: median, worst | the checkpoint: the share on which every tick ends in one run (derived) | the smallest share on which every tick still ends (derived) | on that share: runs a tick, fuel against today's spending |
+|---|---|---|---|---|---|---|
+| one land of 10, working | 190 | 410,000 | 50,660, 65,836 | 67,037 | 44,000 | 2.01 (at most 3), 1.43 times |
+| w(b): 24 lands of 10, working | 3,493 | 630,000 | 52,341, 115,058 | 116,059 | 96,000 | 1.00 (at most 2), 1.02 times |
+| guard-raid, a tick a block | 9,200 | 800,000 | 18,967, 245,451 | 245,931 | 240,000 | 1.00 (at most 2), 1.03 times |
+
+== b. carry-over by the box: the game's own group ticks (unchanged programs), a share given a slice at a time
+| case | slice | runs | the same fuel and result as in one run | suspensions | the two worlds' states | a suspended run holds: characters median / worst, lists and records, of them reached twice | its writes so far (characters, worst) |
+|---|---|---|---|---|---|---|---|
+| one land of 10, working | 1,000 | 100 | 100 | 5,323 | equal | 16,268 / 32,192, 699, 63 | 6,449 |
+| one land of 10, working | 7,000 | 100 | 100 | 726 | equal | 16,337 / 32,042, 697, 57 | 6,312 |
+| one land of 10, working | 50,000 | 100 | 100 | 75 | equal | 16,824 / 31,898, 697, 51 | 5,686 |
+| guard-raid, a tick a block | 5,000 | 2,760 | 2,760 | 9,080 | equal | 10,307 / 40,931, 853, 54 | 15,921 |
+| w(b): 24 lands of 10, working | 20,000 | 439 | 439 | 1,914 | equal | 53,331 / 263,422, 7,159, 744 | 132,611 |
+Chromium, one land, slices of 1,000: 100 of 100 runs the same as in one run, the states equal
+the machine that can be suspended (it keeps the fuel and memory each instruction began with): one land, ms a block 9.08 and 8.98, today's machine 9.38 and 9.23 (Node, two runs each, in turn)
+
+== c. the limit follows the work: a budget of fuel a block; a run begins only when its whole share still fits; a tick the budget cannot end goes on at the next block
+| what is run | the budget of a block | a run is charged | ticks a block each region ends: median (least to most; w(b): over its last 10 blocks) | the game's speed over the whole run | fuel spent a block: median, worst |
+|---|---|---|---|---|---|
+| a region of one land of 10, a budget of its own | 1,500,000 a region | what it spent | 10.0 (10.0 to 10.0) of 10 | 100 % | 520,538, 632,177 |
+| a region of one land of 10, a budget of its own | 1,000,000 a region | what it spent | 10.0 (10.0 to 10.0) of 10 | 100 % | 520,538, 632,177 |
+| a region of one land of 10, a budget of its own | 800,000 a region | what it spent | 8.00 (8.00 to 9.00) of 10 | 81 % | 415,133, 534,637 |
+| a region of one land of 10, a budget of its own | 600,000 a region | what it spent | 4.00 (4.00 to 4.00) of 10 | 40 % | 207,432, 323,385 |
+| a region of one land of 10, a budget of its own | 450,000 a region | what it spent | 1.00 (1.00 to 1.00) of 10 | 11 % | 54,616, 55,699 |
+| a region of one land of 10, a budget of its own | 1,500,000 a region | its whole share | 3.00 (3.00 to 3.00) of 10 | 30 % | 156,853, 272,864 |
+| a region of one land of 10, a budget of its own | 4,100,000 a region | its whole share | 10.0 (10.0 to 10.0) of 10 | 100 % | 520,538, 632,177 |
+| w(b): 24 regions on one node, one pool | 6,000,000 | its whole share | stopped: a group's share is above the budget | 0 % | 0, 0 |
+| w(b): 24 regions on one node, one pool | 6,000,000 | what it spent | stopped: a group's share is above the budget | 0 % | 0, 0 |
+| w(b): 24 regions on one node, one pool | 9,000,000 | its whole share | 1.00 (0.00 to 1.00) of 10 | 7 % | 1,204,290, 1,412,664 |
+| w(b): 24 regions on one node, one pool | 9,000,000 | what it spent | 4.00 (1.00 to 7.00) of 10 | 22 % | 4,701,000, 8,390,956 |
+| w(b): 24 regions on one node, one pool | 12,000,000 | its whole share | 1.00 (0.00 to 1.00) of 10 | 9 % | 1,342,530, 1,624,113 |
+| w(b): 24 regions on one node, one pool | 12,000,000 | what it spent | 4.00 (3.00 to 8.00) of 10 | 50 % | 5,827,563, 10,910,385 |
+| w(b): 24 regions on one node, one pool | 20,000,000 | its whole share | 1.00 (1.00 to 2.00) of 10 | 14 % | 1,734,645, 2,106,105 |
+| w(b): 24 regions on one node, one pool | 20,000,000 | what it spent | 10.0 (10.0 to 10.0) of 10 | 99 % | 12,940,127, 14,063,331 |
+
+the smallest budget of a region's block on which one land of 10 ends its 10 ticks in every block but the first, a run charged what it spent: 920,000 (steps of 10,000; today's reading: 10 runs of 410,000, 4,100,000)
+the schedule on 600,000 a region run again: the same state (80 ticks of 200); in Chromium: the same state (80 ticks of 200)
+the world after 80 ticks at 4 ticks a block (budget 600,000) and after 80 ticks at 10 a block (budget 1,500,000): the same state, every key but the rule's note of the tick it has planned (game/w): the game is slower, not different (each land's orders given at the same ticks of its game time)
+
+== d. a limit of 8 ms a block on the machine's own clock, one land of 10, 20 blocks (each block: ticks until the time has passed, at most 10)
+Node, first run:  ticks a block 6 6 6 6 7 7 6 6 6 6 6 7 6 7 7 7 6 6 7 7 = 128; state 1218b6a37cce
+Node, second run: ticks a block 4 6 6 6 6 7 7 7 6 5 6 6 7 6 7 7 7 5 7 7 = 125; state dc6b33ed7dda
+Chromium:         ticks a block 2 2 3 4 3 4 3 5 4 3 3 4 3 3 3 3 5 3 3 3 = 66; state 966b0d487256
+
+machine: AMD Ryzen 9 5900X 12-Core Processor, 24 threads, load 0.87 0.87 1.11
+
+real	0m47.965s
+user	0m54.244s
+sys	0m2.267s

@@ -1,0 +1,91 @@
+== 1. today's numbers in time (derived: fuel x the measured time of a unit)
+| engine | ordinary ns a unit | worst measured, times the ordinary (a program of version 4; of versions 1 to 3) | a call of 10,000,000: ordinary / at the worst measured / at the factor 10 | a block of 20,000,000 | the rules' 4,000,000 | a share of 500,000 | the game test chain's block of 100,000,000 |
+|---|---|---|---|---|---|---|---|
+| node v26.13.1 | 13.9 | 3.15; 7.67 | 0.14 / 0.44 / 1.39 s | 0.28 / 0.87 / 2.78 s | 0.06 / 0.17 / 0.56 s | 0.01 / 0.02 / 0.07 s | 1.39 / 4.37 / 13.9 s |
+| chromium 159.0.8154.6 | 14.4 | 3.01; 4.17 | 0.14 / 0.43 / 1.44 s | 0.29 / 0.87 / 2.88 s | 0.06 / 0.17 / 0.58 s | 0.01 / 0.02 / 0.07 s | 1.44 / 4.33 / 14.4 s |
+node v26.13.1: the fuel a second holds at the factor 10 on the ordinary unit: 7,201,873; at the worst measured (version 4): 22,880,470
+chromium 159.0.8154.6: the fuel a second holds at the factor 10 on the ordinary unit: 6,944,802; at the worst measured (version 4): 23,108,030
+
+== 2. the table that adds up: how many regions like it a node holds in a second (derived from 1-waste.mjs)
+by time: 1,000 ms / (2 x the ms of its block). by the margin: the fuel a second holds at the factor 10 on the case's own time a unit, / the fuel its block reserves. Each line divides the line above.
+
+node v26.13.1
+| step | one land of 10 | w(b), the 24 regions together | guard-raid, its 23 groups |
+|---|---|---|---|
+| the block's runs: ms; fuel spent; ns a unit | 9.11; 525,530; 17.3 | 212.2; 12,870,997; 16.5 | 9.32; 439,742; 21.2 |
+| by time, doubled for safety | 54.9 | 2.36 | 53.7 |
+| (a) the factor 10 where the time test doubles: divide by 5 | 11.0 | 0.47 | 10.7 |
+| (b1) each run kept back what writing back and one item may cost at the most (counted / spent) | divide by 2.93: 3.75 | divide by 4.36: 0.11 | divide by 2.90: 3.70 |
+| (b2) the share is the floor of a whole tick, above what any run counted (reserved / counted) | divide by 2.66: 1.41 | divide by 2.69: 0.04 | divide by 14.4: 0.26 |
+| = by the margin (the second's fuel / the fuel reserved a block) | 1.41 (5,768,987 / 4,100,000) | 0.04 (6,066,107 / 151,200,000) | 0.26 (4,720,246 / 18,400,000) |
+| (c) prices: the case's own unit against the ordinary unit (above 1: its work is undercharged) | 1.30 | 1.24 | 1.59 |
+
+chromium 159.0.8154.6
+| step | one land of 10 | w(b), the 24 regions together | guard-raid, its 23 groups |
+|---|---|---|---|
+| the block's runs: ms; fuel spent; ns a unit | 9.90; 525,530; 18.8 | 207.4; 12,870,997; 16.1 | 8.90; 439,742; 20.2 |
+| by time, doubled for safety | 50.5 | 2.41 | 56.2 |
+| (a) the factor 10 where the time test doubles: divide by 5 | 10.1 | 0.48 | 11.2 |
+| (b1) each run kept back what writing back and one item may cost at the most (counted / spent) | divide by 2.93: 3.45 | divide by 4.36: 0.11 | divide by 2.90: 3.88 |
+| (b2) the share is the floor of a whole tick, above what any run counted (reserved / counted) | divide by 2.66: 1.29 | divide by 2.69: 0.04 | divide by 14.4: 0.27 |
+| = by the margin (the second's fuel / the fuel reserved a block) | 1.29 (5,308,384 / 4,100,000) | 0.04 (6,205,881 / 151,200,000) | 0.27 (4,940,921 / 18,400,000) |
+| (c) prices: the case's own unit against the ordinary unit (above 1: its work is undercharged) | 1.46 | 1.25 | 1.57 |
+
+(d) ten runs a block instead of one (Node; before: commit d35b193, one run of the World a block):
+| case | fuel spent a block: before, now (times) | fuel reserved a block: before, now (times) | ms a block: before, now (times) | by time: before, now | by the margin: before, now |
+|---|---|---|---|---|---|
+| one land of 10, working | 178,195, 521,994 (2.93) | 400,000, 4,100,000 (10.3) | 3.10, 9.11 (2.94) | 161.3, 54.9 | 14.2, 1.41 |
+| w(b): 24 lands of 10, working | 3,914,167, 12,870,997 (3.29) | 5,000,000, 151,200,000 (30.2) | 51.5, 212.2 (4.12) | 9.70, 2.36 | 1.52, 0.04 |
+
+== 3. the steps of the recommendation (derived; "measured" where a script ran it)
+
+node v26.13.1: the fuel a second holds, on the game's own unit (one land 17.3 ns, w(b) 16.5 ns): at the factor 10 5,768,987 and 6,066,107; at 5 twice that
+| step | own region and a jury of 3: fuel a second that must fit (4 regions) | of the second at the factor 10 / at 5 | w(b) on one node: fuel a second that must fit | of the second at 10 / at 5 | the game's speed on w(b) at 10 / at 5 |
+|---|---|---|---|---|---|
+| 0. today: every run charged its whole share | 16,400,000 | 284 % / 142 % | 151,200,000 | 2,493 % / 1,246 % | stopped / 9 % (measured on 6,000,000 and 12,000,000) |
+| 1. a budget a block, a run charged what it spent (one share of room kept) | 3,680,000 | 64 % / 32 % | 16,256,469 | 268 % / 134 % | stopped / 50 % (measured; its first 10 ticks need 8,000,000 of room, one group of 22) |
+| 2. and no room kept: the box's carry-over (or its checkpoint) | 2,531,440 | 44 % / 22 % | 15,626,469 | 258 % / 129 % | 39 % / 78 % |
+| 3. and the candidate price list (the game's fuel x 0.87 and x 0.87) | 2,198,195 | 38 % / 19 % | 13,642,361 | 225 % / 112 % | 44 % / 89 % |
+| (the regions' design, not this study) one run a block of 10 ticks, as before the regions | 807,080 | 14 % / 7 % | 4,604,236 | 76 % / 38 % | 100 % / 100 % |
+
+chromium 159.0.8154.6: the fuel a second holds, on the game's own unit (one land 18.8 ns, w(b) 16.1 ns): at the factor 10 5,308,384 and 6,205,881; at 5 twice that
+| step | own region and a jury of 3: fuel a second that must fit (4 regions) | of the second at the factor 10 / at 5 | w(b) on one node: fuel a second that must fit | of the second at 10 / at 5 | the game's speed on w(b) at 10 / at 5 |
+|---|---|---|---|---|---|
+| 0. today: every run charged its whole share | 16,400,000 | 309 % / 154 % | 151,200,000 | 2,436 % / 1,218 % | stopped / 9 % (measured on 6,000,000 and 12,000,000) |
+| 1. a budget a block, a run charged what it spent (one share of room kept) | 3,680,000 | 69 % / 35 % | 16,256,469 | 262 % / 131 % | stopped / 50 % (measured; its first 10 ticks need 8,000,000 of room, one group of 22) |
+| 2. and no room kept: the box's carry-over (or its checkpoint) | 2,531,440 | 48 % / 24 % | 15,626,469 | 252 % / 126 % | 40 % / 79 % |
+| 3. and the candidate price list (the game's fuel x 0.87 and x 0.87) | 2,198,195 | 41 % / 21 % | 13,642,361 | 220 % / 110 % | 45 % / 91 % |
+
+the worst work measured, times the ordinary unit: today 3.15 (a program of version 4), on the candidate 1.79
+
+== 4. the prices by kind of work, in short (from 2-prices.mjs; every case: results/prices-today.txt and prices-cand.txt)
+
+today: node v26.13.1 ordinary 13.9 ns; chromium 159.0.8154.6 ordinary 14.4 ns
+| kind of work | ordinary cases, ns a unit: node / chromium | its worst case, ns a unit (times the ordinary): node / chromium | its cheapest case, ns a unit |
+|---|---|---|---|
+| arithmetic, comparisons, jumps, loops | 4.6 to 10.0 / 5.1 to 11.0 | 19.9 (1.44) / 22.9 (1.59): large quotients | 2.6 / 3.2 |
+| a call of a function of the same program | 7.6 to 7.6 / 7.3 to 7.3 | 6.8 (0.49) / 7.2 (0.50): recursion 200 deep, again and again | 3.4 / 3.8 |
+| list operations | 8.6 to 13.5 / 10.7 to 13.7 | 17.2 (1.24) / 15.6 (1.09): a literal of 320 elements | 4.5 / 5.0 |
+| record operations (a key looked up) | 5.4 to 15.8 / 5.9 to 16.1 | 40.6 (2.93) / 43.3 (3.01): has(r, x): a sliced key of 16 two-byte characters in a recor | 3.2 / 2.1 |
+| text (join, slice, compare, ==, sort) | 11.1 to 23.5 / 4.8 to 23.2 | 15.7 (1.13) / 20.0 (1.39): two equal strings of 31 characters (no extra fuel) | 0.2 / 0.2 |
+| the store: read and scan | 1.8 to 19.7 / 1.8 to 16.8 | 23.7 (1.71) / 23.2 (1.61): a record of 2,000 keys sharing 20 characters | 0.9 / 1.2 |
+| the store: write and delete | 7.7 to 15.9 / 7.1 to 14.5 | 36.9 (2.66) / 40.5 (2.81): 1,000 keys of 1,007 characters outside ASCII, then ok | 1.1 / 1.2 |
+| the path search | 4.2 to 21.4 / 3.9 to 21.5 | 43.7 (3.15) / 41.0 (2.85): the goal walled off: every cell of a window of 262,144 expan | 5.2 / 4.5 |
+| the decimals | 7.1 to 7.1 / 7.7 to 7.7 | 11.6 (0.83) / 14.5 (1.00): fadd of one exponent, a tie rounded to even | 5.1 / 4.4 |
+| the box's door: a run's input in, its result out | 15.5 to 21.1 / 14.3 to 20.0 | 17.6 (1.27) / 15.5 (1.08): one record of 30,000 keys sharing 20 characters | 5.2 / 4.2 |
+| a call of another program (and who, allowances, numbers) | 0.3 to 14.2 / 0.4 to 12.8 | 17.5 (1.26) / 17.3 (1.20): a program that fails at once | 0.1 / 0.1 |
+
+the candidate: node v26.13.1 ordinary 13.8 ns; chromium 159.0.8154.6 ordinary 16.5 ns
+| kind of work | ordinary cases, ns a unit: node / chromium | its worst case, ns a unit (times the ordinary): node / chromium | its cheapest case, ns a unit |
+|---|---|---|---|
+| arithmetic, comparisons, jumps, loops | 3.8 to 10.3 / 5.3 to 11.0 | 19.9 (1.44) / 23.0 (1.39): large quotients | 2.5 / 3.1 |
+| a call of a function of the same program | 7.9 to 7.9 / 7.9 to 7.9 | 7.0 (0.51) / 7.2 (0.43): recursion 200 deep, again and again | 4.0 / 4.0 |
+| list operations | 5.8 to 9.4 / 9.7 to 14.1 | 18.9 (1.37) / 18.6 (1.13): a literal of 320 elements | 4.6 / 4.9 |
+| record operations (a key looked up) | 8.7 to 16.7 / 8.8 to 16.4 | 17.9 (1.30) / 16.2 (0.98): a field set again in a record of 60,000 short keys | 1.4 / 2.2 |
+| text (join, slice, compare, ==, sort) | 6.3 to 23.5 / 5.3 to 22.9 | 15.9 (1.15) / 20.2 (1.22): two equal strings of 31 characters (no extra fuel) | 0.9 / 0.7 |
+| the store: read and scan | 3.0 to 17.9 / 3.5 to 16.3 | 24.6 (1.79) / 25.0 (1.52): a record of 2,000 keys sharing 20 characters | 1.4 / 1.9 |
+| the store: write and delete | 8.2 to 15.5 / 7.8 to 14.8 | 10.6 (0.77) / 12.6 (0.76): 1,000 keys of 1,007 characters outside ASCII, then ok | 2.3 / 2.3 |
+| the path search | 6.3 to 13.8 / 5.4 to 13.8 | 24.3 (1.77) / 25.0 (1.51): the goal walled off: every cell of a window of 262,144 expan | 5.0 / 4.7 |
+| the decimals | 5.0 to 5.0 / 5.3 to 5.3 | 12.3 (0.90) / 18.6 (1.12): fcmp of zero and a decimal | 3.0 / 3.2 |
+| the box's door: a run's input in, its result out | 13.8 to 19.7 / 13.7 to 18.7 | 20.2 (1.47) / 15.8 (0.95): 1,000,000 characters of escaped characters | 3.8 / 2.6 |
+| a call of another program (and who, allowances, numbers) | 3.9 to 13.4 / 4.4 to 12.2 | 17.4 (1.27) / 16.5 (1.00): a program that fails at once | 0.6 / 0.8 |

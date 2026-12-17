@@ -1,0 +1,12 @@
+== the plan runs of a block (chain.game plan, each on 10,000,000), against its group runs; today's box, Node, from block 2 on, one run
+| case | plan runs a block | their fuel a block: median (worst) | the group runs' fuel a block: median | plan ms / group ms a block |
+|---|---|---|---|---|
+| one land of 10, working | 11 | 114,540 (114,754) | 520,538 | 3.44 / 11.3 |
+| w(b): 24 lands of 10, working | 11 | 166,563 (171,169) | 12,870,997 | 3.62 / 211.7 |
+| guard-raid, a tick a block | 2 | 22,461 (22,552) | 439,742 | 0.52 / 9.65 |
+
+machine: AMD Ryzen 9 5900X 12-Core Processor, 24 threads, load 0.90 1.04 1.03
+
+real	0m12.232s
+user	0m14.848s
+sys	0m0.370s

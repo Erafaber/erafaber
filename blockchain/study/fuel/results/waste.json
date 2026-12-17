@@ -1,0 +1,809 @@
+{
+ "engines": {
+  "node v26.13.1": {
+   "rows": {
+    "one": {
+     "name": "one land of 10, working",
+     "share": 410000,
+     "units": 10,
+     "runsABlock": 10,
+     "spentRun": {
+      "median": 50626,
+      "worst": 76462,
+      "best": 17456.25,
+      "mean": 52847.9906779661,
+      "n": 590
+     },
+     "countedRun": {
+      "median": 152387,
+      "worst": 175802,
+      "best": 45423.5,
+      "mean": 153935.25254237288,
+      "n": 590
+     },
+     "reservedRun": {
+      "median": 410000,
+      "worst": 410000,
+      "best": 410000,
+      "mean": 410000,
+      "n": 590
+     },
+     "spentBlock": {
+      "median": 521994,
+      "worst": 632860,
+      "best": 483310,
+      "mean": 535578.2711864407,
+      "n": 59
+     },
+     "reservedBlock": {
+      "median": 4100000,
+      "worst": 5330000,
+      "best": 4100000,
+      "mean": 4183389.8305084747,
+      "n": 59
+     },
+     "countedBlock": {
+      "median": 1539615,
+      "worst": 1659858,
+      "best": 1498785,
+      "mean": 1553294.2033898304,
+      "n": 59
+     },
+     "planBlock": {
+      "median": 114540,
+      "worst": 114754,
+      "best": 114508,
+      "mean": 114549.89830508475,
+      "n": 59
+     },
+     "orderBlock": {
+      "median": 0,
+      "worst": 16643,
+      "best": 0,
+      "mean": 3041.5254237288136,
+      "n": 59
+     },
+     "worstRun": 179386,
+     "worstCounted": 287333,
+     "largestGroup": 4,
+     "msRuns": {
+      "median": 9.109571999999844,
+      "worst": 9.525693000000047,
+      "best": 8.999477000001207,
+      "mean": 9.211580666667032,
+      "n": 3
+     },
+     "msWall": {
+      "median": 12.20898699999998,
+      "worst": 12.645379000000048,
+      "best": 12.129523999999947,
+      "mean": 12.327963333333324,
+      "n": 3
+     },
+     "msRunsWorst": 20.891989999999964,
+     "msWallWorst": 25.67208699999992,
+     "memory": 1174427,
+     "warmFuel": 525530,
+     "warmReserved": 4100000,
+     "warmCounted": 1539916
+    },
+    "wb": {
+     "name": "w(b): 24 lands of 10, working",
+     "share": 630000,
+     "units": 240,
+     "runsABlock": 200,
+     "spentRun": {
+      "median": 52341,
+      "worst": 115058,
+      "best": 28752.5,
+      "mean": 53394.0801531751,
+      "n": 3493
+     },
+     "countedRun": {
+      "median": 246218,
+      "worst": 266931,
+      "best": 127186.5,
+      "mean": 239256.89866238242,
+      "n": 3493
+     },
+     "reservedRun": {
+      "median": 630000,
+      "worst": 630000,
+      "best": 363636.36363636365,
+      "mean": 629540.142142472,
+      "n": 3493
+     },
+     "spentBlock": {
+      "median": 12870997,
+      "worst": 15626469,
+      "best": 11753911,
+      "mean": 13084016.105263159,
+      "n": 19
+     },
+     "reservedBlock": {
+      "median": 151200000,
+      "worst": 157500000,
+      "best": 143190000,
+      "mean": 151805789.47368422,
+      "n": 19
+     },
+     "countedBlock": {
+      "median": 56133752,
+      "worst": 58149243,
+      "best": 44489886,
+      "mean": 54033819.05263158,
+      "n": 19
+     },
+     "planBlock": {
+      "median": 166563,
+      "worst": 171169,
+      "best": 147764,
+      "mean": 163885.15789473685,
+      "n": 19
+     },
+     "orderBlock": {
+      "median": 0,
+      "worst": 438426,
+      "best": 0,
+      "mean": 68288.94736842105,
+      "n": 19
+     },
+     "worstRun": 1557424,
+     "worstCounted": 3345047,
+     "largestGroup": 22,
+     "msRuns": {
+      "median": 212.17885399998704,
+      "worst": 212.62251700001434,
+      "best": 210.6545740000056,
+      "mean": 211.81864833333566,
+      "n": 3
+     },
+     "msWall": {
+      "median": 219.07560899999953,
+      "worst": 219.52323500000057,
+      "best": 217.23848499999986,
+      "mean": 218.61244299999998,
+      "n": 3
+     },
+     "msRunsWorst": 250.37887699999737,
+     "msWallWorst": 258.9751379999998,
+     "memory": 7248328,
+     "warmFuel": 12870997,
+     "warmReserved": 151200000,
+     "warmCounted": 56133752
+    },
+    "gr": {
+     "name": "guard-raid, a tick a block",
+     "share": 800000,
+     "units": 73,
+     "runsABlock": 23,
+     "spentRun": {
+      "median": 18967,
+      "worst": 245451,
+      "best": 13901,
+      "mean": 19134.244347826087,
+      "n": 9200
+     },
+     "countedRun": {
+      "median": 55337,
+      "worst": 273529.5,
+      "best": 33168,
+      "mean": 55413.858641304345,
+      "n": 9200
+     },
+     "reservedRun": {
+      "median": 800000,
+      "worst": 800000,
+      "best": 800000,
+      "mean": 800000,
+      "n": 9200
+     },
+     "spentBlock": {
+      "median": 439742,
+      "worst": 907988,
+      "best": 438487,
+      "mean": 448238.2425,
+      "n": 400
+     },
+     "reservedBlock": {
+      "median": 18400000,
+      "worst": 19200000,
+      "best": 18400000,
+      "mean": 18668000,
+      "n": 400
+     },
+     "countedBlock": {
+      "median": 1275066,
+      "worst": 1764391,
+      "best": 1273819,
+      "mean": 1293543.69,
+      "n": 400
+     },
+     "planBlock": {
+      "median": 22461,
+      "worst": 22552,
+      "best": 22461,
+      "mean": 22483.5025,
+      "n": 400
+     },
+     "orderBlock": {
+      "median": 0,
+      "worst": 95269,
+      "best": 0,
+      "mean": 288.615,
+      "n": 400
+     },
+     "worstRun": 490902,
+     "worstCounted": 547059,
+     "largestGroup": 2,
+     "msRuns": {
+      "median": 9.31608300001244,
+      "worst": 9.430395000006683,
+      "best": 9.297793999998248,
+      "mean": 9.348090666672457,
+      "n": 3
+     },
+     "msWall": {
+      "median": 10.135277000001224,
+      "worst": 10.245881000002555,
+      "best": 10.120263000000705,
+      "mean": 10.167140333334828,
+      "n": 3
+     },
+     "msRunsWorst": 23.23975600000267,
+     "msWallWorst": 24.678641000002244,
+     "memory": 2402241,
+     "warmFuel": 439742,
+     "warmReserved": 18400000,
+     "warmCounted": 1275066
+    }
+   },
+   "ordinary": 13.289168841384065
+  },
+  "chromium 159.0.8154.6": {
+   "rows": {
+    "one": {
+     "name": "one land of 10, working",
+     "share": 410000,
+     "units": 10,
+     "runsABlock": 10,
+     "spentRun": {
+      "median": 50626,
+      "worst": 76462,
+      "best": 17456.25,
+      "mean": 52847.9906779661,
+      "n": 590
+     },
+     "countedRun": {
+      "median": 152387,
+      "worst": 175802,
+      "best": 45423.5,
+      "mean": 153935.25254237288,
+      "n": 590
+     },
+     "reservedRun": {
+      "median": 410000,
+      "worst": 410000,
+      "best": 410000,
+      "mean": 410000,
+      "n": 590
+     },
+     "spentBlock": {
+      "median": 521994,
+      "worst": 632860,
+      "best": 483310,
+      "mean": 535578.2711864407,
+      "n": 59
+     },
+     "reservedBlock": {
+      "median": 4100000,
+      "worst": 5330000,
+      "best": 4100000,
+      "mean": 4183389.8305084747,
+      "n": 59
+     },
+     "countedBlock": {
+      "median": 1539615,
+      "worst": 1659858,
+      "best": 1498785,
+      "mean": 1553294.2033898304,
+      "n": 59
+     },
+     "planBlock": {
+      "median": 114540,
+      "worst": 114754,
+      "best": 114508,
+      "mean": 114549.89830508475,
+      "n": 59
+     },
+     "orderBlock": {
+      "median": 0,
+      "worst": 16643,
+      "best": 0,
+      "mean": 3041.5254237288136,
+      "n": 59
+     },
+     "worstRun": 179386,
+     "worstCounted": 287333,
+     "largestGroup": 4,
+     "msRuns": {
+      "median": 9.900000035762787,
+      "worst": 10.399999916553497,
+      "best": 9.800000011920929,
+      "mean": 10.033333321412405,
+      "n": 3
+     },
+     "msWall": {
+      "median": 13.300000011920929,
+      "worst": 13.600000023841858,
+      "best": 13.300000011920929,
+      "mean": 13.400000015894571,
+      "n": 3
+     },
+     "msRunsWorst": 32,
+     "msWallWorst": 37.80000001192093,
+     "memory": 1174427,
+     "warmFuel": 525530,
+     "warmReserved": 4100000,
+     "warmCounted": 1539916
+    },
+    "wb": {
+     "name": "w(b): 24 lands of 10, working",
+     "share": 630000,
+     "units": 240,
+     "runsABlock": 200,
+     "spentRun": {
+      "median": 52341,
+      "worst": 115058,
+      "best": 28752.5,
+      "mean": 53394.0801531751,
+      "n": 3493
+     },
+     "countedRun": {
+      "median": 246218,
+      "worst": 266931,
+      "best": 127186.5,
+      "mean": 239256.89866238242,
+      "n": 3493
+     },
+     "reservedRun": {
+      "median": 630000,
+      "worst": 630000,
+      "best": 363636.36363636365,
+      "mean": 629540.142142472,
+      "n": 3493
+     },
+     "spentBlock": {
+      "median": 12870997,
+      "worst": 15626469,
+      "best": 11753911,
+      "mean": 13084016.105263159,
+      "n": 19
+     },
+     "reservedBlock": {
+      "median": 151200000,
+      "worst": 157500000,
+      "best": 143190000,
+      "mean": 151805789.47368422,
+      "n": 19
+     },
+     "countedBlock": {
+      "median": 56133752,
+      "worst": 58149243,
+      "best": 44489886,
+      "mean": 54033819.05263158,
+      "n": 19
+     },
+     "planBlock": {
+      "median": 166563,
+      "worst": 171169,
+      "best": 147764,
+      "mean": 163885.15789473685,
+      "n": 19
+     },
+     "orderBlock": {
+      "median": 0,
+      "worst": 438426,
+      "best": 0,
+      "mean": 68288.94736842105,
+      "n": 19
+     },
+     "worstRun": 1557424,
+     "worstCounted": 3345047,
+     "largestGroup": 22,
+     "msRuns": {
+      "median": 207.40000009536743,
+      "worst": 209.4999998807907,
+      "best": 205.20000004768372,
+      "mean": 207.36666667461395,
+      "n": 3
+     },
+     "msWall": {
+      "median": 213.19999998807907,
+      "worst": 216,
+      "best": 211.19999998807907,
+      "mean": 213.4666666587194,
+      "n": 3
+     },
+     "msRunsWorst": 267.50000017881393,
+     "msWallWorst": 275.69999998807907,
+     "memory": 7248328,
+     "warmFuel": 12870997,
+     "warmReserved": 151200000,
+     "warmCounted": 56133752
+    },
+    "gr": {
+     "name": "guard-raid, a tick a block",
+     "share": 800000,
+     "units": 73,
+     "runsABlock": 23,
+     "spentRun": {
+      "median": 18967,
+      "worst": 245451,
+      "best": 13901,
+      "mean": 19134.244347826087,
+      "n": 9200
+     },
+     "countedRun": {
+      "median": 55337,
+      "worst": 273529.5,
+      "best": 33168,
+      "mean": 55413.858641304345,
+      "n": 9200
+     },
+     "reservedRun": {
+      "median": 800000,
+      "worst": 800000,
+      "best": 800000,
+      "mean": 800000,
+      "n": 9200
+     },
+     "spentBlock": {
+      "median": 439742,
+      "worst": 907988,
+      "best": 438487,
+      "mean": 448238.2425,
+      "n": 400
+     },
+     "reservedBlock": {
+      "median": 18400000,
+      "worst": 19200000,
+      "best": 18400000,
+      "mean": 18668000,
+      "n": 400
+     },
+     "countedBlock": {
+      "median": 1275066,
+      "worst": 1764391,
+      "best": 1273819,
+      "mean": 1293543.69,
+      "n": 400
+     },
+     "planBlock": {
+      "median": 22461,
+      "worst": 22552,
+      "best": 22461,
+      "mean": 22483.5025,
+      "n": 400
+     },
+     "orderBlock": {
+      "median": 0,
+      "worst": 95269,
+      "best": 0,
+      "mean": 288.615,
+      "n": 400
+     },
+     "worstRun": 490902,
+     "worstCounted": 547059,
+     "largestGroup": 2,
+     "msRuns": {
+      "median": 8.899999976158142,
+      "worst": 8.899999976158142,
+      "best": 8.699999988079071,
+      "mean": 8.833333313465118,
+      "n": 3
+     },
+     "msWall": {
+      "median": 9.600000023841858,
+      "worst": 9.600000023841858,
+      "best": 9.399999976158142,
+      "mean": 9.533333341280619,
+      "n": 3
+     },
+     "msRunsWorst": 46.19999998807907,
+     "msWallWorst": 47.69999998807907,
+     "memory": 2402241,
+     "warmFuel": 439742,
+     "warmReserved": 18400000,
+     "warmCounted": 1275066
+    }
+   },
+   "ordinary": 12.907681318294701
+  }
+ },
+ "before": {
+  "oneLand": {
+   "name": "one land of 10, working",
+   "share": 400000,
+   "spent": {
+    "median": 178195,
+    "worst": 201770,
+    "best": 161980,
+    "mean": 179285.88135593222,
+    "n": 59
+   },
+   "ms": {
+    "median": 3.099851999999373,
+    "worst": 3.2985980000012205,
+    "best": 2.46625800000038,
+    "mean": 2.954902666666991,
+    "n": 3
+   },
+   "warmFuel": 176022
+  },
+  "wb": {
+   "name": "w(b): 24 lands of 10, working",
+   "share": 5000000,
+   "spent": {
+    "median": 3914167,
+    "worst": 4604236,
+    "best": 3643430,
+    "mean": 3947529.6315789474,
+    "n": 19
+   },
+   "ms": {
+    "median": 51.5229610000024,
+    "worst": 52.22573700000066,
+    "best": 51.51288299999578,
+    "mean": 51.753860333332945,
+    "n": 3
+   },
+   "warmFuel": 3914167
+  }
+ },
+ "split": {
+  "one": {
+   "fuelAll": 38357562,
+   "nsAll": 750774047.2487293,
+   "rows": [
+    [
+     "instructions (a unit each)",
+     10233669,
+     null
+    ],
+    [
+     "keys looked up in records: the extra fuel",
+     8165379,
+     null
+    ],
+    [
+     "both together",
+     18399048,
+     356022519.1243344
+    ],
+    [
+     "the run's input copied in, its call",
+     171569,
+     3848461.0001032706
+    ],
+    [
+     "the reach filled",
+     804338,
+     6282168.660449388
+    ],
+    [
+     "store: read",
+     13201918,
+     280401497.3382289
+    ],
+    [
+     "store: scan",
+     207776,
+     8271114.357801068
+    ],
+    [
+     "store: write",
+     3805444,
+     43724996.49493457
+    ],
+    [
+     "store: delete",
+     5042,
+     121823.44062140895
+    ],
+    [
+     "calls between programs",
+     16242,
+     590156.4155908866
+    ],
+    [
+     "the path search",
+     149611,
+     4588262.501179318
+    ],
+    [
+     "text and sort",
+     1468525,
+     17144861.25524974
+    ],
+    [
+     "caller()",
+     32214,
+     447599.6603415116
+    ],
+    [
+     "the result written out",
+     95835,
+     2280241.9997678953
+    ],
+    [
+     "the digest and the hand-over (no fuel)",
+     0,
+     27050345.000126988
+    ]
+   ]
+  },
+  "wb": {
+   "fuelAll": 251710124,
+   "nsAll": 4101491134.90358,
+   "rows": [
+    [
+     "instructions (a unit each)",
+     72453166,
+     null
+    ],
+    [
+     "keys looked up in records: the extra fuel",
+     64216189,
+     null
+    ],
+    [
+     "both together",
+     136669355,
+     2126232825.9509075
+    ],
+    [
+     "the run's input copied in, its call",
+     619306,
+     13626953.999904796
+    ],
+    [
+     "the reach filled",
+     4709543,
+     26214883.71125111
+    ],
+    [
+     "store: read",
+     64142695,
+     1268418674.4267855
+    ],
+    [
+     "store: scan",
+     2348662,
+     39344296.16579399
+    ],
+    [
+     "store: write",
+     30503566,
+     299022162.5257695
+    ],
+    [
+     "store: delete",
+     315874,
+     1372214.2862328081
+    ],
+    [
+     "calls between programs",
+     1274282,
+     27100915.555079617
+    ],
+    [
+     "the path search",
+     1564815,
+     24924542.45722865
+    ],
+    [
+     "text and sort",
+     8975180,
+     94817491.11297786
+    ],
+    [
+     "caller()",
+     96252,
+     448077.71152069006
+    ],
+    [
+     "the result written out",
+     490594,
+     9633250.000188127
+    ],
+    [
+     "the digest and the hand-over (no fuel)",
+     0,
+     170334846.99994
+    ]
+   ]
+  },
+  "gr": {
+   "fuelAll": 188288698,
+   "nsAll": 3448162780.3611236,
+   "rows": [
+    [
+     "instructions (a unit each)",
+     44006777,
+     null
+    ],
+    [
+     "keys looked up in records: the extra fuel",
+     32183225,
+     null
+    ],
+    [
+     "both together",
+     76190002,
+     1361759455.180136
+    ],
+    [
+     "the run's input copied in, its call",
+     1616869,
+     33070943.000187952
+    ],
+    [
+     "the reach filled",
+     12366276,
+     60834056.329846494
+    ],
+    [
+     "store: read",
+     75769885,
+     1599523454.547547
+    ],
+    [
+     "store: scan",
+     996932,
+     23733746.558021117
+    ],
+    [
+     "store: write",
+     14071719,
+     154462190.64583558
+    ],
+    [
+     "store: delete",
+     15333,
+     61571.445221427566
+    ],
+    [
+     "calls between programs",
+     361130,
+     7546841.281653116
+    ],
+    [
+     "the path search",
+     43605,
+     640272.992413391
+    ],
+    [
+     "text and sort",
+     5334266,
+     69818349.05003442
+    ],
+    [
+     "caller()",
+     260000,
+     952211.3301049103
+    ],
+    [
+     "the result written out",
+     1262681,
+     22511381.999902353
+    ],
+    [
+     "the digest and the hand-over (no fuel)",
+     0,
+     113248306.00021975
+    ]
+   ]
+  }
+ }
+}

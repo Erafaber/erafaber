@@ -1,0 +1,2804 @@
+{
+ "box": "today",
+ "ids": [
+  "large quotients",
+  "a record key of 65,000 characters outside ASCII, with a budget of 120",
+  "a record of 2,000 keys sharing 20 characters",
+  "1,000 keys of 1,007 characters outside ASCII, then ok",
+  "1,000 keys of 1,007 characters outside ASCII, then ok",
+  "the goal walled off: every cell of a window of 262,144 expanded, no tile present",
+  "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+  "the goal walled off, every estimate weighed 0 (equal f everywhere: a search by cost alone)",
+  "whole rows a key: 64 rows of 4,096 cells, 512 large integers a tile",
+  "fadd that crosses a binade (shift 1, the mantissas at their largest)",
+  "fadd of one exponent, a tie rounded to even",
+  "a literal key of 60,000 characters against a key of an input outside Latin-1 (version 4)",
+  "has(r, x): a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+  "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+  "has(r, x): a sliced key of 64 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+  "r[x] = 1: a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix, set again",
+  "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix"
+ ],
+ "rows": [
+  {
+   "name": "as it is",
+   "ordinary": 13.587032940834591,
+   "slow": 1,
+   "worst": {
+    "id": "has(r, x): a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+    "of": "HAS",
+    "version": 4,
+    "ns": 45.36249999701977,
+    "fuel": 4000000,
+    "nsRun": 181449999.98807907,
+    "ending": "out of fuel",
+    "runs": 6,
+    "ratio": 3.338661221662818
+   },
+   "top": [
+    {
+     "id": "has(r, x): a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 45.36249999701977,
+     "fuel": 4000000,
+     "nsRun": 181449999.98807907,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.338661221662818
+    },
+    {
+     "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "GETI",
+     "version": 4,
+     "ns": 45.32500000298023,
+     "fuel": 4000000,
+     "nsRun": 181300000.01192093,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.335901237624888
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 44.22828528927441,
+     "fuel": 1633570,
+     "nsRun": 72250000,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 3.255183488688713
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 43.43248222486889,
+     "fuel": 1633570,
+     "nsRun": 70949999.98807907,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 3.196612712576601
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 42.224999994039536,
+     "fuel": 2000000,
+     "nsRun": 84449999.98807907,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.107742520233107
+    }
+   ],
+   "game": {
+    "ms": 12.300000071525574,
+    "fuel": 520538,
+    "ns": 23.62939895171068
+   },
+   "rows": [
+    {
+     "id": "large quotients",
+     "of": "DIV DIVK",
+     "version": 1,
+     "ns": 23.974999994039536,
+     "fuel": 2000000,
+     "nsRun": 47949999.98807907,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.764550074945712
+    },
+    {
+     "id": "a record key of 65,000 characters outside ASCII, with a budget of 120",
+     "of": "result",
+     "version": 1,
+     "ns": 17.83803068141277,
+     "fuel": 120,
+     "nsRun": 2140.5636817695326,
+     "ending": "out of fuel",
+     "runs": 35244,
+     "ratio": 1.3128716739768984
+    },
+    {
+     "id": "a record of 2,000 keys sharing 20 characters",
+     "of": "READ",
+     "version": 2,
+     "ns": 23.224999994039536,
+     "fuel": 2000000,
+     "nsRun": 46449999.98807907,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.7093503854133534
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 44.22828528927441,
+     "fuel": 1633570,
+     "nsRun": 72250000,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 3.255183488688713
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 43.43248222486889,
+     "fuel": 1633570,
+     "nsRun": 70949999.98807907,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 3.196612712576601
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, no tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 35.07500000298023,
+     "fuel": 2000000,
+     "nsRun": 70150000.00596046,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.5815054806826523
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 42.224999994039536,
+     "fuel": 2000000,
+     "nsRun": 84449999.98807907,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.107742520233107
+    },
+    {
+     "id": "the goal walled off, every estimate weighed 0 (equal f everywhere: a search by cost alone)",
+     "of": "PATH",
+     "version": 3,
+     "ns": 24.975000008940697,
+     "fuel": 2000000,
+     "nsRun": 49950000.01788139,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.8381496620855762
+    },
+    {
+     "id": "whole rows a key: 64 rows of 4,096 cells, 512 large integers a tile",
+     "of": "PATH",
+     "version": 3,
+     "ns": 27.075000002980232,
+     "fuel": 2000000,
+     "nsRun": 54150000.005960464,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.9927087923374929
+    },
+    {
+     "id": "fadd that crosses a binade (shift 1, the mantissas at their largest)",
+     "of": "FADD",
+     "version": 4,
+     "ns": 13.695012431975954,
+     "fuel": 917609,
+     "nsRun": 12566666.662693024,
+     "ending": "out of memory",
+     "runs": 8,
+     "ratio": 1.0079472458491536
+    },
+    {
+     "id": "fadd of one exponent, a tie rounded to even",
+     "of": "FADD",
+     "version": 4,
+     "ns": 12.27828701619133,
+     "fuel": 917609,
+     "nsRun": 11266666.67064031,
+     "ending": "out of memory",
+     "runs": 9,
+     "ratio": 0.903676841710603
+    },
+    {
+     "id": "a literal key of 60,000 characters against a key of an input outside Latin-1 (version 4)",
+     "of": "HAS",
+     "version": 4,
+     "ns": 16.775000005960464,
+     "fuel": 2000000,
+     "nsRun": 33550000.01192093,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.234633056312444
+    },
+    {
+     "id": "has(r, x): a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 45.36249999701977,
+     "fuel": 4000000,
+     "nsRun": 181449999.98807907,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.338661221662818
+    },
+    {
+     "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "GETI",
+     "version": 4,
+     "ns": 45.32500000298023,
+     "fuel": 4000000,
+     "nsRun": 181300000.01192093,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.335901237624888
+    },
+    {
+     "id": "has(r, x): a sliced key of 64 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 27.80000000447035,
+     "fuel": 4000000,
+     "nsRun": 111200000.0178814,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.0460684923284447
+    },
+    {
+     "id": "r[x] = 1: a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix, set again",
+     "of": "SETI",
+     "version": 4,
+     "ns": 37.412499994039536,
+     "fuel": 4000000,
+     "nsRun": 149649999.97615814,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.753544512400472
+    },
+    {
+     "id": "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 42,
+     "fuel": 2000000,
+     "nsRun": 84000000,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.0911826138120873
+    }
+   ],
+   "worstBig": {
+    "id": "has(r, x): a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+    "of": "HAS",
+    "version": 4,
+    "ns": 45.36249999701977,
+    "fuel": 4000000,
+    "nsRun": 181449999.98807907,
+    "ending": "out of fuel",
+    "runs": 6,
+    "ratio": 3.338661221662818
+   }
+  },
+  {
+   "name": "CPU throttle 2",
+   "ordinary": 26.637507942550776,
+   "slow": 1.9605095577927223,
+   "worst": {
+    "id": "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix",
+    "of": "HAS",
+    "version": 4,
+    "ns": 86.75,
+    "fuel": 2000000,
+    "nsRun": 173500000,
+    "ending": "out of fuel",
+    "runs": 6,
+    "ratio": 3.2566860303559206
+   },
+   "top": [
+    {
+     "id": "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 86.75,
+     "fuel": 2000000,
+     "nsRun": 173500000,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.2566860303559206
+    },
+    {
+     "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "GETI",
+     "version": 4,
+     "ns": 86.26250000298023,
+     "fuel": 4000000,
+     "nsRun": 345050000.0119209,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.2383847689139285
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 83.74296786297552,
+     "fuel": 1633570,
+     "nsRun": 136800000.01192093,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 3.143798888529074
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 83.52871319740287,
+     "fuel": 1633570,
+     "nsRun": 136450000.0178814,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 3.135755543557212
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 80.6499999910593,
+     "fuel": 2000000,
+     "nsRun": 161299999.9821186,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.027685629038478
+    }
+   ],
+   "game": {
+    "ms": 24.599999964237213,
+    "fuel": 520538,
+    "ns": 47.25879755990382
+   },
+   "rows": [
+    {
+     "id": "large quotients",
+     "of": "DIV DIVK",
+     "version": 1,
+     "ns": 46.375,
+     "fuel": 2000000,
+     "nsRun": 92750000,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.7409661632017963
+    },
+    {
+     "id": "a record key of 65,000 characters outside ASCII, with a budget of 120",
+     "of": "result",
+     "version": 1,
+     "ns": 40.55807916937054,
+     "fuel": 120,
+     "nsRun": 4866.969500324464,
+     "ending": "out of fuel",
+     "runs": 14891,
+     "ratio": 1.5225928512848241
+    },
+    {
+     "id": "a record of 2,000 keys sharing 20 characters",
+     "of": "READ",
+     "version": 2,
+     "ns": 44.70000000298023,
+     "fuel": 2000000,
+     "nsRun": 89400000.00596046,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.6780849056670357
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 83.74296786297552,
+     "fuel": 1633570,
+     "nsRun": 136800000.01192093,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 3.143798888529074
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 83.52871319740287,
+     "fuel": 1633570,
+     "nsRun": 136450000.0178814,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 3.135755543557212
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, no tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 66.52500000596046,
+     "fuel": 2000000,
+     "nsRun": 133050000.01192093,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.497418307652323
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 80.6499999910593,
+     "fuel": 2000000,
+     "nsRun": 161299999.9821186,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.027685629038478
+    },
+    {
+     "id": "the goal walled off, every estimate weighed 0 (equal f everywhere: a search by cost alone)",
+     "of": "PATH",
+     "version": 3,
+     "ns": 48.875,
+     "fuel": 2000000,
+     "nsRun": 97750000,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.8348187865549928
+    },
+    {
+     "id": "whole rows a key: 64 rows of 4,096 cells, 512 large integers a tile",
+     "of": "PATH",
+     "version": 3,
+     "ns": 52.349999994039536,
+     "fuel": 2000000,
+     "nsRun": 104699999.98807907,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.965273932792174
+    },
+    {
+     "id": "fadd that crosses a binade (shift 1, the mantissas at their largest)",
+     "of": "FADD",
+     "version": 4,
+     "ns": 24.08433220907765,
+     "fuel": 917609,
+     "nsRun": 22099999.994039536,
+     "ending": "out of memory",
+     "runs": 6,
+     "ratio": 0.9041511038127301
+    },
+    {
+     "id": "fadd of one exponent, a tie rounded to even",
+     "of": "FADD",
+     "version": 4,
+     "ns": 23.37596949035926,
+     "fuel": 917609,
+     "nsRun": 21449999.98807907,
+     "ending": "out of memory",
+     "runs": 6,
+     "ratio": 0.8775584240378008
+    },
+    {
+     "id": "a literal key of 60,000 characters against a key of an input outside Latin-1 (version 4)",
+     "of": "HAS",
+     "version": 4,
+     "ns": 31.825000002980232,
+     "fuel": 2000000,
+     "nsRun": 63650000.005960464,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.1947438953980734
+    },
+    {
+     "id": "has(r, x): a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 80.22500000149012,
+     "fuel": 4000000,
+     "nsRun": 320900000.00596046,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.0117306834600184
+    },
+    {
+     "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "GETI",
+     "version": 4,
+     "ns": 86.26250000298023,
+     "fuel": 4000000,
+     "nsRun": 345050000.0119209,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.2383847689139285
+    },
+    {
+     "id": "has(r, x): a sliced key of 64 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 53.86250000447035,
+     "fuel": 4000000,
+     "nsRun": 215450000.0178814,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.0220547703124416
+    },
+    {
+     "id": "r[x] = 1: a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix, set again",
+     "of": "SETI",
+     "version": 4,
+     "ns": 77.71249999850988,
+     "fuel": 4000000,
+     "nsRun": 310849999.99403954,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.9174087968781746
+    },
+    {
+     "id": "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 86.75,
+     "fuel": 2000000,
+     "nsRun": 173500000,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.2566860303559206
+    }
+   ],
+   "worstBig": {
+    "id": "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix",
+    "of": "HAS",
+    "version": 4,
+    "ns": 86.75,
+    "fuel": 2000000,
+    "nsRun": 173500000,
+    "ending": "out of fuel",
+    "runs": 6,
+    "ratio": 3.2566860303559206
+   }
+  },
+  {
+   "name": "CPU throttle 4",
+   "ordinary": 54.09716119106293,
+   "slow": 3.981528669771517,
+   "worst": {
+    "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+    "of": "GETI",
+    "version": 4,
+    "ns": 172.14999999850988,
+    "fuel": 4000000,
+    "nsRun": 688599999.9940395,
+    "ending": "out of fuel",
+    "runs": 6,
+    "ratio": 3.182237222957085
+   },
+   "top": [
+    {
+     "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "GETI",
+     "version": 4,
+     "ns": 172.14999999850988,
+     "fuel": 4000000,
+     "nsRun": 688599999.9940395,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.182237222957085
+    },
+    {
+     "id": "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 170.4750000089407,
+     "fuel": 2000000,
+     "nsRun": 340950000.0178814,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.1512744154327983
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 169.59787458273513,
+     "fuel": 1633570,
+     "nsRun": 277049999.9821186,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 3.135060525334061
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 168.4750000089407,
+     "fuel": 2000000,
+     "nsRun": 336950000.0178814,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.1143038987556606
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 164.73123281771797,
+     "fuel": 1633570,
+     "nsRun": 269099999.99403954,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 3.04509939506645
+    }
+   ],
+   "game": {
+    "ms": 51.6000000834465,
+    "fuel": 520538,
+    "ns": 99.1282098203138
+   },
+   "rows": [
+    {
+     "id": "large quotients",
+     "of": "DIV DIVK",
+     "version": 1,
+     "ns": 96.625,
+     "fuel": 2000000,
+     "nsRun": 193250000,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.7861380869642165
+    },
+    {
+     "id": "a record key of 65,000 characters outside ASCII, with a budget of 120",
+     "of": "result",
+     "version": 1,
+     "ns": 85.82217645039478,
+     "fuel": 120,
+     "nsRun": 10298.661174047375,
+     "ending": "out of fuel",
+     "runs": 5916,
+     "ratio": 1.5864451028637885
+    },
+    {
+     "id": "a record of 2,000 keys sharing 20 characters",
+     "of": "READ",
+     "version": 2,
+     "ns": 89.7749999910593,
+     "fuel": 2000000,
+     "nsRun": 179549999.9821186,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.6595140671797488
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 169.59787458273513,
+     "fuel": 1633570,
+     "nsRun": 277049999.9821186,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 3.135060525334061
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 164.73123281771797,
+     "fuel": 1633570,
+     "nsRun": 269099999.99403954,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 3.04509939506645
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, no tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 145.07499998807907,
+     "fuel": 2000000,
+     "nsRun": 290149999.97615814,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.6817488532475164
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 168.4750000089407,
+     "fuel": 2000000,
+     "nsRun": 336950000.0178814,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.1143038987556606
+    },
+    {
+     "id": "the goal walled off, every estimate weighed 0 (equal f everywhere: a search by cost alone)",
+     "of": "PATH",
+     "version": 3,
+     "ns": 105.54999999701977,
+     "fuel": 2000000,
+     "nsRun": 211099999.99403954,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.9511190175808533
+    },
+    {
+     "id": "whole rows a key: 64 rows of 4,096 cells, 512 large integers a tile",
+     "of": "PATH",
+     "version": 3,
+     "ns": 103.95000000298023,
+     "fuel": 2000000,
+     "nsRun": 207900000.00596046,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.9215426043493238
+    },
+    {
+     "id": "fadd that crosses a binade (shift 1, the mantissas at their largest)",
+     "of": "FADD",
+     "version": 4,
+     "ns": 44.29991424011803,
+     "fuel": 917609,
+     "nsRun": 40650000.005960464,
+     "ending": "out of memory",
+     "runs": 6,
+     "ratio": 0.8188953591050273
+    },
+    {
+     "id": "fadd of one exponent, a tie rounded to even",
+     "of": "FADD",
+     "version": 4,
+     "ns": 47.024386210205506,
+     "fuel": 917609,
+     "nsRun": 43150000.005960464,
+     "ending": "out of memory",
+     "runs": 6,
+     "ratio": 0.8692579273082841
+    },
+    {
+     "id": "a literal key of 60,000 characters against a key of an input outside Latin-1 (version 4)",
+     "of": "HAS",
+     "version": 4,
+     "ns": 65.17499999701977,
+     "fuel": 2000000,
+     "nsRun": 130349999.99403954,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.2047767121611355
+    },
+    {
+     "id": "has(r, x): a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 161.82500000298023,
+     "fuel": 4000000,
+     "nsRun": 647300000.0119209,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.991376930693997
+    },
+    {
+     "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "GETI",
+     "version": 4,
+     "ns": 172.14999999850988,
+     "fuel": 4000000,
+     "nsRun": 688599999.9940395,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.182237222957085
+    },
+    {
+     "id": "has(r, x): a sliced key of 64 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 106.85000000149012,
+     "fuel": 4000000,
+     "nsRun": 427400000.00596046,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.9751498535036283
+    },
+    {
+     "id": "r[x] = 1: a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix, set again",
+     "of": "SETI",
+     "version": 4,
+     "ns": 150.125,
+     "fuel": 4000000,
+     "nsRun": 600500000,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.7750994080776508
+    },
+    {
+     "id": "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 170.4750000089407,
+     "fuel": 2000000,
+     "nsRun": 340950000.0178814,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.1512744154327983
+    }
+   ],
+   "worstBig": {
+    "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+    "of": "GETI",
+    "version": 4,
+    "ns": 172.14999999850988,
+    "fuel": 4000000,
+    "nsRun": 688599999.9940395,
+    "ending": "out of fuel",
+    "runs": 6,
+    "ratio": 3.182237222957085
+   }
+  },
+  {
+   "name": "CPU throttle 6",
+   "ordinary": 75.43183179745438,
+   "slow": 5.551751594768779,
+   "worst": {
+    "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+    "of": "PATH",
+    "version": 3,
+    "ns": 263.32499998807907,
+    "fuel": 2000000,
+    "nsRun": 526649999.97615814,
+    "ending": "out of fuel",
+    "runs": 6,
+    "ratio": 3.4909002434826935
+   },
+   "top": [
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 263.32499998807907,
+     "fuel": 2000000,
+     "nsRun": 526649999.97615814,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.4909002434826935
+    },
+    {
+     "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "GETI",
+     "version": 4,
+     "ns": 260.8999999985099,
+     "fuel": 4000000,
+     "nsRun": 1043599999.9940395,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.458752012002903
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 260.25820748787044,
+     "fuel": 1633570,
+     "nsRun": 425150000.00596046,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 3.4502437669378385
+    },
+    {
+     "id": "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 257.42499999701977,
+     "fuel": 2000000,
+     "nsRun": 514849999.99403954,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.4126839274995198
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 255.54460475405344,
+     "fuel": 1633570,
+     "nsRun": 417449999.9880791,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 3.3877555226317253
+    }
+   ],
+   "game": {
+    "ms": 71.39999997615814,
+    "fuel": 520538,
+    "ns": 137.16577843722868
+   },
+   "rows": [
+    {
+     "id": "large quotients",
+     "of": "DIV DIVK",
+     "version": 1,
+     "ns": 140.97499999403954,
+     "fuel": 2000000,
+     "nsRun": 281949999.9880791,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.868905959656107
+    },
+    {
+     "id": "a record key of 65,000 characters outside ASCII, with a budget of 120",
+     "of": "result",
+     "version": 1,
+     "ns": 135.49415499573686,
+     "fuel": 120,
+     "nsRun": 16259.298599488424,
+     "ending": "out of fuel",
+     "runs": 3102,
+     "ratio": 1.7962463825558248
+    },
+    {
+     "id": "a record of 2,000 keys sharing 20 characters",
+     "of": "READ",
+     "version": 2,
+     "ns": 134.5,
+     "fuel": 2000000,
+     "nsRun": 269000000,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.783066867064191
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 260.25820748787044,
+     "fuel": 1633570,
+     "nsRun": 425150000.00596046,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 3.4502437669378385
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 255.54460475405344,
+     "fuel": 1633570,
+     "nsRun": 417449999.9880791,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 3.3877555226317253
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, no tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 227.47499999403954,
+     "fuel": 2000000,
+     "nsRun": 454949999.9880791,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.015636695723412
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 263.32499998807907,
+     "fuel": 2000000,
+     "nsRun": 526649999.97615814,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.4909002434826935
+    },
+    {
+     "id": "the goal walled off, every estimate weighed 0 (equal f everywhere: a search by cost alone)",
+     "of": "PATH",
+     "version": 3,
+     "ns": 168.375,
+     "fuel": 2000000,
+     "nsRun": 336750000,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.232147834512514
+    },
+    {
+     "id": "whole rows a key: 64 rows of 4,096 cells, 512 large integers a tile",
+     "of": "PATH",
+     "version": 3,
+     "ns": 165.67499999701977,
+     "fuel": 2000000,
+     "nsRun": 331349999.99403954,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.1963539271044303
+    },
+    {
+     "id": "fadd that crosses a binade (shift 1, the mantissas at their largest)",
+     "of": "FADD",
+     "version": 4,
+     "ns": 66.80405271953624,
+     "fuel": 917609,
+     "nsRun": 61300000.01192093,
+     "ending": "out of memory",
+     "runs": 6,
+     "ratio": 0.8856215092179519
+    },
+    {
+     "id": "fadd of one exponent, a tie rounded to even",
+     "of": "FADD",
+     "version": 4,
+     "ns": 73.0158487983444,
+     "fuel": 917609,
+     "nsRun": 67000000,
+     "ending": "out of memory",
+     "runs": 6,
+     "ratio": 0.9679713067873353
+    },
+    {
+     "id": "a literal key of 60,000 characters against a key of an input outside Latin-1 (version 4)",
+     "of": "HAS",
+     "version": 4,
+     "ns": 93.20000000298023,
+     "fuel": 2000000,
+     "nsRun": 186400000.00596046,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.2355526543917958
+    },
+    {
+     "id": "has(r, x): a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 242.03750000149012,
+     "fuel": 4000000,
+     "nsRun": 968150000.0059605,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.2086917980647294
+    },
+    {
+     "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "GETI",
+     "version": 4,
+     "ns": 260.8999999985099,
+     "fuel": 4000000,
+     "nsRun": 1043599999.9940395,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.458752012002903
+    },
+    {
+     "id": "has(r, x): a sliced key of 64 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 160.875,
+     "fuel": 4000000,
+     "nsRun": 643500000,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.1327203140442506
+    },
+    {
+     "id": "r[x] = 1: a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix, set again",
+     "of": "SETI",
+     "version": 4,
+     "ns": 230.96249999850988,
+     "fuel": 4000000,
+     "nsRun": 923849999.9940395,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.061870492800418
+    },
+    {
+     "id": "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 257.42499999701977,
+     "fuel": 2000000,
+     "nsRun": 514849999.99403954,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 3.4126839274995198
+    }
+   ],
+   "worstBig": {
+    "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+    "of": "PATH",
+    "version": 3,
+    "ns": 263.32499998807907,
+    "fuel": 2000000,
+    "nsRun": 526649999.97615814,
+    "ending": "out of fuel",
+    "runs": 6,
+    "ratio": 3.4909002434826935
+   }
+  },
+  {
+   "name": "no optimizing compiler (--no-opt --no-maglev)",
+   "ordinary": 167.29681801452136,
+   "slow": 12.312976552204123,
+   "worst": {
+    "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+    "of": "WRITE",
+    "version": 2,
+    "ns": 1198.2039337120782,
+    "fuel": 1633570,
+    "nsRun": 1957349999.9940395,
+    "ending": "ok",
+    "runs": 6,
+    "ratio": 7.162144193370576
+   },
+   "top": [
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 1198.2039337120782,
+     "fuel": 1633570,
+     "nsRun": 1957349999.9940395,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 7.162144193370576
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 1192.1435873686964,
+     "fuel": 1633570,
+     "nsRun": 1947450000.0178814,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 7.125919079137646
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 248.29999999701977,
+     "fuel": 2000000,
+     "nsRun": 496599999.99403954,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.484188419982186
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, no tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 238.32500000298023,
+     "fuel": 2000000,
+     "nsRun": 476650000.00596046,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.4245638550178141
+    },
+    {
+     "id": "a record key of 65,000 characters outside ASCII, with a budget of 120",
+     "of": "result",
+     "version": 1,
+     "ns": 201.1263073209976,
+     "fuel": 120,
+     "nsRun": 24135.15687851971,
+     "ending": "out of fuel",
+     "runs": 3635,
+     "ratio": 1.202212389380531
+    }
+   ],
+   "game": {
+    "ms": 66.70000004768372,
+    "fuel": 520538,
+    "ns": 128.1366587025034
+   },
+   "rows": [
+    {
+     "id": "large quotients",
+     "of": "DIV DIVK",
+     "version": 1,
+     "ns": 52.70000000298023,
+     "fuel": 2000000,
+     "nsRun": 105400000.00596046,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.315008980017814
+    },
+    {
+     "id": "a record key of 65,000 characters outside ASCII, with a budget of 120",
+     "of": "result",
+     "version": 1,
+     "ns": 201.1263073209976,
+     "fuel": 120,
+     "nsRun": 24135.15687851971,
+     "ending": "out of fuel",
+     "runs": 3635,
+     "ratio": 1.202212389380531
+    },
+    {
+     "id": "a record of 2,000 keys sharing 20 characters",
+     "of": "READ",
+     "version": 2,
+     "ns": 71.3500000089407,
+     "fuel": 2000000,
+     "nsRun": 142700000.0178814,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.4264874900534421
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 1192.1435873686964,
+     "fuel": 1633570,
+     "nsRun": 1947450000.0178814,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 7.125919079137646
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 1198.2039337120782,
+     "fuel": 1633570,
+     "nsRun": 1957349999.9940395,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 7.162144193370576
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, no tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 238.32500000298023,
+     "fuel": 2000000,
+     "nsRun": 476650000.00596046,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.4245638550178141
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 248.29999999701977,
+     "fuel": 2000000,
+     "nsRun": 496599999.99403954,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.484188419982186
+    },
+    {
+     "id": "the goal walled off, every estimate weighed 0 (equal f everywhere: a search by cost alone)",
+     "of": "PATH",
+     "version": 3,
+     "ns": 171.625,
+     "fuel": 2000000,
+     "nsRun": 343250000,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.025871275
+    },
+    {
+     "id": "whole rows a key: 64 rows of 4,096 cells, 512 large integers a tile",
+     "of": "PATH",
+     "version": 3,
+     "ns": 195.3500000089407,
+     "fuel": 2000000,
+     "nsRun": 390700000.0178814,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.1676850900534421
+    },
+    {
+     "id": "fadd that crosses a binade (shift 1, the mantissas at their largest)",
+     "of": "FADD",
+     "version": 4,
+     "ns": 55.96065425910114,
+     "fuel": 917609,
+     "nsRun": 51349999.994039536,
+     "ending": "out of memory",
+     "runs": 6,
+     "ratio": 0.33449921476835115
+    },
+    {
+     "id": "fadd of one exponent, a tie rounded to even",
+     "of": "FADD",
+     "version": 4,
+     "ns": 51.60149910696117,
+     "fuel": 917609,
+     "nsRun": 47349999.994039536,
+     "ending": "out of memory",
+     "runs": 6,
+     "ratio": 0.3084428007619497
+    },
+    {
+     "id": "a literal key of 60,000 characters against a key of an input outside Latin-1 (version 4)",
+     "of": "HAS",
+     "version": 4,
+     "ns": 16.55000001192093,
+     "fuel": 2000000,
+     "nsRun": 33100000.023841858,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.09892597007125616
+    },
+    {
+     "id": "has(r, x): a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 69.3125,
+     "fuel": 4000000,
+     "nsRun": 277250000,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.4143085375
+    },
+    {
+     "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "GETI",
+     "version": 4,
+     "ns": 72.10000000149012,
+     "fuel": 4000000,
+     "nsRun": 288400000.00596046,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.430970540008907
+    },
+    {
+     "id": "has(r, x): a sliced key of 64 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 42.38750000298023,
+     "fuel": 4000000,
+     "nsRun": 169550000.01192093,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.25336704251781406
+    },
+    {
+     "id": "r[x] = 1: a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix, set again",
+     "of": "SETI",
+     "version": 4,
+     "ns": 67.76249999552965,
+     "fuel": 4000000,
+     "nsRun": 271049999.9821186,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.40504356747327896
+    },
+    {
+     "id": "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 75.7749999910593,
+     "fuel": 2000000,
+     "nsRun": 151549999.9821186,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.4529374849465579
+    }
+   ],
+   "worstBig": {
+    "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+    "of": "WRITE",
+    "version": 2,
+    "ns": 1198.2039337120782,
+    "fuel": 1633570,
+    "nsRun": 1957349999.9940395,
+    "ending": "ok",
+    "runs": 6,
+    "ratio": 7.162144193370576
+   }
+  },
+  {
+   "name": "no compiler (--jitless)",
+   "ordinary": 379.0089859991905,
+   "slow": 27.89490447617253,
+   "worst": {
+    "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+    "of": "WRITE",
+    "version": 2,
+    "ns": 2314.0116432254767,
+    "fuel": 1633570,
+    "nsRun": 3780100000.023842,
+    "ending": "ok",
+    "runs": 6,
+    "ratio": 6.105426859801206
+   },
+   "top": [
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 2314.0116432254767,
+     "fuel": 1633570,
+     "nsRun": 3780100000.023842,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 6.105426859801206
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 2308.7164921110707,
+     "fuel": 1633570,
+     "nsRun": 3771450000.0178814,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 6.091455816079257
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 520.2750000059605,
+     "fuel": 2000000,
+     "nsRun": 1040550000.0119209,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.3727247089784613
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, no tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 506.375,
+     "fuel": 2000000,
+     "nsRun": 1012750000,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.3360501167671037
+    },
+    {
+     "id": "whole rows a key: 64 rows of 4,096 cells, 512 large integers a tile",
+     "of": "PATH",
+     "version": 3,
+     "ns": 426.45000000298023,
+     "fuel": 2000000,
+     "nsRun": 852900000.0059605,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.1251712116500876
+    }
+   ],
+   "game": {
+    "ms": 149.20000010728836,
+    "fuel": 520538,
+    "ns": 286.62652891294846
+   },
+   "rows": [
+    {
+     "id": "large quotients",
+     "of": "DIV DIVK",
+     "version": 1,
+     "ns": 108.65000000596046,
+     "fuel": 2000000,
+     "nsRun": 217300000.01192093,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.2866686649117932
+    },
+    {
+     "id": "a record key of 65,000 characters outside ASCII, with a budget of 120",
+     "of": "result",
+     "version": 1,
+     "ns": 415.97337770382694,
+     "fuel": 120,
+     "nsRun": 49916.80532445924,
+     "ending": "out of fuel",
+     "runs": 1730,
+     "ratio": 1.0975290641386413
+    },
+    {
+     "id": "a record of 2,000 keys sharing 20 characters",
+     "of": "READ",
+     "version": 2,
+     "ns": 136.7250000089407,
+     "fuel": 2000000,
+     "nsRun": 273450000.0178814,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.36074342577522084
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 2314.0116432254767,
+     "fuel": 1633570,
+     "nsRun": 3780100000.023842,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 6.105426859801206
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 2308.7164921110707,
+     "fuel": 1633570,
+     "nsRun": 3771450000.0178814,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 6.091455816079257
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, no tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 506.375,
+     "fuel": 2000000,
+     "nsRun": 1012750000,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.3360501167671037
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 520.2750000059605,
+     "fuel": 2000000,
+     "nsRun": 1040550000.0119209,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.3727247089784613
+    },
+    {
+     "id": "the goal walled off, every estimate weighed 0 (equal f everywhere: a search by cost alone)",
+     "of": "PATH",
+     "version": 3,
+     "ns": 392.82500000298023,
+     "fuel": 2000000,
+     "nsRun": 785650000.0059605,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.0364529985149726
+    },
+    {
+     "id": "whole rows a key: 64 rows of 4,096 cells, 512 large integers a tile",
+     "of": "PATH",
+     "version": 3,
+     "ns": 426.45000000298023,
+     "fuel": 2000000,
+     "nsRun": 852900000.0059605,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.1251712116500876
+    },
+    {
+     "id": "fadd that crosses a binade (shift 1, the mantissas at their largest)",
+     "of": "FADD",
+     "version": 4,
+     "ns": 110.01417813914104,
+     "fuel": 917609,
+     "nsRun": 100949999.98807907,
+     "ending": "out of memory",
+     "runs": 6,
+     "ratio": 0.2902679941719799
+    },
+    {
+     "id": "fadd of one exponent, a tie rounded to even",
+     "of": "FADD",
+     "version": 4,
+     "ns": 98.29894866776489,
+     "fuel": 917609,
+     "nsRun": 90199999.98807907,
+     "ending": "out of memory",
+     "runs": 6,
+     "ratio": 0.259357831341695
+    },
+    {
+     "id": "a literal key of 60,000 characters against a key of an input outside Latin-1 (version 4)",
+     "of": "HAS",
+     "version": 4,
+     "ns": 17.57499998807907,
+     "fuel": 2000000,
+     "nsRun": 35149999.97615814,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.046370932187123945
+    },
+    {
+     "id": "has(r, x): a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 99.14999999850988,
+     "fuel": 4000000,
+     "nsRun": 396599999.99403954,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.2616032961253369
+    },
+    {
+     "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "GETI",
+     "version": 4,
+     "ns": 103.16250000149012,
+     "fuel": 4000000,
+     "nsRun": 412650000.00596046,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.27219011636233464
+    },
+    {
+     "id": "has(r, x): a sliced key of 64 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 58.57500000298023,
+     "fuel": 4000000,
+     "nsRun": 234300000.01192093,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.1545477869042011
+    },
+    {
+     "id": "r[x] = 1: a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix, set again",
+     "of": "SETI",
+     "version": 4,
+     "ns": 99.70000000298023,
+     "fuel": 4000000,
+     "nsRun": 398800000.0119209,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.26305444906573583
+    },
+    {
+     "id": "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 110.69999998807907,
+     "fuel": 2000000,
+     "nsRun": 221399999.97615814,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.29207750759850193
+    }
+   ],
+   "worstBig": {
+    "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+    "of": "WRITE",
+    "version": 2,
+    "ns": 2314.0116432254767,
+    "fuel": 1633570,
+    "nsRun": 3780100000.023842,
+    "ending": "ok",
+    "runs": 6,
+    "ratio": 6.105426859801206
+   }
+  },
+  {
+   "name": "as it is",
+   "ordinary": 13.332436185297707,
+   "slow": 1,
+   "worst": {
+    "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+    "of": "GETI",
+    "version": 4,
+    "ns": 39.84481300000016,
+    "fuel": 4000000,
+    "nsRun": 159379252.00000063,
+    "ending": "out of fuel",
+    "runs": 6,
+    "ratio": 2.988562063693871
+   },
+   "top": [
+    {
+     "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "GETI",
+     "version": 4,
+     "ns": 39.84481300000016,
+     "fuel": 4000000,
+     "nsRun": 159379252.00000063,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.988562063693871
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 38.87090115513867,
+     "fuel": 1633570,
+     "nsRun": 63498337.99999987,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 2.91551376019361
+    },
+    {
+     "id": "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 38.811200250000184,
+     "fuel": 2000000,
+     "nsRun": 77622400.50000037,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.911035891009858
+    },
+    {
+     "id": "has(r, x): a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 38.267424875000074,
+     "fuel": 4000000,
+     "nsRun": 153069699.5000003,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.8702499935607664
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 37.742699499999844,
+     "fuel": 2000000,
+     "nsRun": 75485398.99999969,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.830892942253154
+    }
+   ],
+   "game": {
+    "ms": 10.661363999999594,
+    "fuel": 520538,
+    "ns": 20.481432671581313
+   },
+   "rows": [
+    {
+     "id": "large quotients",
+     "of": "DIV DIVK",
+     "version": 1,
+     "ns": 21.490339000000006,
+     "fuel": 2000000,
+     "nsRun": 42980678.000000015,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.6118838823844057
+    },
+    {
+     "id": "a record key of 65,000 characters outside ASCII, with a budget of 120",
+     "of": "result",
+     "version": 1,
+     "ns": 20.95210777740518,
+     "fuel": 120,
+     "nsRun": 2514.2529332886215,
+     "ending": "out of fuel",
+     "runs": 30374,
+     "ratio": 1.5715138243459237
+    },
+    {
+     "id": "a record of 2,000 keys sharing 20 characters",
+     "of": "READ",
+     "version": 2,
+     "ns": 23.25160575000001,
+     "fuel": 2000000,
+     "nsRun": 46503211.50000002,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.743987777390649
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 38.87090115513867,
+     "fuel": 1633570,
+     "nsRun": 63498337.99999987,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 2.91551376019361
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 36.4376163861972,
+     "fuel": 1633570,
+     "nsRun": 59523397.00000016,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 2.733005122228047
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, no tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 31.852090750000002,
+     "fuel": 2000000,
+     "nsRun": 63704181.50000001,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.3890675572949505
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 37.742699499999844,
+     "fuel": 2000000,
+     "nsRun": 75485398.99999969,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.830892942253154
+    },
+    {
+     "id": "the goal walled off, every estimate weighed 0 (equal f everywhere: a search by cost alone)",
+     "of": "PATH",
+     "version": 3,
+     "ns": 23.65832649999993,
+     "fuel": 2000000,
+     "nsRun": 47316652.99999986,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.7744938862778177
+    },
+    {
+     "id": "whole rows a key: 64 rows of 4,096 cells, 512 large integers a tile",
+     "of": "PATH",
+     "version": 3,
+     "ns": 27.071648749999895,
+     "fuel": 2000000,
+     "nsRun": 54143297.49999979,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.030510281373261
+    },
+    {
+     "id": "fadd that crosses a binade (shift 1, the mantissas at their largest)",
+     "of": "FADD",
+     "version": 4,
+     "ns": 13.990612559379823,
+     "fuel": 917609,
+     "nsRun": 12837911.99999996,
+     "ending": "out of memory",
+     "runs": 8,
+     "ratio": 1.0493665497388929
+    },
+    {
+     "id": "fadd of one exponent, a tie rounded to even",
+     "of": "FADD",
+     "version": 4,
+     "ns": 12.070200924358845,
+     "fuel": 917609,
+     "nsRun": 11075724.999999996,
+     "ending": "out of memory",
+     "runs": 9,
+     "ratio": 0.9053259851841041
+    },
+    {
+     "id": "a literal key of 60,000 characters against a key of an input outside Latin-1 (version 4)",
+     "of": "HAS",
+     "version": 4,
+     "ns": 27.554736750000075,
+     "fuel": 2000000,
+     "nsRun": 55109473.50000015,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.066744319420479
+    },
+    {
+     "id": "has(r, x): a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 38.267424875000074,
+     "fuel": 4000000,
+     "nsRun": 153069699.5000003,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.8702499935607664
+    },
+    {
+     "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "GETI",
+     "version": 4,
+     "ns": 39.84481300000016,
+     "fuel": 4000000,
+     "nsRun": 159379252.00000063,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.988562063693871
+    },
+    {
+     "id": "has(r, x): a sliced key of 64 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 25.431432874999928,
+     "fuel": 4000000,
+     "nsRun": 101725731.49999972,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.9074858129112473
+    },
+    {
+     "id": "r[x] = 1: a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix, set again",
+     "of": "SETI",
+     "version": 4,
+     "ns": 36.148765499999854,
+     "fuel": 4000000,
+     "nsRun": 144595061.9999994,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.7113398479913795
+    },
+    {
+     "id": "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 38.811200250000184,
+     "fuel": 2000000,
+     "nsRun": 77622400.50000037,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.911035891009858
+    }
+   ],
+   "worstBig": {
+    "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+    "of": "GETI",
+    "version": 4,
+    "ns": 39.84481300000016,
+    "fuel": 4000000,
+    "nsRun": 159379252.00000063,
+    "ending": "out of fuel",
+    "runs": 6,
+    "ratio": 2.988562063693871
+   }
+  },
+  {
+   "name": "no optimizing compiler (--no-opt --no-maglev)",
+   "ordinary": 159.74930323185328,
+   "slow": 11.982003964737983,
+   "worst": {
+    "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+    "of": "WRITE",
+    "version": 2,
+    "ns": 755.1830359274468,
+    "fuel": 1633570,
+    "nsRun": 1233644351.9999993,
+    "ending": "ok",
+    "runs": 6,
+    "ratio": 4.7273009687648315
+   },
+   "top": [
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 755.1830359274468,
+     "fuel": 1633570,
+     "nsRun": 1233644351.9999993,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 4.7273009687648315
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 748.8789672312785,
+     "fuel": 1633570,
+     "nsRun": 1223346214.4999995,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 4.687838707780701
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 307.5479472499992,
+     "fuel": 2000000,
+     "nsRun": 615095894.4999985,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.9251911653325793
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, no tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 297.77772924999954,
+     "fuel": 2000000,
+     "nsRun": 595555458.499999,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.8640314744773423
+    },
+    {
+     "id": "whole rows a key: 64 rows of 4,096 cells, 512 large integers a tile",
+     "of": "PATH",
+     "version": 3,
+     "ns": 256.0182742500001,
+     "fuel": 2000000,
+     "nsRun": 512036548.5000002,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.6026252952003563
+    }
+   ],
+   "game": {
+    "ms": 64.45618399999512,
+    "fuel": 520538,
+    "ns": 123.82608762471735
+   },
+   "rows": [
+    {
+     "id": "large quotients",
+     "of": "DIV DIVK",
+     "version": 1,
+     "ns": 71.891345,
+     "fuel": 2000000,
+     "nsRun": 143782690,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.45002603169830413
+    },
+    {
+     "id": "a record key of 65,000 characters outside ASCII, with a budget of 120",
+     "of": "result",
+     "version": 1,
+     "ns": 190.73511950165252,
+     "fuel": 120,
+     "nsRun": 22888.2143401983,
+     "ending": "out of fuel",
+     "runs": 3837,
+     "ratio": 1.1939652670962062
+    },
+    {
+     "id": "a record of 2,000 keys sharing 20 characters",
+     "of": "READ",
+     "version": 2,
+     "ns": 88.62343375,
+     "fuel": 2000000,
+     "nsRun": 177246867.5,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.5547656982351639
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 755.1830359274468,
+     "fuel": 1633570,
+     "nsRun": 1233644351.9999993,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 4.7273009687648315
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 748.8789672312785,
+     "fuel": 1633570,
+     "nsRun": 1223346214.4999995,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 4.687838707780701
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, no tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 297.77772924999954,
+     "fuel": 2000000,
+     "nsRun": 595555458.499999,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.8640314744773423
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 307.5479472499992,
+     "fuel": 2000000,
+     "nsRun": 615095894.4999985,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.9251911653325793
+    },
+    {
+     "id": "the goal walled off, every estimate weighed 0 (equal f everywhere: a search by cost alone)",
+     "of": "PATH",
+     "version": 3,
+     "ns": 217.64611250000053,
+     "fuel": 2000000,
+     "nsRun": 435292225.0000011,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.3624229220212516
+    },
+    {
+     "id": "whole rows a key: 64 rows of 4,096 cells, 512 large integers a tile",
+     "of": "PATH",
+     "version": 3,
+     "ns": 256.0182742500001,
+     "fuel": 2000000,
+     "nsRun": 512036548.5000002,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.6026252952003563
+    },
+    {
+     "id": "fadd that crosses a binade (shift 1, the mantissas at their largest)",
+     "of": "FADD",
+     "version": 4,
+     "ns": 73.38577160860592,
+     "fuel": 917609,
+     "nsRun": 67339444.50000127,
+     "ending": "out of memory",
+     "runs": 6,
+     "ratio": 0.45938085565291614
+    },
+    {
+     "id": "fadd of one exponent, a tie rounded to even",
+     "of": "FADD",
+     "version": 4,
+     "ns": 65.30550866436413,
+     "fuel": 917609,
+     "nsRun": 59924922.4999985,
+     "ending": "out of memory",
+     "runs": 6,
+     "ratio": 0.4087999593311685
+    },
+    {
+     "id": "a literal key of 60,000 characters against a key of an input outside Latin-1 (version 4)",
+     "of": "HAS",
+     "version": 4,
+     "ns": 28.336160999999265,
+     "fuel": 2000000,
+     "nsRun": 56672321.99999853,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.1773789332831917
+    },
+    {
+     "id": "has(r, x): a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 74.63155575000019,
+     "fuel": 4000000,
+     "nsRun": 298526223.0000008,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.46717922544978585
+    },
+    {
+     "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "GETI",
+     "version": 4,
+     "ns": 77.5037686249998,
+     "fuel": 4000000,
+     "nsRun": 310015074.49999917,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.4851587271871487
+    },
+    {
+     "id": "has(r, x): a sliced key of 64 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 44.70328087500001,
+     "fuel": 4000000,
+     "nsRun": 178813123.50000006,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.2798339646597368
+    },
+    {
+     "id": "r[x] = 1: a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix, set again",
+     "of": "SETI",
+     "version": 4,
+     "ns": 73.91339675000017,
+     "fuel": 4000000,
+     "nsRun": 295653587.0000007,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.4626836878451072
+    },
+    {
+     "id": "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 80.1282844999987,
+     "fuel": 2000000,
+     "nsRun": 160256568.9999974,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.5015876932101792
+    }
+   ],
+   "worstBig": {
+    "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+    "of": "WRITE",
+    "version": 2,
+    "ns": 755.1830359274468,
+    "fuel": 1633570,
+    "nsRun": 1233644351.9999993,
+    "ending": "ok",
+    "runs": 6,
+    "ratio": 4.7273009687648315
+   }
+  },
+  {
+   "name": "no compiler (--jitless)",
+   "ordinary": 272.17801912309983,
+   "slow": 20.414725061518997,
+   "worst": {
+    "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+    "of": "WRITE",
+    "version": 2,
+    "ns": 1218.781543796715,
+    "fuel": 1633570,
+    "nsRun": 1990964966.4999998,
+    "ending": "ok",
+    "runs": 6,
+    "ratio": 4.477883804589996
+   },
+   "top": [
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 1218.781543796715,
+     "fuel": 1633570,
+     "nsRun": 1990964966.4999998,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 4.477883804589996
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 1188.6715384097404,
+     "fuel": 1633570,
+     "nsRun": 1941778164.9999998,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 4.367257658202486
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 544.0630827500008,
+     "fuel": 2000000,
+     "nsRun": 1088126165.5000017,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.9989236621783688
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, no tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 530.4626862500008,
+     "fuel": 2000000,
+     "nsRun": 1060925372.5000017,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.9489549081113888
+    },
+    {
+     "id": "whole rows a key: 64 rows of 4,096 cells, 512 large integers a tile",
+     "of": "PATH",
+     "version": 3,
+     "ns": 455.614289000001,
+     "fuel": 2000000,
+     "nsRun": 911228578.000002,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.6739569582727296
+    }
+   ],
+   "game": {
+    "ms": 127.11734200002684,
+    "fuel": 520538,
+    "ns": 244.20376994576156
+   },
+   "rows": [
+    {
+     "id": "large quotients",
+     "of": "DIV DIVK",
+     "version": 1,
+     "ns": 110.41346974999999,
+     "fuel": 2000000,
+     "nsRun": 220826939.49999997,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.4056663727134502
+    },
+    {
+     "id": "a record key of 65,000 characters outside ASCII, with a budget of 120",
+     "of": "result",
+     "version": 1,
+     "ns": 268.8655376344068,
+     "fuel": 120,
+     "nsRun": 32263.86451612881,
+     "ending": "out of fuel",
+     "runs": 2706,
+     "ratio": 0.9878297244598768
+    },
+    {
+     "id": "a record of 2,000 keys sharing 20 characters",
+     "of": "READ",
+     "version": 2,
+     "ns": 152.16256624999983,
+     "fuel": 2000000,
+     "nsRun": 304325132.49999964,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.5590553077733298
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 1188.6715384097404,
+     "fuel": 1633570,
+     "nsRun": 1941778164.9999998,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 4.367257658202486
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 1218.781543796715,
+     "fuel": 1633570,
+     "nsRun": 1990964966.4999998,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 4.477883804589996
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, no tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 530.4626862500008,
+     "fuel": 2000000,
+     "nsRun": 1060925372.5000017,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.9489549081113888
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 544.0630827500008,
+     "fuel": 2000000,
+     "nsRun": 1088126165.5000017,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.9989236621783688
+    },
+    {
+     "id": "the goal walled off, every estimate weighed 0 (equal f everywhere: a search by cost alone)",
+     "of": "PATH",
+     "version": 3,
+     "ns": 405.76060724999843,
+     "fuel": 2000000,
+     "nsRun": 811521214.4999969,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.4907912422805982
+    },
+    {
+     "id": "whole rows a key: 64 rows of 4,096 cells, 512 large integers a tile",
+     "of": "PATH",
+     "version": 3,
+     "ns": 455.614289000001,
+     "fuel": 2000000,
+     "nsRun": 911228578.000002,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.6739569582727296
+    },
+    {
+     "id": "fadd that crosses a binade (shift 1, the mantissas at their largest)",
+     "of": "FADD",
+     "version": 4,
+     "ns": 117.88255509699357,
+     "fuel": 917609,
+     "nsRun": 108170093.49999717,
+     "ending": "out of memory",
+     "runs": 6,
+     "ratio": 0.43310828507307936
+    },
+    {
+     "id": "fadd of one exponent, a tie rounded to even",
+     "of": "FADD",
+     "version": 4,
+     "ns": 107.68709875339125,
+     "fuel": 917609,
+     "nsRun": 98814651.0000006,
+     "ending": "out of memory",
+     "runs": 6,
+     "ratio": 0.3956495057916006
+    },
+    {
+     "id": "a literal key of 60,000 characters against a key of an input outside Latin-1 (version 4)",
+     "of": "HAS",
+     "version": 4,
+     "ns": 29.33004499999879,
+     "fuel": 2000000,
+     "nsRun": 58660089.99999758,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.1077605204655909
+    },
+    {
+     "id": "has(r, x): a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 107.72434625000096,
+     "fuel": 4000000,
+     "nsRun": 430897385.0000039,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.39578635555165725
+    },
+    {
+     "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "GETI",
+     "version": 4,
+     "ns": 112.13075087499965,
+     "fuel": 4000000,
+     "nsRun": 448523003.49999857,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.4119757768693493
+    },
+    {
+     "id": "has(r, x): a sliced key of 64 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 63.278734249999616,
+     "fuel": 4000000,
+     "nsRun": 253114936.99999845,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.23249024463426676
+    },
+    {
+     "id": "r[x] = 1: a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix, set again",
+     "of": "SETI",
+     "version": 4,
+     "ns": 112.2075353750006,
+     "fuel": 4000000,
+     "nsRun": 448830141.5000024,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.41225788818843495
+    },
+    {
+     "id": "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 124.58348475000093,
+     "fuel": 2000000,
+     "nsRun": 249166969.50000188,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 0.45772794273168216
+    }
+   ],
+   "worstBig": {
+    "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+    "of": "WRITE",
+    "version": 2,
+    "ns": 1218.781543796715,
+    "fuel": 1633570,
+    "nsRun": 1990964966.4999998,
+    "ending": "ok",
+    "runs": 6,
+    "ratio": 4.477883804589996
+   }
+  },
+  {
+   "name": "beside 20 processes keeping 256 MB busy each",
+   "ordinary": 23.662194694472188,
+   "slow": 1.7747840203852303,
+   "worst": {
+    "id": "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix",
+    "of": "HAS",
+    "version": 4,
+    "ns": 65.98675249999997,
+    "fuel": 2000000,
+    "nsRun": 131973504.99999993,
+    "ending": "out of fuel",
+    "runs": 6,
+    "ratio": 2.7886995839576696
+   },
+   "top": [
+    {
+     "id": "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 65.98675249999997,
+     "fuel": 2000000,
+     "nsRun": 131973504.99999993,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.7886995839576696
+    },
+    {
+     "id": "a record key of 65,000 characters outside ASCII, with a budget of 120",
+     "of": "result",
+     "version": 1,
+     "ns": 65.3713866423167,
+     "fuel": 120,
+     "nsRun": 7844.566397078004,
+     "ending": "out of fuel",
+     "runs": 9811,
+     "ratio": 2.76269329563028
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 65.05202164584307,
+     "fuel": 1633570,
+     "nsRun": 106267030.99999987,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 2.749196449686897
+    },
+    {
+     "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "GETI",
+     "version": 4,
+     "ns": 64.93804837499988,
+     "fuel": 4000000,
+     "nsRun": 259752193.49999952,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.7443797675356927
+    },
+    {
+     "id": "has(r, x): a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 62.639232125000035,
+     "fuel": 4000000,
+     "nsRun": 250556928.50000015,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.64722832914706
+    }
+   ],
+   "game": {
+    "ms": 29.488297999996576,
+    "fuel": 520538,
+    "ns": 56.64965478024001
+   },
+   "rows": [
+    {
+     "id": "large quotients",
+     "of": "DIV DIVK",
+     "version": 1,
+     "ns": 33.63390075000001,
+     "fuel": 2000000,
+     "nsRun": 67267801.50000001,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.4214193224374638
+    },
+    {
+     "id": "a record key of 65,000 characters outside ASCII, with a budget of 120",
+     "of": "result",
+     "version": 1,
+     "ns": 65.3713866423167,
+     "fuel": 120,
+     "nsRun": 7844.566397078004,
+     "ending": "out of fuel",
+     "runs": 9811,
+     "ratio": 2.76269329563028
+    },
+    {
+     "id": "a record of 2,000 keys sharing 20 characters",
+     "of": "READ",
+     "version": 2,
+     "ns": 42.60133499999995,
+     "fuel": 2000000,
+     "nsRun": 85202669.9999999,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.8003966052207407
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 65.05202164584307,
+     "fuel": 1633570,
+     "nsRun": 106267030.99999987,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 2.749196449686897
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "version": 2,
+     "ns": 59.00581762642559,
+     "fuel": 1633570,
+     "nsRun": 96390133.50000004,
+     "ending": "ok",
+     "runs": 6,
+     "ratio": 2.4936747579128893
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, no tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 55.35400649999997,
+     "fuel": 2000000,
+     "nsRun": 110708012.99999994,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.3393437174672314
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "version": 3,
+     "ns": 59.67616574999988,
+     "fuel": 2000000,
+     "nsRun": 119352331.49999976,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.5220046796395033
+    },
+    {
+     "id": "the goal walled off, every estimate weighed 0 (equal f everywhere: a search by cost alone)",
+     "of": "PATH",
+     "version": 3,
+     "ns": 43.481108749999976,
+     "fuel": 2000000,
+     "nsRun": 86962217.49999996,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.837577169465086
+    },
+    {
+     "id": "whole rows a key: 64 rows of 4,096 cells, 512 large integers a tile",
+     "of": "PATH",
+     "version": 3,
+     "ns": 42.64639550000038,
+     "fuel": 2000000,
+     "nsRun": 85292791.00000076,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.8023009298441435
+    },
+    {
+     "id": "fadd that crosses a binade (shift 1, the mantissas at their largest)",
+     "of": "FADD",
+     "version": 4,
+     "ns": 14.082209307013926,
+     "fuel": 917609,
+     "nsRun": 12921961.999999741,
+     "ending": "out of memory",
+     "runs": 8,
+     "ratio": 0.5951353832070244
+    },
+    {
+     "id": "fadd of one exponent, a tie rounded to even",
+     "of": "FADD",
+     "version": 4,
+     "ns": 15.501101231569878,
+     "fuel": 917609,
+     "nsRun": 14223949.999999605,
+     "ending": "out of memory",
+     "runs": 9,
+     "ratio": 0.6550998938061797
+    },
+    {
+     "id": "a literal key of 60,000 characters against a key of an input outside Latin-1 (version 4)",
+     "of": "HAS",
+     "version": 4,
+     "ns": 45.358270749999974,
+     "fuel": 2000000,
+     "nsRun": 90716541.49999996,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.9169088639354441
+    },
+    {
+     "id": "has(r, x): a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 62.639232125000035,
+     "fuel": 4000000,
+     "nsRun": 250556928.50000015,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.64722832914706
+    },
+    {
+     "id": "r[x]: a sliced key of 16 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "GETI",
+     "version": 4,
+     "ns": 64.93804837499988,
+     "fuel": 4000000,
+     "nsRun": 259752193.49999952,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.7443797675356927
+    },
+    {
+     "id": "has(r, x): a sliced key of 64 two-byte characters in a record of 8,000 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 44.99804374999985,
+     "fuel": 4000000,
+     "nsRun": 179992174.9999994,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 1.9016851281555895
+    },
+    {
+     "id": "r[x] = 1: a sliced key of 13 two-byte characters in a record of 8,000 one-byte keys sharing its prefix, set again",
+     "of": "SETI",
+     "version": 4,
+     "ns": 59.50506274999998,
+     "fuel": 4000000,
+     "nsRun": 238020250.9999999,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.514773609055849
+    },
+    {
+     "id": "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix",
+     "of": "HAS",
+     "version": 4,
+     "ns": 65.98675249999997,
+     "fuel": 2000000,
+     "nsRun": 131973504.99999993,
+     "ending": "out of fuel",
+     "runs": 6,
+     "ratio": 2.7886995839576696
+    }
+   ],
+   "worstBig": {
+    "id": "has(r, x): a sliced key of 16 two-byte characters in a record of 100 one-byte keys sharing its prefix",
+    "of": "HAS",
+    "version": 4,
+    "ns": 65.98675249999997,
+    "fuel": 2000000,
+    "nsRun": 131973504.99999993,
+    "ending": "out of fuel",
+    "runs": 6,
+    "ratio": 2.7886995839576696
+   }
+  }
+ ]
+}

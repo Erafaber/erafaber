@@ -1,0 +1,897 @@
+{
+ "toy": {
+  "node": {
+   "rows": [
+    {
+     "share": 2000,
+     "reserve": null,
+     "commit": null
+    },
+    {
+     "share": 5000,
+     "reserve": null,
+     "commit": {
+      "runs": 12,
+      "fuel": 58745,
+      "same": true
+     }
+    },
+    {
+     "share": 8000,
+     "reserve": null,
+     "commit": {
+      "runs": 8,
+      "fuel": 56792,
+      "same": true
+     }
+    },
+    {
+     "share": 12000,
+     "reserve": null,
+     "commit": {
+      "runs": 4,
+      "fuel": 47162,
+      "same": true
+     }
+    },
+    {
+     "share": 14000,
+     "reserve": {
+      "runs": 32,
+      "fuel": 49859,
+      "same": true
+     },
+     "commit": {
+      "runs": 4,
+      "fuel": 50445,
+      "same": true
+     }
+    },
+    {
+     "share": 16000,
+     "reserve": {
+      "runs": 12,
+      "fuel": 45490,
+      "same": true
+     },
+     "commit": {
+      "runs": 4,
+      "fuel": 56445,
+      "same": true
+     }
+    },
+    {
+     "share": 20000,
+     "reserve": {
+      "runs": 5,
+      "fuel": 44018,
+      "same": true
+     },
+     "commit": {
+      "runs": 3,
+      "fuel": 48445,
+      "same": true
+     }
+    },
+    {
+     "share": 30000,
+     "reserve": {
+      "runs": 3,
+      "fuel": 43622,
+      "same": true
+     },
+     "commit": {
+      "runs": 2,
+      "fuel": 50008,
+      "same": true
+     }
+    },
+    {
+     "share": 50000,
+     "reserve": {
+      "runs": 2,
+      "fuel": 43419,
+      "same": true
+     },
+     "commit": {
+      "runs": 1,
+      "fuel": 46015,
+      "same": true
+     }
+    },
+    {
+     "share": 100000,
+     "reserve": {
+      "runs": 1,
+      "fuel": 43222,
+      "same": true
+     },
+     "commit": {
+      "runs": 1,
+      "fuel": 46015,
+      "same": true
+     }
+    }
+   ],
+   "whole": 46015,
+   "wholeReserve": 43222,
+   "digest": "3a63c37250a80caf74de916529d06522ce91fada7b39a57b029063ce2fbebdc0"
+  },
+  "chromium": "3a63c37250a80caf74de916529d06522ce91fada7b39a57b029063ce2fbebdc0"
+ },
+ "commit": {
+  "nsWrite": 5.49302273020494,
+  "nsBoth": 3.511353703010352
+ },
+ "trace": {
+  "one": {
+   "runs": 190,
+   "need": 410000,
+   "spent": {
+    "median": 50660,
+    "worst": 65836,
+    "best": 42516.75,
+    "mean": 51460.16447368421,
+    "n": 190
+   },
+   "oneRun": 67037,
+   "least": 44000,
+   "runsATick": {
+    "median": 2,
+    "worst": 3,
+    "best": 1,
+    "mean": 2.0052631578947366,
+    "n": 190
+   },
+   "fuelRatio": 1.4288923744469482,
+   "stuck": 0
+  },
+  "wb": {
+   "runs": 3493,
+   "need": 630000,
+   "spent": {
+    "median": 52341,
+    "worst": 115058,
+    "best": 28752.5,
+    "mean": 53394.0801531751,
+    "n": 3493
+   },
+   "oneRun": 116058.5,
+   "least": 96000,
+   "runsATick": {
+    "median": 1,
+    "worst": 2,
+    "best": 1,
+    "mean": 1.0028628685943315,
+    "n": 3493
+   },
+   "fuelRatio": 1.0226151711200406,
+   "stuck": 0
+  },
+  "gr": {
+   "runs": 9200,
+   "need": 800000,
+   "spent": {
+    "median": 18967,
+    "worst": 245451,
+    "best": 13901,
+    "mean": 19134.244347826087,
+    "n": 9200
+   },
+   "oneRun": 245930.5,
+   "least": 240000,
+   "runsATick": {
+    "median": 1,
+    "worst": 2,
+    "best": 1,
+    "mean": 1.0001086956521739,
+    "n": 9200
+   },
+   "fuelRatio": 1.033108737927465,
+   "stuck": 0
+  }
+ },
+ "sliced": [
+  {
+   "case": "one",
+   "q": 1000,
+   "runs": 100,
+   "same": 100,
+   "slices": 5423,
+   "equal": true,
+   "msA": 128.3547289999933,
+   "msB": 421.3273100000097,
+   "suspended": 5323,
+   "chars": {
+    "median": 16268,
+    "worst": 32192
+   },
+   "objects": 699,
+   "shared": 63,
+   "writeChars": 6449,
+   "depth": 9,
+   "registers": 123
+  },
+  {
+   "case": "one",
+   "q": 7000,
+   "runs": 100,
+   "same": 100,
+   "slices": 826,
+   "equal": true,
+   "msA": 91.03293099999792,
+   "msB": 129.04414100000758,
+   "suspended": 726,
+   "chars": {
+    "median": 16337,
+    "worst": 32042
+   },
+   "objects": 697,
+   "shared": 57,
+   "writeChars": 6312,
+   "depth": 8,
+   "registers": 122
+  },
+  {
+   "case": "one",
+   "q": 50000,
+   "runs": 100,
+   "same": 100,
+   "slices": 175,
+   "equal": true,
+   "msA": 90.58626200000072,
+   "msB": 86.11612399999467,
+   "suspended": 75,
+   "chars": {
+    "median": 16824,
+    "worst": 31898
+   },
+   "objects": 697,
+   "shared": 51,
+   "writeChars": 5686,
+   "depth": 6,
+   "registers": 122
+  },
+  {
+   "case": "gr",
+   "q": 5000,
+   "runs": 2760,
+   "same": 2760,
+   "slices": 11840,
+   "equal": true,
+   "msA": 1222.9631000000754,
+   "msB": 1404.8245539999916,
+   "suspended": 9080,
+   "chars": {
+    "median": 10307,
+    "worst": 40931
+   },
+   "objects": 853,
+   "shared": 54,
+   "writeChars": 15921,
+   "depth": 10,
+   "registers": 126
+  },
+  {
+   "case": "wb",
+   "q": 20000,
+   "runs": 439,
+   "same": 439,
+   "slices": 2353,
+   "equal": true,
+   "msA": 646.5897370000312,
+   "msB": 1387.1793399999879,
+   "suspended": 1914,
+   "chars": {
+    "median": 53331,
+    "worst": 263422
+   },
+   "objects": 7159,
+   "shared": 744,
+   "writeChars": 132611,
+   "depth": 9,
+   "registers": 128
+  }
+ ],
+ "slicedChromium": {
+  "q": 1000,
+  "runs": 100,
+  "same": 100,
+  "slices": 5423,
+  "equal": true,
+  "msA": 132.99999970197678,
+  "msB": 421.1999999284744,
+  "suspended": 5323,
+  "chars": {
+   "median": 16268,
+   "worst": 32192
+  },
+  "objects": 699,
+  "shared": 63,
+  "writeChars": 6449,
+  "depth": 9,
+  "registers": 123
+ },
+ "resumeCost": {
+  "plain": [
+   9.381785999998101,
+   9.228440999995655
+  ],
+  "resume": [
+   9.075733000008768,
+   8.98246100000324
+  ]
+ },
+ "pool": [
+  {
+   "label": "a region of one land of 10, a budget of its own",
+   "case": "one",
+   "budget": 1500000,
+   "worlds": 1,
+   "perRegion": true,
+   "speed": 1,
+   "ticks": {
+    "median": 10,
+    "worst": 10,
+    "best": 10,
+    "mean": 10,
+    "n": 19
+   },
+   "spent": {
+    "median": 520538,
+    "worst": 632177,
+    "best": 484399,
+    "mean": 528395.8421052631,
+    "n": 19
+   },
+   "charged": {
+    "median": 520538,
+    "worst": 632177,
+    "best": 484399,
+    "mean": 528395.8421052631,
+    "n": 19
+   },
+   "digest": "bf53cf9af712cb764834c65e03d6b04db0af2d04cca48861ec1143054cec3c67",
+   "stuck": false,
+   "largest": 4
+  },
+  {
+   "label": "a region of one land of 10, a budget of its own",
+   "case": "one",
+   "budget": 1000000,
+   "worlds": 1,
+   "perRegion": true,
+   "speed": 1,
+   "ticks": {
+    "median": 10,
+    "worst": 10,
+    "best": 10,
+    "mean": 10,
+    "n": 19
+   },
+   "spent": {
+    "median": 520538,
+    "worst": 632177,
+    "best": 484399,
+    "mean": 528395.8421052631,
+    "n": 19
+   },
+   "charged": {
+    "median": 520538,
+    "worst": 632177,
+    "best": 484399,
+    "mean": 528395.8421052631,
+    "n": 19
+   },
+   "digest": "bf53cf9af712cb764834c65e03d6b04db0af2d04cca48861ec1143054cec3c67",
+   "stuck": false,
+   "largest": 4
+  },
+  {
+   "label": "a region of one land of 10, a budget of its own",
+   "case": "one",
+   "budget": 800000,
+   "worlds": 1,
+   "perRegion": true,
+   "speed": 0.805,
+   "ticks": {
+    "median": 8,
+    "worst": 9,
+    "best": 8,
+    "mean": 8.052631578947368,
+    "n": 19
+   },
+   "spent": {
+    "median": 415133,
+    "worst": 534637,
+    "best": 394931,
+    "mean": 428054.6842105263,
+    "n": 19
+   },
+   "charged": {
+    "median": 415133,
+    "worst": 534637,
+    "best": 394931,
+    "mean": 428054.6842105263,
+    "n": 19
+   },
+   "digest": "c4e45bdfb11231811561b52a5cd7d2cfecf534d6446e19f1a69c8960cb925d60",
+   "stuck": false,
+   "largest": 4
+  },
+  {
+   "label": "a region of one land of 10, a budget of its own",
+   "case": "one",
+   "budget": 600000,
+   "worlds": 1,
+   "perRegion": true,
+   "speed": 0.4,
+   "ticks": {
+    "median": 4,
+    "worst": 4,
+    "best": 4,
+    "mean": 4,
+    "n": 19
+   },
+   "spent": {
+    "median": 207432,
+    "worst": 323385,
+    "best": 197211,
+    "mean": 215002.2105263158,
+    "n": 19
+   },
+   "charged": {
+    "median": 207432,
+    "worst": 323385,
+    "best": 197211,
+    "mean": 215002.2105263158,
+    "n": 19
+   },
+   "digest": "3f8d5c2542aa5980d9419d92a38f486a42164205931d4d406f4ca3c99683244a",
+   "stuck": false,
+   "largest": 4
+  },
+  {
+   "label": "a region of one land of 10, a budget of its own",
+   "case": "one",
+   "budget": 450000,
+   "worlds": 1,
+   "perRegion": true,
+   "speed": 0.105,
+   "ticks": {
+    "median": 1,
+    "worst": 1,
+    "best": 1,
+    "mean": 1,
+    "n": 19
+   },
+   "spent": {
+    "median": 54616,
+    "worst": 55699,
+    "best": 53454,
+    "mean": 54678.57894736842,
+    "n": 19
+   },
+   "charged": {
+    "median": 54616,
+    "worst": 55699,
+    "best": 53454,
+    "mean": 54678.57894736842,
+    "n": 19
+   },
+   "digest": "5d3ec61dddd643b4c038ba52abf6bcaecb3717a54b08276614cbd7a8a578f438",
+   "stuck": false,
+   "largest": 4
+  },
+  {
+   "label": "a region of one land of 10, a budget of its own",
+   "case": "one",
+   "budget": 1500000,
+   "worlds": 1,
+   "perRegion": true,
+   "additive": true,
+   "speed": 0.3,
+   "ticks": {
+    "median": 3,
+    "worst": 3,
+    "best": 3,
+    "mean": 3,
+    "n": 19
+   },
+   "spent": {
+    "median": 156853,
+    "worst": 272864,
+    "best": 148140,
+    "mean": 163115.94736842104,
+    "n": 19
+   },
+   "charged": {
+    "median": 1230000,
+    "worst": 2460000,
+    "best": 1230000,
+    "mean": 1294736.8421052631,
+    "n": 19
+   },
+   "digest": "b995aa005e8cffdbc9c6a75de62c78135edcea30901d31c9f4e2029fd084d7fd",
+   "stuck": false,
+   "largest": 4
+  },
+  {
+   "label": "a region of one land of 10, a budget of its own",
+   "case": "one",
+   "budget": 4100000,
+   "worlds": 1,
+   "perRegion": true,
+   "additive": true,
+   "speed": 1,
+   "ticks": {
+    "median": 10,
+    "worst": 10,
+    "best": 10,
+    "mean": 10,
+    "n": 19
+   },
+   "spent": {
+    "median": 520538,
+    "worst": 632177,
+    "best": 484399,
+    "mean": 528395.8421052631,
+    "n": 19
+   },
+   "charged": {
+    "median": 4100000,
+    "worst": 5330000,
+    "best": 4100000,
+    "mean": 4229473.684210527,
+    "n": 19
+   },
+   "digest": "bf53cf9af712cb764834c65e03d6b04db0af2d04cca48861ec1143054cec3c67",
+   "stuck": false,
+   "largest": 4
+  },
+  {
+   "label": "w(b): 24 regions on one node, one pool",
+   "case": "wb",
+   "budget": 6000000,
+   "worlds": 1,
+   "additive": true,
+   "speed": 0.005,
+   "ticks": {
+    "median": 0,
+    "worst": 0,
+    "best": 0,
+    "mean": 0,
+    "n": 10
+   },
+   "spent": {
+    "median": 0,
+    "worst": 0,
+    "best": 0,
+    "mean": 0,
+    "n": 10
+   },
+   "charged": {
+    "median": 0,
+    "worst": 0,
+    "best": 0,
+    "mean": 0,
+    "n": 10
+   },
+   "digest": "f39ae4500b5465e44f0250cb90c764e3130f406f9b655ec24aebe296e40f0433",
+   "stuck": true,
+   "largest": 25
+  },
+  {
+   "label": "w(b): 24 regions on one node, one pool",
+   "case": "wb",
+   "budget": 6000000,
+   "worlds": 1,
+   "additive": false,
+   "speed": 0.005,
+   "ticks": {
+    "median": 0,
+    "worst": 0,
+    "best": 0,
+    "mean": 0,
+    "n": 10
+   },
+   "spent": {
+    "median": 0,
+    "worst": 0,
+    "best": 0,
+    "mean": 0,
+    "n": 10
+   },
+   "charged": {
+    "median": 0,
+    "worst": 0,
+    "best": 0,
+    "mean": 0,
+    "n": 10
+   },
+   "digest": "f39ae4500b5465e44f0250cb90c764e3130f406f9b655ec24aebe296e40f0433",
+   "stuck": true,
+   "largest": 25
+  },
+  {
+   "label": "w(b): 24 regions on one node, one pool",
+   "case": "wb",
+   "budget": 9000000,
+   "worlds": 1,
+   "additive": true,
+   "speed": 0.07,
+   "ticks": {
+    "median": 1,
+    "worst": 1,
+    "best": 0,
+    "mean": 0.5,
+    "n": 10
+   },
+   "spent": {
+    "median": 1204290,
+    "worst": 1412664,
+    "best": 227288,
+    "mean": 894698.5,
+    "n": 10
+   },
+   "charged": {
+    "median": 8630000,
+    "worst": 8820000,
+    "best": 2520000,
+    "mean": 7043000,
+    "n": 10
+   },
+   "digest": "e9c0d64fac73f964b14262ce9951a93b91ef25fa092eddd0c408cbd5407aa38c",
+   "stuck": false,
+   "largest": 25
+  },
+  {
+   "label": "w(b): 24 regions on one node, one pool",
+   "case": "wb",
+   "budget": 9000000,
+   "worlds": 1,
+   "additive": false,
+   "speed": 0.22,
+   "ticks": {
+    "median": 4,
+    "worst": 7,
+    "best": 1,
+    "mean": 3.4,
+    "n": 10
+   },
+   "spent": {
+    "median": 4701000,
+    "worst": 8390956,
+    "best": 1852161,
+    "mean": 4508766.9,
+    "n": 10
+   },
+   "charged": {
+    "median": 4701000,
+    "worst": 8390956,
+    "best": 1852161,
+    "mean": 4508766.9,
+    "n": 10
+   },
+   "digest": "aab36bd954b253cbc9d42a5019dc53fb82c1af56df179688ccc46f8d0b1bad13",
+   "stuck": false,
+   "largest": 25
+  },
+  {
+   "label": "w(b): 24 regions on one node, one pool",
+   "case": "wb",
+   "budget": 12000000,
+   "worlds": 1,
+   "additive": true,
+   "speed": 0.085,
+   "ticks": {
+    "median": 1,
+    "worst": 1,
+    "best": 0,
+    "mean": 0.7,
+    "n": 10
+   },
+   "spent": {
+    "median": 1342530,
+    "worst": 1624113,
+    "best": 625669,
+    "mean": 1235840.8,
+    "n": 10
+   },
+   "charged": {
+    "median": 11970000,
+    "worst": 11970000,
+    "best": 6930000,
+    "mean": 11157000,
+    "n": 10
+   },
+   "digest": "8db819c1c0c96f3fd85041abc5644ccc576f948f16c61937f3d0aec62e7409a7",
+   "stuck": false,
+   "largest": 25
+  },
+  {
+   "label": "w(b): 24 regions on one node, one pool",
+   "case": "wb",
+   "budget": 12000000,
+   "worlds": 1,
+   "additive": false,
+   "speed": 0.495,
+   "ticks": {
+    "median": 4,
+    "worst": 8,
+    "best": 3,
+    "mean": 5.2,
+    "n": 10
+   },
+   "spent": {
+    "median": 5827563,
+    "worst": 10910385,
+    "best": 4641183,
+    "mean": 6952302.2,
+    "n": 10
+   },
+   "charged": {
+    "median": 5827563,
+    "worst": 10910385,
+    "best": 4641183,
+    "mean": 6952302.2,
+    "n": 10
+   },
+   "digest": "87f184dbb7e33167a9c335eb76d77b0541247189bd8fd77d6e8ac9f1f095820d",
+   "stuck": false,
+   "largest": 25
+  },
+  {
+   "label": "w(b): 24 regions on one node, one pool",
+   "case": "wb",
+   "budget": 20000000,
+   "worlds": 1,
+   "additive": true,
+   "speed": 0.135,
+   "ticks": {
+    "median": 1,
+    "worst": 2,
+    "best": 1,
+    "mean": 1.3,
+    "n": 10
+   },
+   "spent": {
+    "median": 1734645,
+    "worst": 2106105,
+    "best": 1673096,
+    "mean": 1760024.5,
+    "n": 10
+   },
+   "charged": {
+    "median": 19530000,
+    "worst": 19530000,
+    "best": 19530000,
+    "mean": 19530000,
+    "n": 10
+   },
+   "digest": "120c53bb9045b8f6b9579c8cf462be17ced290a15ac588c8c83e3b9050c0b553",
+   "stuck": false,
+   "largest": 25
+  },
+  {
+   "label": "w(b): 24 regions on one node, one pool",
+   "case": "wb",
+   "budget": 20000000,
+   "worlds": 1,
+   "additive": false,
+   "speed": 0.985,
+   "ticks": {
+    "median": 10,
+    "worst": 10,
+    "best": 10,
+    "mean": 10,
+    "n": 10
+   },
+   "spent": {
+    "median": 12940127,
+    "worst": 14063331,
+    "best": 12297347,
+    "mean": 12980121.6,
+    "n": 10
+   },
+   "charged": {
+    "median": 12940127,
+    "worst": 14063331,
+    "best": 12297347,
+    "mean": 12980121.6,
+    "n": 10
+   },
+   "digest": "0d0c3e2b941fe58a9a4d7cc9534979b942203cd1719111bef9caddbef533c246",
+   "stuck": false,
+   "largest": 25
+  }
+ ],
+ "poolNeed": 920000,
+ "poolChromium": true,
+ "slowerSame": {
+  "slow": 80,
+  "fast": 80,
+  "same": true
+ },
+ "time": {
+  "limitMs": 8,
+  "a": {
+   "ticks": [
+    6,
+    6,
+    6,
+    6,
+    7,
+    7,
+    6,
+    6,
+    6,
+    6,
+    6,
+    7,
+    6,
+    7,
+    7,
+    7,
+    6,
+    6,
+    7,
+    7
+   ],
+   "total": 128,
+   "digest": "1218b6a37ccef658cccb178abf7b945a758735ff2122e20ea9d1f9462e903313"
+  },
+  "b": {
+   "ticks": [
+    4,
+    6,
+    6,
+    6,
+    6,
+    7,
+    7,
+    7,
+    6,
+    5,
+    6,
+    6,
+    7,
+    6,
+    7,
+    7,
+    7,
+    5,
+    7,
+    7
+   ],
+   "total": 125,
+   "digest": "dc6b33ed7dda778b71201c46c0e931e0cd18c1f7341a8f5d7dc67167f63b98d8"
+  },
+  "chromium": {
+   "ticks": [
+    2,
+    2,
+    3,
+    4,
+    3,
+    4,
+    3,
+    5,
+    4,
+    3,
+    3,
+    4,
+    3,
+    3,
+    3,
+    3,
+    5,
+    3,
+    3,
+    3
+   ],
+   "total": 66,
+   "digest": "966b0d487256d3b18b73a219e4f3c21827b4f10c14f740ce3fa8acac1fa3c05c"
+  }
+ }
+}

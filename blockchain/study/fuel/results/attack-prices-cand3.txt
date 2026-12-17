@@ -1,0 +1,29 @@
+node, box cand3: ordinary 12.6 ns (before 12.6, after 13.2)
+chromium, box cand3: ordinary 12.3 ns (before 12.3, after 13.3)
+
+times the ordinary unit:
+| case | cand3: node / chromium |
+|---|---|
+| r.f x8: a name of 16, a record of 100 keys from a one-byte input | 1.26 / 1.19 |
+| r.f x8: a name of 16, a record of 100 keys from an input with a wide character | 1.26 / 1.23 |
+| r.f x8: a name of 16, a record of 100 keys built by the program (joined keys) | 1.28 / 1.18 |
+| r["..."] x8: a string literal of 16, a record of 100 keys from a one-byte input | 1.09 / 1.13 |
+| r.f x8: a name of 12 (below the host's slice length), a record of 100 keys from a one-byte input | 1.15 / 1.14 |
+| has(r, x) x8: x a joined key of 16, a record of 100 keys from an input with a wide character | 1.05 / 1.00 |
+| r.f x8: a name of 16, a record of 8000 keys from a one-byte input | 1.25 / 1.07 |
+| r.f x8: a name of 16, a record of 8000 keys from an input with a wide character | 1.25 / 1.09 |
+| r.f x8: a name of 16, a record of 8000 keys built by the program (joined keys) | 1.23 / 1.02 |
+| r["..."] x8: a string literal of 16, a record of 8000 keys from a one-byte input | 1.12 / 1.00 |
+| r.f x8: a name of 12 (below the host's slice length), a record of 8000 keys from a one-byte input | 1.00 / 1.01 |
+| has(r, x) x8: x a joined key of 16, a record of 8000 keys from an input with a wide character | 1.16 / 1.01 |
+| compare x8: a slice of 13 of a wide input against a one-byte string of the same text | 0.97 / 1.13 |
+| compare x8: a slice of 20 of a wide input against a one-byte string of the same text | 0.98 / 1.16 |
+| compare x8: a slice of 31 of a wide input against a one-byte string of the same text | 1.04 / 1.23 |
+| compare x8: two slices of 31 of two wide inputs, equal | 1.05 / 1.22 |
+| == x8: a slice of 31 of a wide input against a one-byte string of the same text | 0.87 / 0.93 |
+| sort: 4,000 slices of 13 of a wide input (letters a to z), again and again | 1.73 / 1.69 |
+| sort: 4,000 slices of 16 of a wide input (letters a to z), again and again | 1.69 / 1.61 |
+| sort: 4,000 slices of 31 of a wide input (letters a to z), again and again | 1.35 / 1.40 |
+| sort: 4,000 slices of 16, half of a wide input, half of a one-byte input | 1.27 / 1.27 |
+
+machine: AMD Ryzen 9 5900X 12-Core Processor, 24 threads, load 0.96 0.90 0.97

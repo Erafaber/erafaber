@@ -1,0 +1,16 @@
+
+== Chromium, box cand: the box on the page's main thread
+| the machine | ordinary ns a unit | times slower | the worst case: times the ordinary | the next three | the median of the 18 | runs of under 10,000 fuel (cold code) | the game, one land: ns a unit (times the ordinary) |
+|---|---|---|---|---|---|---|---|
+| as it is | 13.3 | 1.00 | 1.75 (PATH: the goal walled off: every cell of a window of 2) | 1.73 READ, 1.70 DIV, 1.43 PATH | 1.05 |  |  |
+| no optimizing compiler (--no-opt --no-maglev) | 158.0 | 11.8 | 1.91 (WRITE: 1,000 keys of 1,007 characters outside ASCII, th) | 1.90 WRITE, 0.96 PATH, 0.91 PATH | 0.48 |  |  |
+| no compiler (--jitless) | 361.6 | 27.1 | 1.62 (WRITE: 1,000 keys of 1,007 characters outside ASCII, th) | 1.61 WRITE, 0.88 PATH, 0.84 PATH | 0.41 |  |  |
+
+== Node v26.13.1, box cand: a process of its own for each line
+| the machine | ordinary ns a unit | times slower | the worst case: times the ordinary | the next three | the median of the 18 | runs of under 10,000 fuel (cold code) | the game, one land: ns a unit (times the ordinary) |
+|---|---|---|---|---|---|---|---|
+| as it is | 13.0 | 1.00 | 1.84 (READ: a record of 2,000 keys sharing 20 characters) | 1.78 PATH, 1.70 DIV, 1.46 READ | 1.21 |  |  |
+| no optimizing compiler (--no-opt --no-maglev) | 155.0 | 11.9 | 1.32 (WRITE: 1,000 keys of 1,007 characters outside ASCII, th) | 1.24 WRITE, 1.23 input, 1.21 PATH | 0.63 |  |  |
+| no compiler (--jitless) | 260.5 | 20.0 | 1.28 (PATH: the goal walled off: every cell of a window of 2) | 1.23 PATH, 1.18 WRITE, 1.17 WRITE | 0.63 |  |  |
+
+machine: AMD Ryzen 9 5900X 12-Core Processor, 24 threads, load 1.06 1.02 1.23

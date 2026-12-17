@@ -1,0 +1,12 @@
+
+== the game on the candidate price list (Node): the same programs, each case on the share it needs today and on the box's most
+| case | share | fuel a block today: median, worst | on the candidate | the candidate against today | the worst run counted: today, candidate | ms a block (the runs): today, candidate | ns a unit: today, candidate | what the game holds at the end |
+|---|---|---|---|---|---|---|---|---|
+| one land of 10, working | 410,000 | 520,538, 632,177 | 452,013, 530,862 | 0.87 | 168,030, 161,988 | 11.7, 11.3 | 22.5, 25.0 | the same |
+| w(b): 24 lands of 10, working | 630,000 | 12,870,997, 15,626,469 | 11,236,754, 13,152,380 | 0.87 | 266,931, 259,443 | 219.0, 218.2 | 17.0, 19.4 | the same |
+| guard-raid, a tick a block | 800,000 | 439,742, 907,988 | 419,907, 763,742 | 0.95 | 273,530, 213,973 | 9.41, 9.62 | 21.4, 22.9 | the same |
+| one land of 10, working | 10,000,000 | 520,548, 632,177 | 452,023, 530,862 | 0.87 | 168,030, 161,988 | 8.54, 8.73 | 16.4, 19.3 | the same |
+| w(b): 24 lands of 10, working | 10,000,000 | 12,870,997, 15,626,469 | 11,236,754, 13,152,380 | 0.87 | 266,932, 259,444 | 216.0, 217.3 | 16.8, 19.3 | the same |
+| guard-raid, a tick a block | 10,000,000 | 439,765, 908,010 | 419,930, 763,764 | 0.95 | 273,530, 213,973 | 9.49, 9.72 | 21.6, 23.1 | the same |
+
+machine: AMD Ryzen 9 5900X 12-Core Processor, 24 threads, load 1.04 1.08 1.04

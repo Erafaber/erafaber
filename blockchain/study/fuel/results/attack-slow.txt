@@ -1,0 +1,19 @@
+== does a region over its budget slow the others? land 0 with N settlers working, land 13 with 1, two groups; a budget a block for each region, a run charged what it spent; 10 blocks of 10 ticks
+| land 0 | the share (a run's most) | the budget of a region | the World's ticks in 10 blocks | region 0: its tick, fuel a block | region 13 (1 settler): its tick, fuel a block |
+|---|---|---|---|---|---|
+| 10 settlers | 410,000 | 2,000,000 | 100 | 100, 517,291 | 100, 154,438 |
+| 10 settlers | 410,000 | 920,000 | 100 | 100, 517,291 | 100, 154,438 |
+| 10 settlers | 410,000 | 600,000 | 40 | 40, 209,657 | 41, 63,983 |
+| 12 settlers | 450,000 | 920,000 | 85 | 85, 508,309 | 86, 133,304 |
+| 15 settlers | 500,000 | 920,000 | 64 | 64, 457,187 | 65, 101,586 |
+
+the smallest budget of a region's block on which land 0 alone ends its 10 ticks in every block but the first (20 blocks, steps of 10,000):
+10 settlers, share 410,000: 920,000; fuel spent a block 512,412
+12 settlers, share 450,000: 1,030,000; fuel spent a block 585,659
+15 settlers, share 500,000: 1,180,000; fuel spent a block 698,020
+
+machine: AMD Ryzen 9 5900X 12-Core Processor, 24 threads, load 0.96 1.06 1.04
+
+real	0m10.107s
+user	0m11.705s
+sys	0m0.333s

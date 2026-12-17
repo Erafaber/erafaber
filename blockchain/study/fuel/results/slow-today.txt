@@ -1,0 +1,20 @@
+
+== Chromium, box today: the box on the page's main thread
+| the machine | ordinary ns a unit | times slower | the worst case: times the ordinary | the next three | the median of the 17 | runs of under 10,000 fuel (cold code) | the game, one land: ns a unit (times the ordinary) |
+|---|---|---|---|---|---|---|---|
+| as it is | 13.6 | 1.00 | 3.34 (HAS: has(r, x): a sliced key of 13 two-byte character) | 3.34 GETI, 3.26 WRITE, 3.20 WRITE | 2.05 | 1.31 result | 23.6 (1.74) |
+| CPU throttle 2 | 26.6 | 1.96 | 3.26 (HAS: has(r, x): a sliced key of 16 two-byte character) | 3.24 GETI, 3.14 WRITE, 3.14 WRITE | 2.02 | 1.52 result | 47.3 (1.77) |
+| CPU throttle 4 | 54.1 | 3.98 | 3.18 (GETI: r[x]: a sliced key of 16 two-byte characters in ) | 3.15 HAS, 3.14 WRITE, 3.11 PATH | 1.98 | 1.59 result | 99.1 (1.83) |
+| CPU throttle 6 | 75.4 | 5.55 | 3.49 (PATH: the goal walled off: every cell of a window of 2) | 3.46 GETI, 3.45 WRITE, 3.41 HAS | 2.23 | 1.80 result | 137.2 (1.82) |
+| no optimizing compiler (--no-opt --no-maglev) | 167.3 | 12.3 | 7.16 (WRITE: 1,000 keys of 1,007 characters outside ASCII, th) | 7.13 WRITE, 1.48 PATH, 1.42 PATH | 0.43 | 1.20 result | 128.1 (0.77) |
+| no compiler (--jitless) | 379.0 | 27.9 | 6.11 (WRITE: 1,000 keys of 1,007 characters outside ASCII, th) | 6.09 WRITE, 1.37 PATH, 1.34 PATH | 0.29 | 1.10 result | 286.6 (0.76) |
+
+== Node v26.13.1, box today: a process of its own for each line
+| the machine | ordinary ns a unit | times slower | the worst case: times the ordinary | the next three | the median of the 17 | runs of under 10,000 fuel (cold code) | the game, one land: ns a unit (times the ordinary) |
+|---|---|---|---|---|---|---|---|
+| as it is | 13.3 | 1.00 | 2.99 (GETI: r[x]: a sliced key of 16 two-byte characters in ) | 2.92 WRITE, 2.91 HAS, 2.87 HAS | 2.07 | 1.57 result | 20.5 (1.54) |
+| no optimizing compiler (--no-opt --no-maglev) | 159.7 | 12.0 | 4.73 (WRITE: 1,000 keys of 1,007 characters outside ASCII, th) | 4.69 WRITE, 1.93 PATH, 1.86 PATH | 0.50 | 1.19 result | 123.8 (0.78) |
+| no compiler (--jitless) | 272.2 | 20.4 | 4.48 (WRITE: 1,000 keys of 1,007 characters outside ASCII, th) | 4.37 WRITE, 2.00 PATH, 1.95 PATH | 0.46 | 0.99 result | 244.2 (0.90) |
+| beside 20 processes keeping 256 MB busy each | 23.7 | 1.77 | 2.79 (HAS: has(r, x): a sliced key of 16 two-byte character) | 2.75 WRITE, 2.74 GETI, 2.65 HAS | 2.34 | 2.76 result | 56.6 (2.39) |
+
+machine: AMD Ryzen 9 5900X 12-Core Processor, 24 threads, load 9.04 3.29 2.09

@@ -1,0 +1,11 @@
+node, box today: ordinary 13.2 ns (before 13.2, after 15.1)
+
+times the ordinary unit:
+| case | today: node |
+|---|---|
+| call: 200 strings of 50 characters outside Latin-1, there and back | 0.54 |
+| call: a record of 500 keys of 60 sharing 54, from a wide input, there and back | 0.67 |
+| call: a list nested 63 deep, there and back | 0.77 |
+| write and read: a record of 300 keys of 200 characters outside Latin-1 sharing 190 | 0.17 |
+
+machine: AMD Ryzen 9 5900X 12-Core Processor, 24 threads, load 0.01 0.37 0.72

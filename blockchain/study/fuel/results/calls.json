@@ -1,0 +1,316 @@
+{
+ "engines": {
+  "node v26.13.1": {
+   "today": [
+    {
+     "id": "the smallest: an integer in, an integer back",
+     "chars": 1,
+     "fuel": 141,
+     "ns": 1031.483621204877,
+     "fuelFn": 5,
+     "nsFn": 22.26277207899477
+    },
+    {
+     "id": "a group's input in (61 characters), an integer back",
+     "chars": 60,
+     "fuel": 265,
+     "ns": 2877.5534885621073,
+     "fuelFn": 5,
+     "nsFn": 25.230161224355825
+    },
+    {
+     "id": "the same, the callee declaring chain.region's reach (53 patterns, 50 with a placeholder)",
+     "chars": 60,
+     "fuel": 1606,
+     "ns": 7048.779780219757,
+     "fuelFn": 5,
+     "nsFn": 25.40650805037443
+    },
+    {
+     "id": "a unit in (524 characters), an integer back",
+     "chars": 524,
+     "fuel": 1280,
+     "ns": 16543.6463392858,
+     "fuelFn": 5,
+     "nsFn": 25.539516515219358
+    },
+    {
+     "id": "a unit in, the unit back",
+     "chars": 524,
+     "fuel": 2418,
+     "ns": 31935.54124999963,
+     "fuelFn": 4,
+     "nsFn": 21.632480029329745
+    },
+    {
+     "id": "10 units in (5,251 characters), the 10 back",
+     "chars": 5251,
+     "fuel": 23088,
+     "ns": 326467.2750000045,
+     "fuelFn": 4,
+     "nsFn": 41.19646907746028
+    },
+    {
+     "id": "100 units in (52,501 characters), the 100 back",
+     "chars": 52501,
+     "fuel": 229638,
+     "ns": 2565518.124999983,
+     "fuelFn": 4,
+     "nsFn": 1117.1227718351583
+    },
+    {
+     "id": "a chain of 200 programs, each calling the next (the depth limit): a call of it",
+     "chars": 1,
+     "fuel": 140.05527638190955,
+     "ns": 1866.1751814628494,
+     "fuelFn": null,
+     "nsFn": null
+    }
+   ],
+   "door": [
+    {
+     "id": "the smallest: an integer in, an integer back",
+     "chars": 1,
+     "fuel": 131,
+     "ns": 598.7382762145328,
+     "fuelFn": 5,
+     "nsFn": 22.571931158008955
+    },
+    {
+     "id": "a group's input in (61 characters), an integer back",
+     "chars": 60,
+     "fuel": 149,
+     "ns": 735.860561114868,
+     "fuelFn": 5,
+     "nsFn": 24.68786249341982
+    },
+    {
+     "id": "the same, the callee declaring chain.region's reach (53 patterns, 50 with a placeholder)",
+     "chars": 60,
+     "fuel": 1490,
+     "ns": 4902.870789473628,
+     "fuelFn": 5,
+     "nsFn": 25.761003243723398
+    },
+    {
+     "id": "a unit in (524 characters), an integer back",
+     "chars": 524,
+     "fuel": 320,
+     "ns": 1411.5550567292535,
+     "fuelFn": 5,
+     "nsFn": 25.931049502507086
+    },
+    {
+     "id": "a unit in, the unit back",
+     "chars": 524,
+     "fuel": 508,
+     "ns": 2023.1318285713837,
+     "fuelFn": 4,
+     "nsFn": 22.21351285607353
+    },
+    {
+     "id": "10 units in (5,251 characters), the 10 back",
+     "chars": 5251,
+     "fuel": 3982,
+     "ns": 14429.36757150359,
+     "fuelFn": 4,
+     "nsFn": 8.93762128364142
+    },
+    {
+     "id": "100 units in (52,501 characters), the 100 back",
+     "chars": 52501,
+     "fuel": 38678,
+     "ns": 177439.24531249458,
+     "fuelFn": 4,
+     "nsFn": -1346.8371212149796
+    },
+    {
+     "id": "a chain of 200 programs, each calling the next (the depth limit): a call of it",
+     "chars": 1,
+     "fuel": 130.05527638190955,
+     "ns": 1388.3498527118427,
+     "fuelFn": null,
+     "nsFn": null
+    }
+   ],
+   "ordinary": 14.033765356379407
+  },
+  "chromium 159.0.8154.6": {
+   "today": [
+    {
+     "id": "the smallest: an integer in, an integer back",
+     "chars": 1,
+     "fuel": 141,
+     "ns": 811.2480724445661,
+     "fuelFn": 5,
+     "nsFn": 25.1429235706605
+    },
+    {
+     "id": "a group's input in (61 characters), an integer back",
+     "chars": 60,
+     "fuel": 265,
+     "ns": 2433.035712866556,
+     "fuelFn": 5,
+     "nsFn": 30.156735153435093
+    },
+    {
+     "id": "the same, the callee declaring chain.region's reach (53 patterns, 50 with a placeholder)",
+     "chars": 60,
+     "fuel": 1606,
+     "ns": 6041.666662941376,
+     "fuelFn": 5,
+     "nsFn": 29.166932788316196
+    },
+    {
+     "id": "a unit in (524 characters), an integer back",
+     "chars": 524,
+     "fuel": 1280,
+     "ns": 16089.28570257766,
+     "fuelFn": 5,
+     "nsFn": 29.027206640610085
+    },
+    {
+     "id": "a unit in, the unit back",
+     "chars": 524,
+     "fuel": 2418,
+     "ns": 29812.500029802322,
+     "fuelFn": 4,
+     "nsFn": 26.143614993789207
+    },
+    {
+     "id": "10 units in (5,251 characters), the 10 back",
+     "chars": 5251,
+     "fuel": 23088,
+     "ns": 296250.0002235174,
+     "fuelFn": 4,
+     "nsFn": 34.320036109963624
+    },
+    {
+     "id": "100 units in (52,501 characters), the 100 back",
+     "chars": 52501,
+     "fuel": 229638,
+     "ns": 2925000.000745058,
+     "fuelFn": 4,
+     "nsFn": -735.2940738201141
+    },
+    {
+     "id": "a chain of 200 programs, each calling the next (the depth limit): a call of it",
+     "chars": 1,
+     "fuel": 140.05527638190955,
+     "ns": 1446.0793174505623,
+     "fuelFn": null,
+     "nsFn": null
+    }
+   ],
+   "door": [
+    {
+     "id": "the smallest: an integer in, an integer back",
+     "chars": 1,
+     "fuel": 131,
+     "ns": 448.5708534501601,
+     "fuelFn": 5,
+     "nsFn": 24.939934870144906
+    },
+    {
+     "id": "a group's input in (61 characters), an integer back",
+     "chars": 60,
+     "fuel": 149,
+     "ns": 565.398272716755,
+     "fuelFn": 5,
+     "nsFn": 27.975080732175066
+    },
+    {
+     "id": "the same, the callee declaring chain.region's reach (53 patterns, 50 with a placeholder)",
+     "chars": 60,
+     "fuel": 1490,
+     "ns": 4223.484849613725,
+     "fuelFn": 5,
+     "nsFn": 29.849407496736
+    },
+    {
+     "id": "a unit in (524 characters), an integer back",
+     "chars": 524,
+     "fuel": 320,
+     "ns": 1155.3690175410497,
+     "fuelFn": 5,
+     "nsFn": 28.82638930390296
+    },
+    {
+     "id": "a unit in, the unit back",
+     "chars": 524,
+     "fuel": 508,
+     "ns": 1754.2989396307833,
+     "fuelFn": 4,
+     "nsFn": 26.364764267990076
+    },
+    {
+     "id": "10 units in (5,251 characters), the 10 back",
+     "chars": 5251,
+     "fuel": 3982,
+     "ns": 13401.63935302768,
+     "fuelFn": 4,
+     "nsFn": 34.28522573857881
+    },
+    {
+     "id": "100 units in (52,501 characters), the 100 back",
+     "chars": 52501,
+     "fuel": 38678,
+     "ns": 147794.11840672587,
+     "fuelFn": 4,
+     "nsFn": -1051.0512121446664
+    },
+    {
+     "id": "a chain of 200 programs, each calling the next (the depth limit): a call of it",
+     "chars": 1,
+     "fuel": 130.05527638190955,
+     "ns": 990.1725375646706,
+     "fuelFn": null,
+     "nsFn": null
+    }
+   ],
+   "ordinary": 13.067783279069898
+  }
+ },
+ "chain": {
+  "one": {
+   "ok": [
+    10,
+    10,
+    10,
+    10,
+    10,
+    10,
+    10
+   ],
+   "fuel": 580408,
+   "worst": 692183,
+   "callFuel": 129224,
+   "calls": 10.142857142857142,
+   "all": 4173783,
+   "memory": 4941484,
+   "endings": [
+    0
+   ]
+  },
+  "wb": {
+   "ok": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "fuel": 1579261,
+   "worst": 1747052,
+   "callFuel": 43024,
+   "calls": 2.142857142857143,
+   "all": 11175525,
+   "memory": 10197936,
+   "endings": [
+    0
+   ]
+  }
+ }
+}

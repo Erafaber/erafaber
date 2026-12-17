@@ -1,0 +1,54 @@
+== node, resume0: 9 of 11 programs the same in one run and in every slicing
+same    attempts n=12 fuel=400000: ok, fuel 9,282
+same    attempts n=40 fuel=30000: out of fuel, fuel 30,000
+same    attempts n=40 fuel=400000: ok, fuel 33,071
+same    deep n=6 fuel=300000: ok, fuel 7,075
+DIFFERS path n=6 fuel=400000: ok, fuel 50,914; in slices of 1: fuel 49,387, memory 1,300,690 against 496,850; 2: fuel 51,071, memory 1,478,962 against 496,850; 3: fuel 51,119, memory 821,682 against 496,850; 5: fuel 50,680, memory 1,180,642 against 496,850; 7: fuel 50,736, memory 1,667,410 against 496,850
+DIFFERS path n=6 fuel=25000: out of fuel, fuel 25,000; in slices of 1: fuel 25,000, memory 459,618 against 436,018; 2: fuel 25,000, memory 636,098 against 436,018; 3: fuel 25,000, memory 760,338 against 436,018; 5: fuel 25,000, memory 907,538 against 436,018; 7: fuel 25,000, memory 958,802 against 436,018
+same    records n=60 fuel=400000: ok, fuel 109,383
+same    dec n=300 fuel=200000: ok, fuel 8,581
+same    oom n=0 fuel=10000000: out of memory, fuel 4,089
+same    oof n=0 fuel=60000: out of fuel, fuel 60,000
+same    fueldecide n=0 fuel=120000: ok, fuel 117,108
+== chromium, resume0: 9 of 11 programs the same in one run and in every slicing
+same    attempts n=12 fuel=400000: ok, fuel 9,282
+same    attempts n=40 fuel=30000: out of fuel, fuel 30,000
+same    attempts n=40 fuel=400000: ok, fuel 33,071
+same    deep n=6 fuel=300000: ok, fuel 7,075
+DIFFERS path n=6 fuel=400000: ok, fuel 50,914; in slices of 1: fuel 49,387, memory 1,300,690 against 496,850; 2: fuel 51,071, memory 1,478,962 against 496,850; 3: fuel 51,119, memory 821,682 against 496,850; 5: fuel 50,680, memory 1,180,642 against 496,850; 7: fuel 50,736, memory 1,667,410 against 496,850
+DIFFERS path n=6 fuel=25000: out of fuel, fuel 25,000; in slices of 1: fuel 25,000, memory 459,618 against 436,018; 2: fuel 25,000, memory 636,098 against 436,018; 3: fuel 25,000, memory 760,338 against 436,018; 5: fuel 25,000, memory 907,538 against 436,018; 7: fuel 25,000, memory 958,802 against 436,018
+same    records n=60 fuel=400000: ok, fuel 109,383
+same    dec n=300 fuel=200000: ok, fuel 8,581
+same    oom n=0 fuel=10000000: out of memory, fuel 4,089
+same    oof n=0 fuel=60000: out of fuel, fuel 60,000
+same    fueldecide n=0 fuel=120000: ok, fuel 117,108
+== node, resume: 11 of 11 programs the same in one run and in every slicing
+same    attempts n=12 fuel=400000: ok, fuel 9,282
+same    attempts n=40 fuel=30000: out of fuel, fuel 30,000
+same    attempts n=40 fuel=400000: ok, fuel 33,071
+same    deep n=6 fuel=300000: ok, fuel 7,075
+same    path n=6 fuel=400000: ok, fuel 50,914
+same    path n=6 fuel=25000: out of fuel, fuel 25,000
+same    records n=60 fuel=400000: ok, fuel 109,383
+same    dec n=300 fuel=200000: ok, fuel 8,581
+same    oom n=0 fuel=10000000: out of memory, fuel 4,089
+same    oof n=0 fuel=60000: out of fuel, fuel 60,000
+same    fueldecide n=0 fuel=120000: ok, fuel 117,108
+== chromium, resume: 11 of 11 programs the same in one run and in every slicing
+same    attempts n=12 fuel=400000: ok, fuel 9,282
+same    attempts n=40 fuel=30000: out of fuel, fuel 30,000
+same    attempts n=40 fuel=400000: ok, fuel 33,071
+same    deep n=6 fuel=300000: ok, fuel 7,075
+same    path n=6 fuel=400000: ok, fuel 50,914
+same    path n=6 fuel=25000: out of fuel, fuel 25,000
+same    records n=60 fuel=400000: ok, fuel 109,383
+same    dec n=300 fuel=200000: ok, fuel 8,581
+same    oom n=0 fuel=10000000: out of memory, fuel 4,089
+same    oof n=0 fuel=60000: out of fuel, fuel 60,000
+same    fueldecide n=0 fuel=120000: ok, fuel 117,108
+
+machine: AMD Ryzen 9 5900X 12-Core Processor, 24 threads, load 0.97 0.80 0.95
+
+real	1m12.106s
+user	0m38.314s
+sys	0m1.266s

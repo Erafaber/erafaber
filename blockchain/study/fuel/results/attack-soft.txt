@@ -1,0 +1,9 @@
+a call that writes, write a, commit, a call that writes, write b, an endless loop: ends "cut" (reason 2), fuel 5,000, keeps ["a","c/1"], cut after a commit: the writes up to it are kept
+write a, commit, attempt of a callee that commits: ends "cut" (reason 2), fuel 5,000, keeps ["a"], cut after a commit: the writes up to it are kept
+a call that consumes, commit, two more that consume, an endless loop: ends "cut" (reason 2), fuel 6,000, keeps ["c/1"], cut after a commit: the writes up to it are kept
+write a, commit, push until memory runs out: ends "cut" (reason 3), fuel 2,020, keeps ["a"], cut after a commit: the writes up to it are kept
+write a, commit, endless recursion: ends "too deep" (reason 0), fuel 568, keeps [], more than 200 calls inside one another
+write a, commit, fail(): ends "fault" (reason 214), fuel 168, keeps [], x
+a first piece above the share: ends "out of fuel" (reason 0), fuel 3,000, keeps [], out of fuel
+
+machine: AMD Ryzen 9 5900X 12-Core Processor, 24 threads, load 0.91 1.04 1.03

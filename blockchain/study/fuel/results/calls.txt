@@ -1,0 +1,36 @@
+
+== node v26.13.1: one call of another program (ordinary time 14.0 ns a unit)
+| the call | fuel today | time today (µs) | ns a unit | the same work as a function of the caller's program: fuel, µs | the value copied without the text (variant door): µs | the fuel that time is worth at the ordinary unit |
+|---|---|---|---|---|---|---|
+| the smallest: an integer in, an integer back | 141 | 1.03 | 7.3 | 5, 0.02 | 0.60 | 43 |
+| a group's input in (61 characters), an integer back | 265 | 2.88 | 10.9 | 5, 0.03 | 0.74 | 52 |
+| the same, the callee declaring chain.region's reach (53 patterns, 50 with a placeholder) | 1,606 | 7.05 | 4.4 | 5, 0.03 | 4.90 | 349 |
+| a unit in (524 characters), an integer back | 1,280 | 16.5 | 12.9 | 5, 0.03 | 1.41 | 101 |
+| a unit in, the unit back | 2,418 | 31.9 | 13.2 | 4, 0.02 | 2.02 | 144 |
+| 10 units in (5,251 characters), the 10 back | 23,088 | 326.5 | 14.1 | 4, 0.04 | 14.4 | 1,028 |
+| 100 units in (52,501 characters), the 100 back | 229,638 | 2565.5 | 11.2 | 4, 1.12 | 177.4 | 12,644 |
+| a chain of 200 programs, each calling the next (the depth limit): a call of it | 140 | 1.87 | 13.3 |  | 1.39 | 99 |
+
+== chromium 159.0.8154.6: one call of another program (ordinary time 13.1 ns a unit)
+| the call | fuel today | time today (µs) | ns a unit | the same work as a function of the caller's program: fuel, µs | the value copied without the text (variant door): µs | the fuel that time is worth at the ordinary unit |
+|---|---|---|---|---|---|---|
+| the smallest: an integer in, an integer back | 141 | 0.81 | 5.8 | 5, 0.03 | 0.45 | 34 |
+| a group's input in (61 characters), an integer back | 265 | 2.43 | 9.2 | 5, 0.03 | 0.57 | 43 |
+| the same, the callee declaring chain.region's reach (53 patterns, 50 with a placeholder) | 1,606 | 6.04 | 3.8 | 5, 0.03 | 4.22 | 323 |
+| a unit in (524 characters), an integer back | 1,280 | 16.1 | 12.6 | 5, 0.03 | 1.16 | 88 |
+| a unit in, the unit back | 2,418 | 29.8 | 12.3 | 4, 0.03 | 1.75 | 134 |
+| 10 units in (5,251 characters), the 10 back | 23,088 | 296.3 | 12.8 | 4, 0.03 | 13.4 | 1,026 |
+| 100 units in (52,501 characters), the 100 back | 229,638 | 2925.0 | 12.7 | 4, -0.74 | 147.8 | 11,310 |
+| a chain of 200 programs, each calling the next (the depth limit): a call of it | 140 | 1.45 | 10.3 |  | 0.99 | 76 |
+
+== the game's calls today: the rule's one run on one chain (mode chain), a share of the box's most (10,000,000), 10 ticks a block wanted
+| case | ticks a block the run ends: median (least) | fuel of a block's run: median, worst | of it the calls themselves (the door: names, reach, copies): fuel, share | calls a block | memory of the run, worst (limit 33,554,432) |
+|---|---|---|---|---|---|
+| one land of 10, working | 10 (10) | 580,408, 692,183 | 18,461, 3.10 % | 10.1 | 4,941,484 |
+| w(b): 24 lands of 10, working | 1 (1) | 1,579,261, 1,747,052 | 6,146, 0.38 % | 2.1 | 10,197,936 |
+
+machine: AMD Ryzen 9 5900X 12-Core Processor, 24 threads, load 1.09 1.40 1.58
+
+real	0m20.298s
+user	0m12.925s
+sys	0m0.779s

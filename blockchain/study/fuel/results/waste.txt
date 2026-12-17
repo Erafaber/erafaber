@@ -1,0 +1,78 @@
+
+== node v26.13.1: the price test's ordinary time 13.3 ns a unit of fuel (median of its five samples)
+| case | runs a block | a run of a region: reserved / counted (median, worst) / spent (median, worst) | a block: reserved / counted / spent (median, worst) | ms a block, the runs: median (between repetitions) / worst | ns a unit spent |
+|---|---|---|---|---|---|
+| one land of 10, working | 10 | 410,000 / 152,387, 175,802 / 50,626, 76,462 | 4,100,000 / 1,539,615 / 521,994, 632,860 | 9.11 (9.00 to 9.53) / 20.9 | 17.3 |
+| w(b): 24 lands of 10, working | 200 | 630,000 / 246,218, 266,931 / 52,341, 115,058 | 151,200,000 / 56,133,752 / 12,870,997, 15,626,469 | 212.2 (210.7 to 212.6) / 250.4 | 16.5 |
+| guard-raid, a tick a block | 23 | 800,000 / 55,337, 273,530 / 18,967, 245,451 | 18,400,000 / 1,275,066 / 439,742, 907,988 | 9.32 (9.30 to 9.43) / 23.2 | 21.2 |
+
+== before the regions (commit d35b193, the same box): one run a block of 10 ticks, on the share MEASURE.md found it needs
+| case | share (reserved a block) | spent a block: median, worst | ms a block: median (between repetitions) | ns a unit |
+|---|---|---|---|---|
+| one land of 10, working | 400,000 | 178,195, 201,770 | 3.10 (2.47 to 3.30) | 17.6 |
+| w(b): 24 lands of 10, working | 5,000,000 | 3,914,167, 4,604,236 | 51.5 (51.5 to 52.2) | 13.2 |
+
+== the kinds of work of the runs, Node (variant count; a clock reading costs 37 ns, two a store access: taken off below)
+| case | kind | fuel | share of the fuel | ms | share of the time | ns a unit |
+|---|---|---|---|---|---|---|
+| one land of 10, working | instructions (a unit each) | 10,233,669 | 26.7 % |  |  |  |
+| one land of 10, working | keys looked up in records: the extra fuel | 8,165,379 | 21.3 % |  |  |  |
+| one land of 10, working | both together | 18,399,048 | 48.0 % | 356.0 | 47.4 % | 19.4 |
+| one land of 10, working | the run's input copied in, its call | 171,569 | 0.4 % | 3.85 | 0.5 % | 22.4 |
+| one land of 10, working | the reach filled | 804,338 | 2.1 % | 6.28 | 0.8 % | 7.8 |
+| one land of 10, working | store: read | 13,201,918 | 34.4 % | 280.4 | 37.3 % | 21.2 |
+| one land of 10, working | store: scan | 207,776 | 0.5 % | 8.27 | 1.1 % | 39.8 |
+| one land of 10, working | store: write | 3,805,444 | 9.9 % | 43.7 | 5.8 % | 11.5 |
+| one land of 10, working | store: delete | 5,042 | 0.0 % | 0.12 | 0.0 % | 24.2 |
+| one land of 10, working | calls between programs | 16,242 | 0.0 % | 0.59 | 0.1 % | 36.3 |
+| one land of 10, working | the path search | 149,611 | 0.4 % | 4.59 | 0.6 % | 30.7 |
+| one land of 10, working | text and sort | 1,468,525 | 3.8 % | 17.1 | 2.3 % | 11.7 |
+| one land of 10, working | caller() | 32,214 | 0.1 % | 0.45 | 0.1 % | 13.9 |
+| one land of 10, working | the result written out | 95,835 | 0.2 % | 2.28 | 0.3 % | 23.8 |
+| one land of 10, working | the digest and the hand-over (no fuel) | 0 | 0.0 % | 27.1 | 3.6 % |  |
+| one land of 10, working | all | 38,357,562 | 100 % | 750.8 | 100 % | 19.6 |
+| w(b): 24 lands of 10, working | instructions (a unit each) | 72,453,166 | 28.8 % |  |  |  |
+| w(b): 24 lands of 10, working | keys looked up in records: the extra fuel | 64,216,189 | 25.5 % |  |  |  |
+| w(b): 24 lands of 10, working | both together | 136,669,355 | 54.3 % | 2126.2 | 51.8 % | 15.6 |
+| w(b): 24 lands of 10, working | the run's input copied in, its call | 619,306 | 0.2 % | 13.6 | 0.3 % | 22.0 |
+| w(b): 24 lands of 10, working | the reach filled | 4,709,543 | 1.9 % | 26.2 | 0.6 % | 5.6 |
+| w(b): 24 lands of 10, working | store: read | 64,142,695 | 25.5 % | 1268.4 | 30.9 % | 19.8 |
+| w(b): 24 lands of 10, working | store: scan | 2,348,662 | 0.9 % | 39.3 | 1.0 % | 16.8 |
+| w(b): 24 lands of 10, working | store: write | 30,503,566 | 12.1 % | 299.0 | 7.3 % | 9.8 |
+| w(b): 24 lands of 10, working | store: delete | 315,874 | 0.1 % | 1.37 | 0.0 % | 4.3 |
+| w(b): 24 lands of 10, working | calls between programs | 1,274,282 | 0.5 % | 27.1 | 0.7 % | 21.3 |
+| w(b): 24 lands of 10, working | the path search | 1,564,815 | 0.6 % | 24.9 | 0.6 % | 15.9 |
+| w(b): 24 lands of 10, working | text and sort | 8,975,180 | 3.6 % | 94.8 | 2.3 % | 10.6 |
+| w(b): 24 lands of 10, working | caller() | 96,252 | 0.0 % | 0.45 | 0.0 % | 4.7 |
+| w(b): 24 lands of 10, working | the result written out | 490,594 | 0.2 % | 9.63 | 0.2 % | 19.6 |
+| w(b): 24 lands of 10, working | the digest and the hand-over (no fuel) | 0 | 0.0 % | 170.3 | 4.2 % |  |
+| w(b): 24 lands of 10, working | all | 251,710,124 | 100 % | 4101.5 | 100 % | 16.3 |
+| guard-raid, a tick a block | instructions (a unit each) | 44,006,777 | 23.4 % |  |  |  |
+| guard-raid, a tick a block | keys looked up in records: the extra fuel | 32,183,225 | 17.1 % |  |  |  |
+| guard-raid, a tick a block | both together | 76,190,002 | 40.5 % | 1361.8 | 39.5 % | 17.9 |
+| guard-raid, a tick a block | the run's input copied in, its call | 1,616,869 | 0.9 % | 33.1 | 1.0 % | 20.5 |
+| guard-raid, a tick a block | the reach filled | 12,366,276 | 6.6 % | 60.8 | 1.8 % | 4.9 |
+| guard-raid, a tick a block | store: read | 75,769,885 | 40.2 % | 1599.5 | 46.4 % | 21.1 |
+| guard-raid, a tick a block | store: scan | 996,932 | 0.5 % | 23.7 | 0.7 % | 23.8 |
+| guard-raid, a tick a block | store: write | 14,071,719 | 7.5 % | 154.5 | 4.5 % | 11.0 |
+| guard-raid, a tick a block | store: delete | 15,333 | 0.0 % | 0.06 | 0.0 % | 4.0 |
+| guard-raid, a tick a block | calls between programs | 361,130 | 0.2 % | 7.55 | 0.2 % | 20.9 |
+| guard-raid, a tick a block | the path search | 43,605 | 0.0 % | 0.64 | 0.0 % | 14.7 |
+| guard-raid, a tick a block | text and sort | 5,334,266 | 2.8 % | 69.8 | 2.0 % | 13.1 |
+| guard-raid, a tick a block | caller() | 260,000 | 0.1 % | 0.95 | 0.0 % | 3.7 |
+| guard-raid, a tick a block | the result written out | 1,262,681 | 0.7 % | 22.5 | 0.7 % | 17.8 |
+| guard-raid, a tick a block | the digest and the hand-over (no fuel) | 0 | 0.0 % | 113.2 | 3.3 % |  |
+| guard-raid, a tick a block | all | 188,288,698 | 100 % | 3448.2 | 100 % | 18.3 |
+
+== chromium 159.0.8154.6: the price test's ordinary time 12.9 ns a unit of fuel (median of its five samples)
+| case | runs a block | a run of a region: reserved / counted (median, worst) / spent (median, worst) | a block: reserved / counted / spent (median, worst) | ms a block, the runs: median (between repetitions) / worst | ns a unit spent |
+|---|---|---|---|---|---|
+| one land of 10, working | 10 | 410,000 / 152,387, 175,802 / 50,626, 76,462 | 4,100,000 / 1,539,615 / 521,994, 632,860 | 9.90 (9.80 to 10.4) / 32.0 | 18.8 |
+| w(b): 24 lands of 10, working | 200 | 630,000 / 246,218, 266,931 / 52,341, 115,058 | 151,200,000 / 56,133,752 / 12,870,997, 15,626,469 | 207.4 (205.2 to 209.5) / 267.5 | 16.1 |
+| guard-raid, a tick a block | 23 | 800,000 / 55,337, 273,530 / 18,967, 245,451 | 18,400,000 / 1,275,066 / 439,742, 907,988 | 8.90 (8.70 to 8.90) / 46.2 | 20.2 |
+
+machine: AMD Ryzen 9 5900X 12-Core Processor, 24 threads, load 1.63 1.75 1.74
+
+real	1m37.507s
+user	1m5.792s
+sys	0m1.702s
