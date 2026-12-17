@@ -1,0 +1,37 @@
+AMD Ryzen 9 5900X 12-Core Processor, 24 threads, linux 6.18.58.1-microsoft-standard-WSL2, Node v26.13.1, load 1.70 5.34 5.50
+one signed digest of a region checked (SHA-256 of its text and ed25519.verify): 0.189 ms (median of 5 passes of 200, 0.183 to 0.211); its size 301 bytes; an epoch is 60 blocks; a jury is 3
+
+node v26.13.1: one-land regions a node holds within the margin: 10 by the time of a unit on the region of 9 (17.2 ns), 8 by the slowest time of a unit this engine showed on any row (19.8 ns: 5,047,594 fuel a second); the verdicts below use the first
+node v26.13.1: within the margin 5,815,111 fuel a second; a region of one land needs a share of 570,000 and 3.25 ms a block; 24 lands in one run 8,320,000 and 62.5 ms
+| N players | (a) everyone runs everything: share, ms a block | (b) own region + jury of 3 every block: share, ms | (b') jury on 1 block in 10 | (c) optimistic: own region | the common chain, every digest checked by all: ms a second, bytes a second | the common chain as a tree (own branch only) |
+|---|---|---|---|---|---|---|
+| 3 | 1,040,000, 7.82: holds | 1,710,000, 9.74: holds | 1,710,000 at the worst block, 3.90 on average: holds | 570,000, 3.25: holds | 0.01, 15 | 0.013 ms, 20 bytes (1 levels) |
+| 30 | 10,400,000, 78.2: beyond the box's limit of a call | 2,280,000, 13.0: holds | 2,280,000 at the worst block, 4.22 on average: holds | 570,000, 3.25: holds | 0.09, 151 | 0.038 ms, 60 bytes (3 levels) |
+| 300 | 104,000,000, 782: beyond the box's limit of a call | 2,280,000, 13.0: holds | 2,280,000 at the worst block, 4.22 on average: holds | 570,000, 3.25: holds | 0.95, 1,505 | 0.063 ms, 100 bytes (5 levels) |
+| 3,000 | 1,040,000,000, 7,816: beyond the box's limit of a call | 2,280,000, 13.0: holds | 2,280,000 at the worst block, 4.22 on average: holds | 570,000, 3.25: holds | 9.46, 15,050 | 0.076 ms, 120 bytes (6 levels) |
+| 30,000 | 10,400,000,000, 78,162: beyond the box's limit of a call | 2,280,000, 13.0: holds | 2,280,000 at the worst block, 4.22 on average: holds | 570,000, 3.25: holds | 94.6, 150,500 | 0.101 ms, 161 bytes (8 levels) |
+| 1,000,000 | 346,666,666,667, 2,605,401: beyond the box's limit of a call | 2,280,000, 13.0: holds | 2,280,000 at the worst block, 4.22 on average: holds | 570,000, 3.25: holds | 3,153, 5,016,667: beyond a second | 0.126 ms, 201 bytes (10 levels) |
+
+chromium 159.0.8154.6: one-land regions a node holds within the margin: 10 by the time of a unit on the region of 9 (16.1 ns), 6 by the slowest time of a unit this engine showed on any row (25.8 ns: 3,877,061 fuel a second); the verdicts below use the first
+chromium 159.0.8154.6: within the margin 6,229,949 fuel a second; a region of one land needs a share of 570,000 and 4.10 ms a block; 24 lands in one run 8,320,000 and 58.5 ms
+| N players | (a) everyone runs everything: share, ms a block | (b) own region + jury of 3 every block: share, ms | (b') jury on 1 block in 10 | (c) optimistic: own region | the common chain, every digest checked by all: ms a second, bytes a second | the common chain as a tree (own branch only) |
+|---|---|---|---|---|---|---|
+| 3 | 1,040,000, 7.31: holds | 1,710,000, 12.3: holds | 1,710,000 at the worst block, 4.92 on average: holds | 570,000, 4.10: holds | 0.01, 15 | 0.013 ms, 20 bytes (1 levels) |
+| 30 | 10,400,000, 73.1: beyond the box's limit of a call | 2,280,000, 16.4: holds | 2,280,000 at the worst block, 5.33 on average: holds | 570,000, 4.10: holds | 0.09, 151 | 0.038 ms, 60 bytes (3 levels) |
+| 300 | 104,000,000, 731: beyond the box's limit of a call | 2,280,000, 16.4: holds | 2,280,000 at the worst block, 5.33 on average: holds | 570,000, 4.10: holds | 0.95, 1,505 | 0.063 ms, 100 bytes (5 levels) |
+| 3,000 | 1,040,000,000, 7,313: beyond the box's limit of a call | 2,280,000, 16.4: holds | 2,280,000 at the worst block, 5.33 on average: holds | 570,000, 4.10: holds | 9.46, 15,050 | 0.076 ms, 120 bytes (6 levels) |
+| 30,000 | 10,400,000,000, 73,125: beyond the box's limit of a call | 2,280,000, 16.4: holds | 2,280,000 at the worst block, 5.33 on average: holds | 570,000, 4.10: holds | 94.6, 150,500 | 0.101 ms, 161 bytes (8 levels) |
+| 1,000,000 | 346,666,666,667, 2,437,500: beyond the box's limit of a call | 2,280,000, 16.4: holds | 2,280,000 at the worst block, 5.33 on average: holds | 570,000, 4.10: holds | 3,153, 5,016,667: beyond a second | 0.126 ms, 201 bytes (10 levels) |
+
+firefox 155.0: one-land regions a node holds within the margin: 6 by the time of a unit on the region of 9 (27.5 ns), 2 by the slowest time of a unit this engine showed on any row (59.3 ns: 1,686,274 fuel a second); the verdicts below use the first
+firefox 155.0: within the margin 3,639,465 fuel a second; a region of one land needs a share of 570,000 and 6.00 ms a block; 24 lands in one run 8,320,000 and 207 ms
+| N players | (a) everyone runs everything: share, ms a block | (b) own region + jury of 3 every block: share, ms | (b') jury on 1 block in 10 | (c) optimistic: own region | the common chain, every digest checked by all: ms a second, bytes a second | the common chain as a tree (own branch only) |
+|---|---|---|---|---|---|---|
+| 3 | 1,040,000, 25.9: holds | 1,710,000, 18.0: holds | 1,710,000 at the worst block, 7.20 on average: holds | 570,000, 6.00: holds | 0.01, 15 | 0.013 ms, 20 bytes (1 levels) |
+| 30 | 10,400,000, 259: beyond the box's limit of a call | 2,280,000, 24.0: holds | 2,280,000 at the worst block, 7.80 on average: holds | 570,000, 6.00: holds | 0.09, 151 | 0.038 ms, 60 bytes (3 levels) |
+| 300 | 104,000,000, 2,588: beyond the box's limit of a call | 2,280,000, 24.0: holds | 2,280,000 at the worst block, 7.80 on average: holds | 570,000, 6.00: holds | 0.95, 1,505 | 0.063 ms, 100 bytes (5 levels) |
+| 3,000 | 1,040,000,000, 25,875: beyond the box's limit of a call | 2,280,000, 24.0: holds | 2,280,000 at the worst block, 7.80 on average: holds | 570,000, 6.00: holds | 9.46, 15,050 | 0.076 ms, 120 bytes (6 levels) |
+| 30,000 | 10,400,000,000, 258,750: beyond the box's limit of a call | 2,280,000, 24.0: holds | 2,280,000 at the worst block, 7.80 on average: holds | 570,000, 6.00: holds | 94.6, 150,500 | 0.101 ms, 161 bytes (8 levels) |
+| 1,000,000 | 346,666,666,667, 8,625,000: beyond the box's limit of a call | 2,280,000, 24.0: holds | 2,280,000 at the worst block, 7.80 on average: holds | 570,000, 6.00: holds | 3,153, 5,016,667: beyond a second | 0.126 ms, 201 bytes (10 levels) |
+
+verdicts: "beyond the margin" when the share is above the fuel a second the price test's margin allows in that engine (a share filled with work 10 times slower than ordinary must still fit a second); "beyond a second" when twice the measured milliseconds pass 1,000; "beyond the box's limit" above 10,000,000 fuel a call.

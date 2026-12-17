@@ -1,0 +1,25 @@
+AMD Ryzen 9 5900X 12-Core Processor, 24 threads, linux 6.18.58.1-microsoft-standard-WSL2, Node v26.13.1, load 2.88 4.74 5.26
+
+A. Regions of 10 working settlers a land, 10 ticks a block, 200 ticks (bytes; "deflated" by zlib level 9)
+| lands | units | the state: bytes (deflated) | of it the region's own (units, parts, stocks, nodes, the rest) | a block READS: keys, bytes, median / worst (deflated, median) | a block WRITES: keys, bytes, median / worst | its calls in the 20 blocks: count, bytes |
+|---|---|---|---|---|---|---|
+| 1 | 10 | 99,290 (13,680) | 12,099 | 44, 18,735 / 20,230 (4,993) | 5, 9,512 / 9,749 | 14, 794 |
+| 4 | 40 | 126,796 (18,742) | 37,203 | 123, 46,828 / 48,622 (9,473) | 13, 35,308 / 35,784 | 56, 3,137 |
+| 9 | 90 | 171,131 (26,467) | 78,247 | 270, 94,076 / 99,280 (16,529) | 25, 75,505 / 78,970 | 126, 7,042 |
+| 24 | 240 | 310,005 (48,340) | 205,794 | 766, 236,684 / 248,657 (36,449) | 61, 201,579 / 208,953 | 336, 19,206 |
+
+the state by family (bytes), regions of 1 / 4 / 9 / 24 lands:
+  the rest (cfg, lands, lim, shots, loot, queue): 792 / 810 / 835 / 926
+  parts and stations (game/b/*): 1,405 / 1,405 / 1,405 / 1,405
+  the walk grid (game/n/*: the whole test World's, 3,072 tiles, in every region here): 73,729 / 76,119 / 79,390 / 90,657
+  nodes, water (game/r/*, ni, wt, nodes): 6,370 / 20,878 / 44,231 / 118,423
+  the game's numbers (game/num: the same everywhere): 7,191 / 7,191 / 7,191 / 7,191
+  stocks (game/s/*): 63 / 252 / 567 / 1,526
+  units (game/u/*): 3,469 / 13,858 / 31,209 / 83,514
+
+B. Recorded situations, the whole test World (24 lands of 3 settlers), 10 ticks a block
+| situation | ticks | the state: bytes (deflated) | a block READS: bytes, median / worst | a block WRITES: keys, bytes, median / worst | calls in all: count, bytes |
+|---|---|---|---|---|---|
+| guard-raid | 400 | 152,117 (25,566) | 32,484 / 38,689 | 25, 24,338 / 26,002 | 5, 321 |
+| busy | 300 | 151,918 (25,636) | 39,291 / 59,672 | 27, 26,614 / 29,624 | 94, 7,048 |
+| raid-work | 700 | 252,236 (45,429) | 37,161 / 47,609 | 27, 28,393 / 29,044 | 6, 418 |

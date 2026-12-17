@@ -1,0 +1,36 @@
+region of 1 lands of 10: share needed 570,000, worst fuel a block 205,694 (kept in results/need-10.json; --search finds it again, about 2 minutes)
+region of 4 lands of 10: share needed 1,660,000, worst fuel a block 739,570 (kept in results/need-10.json; --search finds it again, about 2 minutes)
+region of 9 lands of 10: share needed 3,480,000, worst fuel a block 1,618,935 (kept in results/need-10.json; --search finds it again, about 2 minutes)
+region of 24 lands of 10: share needed 8,320,000, worst fuel a block 3,909,586 (kept in results/need-10.json; --search finds it again, about 2 minutes)
+AMD Ryzen 9 5900X 12-Core Processor, 24 threads, linux 6.18.58.1-microsoft-standard-WSL2, Node v26.13.1, load 1.56 5.25 5.47
+
+node v26.13.1
+| lands | units | share | fuel a block, median / worst | counted, worst | producer ms a block, median / worst (median of runs; spread of the medians) | ns a unit of fuel | juror from nothing: load + check the state, run, digest (ms, medians) | juror = producer? | state: keys / characters | written a block: keys / characters (median) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 10 | 570,000 | 162,369 / 205,689 | 415,614 | 3.44 / 18.3 (3.07 to 10.5) | 24.2 (20.2 to 55.2) | 40.5 + 3.63 + 0.16 | yes, 12 blocks | 3,136 / 94,507 | 5 / 9,509 |
+| 4 | 40 | 1,660,000 | 588,419 / 739,569 | 1,507,496 | 10.5 / 36.9 (10.1 to 10.6) | 16.9 (16.9 to 18.7) | 29.9 + 10.4 + 0.53 | yes, 12 blocks | 3,142 / 126,860 | 13 / 35,307 |
+| 9 | 90 | 3,480,000 | 1,304,612 / 1,618,934 | 3,296,588 | 22.6 / 84.6 (22.3 to 23.0) | 16.7 (16.3 to 17.3) | 30.5 + 21.7 + 1.00 | yes, 12 blocks | 3,152 / 179,687 | 25 / 75,504 |
+| 24 | 240 | 8,320,000 | 3,453,883 / 3,909,584 | 8,128,492 | 61.2 / 245 (60.9 to 63.7) | 16.4 (16.4 to 16.9) | 33.2 + 56.8 + 2.71 | yes, 12 blocks | 3,182 / 343,786 | 61 / 201,578 |
+
+chromium 159.0.8154.6
+| lands | units | share | fuel a block, median / worst | counted, worst | producer ms a block, median / worst (median of runs; spread of the medians) | ns a unit of fuel | juror from nothing: load + check the state, run, digest (ms, medians) | juror = producer? | state: keys / characters | written a block: keys / characters (median) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 10 | 570,000 | 162,369 / 205,689 | 415,614 | 3.80 / 23.7 (3.80 to 9.70) | 24.3 (22.5 to 47.4) | 27.4 + 3.90 + 0.10 | yes, 12 blocks | 3,136 / 94,507 | 5 / 9,509 |
+| 4 | 40 | 1,660,000 | 588,419 / 739,569 | 1,507,496 | 10.1 / 30.9 (9.90 to 10.5) | 17.7 (15.9 to 18.0) | 25.8 + 9.40 + 0.50 | yes, 12 blocks | 3,142 / 126,860 | 13 / 35,307 |
+| 9 | 90 | 3,480,000 | 1,304,612 / 1,618,934 | 3,296,588 | 22.8 / 79.3 (22.2 to 23.5) | 16.2 (16.0 to 16.5) | 25.5 + 21.5 + 0.90 | yes, 12 blocks | 3,152 / 179,687 | 25 / 75,504 |
+| 24 | 240 | 8,320,000 | 3,453,883 / 3,909,584 | 8,128,492 | 60.8 / 240 (57.9 to 61.8) | 16.5 (15.8 to 18.0) | 25.2 + 54.5 + 2.10 | yes, 12 blocks | 3,182 / 343,786 | 61 / 201,578 |
+
+firefox 155.0
+| lands | units | share | fuel a block, median / worst | counted, worst | producer ms a block, median / worst (median of runs; spread of the medians) | ns a unit of fuel | juror from nothing: load + check the state, run, digest (ms, medians) | juror = producer? | state: keys / characters | written a block: keys / characters (median) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 10 | 570,000 | 162,369 / 205,689 | 415,614 | 6.00 / 21.0 (5.00 to 6.00) | 32.9 (28.6 to 40.3) | 49.0 + 6.00 + 0.00 | yes, 12 blocks | 3,136 / 94,507 | 5 / 9,509 |
+| 4 | 40 | 1,660,000 | 588,419 / 739,569 | 1,507,496 | 17.0 / 76.0 (17.0 to 19.0) | 28.3 (28.0 to 30.6) | 46.0 + 17.0 + 1.00 | yes, 12 blocks | 3,142 / 126,860 | 13 / 35,307 |
+| 9 | 90 | 3,480,000 | 1,304,612 / 1,618,934 | 3,296,588 | 39.0 / 177 (38.0 to 39.0) | 28.6 (28.1 to 30.2) | 52.0 + 37.0 + 2.00 | yes, 12 blocks | 3,152 / 179,687 | 25 / 75,504 |
+| 24 | 240 | 8,320,000 | 3,453,883 / 3,909,584 | 8,128,492 | 219 / 709 (211 to 223) | 61.8 (45.7 to 63.5) | 57.0 + 215 + 4.00 | yes, 12 blocks | 3,182 / 343,786 | 61 / 201,578 |
+
+within the margin (a block of 10 ticks a second; the share at 10 times the measured time of a unit of fuel):
+| engine | ns a unit (region of 9) | fuel a second within the margin | regions of 1 / 4 / 9 lands a node runs or checks | by the time measured (2 x median ms): regions of 1 / 4 / 9 |
+|---|---|---|---|---|
+| node v26.13.1 | 16.7 | 5,999,421 | 10 / 3 / 1 | 145 / 47 / 22 |
+| chromium 159.0.8154.6 | 16.2 | 6,162,646 | 10 / 3 / 1 | 131 / 49 / 21 |
+| firefox 155.0 | 28.6 | 3,494,081 | 6 / 2 / 1 | 83 / 29 / 12 |

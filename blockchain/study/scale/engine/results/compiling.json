@@ -1,0 +1,164 @@
+{
+ "node v26.13.1": {
+  "era": {
+   "ms": 16.659751,
+   "instructions": 6884,
+   "chars": 62109
+  },
+  "js": {
+   "ms": 53.23518700000001,
+   "chars": 1882716,
+   "firstRunMs": 54.76337500000001
+  },
+  "large": [
+   {
+    "id": "3,000 statements in one function",
+    "chars": 60025,
+    "eraMs": 16.143291000000005,
+    "instructions": 9003,
+    "js": {
+     "firstRunMs": 108.307458,
+     "makeMs": 68.19374099999999,
+     "size": 3872837,
+     "ending": "ok",
+     "secondRunMs": 0.5297469999999862
+    },
+    "wasm": {
+     "firstRunMs": 124.977845,
+     "makeMs": 98.92944599999998,
+     "size": 1101216,
+     "ending": "ok",
+     "secondRunMs": 0.2987129999999638
+    }
+   },
+   {
+    "id": "the arithmetic kernel",
+    "chars": 4112,
+    "eraMs": 6.186120999999957,
+    "instructions": 515,
+    "js": {
+     "firstRunMs": 6.959658999999988,
+     "makeMs": 2.4430040000000304,
+     "size": 109323,
+     "ending": "ok",
+     "secondRunMs": 0.8617340000000127
+    },
+    "wasm": {
+     "firstRunMs": 5.514084999999966,
+     "makeMs": 4.4382530000000315,
+     "size": 45051,
+     "ending": "ok",
+     "secondRunMs": 0.3755439999999908
+    }
+   }
+  ]
+ },
+ "chromium 159.0.8154.6": {
+  "era": {
+   "ms": 16.700000047683716,
+   "instructions": 6884,
+   "chars": 62109
+  },
+  "js": {
+   "ms": 42.30000001192093,
+   "chars": 1882716,
+   "firstRunMs": 43.5
+  },
+  "large": [
+   {
+    "id": "3,000 statements in one function",
+    "chars": 60025,
+    "eraMs": 7.399999976158142,
+    "instructions": 9003,
+    "js": {
+     "firstRunMs": 82.90000003576279,
+     "makeMs": 51.700000047683716,
+     "size": 3872837,
+     "ending": "ok",
+     "secondRunMs": 0.5
+    },
+    "wasm": {
+     "firstRunMs": 108.09999996423721,
+     "makeMs": 80,
+     "size": 1101216,
+     "ending": "ok",
+     "secondRunMs": 0.20000004768371582
+    }
+   },
+   {
+    "id": "the arithmetic kernel",
+    "chars": 4112,
+    "eraMs": 1.300000011920929,
+    "instructions": 515,
+    "js": {
+     "firstRunMs": 7.399999976158142,
+     "makeMs": 2.699999988079071,
+     "size": 109323,
+     "ending": "ok",
+     "secondRunMs": 1.2000000476837158
+    },
+    "wasm": {
+     "firstRunMs": 8.599999964237213,
+     "makeMs": 6.599999964237213,
+     "size": 45051,
+     "ending": "ok",
+     "secondRunMs": 0.40000003576278687
+    }
+   }
+  ]
+ },
+ "firefox 155.0": {
+  "era": {
+   "ms": 16,
+   "instructions": 6884,
+   "chars": 62109
+  },
+  "js": {
+   "ms": 50,
+   "chars": 1882716,
+   "firstRunMs": 51
+  },
+  "large": [
+   {
+    "id": "3,000 statements in one function",
+    "chars": 60025,
+    "eraMs": 11,
+    "instructions": 9003,
+    "js": {
+     "firstRunMs": 145,
+     "makeMs": 98,
+     "size": 3872837,
+     "ending": "ok",
+     "secondRunMs": 1
+    },
+    "wasm": {
+     "firstRunMs": 143,
+     "makeMs": 143,
+     "size": 1101216,
+     "ending": "ok",
+     "secondRunMs": 0
+    }
+   },
+   {
+    "id": "the arithmetic kernel",
+    "chars": 4112,
+    "eraMs": 1,
+    "instructions": 515,
+    "js": {
+     "firstRunMs": 6,
+     "makeMs": 1,
+     "size": 109323,
+     "ending": "ok",
+     "secondRunMs": 2
+    },
+    "wasm": {
+     "firstRunMs": 5,
+     "makeMs": 5,
+     "size": 45051,
+     "ending": "ok",
+     "secondRunMs": 0
+    }
+   }
+  ]
+ }
+}

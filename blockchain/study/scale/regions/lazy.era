@@ -1,0 +1,136 @@
+// chain.lazy: the needs of idle settlers as "a value at a time and a rate" (blockchain/study/scale/regions/REPORT.md,
+// "5"). A study's prototype, not the game: it keeps each unit's needs as they were at tick u.t and computes them
+// when they are read or when something happens. The values are the game's own doubles ([m, k] = m / 2^k) and the
+// result of n ticks is exactly what n subtractions one after the other give (game.era decay: nd = dsub(nd, rate)),
+// found without doing them: while a value stays between two powers of two, every subtraction of the same rate
+// rounds the same way, so it lowers m by the same whole number d (after the first step, which may round a tie the
+// other way). dnorm, dcmp and dsub above this text are the game's own, copied from game.era when the study loads.
+// Keys: lz/num {P, dec, seek}; lz/cfg {cap, n, ps: plots, t: the tick of block 0, wake: the first tick at which a
+// unit needs care}; lz/u/<plot> [{c: care is due, id, nd, t}].
+
+// x after n ticks of decay at rate c
+fn jump(w, x, c, n) {
+  let a = x;
+  let left = n;
+  while left > 0 {
+    if a[0] == 0 { return a; }
+    let b = dsub(w, a, c);
+    left = left - 1;
+    if left == 0 { return b; }
+    if b[1] != a[1] or b[0] == 0 { a = b; continue; }
+    let e = dsub(w, b, c);
+    left = left - 1;
+    if left == 0 { return e; }
+    if e[1] != b[1] or e[0] == 0 { a = e; continue; }
+    let d = b[0] - e[0];
+    if d == 0 { return e; }
+    let j = (e[0] - w.T - d - 1) / d;
+    if j > left { j = left; }
+    if j > 0 { a = [e[0] - j * d, e[1]]; left = left - j; } else { a = e; }
+  }
+  return a;
+}
+// the ticks of decay at rate c after which x is at or below thr (cap when more than cap)
+fn until(w, x, c, thr, cap) {
+  let a = x;
+  let cnt = 0;
+  while cnt < cap {
+    if dcmp(a, thr) <= 0 { return cnt; }
+    let b = dsub(w, a, c);
+    cnt = cnt + 1;
+    if b[1] != a[1] or b[0] == 0 { a = b; continue; }
+    if dcmp(b, thr) <= 0 { return cnt; }
+    let e = dsub(w, b, c);
+    cnt = cnt + 1;
+    if e[1] != b[1] or e[0] == 0 { a = e; continue; }
+    if dcmp(e, thr) <= 0 { return cnt; }
+    let d = b[0] - e[0];
+    if d == 0 { return cap; }
+    let lo = w.T + d + 1;
+    if thr[0] != 0 and thr[1] == e[1] and thr[0] + 1 > lo { lo = thr[0] + 1; }
+    let j = (e[0] - lo) / d;
+    if j > 0 { a = [e[0] - j * d, e[1]]; cnt = cnt + j; } else { a = e; }
+  }
+  return cap;
+}
+fn ctx() {
+  let num = read("lz/num");
+  return {P: num.P, T: num.P[52], dec: num.dec, seek: num.seek};
+}
+fn ukey(p) { return join(["lz/u/", p], ""); }
+// the tick at which unit u first has a need at or below its threshold
+fn wakeOf(w, u, cap) {
+  let best = cap;
+  for k in range(0, len(u.nd)) { best = min(best, until(w, u.nd[k], w.dec[k], w.seek[k], cap)); }
+  return u.t + best;
+}
+fn needsAt(w, u, t) {
+  let nd = [];
+  for k in range(0, len(u.nd)) { push(nd, jump(w, u.nd[k], w.dec[k], t - u.t)); }
+  return nd;
+}
+// x: {cap, lands: [[plot, [{id, nd}]]], n: ticks a block, num: {P, dec, seek}, t}
+entry fn setup(x) {
+  write("lz/num", x.num);
+  let w = {P: x.num.P, T: x.num.P[52], dec: x.num.dec, seek: x.num.seek};
+  let wake = x.t + x.cap;
+  let ps = [];
+  for l in x.lands {
+    let us = [];
+    for v in l[1] {
+      let u = {c: false, id: v.id, nd: v.nd, t: x.t};
+      push(us, u);
+      wake = min(wake, wakeOf(w, u, x.cap));
+    }
+    write(ukey(l[0]), us);
+    push(ps, l[0]);
+  }
+  write("lz/cfg", {cap: x.cap, n: x.n, ps: ps, t: x.t, wake: wake});
+  write("lz/ready", 1);
+  return {wake: wake};
+}
+// the rule at a block: nothing is read but lz/cfg and nothing is written while no unit needs care
+fn main(x) {
+  if caller() != "chain" { fail("only the chain runs the rule"); }
+  if read("lz/ready") == null { return null; }
+  let cfg = read("lz/cfg");
+  let now = cfg.t + x.height * cfg.n;
+  if now < cfg.wake { return {asleep: true, t: now}; }
+  let w = ctx();
+  let due = [];
+  let wake = now + cfg.cap;
+  for p in cfg.ps {
+    let us = read(ukey(p));
+    for u in us {
+      if not u.c {
+        u.nd = needsAt(w, u, now);
+        u.t = now;
+        let nx = wakeOf(w, u, cfg.cap);
+        if nx <= now { u.c = true; push(due, u.id); } else { wake = min(wake, nx); }
+      }
+    }
+    write(ukey(p), us);
+  }
+  cfg.wake = wake;
+  write("lz/cfg", cfg);
+  return {asleep: false, due: due, t: now, wake: wake};
+}
+// {p, t}: the needs of land p's units at tick t, computed when read; and the tick each first needs care
+view fn at(x) {
+  let w = ctx();
+  let cfg = read("lz/cfg");
+  let out = [];
+  for u in read(ukey(x.p)) { push(out, {id: u.id, nd: needsAt(w, u, x.t), wake: wakeOf(w, u, cfg.cap)}); }
+  return out;
+}
+// {c, n, x}: n ticks of decay by the jump, and one at a time
+view fn check(x) {
+  let w = ctx();
+  let a = x.x;
+  for i in range(0, x.n) { a = dsub(w, a, x.c); }
+  return {jump: jump(w, x.x, x.c, x.n), loop: a};
+}
+view fn jumpOnly(x) {
+  let w = ctx();
+  return jump(w, x.x, x.c, x.n);
+}

@@ -1,0 +1,20 @@
+
+== busy, every land a region of its own (25), merged while they fight: DIFFERS from one world (8,560 of 19,584 unit-ticks equal, first difference at tick 2; kills (24) differ; ground equal)
+   merges and partings: 18; the largest group run as one: 5 lands' regions; a land's node runs on average 3.31 regions (1.00: its own alone; 25: the whole World)
+   crossed a border between groups: 0 units, 0 shots
+   tick 0: merge 0 + 1 (raid by land 0 on land 1)
+   tick 0: merge 2 + 3 (attack by land 2 on land 3)
+   tick 0: merge 4 + 2 + 3 (raid by land 4 on land 3)
+   tick 0: merge 6 + 7 (attack by land 6 on land 7)
+   tick 0: merge 8 + 9 (raid by land 8 on land 9)
+   tick 0: merge 10 + 11 (attack by land 10 on land 11)
+   tick 0: merge 14 + 13 (attack by land 14 on land 13)
+   tick 0: merge 16 + 17 (raid by land 16 on land 17)
+   tick 0: merge 18 + 19 (attack by land 18 on land 19)
+   tick 0: merge 20 + 21 (raid by land 20 on land 21)
+   tick 0: merge 22 + 23 (attack by land 22 on land 23)
+   tick 0: merge 24 + 22 + 23 (raid by land 24 on land 23)
+   ... 6 more
+   unit u1064 (land 0, standing in land 0) first differs at tick 2 in pa, pq, pr, x, z: one world {"pa":[],"pq":true,"pr":false,"x":250500,"z":267200} / regions {"pa":[337500,257500,407500,242500,600000,240000],"pq":false,"pr":true,"x":253978,"z":266812}
+   unit u1065 (land 0, standing in land 0) first differs at tick 2 in pa, pq, pr, x, z: one world {"pa":[],"pq":true,"pr":false,"x":212400,"z":243000} / regions {"pa":[342500,237500,600000,240000],"pq":false,"pr":true,"x":215897,"z":242852}
+   unit u1066 (land 0, standing in land 0) first differs at tick 2 in pa, pq, pr, x, z: one world {"pa":[],"pq":true,"pr":false,"x":242000,"z":213900} / regions {"pa":[492500,242500,600000,240000],"pq":false,"pr":true,"x":245477,"z":214297}

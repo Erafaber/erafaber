@@ -1,0 +1,59 @@
+// The far view of a region, one level (blockchain/study/scale/view/REPORT.md, part 4): a reading entry of the
+// region's own program that turns the region's state into a summary small enough to draw hundreds of regions.
+// It reads what game.era keeps (game/u/<p>, game/b/<p>, game/r/<p>, game/s/<p>, game/lands) and writes nothing; it
+// runs on the machine of whoever holds the region and is asked, never in a block.
+//   far {p: plot} -> {g: 36 cells (6 x 6 of 6 units, row by row), each kind * 10 + density (kind 0 bare, 1 trees,
+//                     2 rock, 3 water, 4 other nodes, 5 built; density 1 .. 9), o: 1 owned, s: goods in stock (in
+//                     steps), u: [cell, units, ...] the cells with units}
+fn main(input) { return far(input); }
+view fn far(q) {
+  let p = q.p;
+  let ox = 120000 + p % 5 * 360000 - 60000;
+  let oz = 120000 + p / 5 * 360000 - 60000;
+  let trees = list(36, 0);
+  let rocks = list(36, 0);
+  let water = list(36, 0);
+  let other = list(36, 0);
+  let built = list(36, 0);
+  // every region has its nodes and its parts (setup writes the 25); units and stock only where a land is owned
+  // (a read of a key that is not there gives null, and a list cannot be compared with null: the owner tells)
+  let lands = read("game/lands");
+  let owned = 0;
+  if lands.o[p] != "" { owned = 1; }
+  let nodes = read(join(["game/r/", p], ""));
+  if true {
+    for n in nodes {
+      if n.a > 0 {
+        let c = cell(n.x - ox, n.z - oz);
+        if n.t == "tree" or n.t == "bush" or n.t == "reeds" { trees[c] = trees[c] + 1; }
+        else if n.t == "rock" { rocks[c] = rocks[c] + 1; }
+        else if n.t == "pond" { water[c] = water[c] + 1; }
+        else { other[c] = other[c] + 1; }
+      }
+    }
+  }
+  let b = read(join(["game/b/", p], ""));
+  if true {
+    for pa in b.pa { let c2 = cell(pa[1] - ox, pa[2] - oz); built[c2] = built[c2] + 1; }
+    for st in b.st { let c3 = cell(st[2] - ox, st[3] - oz); built[c3] = built[c3] + 2; }
+  }
+  let g = [];
+  for i in range(0, 36) {
+    let k = 0;
+    let d = 0;
+    if built[i] > 0 { k = 5; d = built[i]; }
+    else if water[i] > 0 { k = 3; d = water[i] * 3; }
+    else if trees[i] >= rocks[i] and trees[i] >= other[i] and trees[i] > 0 { k = 1; d = trees[i]; }
+    else if rocks[i] >= other[i] and rocks[i] > 0 { k = 2; d = rocks[i]; }
+    else if other[i] > 0 { k = 4; d = other[i]; }
+    push(g, k * 10 + min(d, 9));
+  }
+  let at = list(36, 0);
+  if owned == 1 { for u in read(join(["game/u/", p], "")) { let c4 = cell(u.x - ox, u.z - oz); at[c4] = at[c4] + 1; } }
+  let ul = [];
+  for j in range(0, 36) { if at[j] > 0 { push(ul, j); push(ul, at[j]); } }
+  let goods = 0;
+  if owned == 1 { for kind, n2 in read(join(["game/s/", p], "")).s { goods = goods + n2; } }
+  return {g: g, o: owned, s: (goods + 24) / 25, u: ul};
+}
+fn cell(dx, dz) { return max(0, min(5, dz / 60000)) * 6 + max(0, min(5, dx / 60000)); }

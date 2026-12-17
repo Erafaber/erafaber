@@ -1,0 +1,248 @@
+// Four view programs of the study (blockchain/study/scale/view/REPORT.md), each as a thing's `view` entry would be:
+// handed the state of what it draws, it returns a scene, a list of records {s: shape, p: [x, y, z] the bottom centre,
+// d: [sx, sy, sz] the size, c: colour 0xRRGGBB, f: [dx, dz] facing in 1/1000 (optional), a: an animation the screen
+// plays by itself (optional)}. Lengths in 1/10,000 of a world unit, as the game's programs keep them. Integers only.
+// The file holds five programs, split at the lines "// ==== name" (core.js programsOf). They are plausible, not the
+// game's look: the study measures what running such programs costs, not how today's items are drawn.
+
+// ==== settler
+// input {u: a unit as game.era keeps it, ph: the animation phase in ticks (view only), mhp: its full health in 1/1000}
+// view: the pose computed here for the phase given (must run again every frame that the phase changes)
+// scene: no phase; the legs and arms carry `a`, a swing the screen plays (runs again only when the unit's look changes)
+fn main(input) { return draw(input, true); }
+view fn view(input) { return draw(input, true); }
+view fn scene(input) { return draw(input, false); }
+// many units in one run: {us: [unit, ...], ph, mhp} -> a scene each (what one run for a whole region would be)
+view fn many(input) {
+  let all = [];
+  for one in input.us { push(all, draw({mhp: input.mhp, ph: input.ph, u: one}, true)); }
+  return all;
+}
+
+fn isqrt(n) {
+  if n < 2 { return n; }
+  let x = n;
+  let y = (x + 1) / 2;
+  while y < x { x = y; y = (x + n / x) / 2; }
+  return x;
+}
+// a double of the game [m, k] = m / 2^k as thousandths (m is below 2^53: divided before it is multiplied)
+fn milli(d) {
+  if d[0] == 0 { return 0; }
+  let k = d[1];
+  let m = d[0];
+  if k > 20 {
+    let p = 1;
+    for i in range(0, k - 20) { p = p * 2; }
+    m = m / p;
+    k = 20;
+  }
+  let q = 1;
+  for j in range(0, k) { q = q * 2; }
+  return m * 1000 / q;
+}
+// a triangle wave of period per and height amp at phase ph: -amp .. amp
+fn tri(ph, per, amp) {
+  let t = ph % per;
+  let h = per / 2;
+  if t < h { return (4 * t - per) * amp / per; }
+  return (3 * per - 4 * t) * amp / per;
+}
+fn part(s, x, y, z, sx, sy, sz, c) { return {c: c, d: [sx, sy, sz], p: [x, y, z], s: s}; }
+fn draw(input, posed) {
+  let u = input.u;
+  let x = u.x;
+  let z = u.z;
+  let out = [];
+  // facing: towards the next point of its path, else south
+  let fx = 0;
+  let fz = 1000;
+  let moving = false;
+  if u.pi < len(u.pa) {
+    let w = u.pa[u.pi];
+    let dx = w[0] - x;
+    let dz = w[1] - z;
+    let l = isqrt(dx * dx + dz * dz);
+    if l > 0 { fx = dx * 1000 / l; fz = dz * 1000 / l; moving = true; }
+  }
+  let skin = 14263200;
+  let cloth = 3368601 + (u.p * 2654435 % 64) * 65536 + (u.p * 40503 % 96) * 256;
+  let hp = milli(u.hp);
+  let down = hp <= 0 or u.s == "collapsed" or u.s == "sleeping";
+  let body = part("cylinder", x, 3500, z, 3600, 5500, 2400, cloth);
+  body.f = [fx, fz];
+  let head = part("sphere", x, 9000, z, 2600, 2600, 2600, skin);
+  if down {
+    body.d = [3600, 2400, 5500];
+    body.p = [x, 0, z];
+    head.p = [x - fx * 4 / 1, 0, z - fz * 4 / 1];
+    push(out, body);
+    push(out, head);
+    return out;
+  }
+  push(out, body);
+  push(out, head);
+  // legs and arms: a swing while it walks or works
+  let per = 8;
+  let amp = 0;
+  if moving { amp = 1400; }
+  if u.s == "harvesting" or u.s == "fighting" { amp = 900; per = 6; }
+  for side in [-1, 1] {
+    let ox = -fz * 900 * side / 1000;
+    let oz = fx * 900 * side / 1000;
+    let leg = part("box", x + ox, 0, z + oz, 1100, 3500, 1100, 4473924);
+    let arm = part("box", x + ox * 2, 4800, z + oz * 2, 800, 3200, 800, skin);
+    if amp > 0 {
+      if posed {
+        let sw = tri(input.ph + (side + 1) * per / 4, per, amp);
+        leg.p = [x + ox + fx * sw / 1000, 0, z + oz + fz * sw / 1000];
+        arm.p = [x + ox * 2 - fx * sw / 1000, 4800, z + oz * 2 - fz * sw / 1000];
+      } else {
+        leg.a = {k: "swing", amp: amp, per: per, at: (side + 1) * per / 4, f: [fx, fz]};
+        arm.a = {k: "swing", amp: -amp, per: per, at: (side + 1) * per / 4, f: [fx, fz]};
+      }
+    }
+    push(out, leg);
+    push(out, arm);
+  }
+  // what it carries: one box a kind, stacked on its back, the size by the count
+  let h = 4200;
+  for kind, n in u.cy {
+    if n > 0 {
+      let c = 9127187;
+      if kind == "stone" { c = 8421504; } else if kind == "food" { c = 13382451; } else if kind == "fiber" { c = 10145074; }
+      let sz = 1200 + min(n, 20) * 90;
+      push(out, part("box", x - fx * 2 / 1, h, z - fz * 2 / 1, sz, sz, sz, c));
+      h = h + sz;
+    }
+  }
+  if u.w > 0 {
+    let bow = part("box", x + fx * 2, 5200, z + fz * 2, 400, 4200 + u.w * 600, 400, 6045747);
+    bow.f = [fx, fz];
+    push(out, bow);
+  }
+  // a health bar when it is hurt
+  if hp < input.mhp {
+    let wide = 6000 * hp / input.mhp;
+    push(out, part("box", x, 12500, z, 6000, 500, 300, 3355443));
+    push(out, part("box", x - (6000 - wide) / 2, 12500, z, wide, 500, 320, 3394611));
+  }
+  return out;
+}
+
+// ==== tree
+// input: a node as game.era keeps it {a: amount, m: max, n: number, t: type, x, z}
+fn main(input) { return draw(input); }
+view fn view(input) { return draw(input); }
+fn part(s, x, y, z, sx, sy, sz, c) { return {c: c, d: [sx, sy, sz], p: [x, y, z], s: s}; }
+// a number of 0 .. m-1 that stays the tree's own (from its number and a salt)
+fn pick(n, salt, m) { return ((n * 48271 + salt * 69621) % 2147483647) % m; }
+fn draw(t) {
+  let out = [];
+  let x = t.x;
+  let z = t.z;
+  if t.a <= 0 {
+    push(out, part("cylinder", x, 0, z, 3000, 1500, 3000, 7029286));
+    return out;
+  }
+  let tall = 18000 + pick(t.n, 1, 9000);
+  let wide = 2600 + pick(t.n, 2, 1200);
+  let trunk = part("cylinder", x, 0, z, wide, tall, wide, 7029286 + pick(t.n, 3, 16) * 65793);
+  push(out, trunk);
+  // crowns: as many as its amount allows, of 4, each a little off the trunk
+  let crowns = 1 + t.a * 3 / t.m;
+  for i in range(0, crowns) {
+    let r = 9000 + pick(t.n, 10 + i, 5000) - i * 1500;
+    let ox = pick(t.n, 20 + i, 5000) - 2500;
+    let oz = pick(t.n, 30 + i, 5000) - 2500;
+    let green = 2263842 + pick(t.n, 40 + i, 40) * 256;
+    let crown = part("sphere", x + ox, tall - 3000 + i * 4000, z + oz, r * 2, r * 2, r * 2, green);
+    crown.a = {k: "sway", amp: 300 + pick(t.n, 50 + i, 200), per: 40 + pick(t.n, 60, 20)};
+    push(out, crown);
+  }
+  return out;
+}
+
+// ==== wall
+// input: a part as game.era keeps it [id, x, z, sx, sz, y, sy, rot (1/1000 degree), hp, max hp, gate] and its number
+// {pa: [...], n: number}
+fn main(input) { return draw(input); }
+view fn view(input) { return draw(input); }
+fn pick(n, salt, m) { return ((n * 48271 + salt * 69621) % 2147483647) % m; }
+fn shade(c, of1000) {
+  let r = c / 65536 * of1000 / 1000;
+  let g = c / 256 % 256 * of1000 / 1000;
+  let b = c % 256 * of1000 / 1000;
+  return r * 65536 + g * 256 + b;
+}
+fn draw(input) {
+  let p = input.pa;
+  let n = input.n;
+  let out = [];
+  let hp = p[8];
+  let mx = p[9];
+  let base = 11184810;
+  if p[10] { base = 9136404; }
+  // darker as it is damaged: 100 % down to 55 %
+  let wall = {c: shade(base, 550 + 450 * hp / mx), d: [p[3], p[6], p[4]], p: [p[1], p[5], p[2]], r: p[7], s: "box"};
+  push(out, wall);
+  // cracks: one for each quarter of its health gone, where its number puts them
+  let cracks = 4 - (4 * hp + mx - 1) / mx;
+  for i in range(0, cracks) {
+    let along = pick(n, i, 800) - 400;
+    let up = 100 + pick(n, 10 + i, 700);
+    let crack = {c: 2236962, d: [p[3] / 14, p[6] * (200 + pick(n, 20 + i, 300)) / 1000, p[4] + 200], p: [p[1] + p[3] * along / 1000, p[5] + p[6] * up / 1000 / 2, p[2]], r: p[7] + pick(n, 30 + i, 40000) - 20000, s: "box"};
+    push(out, crack);
+  }
+  return out;
+}
+
+// ==== station
+// input {st: a station as game.era keeps it [id, type, x, z, rot, hp], busy: whether it works, ph: the phase in ticks}
+// view: the smoke placed for the phase (every frame); scene: the smoke carries its rise as `a`
+fn main(input) { return draw(input, true); }
+view fn view(input) { return draw(input, true); }
+view fn scene(input) { return draw(input, false); }
+fn draw(input, posed) {
+  let s = input.st;
+  let x = s[2];
+  let z = s[3];
+  let out = [];
+  let c = 9132587;
+  let h = 9000;
+  if s[1] == "kiln" { c = 11156770; h = 12000; } else if s[1] == "furnace" { c = 5592405; h = 15000; } else if s[1] == "workbench" { c = 10053222; h = 7000; }
+  push(out, {c: c, d: [14000, h, 10000], p: [x, 0, z], r: s[4], s: "box"});
+  push(out, {c: 4473924, d: [2400, 7000, 2400], p: [x + 4000, h, z], r: s[4], s: "cylinder"});
+  if input.busy {
+    // a glow that beats and three puffs of smoke that rise and thin
+    let glow = {c: 16737792, d: [5000, 3000, 600], p: [x, 1500, z + 5000], r: s[4], s: "box"};
+    if posed {
+      let beat = input.ph % 12;
+      if beat > 6 { beat = 12 - beat; }
+      glow.c = 16724736 + (60 + beat * 20) * 256;
+      push(out, glow);
+      for i in range(0, 3) {
+        let t = (input.ph + i * 10) % 30;
+        let size = 1800 + t * 110;
+        push(out, {c: 13421772 - t * 3 * 65793, d: [size, size, size], p: [x + 4000 + t * 40, h + 7000 + t * 600, z], s: "sphere"});
+      }
+    } else {
+      glow.a = {k: "beat", per: 12, c: [16728576, 16758272]};
+      push(out, glow);
+      for j in range(0, 3) {
+        push(out, {a: {k: "rise", per: 30, at: j * 10, by: [1200, 18000, 0], grow: 3300}, c: 13421772, d: [1800, 1800, 1800], p: [x + 4000, h + 7000, z], s: "sphere"});
+      }
+    }
+  }
+  return out;
+}
+
+// ==== empty
+// the floor: what the box costs to take a unit's state in and give a small value back, with no work between
+fn main(input) { return []; }
+view fn view(input) { return []; }
+
+// ==== echo
+// the floor with a value given back: a unit's state in, the same record out (taking in and writing out, no work between)
+fn main(input) { return input.u; }
+view fn view(input) { return input.u; }

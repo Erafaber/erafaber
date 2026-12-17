@@ -1,0 +1,1674 @@
+{
+ "node v26.13.1": [
+  {
+   "engine": "today",
+   "ordinary": 13.804280545210197,
+   "kernelNs": 8.951478193000604,
+   "ordinaryRows": [
+    {
+     "id": "P1 craft",
+     "of": "ordinary",
+     "ns": 16.701259181415196,
+     "fuel": 418,
+     "ending": "ok"
+    },
+    {
+     "id": "P2 needs, 12 units",
+     "of": "ordinary",
+     "ns": 14.853885349183463,
+     "fuel": 1624,
+     "ending": "ok"
+    },
+    {
+     "id": "P2 needs, 1000 units",
+     "of": "ordinary",
+     "ns": 13.804280545210197,
+     "fuel": 121633,
+     "ending": "ok"
+    },
+    {
+     "id": "P3 path",
+     "of": "ordinary",
+     "ns": 12.57786969757478,
+     "fuel": 245383,
+     "ending": "ok"
+    },
+    {
+     "id": "P4 runaway",
+     "of": "ordinary",
+     "ns": 5.962786166666773,
+     "fuel": 2000000,
+     "ending": "out of fuel"
+    }
+   ],
+   "cases": 135,
+   "skipped": 0,
+   "worst": [
+    {
+     "id": "a literal key of 60,000 characters against a key of an input outside Latin-1",
+     "of": "HAS",
+     "ns": 107.04416700000002,
+     "fuel": 2000000,
+     "ending": "out of fuel",
+     "ratio": 7.754418395759289
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "ns": 37.97440275000008,
+     "fuel": 2000000,
+     "ending": "out of fuel",
+     "ratio": 2.75091502419345
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "ns": 37.96415703030786,
+     "fuel": 1633570,
+     "ending": "ok",
+     "ratio": 2.7501728109604846
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "DELETE",
+     "ns": 35.286952287918986,
+     "fuel": 1627680,
+     "ending": "ok",
+     "ratio": 2.556232624536368
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, no tile present",
+     "of": "PATH",
+     "ns": 31.24459850000039,
+     "fuel": 2000000,
+     "ending": "out of fuel",
+     "ratio": 2.2633992693550136
+    },
+    {
+     "id": "whole rows a key: 64 rows of 4,096 cells, 512 large integers a tile",
+     "of": "PATH",
+     "ns": 26.25551649999943,
+     "fuel": 2000000,
+     "ending": "out of fuel",
+     "ratio": 1.9019836936818526
+    },
+    {
+     "id": "a record of 2,000 keys sharing 20 characters",
+     "of": "READ",
+     "ns": 24.485367750000023,
+     "fuel": 2000000,
+     "ending": "out of fuel",
+     "ratio": 1.7737518206623195
+    },
+    {
+     "id": "a record key of 65,000 characters outside ASCII, with a budget of 120",
+     "of": "result",
+     "ns": 23.56505954064208,
+     "fuel": 120,
+     "ending": "out of fuel",
+     "ratio": 1.707083499459787
+    },
+    {
+     "id": "the goal walled off, every estimate weighed 0 (equal f everywhere: a search by cost alone)",
+     "of": "PATH",
+     "ns": 23.412644500000173,
+     "fuel": 2000000,
+     "ending": "out of fuel",
+     "ratio": 1.6960423560881541
+    },
+    {
+     "id": "large quotients",
+     "of": "DIV DIVK",
+     "ns": 21.357192000000055,
+     "fuel": 2000000,
+     "ending": "out of fuel",
+     "ratio": 1.5471427091077603
+    },
+    {
+     "id": "1,000,000 characters of escaped characters",
+     "of": "input",
+     "ns": 20.60721204711377,
+     "fuel": 498111,
+     "ending": "ok",
+     "ratio": 1.492813187882077
+    },
+    {
+     "id": "a program that fails at once",
+     "of": "FAIL",
+     "ns": 19.645107129757193,
+     "fuel": 108,
+     "ending": "fault",
+     "ratio": 1.4231170589019682
+    }
+   ],
+   "cold": [
+    {
+     "id": "a program of 2,000 statements run once (each of 24 another program)",
+     "fuel": 6112,
+     "ns": 9.276280268301475,
+     "again": 8.897264943266912,
+     "ratio": 0.6719857828099672
+    },
+    {
+     "id": "a program of 20 statements run once (each of 200 another program)",
+     "fuel": 172.66,
+     "ns": 13.74771226678104,
+     "again": 12.138016911894379,
+     "ratio": 0.9959021204876348
+    }
+   ],
+   "all": [
+    [
+     "HAS",
+     "a literal key of 60,000 characters against a key of an input outside Latin-1",
+     107.04
+    ],
+    [
+     "PATH",
+     "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     37.97
+    ],
+    [
+     "WRITE",
+     "1,000 keys of 1,007 characters outside ASCII, then ok",
+     37.96
+    ],
+    [
+     "DELETE",
+     "1,000 keys of 1,007 characters outside ASCII, then ok",
+     35.29
+    ],
+    [
+     "PATH",
+     "the goal walled off: every cell of a window of 262,144 expanded, no tile present",
+     31.24
+    ],
+    [
+     "PATH",
+     "whole rows a key: 64 rows of 4,096 cells, 512 large integers a tile",
+     26.26
+    ],
+    [
+     "READ",
+     "a record of 2,000 keys sharing 20 characters",
+     24.49
+    ],
+    [
+     "result",
+     "a record key of 65,000 characters outside ASCII, with a budget of 120",
+     23.57
+    ],
+    [
+     "PATH",
+     "the goal walled off, every estimate weighed 0 (equal f everywhere: a search by cost alone)",
+     23.41
+    ],
+    [
+     "DIV DIVK",
+     "large quotients",
+     21.36
+    ],
+    [
+     "input",
+     "1,000,000 characters of escaped characters",
+     20.61
+    ],
+    [
+     "FAIL",
+     "a program that fails at once",
+     19.65
+    ],
+    [
+     "changing kinds",
+     "one field read on records of 24 shapes in turn",
+     19.29
+    ],
+    [
+     "SETF",
+     "a field set again in a record of 60,000 short keys",
+     17.6
+    ],
+    [
+     "input",
+     "one record of 30,000 keys sharing 20 characters",
+     17.57
+    ],
+    [
+     "MERGE",
+     "a literal of 320 fields",
+     16.85
+    ],
+    [
+     "PUSH",
+     "push until memory runs out",
+     16.65
+    ],
+    [
+     "SETI",
+     "new first fields of a record growing to 60,000",
+     16.64
+    ],
+    [
+     "GETF",
+     "a field of a record of 60,000 short keys",
+     16.44
+    ],
+    [
+     "PATH",
+     "an open field: a path of 511 waypoints, smoothed 64 ahead (every line clear)",
+     15.8
+    ],
+    [
+     "COMPARE",
+     "two equal strings of 31 characters (no extra fuel)",
+     15.75
+    ],
+    [
+     "MERGE",
+     "a literal of 33 fields whose keys share 1,900 characters outside Latin-1",
+     15.68
+    ],
+    [
+     "MKREC",
+     "a literal of 32 fields",
+     15.66
+    ],
+    [
+     "MERGE",
+     "a literal of 33 fields whose keys share 1,900 characters",
+     15.61
+    ],
+    [
+     "changing kinds",
+     "a variable that is an integer, a string, a list, a record, a boolean in turn",
+     15.19
+    ],
+    [
+     "SORT",
+     "20,000 short strings",
+     14.99
+    ],
+    [
+     "SCAN",
+     "scan(\"\") of a reach of * over 10,000 keys the host keeps (~) and 3 others",
+     14.93
+    ],
+    [
+     "READ",
+     "a value of 65,536 characters",
+     14.52
+    ],
+    [
+     "WRITE",
+     "a key of 1,007 characters against 32 write patterns of 1,000",
+     14.43
+    ],
+    [
+     "EQ NE EQK NEK",
+     "two equal strings of 63 characters (no extra fuel)",
+     14.03
+    ],
+    [
+     "APPEND",
+     "a literal of 320 elements",
+     13.83
+    ],
+    [
+     "JOIN",
+     "join of 1,000 large integers",
+     13.68
+    ],
+    [
+     "input",
+     "records of 8 keys sharing 120 characters",
+     13.09
+    ],
+    [
+     "result",
+     "a list of 60,000 empty records",
+     12.69
+    ],
+    [
+     "XCALL",
+     "calls returning a record of 2,700 keys",
+     12.64
+    ],
+    [
+     "PATH",
+     "the straight line across a window of 262,144, every tile present",
+     12.55
+    ],
+    [
+     "changing kinds",
+     "integers that cross 2^31 and 2^53 / 2 at every turn",
+     12.54
+    ],
+    [
+     "KEYS",
+     "keys of a record of 20,000 fields",
+     12.49
+    ],
+    [
+     "MOD MODK",
+     "large remainders",
+     12.45
+    ],
+    [
+     "resolve",
+     "64 patterns and a party of 1,048,568 characters (longer than a key: left out), returning at once",
+     12.36
+    ],
+    [
+     "LENS",
+     "len of a string",
+     12.25
+    ],
+    [
+     "result",
+     "a list of 50,000 times one record of one field",
+     12.18
+    ],
+    [
+     "NUMBERS",
+     "numbers() of 16 numbers of names of 64 characters, large values",
+     11.95
+    ],
+    [
+     "input",
+     "1,000,000 characters of small integers",
+     11.5
+    ],
+    [
+     "SCAN",
+     "scan(\"\") of one key at a time across 10,000 keys the host keeps",
+     11.47
+    ],
+    [
+     "PATH",
+     "a key a cell: a window of 64 x 64, every cell a store read",
+     11.43
+    ],
+    [
+     "SORT",
+     "100,000 large integers in reverse",
+     11.25
+    ],
+    [
+     "XCALL",
+     "a chain of 200 programs, again and again",
+     10.88
+    ],
+    [
+     "SLICE",
+     "slices of one character",
+     10.69
+    ],
+    [
+     "READ",
+     "a value of 8,000 large integers",
+     10.44
+    ],
+    [
+     "large function",
+     "a loop of 1,300 comparisons and jumps in one function",
+     10.34
+    ],
+    [
+     "READ",
+     "a key of 1,007 characters against 64 patterns of 1,000",
+     10.32
+    ],
+    [
+     "result",
+     "a string of 170,000 characters written \\uXXXX",
+     10.23
+    ],
+    [
+     "ADDK SUBK",
+     "large integers and a constant",
+     9.82
+    ],
+    [
+     "LIST",
+     "list(100000, v)",
+     9.17
+    ],
+    [
+     "GETI",
+     "a key of 506 characters in a record of 2 keys sharing 500",
+     9.09
+    ],
+    [
+     "resolve",
+     "a program of 64 patterns with placeholders, returning at once",
+     9.02
+    ],
+    [
+     "WRITE",
+     "1,000 keys of 1,007 characters, then ok (the digest of the writes, applied to the store)",
+     8.96
+    ],
+    [
+     "XTRY",
+     "attempt of a program that returns at once",
+     8.91
+    ],
+    [
+     "many functions",
+     "400 functions called in turn",
+     8.81
+    ],
+    [
+     "LIST",
+     "list(0, v)",
+     8.41
+    ],
+    [
+     "XCALL",
+     "a name of 256 characters that does not resolve, under attempt",
+     8.34
+    ],
+    [
+     "XCALL",
+     "calls of a program that returns at once",
+     8.32
+    ],
+    [
+     "MIN MAX ABS",
+     "min, max, abs",
+     8.28
+    ],
+    [
+     "MUL MULK",
+     "large products",
+     8.08
+    ],
+    [
+     "JLT JLE JGT JGE (K)",
+     "comparisons as conditions",
+     7.91
+    ],
+    [
+     "FORPREP FORLOOP",
+     "a range loop with an empty body",
+     7.9
+    ],
+    [
+     "JMP JT JF",
+     "a boolean condition",
+     7.75
+    ],
+    [
+     "result",
+     "a list of 300,000 zeros",
+     7.59
+    ],
+    [
+     "resolve",
+     "calls of a program of 64 patterns, a party of 200,000 characters (left out)",
+     7.54
+    ],
+    [
+     "SORT",
+     "100,000 integers already sorted",
+     7.29
+    ],
+    [
+     "SETI",
+     "new first fields of 506 characters, 1,500 keys sharing 500",
+     7.27
+    ],
+    [
+     "resolve",
+     "64 patterns filled with a party of 1,019 characters (each 1,024 once filled), returning at once",
+     7.17
+    ],
+    [
+     "ADD SUB",
+     "large integers (boxed by the host)",
+     6.97
+    ],
+    [
+     "large function",
+     "a loop of 3,800 statements in one function (the largest a source holds)",
+     6.82
+    ],
+    [
+     "CALL RET",
+     "recursion 200 deep, again and again",
+     6.78
+    ],
+    [
+     "PATH",
+     "the largest question: every field, 16 values passed, nothing paid beyond the fixed price",
+     6.76
+    ],
+    [
+     "resolve",
+     "calls of a program of 64 patterns filled with a party of 1,019 characters",
+     6.68
+    ],
+    [
+     "LOADK",
+     "x = a large constant",
+     6.67
+    ],
+    [
+     "ALLOWANCE",
+     "16 allowances of names of 256 characters sharing 255, to the program asking, the thing not among them",
+     6.63
+    ],
+    [
+     "HAS",
+     "a missing key of 501 characters, 1,500 keys sharing 500",
+     6.38
+    ],
+    [
+     "GETI",
+     "a key of 506 characters in a record of 1,500 keys sharing 500",
+     6.25
+    ],
+    [
+     "GET",
+     "a key of 506 characters, 1,500 keys sharing 500",
+     6.23
+    ],
+    [
+     "LEN",
+     "len of a list and a record",
+     6.11
+    ],
+    [
+     "SCAN",
+     "pages of one key after a key of 1,007 characters",
+     6.08
+    ],
+    [
+     "MKLIST",
+     "a literal of 32 elements",
+     6.02
+    ],
+    [
+     "SORT",
+     "500 strings of 1,000 characters outside Latin-1 sharing 990",
+     5.97
+    ],
+    [
+     "GETI",
+     "an element of a list",
+     5.84
+    ],
+    [
+     "XCALL",
+     "calls with an input of 8,000 large integers",
+     5.81
+    ],
+    [
+     "LT LE GT GE (K)",
+     "comparisons as values",
+     5.8
+    ],
+    [
+     "WRITE",
+     "a value of 65,536 characters to one key",
+     5.65
+    ],
+    [
+     "WRITE",
+     "one small value to one key, again and again",
+     5.61
+    ],
+    [
+     "FORRPREP",
+     "loops over an empty record",
+     5.4
+    ],
+    [
+     "JOIN",
+     "join of 1,000 one-character strings",
+     5.4
+    ],
+    [
+     "PATH",
+     "a maze of 512 x 256: a path of 65,000 waypoints, smoothed 64 ahead",
+     5.34
+    ],
+    [
+     "CONSUME",
+     "consume(thing, 1) of the last of 16 allowances of names of 256 characters",
+     5.32
+    ],
+    [
+     "JFV JTV CHKB",
+     "and / or as values",
+     5.16
+    ],
+    [
+     "PATH",
+     "the smallest call: from and to in one cell, the line first",
+     5.02
+    ],
+    [
+     "FORPREP FORLOOP",
+     "empty range loops of one turn",
+     4.85
+    ],
+    [
+     "NEG NOT",
+     "negation and not",
+     4.77
+    ],
+    [
+     "SETI",
+     "an element of a list",
+     4.7
+    ],
+    [
+     "SORT",
+     "1,500 strings of 506 characters sharing 500",
+     4.62
+    ],
+    [
+     "NUMBERS",
+     "numbers() of none",
+     4.58
+    ],
+    [
+     "COMPARE",
+     "two equal input strings of 500,000 characters",
+     4.47
+    ],
+    [
+     "FORLPREP FORLLOOP",
+     "a list loop with an empty body",
+     4.45
+    ],
+    [
+     "READ",
+     "a key of the host store, of 1,007 characters, 10,000 keys sharing 1,002",
+     4.28
+    ],
+    [
+     "SCAN",
+     "10,000 keys of 1,007 characters of the host store",
+     4.01
+    ],
+    [
+     "SCAN",
+     "10,000 keys of the host store, all deleted in the run",
+     3.95
+    ],
+    [
+     "input",
+     "nested empty lists and records",
+     3.95
+    ],
+    [
+     "JEQ JNE JEQK JNEK",
+     "conditions on two equal strings of 500,000 characters",
+     3.68
+    ],
+    [
+     "EQ NE",
+     "two equal input strings of 500,000 characters",
+     3.62
+    ],
+    [
+     "CALL RET",
+     "calls of a function with 16 parameters",
+     3.51
+    ],
+    [
+     "FORRPREP FORRLOOP",
+     "a loop over a record that grows while it runs",
+     3.21
+    ],
+    [
+     "XCALL",
+     "a callee of 64 patterns with placeholders under a caller of 64",
+     3.03
+    ],
+    [
+     "FORRPREP FORRLOOP",
+     "a loop over a record of 1,500 keys of 506 characters",
+     2.98
+    ],
+    [
+     "WRITE",
+     "a value of 8,000 large integers to one key",
+     2.91
+    ],
+    [
+     "MOVE",
+     "x = y",
+     2.9
+    ],
+    [
+     "SCAN",
+     "an empty prefix, the cheapest scan",
+     2.68
+    ],
+    [
+     "result",
+     "a string literal of 65,000 characters outside ASCII, with a budget of 1,000",
+     2.25
+    ],
+    [
+     "EQ NE",
+     "two equal input strings of 200,000 characters outside Latin-1",
+     2.23
+    ],
+    [
+     "DELETE",
+     "one key, again and again",
+     2.15
+    ],
+    [
+     "JOIN",
+     "join of 16 strings of 65,536 characters",
+     1.88
+    ],
+    [
+     "CONSUME",
+     "consume(thing, 1) of one allowance, the cheapest",
+     1.79
+    ],
+    [
+     "ALLOWANCE",
+     "allowance() with none given",
+     1.58
+    ],
+    [
+     "WRITE",
+     "new keys of 1,007 characters, each first in the overlay",
+     1.26
+    ],
+    [
+     "READ",
+     "a key that is not there, the cheapest read",
+     1.2
+    ],
+    [
+     "READ",
+     "a missing key of 1,007 characters, 2,000 keys sharing 1,002 written in the run",
+     1.11
+    ],
+    [
+     "DELETE",
+     "new keys of 1,007 characters, each first in the overlay",
+     1.1
+    ],
+    [
+     "XTRY",
+     "attempt of a program that writes 100 keys of 1,007 characters and faults",
+     0.91
+    ],
+    [
+     "JOIN",
+     "join of two strings outside Latin-1",
+     0.47
+    ],
+    [
+     "CALLER",
+     "caller() of 256 characters, again and again",
+     0.25
+    ],
+    [
+     "SLICE",
+     "slices of 60,000 characters",
+     0.25
+    ],
+    [
+     "SIGNER",
+     "signer() of 64 hex digits, again and again",
+     0.25
+    ],
+    [
+     "SIGNER",
+     "signer() of 256 characters, again and again",
+     0.16
+    ],
+    [
+     "CALLER",
+     "caller() in a callee: the name of 256 characters of the program that called it",
+     0.15
+    ]
+   ]
+  },
+  {
+   "engine": "js",
+   "ordinary": 12.722745883107233,
+   "kernelNs": 2.466273089056743,
+   "ordinaryRows": [
+    {
+     "id": "P1 craft",
+     "of": "ordinary",
+     "ns": 16.54003097920997,
+     "fuel": 418,
+     "ending": "ok"
+    },
+    {
+     "id": "P2 needs, 12 units",
+     "of": "ordinary",
+     "ns": 14.290696589057369,
+     "fuel": 1624,
+     "ending": "ok"
+    },
+    {
+     "id": "P2 needs, 1000 units",
+     "of": "ordinary",
+     "ns": 12.722745883107233,
+     "fuel": 121633,
+     "ending": "ok"
+    },
+    {
+     "id": "P3 path",
+     "of": "ordinary",
+     "ns": 2.019844588215685,
+     "fuel": 245383,
+     "ending": "ok"
+    },
+    {
+     "id": "P4 runaway",
+     "of": "ordinary",
+     "ns": 1.273629916666626,
+     "fuel": 2000000,
+     "ending": "out of fuel"
+    }
+   ],
+   "cases": 135,
+   "skipped": 0,
+   "worst": [
+    {
+     "id": "a literal key of 60,000 characters against a key of an input outside Latin-1",
+     "of": "HAS",
+     "ns": 53.174226249999265,
+     "fuel": 2000000,
+     "ending": "out of fuel",
+     "ratio": 4.1794614730615605
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     "of": "PATH",
+     "ns": 39.47890950000146,
+     "fuel": 2000000,
+     "ending": "out of fuel",
+     "ratio": 3.1030180012020847
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "WRITE",
+     "ns": 36.39908513256234,
+     "fuel": 1633570,
+     "ending": "ok",
+     "ratio": 2.8609457004789847
+    },
+    {
+     "id": "1,000 keys of 1,007 characters outside ASCII, then ok",
+     "of": "DELETE",
+     "ns": 34.87800366165212,
+     "fuel": 1627680,
+     "ending": "ok",
+     "ratio": 2.7413896325605136
+    },
+    {
+     "id": "the goal walled off: every cell of a window of 262,144 expanded, no tile present",
+     "of": "PATH",
+     "ns": 31.887736999999106,
+     "fuel": 2000000,
+     "ending": "out of fuel",
+     "ratio": 2.506356512420672
+    },
+    {
+     "id": "whole rows a key: 64 rows of 4,096 cells, 512 large integers a tile",
+     "of": "PATH",
+     "ns": 26.681293749999895,
+     "fuel": 2000000,
+     "ending": "out of fuel",
+     "ratio": 2.097133275720478
+    },
+    {
+     "id": "the goal walled off, every estimate weighed 0 (equal f everywhere: a search by cost alone)",
+     "of": "PATH",
+     "ns": 24.333096500000465,
+     "fuel": 2000000,
+     "ending": "out of fuel",
+     "ratio": 1.9125664163668477
+    },
+    {
+     "id": "a record of 2,000 keys sharing 20 characters",
+     "of": "READ",
+     "ns": 23.87525000000096,
+     "fuel": 2000000,
+     "ending": "out of fuel",
+     "ratio": 1.8765799631117044
+    },
+    {
+     "id": "a program that fails at once",
+     "of": "FAIL",
+     "ns": 22.930975180234903,
+     "fuel": 108,
+     "ending": "fault",
+     "ratio": 1.8023605431498682
+    },
+    {
+     "id": "new first fields of a record growing to 60,000",
+     "of": "SETI",
+     "ns": 18.973861749998832,
+     "fuel": 2000000,
+     "ending": "out of fuel",
+     "ratio": 1.4913338617563356
+    },
+    {
+     "id": "1,000,000 characters of escaped characters",
+     "of": "input",
+     "ns": 17.70393847957439,
+     "fuel": 498111,
+     "ending": "ok",
+     "ratio": 1.3915186738957814
+    },
+    {
+     "id": "one record of 30,000 keys sharing 20 characters",
+     "of": "input",
+     "ns": 17.57619640516811,
+     "fuel": 1344486,
+     "ending": "ok",
+     "ratio": 1.3814782254281364
+    }
+   ],
+   "cold": [
+    {
+     "id": "a program of 2,000 statements run once (each of 24 another program)",
+     "fuel": 6112,
+     "ns": 9398.7717741056,
+     "again": 52.79436627403572,
+     "ratio": 738.7376797790895
+    },
+    {
+     "id": "a program of 20 statements run once (each of 200 another program)",
+     "fuel": 172.66,
+     "ns": 3472.0083980074114,
+     "again": 21.55308120013927,
+     "ratio": 272.89772427329615
+    }
+   ],
+   "all": [
+    [
+     "HAS",
+     "a literal key of 60,000 characters against a key of an input outside Latin-1",
+     53.17
+    ],
+    [
+     "PATH",
+     "the goal walled off: every cell of a window of 262,144 expanded, every tile present",
+     39.48
+    ],
+    [
+     "WRITE",
+     "1,000 keys of 1,007 characters outside ASCII, then ok",
+     36.4
+    ],
+    [
+     "DELETE",
+     "1,000 keys of 1,007 characters outside ASCII, then ok",
+     34.88
+    ],
+    [
+     "PATH",
+     "the goal walled off: every cell of a window of 262,144 expanded, no tile present",
+     31.89
+    ],
+    [
+     "PATH",
+     "whole rows a key: 64 rows of 4,096 cells, 512 large integers a tile",
+     26.68
+    ],
+    [
+     "PATH",
+     "the goal walled off, every estimate weighed 0 (equal f everywhere: a search by cost alone)",
+     24.33
+    ],
+    [
+     "READ",
+     "a record of 2,000 keys sharing 20 characters",
+     23.88
+    ],
+    [
+     "FAIL",
+     "a program that fails at once",
+     22.93
+    ],
+    [
+     "SETI",
+     "new first fields of a record growing to 60,000",
+     18.97
+    ],
+    [
+     "input",
+     "1,000,000 characters of escaped characters",
+     17.7
+    ],
+    [
+     "input",
+     "one record of 30,000 keys sharing 20 characters",
+     17.58
+    ],
+    [
+     "PATH",
+     "an open field: a path of 511 waypoints, smoothed 64 ahead (every line clear)",
+     17.11
+    ],
+    [
+     "SORT",
+     "20,000 short strings",
+     15.15
+    ],
+    [
+     "READ",
+     "a value of 65,536 characters",
+     14.47
+    ],
+    [
+     "MERGE",
+     "a literal of 320 fields",
+     14.21
+    ],
+    [
+     "SCAN",
+     "scan(\"\") of a reach of * over 10,000 keys the host keeps (~) and 3 others",
+     14.19
+    ],
+    [
+     "result",
+     "a record key of 65,000 characters outside ASCII, with a budget of 120",
+     14.02
+    ],
+    [
+     "KEYS",
+     "keys of a record of 20,000 fields",
+     13.93
+    ],
+    [
+     "JOIN",
+     "join of 1,000 large integers",
+     13.52
+    ],
+    [
+     "input",
+     "records of 8 keys sharing 120 characters",
+     13.18
+    ],
+    [
+     "XCALL",
+     "calls returning a record of 2,700 keys",
+     13.15
+    ],
+    [
+     "result",
+     "a list of 50,000 times one record of one field",
+     13.12
+    ],
+    [
+     "PATH",
+     "the straight line across a window of 262,144, every tile present",
+     12.76
+    ],
+    [
+     "large function",
+     "a loop of 3,800 statements in one function (the largest a source holds)",
+     12.53
+    ],
+    [
+     "GETF",
+     "a field of a record of 60,000 short keys",
+     12.31
+    ],
+    [
+     "resolve",
+     "64 patterns and a party of 1,048,568 characters (longer than a key: left out), returning at once",
+     11.94
+    ],
+    [
+     "NUMBERS",
+     "numbers() of 16 numbers of names of 64 characters, large values",
+     11.92
+    ],
+    [
+     "SETF",
+     "a field set again in a record of 60,000 short keys",
+     11.76
+    ],
+    [
+     "input",
+     "1,000,000 characters of small integers",
+     11.72
+    ],
+    [
+     "large function",
+     "a loop of 1,300 comparisons and jumps in one function",
+     11.35
+    ],
+    [
+     "MOD MODK",
+     "large remainders",
+     11.35
+    ],
+    [
+     "XCALL",
+     "a chain of 200 programs, again and again",
+     11.28
+    ],
+    [
+     "PATH",
+     "a key a cell: a window of 64 x 64, every cell a store read",
+     11.24
+    ],
+    [
+     "SORT",
+     "100,000 large integers in reverse",
+     10.41
+    ],
+    [
+     "READ",
+     "a value of 8,000 large integers",
+     10.16
+    ],
+    [
+     "SCAN",
+     "scan(\"\") of one key at a time across 10,000 keys the host keeps",
+     10.08
+    ],
+    [
+     "result",
+     "a string of 170,000 characters written \\uXXXX",
+     9.84
+    ],
+    [
+     "READ",
+     "a key of 1,007 characters against 64 patterns of 1,000",
+     9.59
+    ],
+    [
+     "DIV DIVK",
+     "large quotients",
+     9.29
+    ],
+    [
+     "result",
+     "a list of 60,000 empty records",
+     9.1
+    ],
+    [
+     "GETI",
+     "a key of 506 characters in a record of 2 keys sharing 500",
+     9.03
+    ],
+    [
+     "SORT",
+     "100,000 integers already sorted",
+     8.99
+    ],
+    [
+     "WRITE",
+     "1,000 keys of 1,007 characters, then ok (the digest of the writes, applied to the store)",
+     8.93
+    ],
+    [
+     "resolve",
+     "a program of 64 patterns with placeholders, returning at once",
+     8.89
+    ],
+    [
+     "SETI",
+     "new first fields of 506 characters, 1,500 keys sharing 500",
+     8.83
+    ],
+    [
+     "XTRY",
+     "attempt of a program that returns at once",
+     8.3
+    ],
+    [
+     "XCALL",
+     "calls of a program that returns at once",
+     7.97
+    ],
+    [
+     "result",
+     "a list of 300,000 zeros",
+     7.84
+    ],
+    [
+     "PUSH",
+     "push until memory runs out",
+     7.75
+    ],
+    [
+     "resolve",
+     "calls of a program of 64 patterns, a party of 200,000 characters (left out)",
+     7.68
+    ],
+    [
+     "resolve",
+     "64 patterns filled with a party of 1,019 characters (each 1,024 once filled), returning at once",
+     7.04
+    ],
+    [
+     "GETI",
+     "a key of 506 characters in a record of 1,500 keys sharing 500",
+     6.92
+    ],
+    [
+     "LIST",
+     "list(100000, v)",
+     6.7
+    ],
+    [
+     "HAS",
+     "a missing key of 501 characters, 1,500 keys sharing 500",
+     6.68
+    ],
+    [
+     "GET",
+     "a key of 506 characters, 1,500 keys sharing 500",
+     6.56
+    ],
+    [
+     "resolve",
+     "calls of a program of 64 patterns filled with a party of 1,019 characters",
+     6.48
+    ],
+    [
+     "SCAN",
+     "pages of one key after a key of 1,007 characters",
+     6.05
+    ],
+    [
+     "changing kinds",
+     "one field read on records of 24 shapes in turn",
+     5.98
+    ],
+    [
+     "XCALL",
+     "calls with an input of 8,000 large integers",
+     5.86
+    ],
+    [
+     "SORT",
+     "500 strings of 1,000 characters outside Latin-1 sharing 990",
+     5.66
+    ],
+    [
+     "WRITE",
+     "a value of 65,536 characters to one key",
+     5.45
+    ],
+    [
+     "MERGE",
+     "a literal of 33 fields whose keys share 1,900 characters outside Latin-1",
+     5.35
+    ],
+    [
+     "JOIN",
+     "join of 1,000 one-character strings",
+     5.27
+    ],
+    [
+     "MERGE",
+     "a literal of 33 fields whose keys share 1,900 characters",
+     5.26
+    ],
+    [
+     "APPEND",
+     "a literal of 320 elements",
+     5.13
+    ],
+    [
+     "PATH",
+     "a maze of 512 x 256: a path of 65,000 waypoints, smoothed 64 ahead",
+     5.13
+    ],
+    [
+     "XCALL",
+     "a name of 256 characters that does not resolve, under attempt",
+     5.12
+    ],
+    [
+     "many functions",
+     "400 functions called in turn",
+     4.86
+    ],
+    [
+     "SORT",
+     "1,500 strings of 506 characters sharing 500",
+     4.55
+    ],
+    [
+     "COMPARE",
+     "two equal input strings of 500,000 characters",
+     4.51
+    ],
+    [
+     "input",
+     "nested empty lists and records",
+     4.46
+    ],
+    [
+     "WRITE",
+     "one small value to one key, again and again",
+     4.41
+    ],
+    [
+     "changing kinds",
+     "integers that cross 2^31 and 2^53 / 2 at every turn",
+     4.36
+    ],
+    [
+     "PATH",
+     "the largest question: every field, 16 values passed, nothing paid beyond the fixed price",
+     4.34
+    ],
+    [
+     "PATH",
+     "the smallest call: from and to in one cell, the line first",
+     4.2
+    ],
+    [
+     "JEQ JNE JEQK JNEK",
+     "conditions on two equal strings of 500,000 characters",
+     4.19
+    ],
+    [
+     "SCAN",
+     "10,000 keys of the host store, all deleted in the run",
+     4.11
+    ],
+    [
+     "EQ NE",
+     "two equal input strings of 500,000 characters",
+     4.08
+    ],
+    [
+     "READ",
+     "a key of the host store, of 1,007 characters, 10,000 keys sharing 1,002",
+     3.98
+    ],
+    [
+     "NUMBERS",
+     "numbers() of none",
+     3.96
+    ],
+    [
+     "SCAN",
+     "10,000 keys of 1,007 characters of the host store",
+     3.85
+    ],
+    [
+     "ALLOWANCE",
+     "16 allowances of names of 256 characters sharing 255, to the program asking, the thing not among them",
+     3.65
+    ],
+    [
+     "FORRPREP FORRLOOP",
+     "a loop over a record that grows while it runs",
+     3.58
+    ],
+    [
+     "FORLPREP FORLLOOP",
+     "a list loop with an empty body",
+     3.37
+    ],
+    [
+     "CONSUME",
+     "consume(thing, 1) of the last of 16 allowances of names of 256 characters",
+     3.34
+    ],
+    [
+     "FORRPREP FORRLOOP",
+     "a loop over a record of 1,500 keys of 506 characters",
+     3.31
+    ],
+    [
+     "XCALL",
+     "a callee of 64 patterns with placeholders under a caller of 64",
+     3.16
+    ],
+    [
+     "WRITE",
+     "a key of 1,007 characters against 32 write patterns of 1,000",
+     2.88
+    ],
+    [
+     "WRITE",
+     "a value of 8,000 large integers to one key",
+     2.8
+    ],
+    [
+     "GETI",
+     "an element of a list",
+     2.55
+    ],
+    [
+     "EQ NE",
+     "two equal input strings of 200,000 characters outside Latin-1",
+     2.34
+    ],
+    [
+     "FORRPREP",
+     "loops over an empty record",
+     2
+    ],
+    [
+     "result",
+     "a string literal of 65,000 characters outside ASCII, with a budget of 1,000",
+     1.85
+    ],
+    [
+     "CALL RET",
+     "recursion 200 deep, again and again",
+     1.74
+    ],
+    [
+     "FORPREP FORLOOP",
+     "a range loop with an empty body",
+     1.72
+    ],
+    [
+     "LENS",
+     "len of a string",
+     1.7
+    ],
+    [
+     "JOIN",
+     "join of 16 strings of 65,536 characters",
+     1.6
+    ],
+    [
+     "SCAN",
+     "an empty prefix, the cheapest scan",
+     1.5
+    ],
+    [
+     "ADD SUB",
+     "large integers (boxed by the host)",
+     1.47
+    ],
+    [
+     "MUL MULK",
+     "large products",
+     1.44
+    ],
+    [
+     "NEG NOT",
+     "negation and not",
+     1.36
+    ],
+    [
+     "DELETE",
+     "one key, again and again",
+     1.33
+    ],
+    [
+     "ADDK SUBK",
+     "large integers and a constant",
+     1.26
+    ],
+    [
+     "WRITE",
+     "new keys of 1,007 characters, each first in the overlay",
+     1.22
+    ],
+    [
+     "LIST",
+     "list(0, v)",
+     1.22
+    ],
+    [
+     "JLT JLE JGT JGE (K)",
+     "comparisons as conditions",
+     1.16
+    ],
+    [
+     "LEN",
+     "len of a list and a record",
+     1.15
+    ],
+    [
+     "SETI",
+     "an element of a list",
+     1.13
+    ],
+    [
+     "DELETE",
+     "new keys of 1,007 characters, each first in the overlay",
+     1.08
+    ],
+    [
+     "SLICE",
+     "slices of one character",
+     1.07
+    ],
+    [
+     "EQ NE EQK NEK",
+     "two equal strings of 63 characters (no extra fuel)",
+     1.06
+    ],
+    [
+     "READ",
+     "a missing key of 1,007 characters, 2,000 keys sharing 1,002 written in the run",
+     0.9
+    ],
+    [
+     "MIN MAX ABS",
+     "min, max, abs",
+     0.85
+    ],
+    [
+     "JMP JT JF",
+     "a boolean condition",
+     0.84
+    ],
+    [
+     "COMPARE",
+     "two equal strings of 31 characters (no extra fuel)",
+     0.77
+    ],
+    [
+     "MKREC",
+     "a literal of 32 fields",
+     0.75
+    ],
+    [
+     "XTRY",
+     "attempt of a program that writes 100 keys of 1,007 characters and faults",
+     0.74
+    ],
+    [
+     "CONSUME",
+     "consume(thing, 1) of one allowance, the cheapest",
+     0.74
+    ],
+    [
+     "READ",
+     "a key that is not there, the cheapest read",
+     0.65
+    ],
+    [
+     "MKLIST",
+     "a literal of 32 elements",
+     0.62
+    ],
+    [
+     "LT LE GT GE (K)",
+     "comparisons as values",
+     0.55
+    ],
+    [
+     "changing kinds",
+     "a variable that is an integer, a string, a list, a record, a boolean in turn",
+     0.52
+    ],
+    [
+     "JFV JTV CHKB",
+     "and / or as values",
+     0.46
+    ],
+    [
+     "JOIN",
+     "join of two strings outside Latin-1",
+     0.45
+    ],
+    [
+     "MOVE",
+     "x = y",
+     0.43
+    ],
+    [
+     "LOADK",
+     "x = a large constant",
+     0.38
+    ],
+    [
+     "SLICE",
+     "slices of 60,000 characters",
+     0.24
+    ],
+    [
+     "FORPREP FORLOOP",
+     "empty range loops of one turn",
+     0.24
+    ],
+    [
+     "CALL RET",
+     "calls of a function with 16 parameters",
+     0.22
+    ],
+    [
+     "ALLOWANCE",
+     "allowance() with none given",
+     0.13
+    ],
+    [
+     "SIGNER",
+     "signer() of 64 hex digits, again and again",
+     0.05
+    ],
+    [
+     "CALLER",
+     "caller() in a callee: the name of 256 characters of the program that called it",
+     0.03
+    ],
+    [
+     "CALLER",
+     "caller() of 256 characters, again and again",
+     0.02
+    ],
+    [
+     "SIGNER",
+     "signer() of 256 characters, again and again",
+     0.02
+    ]
+   ]
+  }
+ ]
+}

@@ -1,0 +1,40 @@
+
+Today: the test World, 192 units a side, one frame (cells of the walk grid: 384)
+| product | largest value | of 2^53 - 1 | |
+|---|---|---|---|
+| the square of a distance, d2 = dx*dx + dz*dz (game.era d2, fire, tickShots; isqrt of it) | 7,372,800,000,000 | 0.0818 % | fits |
+| a part's or station's box turned: (px - b.x) * cos, cos in 1/100,000,000 (game.era local, closest, inBox) | 384,000,000,000,000 | 4.2632 % | fits |
+| a line of fire stepped: (x2 - x1) * i, i up to the steps of the longest range (game.era rayBlocker) | 107,520,000 | 0.0000 % | fits |
+| a shot's step: vx * speed (game.era tickShots) | 49,920,000,000 | 0.0005 % | fits |
+| a walk's step: dx * step (game.era moveToward) | 9,600,000,000 | 0.0001 % | fits |
+| the path search's line of sight: bx * adz, each at most cells * unit (paths.js line; unit = a cell in the scale) | 3,686,400,000,000 | 0.0409 % | fits |
+| a path's cost: cells of the largest window * the diagonal * 1001 (f = 1000 g + 1001 h) | 742,196,885,061,632 | 8.2400 % | fits |
+
+The planet in ONE frame, a unit taken as a metre: 40,075,017 units round the equator
+| product | largest value | of 2^53 - 1 | |
+|---|---|---|---|
+| the square of a distance, d2 = dx*dx + dz*dz (game.era d2, fire, tickShots; isqrt of it) | 321,201,397,510,057,800,000,000 | 35,660,518 times | **OVERFLOWS (a fault in the box, never a wrong number)** |
+| a part's or station's box turned: (px - b.x) * cos, cos in 1/100,000,000 (game.era local, closest, inBox) | 80,150,034,000,000,000,000 | 8,898 times | **OVERFLOWS (a fault in the box, never a wrong number)** |
+| a line of fire stepped: (x2 - x1) * i, i up to the steps of the longest range (game.era rayBlocker) | 22,442,009,520,000 | 0.2491 % | fits |
+| a shot's step: vx * speed (game.era tickShots) | 10,419,504,420,000,000 | 1 times | **OVERFLOWS (a fault in the box, never a wrong number)** |
+| a walk's step: dx * step (game.era moveToward) | 2,003,750,850,000,000 | 22.2461 % | fits |
+| the path search's line of sight: bx * adz, each at most cells * unit (paths.js line; unit = a cell in the scale) | 160,600,698,755,028,900,000,000 | 17,830,259 times | **OVERFLOWS (a fault in the box, never a wrong number)** |
+| a path's cost: cells of the largest window * the diagonal * 1001 (f = 1000 g + 1001 h) | 742,196,885,061,632 | 8.2400 % | fits |
+
+A region of 72 units a side, positions local to it, its programs seeing the 8 neighbours in its frame (differences up to 144 units); its walk grid with a border zone of 26 units (the longest reach 13.6 and the path margin of 24 cells): 248 cells a side
+| product | largest value | of 2^53 - 1 | |
+|---|---|---|---|
+| the square of a distance, d2 = dx*dx + dz*dz (game.era d2, fire, tickShots; isqrt of it) | 4,147,200,000,000 | 0.0460 % | fits |
+| a part's or station's box turned: (px - b.x) * cos, cos in 1/100,000,000 (game.era local, closest, inBox) | 288,000,000,000,000 | 3.1974 % | fits |
+| a line of fire stepped: (x2 - x1) * i, i up to the steps of the longest range (game.era rayBlocker) | 80,640,000 | 0.0000 % | fits |
+| a shot's step: vx * speed (game.era tickShots) | 37,440,000,000 | 0.0004 % | fits |
+| a walk's step: dx * step (game.era moveToward) | 7,200,000,000 | 0.0000 % | fits |
+| the path search's line of sight: bx * adz, each at most cells * unit (paths.js line; unit = a cell in the scale) | 1,537,600,000,000 | 0.0170 % | fits |
+| a path's cost: cells of the largest window * the diagonal * 1001 (f = 1000 g + 1001 h) | 742,196,885,061,632 | 8.2400 % | fits |
+
+the region's walk grid: 248 x 248 = 61,504 cells; the box's path search takes at most 1,048,576 cells and 4,096 a side: fits
+
+the largest side of a region each limit allows (units): the square of a distance 3,355; the turned box 2,251; the path search's grid of 1,048,576 cells (square, 1,024 a side, less the border zone) 460
+so a region of up to 460 units a side keeps every product exact under Era version 3 as it is; the test World's cell of a land (36 units) fits 12 times in that side
+
+a name: face (6) + 18 levels of quarters (a face of 10,018,754 units halved 18 times reaches 39 units): 39 bits, one integer below 2^53; regions on the planet at that level: 412,316,860,416 (most of them never touched: sea, ice, and land nobody reached)

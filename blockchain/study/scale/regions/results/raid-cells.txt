@@ -1,0 +1,29 @@
+
+== raid-work, every land a region of its own (25), merged while they fight: THE SAME as one world (49,941 of 49,941 unit-ticks equal; kills (1) equal; ground equal)
+   merges and partings: 1; the largest group run as one: 2 lands' regions; a land's node runs on average 1.07 regions (1.00: its own alone; 25: the whole World)
+   crossed a border between groups: 0 units, 0 shots
+   tick 120: merge 14 + 13 (raid by land 14 on land 13)
+
+== guard-raid, every land a region of its own (25), merged while they fight: THE SAME as one world (27,950 of 27,950 unit-ticks equal; kills (4) equal; ground equal)
+   merges and partings: 2; the largest group run as one: 2 lands' regions; a land's node runs on average 1.03 regions (1.00: its own alone; 25: the whole World)
+   crossed a border between groups: 0 units, 0 shots
+   tick 0: merge 2 + 7 (raid by land 2 on land 7)
+   tick 153: part 2 + 7
+
+== ruin, every land a region of its own (25), merged while they fight: THE SAME as one world (50,400 of 50,400 unit-ticks equal; kills (0) equal; ground equal)
+   merges and partings: 1; the largest group run as one: 2 lands' regions; a land's node runs on average 1.08 regions (1.00: its own alone; 25: the whole World)
+   crossed a border between groups: 0 units, 0 shots
+   tick 10: merge 14 + 13 (attack by land 14 on land 13)
+
+== ballista, every land a region of its own (25), merged while they fight: THE SAME as one world (23,049 of 23,049 unit-ticks equal; kills (3) equal; ground equal)
+   merges and partings: 4; the largest group run as one: 2 lands' regions; a land's node runs on average 1.05 regions (1.00: its own alone; 25: the whole World)
+   crossed a border between groups: 3 units, 0 shots
+   tick 0: merge 7 + 6 (attack by land 7 on land 6)
+   tick 118: part 7 + 6
+   tick 200: merge 6 + 7 (attack by land 6 on land 7)
+   tick 294: part 6 + 7
+
+== dying, every land a region of its own (25), merged while they fight: THE SAME as one world (21,040 of 21,040 unit-ticks equal; kills (3) equal; ground equal)
+   merges and partings: 1; the largest group run as one: 2 lands' regions; a land's node runs on average 1.08 regions (1.00: its own alone; 25: the whole World)
+   crossed a border between groups: 0 units, 0 shots
+   tick 0: merge 16 + 17 (attack by land 16 on land 17)

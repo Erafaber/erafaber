@@ -1,0 +1,29 @@
+AMD Ryzen 9 5900X 12-Core Processor, 24 threads, linux 6.18.58.1-microsoft-standard-WSL2, Node v26.13.1, load 2.23 4.83 5.31
+
+1. the jump against JavaScript's own doubles: 3,000 cases (20,141,244 ticks of decay in all, 1,841 reaching 0), every result equal, bit for bit; a jump costs 2,762 fuel on average, its view's fixed cost included (293 ms)
+
+2. 4 lands of 10 idle settlers beside the game's own tick, 1,600 ticks: needs read from the lazy state at every 97th tick, 584 units compared while not yet in care, all equal to the tick's, bit for bit
+   the tick a unit first looks after a need: 24 of 40 units at the tick the lazy rule gave at setup, 16 after the 1,600 ticks in both, 0 otherwise; the lazy rule's first wake: tick 1201
+
+3. node v26.13.1: idle settlers, 10 ticks a block, 100 blocks (the median of 3 runs)
+| lands | units | the game's tick: fuel a block | ms a block | written a block (characters) | lazy: fuel a block asleep | ms a block asleep | written in 100 blocks | blocks asleep | the tick / lazy: fuel, ms |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 10 | 105,739 | 1.72 | 3,544 | 301 | 0.013 | 0 | 100 of 100 | 352 times, 129 times |
+| 4 | 40 | 377,353 | 5.53 | 13,933 | 316 | 0.014 | 0 | 100 of 100 | 1,195 times, 393 times |
+| 9 | 90 | 830,938 | 12.3 | 31,285 | 341 | 0.014 | 0 | 100 of 100 | 2,439 times, 897 times |
+
+3. chromium 159.0.8154.6: idle settlers, 10 ticks a block, 100 blocks (the median of 3 runs)
+| lands | units | the game's tick: fuel a block | ms a block | written a block (characters) | lazy: fuel a block asleep | ms a block asleep | written in 100 blocks | blocks asleep | the tick / lazy: fuel, ms |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 10 | 105,739 | 2.10 | 3,544 | 301 | 0.029 | 0 | 100 of 100 | 352 times, 72 times |
+| 4 | 40 | 377,353 | 5.50 | 13,933 | 316 | 0.016 | 0 | 100 of 100 | 1,195 times, 344 times |
+| 9 | 90 | 830,938 | 11.6 | 31,285 | 341 | 0.014 | 0 | 100 of 100 | 2,439 times, 829 times |
+
+3. firefox 155.0: idle settlers, 10 ticks a block, 100 blocks (the median of 3 runs)
+| lands | units | the game's tick: fuel a block | ms a block | written a block (characters) | lazy: fuel a block asleep | ms a block asleep | written in 100 blocks | blocks asleep | the tick / lazy: fuel, ms |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 10 | 105,739 | 3.00 | 3,544 | 301 | 0.050 | 0 | 100 of 100 | 352 times, 60 times |
+| 4 | 40 | 377,353 | 9.00 | 13,933 | 316 | 0.030 | 0 | 100 of 100 | 1,195 times, 300 times |
+| 9 | 90 | 830,938 | 20.0 | 31,285 | 341 | 0.040 | 0 | 100 of 100 | 2,439 times, 500 times |
+
+waking: the needs of a land's 10 settlers brought 900 ticks forward and each one's next care found: 42,645 fuel, 0.71 ms (Node)

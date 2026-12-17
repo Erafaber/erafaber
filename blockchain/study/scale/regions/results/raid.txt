@@ -1,0 +1,39 @@
+
+== raid-work: raiders of land 14 (cols 4) on land 13 (cols 2,3); three regions: cols 0,1 | cols 2,3 | cols 4
+-- handoff, the border in the middle of the wild strip: DIFFERS from one world
+   every unit after every tick: 49,322 of 49,941 unit-ticks equal, the first difference at tick 121; kills (1) DIFFER; the game's own kills (sim/) differ (one world against the game: equal); stock, parts and nodes at the end: differ in game/s/13, game/r/13
+   crossed a border: 6 units, 0 shots, 2,376 characters in all
+   fuel of 700 ticks: one world 102,216,228; the regions together 120,312,409; [cols 0,1] 64,849 a tick over 700 ticks (worst 65,252); [cols 2,3] 67,922 a tick over 700 ticks (worst 79,198); [cols 4] 39,104 a tick over 700 ticks (worst 47,029)
+   unit u794 (land 14, home cols 4, standing in cols 4) first differs at tick 121 in g, o, pq, rc, s: one world {"g":[1310001,1027950],"o":{"t":"attack","ti":"u578","tk":"unit","tp":13},"pq":true,"rc":11,"s":"walking"} / regions {"g":[],"o":{"t":"idle"},"pq":false,"rc":0,"s":"idle"}
+   unit u578 (land 13, home cols 2,3, standing in cols 2,3) first differs at tick 203 in hp, ri, rt: one world {"hp":[5066549580791808,47],"ri":"u794","rt":51} / regions {"hp":[8444249301319680,47],"ri":null,"rt":0}
+-- handoff, the border at the edge of the land after it: DIFFERS from one world
+   every unit after every tick: 49,322 of 49,941 unit-ticks equal, the first difference at tick 121; kills (1) DIFFER; the game's own kills (sim/) differ (one world against the game: equal); stock, parts and nodes at the end: differ in game/s/13, game/r/13
+   crossed a border: 6 units, 0 shots, 2,376 characters in all
+   fuel of 700 ticks: one world 102,216,228; the regions together 120,317,169; [cols 0,1] 64,849 a tick over 700 ticks (worst 65,252); [cols 2,3] 68,264 a tick over 700 ticks (worst 79,198); [cols 4] 38,769 a tick over 700 ticks (worst 47,029)
+   unit u794 (land 14, home cols 4, standing in cols 4) first differs at tick 121 in g, o, pq, rc, s: one world {"g":[1310001,1027950],"o":{"t":"attack","ti":"u578","tk":"unit","tp":13},"pq":true,"rc":11,"s":"walking"} / regions {"g":[],"o":{"t":"idle"},"pq":false,"rc":0,"s":"idle"}
+   unit u578 (land 13, home cols 2,3, standing in cols 2,3) first differs at tick 203 in hp, ri, rt: one world {"hp":[5066549580791808,47],"ri":"u794","rt":51} / regions {"hp":[8444249301319680,47],"ri":null,"rt":0}
+-- merge, the border in the middle of the wild strip: THE SAME as one world
+   every unit after every tick: 49,941 of 49,941 unit-ticks equal; kills (1) equal; the game's own kills (sim/) equal (one world against the game: equal); stock, parts and nodes at the end: equal for all 25 plots
+   crossed a border: 0 units, 0 shots, 0 characters in all; tick 120: merge cols 4 + cols 2,3 (raid by land 14 on land 13)
+   fuel of 700 ticks: one world 102,216,228; the regions together 112,668,421; [cols 0,1] 64,849 a tick over 700 ticks (worst 65,252); [cols 2,3] 65,964 a tick over 120 ticks (worst 79,198); [cols 4] 39,486 a tick over 120 ticks (worst 39,489); [cols 2,3 + cols 4] 94,173 a tick over 580 ticks (worst 109,226)
+
+== guard-raid: raiders of land 2 (rows 0) on land 7 (rows 1,2); three regions: rows 0 | rows 1,2 | rows 3,4
+-- handoff, the border in the middle of the wild strip: THE SAME as one world
+   every unit after every tick: 27,950 of 27,950 unit-ticks equal; kills (4) equal; the game's own kills (sim/) equal (one world against the game: equal); stock, parts and nodes at the end: equal for all 25 plots
+   crossed a border: 3 units, 0 shots, 1,243 characters in all
+   fuel of 400 ticks: one world 57,586,014; the regions together 66,585,750; [rows 0] 35,364 a tick over 400 ticks (worst 86,963); [rows 1,2] 66,257 a tick over 400 ticks (worst 86,300); [rows 3,4] 64,844 a tick over 400 ticks (worst 64,845)
+-- handoff, the border at the edge of the land after it: DIFFERS from one world
+   every unit after every tick: 26,809 of 27,950 unit-ticks equal, the first difference at tick 49; kills (4) DIFFER; the game's own kills (sim/) differ (one world against the game: equal); stock, parts and nodes at the end: equal for all 25 plots
+   crossed a border: 3 units, 0 shots, 1,243 characters in all
+   fuel of 400 ticks: one world 57,586,014; the regions together 66,363,962; [rows 0] 35,692 a tick over 400 ticks (worst 86,963); [rows 1,2] 65,374 a tick over 400 ticks (worst 81,099); [rows 3,4] 64,844 a tick over 400 ticks (worst 64,845)
+   unit u525 (land 7, home rows 1,2, standing in rows 1,2) first differs at tick 49 in cd, s: one world {"cd":11,"s":"fighting"} / regions {"cd":0,"s":"guarding"}
+   unit u526 (land 7, home rows 1,2, standing in rows 1,2) first differs at tick 51 in cd, s: one world {"cd":11,"s":"fighting"} / regions {"cd":0,"s":"guarding"}
+   unit u742 (land 2, home rows 0, standing in rows 0) first differs at tick 52 in hp, ri, rt: one world {"hp":[6473924464345088,47],"ri":"u525","rt":51} / regions {"hp":[8444249301319680,47],"ri":null,"rt":0}
+   unit u524 (land 7, home rows 1,2, standing in rows 1,2) first differs at tick 52 in cd, s: one world {"cd":11,"s":"fighting"} / regions {"cd":0,"s":"guarding"}
+   ... and 3 more units
+-- merge, the border in the middle of the wild strip: THE SAME as one world
+   every unit after every tick: 27,950 of 27,950 unit-ticks equal; kills (4) equal; the game's own kills (sim/) equal (one world against the game: equal); stock, parts and nodes at the end: equal for all 25 plots
+   crossed a border: 0 units, 0 shots, 0 characters in all; tick 0: merge rows 0 + rows 1,2 (raid by land 2 on land 7); tick 153: part rows 0 + rows 1,2
+   fuel of 400 ticks: one world 57,586,014; the regions together 64,638,436; [rows 3,4] 64,844 a tick over 400 ticks (worst 64,845); [rows 0 + rows 1,2] 94,163 a tick over 153 ticks (worst 147,258); [rows 0] 34,333 a tick over 247 ticks (worst 34,333); [rows 1,2] 64,023 a tick over 247 ticks (worst 64,132)
+
+(33172 ms)

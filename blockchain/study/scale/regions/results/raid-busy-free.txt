@@ -1,0 +1,17 @@
+
+== busy, every land a region of its own (25), merged while they fight: THE SAME as one world (19,600 of 19,600 unit-ticks equal; kills (22) equal; ground equal)
+   merges and partings: 18; the largest group run as one: 5 lands' regions; a land's node runs on average 3.31 regions (1.00: its own alone; 25: the whole World)
+   crossed a border between groups: 0 units, 0 shots
+   tick 0: merge 0 + 1 (raid by land 0 on land 1)
+   tick 0: merge 2 + 3 (attack by land 2 on land 3)
+   tick 0: merge 4 + 2 + 3 (raid by land 4 on land 3)
+   tick 0: merge 6 + 7 (attack by land 6 on land 7)
+   tick 0: merge 8 + 9 (raid by land 8 on land 9)
+   tick 0: merge 10 + 11 (attack by land 10 on land 11)
+   tick 0: merge 14 + 13 (attack by land 14 on land 13)
+   tick 0: merge 16 + 17 (raid by land 16 on land 17)
+   tick 0: merge 18 + 19 (attack by land 18 on land 19)
+   tick 0: merge 20 + 21 (raid by land 20 on land 21)
+   tick 0: merge 22 + 23 (attack by land 22 on land 23)
+   tick 0: merge 24 + 22 + 23 (raid by land 24 on land 23)
+   ... 6 more
