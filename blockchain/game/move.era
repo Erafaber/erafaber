@@ -1,9 +1,10 @@
 // move: the move order of Erafaber's game written as an event (blockchain/game/MEASURE.md, "Movement as an event"),
 // beside game.era and on its walk grid. A unit keeps where it left from, its path, the tick it left and the tick it
 // arrives; nothing is done for it at the ticks between. It costs fuel when it is ordered (its path, planned by
-// game.era's view route, the box's path search since Era version 3), when it arrives (the rule at every block finds it in move/a/<tick>) and when something asks
-// where it is (the view where). Same scale as game.era. Keys: move/cfg {n: ticks a block}, move/t the tick of the
-// last block, move/u/<plot> its units, move/a/<1,000,000,000,000 + tick> the units arriving at that tick.
+// game.era's chain.region route, the box's path search since Era version 3), when it arrives (the rule at every block
+// finds it in move/a/<tick>) and when something asks where it is (the view where). Same scale as game.era; positions in
+// the frame of the unit's land's region. Keys: move/cfg {n: ticks a block}, move/t the tick of the last block,
+// move/u/<plot> its units, move/a/<1,000,000,000,000 + tick> the units arriving at that tick.
 
 fn akey(t) { return join(["move/a/", 1000000000000 + t], ""); }
 fn ukey(p) { return join(["move/u/", p], ""); }
@@ -40,20 +41,28 @@ fn isqrt(n) {
   return x;
 }
 
-// the units of the game's world (game/u) taken into the event form, once
+// the units of the game's world (game/<plot>/u/<id>, each in its region's frame) taken into the event form, once
 entry fn setup(x) {
   if read("move/cfg") != null { fail("set up already"); }
   write("move/cfg", x.n);
   write("move/t", x.tick);
-  let lands = read("game/lands");
-  for p in range(0, len(lands.o)) {
-    if lands.o[p] != "" {
+  let R = read("game/num").world.plots;
+  for p in range(0, R) {
+    if read(join(["game/", p, "/f"], "")).o != "" {
       let us = [];
-      for u in read(join(["game/u/", p], "")) { push(us, {id: u.id, k: u.k, p: p, pts: [], t0: x.tick, ta: x.tick, x: u.x, z: u.z}); }
+      for k in scan(join(["game/", p, "/u/"], ""), null, 65536) { let u = read(k); push(us, {id: u.id, k: u.k, p: p, pts: [], t0: x.tick, ta: x.tick, x: u.x, z: u.z}); }
       write(ukey(p), us);
     }
   }
   return 0;
+}
+// the input of chain.region's route for land p's region: every region named, as its reach names them
+fn routeIn(R, p, fx, fz, tx, tz) {
+  let rs = [];
+  let x = {fx: fx, fz: fz, p: p, r: p, tx: tx, tz: tz};
+  for i in range(0, R) { push(rs, i); x[join(["g", i], "")] = join([i], ""); }
+  x.rs = rs;
+  return x;
 }
 
 // the rule at every block: the ticks of the block, and the units arriving in them
@@ -91,13 +100,15 @@ fn main(x) {
   return arrived;
 }
 
-// a land's move order: {plot, units: [id], x, z}; each unit leaves from where it is at the tick of the last block
+// a land's move order: {plot, units: [id], x, z} (the point in the land's region's frame); each unit leaves from where
+// it is at the tick of the last block
 entry fn order(x) {
-  let lands = read("game/lands");
-  let p = x.plot;
-  if p < 0 or p >= len(lands.o) or lands.o[p] == "" or caller() != lands.o[p] { fail("a unit obeys only its own land"); }
-  let now = read("move/t");
   let num = read("game/num");
+  let p = x.plot;
+  if p < 0 or p >= num.world.plots { fail("a unit obeys only its own land"); }
+  let o = read(join(["game/", p, "/f"], "")).o;
+  if o == "" or caller() != o { fail("a unit obeys only its own land"); }
+  let now = read("move/t");
   let us = read(ukey(p));
   let v = [0, 0];
   let byTick = {};
@@ -110,7 +121,7 @@ entry fn order(x) {
     let step = num.units[u.k].step;
     if step > 0 {
       at(u, now, step, v);
-      let r = call("chain.game:route", {fx: v[0], fz: v[1], p: p, tx: x.x, tz: x.z});
+      let r = call("chain.region:route", routeIn(num.world.plots, p, v[0], v[1], x.x, x.z));
       let total = 0;
       let px = v[0];
       let pz = v[1];

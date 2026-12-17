@@ -1,17 +1,32 @@
 // The recorded battle of delivery `chain-game-move` (blockchain/game/README.md, "On the chain") on a chain of two nodes,
-// shared by scenarios/chain-game.mjs (Node) and lib/chain-game-worker.mjs (a worker of Chromium and of Firefox): a
-// genesis of chain version 2 whose seed is game.era and that names the game's fuel (chain-game.js GAME_FUEL), the
-// setup in block 1, the rule that runs at every block put in force by a vote of all, then the fixture's orders, each
-// signed by its land's key, and a block a tick. Imports nothing: the modules are passed in (Node's files or the
-// served /game/ and /src/), so the same code runs in every engine.
+// shared by scenarios/chain-game.mjs (Node) and lib/chain-game-worker.mjs (a worker of Chromium): a genesis of chain
+// version 4 whose seeds are game.era's three programs and that names the game's fuel (chain-game.js GAME_FUEL), the
+// setup in block 1 (since delivery chain-game-regions three steps: the World's own, a region at a time, the seal), the
+// rule that runs at every block put in force by a vote of all, then the fixture's orders, each signed by its land's key,
+// and a block a tick. Imports nothing: the modules are passed in (Node's files or the served /game/ and /src/), so the
+// same code runs in every engine. The state is read through GameChain.reader() (load.js GameReader: the regions' keys,
+// in world coordinates), one snapshot of the node's pairs a read (`readerOf`).
 //
-//   battleProbe({GameChain, ed25519, hash, game, setup, battle}) -> what the scenario compares (see the return)
+//   battleProbe({GameChain, GameReader, ed25519, hash, game, setup, battle, lands}) -> what the scenario compares
 //   battle: {ticks, orders: [{tick, plot, units, order}], snaps: [[tick, [ids alive]]], author, voter, foreign}
 
 /** The seed of land p's key in the battle (fixed test keys). */
 export const landSeed = (p) => 'erafaber verify chain-game land ' + p;
 
-export async function battleProbe({ GameChain, ed25519, hash, game, setup, battle, lands }) {
+/** A GameReader of a chain node whose pairs are taken once (a node's pairs() is its whole snapshot, parsed). */
+export function readerOf(GameReader, node, parse) {
+  let ps = null;
+  return new GameReader((k) => node.read(k), () => (ps || (ps = parse(node.snapshotText()).pairs)));
+}
+
+/** Every region's digest (from its keys alone) and the World's, of a reader. */
+export function digestsOf(rd) {
+  const regions = [];
+  for (let r = 0; r < rd.num.world.plots; r++) regions.push(rd.regionDigest(r));
+  return { regions, world: rd.worldDigest() };
+}
+
+export async function battleProbe({ GameChain, GameReader, parseCanon, ed25519, hash, game, setup, battle, lands }) {
   const t0 = performance.now();
   const keys = new Map();
   for (const p of lands) keys.set(p, await ed25519.signer(hash(landSeed(p))));
@@ -32,7 +47,7 @@ export async function battleProbe({ GameChain, ed25519, hash, game, setup, battl
   const snapTicks = new Set(battle.snaps.map(([t]) => t));
   const alive = () => {
     const out = [];
-    for (let p = 0; p < 25; p++) { const us = c.a.read('game/u/' + p); if (us) for (const u of JSON.parse(us)) out.push(u.id); }
+    for (const u of readerOf(GameReader, c.nodes[0], parseCanon).units().values()) if (u.hp[0] > 0) out.push(u.id);
     return out.sort();
   };
   if (snapTicks.has(0)) aliveAt.push([0, alive()]);
@@ -51,20 +66,23 @@ export async function battleProbe({ GameChain, ed25519, hash, game, setup, battl
   const loopMs = performance.now() - tLoop;
   for (const b of [b1, b2, b3]) if (!b.agree) disagree++;
   const heads = blocks.map((b) => b.head.hash + ':' + b.head.state).join('\n');
+  // the regions' digests of the author's node and of the checker's, each from the node's own pairs
+  const authorDigests = digestsOf(readerOf(GameReader, c.nodes[0], parseCanon));
+  const checkerDigests = digestsOf(readerOf(GameReader, c.nodes[1], parseCanon));
   return {
     ownersMatch,
-    genesis: { chain: c.genesis.chain, era: c.genesis.era },   // delivery chain-box-paths: chain version 3, Era version 3
-    head: c.a.head,
+    genesis: { chain: c.genesis.chain, era: c.genesis.era },
+    head: c.nodes[0].head,
     checkerHead: c.nodes[1].head,
     headsHash: hash(heads),
     blocks: blocks.length,
     disagree,
-    setupReceipt: [b1.receipts[0].ending, b1.receipts[0].reason],
+    setupReceipts: b1.receipts.map((x) => [x.ending, x.reason]),
     tick0Receipts: b3.receipts.map((x) => [x.ending, x.reason]),
     rulesBeforeForce: [b1.rules.length, b2.rules.length, b3.rules.length],
     rulesPerBlock, fuel, endings, refusedOrders,
-    cfgTick: JSON.parse(c.a.read('game/cfg')).t,
-    aliveAt,
+    progress: readerOf(GameReader, c.nodes[0], parseCanon).progress(),
+    aliveAt, authorDigests, checkerDigests,
     ms: Math.round(performance.now() - t0),
     msPerBlock: loopMs / Math.max(1, battle.ticks),
   };

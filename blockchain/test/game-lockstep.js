@@ -45,12 +45,16 @@ const nearThreshold = (gx, gz, pts) => pts.some((p) => { const d = Math.hypot(gx
  * → {parted: [[tick, land, cause, what differed]], ticks, fuel: [a run's fuel], counted, worst, kills, states, cares,
  *    crafts: {ok, refused}, orders: {ok, refused}, compared: unit-ticks compared}
  */
-export function lockstep(name, { game, share = GAME_SHARE, fail = (m) => { throw new Error(m); } } = {}) {
+export function lockstep(name, { game, share = GAME_SHARE, one = false, fail = (m) => { throw new Error(m); } } = {}) {
   const s = situation(name), W = s.world;
   const g = new GameWorld({ game, share });
-  const su = g.setup(setupOf(W, s.owners, 1, share, { work: true }));
+  // one: the whole World run as one group (its limit of path searches a tick the World's, as the game's): for the
+  // situations where more than 16 units of the World ask for a path in one tick (game-regions.test.js shows the regions
+  // give the one group's results with that limit lifted on both sides)
+  const num = one ? { ...NUM, region: { ...NUM.region, one: true } } : NUM;
+  const su = g.setup({ ...setupOf(W, s.owners, 1, share, { work: true }), num });
   if (su.ending !== 0) fail(`${name}: the setup ended ${su.ending}: ${su.text}`);
-  const out = { parted: [], ticks: s.ticks, fuel: [], counted: [], worst: 0, kills: [], states: new Set(), cares: new Set(), crafts: { ok: 0, refused: 0 }, orders: { ok: 0, refused: 0 }, compared: 0 };
+  const out = { parted: [], ticks: s.ticks, fuel: [], counted: [], worst: 0, kills: [], states: new Set(), cares: new Set(), crafts: { ok: 0, refused: 0 }, orders: { ok: 0, refused: 0 }, compared: 0, groups: 0 };
   const parted = new Set();
   let gameKills = [];
   const plotOf = new Map([...W.units.values()].map((u) => [u.id, u.plotId]));
@@ -62,10 +66,13 @@ export function lockstep(name, { game, share = GAME_SHARE, fail = (m) => { throw
       W.tick(1);
       const r = g.tick(t);
       if (r.ending !== 0) fail(`${name} tick ${t}: the run ended ${r.ending}: ${r.text} (line ${r.line})`);
-      if (!(r.fuel <= r.result.f && r.result.f <= share)) fail(`${name} tick ${t}: ${r.fuel} fuel, counted ${r.result.f}, share ${share}`);
+      // every group's run within its count and its share (k shares of a region), no read outside its group
+      for (const x of r.runs) if (!(x.fuel <= x.f && x.f <= x.share)) fail(`${name} tick ${t}: a run of ${x.rs}: ${x.fuel} fuel, counted ${x.f}, share ${x.share}`);
+      if (r.result.miss !== 0) fail(`${name} tick ${t}: a run read outside its group`);
       if (r.result.ok !== 1) fail(`${name} tick ${t}: the run ended ${r.result.ok} ticks`);
       out.fuel.push(r.fuel);
-      out.counted.push(r.result.f);
+      out.counted.push(r.runs.reduce((n, x) => n + x.f, 0));
+      out.groups = Math.max(out.groups, ...r.runs.map((x) => x.rs.length));
       eraKills = r.result.ev.filter((e) => e[0] === 'kill').map((e) => [e[1], e[2], e[3] ?? null]);
       for (const k of gameKills) out.kills.push([t, ...k]);
     }
@@ -109,11 +116,11 @@ export function lockstep(name, { game, share = GAME_SHARE, fail = (m) => { throw
         now.set(u.id, { gx, gz, ex: e.x, ez: e.z, pts: targetsOf(W, u), path: pathDiff && goalSame });
       }
       const player = [...W.players.values()].find((x) => x.plotId === p);
-      const er = g.read('game/s/' + p), es = er.s;
+      const er = g.stock(p), es = er.s;
       if (!same(clean(es), clean(player.stock))) diffs.push(['stock', es, clean(player.stock)]);
       // the storage: the game's storageCap of the land's stations as they are now (a crate destroyed lowers it)
       if (er.c !== storageCap(W.plots[p].stations)) diffs.push(['storage', er.c, storageCap(W.plots[p].stations)]);
-      const est = g.read('game/b/' + p).st.map((x) => x.id).sort(), gst = W.plots[p].stations.map((x) => x.id).sort();
+      const est = g.stations(p).map((x) => x.id).sort(), gst = W.plots[p].stations.map((x) => x.id).sort();
       if (!same(est, gst)) diffs.push(['stations', est, gst]);
       if (diffs.length) {
         // the cause, for every unit that differs: its path (planned at the start of a tick and walked in it: the
@@ -135,14 +142,14 @@ export function lockstep(name, { game, share = GAME_SHARE, fail = (m) => { throw
     }
     // the nodes of every land not parted and of the wild, and the loot while no land has parted
     const era = new Map();
-    for (let k = 0; k < 25; k++) for (const n of g.read('game/r/' + k)) era.set(n.i, n.a === 0 && n.rg > 0 && t >= n.rg ? n.m : n.a);
+    for (const n of g.nodes()) era.set(n.i, n.a === 0 && n.rg > 0 && t >= n.rg ? n.m : n.a);
     for (const n of W.nodes.values()) {
       if (n.plotId !== null && parted.has(n.plotId)) continue;
       if (n.plotId === null && parted.size) continue;
       if (era.get(n.id) !== n.amount) fail(`${name} tick ${t}: node ${n.id} (plot ${n.plotId}) holds ${era.get(n.id)}, the game ${n.amount}`);
     }
     if (!parted.size) {
-      const el = g.read('game/loot'), gl = W.loot;
+      const el = g.loot(), gl = W.loot;
       if (el.length !== gl.length || el.some((l, i) => !same(clean(l.i), clean(gl[i].items)) || Math.hypot(l.x - sx(gl[i].x), l.z - sx(gl[i].z)) > POSITION_ERROR)) fail(`${name} tick ${t}: the loot differs: ${JSON.stringify(el)} / ${JSON.stringify(gl.map((l) => [l.x, l.z, l.items]))}`);
     }
     prev = now;

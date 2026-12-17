@@ -1181,3 +1181,32 @@ first entry. The test World keeps this fault until then.
   UPGRADE.fuel`, 50,000): a version 4 program can branch on `fuel()`, so it can match the old version on every case at
   that budget and behave otherwise on another. Validators still read the source. Fix: say so in CONTRACT.md ("A new
   version") and CHAIN.md, or run each case of a version 4 program on a second budget in `sameCheck` and require the same.
+
+## From the verifiers of chain-game-regions (2026-12-17)
+
+- **The ceiling bounds what orders join, not every group** (`blockchain/game/game.era` `groups`, `fits`): what a tick joins
+  by itself (search windows, chases, shots) is unbounded (busy reaches 25 regions), and a waiting order is released once
+  the tick's own joins already hold its target region (it then adds none: a probe released land 8's raid and made a group
+  of 12). Fix: row 17 as planned, or state the narrower scope of row 9 in CONTRACT.md.
+- **Nothing bounds how long an order waits, and the first land is served first** (`game.era` `fits`, `groups`): a land
+  dodges the ceiling by walking first with a plain move and ordering the raid once joined; a land that parks units in 8
+  other regions keeps its group at 9, and every outsider's order that would join it waits with no time bound; release goes
+  by region number. Fix: decide in row 17; until then say so in NOTES.md, and release waiting orders oldest first (the
+  tick they were given).
+- **`chain:measure -- --quick` starts with a stale header** (`blockchain/game/measure.mjs` line 331): "a block 20,000,000
+  fuel, the rules 4,000,000, a rule's share 500,000" (the chain's defaults) above tables of regions-mode runs on their own
+  shares (5,565,772 a block of 10 ticks). Fix: print the share the run uses and that fuel is per block of runs, or drop
+  the line.
+- **Comparisons with the game left by the path limit are thinner than before** (`blockchain/test/game.test.js`,
+  `game-regions.test.js`): no test ties busy or start to the game's fixtures (as one group they give 0 of 841 and 0 of 936
+  differing unit-snaps), start by region is not shown equal to the one group with the limit lifted (21,600 unit-ticks,
+  6 s), long's equivalence by region is not shown. Fix: add both probes as tests within the suite's time allowance, and
+  say in NOTES.md that long by region is not shown.
+- **A wild node's surroundings are joined assuming one item a unit a tick** (`game.era` `needsOf`, `nd.a <= len(w.all)`):
+  `tickGather` takes two when the land's tool tier rises between ticks (craft is immediate), so a node at U + 1 can run
+  out mid-tick with its neighbours not joined (read end to end, not reproduced). Fix: bound by the most a unit can take in
+  a tick from hv.iv and hv.inc, or always join the nodes around a wild node being harvested.
+- **A group of every region may need more than its share** (`game.era` `seal`, `num.region.cap` 8,000,000): the craft
+  world's floors together are 9,493,016, so if every region joins (busy reached 25), the group's share cannot hold one
+  item of each and that group cannot end a tick. Setup does not refuse it (a check refused the craft world). Fix: bound
+  the size of a group (row 17), or run a group too large for its share region by region within the tick.

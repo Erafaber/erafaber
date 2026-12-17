@@ -9,7 +9,8 @@ You are a verifier. Do NOT edit project files; only report.
 
 1. Do not run the full suites: the session that launched the workflow runs them once, after. Run one scenario
    (`npm run verify -- --only NAME`) only to confirm something you saw while playing. Never run
-   the full `blockchain/game/measure.mjs` or `engines.mjs`: take their numbers from the builder's
+   the full `blockchain/game/measure.mjs`, `measure-regions.mjs` (84 s, its `--out`
+   `regions.json` since `chain-game-regions`) or `engines.mjs`: take their numbers from the builder's
    report (`chain-box-paths`: a 128 s `measure.mjs` repeated the builder's 124 s #225, the third
    delivery in a row with this repeat; since `chain-game-work` the full run takes 456 s, so a
    repeat costs 7.6 min). `measure.mjs --quick` (about 1 s) is allowed as a probe.

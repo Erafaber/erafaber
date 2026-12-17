@@ -14,6 +14,7 @@
     "chain:agent": "node blockchain/agent/index.js",
     "chain:demo": "node blockchain/agent/demo.js",
     "chain:measure": "node blockchain/game/measure.mjs",
+    "chain:measure-regions": "node blockchain/game/measure-regions.mjs",
     "test:all": "npm test && npm run test:chain && npm run test:real",
     "verify": "node scripts/verify/run.mjs",
     "build:site": "node scripts/build-site.mjs",

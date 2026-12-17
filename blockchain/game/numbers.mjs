@@ -36,7 +36,26 @@ export const SCALE = Object.freeze({ pos: 10000, hp: 1000, trig: 100000000, cost
  * game.test.js checks that the count is above the fuel every run spends, and that no order makes a run end out of
  * fuel.
  */
-export const ERA = Object.freeze({ tile: 48, perInt: 8, margin: 24, cap: 4000, pathPart: 80, pathMin: 20, searchFuel: 2000, callFuel: 400, freeFuel: 60, keep: 16 });
+export const ERA = Object.freeze({ tile: 24, perInt: 8, margin: 24, cap: 4000, pathPart: 80, pathMin: 20, searchFuel: 2000, callFuel: 400, freeFuel: 60, keep: 16 });
+/**
+ * The World by region (delivery chain-game-regions, README.md "Regions"), the chain's own numbers: `ceiling` the most
+ * regions (lands) one group may join by an order (an order that would pass it waits; the study's margin holds about
+ * 9 lands of 10 in one run, blockchain/study/scale/regions/REPORT.md "3"); `slack` the cells a search's start or goal
+ * may move to the nearest free cell beyond its window; `res` the fuel the rule keeps back around each call of a group's
+ * tick on one chain; `mem` the memory the rule's one run there gives its calls of a group's tick, by stated bounds of a
+ * call (`memFix` and, for each region of the group, `memReg` and `memUnit` a unit; measured 148,434 for a region with
+ * nothing to tick, 187,706 with 3 settlers, 1,768,574 for the 25 regions of 72 units, MEASURE.md "Regions"): a run's
+ * memory is its calls' together, 33,554,432 at the most, and the rest is left to what grows with the fuel spent (tiles,
+ * a search's rows, the largest window of its searches). `cap` the most fuel a group's share is (k shares of a region
+ * for a group of k, at most cap: below the box's 10,000,000 of a call and the test chain's rule share, whose run begins
+ * a group only when its fuel left holds the group's whole share, so that a block holds several ticks of the World as
+ * one group, game-work.test.js) and `grid` the memory a group's searches may take for their copied windows (busy's
+ * copies need more than 2,000,000 to keep its reference): both the same on a node and on one chain, so that a group's
+ * tick is a function of its regions' keys and these numbers alone; the rule begins a group only when the memory left
+ * holds its stated bound and `grid` whole (mem 14,000,000, up from 10,000,000, so that a block still holds 3 ticks of
+ * the World as one group). The radii of the joining come from the game's numbers.
+ */
+export const REGION = Object.freeze({ ceiling: 9, slack: 8, res: 20000, mem: 14000000, memFix: 150000, memReg: 60000, memUnit: 20000, memRow: 800, memTile: 500, cap: 8000000, grid: 4000000 });
 /**
  * The stated bounds of the fuel of a run's work outside the path searches (game.era, "the fuel of a run"): run and
  * save the fixed work of a run and of its writing back; plot a land's units read and written; unit, unitW a unit
@@ -61,15 +80,22 @@ export const ERA = Object.freeze({ tile: 48, perInt: 8, margin: 24, cap: 4000, p
  * an item; loot, ltS a pick of loot and a heap looked at; lt, ltI the loot read: fixed, a heap; ltW, ltWI written;
  * drop a heap dropped at a death; leave a unit getting up from a bed (its nearest free point); wt, wtI the sources
  * of water read: fixed, a source.
+ * By region (chain-game-regions): a unit, a shot, a heap, a node, a station is a key of its own, so each is read and
+ * written with a key's access; grp, grpW a region of a group read (its frame, its progress, its keys scanned) and
+ * written back (its progress, its summary); nds what a unit or a shot needs next worked out; cpy a row of a search grid
+ * copied from the frames (a write and its delete) and cpyT a tile of it (read from its frame, copied into the row;
+ * measured at most 692 of 1,000 of cpy 800 and cpyT 600 a copy in busy, 506 in guard-raid: NOTES.md); join, joinW a region's summary
+ * joined into the groups of a tick and a waiting order looked at (on one chain, held before the rule plans).
  */
 export const FUEL = Object.freeze({
-  run: 12000, save: 3000, plot: 300, unit: 420, unitW: 560, unitC: 190, unitWC: 260, unitI: 12, unitWI: 16, point: 12, shot: 400, shotW: 400, pq: 60, at: 30,
+  run: 12000, save: 3000, plot: 300, unit: 900, unitW: 1200, unitC: 190, unitWC: 260, unitI: 12, unitWI: 16, point: 12, shot: 700, shotW: 700, pq: 60, at: 30,
   tick: 2000, tickU: 120, uTick: 600, combat: 200, move: 300, strike: 250, resolve: 150, hit: 150, fire: 400,
   walk: 500, foeFix: 60, foe: 40, stn: 150, rayFix: 300, ray: 120, solid: 100,
-  solidIx: 150, blk: 400, blkPart: 300, blkIx: 8, blkW: 300, blkWPart: 300, blkWIx: 6, blkNd: 60, tile: 250, tileW: 250,
+  solidIx: 150, blk: 800, blkPart: 400, blkIx: 8, blkW: 500, blkWPart: 300, blkWIx: 6, blkNd: 60, tile: 350, tileW: 350,
   shotT: 600, shotScan: 40, sub: 400, dst: 3000, dPart: 300, dIx: 40, dCell: 20, cell: 150, node: 60, rfix: 300, rcell: 150, ev: 150,
-  need: 700, care: 600, plan: 300, wtr: 40, bed: 40, gat: 800, nscan: 80, rg: 150, rgN: 90, rgW: 150, rgWN: 120,
-  stk: 150, stkI: 25, stkW: 150, stkWI: 25, bag: 250, bagI: 40, loot: 150, ltS: 40, lt: 80, ltI: 60, ltW: 80, ltWI: 90,
+  need: 700, care: 600, plan: 300, wtr: 40, bed: 40, gat: 800, nscan: 80, rg: 150, rgN: 350, rgW: 150, rgWN: 400,
+  stk: 150, stkI: 25, stkW: 150, stkWI: 25, bag: 250, bagI: 40, loot: 150, ltS: 40, lt: 80, ltI: 350, ltW: 80, ltWI: 400,
+  grp: 4000, grpW: 4000, cpy: 1000, cpyT: 600, join: 400, joinW: 120, nds: 9000,
   drop: 300, leave: 3000, wt: 150, wtI: 50,
 });
 
@@ -164,6 +190,25 @@ export function toD(x) {
 /** The double [m, k] stands for (exact). */
 export const fromD = (d) => (d[0] === 0 ? 0 : d[0] * 2 ** -d[1]);
 
+/**
+ * The joining's numbers (game/num region): the half sides, in the scale, of the squares whose regions a unit's or a
+ * shot's next tick may read. pos: where it stands (a step of the fastest kind, the loot it picks, a cell); guard: a
+ * guard's watch around its post (the aggro radius, a foe's step, a cell); reach: a retaliation's beyond the unit's own
+ * range (the ballista's extra, the largest radius, a step, a cell); node: the nodes looked at for one that replaces a
+ * node run out (its radius and a cell). With REGION: the ceiling, a search's slack, the rule's reserve; one: false (true
+ * runs the whole World as one group: the tests' reference).
+ */
+function regionNumbers(units, P, D) {
+  const cell = Math.round(CONFIG.NAV_CELL * D);
+  const step = Math.max(...Object.values(units).map((k) => k.step));
+  const rmax = Math.max(...Object.values(units).map((k) => k.r));
+  return {
+    cap: REGION.cap, ceiling: REGION.ceiling, grid: REGION.grid, guard: Math.round(UNITS.AGGRO * D) + step + cell, node: Math.round(P.replaceNode * D) + cell, one: false,
+    mem: REGION.mem, memFix: REGION.memFix, memReg: REGION.memReg, memRow: REGION.memRow, memTile: REGION.memTile, memUnit: REGION.memUnit,
+    pos: step + Math.round(P.lootPick * D) + cell, reach: Math.round(P.ballistaReach * D) + rmax + step + cell, res: REGION.res, slack: REGION.slack * cell,
+  };
+}
+
 /** The record setup writes into game/num. */
 export function gameNumbers() {
   const P = privateNumbers(), D = SCALE.pos, H = SCALE.hp, hz = CONFIG.TICK_HZ, dt = TICK_DT;
@@ -239,8 +284,9 @@ export function gameNumbers() {
     nav: {
       budget: PATH_EXPAND_BUDGET, callFuel: ERA.callFuel, cap: ERA.cap, cell: exact(CONFIG.NAV_CELL, D, 'NAV_CELL'), cells, d2: Math.round((Math.SQRT2 - 1) * SCALE.cost),
       diag: Math.round(Math.SQRT2 * SCALE.cost), freeFuel: ERA.freeFuel, inflate: exact(P.inflate, D, 'inflate'), keep: ERA.keep, margin: ERA.margin, max: P.pathMaxExpand,
-      pathMin: ERA.pathMin, pathPart: ERA.pathPart, perTick: P.pathsPerTick, searchFuel: ERA.searchFuel, row: cells / ERA.tile, tiles: (cells / ERA.tile) * cells, unit: SCALE.cost, w: exact(P.w, 1000, 'W'),
+      pathMin: ERA.pathMin, pathPart: ERA.pathPart, per: ERA.perInt, perTick: P.pathsPerTick, searchFuel: ERA.searchFuel, tile: ERA.tile, unit: SCALE.cost, w: exact(P.w, 1000, 'W'),
     },
+    region: regionNumbers(units, P, D),
     near: {
       deliver: exact(RAID.REACH - P.deliverLess, D, 'deliver'), guard: exact(P.guardNear, D, 'guard near'), guardAt: exact(P.guardAt, D, 'guard at'),
       move: exact(P.moveNear, D, 'move near'), reach: exact(RAID.REACH, D, 'RAID.REACH'),

@@ -16,7 +16,9 @@ const GAME = fs.readFileSync(path.join(here, '..', 'game', 'game.era'), 'utf8');
 export const PARTED_LONG = 2;
 
 test('24 lands all working for 3,000 ticks, replayed beside the game: stocks, needs, health and goods exact', () => {
-  const r = lockstep('long', { game: GAME });
+  // 72 settlers ask for a path at once: the World run as one group, its limit of path searches the game's
+  // (game-regions.test.js: the regions give the one group's results with that limit lifted on both sides)
+  const r = lockstep('long', { game: GAME, one: true });
   assert.ok(r.parted.length <= PARTED_LONG, `lands parted: ${JSON.stringify(r.parted)}`);
   for (const p of r.parted) assert.match(p[2], /^(path|reach) /);
   for (const st of ['harvesting', 'hauling', 'eating', 'drinking', 'sleeping', 'full']) assert.ok(r.states.has(st), st);

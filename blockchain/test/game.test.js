@@ -1,9 +1,10 @@
 // Delivery 7, first part (blockchain/CONTRACT.md; blockchain/game/README.md): movement and combat of today's game as
-// Era programs. The numbers they read are the game's; their integer maths stays within the stated error of the game's
+// Era programs, since delivery chain-game-regions run by region (every land a region of its own, joined while they
+// meet). The numbers they read are the game's; their integer maths stays within the stated error of the game's
 // floats; replayed on the recorded situations they give the game's results (fixtures in test/game/, recorded by
-// blockchain/game/record.mjs from the real game); three nodes agree on every block of a recorded battle; a unit obeys
-// only its own land; a tick of the 24-land start stays under a fuel bound. The measurement is a tool, not a test
-// (npm run chain:measure; blockchain/game/MEASURE.md).
+// blockchain/game/record.mjs from the real game; busy against its regions' reference, test/game/busy-regions.json); three
+// nodes agree on every block of a recorded battle; a unit obeys only its own land; a tick of the 24-land start stays under
+// a fuel bound. The measurement is a tool, not a test (npm run chain:measure; blockchain/game/MEASURE.md).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,6 +17,7 @@ import { CONFIG, WORLD_SIZE, plotOrigin } from '../../sim/config.js';
 import { gameNumbers, privateNumbers, countDown } from '../game/numbers.mjs';
 import { situation, setupOf, record, SITUATIONS, LANDS, ownerName } from '../game/situations.mjs';
 import { fixtureText, fixtureFile } from '../game/record.mjs';
+import { REGIONED, regionsFile } from '../game/record-regions.mjs';
 import { GameWorld, doubleOf } from '../game/load.js';
 import { GameChain, GAME_FUEL } from '../game/chain-game.js';
 import { ed25519, hash } from '../src/crypto.js';
@@ -34,18 +36,31 @@ const D = NUM.scale.pos;
 export const POSITION_ERROR = 100; // 0.01 of a world unit, in the scale (measured at most 0.0043)
 export const HP_ERROR = 1; // 1/1000 of a health point (the game's floats of healing)
 /**
- * The fuel bounds of a tick of the 24-land start. Measured with the Era search (delivery chain-game-move): median
- * 45,945, worst 1,983,243, the tick of 16 paths (bounds 65,000 and 2,800,000); with the box's search (Era version 3,
- * chain-box-paths): median 54,997 (the run's own count of its work included), worst 169,999. Since the settlers'
- * needs are in the tick (delivery chain-game-work: every unit's three needs decay every tick, so every land's units
- * are written back every tick, and its health and needs are the game's doubles): a median of 137,790 and a worst of
- * 241,536, the bounds 160,000 and 340,000. Since the tick reads fuel() and the doubles are the box's decimals (Era version 4,
- * delivery chain-era-v4): median 148,914, worst 264,333, the bounds restated with the margins of before (about 1.16
- * and 1.41 times what they bound). (Before the fix pass of chain-era-v4 raised version 4's fixed part of a key
- * compared in a record, lookupPad 32 to 80: 120,759 and 221,088, bounds 140,000 and 311,000.)
+ * The fuel bounds of a tick of the 24-land start (every group's run of the tick summed). Measured with the Era search
+ * (delivery chain-game-move): median 45,945, worst 1,983,243; with the box's search (chain-box-paths): median 54,997,
+ * worst 169,999; since the needs (chain-game-work): 137,790 and 241,536; since Era version 4 (chain-era-v4): 148,914
+ * and 264,333 (bounds 173,000 and 373,000). Since the World is run by region (chain-game-regions: 24 runs a tick, each
+ * reading its region's numbers, frame, units one key each, and writing back its units and summary; start against its
+ * regions' reference, the 72 searches of tick 1 at once): median 458,040, worst 872,192 (456,936 and 870,760 before
+ * the fixes of its review: a copied window's price, a group's fixed share), the bounds restated with the margins of
+ * before (about 1.16 and 1.41 times what they bound).
  */
-export const START_TICK_FUEL = 173000;
-export const START_WORST_FUEL = 373000;
+export const START_TICK_FUEL = 531000;
+export const START_WORST_FUEL = 1228000;
+/**
+ * The region's share each recorded situation is replayed on: the chain's default (RULES.share, 500,000), but for
+ * guard-raid, whose raiders' searches cross a land's edge on windows no frame holds: a copied window of a pair's run
+ * is paid from its 2 shares, and from tick 60 one needs more than 2 x 700,000 gives (MEASURE.md "By region": below
+ * 800,000 the search is cut to a frame and 36 of 1,468 unit-snaps differ).
+ */
+export const REPLAY_SHARE = Object.freeze({ 'guard-raid': 800000 });
+
+/** Every group's run of a block ended ok, within its count and its share; no read left its group. */
+export function ranWithin(r, where) {
+  assert.equal(r.ending, 0, `${where}: ${r.text} (line ${r.line})`);
+  for (const x of r.runs) assert.ok(x.ending === 0 && x.fuel <= x.f && x.f <= x.share, `${where}: a run of ${x.rs} ended ${x.ending} ${x.text || ''}: ${x.fuel} fuel, counted ${x.f}, share ${x.share}`);
+  assert.equal(r.result.miss, 0, `${where}: a run read outside its group`);
+}
 
 test('the numbers the programs read are generated from the game, and equal its own', () => {
   assert.deepEqual(gameNumbers(), NUM, 'numbers.json is what blockchain/game/numbers.mjs makes from sim/ now');
@@ -72,8 +87,10 @@ test('the numbers the programs read are generated from the game, and equal its o
   assert.equal(NUM.aggro, UNITS.AGGRO * D);
   assert.equal(NUM.nav.perTick, P.pathsPerTick);
   for (const [t, s] of Object.entries(STATIONS)) assert.equal(NUM.stations[t].hp, s.hp * NUM.scale.hp);
+  // the radii of the joining hold the game's: a guard's watch, the longest reach, a node's replacement
+  assert.ok(NUM.region.guard > UNITS.AGGRO * D && NUM.region.reach > NUM.ballistaExtra + UNITS.ballista.radius * D && NUM.region.node > NUM.repl);
   // the Era text holds no number of the game: every one comes from game/num
-  for (const n of [3500, 60000, 110000, 120000, 80000, 15000, 13000, 7500, 40000]) assert.ok(!new RegExp('\\b' + n + '\\b').test(GAME), `game.era does not write ${n}`);
+  for (const n of [3500, 60000, 110000, 120000, 80000, 15000, 13000, 7500, 40000, 240000, 480000]) assert.ok(!new RegExp('\\b' + n + '\\b').test(GAME), `game.era does not write ${n}`);
 });
 
 test('the integer maths against the game\'s floats (dmath.js), within the stated error', () => {
@@ -115,24 +132,24 @@ test('the integer maths against the game\'s floats (dmath.js), within the stated
   assert.deepEqual(q.result, ds.map(([a, b]) => Math.sign(a) * Math.round(Math.abs(a) / b)));
 });
 
-/** Replays a fixture's orders on the Era programs: the snapshots compared, the fuel of each tick. */
-function replay(name, { n = 1 } = {}) {
-  const fx = fixture(name), s = situation(name);
-  const g = new GameWorld({ game: GAME, share: GAME_FUEL.ruleShare });
-  const su = g.setup(setupOf(s.world, s.owners, n));
+/** Replays a fixture's orders on the Era programs: the snapshots compared, the fuel of each tick. `exact`: a reference
+ * recorded from the programs themselves (busy-regions.json), compared to the unit of the scale. */
+export function replay(name, { n = 1, fx = fixture(name), exact = false, num = NUM, share = undefined } = {}) {
+  const s = situation(name);
+  const g = new GameWorld({ game: GAME });
+  const su = g.setup({ ...setupOf(s.world, s.owners, n, share), num });
   assert.equal(su.ending, 0, su.text);
   const byTick = new Map();
   for (const o of fx.orders) { if (!byTick.has(o.tick)) byTick.set(o.tick, []); byTick.get(o.tick).push(o); }
-  const out = { fuel: [], kills: [], destroyed: [], worst: 0, states: new Set(), mismatches: [] };
+  const out = { fuel: [], kills: [], destroyed: [], worst: 0, states: new Set(), mismatches: [], groups: 0, waits: 0 };
   for (let t = 0; t <= fx.ticks; t++) {
     if (t > 0) {
       const r = g.tick(t);
-      assert.equal(r.ending, 0, `${name} tick ${t}: ${r.text} (line ${r.line})`);
-      // the run's own count (game.era, "the fuel of a run") is above the fuel it spent, and within its share
-      assert.ok(r.fuel <= r.result.f && r.result.f <= GAME_FUEL.ruleShare, `${name} tick ${t}: ${r.fuel} fuel, counted ${r.result.f}`);
+      ranWithin(r, `${name} tick ${t}`);
       assert.equal(r.result.ok, n, `${name} tick ${t}: every tick of the run ended`);
       out.fuel.push(r.fuel);
-      for (const e of r.result.ev) (e[0] === 'kill' ? out.kills : out.destroyed).push(e[0] === 'kill' ? [t, e[1], e[2]] : [t, e[1], e[2]]);
+      out.groups = Math.max(out.groups, ...r.runs.map((x) => x.rs.length));
+      for (const e of r.result.ev) (e[0] === 'kill' ? out.kills : out.destroyed).push([t, e[1], e[2]]);
     }
     const snap = fx.snaps.find((x) => x.tick === t);
     if (snap) {
@@ -144,9 +161,9 @@ function replay(name, { n = 1 } = {}) {
         const u = us.get(id);
         const d = Math.hypot(u.x - x, u.z - z);
         out.worst = Math.max(out.worst, d);
-        assert.ok(d <= POSITION_ERROR, `${name} tick ${t}: ${id} at ${u.x}, ${u.z}, the game ${x}, ${z}`);
+        assert.ok(d <= (exact ? 0 : POSITION_ERROR), `${name} tick ${t}: ${id} at ${u.x}, ${u.z}, the reference ${x}, ${z}`);
         const uhp = Math.round(doubleOf(u.hp) * NUM.scale.hp);
-        assert.ok(Math.abs(uhp - hp) <= HP_ERROR, `${name} tick ${t}: ${id} health ${uhp}, the game ${hp}`);
+        assert.ok(Math.abs(uhp - hp) <= HP_ERROR, `${name} tick ${t}: ${id} health ${uhp}, the reference ${hp}`);
         assert.equal(u.o.t, order, `${name} tick ${t}: ${id} order`);
         assert.equal(u.ri, ret, `${name} tick ${t}: ${id} was last hit by the same unit`);
         // the one difference of state: a raider bringing goods home is "hauling" in the game; goods are not in this part
@@ -160,6 +177,7 @@ function replay(name, { n = 1 } = {}) {
       else {
         assert.equal(r.ending, 0, `${name} order at ${t}: ${r.text}`);
         assert.equal(r.result.ordered, o.ordered, `${name} order at ${t}: as many units took it`);
+        out.waits += r.result.waits;
       }
     }
   }
@@ -173,30 +191,28 @@ test('the recorded fixtures are what the game gives now', () => {
 });
 
 for (const name of SITUATIONS) {
-  test(`the game's ${name} replayed on the Era programs gives the game's results`, () => {
-    const r = replay(name);
+  test(`the game's ${name} replayed on the Era programs by region gives the game's results`, () => {
+    // busy and start (72 units asking for a path in one tick): the limit of path searches a tick is a group's since
+    // chain-game-regions (game-regions.test.js shows that, with it lifted on both sides, the regions give the one World's
+    // results); they are compared with their regions' references, exactly
+    // on a region's share of the chain's default, or the one stated for the situation (REPLAY_SHARE)
+    const regioned = REGIONED.includes(name), share = REPLAY_SHARE[name] || RULES.share;
+    const r = regioned ? replay(name, { fx: JSON.parse(fs.readFileSync(regionsFile(name), 'utf8')), exact: true, share }) : replay(name, { share });
+    assert.equal(r.g.read('game/cfg').sh, share);
     if (name === 'start') {
       const f = [...r.fuel].sort((a, b) => a - b);
       assert.ok(f[f.length >> 1] <= START_TICK_FUEL, `a tick of the 24-land start: median ${f[f.length >> 1]} fuel, bound ${START_TICK_FUEL}`);
       assert.ok(f[f.length - 1] <= START_WORST_FUEL, `the worst tick of the 24-land start: ${f[f.length - 1]} fuel, bound ${START_WORST_FUEL}`);
       assert.ok(r.states.has('walking') && r.states.has('blocked'), 'the settlers walk and meet what blocks the way');
     }
-    if (name === 'guard-raid') assert.ok(r.states.has('guarding') && r.states.has('raiding') && r.states.has('fighting'));
+    if (name === 'guard-raid') assert.ok(r.states.has('guarding') && r.states.has('raiding') && r.states.has('fighting') && r.groups >= 2, 'the raid joins two lands');
     if (name === 'ballista') assert.equal(r.destroyed.length, 1, 'the wall falls to the archers\' shots');
-    if (name === 'busy') assert.ok(r.mismatches.length > 0, 'raiders bring goods home in the game (the listed difference)');
-    else assert.equal(r.mismatches.length, 0);
+    if (name === 'busy') assert.ok(r.groups >= 2, 'busy joins lands');
+    assert.equal(r.mismatches.length, 0);
   });
 }
 
-/** The walk grid as game.era keeps it: the code of every cell (0 free, 1 solid, 2 + plot a gate of that plot). */
-function eraGrid(g) {
-  const N = NUM.nav.cells, row = NUM.nav.row, out = new Uint8Array(N * N);
-  for (let k = 0; k < NUM.nav.tiles; k++) {
-    const t = g.read('game/n/' + k), cz = Math.floor(k / row), cx0 = (k % row) * 48;
-    for (let i = 0; i < 48; i++) out[cz * N + cx0 + i] = Math.floor(t[Math.floor(i / 8)] / 32 ** (i % 8)) % 32;
-  }
-  return out;
-}
+const differing = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; };
 /** The game's own grid (sim/nav.js), coded the same way. */
 function gameGrid(world) {
   const nav = world.nav, out = new Uint8Array(nav.n * nav.n);
@@ -206,17 +222,33 @@ function gameGrid(world) {
   }
   return out;
 }
-const differing = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; };
 
-test('the walk grid the programs make is the game\'s, cell for cell, at setup and after a wall falls', () => {
+test('the walk grid the regions make is the game\'s, cell for cell, at setup and after a wall falls', () => {
   for (const name of SITUATIONS) {
     const s = situation(name), g = new GameWorld({ game: GAME });
     g.setup(setupOf(s.world, s.owners, 1));
-    assert.equal(differing(eraGrid(g), gameGrid(s.world)), 0, name + ': every one of the 147,456 cells');
+    assert.equal(differing(g.grid(), gameGrid(s.world)), 0, name + ': every one of the 147,456 cells');
   }
-  // the ballista situation run side by side to tick 120: the wall fell at tick 98 in both, its cells free again
-  const s = situation('ballista'), fx = fixture('ballista'), g = new GameWorld({ game: GAME, share: GAME_FUEL.ruleShare });
+  // the ballista situation run side by side to tick 120: the wall fell at tick 98 in both, its cells free again, in the
+  // frame of its region and in the copies its neighbours' frames hold of its strips
+  const s = situation('ballista'), fx = fixture('ballista'), g = new GameWorld({ game: GAME });
   g.setup(setupOf(s.world, s.owners, 1));
+  // every cell of every region's frame (its own and its copies of its neighbours' half strips) against the World's grid
+  const N = NUM.nav.cells, C = NUM.nav.cell, T = NUM.nav.tile, FC = (NUM.world.plot + 2 * NUM.world.wild) / C, FT = FC / T;
+  const frames = (world) => {
+    let bad = 0;
+    for (let r = 0; r < 25; r++) {
+      const ox = (r % 5) * NUM.world.step / C, oz = Math.floor(r / 5) * NUM.world.step / C, tiles = new Map(g.under(`game/${r}/n/`));
+      for (let fz = 0; fz < FC; fz++) for (let fx = 0; fx < FC; fx++) {
+        const cx = ox + fx, cz = oz + fz;
+        if (cx >= N || cz >= N) continue;
+        const t = tiles.get(`game/${r}/n/${fz * FT + Math.floor(fx / T)}`), i = fx % T;
+        if ((t ? Math.floor(t[Math.floor(i / NUM.nav.per)] / 32 ** (i % NUM.nav.per)) % 32 : 0) !== world[cz * N + cx]) bad++;
+      }
+    }
+    return bad;
+  };
+  assert.equal(frames(gameGrid(s.world)), 0, 'every frame holds the game\'s cells at setup');
   for (let t = 0; t < 120; t++) {
     for (const o of s.orders(s.world, t)) s.world.orderUnits(s.world.plots[o.plot].ownerId, o.units, o.order);
     for (const o of fx.orders.filter((x) => x.tick === t)) g.order(o.plot, o.units, o.order, ownerName(o.plot));
@@ -225,7 +257,8 @@ test('the walk grid the programs make is the game\'s, cell for cell, at setup an
   }
   const before = gameGrid(situation('ballista').world), after = gameGrid(s.world);
   assert.ok(differing(before, after) > 0, 'the wall\'s cells changed in the game');
-  assert.equal(differing(eraGrid(g), after), 0, 'and in the programs, the same cells');
+  assert.equal(differing(g.grid(), after), 0, 'and in the programs, the same cells');
+  assert.equal(frames(after), 0, 'and every frame that copies the wall\'s cells changed them in the same tick');
 });
 
 test('a unit obeys only its own land', () => {
@@ -256,21 +289,19 @@ test('a unit obeys only its own land', () => {
 const enclosed = () => { const o = plotOrigin(8); return { x: Math.round((o.x + 12) * D), z: Math.round((o.z + 9) * D) }; };
 
 /**
- * The share a run of the recorded worlds with walls (ballista, gate) needs to end a whole tick at every run since the
- * needs, the goods and the loot are in the tick (delivery chain-game-work: every unit's needs decay and its land is
- * written back every tick); before, the chain's default share (500,000) held them, and it still holds busy and
- * guard-raid (MEASURE.md). The cases below that were on the default share are on this one; what they assert is the same.
+ * The share of a region's run in the recorded worlds with walls (ballista, gate): since delivery chain-game-regions a
+ * region's share (a group of k regions is given k), here as before the share the walled worlds needed whole.
  */
 export const WORK_SHARE = 1000000;
 
 test('no order of any land makes a run of the tick end out of fuel: path work is bounded by the share', () => {
   for (const [n, share, runs] of [[1, GAME_FUEL.ruleShare, 12], [10, 2400000, 4], [1, WORK_SHARE, 30]]) {
-    const s = situation('gate'), g = new GameWorld({ game: GAME, share });
+    const s = situation('gate'), g = new GameWorld({ game: GAME });
     assert.equal(g.setup(setupOf(s.world, s.owners, n, share)).ending, 0);
-    const pb = g.read('game/cfg').pb;
-    assert.equal(pb, share / 100 * NUM.nav.pathPart, 'the fuel a run may spend on paths');
+    assert.equal(g.read('game/cfg').sh, share, 'a region\'s share; a group\'s run spends on paths at most pathPart of 100 of its k shares');
     const us = [...g.units().values()];
-    // every land but 8 sends its settlers where they cannot go; land 8's walk to the far corner of the world
+    // every land but 8 sends its settlers where they cannot go; land 8's walk to the far corner of the world (an order
+    // whose regions would pass the ceiling waits)
     for (const p of LANDS) {
       const ids = us.filter((u) => u.p === p && u.k === 'settler').map((u) => u.id);
       if (ids.length) assert.equal(g.order(p, ids, { type: 'move', ...(p === 8 ? { x: 1, z: 1 } : enclosed()) }, ownerName(p)).ending, 0);
@@ -278,64 +309,67 @@ test('no order of any land makes a run of the tick end out of fuel: path work is
     let searched = 0;
     for (let b = 1; b <= runs; b++) {
       const r = g.tick(b);
-      assert.equal(r.ending, 0, `n ${n}, share ${share}, run ${b}: ${r.text}`);
-      assert.ok(r.fuel <= r.result.f && r.result.f <= share, `n ${n}, share ${share}, run ${b}: ${r.fuel} fuel, counted ${r.result.f}`);
+      ranWithin(r, `n ${n}, share ${share}, run ${b}`);
       searched += r.result.pn;
     }
-    assert.equal(g.read('game/cfg').t, runs * n, 'the world went on');
+    assert.equal(g.progress()[0], runs * n, 'the world went on');
     assert.ok(searched >= runs / 2, `n ${n}, share ${share}: the units kept searching (${searched} searches in ${runs} runs)`);
   }
-  // the stated bounds (numbers.mjs ERA) bound the fuel of the costliest searches: unreachable, long, and cut
+  // the stated bounds (numbers.mjs ERA) bound the fuel of the costliest searches: unreachable, long, and cut, the
+  // window's tiles from the other regions' frames copied in
   const s = situation('gate'), g = new GameWorld({ game: GAME });
   g.setup(setupOf(s.world, s.owners, 1));
-  const base = g.view('route', { fx: 100000, fz: 100000, tx: 100000, tz: 100000, p: 0 }).fuel;
+  const base = g.route({ fx: 100000, fz: 100000, tx: 100000, tz: 100000, p: 0 }).fuel;
   let worst = 0;
   for (const u of [...g.units().values()].filter((x) => x.k === 'settler' && x.p !== 8 && x.n % 4 === 0)) {
     for (const to of [enclosed(), { x: 1919999 - u.x, z: 1919999 - u.z }]) {
-      const r = g.view('route', { fx: u.x, fz: u.z, tx: to.x, tz: to.z, p: u.p });
+      const r = g.route({ fx: u.x, fz: u.z, tx: to.x, tz: to.z, p: u.p });
       assert.equal(r.ending, 0, r.text);
       assert.ok(r.fuel - base <= r.result.work, `a search of ${r.result.exp} cells: ${r.fuel - base} fuel, counted ${r.result.work}`);
       worst = Math.max(worst, r.result.exp);
     }
   }
+  assert.equal(g.digest(), (() => { const h = new GameWorld({ game: GAME }); h.setup(setupOf(s.world, s.owners, 1)); return h.digest(); })(), 'a route changes nothing: its copied tiles are deleted again');
   // since the box searches (Era version 3) the costliest search is far below the 1,000,000 fuel the Era search took:
   // the costliest are those that expand the most cells a search may, nav.cap (the game counts the one it stops at)
   assert.ok(worst > NUM.nav.cap, `the costliest searches were among them (${worst} cells expanded at most)`);
 });
 
-/** Where a tick stands in the state: [the last whole tick, the part in progress, the next unit or shot of it]. */
-const progress = (g) => { const c = g.read('game/cfg'); return [c.t, c.ph, c.i]; };
-const after = (a, b) => a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));
+const after = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i]; return false; };
 
 test('the whole run is bounded, not its paths only: long orders in the battles never stop the world', () => {
   // the recorded battles replayed with their orders; from tick 90 (the ballista's shots and the wall's fall), and
   // again every 30 ticks, every land orders its other settlers to a far corner of the world: searches that fill the
-  // path work, beside the battle's movement, combat, shots and walk grid made again. On the chain's default share a
-  // tick a block (ballista on WORK_SHARE), on 2,400,000 at 10 ticks a block, and on 320,000, a share that cannot hold
-  // the run's work (its ticks go on across runs, some runs ending inside a tick). That share was 250,000 until delivery
-  // chain-game-work: since the needs, the goods and the loot are in the tick, one run of the battle's world may need
-  // 302,076 (setup's floor), so 250,000 is refused at setup; 320,000 is the same case above the new floor. Since the
-  // tick reads the fuel it has left (Era version 4, delivery chain-era-v4) a whole tick of the battle always fits the
-  // floor (the floor is counted by stated bounds; a tick spends at most 120,723), so the case runs 10 ticks a block on
-  // 320,000: the run's ticks then go on across runs, and runs end inside a tick
+  // path work, beside the battle's movement, combat, shots and walk grid made again (an order whose regions would pass
+  // the ceiling waits). A region's run on the chain's default share a tick a block (ballista on WORK_SHARE) and on
+  // 2,400,000 at 10 ticks a block; and on one chain (the rule's one run, 'chain') at 10 ticks a block on the least share
+  // setup lets it have, which cannot hold the block's work: its ticks go on across runs, some runs ending inside a tick
   const far = [{ x: 1900000, z: 20000 }, { x: 20000, z: 1900000 }, { x: 960000, z: 960000 }];
-  const cases = [['ballista', 1, WORK_SHARE], ['busy', 1, RULES.share], ['guard-raid', 1, RULES.share], ['ballista', 10, 2400000], ['busy', 10, 2400000], ['guard-raid', 10, 2400000], ['guard-raid', 10, 320000]];
-  for (const [name, n, share] of cases) {
-    const fx = fixture(name), s = situation(name), g = new GameWorld({ game: GAME, share });
+  const cases = [['ballista', 1, WORK_SHARE], ['busy', 1, RULES.share], ['guard-raid', 1, RULES.share], ['ballista', 10, 2400000], ['busy', 10, 2400000], ['guard-raid', 10, 2400000], ['guard-raid', 10, 0]];
+  for (const [name, n, share0] of cases) {
+    const fx = fixture(name), s = situation(name);
+    let share = share0, mode = 'regions', rule = RULES.share;
+    if (share === 0) {
+      mode = 'chain';
+      share = RULES.share;
+      const probe = new GameWorld({ game: GAME, mode, share: 1 });
+      rule = Number(/may need (\d+)/.exec(probe.setup(setupOf(s.world, s.owners, n, share)).text)[1]);
+    }
+    const g = new GameWorld({ game: GAME, mode, share: rule });
     const su = g.setup(setupOf(s.world, s.owners, n, share));
     assert.equal(su.ending, 0, `${name}, share ${share}: ${su.text}`);
     const given = new Set(fx.orders.flatMap((o) => o.units));
-    const runs = Math.ceil(200 / n), t0 = g.read('game/cfg').t;
-    let at = progress(g), split = 0, searched = 0, inside = 0;
+    const runs = Math.ceil(200 / n), t0 = g.progress()[0];
+    let at = g.progress(), split = 0, searched = 0, inside = 0;
     for (let b = 1; b <= runs; b++) {
-      const r = g.tick(b), where = `${name}, n ${n}, share ${share}, run ${b}`;
-      assert.equal(r.ending, 0, `${where}: ${r.text}`);
-      assert.ok(r.fuel <= r.result.f && r.result.f <= share, `${where}: ${r.fuel} fuel, counted ${r.result.f}`);
+      const r = g.tick(b), where = `${name}, n ${n}, share ${share}, ${mode}, run ${b}`;
+      if (mode === 'regions') ranWithin(r, where);
+      else { assert.equal(r.ending, 0, `${where}: ${r.text} (line ${r.line})`); assert.ok(r.fuel <= rule && r.result.miss === 0, where); }
       // every run carries the tick on: a unit's or a shot's tick at least, or the paths of a new tick
-      const now = progress(g);
+      const now = g.progress();
       assert.ok(after(now, at), `${where}: the tick went on (${at} then ${now})`);
       at = now;
-      if (now[1] !== 0) inside++;
+      if (now[1] !== 0 || now[2] !== 0) inside++;
       if (r.result.ok < n) split++;
       searched += r.result.pn;
       for (const o of fx.orders.filter((x) => Math.ceil(x.tick / n) === b)) g.order(o.plot, o.units, o.order, ownerName(o.plot));
@@ -346,22 +380,24 @@ test('the whole run is bounded, not its paths only: long orders in the battles n
         for (const [p, ids] of by) assert.equal(g.order(p, ids, { type: 'move', ...far[(i++ + b) % 3] }, ownerName(p)).ending, 0);
       }
     }
-    const ticks = g.read('game/cfg').t - t0;
+    const ticks = g.progress()[0] - t0;
     assert.ok(searched > 0, `${name}, share ${share}: the units searched`);
-    if (share >= RULES.share) assert.ok(ticks >= 0.9 * runs * n, `${name}, n ${n}, share ${share}: ${ticks} ticks in ${runs} runs (${split} runs ended fewer than ${n})`);
-    // below the chain's share: a whole tick fits the floor, so every run ends at least one (ticks >= runs)
-    else assert.ok(split > 0 && inside > 0 && ticks >= runs, `${name}, share ${share}: ticks go on across runs (${ticks} ticks in ${runs} runs, ${split} ended fewer than ${n}, ${inside} inside a tick)`);
+    if (mode === 'regions') assert.ok(ticks >= 0.9 * runs * n, `${name}, n ${n}, share ${share}: ${ticks} ticks in ${runs} runs (${split} runs ended fewer than ${n})`);
+    // on the least rule's share: a whole tick of every region fits it, so every run ends at least one (ticks >= runs)
+    else assert.ok(split > 0 && inside > 0 && ticks >= runs, `${name}, rule's share ${rule}: ticks go on across runs (${ticks} ticks in ${runs} runs, ${split} ended fewer than ${n}, ${inside} inside a tick)`);
   }
 });
 
-test('a share that cannot hold one run of a world is refused at setup, with what a run may need', () => {
-  const s = situation('ballista'), g = new GameWorld({ game: GAME, share: 250000 });
-  const r = g.setup(setupOf(s.world, s.owners, 1, 250000));
+test('a share below what one run of a region may need is refused at setup, with what a run may need', () => {
+  const s = situation('ballista'), g = new GameWorld({ game: GAME });
+  const r = g.setup(setupOf(s.world, s.owners, 1, 50000));
   assert.equal(r.ending, 1);
   assert.match(r.text, /cannot hold a tick of this world: one run may need \d+/);
-  assert.equal(g.read('game/ready'), null, 'nothing is written');
+  assert.equal(g.read('game/ready'), null, 'the World is not ready');
+  const c = new GameWorld({ game: GAME, mode: 'chain', share: 1000000 });
+  assert.match(c.setup(setupOf(s.world, s.owners, 1, RULES.share)).text, /the rule's share cannot hold a run of every region: it may need \d+/, 'on one chain, the rule\'s share below every region\'s floor');
   for (const name of SITUATIONS) {
-    const t = situation(name), h = new GameWorld({ game: GAME, share: RULES.share });
+    const t = situation(name), h = new GameWorld({ game: GAME });
     assert.equal(h.setup(setupOf(t.world, t.owners, 1, RULES.share)).ending, 0, `${name} on the chain's default share`);
   }
 });
@@ -372,11 +408,13 @@ test('three nodes agree on every block of the recorded battle, run at every bloc
   for (const p of LANDS) keys.set(p, await ed25519.signer(hash('erafaber game land ' + p)));
   const owners = {};
   for (const p of LANDS) owners[p] = keys.get(p).pub;
-  const setup = setupOf(s.world, owners, 1);
+  // (on the region's share the battle gives the game's results on: the rule begins a group only when its fuel left holds
+  // the group's whole share, so a block of the chain's rule share holds a tick of every region on it)
+  const setup = setupOf(s.world, owners, 1, REPLAY_SHARE[name]);
   const c = await GameChain.create({ crypto: ed25519, game: GAME, setup, people: [keys.get(7), keys.get(2)] });
   const [b1, b2] = await c.start();
   assert.ok(b1.agree && b2.agree);
-  assert.equal(b1.receipts[0].ending, 0, 'the setup');
+  assert.ok(b1.receipts.every((r) => r.ending === 0), 'the setup: the World, its 25 regions, the seal');
   const byTick = new Map();
   for (const o of fx.orders) { if (!byTick.has(o.tick)) byTick.set(o.tick, []); byTick.get(o.tick).push(o); }
   for (const o of byTick.get(0)) await c.order(keys.get(o.plot), o.plot, o.units, o.order);
@@ -387,7 +425,6 @@ test('three nodes agree on every block of the recorded battle, run at every bloc
   assert.deepEqual(b3.receipts.slice(0, -1).map((r) => r.ending), [0, 0, 0, 0, 0], 'the ballot and the orders of tick 0');
   assert.deepEqual([b3.receipts.at(-1).ending, b3.receipts.at(-1).reason], [1, 214], 'a unit obeys only its own land, on the chain');
   assert.equal(b3.rules.length, 0, 'the rule is not in force yet');
-  const kills = [];
   for (let t = 1; t <= fx.ticks; t++) {
     for (const o of byTick.get(t) || []) await c.order(keys.get(o.plot), o.plot, o.units, o.order);
     const b = await c.block();
@@ -396,9 +433,9 @@ test('three nodes agree on every block of the recorded battle, run at every bloc
     assert.equal(b.rules[0].ending, 0, `block ${b.height}: the tick ran`);
     assert.ok(b.rules[0].fuel <= GAME_FUEL.ruleShare);
   }
-  assert.equal(JSON.parse(c.a.read('game/cfg')).t, fx.ticks);
-  const alive = [];
-  for (let p = 0; p < 25; p++) { const us = c.a.read('game/u/' + p); if (us) for (const u of JSON.parse(us)) alive.push(u.id); }
+  const rd = c.reader();
+  assert.equal(rd.progress()[0], fx.ticks);
+  const alive = [...rd.units().keys()];
   assert.deepEqual(alive.sort(), fx.snaps.at(-1).units.map((u) => u[0]).sort(), 'the units alive at the end are the game\'s');
   for (const k of fx.kills) assert.ok(!alive.includes(k[1]));
 });
@@ -430,6 +467,7 @@ test('movement as an event: ordered, arriving at its block, asked where it is', 
   const setup = setupOf(s.world, s.owners, 1);
   assert.equal(g.setup(setup).ending, 0);
   assert.equal(g.moveSetup({ n: 1, tick: 0 }).ending, 0);
+  // move.era keeps a unit in its land's region's frame, as the game's state does
   const u = [...g.units().values()].find((x) => x.p === 0);
   const sp = setup.sp[0];
   const to = { x: sp[0] + 80000, z: sp[1] - 70000 };
@@ -440,9 +478,10 @@ test('movement as an event: ordered, arriving at its block, asked where it is', 
   const half = Math.floor(me.ta / 2);
   for (let h = 1; h <= half; h++) { const r = g.moveTick(h); assert.equal(r.ending, 0); assert.ok(r.fuel < 400, `a block with no arrival costs little (${r.fuel})`); }
   const w = g.view('where', { plot: 0, id: u.id }, 'move');
-  assert.ok(Math.hypot(w.result[0] - u.x, w.result[1] - u.z) > 0, 'half way, it has left');
+  assert.ok(Math.hypot(w.result[0] - me.x, w.result[1] - me.z) > 0, 'half way, it has left');
   for (let h = half + 1; h <= me.ta; h++) g.moveTick(h);
   const end = g.read('move/u/0').find((x) => x.id === u.id);
   assert.deepEqual([end.x, end.z, end.pts.length], [me.pts.at(-2), me.pts.at(-1), 0], 'arrived at the end of its path at its tick');
+  assert.deepEqual([end.x, end.z], [to.x, to.z], 'at the point ordered (region 0\'s frame is the world\'s)');
   assert.equal(g.moveOrder({ plot: 0, units: [u.id], ...to }, ownerName(1)).ending, 1, 'a unit obeys only its own land');
 });

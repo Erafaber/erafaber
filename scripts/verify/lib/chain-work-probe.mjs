@@ -1,18 +1,21 @@
 // A short working day of delivery `chain-game-work` (blockchain/game/README.md: gathering, hauling, eating, crafting)
 // on a chain of two nodes, shared by scenarios/chain-game.mjs (Node) and lib/chain-game-worker.mjs (a worker of
-// Chromium and of Firefox). Node builds everything from the real game (sim/) and runs the game itself for the
-// reference; here only the Era programs run: a genesis of chain version 3 seeding game.era's two programs, the setup in
-// block 1, the rule put in force by a vote of all, then the recorded orders (unit orders, crafts, weapons), each signed
-// by its land's key, and a block a run of the rule (`work.n` ticks a block). Imports nothing: the modules are passed in.
+// Chromium). Node builds everything from the real game (sim/) and runs the game itself for the reference; here only the
+// Era programs run: a genesis of chain version 4 seeding game.era's three programs, the setup in block 1 (the World's
+// own, a region at a time, the seal), the rule put in force by a vote of all, then the recorded orders (unit orders,
+// crafts, weapons), each signed by its land's key, and a block a run of the rule (`work.n` ticks a block). The state is
+// read through a GameReader of the node (the regions' keys, in world coordinates). Imports nothing: the modules are
+// passed in.
 //
-//   workProbe({GameChain, ed25519, hash, game, setup, work, lands, landSeed}) -> what the scenario compares (the return)
+//   workProbe({GameChain, GameReader, parseCanon, ed25519, hash, game, setup, work, lands, landSeed}) -> the return
 //   work: {ticks, n, orders: [{tick, plot, units?, order?, craft?, equip?}], snapTicks: [tick], foreign: {by, plot, recipe}}
+import { readerOf, digestsOf } from './chain-game-probe.mjs';
 
 /** A health or need of the programs as the number it stands for ([m, k], load.js doubleOf), exact. */
 const dbl = (d) => (Array.isArray(d) ? (d[0] === 0 ? 0 : d[0] * 2 ** -d[1]) : d);
 const clean = (bag) => Object.fromEntries(Object.entries(bag || {}).filter(([, v]) => v > 0).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
 
-export async function workProbe({ GameChain, ed25519, hash, game, setup, work, lands, landSeed }) {
+export async function workProbe({ GameChain, GameReader, parseCanon, ed25519, hash, game, setup, work, lands, landSeed }) {
   const t0 = performance.now();
   const keys = new Map();
   for (const p of lands) keys.set(p, await ed25519.signer(hash(landSeed(p))));
@@ -41,13 +44,9 @@ export async function workProbe({ GameChain, ed25519, hash, game, setup, work, l
   const snapTicks = new Set(work.snapTicks);
   const snaps = [];
   const look = (tick) => {
-    const stock = {}, units = [];
-    for (const p of lands) {
-      const s = c.a.read('game/s/' + p);
-      stock[p] = s ? clean(JSON.parse(s).s) : {};
-      const us = c.a.read('game/u/' + p);
-      if (us) for (const u of JSON.parse(us)) if (dbl(u.hp) > 0) units.push([u.id, u.x, u.z, dbl(u.hp), u.nd.map(dbl), clean(u.cy), u.cr && u.cr.k ? u.cr.k : null, u.s]);
-    }
+    const rd = readerOf(GameReader, c.nodes[0], parseCanon), stock = {}, units = [];
+    for (const p of lands) { const s = rd.stock(p); stock[p] = s ? clean(s.s) : {}; }
+    for (const u of rd.units().values()) if (dbl(u.hp) > 0) units.push([u.id, u.x, u.z, dbl(u.hp), u.nd.map(dbl), clean(u.cy), u.cr && u.cr.k ? u.cr.k : null, u.s]);
     units.sort((a, b) => (a[0] < b[0] ? -1 : 1));
     snaps.push({ tick, stock, units });
   };
@@ -64,7 +63,8 @@ export async function workProbe({ GameChain, ed25519, hash, game, setup, work, l
     fuel.push(b.rules[0] ? b.rules[0].fuel : -1);
     endings.push(b.rules[0] ? b.rules[0].ending : -1);
     os.forEach((o, i) => receipts.push([o.tick, kindOf(o), b.receipts[i].ending, b.receipts[i].reason]));
-    ticksAt.push(JSON.parse(c.a.read('game/cfg')).t);
+    // the last tick every region ended (the reader's progress: game/w and the groups' regions only)
+    ticksAt.push(new GameReader((k) => c.nodes[0].read(k), () => []).progress());
     if (snapTicks.has(T)) look(T);
   }
   const loopMs = performance.now() - tLoop;
@@ -73,13 +73,14 @@ export async function workProbe({ GameChain, ed25519, hash, game, setup, work, l
   return {
     ownersMatch,
     genesis: { chain: c.genesis.chain, era: c.genesis.era },
-    head: c.a.head,
+    head: c.nodes[0].head,
     checkerHead: c.nodes[1].head,
-    headsHash: hash(c.heads.join('\n') + '\n' + c.a.head.state),
+    headsHash: hash(c.heads.join('\n') + '\n' + c.nodes[0].head.state),
     blocks, disagree, ballot, foreign,
-    setupReceipt: [b1.receipts[0].ending, b1.receipts[0].reason],
+    setupReceipts: b1.receipts.map((x) => [x.ending, x.reason]),
     rulesBeforeForce: [b1.rules.length, b2.rules.length, b3.rules.length],
     rulesPerBlock, fuel, endings, ticksAt, receipts, snaps,
+    digests: digestsOf(readerOf(GameReader, c.nodes[0], parseCanon)),
     ms: Math.round(performance.now() - t0),
     msPerBlock: loopMs / Math.max(1, work.ticks / n),
   };

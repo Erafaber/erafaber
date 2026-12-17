@@ -8,7 +8,8 @@
 //   measureCase(case) -> {name, way, n, runs: [{fuel, ms, msApply, msDigest, ending, keys, chars}], orders, state}
 //   case: {name, way: 'tick' | 'event' | 'chain', game, move, setup, n (ticks a block), ticks, plan: 'moving' | 'replay',
 //          orders (replay: [{tick, plot, units, order}]), share, seed, people (chain: seeds of the lands' keys)}
-import { GameWorld } from './load.js';
+import { GameWorld, digestOfPairs } from './load.js';
+import { StateStore } from '../src/state-store.js';
 import { GameChain, GAME_FUEL } from './chain-game.js';
 import { canon, parseCanon } from '../src/canon.js';
 
@@ -30,7 +31,7 @@ function moveIdle(g, setup, rnd, event) {
   for (const p of landsOf(setup)) {
     const idle = event
       ? (g.read('move/u/' + p) || []).filter((u) => u.pts.length === 0).map((u) => u.id)
-      : (g.read('game/u/' + p) || []).filter((u) => u.o.t === 'idle').map((u) => u.id);
+      : [...g.units().values()].filter((u) => u.p === p && u.o.t === 'idle').sort((a, b) => a.n - b.n).map((u) => u.id);
     if (!idle.length) continue;
     const to = pointOf(setup, p, rnd);
     const r = event ? g.moveOrder({ plot: p, units: idle, x: to.x, z: to.z }, setup.owners[p]) : g.order(p, idle, { type: 'move', x: to.x, z: to.z }, setup.owners[p]);
@@ -48,7 +49,7 @@ function workIdle(g, setup, block, tick) {
   const kinds = ['tree', 'rock', 'bush', 'reeds'];
   for (const p of landsOf(setup)) {
     const nodes = (setup.rs || []).filter((r) => r[7] === p && kinds.includes(r[2]));
-    const idle = (g.read('game/u/' + p) || []).filter((u) => u.o.t === 'idle' && u.k === 'settler' && u.hp[0] > 0);
+    const idle = [...g.units().values()].filter((u) => u.p === p && u.o.t === 'idle' && u.k === 'settler' && u.hp[0] > 0).sort((a, b) => a.n - b.n);
     idle.forEach((u, i) => {
       if (!nodes.length) return;
       const r = g.order(p, [u.id], { type: 'gather', nodeId: nodes[(i * 5 + block) % nodes.length][0] }, setup.owners[p]);
@@ -105,19 +106,24 @@ export function pathCosts({ game, setup, pairs }) {
   const g = new GameWorld({ game });
   g.setup(setup);
   return pairs.map(([p, fx, fz, tx, tz]) => {
-    const r = g.view('route', { fx, fz, p, tx, tz });
+    const r = g.route({ fx, fz, p, tx, tz });
     return { fuel: r.fuel, ms: r.ms, exp: r.result ? r.result.exp : -1, points: r.result ? r.result.pts.length / 2 : 0, ending: r.ending };
   });
 }
 
-/** What reading every land's units and writing back only the tick costs: a run of no tick (game/cfg n = 0). */
+/** What reading every land's units and writing back costs without a tick's work (since chain-game-regions: a group's
+ * run that cannot begin its tick, on a share of the group's floor less an item, every region alone). */
 export function loadCost({ game, setup }) {
   const g = new GameWorld({ game });
   g.setup(setup);
-  const cfg = parseCanon(g.state.get('game/cfg'));
-  g.state.apply([['game/cfg', canon({ ...cfg, n: 0 })]]);
-  const r = g.tick(1);
-  return { fuel: r.fuel, ms: r.ms, ending: r.ending };
+  const fl = g.read('game/fl');
+  let fuel = 0, ms = 0, ending = 0;
+  for (let r = 0; r < fl.f0.length; r++) {
+    if (!g.read(`game/${r}/j`).a) continue;
+    const x = g.groupTickOn([r], 1, fl.f0[r]);
+    fuel += x.fuel; ms += x.ms; ending = Math.max(ending, x.ending);
+  }
+  return { fuel, ms, ending };
 }
 
 /** The same as a tick case, on a node of the chain: every block authored (the rule, the digest, the block's hash and signature). */
@@ -133,7 +139,7 @@ async function chainCase(c) {
   const runs = [], orders = { count: 0, fuel: 0, ms: 0, refused: 0, units: 0 };
   for (let b = 1; b <= Math.ceil(c.ticks / c.n); b++) {
     for (const p of landsOf(c.setup)) {
-      const idle = JSON.parse(gc.a.read('game/u/' + p)).filter((u) => u.o.t === 'idle').map((u) => u.id);
+      const idle = [...gc.reader().units().values()].filter((u) => u.p === p && u.o.t === 'idle').sort((a, b) => a.n - b.n).map((u) => u.id);
       if (!idle.length) continue;
       const to = pointOf(c.setup, p, rnd);
       await gc.order(byPub.get(c.setup.owners[p]), p, idle, { type: 'move', x: to.x, z: to.z });
@@ -145,6 +151,48 @@ async function chainCase(c) {
     runs.push({ ending: rule.ending, fuel: rule.fuel, ms: r.ms, msApply: 0, msDigest: 0, keys: 0, chars: 0, orders: r.receipts.length });
   }
   return { name: c.name, way: 'chain', n: c.n, ticks: runs.length * c.n, runs, orders, state: { keys: gc.a.stateSize, chars: 0 }, units: c.setup.units.length };
+}
+
+/**
+ * The World by region (delivery chain-game-regions, MEASURE.md "Regions"), a node that runs the regions apart: each
+ * block n ticks, each tick every group's run of its own (load.js GameWorld 'regions'), on a region's share (a group k of
+ * them). Per block: the fuel of every run summed, the worst run, its ticks ended, the reads and writes of the runs of
+ * region `focus` (keys, characters); at the end the region's state (its pairs' text) and the time to take it in and
+ * hash it (a StateStore made of its pairs, and the region's digest), as a juror would be handed it; the worst run of a
+ * group of two regions. c: {name, game, setup, n, blocks, share, plan: 'working' | 'replay', orders, focus}
+ */
+export function regionCase(c) {
+  const g = new GameWorld({ game: c.game });
+  const su = g.setup({ ...c.setup, n: c.n, share: c.share });
+  if (su.ending !== 0) return { name: c.name, refused: su.text };
+  const byTick = new Map();
+  for (const o of c.orders || []) { if (!byTick.has(o.tick)) byTick.set(o.tick, []); byTick.get(o.tick).push(o); }
+  const blocks = [], pair = { fuel: 0, rs: null };
+  let tick = 0;
+  for (let b = 1; b <= c.blocks; b++) {
+    if (c.plan === 'working') workIdle(g, c.setup, b, tick);
+    else for (let t = tick - c.n + 1; t <= tick; t++) for (const o of byTick.get(t) || []) g.order(o.plot, o.units, o.order, c.setup.owners[o.plot]);
+    const t0 = now(), r = g.tick(b), ms = now() - t0;
+    const mine = r.runs.filter((x) => x.rs.includes(c.focus ?? -1));
+    for (const x of r.runs) if (x.rs.length === 2 && x.fuel > pair.fuel) { pair.fuel = x.fuel; pair.rs = x.rs; pair.f = x.f; }
+    blocks.push({
+      ending: r.ending, fuel: r.fuel, plan: r.planFuel, ms, ok: r.result.ok, runs: r.runs.length, worst: Math.max(0, ...r.runs.map((x) => x.fuel)), counted: Math.max(0, ...r.runs.map((x) => x.f)),
+      groups: Math.max(0, ...r.runs.map((x) => x.rs.length)), memory: Math.max(0, ...r.runs.map((x) => x.memory)),
+      focus: { fuel: mine.reduce((n, x) => n + x.fuel, 0), counted: mine.reduce((n, x) => n + x.f, 0), readKeys: mine.reduce((n, x) => n + x.reads.keys, 0), readChars: mine.reduce((n, x) => n + x.reads.chars, 0), writeKeys: mine.reduce((n, x) => n + x.keys, 0), writeChars: mine.reduce((n, x) => n + x.chars, 0) },
+    });
+    tick += c.n;
+  }
+  const out = { name: c.name, n: c.n, share: c.share, units: su.result.units, blocks, pair, state: g.sizeOf('') };
+  if (c.focus !== undefined) {
+    const pairs = g.regionPairs(c.focus), text = pairs.map(([k, v]) => k + ' ' + v).join('\n');
+    const own = pairs.filter(([k]) => !/\/n\/\d+$/.test(k));
+    out.region = { keys: pairs.length, chars: pairs.reduce((n, [k, v]) => n + k.length + v.length, 0), own: own.reduce((n, [k, v]) => n + k.length + v.length, 0), grid: pairs.length - own.length, text };
+    // a juror's taking in of the state handed to it: a store of the region's pairs, and its digest (median of 5)
+    const times = [];
+    for (let i = 0; i < 5; i++) { const t0 = now(); const s = new StateStore(); s.apply(pairs); const d = digestOfPairs('erafaber-region:v1\n' + c.focus, pairs); s.digest(); times.push(now() - t0); if (d !== g.regionDigest(c.focus)) throw new Error('the digest handed over differs'); }
+    out.region.loadMs = spread(times).median;
+  }
+  return out;
 }
 
 /** Median, the 99th percentile (the value below which 99 % of the list lies, nearest rank), worst and mean of a list. */

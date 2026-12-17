@@ -12,6 +12,13 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
 - Do not run the full suites, before or after: they take many minutes and the launching session
   runs them before the commit. If a test you run fails for a reason outside your files, run it
   alone once more and report it as already there instead of editing someone else's file.
+  No baseline of the old tree either: do not copy `HEAD` into the scratchpad to run a suite
+  there (`chain-game-regions` #268 to #271 and #304: a copy of the old tree, the full chain
+  suite there, 53 s, and here twice, 81 s + 76 s, 4 min). A failure you think predates you is
+  reported as such with its file and test name; never `git stash` (other agents share the tree).
+  Independent probes go in one parallel call (`A > a.log 2>&1 & B > b.log 2>&1; wait`), not a
+  `for` loop or `;` in sequence (#236: four scratch probes in a loop, 60 s; #240: two in a
+  row, 82 s).
 - Edit only the files your task says you own. If the delivery cannot be done inside them, say
   so in your report instead of editing someone else's file.
 - Keep every `data-testid` the verification suite uses. Give each new control one and list the
@@ -106,6 +113,11 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
   file instead; a doc whose changes span more than three sections is one Write too.
   `chain-game-work` broke this again: 65 Edit calls, `game.era` 11 (7 after its Write #129),
   `game.test.js` 8, `situations.mjs` 8, `game-lockstep.js` 5 (about 22 over the budget).
+  `chain-game-regions` was the worst yet: 159 Edit calls, 14.1 of 34.9 min in tools;
+  `game.era` alone 103 Edits (7.1 min, runs of ten in a row such as #63 to #73), `numbers.mjs`
+  23, `game.test.js` 13, `load.js` 12. For a program file (`*.era`) the rule is the same:
+  write its new version in one Write after the plan, and a later change past the third Edit is
+  another Write of the whole file.
 - `blockchain/game/measure.mjs` takes 456 s in full since `chain-game-work` (node 240 s,
   browsers 216 s) and has no case filter: tune with `--quick` (1 s) and the game test files,
   never `--engines node` in the loop; the full run is the last thing that touches the

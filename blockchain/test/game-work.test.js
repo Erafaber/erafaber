@@ -102,7 +102,9 @@ test('the second part\'s recorded situations are what the game gives now', () =>
 });
 
 test('gathering and hauling: 24 lands at their trees, rocks and bushes, replayed beside the game', () => {
-  const r = lockstep('gather', { game: GAME });
+  // 72 gatherers ask for a path at tick 1: the World run as one group, its limit of path searches the game's
+  // (game-regions.test.js: the regions give the one group's results with that limit lifted on both sides)
+  const r = lockstep('gather', { game: GAME, one: true });
   assert.ok(r.parted.length <= PARTED.gather, `lands parted: ${JSON.stringify(r.parted)}`);
   for (const p of r.parted) assert.match(p[2], /^(path|reach) /);
   for (const st of ['harvesting', 'hauling', 'waiting', 'walking']) assert.ok(r.states.has(st), st);
@@ -111,7 +113,7 @@ test('gathering and hauling: 24 lands at their trees, rocks and bushes, replayed
   const s = situation('gather'), start = new Map([...s.world.players.values()].map((p) => [p.plotId, { ...p.stock }]));
   const parted = new Set(r.parted.map((p) => p[1]));
   for (const p of LANDS.filter((x) => !parted.has(x))) {
-    const st = r.g.read('game/s/' + p).s, s0 = start.get(p);
+    const st = r.g.stock(p).s, s0 = start.get(p);
     assert.ok((st.wood || 0) > (s0.wood || 0) && (st.stone || 0) > (s0.stone || 0), `land ${p}: ${JSON.stringify(s0)} -> ${JSON.stringify(st)}`);
   }
   assert.ok(r.worst <= POSITION_ERROR || r.parted.length > 0);
@@ -124,7 +126,7 @@ test('crafting: a chain of recipes through a workbench, a kiln and a furnace, to
   // a full stockpile; the chain wood -> plank, fiber -> rope, wood -> coal, ore and coal -> iron, iron, plank and rope
   // -> iron tools, and clay -> brick, gold -> coin
   assert.ok(r.crafts.ok >= 8 && r.crafts.refused >= 6, JSON.stringify(r.crafts));
-  const st = r.g.read('game/s/13').s;
+  const st = r.g.stock(13).s;
   for (const k of ['iron_tools', 'stone_tools', 'coin', 'brick', 'plank']) assert.ok(st[k] > 0, `land 13 made ${k}: ${JSON.stringify(st)}`);
   const u0 = [...r.g.units().values()].find((u) => u.p === 13 && u.w === 1);
   assert.ok(u0, 'a settler of land 13 holds the bow crafted');
@@ -137,11 +139,12 @@ test('a land\'s order, craft and weapon touch only its own units and stock, and 
   const snapshot = () => new Map(g.state.pairs());
   const changed = (a, b) => [...b.keys()].filter((k) => a.get(k) !== b.get(k)).sort();
   const mine = [...g.units().values()].filter((u) => u.p === 13).map((u) => u.id), theirs = [...g.units().values()].filter((u) => u.p === 14).map((u) => u.id);
-  const node = g.read('game/r/' + 18).find((n) => n.p === 13 && n.t === 'tree') || g.read('game/r/' + 13).find((n) => n.p === 13 && n.t === 'tree');
+  const node = g.nodes().find((n) => n.p === 13 && n.t === 'tree');
+  // by region (chain-game-regions) a unit is a key of its own; the order also writes the region's summary
   const calls = [
-    ['order', () => g.order(13, mine, { type: 'gather', nodeId: node.i }, ownerName(13)), ['game/u/13']],
-    ['craft', () => g.craft(13, 'plank', 2, ownerName(13)), ['game/s/13']],
-    ['equip', () => g.equip(13, mine[0], 'bow', ownerName(13)), ['game/s/13', 'game/u/13']],
+    ['order', () => g.order(13, mine, { type: 'gather', nodeId: node.i }, ownerName(13)), mine.map((id) => 'game/13/u/' + id).sort()],
+    ['craft', () => g.craft(13, 'plank', 2, ownerName(13)), ['game/13/k']],
+    ['equip', () => g.equip(13, mine[0], 'bow', ownerName(13)), ['game/13/k', 'game/13/u/' + mine[0]]],
   ];
   // land 13 crafts a bow first, so it has one to give
   assert.equal(g.craft(13, 'rope', 2, ownerName(13)).ending, 0);
@@ -171,7 +174,9 @@ test('three nodes agree on every block of a working day: 24 lands gathering, a b
   for (const p of LANDS) keys.set(p, await ed25519.signer(hash('erafaber game work land ' + p)));
   const owners = {};
   for (const p of LANDS) owners[p] = keys.get(p).pub;
-  const setup = setupOf(W, owners, 10, GAME_SHARE, { work: true });
+  // the World as one group (72 gatherers ask for a path at tick 1: the game's limit of searches a tick is the World's),
+  // so that its stocks are the game's; the guard-raid battle runs on a chain by region (game.test.js)
+  const setup = { ...setupOf(W, owners, 10, GAME_SHARE, { work: true }), num: { ...NUM, region: { ...NUM.region, one: true } } };
   const c = await GameChain.create({ crypto: ed25519, game: GAME, setup, people: [keys.get(0), keys.get(1)] });
   const [b1, b2] = await c.start();
   assert.ok(b1.agree && b2.agree);
@@ -181,22 +186,27 @@ test('three nodes agree on every block of a working day: 24 lands gathering, a b
   const b3 = await c.block();
   assert.ok(b3.agree);
   assert.ok(b3.receipts.slice(1).every((r) => r.ending === 0), 'the gather orders of tick 0');
-  // the game, the same orders, 300 ticks
+  // the game, the same orders; the chain's blocks until 300 ticks at least (a block of one chain holds the ticks the
+  // memory its rule's run gives its calls holds: num.region.mem), then the game to the chain's tick
   for (const o of orders) W.orderUnits(W.plots[o.plot].ownerId, o.units, o.order);
-  W.tick(300);
   const heads = new Set();
-  for (let b = 1; b <= 30; b++) {
+  let blocks = 0;
+  const rd = c.reader();
+  while (rd.progress()[0] < 300) {
     const r = await c.block();
     assert.ok(r.agree, `block ${r.height}: the three nodes agree on its digest`);
     assert.equal(r.rules.length, 1);
     assert.equal(r.rules[0].ending, 0);
     heads.add(r.head.state);
+    blocks++;
+    assert.ok(blocks <= 100, 'at least 3 ticks a block');
   }
-  assert.equal(heads.size, 30, 'every block changed the state');
-  assert.equal(JSON.parse(c.a.read('game/cfg')).t, 300);
-  // the lands that never parted in the replay of this situation (gather) hold the game's stock after 300 ticks
+  assert.equal(heads.size, blocks, 'every block changed the state');
+  assert.ok(rd.progress()[1] === 0 && rd.progress()[2] === 0, 'between two ticks');
+  W.tick(rd.progress()[0]);
+  // the lands that never parted in the replay of this situation (gather) hold the game's stock at that tick
   for (const p of LANDS.filter((x) => x !== 24)) {
-    const st = JSON.parse(c.a.read('game/s/' + p)).s, want = [...W.players.values()].find((x) => x.plotId === p).stock;
+    const st = rd.stock(p).s, want = [...W.players.values()].find((x) => x.plotId === p).stock;
     assert.deepEqual(st, Object.fromEntries(Object.entries(want).filter(([, v]) => v > 0).sort()), `land ${p}'s stock on the chain`);
   }
 });

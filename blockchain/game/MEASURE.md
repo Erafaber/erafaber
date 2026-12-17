@@ -22,6 +22,57 @@ fuel.
 - **Not measured yet:** building and the market (the third part of delivery 7), recruits, wanderers, more than 12 units
   a land. They only add work. The detail is below.
 
+## By region (delivery chain-game-regions, 2026-12-17)
+
+The game's state by region (README.md "Regions"), one node running every region: each tick planned (`chain.game
+plan`), then each group's tick a run of its own on k shares of a region. `npm run chain:measure-regions` (Node v26.13.1
+and Chromium 159, one machine, load about 1); fuel, bytes and digests are the same in both engines. The working worlds of
+the sections below at 10 ticks a block, 20 blocks (the first block, where every settler is ordered, is left out of the
+medians); w(b) cut to land 0 as the scale study's region; guard-raid a tick a block. The tables of the sections below are
+of before the regions (one run of the World a block) and were not run again: `measure.mjs --quick` runs on the new
+programs (3.6 s); its full run in Node did not end within 590 s (each tick is now 24 runs and more; it took 240 s
+before the regions), so it was not made. Measured again after the review's fixes (a copied window's price, copies
+shared and cut to a frame, a group's share and memory fixed numbers), the same day; the numbers of the first
+measurement in brackets where they changed.
+
+| | before (one World, Era version 4) | by region | the scale study |
+|---|---|---|---|
+| a region of one land of 10 working, 10 ticks a block: fuel of a block, median / worst | 185,472 / 240,959 | **520,548 / 632,177** (10 runs; [520,011 / 631,596]) | 162,369 / 205,689 |
+| the same: the share it needs | 400,000 a block | **410,000 a run of a tick** (a block: 10 runs) | 570,000 |
+| w(a), 24 lands of 3 working, as 24 regions: fuel of a block, median / worst | (one run) | 5,999,814 / 6,333,507 | |
+| w(a): the share a region needs | 2,000,000 the World a block | **400,000** a region a tick | |
+| w(b), 24 lands of 10 working, as 24 regions: fuel of a block, median / worst | 3,933,024 / 4,604,237 | **12,870,997 / 15,626,469** | 3,453,883 / 3,909,584 (24 lands, one run) |
+| w(b): the share a region needs | 5,000,000 the World a block | **630,000** a region a tick | |
+| w(b): the largest group | the World | 22 regions (the first block: 240 settlers ordered at once, their searches' windows) | |
+| the worst tick of a joined pair | | **490,902** (guard-raid, land 2 + land 7: the raiders' first searches across both frames, on copied grids); 230,116 (w(b), lands 22 + 23) | 83,266 (guard-raid, the checker) |
+| the region's share on which guard-raid gives the game's results (replayed by region against the game's fixture) | 410,000 and 500,000 the World a block give them | **800,000** (a pair: 1,600,000; [1,600,000] before copies were priced as measured and shared); 500,000 to 700,000: 36 of 1,468 unit-snaps differ from tick 60, the kills too (a copy not paid, the search cut to a frame) | |
+| a region's state, one land of 10 | 99,290 (13,680 deflated), of it its own 12,099, the World's walk grid 73,729 | **13,397** (2,809 deflated): its own 10,780, its frame's walk grid 95 keys, 2,617 | 12,099 its own |
+| the same, guard-raid's land 7 (3 units, a wall) | | 5,822 (1,353 deflated) | |
+| what a block reads for that region (10 runs) | 44 keys, 18,735 / 20,230 (the study) | **240 keys, 119,610 / 124,370** | 18,735 |
+| what it writes | 5 keys, 9,509 | **122 keys, 56,073 / 57,240** | 9,509 |
+| the time to take the region's state in and hash it (a store of its pairs, its digest), the juror's start | 40.7 ms Node, 28.6 Chromium (the study: 3,136 keys, the World's grid in it) | **2.87 ms Node, 2.50 Chromium** (153 keys) | |
+| a block of the region, ms median / worst | | 14.7 / 25.3 Node, 22.5 / 36.0 Chromium | 3.25 Node, 4.10 Chromium |
+| the memory of a run, worst | | 1,174,427 (one land); 7,248,328 (w(b), a group of 22) | |
+
+**Where it is worse, and why.** A region of one land costs 2.8 times its fuel of before a block and 3.2 times the
+study's: each tick is a run of its own (in the study and before, one run a block of 10 ticks), so a block reads the
+region's numbers (`game/tn`, about 5,000 fuel), its frame, progress and summary, every unit (a key each), and writes back
+every unit (its needs change every tick), its progress and summary ten times, not once; a unit's needs worked out for the
+joining add their part. So a block reads 6.4 times and writes 5.9 times the bytes the study measured. What a juror is
+handed is smaller than anything before: 13,397 characters, 0.14 of the study's prototype, taken in and hashed in 3 ms
+instead of 30 to 40. The share a region needs (410,000 a tick) is above what a run of a block needed (400,000), since a
+run keeps room for one item, which does not shrink with ten runs; the floors (setup's) are 128,226 to 452,226 a region
+(README.md "The fuel of a run"). The joined pair's worst tick (490,902) is 5.9 times the checker's: the raiders' first
+searches have windows across two frames and run on a grid copied row by row from them. Those copies are why guard-raid
+needs 800,000 a region (twice the share the one World's run needed for the whole World) to give the game's results:
+410,000, the share every tick ends on, is not the share the results hold on, and the chain's default 500,000 is below it.
+On one chain (the rule's one run) a group is begun only when the fuel left holds its whole share (at most
+`num.region.cap`, 8,000,000) and the memory left its stated bound and `num.region.grid`: a block of the test chain's
+10,000,000 holds 3 ticks of the working day as one group (about 9 before the fix), and on a region's share of 10,000,000
+few groups of the World a block, so the chain's tests run on 500,000 or 800,000 a region.
+What would buy back most: the needs computed when read (row 10: an idle unit not written every tick), a region running
+its ticks of a block in one run when nothing reaches it (not built), and the WebAssembly engine (row 13).
+
 ## Era version 4: measured again (delivery chain-era-v4, 2026-12-17)
 
 The bullets above and the sections below are the measurement of delivery chain-game-work (Era version 3, three

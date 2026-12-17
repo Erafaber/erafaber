@@ -4332,3 +4332,103 @@ settled texts. Part B is row 8 of the new table, Era version 4, with the game's 
   head are unchanged. Also: `measure.mjs --help` prints its usage and an unknown flag is an error (it started the full
   run); the liveness case below the chain's share now asserts every run ends at least one tick (`ticks >= runs`, was
   `> 0.4 * runs`).
+
+## Blockchain: the game's state by region (`blockchain/game/game.era`, `load.js`, `chain-game.js`, `numbers.mjs`, `move.era`, `measure-core.js`, `measure-regions.mjs`, `record-regions.mjs`, `blockchain/test/game*.js`; delivery `chain-game-regions`, 2026-12-17)
+
+Row 9 of `blockchain/CONTRACT.md`. Decisions (the README's "Regions" says how it works):
+
+- **A region, its frame, its ground.** Region r is plot r (25 with the crater). Its ground (what it owns: nodes, loot,
+  the cells of its walk grid) is its land and half of each wild strip beside it (the edge strips whole), so a land's
+  nodes always lie in its region and a heap or node has one owner. Its frame begins a whole wild strip before its land
+  (48 units, 96 cells): every search whose start and goal are in the land has its window (24 cells) inside it. Positions
+  are stored local to the frame of the region a thing belongs to; a unit belongs to its land's region wherever it walks
+  (so an order and a craft read and write their land's keys only, and nothing moves between regions when a unit crosses:
+  crossings as messages are row 16). A group's run works in the frame of its smallest column and row, where every
+  position of its regions is at least 0: rdiv of an exact half rounds away from zero, so a frame with negative positions
+  would round a heap's or a sleeper's place differently from the one World; the offsets are whole cells, so the box's
+  search is translated, its paths the same.
+- **The walk grid's copies.** A frame holds its neighbours' half strips as copies. Without them a search near a land's
+  edge (75 % of a land lies within 6 units of it) would need the neighbour joined every time. Only a destroyed part or
+  station changes a cell there (within its box, the inflate and a cell: 1.3 units of its land), so setup lists, for each
+  land, the neighbours whose frames hold such a cell (`f.sl`), and a group of two or more joins them: every copy changes
+  in the same tick. A search no frame of its group holds runs on the window's rows copied into keys of the run (one key a
+  row: a key a tile made the run's overlay so large that every later access paid its lookup), deleted at its end.
+- **The joining reads state only, and decides by what a thing may read next tick**, not by hostile orders alone (the
+  study's): a unit's square (a step, its loot pick, a cell), a guard's watch (aggro), a retaliation's reach while it lasts
+  (its own range and the ballista's extra), the target land of a raid or attack, a gathered node's region, the nodes
+  around an empty wild node (a land's own nodes are replaced only by its own), the window of a search it waits for when
+  its land's frame does not hold it (start and goal moved to the nearest free cell as the search moves them, a few rings
+  looked at; else grown by `slack`), a shot's target land and flight. So a raid sent as a plain move joins as soon as the
+  raiders' window or position reaches the guarded land: the checker's probe (CHECK.md "C") gives the one World's.
+- **The order of a tick** is kept by numbers, not lists: a unit's place in the path queue is the tick and number it
+  asked at (`u.pq`), a shot's and a heap's order its tick and its maker's number, an event's place its phase and the
+  unit's or shot's number. So a group's queue, shots, loot and events are in the order the one World would give them.
+- **The ceiling** (9, `numbers.mjs` REGION): an order whose regions would put its land's group above it, and add to it,
+  waits (`u.wo`, `u.wn`; `{waits}` in the answer, ending ok): the rule releases it at the start of the first tick where
+  it fits, which is the same as the order given just before that tick. An order inside a tick in progress that needs a
+  region outside its group waits too. At order time only what the order itself joins counts (its target's land, a guard's
+  post, the nodes around an empty wild node); its searches join when the unit asks (with the first search's window
+  counted at order time, 24 lands ordered at once in `gather` waited past 9). **What the tick joins is not bounded**: a
+  search's window, a chase, a retaliation, a shot (busy reached 25). Bounding those is row 17's ("joining and parting,
+  the ceiling"): a deviation from "enforced" if it is read as every group.
+- **The limit of 16 searches a tick (and 40,000 cells) is a group's**, as the contract says. It changes every situation
+  where more than 16 units of the World ask in one tick, not busy only: `start` too (72 settlers at tick 0), and the second
+  part's `gather` and `long`. `busy` and `start` are replayed against references recorded from the programs
+  (`record-regions.mjs`); `gather` and `long` stay beside the game, run as one group (`num.region.one`, whose limit is the
+  World's: the same partings as before, 2 and 2); `game-regions.test.js` shows that with the limit lifted on both sides
+  the regions give the one group's results unit by unit (busy 300 ticks with the ceiling lifted too, as its 3 waiting
+  orders are the other cause; gather 200 ticks), as the study measured for busy (19,600 of 19,600 unit-ticks).
+- **Fuel and share.** A region's share is of a run of one tick: each tick is planned and each group run apart, since a
+  region may be joined at any tick (running a region's ten ticks in one run is safe only if nothing can reach it in them,
+  not built). A group of k gets k shares. The item's most is the group's own lands' (`f.lm`) with the World's goods and
+  loot; worked out at seal for a region alone (`f.im`, its units then), asked of `chain.land:most` for a group (the tick's
+  source has no room left: 63,500 of 65,536 characters). The floor is a region's; a group's floor is at most its regions'
+  together (itemMax is affine in its sizes and units). The tick reads `game/tn`, the numbers without what only the setup
+  and the land's entries use (a whole `game/num` was 100,000 of memory and 7,600 fuel a run).
+- **On one chain** the rule's run calls every group of a tick; calls share the run's memory (33,554,432), and a region's
+  run takes 150,000 to 1,800,000 (and a search's window buffer up to 11,800,000 once a run). So the rule calls a group
+  only while its calls' memory by stated bounds (`memFix`, `memReg`, `memUnit`, and the copied rows' `memRow`, `memTile`)
+  stays within `num.region.mem` (10,000,000), and only when the fuel left holds the group's reading and writing back
+  (`game/fl` f0): the tick goes on at the next block. A block of 24 lands of 3 there holds 1 to 3 ticks; the working day
+  as one group about 9 of 10. This bound is by stated numbers, not counted by the box: what a run's other growth takes
+  (tiles read, a window's buffer) is left to the rest. Open: a region run apart (rows 12 to 14) needs none of it.
+- **Kept for the verification suite**: `chain-game.js`'s first node answers `game/u/<plot>`, `game/s/<plot>` and
+  `game/cfg` t as before, read from the regions, for the probes of `scripts/verify/lib/` (not this delivery's files).
+- **Measured** (MEASURE.md "By region", Node and Chromium): a region of one land of 10 needs 410,000 a tick-run, 520,011
+  fuel a block of 10 ticks (the one World's run of its cut world 185,472; the study 162,369): a run a tick reads and writes
+  every unit again; its state 13,397 characters (study: 99,290 with the World's grid), 2,809 deflated, taken in and
+  hashed in 3 ms; w(a), w(b) as 24 regions 400,000 and 630,000 a region; the worst tick of a joined pair 490,727 (the
+  checker's 83,266): the raid's first searches on copied rows.
+- **Fixed after the review** (the fixer of chain-game-regions):
+  - *A group's share and memory are fixed numbers.* The rule's one run gave a group `min(k sh, fuel() - res)` and
+    `mem - used`, both of what ran before it in the block: a search on copied rows that ran on a node was refused on one
+    chain from the second tick of a block, and a group's tick was no function of its regions' keys (a juror of row 14
+    could not redo it). Now `chain.game shareOf` = `min(num.region.cap, k × cfg.sh)` and `num.region.grid` of memory for
+    its copies, the same in `load.js groupTick`; the rule begins a group only when its fuel left holds `res` and the share
+    whole, and its memory left the group's stated bound and `grid` (the first group of a run whatever its memory). `cap`
+    8,000,000 (a 6,000,000 cap changed busy's reference; on 10,000,000 the test chain's rule share would hold one tick of
+    the World as one group a block), `grid` 4,000,000 (2,000,000 changed busy's reference at tick 150), and `mem` raised
+    from 10,000,000 to 14,000,000 so that the working day as one group keeps 3 ticks a block (with `grid` reserved a block
+    held 2). Setup's rule floor is now the largest group's share with the planning and reserves (`pm + 2 res + min(cap,
+    25 sh)`), not every region's floor together; on that floor a whole tick of every region need not fit a block, every
+    run still carries the tick on. A group of every region may need more than `cap` (BACKLOG.md). On the test chain a
+    region's share of 10,000,000 now gives every group 8,000,000, so few groups fit a block: the battle on three nodes
+    runs on 800,000 a region (below).
+  - *A copied window costs what it costs, is shared, and is cut, never refused whole.* Its stated price was rows × (4,000
+    + 350 a tile); measured (each copy's `fuel()` before and after, busy and guard-raid at 10,000,000) it is at most 692 of
+    1,000 of rows × (800 + 600 a tile): now `cpy` 1,000 a row and `cpyT` 600 a tile. A copy is kept for the run's later
+    searches whose cells it holds (guard-raid's three raiders search the same window in one tick) until a cell of the
+    group's grid changes (`setCode`). A copy the run cannot pay (fuel or `grid`) no longer leaves the unit "blocked" for
+    good: the search is cut to the group's frame that holds the unit and its start and comes nearest the goal (the goal
+    the frame's nearest cell, no straight line first, not reached), so the unit walks and asks again when its path ends
+    (settlers sent corner to corner on guard-raid's floor, 159,680: moved 41, 42, 42 units in 150 ticks, where they never
+    moved; the committed one-World version moved them 51, 51, 50). No number of the floor needed to change: a cut search
+    costs what an in-frame search does.
+  - *guard-raid gives the game's results from a region's share of 800,000* (pair 1,600,000), not 410,000: below it (500,000
+    to 700,000) one copy at tick 60 cannot be paid and 36 of 1,468 unit-snaps differ, the kills too. The recorded
+    situations are now replayed by region on the chain's default region share (RULES.share, 500,000), guard-raid on
+    800,000 (`game.test.js` REPLAY_SHARE), busy and start against their references as before; the battle on three nodes
+    on 800,000 too.
+  - *equip* recomputes the unit's needs (its retaliation's reach is its weapon's range; those of the last tick kept) and
+    its region's summary, as an order does: the next tick joins what it reaches (`game-regions.test.js`).
+  - `route` gives a group of its regions their share (`min(cap, k × sh)`), not one region's.

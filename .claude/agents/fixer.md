@@ -31,10 +31,16 @@ You get a list of problems with severities and evidence. You may edit any projec
    it has no case filter, so `--engines node` is no quick check): while fixing, use
    `measure.mjs --quick` (about 1 s, the scenario's form) and the touched test files; run the
    full measurement only if the fix changes `game.era`, `measure*.js` or the box, once, after
-   the last fix, as the builder did (node, then the browsers, two calls under `timeout 590`),
+   the last fix, as the builder did (node, then the browsers, two calls under `timeout 590`;
+   `measure-regions.mjs`, 84 s, likewise only if the fix changes the regions code it measures),
    never two measurements at the same time (`chain-game-move` fix: four full runs, #71 156 s,
    #83 154 s, #104 178 s with two at once, where one run was the check). While fixing,
-   run only the changed vectors in one engine, then run the full command once. The final checks are independent: the touched test files by name (not
+   run only the changed vectors in one engine, then run the full command once. A failing test
+   in a slow file reruns alone with `--test-name-pattern "its name"` until it passes, and the
+   whole file runs once, in the final checks: `game.test.js` alone takes 56 s, 17 tests in
+   sequence (`chain-game-regions` fix: five whole runs of it, #85 to #97, 4.6 min). A full
+   `measure.mjs` that reaches `timeout 590` is a result to report, not to rerun
+   (`chain-game-regions` fix #123: 590 s into the limit, where `--engines node` took 240 s before). The final checks are independent: the touched test files by name (not
    `npm run test:chain` nor `node --test "blockchain/test/*.test.js"`, which is the same full
    suite: `chain-upgrades` fix, 206 s), `engines.mjs` and the `--only` scenarios go in one Bash call, in
    parallel (`A > a.log 2>&1 & B > b.log 2>&1 & C > c.log 2>&1; wait`), not in sequence

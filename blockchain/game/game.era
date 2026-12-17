@@ -1,26 +1,250 @@
-// game: the tick of Erafaber (sim/units.js, sim/needs.js, sim/nav.js) as a rule of all; blockchain/game/README.md.
-// Integers only: positions in 1/10,000 of a world unit, a part's health in 1/1,000, time in ticks, cos and sin in
-// 1/100,000,000, path costs in 1/1,000,000 of a cell; a unit's health, needs, harvest time and meal time are the
-// game's own doubles, [m, k] = m / 2^k, added, subtracted and compared by the box's decimals (Era version 4: fadd,
-// fsub, fcmp, IEEE 754's rounding in integers).
-// Every number of the game is read from game/num (setup writes it from sim/: numbers.json); none is in this text.
-// This file holds two programs: this one, the tick (chain.game), and from the line "// ==== chain.land" a land's
-// orders and the setup (chain.land): a source holds at most 65,536 characters (load.js programsOf).
-// Keys (written by setup): game/ready; game/num; game/cfg {t: the last whole tick, n: ticks a run, sh: the rule's
-// share, pb: the most of it for paths, ph: the part of the tick in progress (0 none, 1 units, 2 shots), i: its next
-// unit or shot, wk: the counted work of the last whole tick}; game/lim; game/at; game/lands {o: owners, sp:
-// stockpiles}; game/u/<plot> its units; game/b/<plot> its parts and stations; game/nodes the blocking nodes;
-// game/n/<k> the walk grid (tile k = row * 8 + column / 48: 6 integers of 8 cells of 5 bits: 0 free, 1 solid, 2 +
-// plot a gate); game/shots; game/pq the path queue; game/s/<plot> {c: storage, s: stock}; game/r/<k> the nodes of
-// region k (the plot grid's cell k, wild strips with it); game/ni node -> region; game/wt the water; game/loot.
-// The fuel of a run: a run keeps w.res for the writing back (and the tick's own work until the tick ends), and begins
-// a unit's or a shot's tick only when w.res + the most one may cost (stated bounds, game/num fuel and nav) is within
-// the fuel it has left, read by fuel() (Era version 4): it never ends out of fuel; a tick the fuel left cannot hold
-// goes on at the next block. w.f still counts the work by the stated bounds (paths' own budget is kept by it).
-// A record is never compared with ==: "none" is {} (a care, a node, a plan), told by has(r, "k") or a flag.
-// Stubs (README.md): truce, wanderers, recruits, building, the market, the parts on a destroyed part, the angle.
+// game: Erafaber's World by region (sim/units.js, sim/needs.js, sim/nav.js); blockchain/game/README.md. This file holds
+// three programs (load.js programsOf), each within a source's 65,536 characters: chain.game (this one: the rule of all
+// that runs at every block, the groups of a tick, the ceiling), from "// ==== chain.region" the tick of a group of
+// regions, and from "// ==== chain.land" a land's orders and the World's setup. Integers only (positions in 1/10,000 of
+// a world unit, local to a region's frame); every number of the game is read from game/num.
+// A region is a land and the ground around it, r = its plot (0 to 24, the crater 12 a region without owner). Its keys
+// are game/<r>/...; the World's own: game/num, game/lim, game/cfg {n: ticks a block, sh: a region's share, rule: the
+// rule's share}, game/w {t: the last tick every region ended, p: the next one planned, gs: its groups}, game/ni (a node's
+// region), game/ready. A region's summary game/<r>/j {a: anything to tick, n: the regions its things reach, h: those
+// its shots reach, s: those whose walk grid copies cells its destroyed parts change, w: [[unit, regions], ...] orders
+// that wait} is written by its tick and by its land's orders; the rule joins the regions each tick by it.
 
-// ---------------------------------------------------------------- integers and the game's doubles
+fn rk(r, k) { return join(["game/", r, "/", k], ""); }
+fn root(par, i) {
+  let x = i;
+  while par[x] != x { x = par[x]; }
+  return x;
+}
+fn unite(par, sz, a, b) {
+  let x = root(par, a);
+  let y = root(par, b);
+  if x == y { return; }
+  if y < x { let t = x; x = y; y = t; }
+  par[y] = x;
+  sz[x] = sz[x] + sz[y];
+}
+// the regions joined by their summaries (num.region.one: the whole World as one group, the reference of the tests)
+fn joined(num) {
+  let R = num.world.plots;
+  let par = [];
+  let sz = [];
+  let js = [];
+  for r in range(0, R) {
+    push(par, r);
+    push(sz, 1);
+    push(js, read(rk(r, "j")));
+  }
+  if num.region.one { for r2 in range(1, R) { unite(par, sz, 0, r2); } }
+  for r3 in range(0, R) { for s in js[r3].n { unite(par, sz, r3, s); } }
+  return {js: js, par: par, sz: sz};
+}
+// the size of r's group with the regions ns joined to it
+fn sizeWith(J, r, ns) {
+  let seen = list(len(J.par), false);
+  let x = root(J.par, r);
+  seen[x] = true;
+  let n = J.sz[x];
+  for s in ns {
+    let y = root(J.par, s);
+    if not seen[y] { seen[y] = true; n = n + J.sz[y]; }
+  }
+  return n;
+}
+// the groups of the next tick, in the order of their first region: {rs, rel: the waiting orders' units released}. A
+// waiting order is released when its regions keep its group within the ceiling (or add none); a group of two or more
+// regions also joins the regions whose walk grid copies cells a destroyed part of one of them changes (s)
+fn groups(num) {
+  let J = joined(num);
+  let R = len(J.par);
+  let cap = num.region.ceiling;
+  let rel = [];
+  for r in range(0, R) {
+    let mine = [];
+    for wv in J.js[r].w {
+      let s0 = sizeWith(J, r, wv[1]);
+      if s0 <= cap or s0 <= J.sz[root(J.par, r)] {
+        for s in wv[1] { unite(J.par, J.sz, r, s); }
+        push(mine, wv[0]);
+      }
+    }
+    push(rel, mine);
+  }
+  let big = [];
+  for r2 in range(0, R) { if J.sz[root(J.par, r2)] > 1 { push(big, r2); } }
+  for r3 in big { for s2 in J.js[r3].s { unite(J.par, J.sz, r3, s2); } }
+  let at = list(R, -1);
+  let gs = [];
+  for r4 in range(0, R) {
+    let x = root(J.par, r4);
+    if at[x] < 0 { at[x] = len(gs); push(gs, {a: false, rel: [], rs: []}); }
+    let g = gs[at[x]];
+    push(g.rs, r4);
+    if J.js[r4].a > 0 or len(rel[r4]) > 0 { g.a = true; }
+    for id in rel[r4] { push(g.rel, id); }
+  }
+  let out = [];
+  // m: the memory its run may take, by stated bounds (on one chain a run's memory is its calls' together)
+  let Z = num.region;
+  for g2 in gs {
+    if g2.a {
+      let m = Z.memFix;
+      for r5 in g2.rs { m = m + Z.memReg + J.js[r5].u * Z.memUnit; }
+      push(out, {m: m, rel: g2.rel, rs: g2.rs});
+    }
+  }
+  return out;
+}
+fn doneOf(t, g) { return read(rk(g.rs[0], "c")).t > t; }
+// the tick in progress advanced when every group of it ended it; then (ahead) the next one planned
+fn step(w, num, ahead) {
+  if w.p {
+    let all = true;
+    for g in w.gs { if all and not doneOf(w.t, g) { all = false; } }
+    if all { w.t = w.t + 1; w.p = false; w.gs = []; }
+  }
+  if ahead and not w.p { w.gs = groups(num); w.p = true; }
+}
+// the input of a group's tick: its regions also as strings g0, g1, ... (chain.region's declared reach names them)
+fn inputOf(g, t, sh, mb) {
+  let x = {mb: mb, rel: g.rel, rs: g.rs, sh: sh, t: t};
+  for i in range(0, len(g.rs)) { x[join(["g", i], "")] = join([g.rs[i]], ""); }
+  return x;
+}
+// a node that runs the regions apart (load.js) plans each tick here, then runs each group's tick as a run of its own
+entry fn plan(x) {
+  if caller() != "chain" { fail("only the chain plans the tick"); }
+  if read("game/ready") == null { fail("the world is not set up"); }
+  let w = read("game/w");
+  step(w, read("game/tn"), x.plan);
+  write("game/w", w);
+  return w;
+}
+// a group's share: k shares of a region (k its regions), at most num.region.cap; the same on a node and on one chain, so
+// that a group's tick is a function of its regions' keys and the World's numbers alone
+fn shareOf(num, cfg, g) { return min(num.region.cap, len(g.rs) * cfg.sh); }
+// the rule at every block on one chain (one run): game/cfg n ticks, each group's tick a call of chain.region given its
+// share and num.region.grid of memory for its searches' copies, begun only when the fuel and the memory left hold them
+// whole; a tick that cannot end goes on at the next block
+fn main(x) {
+  if caller() != "chain" { fail("only the chain runs the tick"); }
+  if read("game/ready") == null { return null; }
+  let num = read("game/tn");
+  let cfg = read("game/cfg");
+  let lim = read("game/fl");
+  let w = read("game/w");
+  let res = num.region.res;
+  let runs = [];
+  let k = 0;
+  let used = 0;
+  let stop = false;
+  while k < cfg.n and not stop {
+    if fuel() < res + lim.pm { stop = true; } else {
+      step(w, num, true);
+      for g in w.gs {
+        if not stop and not doneOf(w.t, g) {
+          // the group's whole share and its copies' memory (the memory of a run being its calls' together; the first
+          // group of a run is begun whatever its stated memory, as on a node)
+          let sh = shareOf(num, cfg, g);
+          let mb = num.region.grid;
+          if fuel() < res + sh or (used > 0 and used + g.m + mb > num.region.mem) { stop = true; } else {
+            used = used + g.m;
+            // (mg: what its copies took)
+            let r2 = call("chain.region:tick", inputOf(g, w.t + 1, sh, mb));
+            used = used + r2.mg;
+            push(runs, r2);
+            if not r2.done { stop = true; }
+          }
+        }
+      }
+      if not stop { k = k + 1; }
+    }
+  }
+  if not stop { step(w, num, false); }
+  write("game/w", w);
+  return {ok: k, runs: runs, t: w.t};
+}
+// may a land's order join region r to the regions n? Not when its group would pass the ceiling (and grow), nor while
+// r's group is inside a tick and n is not all in that group
+view fn fits(x) {
+  let num = read("game/tn");
+  let J = joined(num);
+  let s = sizeWith(J, x.r, x.n);
+  if s > num.region.ceiling and s > J.sz[root(J.par, x.r)] { return false; }
+  let w = read("game/w");
+  if w.p {
+    for g in w.gs {
+      let mine = false;
+      for r in g.rs { if r == x.r { mine = true; } }
+      if mine and not doneOf(w.t, g) {
+        for s2 in x.n {
+          let ok = false;
+          for r2 in g.rs { if r2 == s2 { ok = true; } }
+          if not ok { return false; }
+        }
+      }
+    }
+  }
+  return true;
+}
+
+fn rdiv(a, b) {
+  if a >= 0 { return (a + b / 2) / b; }
+  return -((b / 2 - a) / b);
+}
+fn isqrt(n) {
+  if n < 2 { return n; }
+  let g = 1;
+  let t = n;
+  while t >= 100 { t = t / 100; g = g * 10; }
+  let x = g * ((t + 25) / 10 + 1);
+  let y = (x + n / x) / 2;
+  while y < x { x = y; y = (x + n / x) / 2; }
+  return x;
+}
+// [cos, sin] of md thousandths of a degree, times 100,000,000 (chain.land's setup turns the parts with it)
+fn sincos(md) {
+  let S = 100000000;
+  let r = md % 360000;
+  if r < 0 { r = r + 360000; }
+  let q = r / 90000;
+  let a = r % 90000;
+  let c = S;
+  let s = 0;
+  if a != 0 {
+    let flip = a > 45000;
+    if flip { a = 90000 - a; }
+    let x = rdiv(a * 174532925199, 100000000);
+    let x2 = rdiv(x * x, S);
+    let ps = S;
+    for dv in [110, 72, 42, 20, 6] { ps = S - rdiv(x2 * ps, S * dv); }
+    let sn = rdiv(x * ps, S);
+    let pc = S;
+    for dc in [132, 90, 56, 30, 12, 2] { pc = S - rdiv(x2 * pc, S * dc); }
+    c = pc;
+    s = sn;
+    if flip { c = sn; s = pc; }
+  }
+  if q == 1 { return [-s, c]; }
+  if q == 2 { return [-c, -s]; }
+  if q == 3 { return [s, -c]; }
+  return [c, s];
+}
+// the integer maths and the doubles against the game's floats (blockchain/test/game.test.js): {op, args} -> [...]
+view fn math(x) {
+  let out = [];
+  for a in x.args {
+    if x.op == "isqrt" { push(out, isqrt(a)); }
+    if x.op == "sincos" { push(out, sincos(a)); }
+    if x.op == "rdiv" { push(out, rdiv(a[0], a[1])); }
+    if x.op == "dadd" { push(out, fadd(a[0], a[1])); }
+    if x.op == "dsub" { push(out, fsub(a[0], a[1])); }
+    if x.op == "dcmp" { push(out, fcmp(a[0], a[1])); }
+  }
+  return out;
+}
+
+// ==== chain.region: the tick of a group of regions (README.md "Regions"; its reach their keys, load.js REGION_REACH)
 
 fn rdiv(a, b) {
   if a >= 0 { return (a + b / 2) / b; }
@@ -42,118 +266,174 @@ fn isqrt(n) {
   return x;
 }
 fn d2(ax, az, bx, bz) { return (ax - bx) * (ax - bx) + (az - bz) * (az - bz); }
-// m * 2^t into [2^52, 2^53) (exact)
-fn dnorm(w, m, k) {
-  if m == 0 { return [0, 0]; }
-  let P = w.P;
-  let a = m;
-  let b = k;
-  for sh in [32, 16, 8, 4, 2, 1] { if a < P[53 - sh] { a = a * P[sh]; b = b + sh; } }
-  return [a, b];
-}
-// the game's doubles are the box's decimals (Era version 4): fcmp(a, b), fadd(a, b) = a + b and fsub(a, b) =
-// max(0, a - b), each rounded as IEEE 754 rounds it, a new list each (these were Era functions until chain-era-v4)
 fn dmin(a, b) { if fcmp(a, b) <= 0 { return a; } return b; }
+fn rk(r, k) { return join(["game/", r, "/", k], ""); }
+// a sortable text of an event's or a heap's place in the World's order: the phase, then the unit's or shot's number
+fn actor(ph, n) { return join([ph, ".", 1000000000 + n / 1000000000, 1000000000 + n % 1000000000], ""); }
 
-// ---------------------------------------------------------------- the world in a run
+// --the group in a run
 
-fn ctx(num) {
-  let cfg = read("game/cfg");
-  let lands = read("game/lands");
+fn ctx(num, x) {
   let nw = num.world;
   let nv = num.nav;
+  let ng = num.region;
   let wks = {};
   for ws in num.need.work { wks[ws] = true; }
-  return {num: num, t: cfg.t, n: cfg.n, pb: cfg.pb, sh: cfg.sh, ph: cfg.ph, ci: cfg.i, wk: cfg.wk, fu: num.fuel, f: 0, res: 0, im: 0, iu: 0, iw: 0, ir: 0, is: 0, iss: 0, pt: false,
-    lim: 0, ats: [], at0: 0, atw: false, keep: nv.keep, pfr: nv.freeFuel, ixc: 0, C: nv.cell, N: nv.cells, row: nv.row, size: nw.size, wild: nw.wild, step: nw.step,
-    ps: nw.plot, grid: nw.grid, plots: nw.plots, pu: nv.unit, pdg: nv.diag, pd2: nv.d2, pm: nv.margin, pmax: min(nv.max, nv.cap), pw: nv.w,
-    pper: nv.perTick, pbud: nv.budget, pleft: cfg.pb, psrch: nv.searchFuel, pcall: nv.callFuel, pc: 0, pn: 0, inf: nv.inflate, atk: num.atk, kinds: num.units, owners: lands.o, sp: lands.sp,
-    tk: list(nv.tiles, -1), td: [], tkj: [], tdj: [], tdn: [], tdl: [], fresh: false, bk: list(nw.plots, -1), bl: [], bid: [], bdirty: [],
-    units: list(nw.plots, 0), dirty: list(nw.plots, false), byId: {}, all: [], killed: false, shots: [], shots0: 0,
-    pq: [], pqi: 0, pqn: 0, ev: [], v: [0, 0], tg: {k: 0, u: 0, e: 0, p: -1}, hitPlot: -1,
-    gr: {bits: 5, cols: nv.cells, key: "game/n/", per: 8, rows: nv.cells, tile: 48}, pcost: [nv.unit, nv.diag, nv.w],
-    p32: [1, 32, 1024, 32768, 1048576, 33554432, 1073741824, 34359738368],
-    P: num.dbl.p2, nd: num.need, wks: wks, wpn: num.wpn, stk: list(nw.plots, 0), stkH: list(nw.plots, false), stkD: list(nw.plots, false),
-    rgs: list(nw.plots, 0), rgH: list(nw.plots, false), rgD: list(nw.plots, false), loot: [], lootD: false, wt: 0, wtH: false};
+  let G = nw.grid;
+  let R = nw.plots;
+  let C = nv.cell;
+  let SC = nw.step / C;
+  let w = {num: num, t: x.t, sh: x.sh, base: 0, fu: num.fuel, f: 0, res: 0, im: 0, iu: 0, iw: 0, ir: 0, is: 0, iss: 0, pt: false, lim: 0,
+    ats: [], ph: 0, ci: 0, wk: 0, keep: nv.keep, pfr: nv.freeFuel, ixc: 0, C: C, size: nw.size, wild: nw.wild, step: nw.step, ps: nw.plot, G: G, R: R,
+    pmg: nv.margin, pmax: min(nv.max, nv.cap), pper: nv.perTick, pbud: nv.budget, psrch: nv.searchFuel, pcall: nv.callFuel, pb: x.sh / 100 * nv.pathPart, pleft: 0, pc: 0, pn: 0,
+    inf: nv.inflate, atk: num.atk, kinds: num.units, SC: SC, OC: nw.wild / 2 / C, FC: (nw.plot + 2 * nw.wild) / C, T: nv.tile, PI: nv.per,
+    td: [], tkey: [], tdj: [], tdn: [], tdl: [], fresh: false, sxn: 0, sxl: [], sxc: [], miss: 0, mb: x.mb, mg: 0, v: [0, 0], tg: {k: 0, u: 0, e: 0, p: -1}, hitPlot: -1,
+    units: list(R, 0), dirty: list(R, false), byId: {}, all: [], shots: [], h0: [], ev: [], evk: [], act: "", pq: [], pqi: 0, dead: [],
+    pcost: [nv.unit, nv.diag, nv.w], p32: [1, 32, 1024, 32768, 1048576, 33554432, 1073741824, 34359738368], nd: num.need, wks: wks, wpn: num.wpn,
+    stk: list(R, 0), stkH: list(R, false), stkD: list(R, false), nds: {}, ndD: [], rgH: list(R, false), rgl: list(R, 0), loot: [], l0: [], lootD: false,
+    bk: list(R, -1), bl: [], bid: [], bdirty: [], sgone: [], owners: list(R, ""), sp: list(R, 0), fr: list(R, 0), ct: list(R, 0), wtc: list(R, 0), wtH: list(R, false)};
+  w.FT = w.FC / w.T;
+  w.pleft = w.pb;
+  w.rs = x.rs;
+  w.K = len(x.rs);
+  w.mi = list(R, -1);
+  w.c0 = G;
+  w.w0 = G;
+  for i in range(0, w.K) { let r = x.rs[i]; w.mi[r] = i; w.c0 = min(w.c0, r % G); w.w0 = min(w.w0, r / G); }
+  w.ox = [];
+  w.oz = [];
+  w.tk = [];
+  for r2 in x.rs { push(w.ox, (r2 % G - w.c0) * nw.step); push(w.oz, (r2 / G - w.w0) * nw.step); push(w.tk, list(w.FT * w.FC, -1)); }
+  w.clo = -w.c0 * SC;
+  w.chi = nv.cells - w.c0 * SC;
+  w.rlo = -w.w0 * SC;
+  w.rhi = nv.cells - w.w0 * SC;
+  w.xlo = -w.c0 * nw.step;
+  w.xhi = nw.size - w.c0 * nw.step;
+  w.zlo = -w.w0 * nw.step;
+  w.zhi = nw.size - w.w0 * nw.step;
+  return w;
 }
-fn ukey(p) { return join(["game/u/", p], ""); }
-fn bkey(p) { return join(["game/b/", p], ""); }
-fn skey(p) { return join(["game/s/", p], ""); }
-fn rkey(k) { return join(["game/r/", k], ""); }
-// the state a run needs, read and counted (w.f), with what writing it back may cost kept apart (w.res)
-fn loadRun(num) {
-  let w = ctx(num);
+fn fl(w) { return fuel() - w.base; }
+// a unit's places shifted by (dx, dz): from its region's frame into the group's, or back
+fn shiftU(u, dx, dz) {
+  u.x = u.x + dx;
+  u.z = u.z + dz;
+  if len(u.g) == 2 { u.g = [u.g[0] + dx, u.g[1] + dz]; }
+  if len(u.pa) > 0 {
+    let q = [];
+    for i in range(0, len(u.pa)) { if i % 2 == 0 { push(q, u.pa[i] + dx); } else { push(q, u.pa[i] + dz); } }
+    u.pa = q;
+  }
+  if has(u.o, "x") { u.o.x = u.o.x + dx; u.o.z = u.o.z + dz; }
+  if has(u.cr, "k") {
+    u.cr.x = u.cr.x + dx;
+    u.cr.z = u.cr.z + dz;
+    if len(u.cr.bf) == 2 { u.cr.bf = [u.cr.bf[0] + dx, u.cr.bf[1] + dz]; }
+  }
+  if has(u.wo, "x") { u.wo.x = u.wo.x + dx; u.wo.z = u.wo.z + dz; }
+}
+// is the key there? (a record is never compared with null)
+fn exists(k) {
+  let ks = scan(k, null, 1);
+  return len(ks) > 0 and ks[0] == k;
+}
+// the group's state a run needs, read and counted (w.f), with what writing it back may cost kept apart (w.res)
+fn loadRun(num, x) {
+  let w = ctx(num, x);
   let F = w.fu;
   w.lim = read("game/lim");
+  w.base = max(0, fuel() - x.sh);
   w.f = F.run;
   w.res = F.save;
   let seq = [];
+  let bySeq = {};
   w.uc = {};
-  for p in range(0, w.plots) {
-    if w.owners[p] != "" {
-      let us = read(ukey(p));
-      w.units[p] = us;
-      w.f = w.f + F.plot;
-      w.res = w.res + F.plot;
-      for u in us {
-        w.byId[u.id] = u;
-        push(seq, u.n * 64 + p);
-        // a unit as it is: a care under way and each kind it carries counted (what grows in the run: unitGrew)
-        let cr = 0;
-        if has(u.cr, "k") { cr = 1; }
-        w.uc[u.id] = [cr, len(u.cy)];
-        let k = len(u.pa) * F.point;
-        w.f = w.f + F.unit + cr * F.unitC + len(u.cy) * F.unitI + k;
-        w.res = w.res + F.unitW + cr * F.unitWC + len(u.cy) * F.unitWI + k;
-      }
+  let sk = [];
+  let sm = {};
+  let lks = [];
+  let lm = {};
+  for mi in range(0, w.K) {
+    let r = w.rs[mi];
+    let dx = w.ox[mi];
+    let dz = w.oz[mi];
+    let fr = read(rk(r, "f"));
+    let c = read(rk(r, "c"));
+    if mi == 0 { w.ph = c.ph; w.ci = c.i; if c.ph != 0 { w.ats = c.at; } }
+    w.ct[r] = c.t;
+    w.wk = w.wk + c.wk;
+    w.fr[r] = fr;
+    // the largest sizes of the group's own lands (its parts, nodes, water, beds): the bounds of one of its items
+    for lk, lv in fr.lm { if mi == 0 { w.lim[lk] = lv; } else { w.lim[lk] = max(w.lim[lk], lv); } }
+    w.lim.wtn = w.lim.wt;
+    w.owners[r] = fr.o;
+    w.sp[r] = [fr.sp[0] + dx, fr.sp[1] + dz];
+    w.f = w.f + F.grp;
+    w.res = w.res + F.grpW;
+    w.units[r] = [];
+    for k in scan(rk(r, "u/"), null, 65536) {
+      let u = read(k);
+      shiftU(u, dx, dz);
+      w.byId[u.id] = u;
+      let key = u.n * 64 + r;
+      push(seq, key);
+      bySeq[join([key], "")] = u;
+      let cr = 0;
+      if has(u.cr, "k") { cr = 1; }
+      w.uc[u.id] = [cr, len(u.cy)];
+      let kp = len(u.pa) * F.point;
+      w.f = w.f + F.unit + cr * F.unitC + len(u.cy) * F.unitI + kp;
+      w.res = w.res + F.unitW + cr * F.unitWC + len(u.cy) * F.unitWI + kp;
+    }
+    for k2 in scan(rk(r, "h/"), null, 65536) {
+      let s = read(k2);
+      s.x = s.x + dx;
+      s.z = s.z + dz;
+      push(sk, s.k);
+      sm[join([s.k], "")] = s;
+      push(w.h0, k2);
+    }
+    for k3 in scan(rk(r, "l/"), null, 65536) {
+      let l = read(k3);
+      l.x = l.x + dx;
+      l.z = l.z + dz;
+      push(lks, l.k);
+      lm[l.k] = l;
+      push(w.l0, k3);
     }
   }
-  let idx = list(w.plots, 0);
-  for key in sort(seq) {
-    let pk = key % 64;
-    push(w.all, w.units[pk][idx[pk]]);
-    idx[pk] = idx[pk] + 1;
-  }
+  for key2 in sort(seq) { let u2 = bySeq[join([key2], "")]; push(w.all, u2); push(w.units[u2.p], u2); }
+  for k4 in sort(sk) { push(w.shots, sm[join([k4], "")]); }
+  for k5 in sort(lks) { push(w.loot, lm[k5]); }
   let U = len(w.all);
-  w.shots = read("game/shots");
-  w.shots0 = len(w.shots);
-  w.pq = read("game/pq");
-  w.pqn = len(w.pq);
-  if w.ph != 0 { w.ats = read("game/at"); }
-  w.at0 = len(w.ats);
-  w.loot = read("game/loot");
-  w.f = w.f + w.shots0 * F.shot + w.pqn * F.pq + w.at0 * F.at + F.lt + len(w.loot) * F.ltI;
-  w.res = w.res + w.shots0 * F.shotW + (w.pqn + U) * F.pq + U * F.at + F.ltW + w.lim.gh * F.ltWI;
-  w.im = itemMax(w, U);
+  let qk = [];
+  let qm = {};
+  for u3 in w.all { if u3.pq > 0 { push(qk, u3.pq); qm[join([u3.pq], "")] = u3.id; } }
+  for q in sort(qk) { push(w.pq, qm[join([q], "")]); }
+  let S = len(w.shots);
+  w.f = w.f + S * F.shot + len(w.pq) * F.pq + len(w.ats) * F.at + F.lt + len(w.loot) * F.ltI;
+  w.res = w.res + S * (F.shotW + F.nds) + U * (F.pq + F.at + F.nds) + F.ltW + w.lim.gh * F.ltWI;
+  // a region alone: the most an item may count, worked out at seal for its lands and its units then (never fewer)
+  if w.K == 1 {
+    let im = w.fr[w.rs[0]].im;
+    w.iu = im[0];
+    w.iw = im[1];
+    w.ir = im[2];
+    w.is = im[3];
+    w.iss = im[4];
+    w.im = im[5];
+  } else { w.im = itemMax(w, U); }
   return w;
 }
-// the most one item of a tick may count, what it adds to the writing back included (w.iu, w.iw, w.ir for a unit,
-// w.is and w.iss for a shot; the largest returned): a unit's tick (its own work, defence, guard and retaliation, two
-// searches for a foe, the stations of two lands, a target, three damages, the parts of three lands, a part destroyed,
-// two events; its needs, six plans of their care and a tick of care, a tick of gathering with the nodes of five
-// regions, the stock of two lands, moving goods between bags (lim.gk the kinds of goods the world can hold, lim.gh its
-// heaps of loot), a heap dropped, a bed left), more for one that walks and one that shoots; a shot's tick and each of
-// its sub-steps. The same text in chain.land (setup refuses a share below what a run may need)
+// the most one item of a tick may count (README.md "The fuel of a run"): chain.land's itemMax, called
 fn itemMax(w, U) {
-  let F = w.fu;
-  let L = w.lim;
-  let ixc = w.num.solid.cells * w.num.solid.cells;
-  let blk1 = F.blk + L.mp * F.blkPart + (L.ixn + ixc) * F.blkIx + F.blkW + L.mp * F.blkWPart + (L.ixn + ixc) * F.blkWIx + 2 * L.nd * F.blkNd;
-  let sol = F.solid + L.ixm * F.solidIx;
-  let dst = 0;
-  if L.mp > 0 { dst = F.dst + L.mp * F.dPart + L.ixn * F.dIx + ixc * F.dCell + L.rc * F.cell + L.rt * (F.tile + 2 * F.tileW) + L.nd * F.node + L.dw + F.ev + F.stk + F.stkW + L.gk * (F.stkI + F.stkWI); }
-  let bagT = F.bag + 5 * L.gk * F.bagI;
-  let work = F.need + F.care + 6 * (F.plan + L.wt * F.wtr + (L.up + L.st) * F.bed) + F.wt + L.wtn * F.wtI;
-  if L.rn > 0 { work = work + F.gat + 5 * (F.rg + L.rn * F.rgN) + 4 * L.rn * F.nscan + F.rgW + L.rn * F.rgWN; }
-  work = work + 2 * (F.stk + F.stkW + L.gk * (F.stkI + F.stkWI)) + (min(w.num.units.settler.carry, L.gh) + 6) * bagT + F.loot + L.gh * F.ltS + F.drop + F.ltWI;
-  if L.bd > 0 { work = work + F.leave; }
-  work = work + F.unitWC + L.gk * F.unitWI;
-  w.iu = F.uTick + F.combat + 2 * F.strike + F.resolve + 3 * F.hit + 2 * F.ev + 2 * (F.foeFix + U * F.foe) + 2 * L.st * F.stn + 3 * blk1 + dst + work;
-  w.iw = F.move + L.wi * (F.walk + 2 * F.tile);
-  w.ir = F.fire + F.shotW + 2 * (F.rayFix + L.rs * (F.ray + sol)) + 4 * blk1;
-  w.is = F.shotT + U * F.shotScan + 2 * F.hit + 3 * blk1 + dst + F.ev + 2 * (F.drop + F.ltWI + bagT);
-  w.iss = F.sub + F.resolve + U * F.foe + sol;
-  return max(w.iu + w.iw + w.ir, w.is + L.ss * w.iss);
+  let r = call("chain.land:most", {K: w.K, U: U, carry: w.num.units.settler.carry, cells: w.num.solid.cells, fu: w.fu, lim: w.lim});
+  w.iu = r[0];
+  w.iw = r[1];
+  w.ir = r[2];
+  w.is = r[3];
+  w.iss = r[4];
+  return r[5];
 }
 fn unitMax(w, u) {
   let m = w.iu;
@@ -161,68 +441,63 @@ fn unitMax(w, u) {
   if prof(w, u).spd > 0 { m = m + w.ir; }
   return m;
 }
-fn save(w) {
-  for p in range(0, w.plots) {
-    if w.dirty[p] { write(ukey(p), w.units[p]); }
-    if w.stkD[p] { write(skey(p), w.stk[p]); }
-    if w.rgD[p] { write(rkey(p), w.rgs[p].l); }
-  }
-  saveGrid(w);
-  for j in range(0, len(w.bl)) { if w.bdirty[j] { write(bkey(w.bl[j].p), w.bl[j]); } }
-  if len(w.shots) > 0 or w.shots0 > 0 { write("game/shots", w.shots); }
-  if w.lootD { write("game/loot", w.loot); }
-  if w.pqi > 0 or len(w.pq) != w.pqn {
-    let rest = [];
-    for i in range(w.pqi, len(w.pq)) { push(rest, w.pq[i]); }
-    write("game/pq", rest);
-  }
-  if w.atw or (w.at0 > 0 and w.ph == 0) { write("game/at", w.ats); }
-  write("game/cfg", {i: w.ci, n: w.n, pb: w.pb, ph: w.ph, sh: w.sh, t: w.t, wk: w.wk});
-}
-fn saveGrid(w) {
-  for j in range(0, len(w.td)) { if w.tdj[j] { write(join(["game/n/", w.tkj[j]], ""), w.td[j]); } }
-}
+// the plot whose land holds (x, z), -1 none; a land's corner; the region whose ground holds a point (half of each wild
+// strip with the land beside it)
 fn plotAt(w, x, z) {
   let cx = x - w.wild;
   let cz = z - w.wild;
-  if cx < 0 or cz < 0 { return -1; }
-  let col = cx / w.step;
-  let row = cz / w.step;
-  if col >= w.grid or row >= w.grid { return -1; }
+  let col = fdiv(cx, w.step);
+  let row = fdiv(cz, w.step);
+  let gc = w.c0 + col;
+  let gr = w.w0 + row;
+  if gc < 0 or gr < 0 or gc >= w.G or gr >= w.G { return -1; }
   if cx - col * w.step >= w.ps or cz - row * w.step >= w.ps { return -1; }
-  return row * w.grid + col;
+  return gr * w.G + gc;
 }
-fn originX(w, p) { return w.wild + (p % w.grid) * w.step; }
-fn originZ(w, p) { return w.wild + (p / w.grid) * w.step; }
-fn axisOf(w, x) { return min(w.grid - 1, max(0, fdiv(x - w.wild, w.step))); }
-fn regionOf(w, x, z) { return axisOf(w, z) * w.grid + axisOf(w, x); }
+fn originX(w, p) { return w.wild + (p % w.G - w.c0) * w.step; }
+fn originZ(w, p) { return w.wild + (p / w.G - w.w0) * w.step; }
+fn axisR(w, v, o) { return min(w.G - 1, max(0, o + fdiv(v - w.wild / 2, w.step))); }
+fn regionAt(w, x, z) { return axisR(w, z, w.w0) * w.G + axisR(w, x, w.c0); }
 // the parts and stations of plot p: their place in w.bl (and their ids in w.bid)
 fn blk(w, p) {
   let j = w.bk[p];
   if j >= 0 { return j; }
-  let b = read(bkey(p));
   let F = w.fu;
+  let mi = w.mi[p];
+  let b = {ix: [], ixn: 0, nd: [], p: p, pa: [], st: []};
+  if mi < 0 { w.miss = w.miss + 1; } else {
+    let dx = w.ox[mi];
+    let dz = w.oz[mi];
+    b = read(rk(p, "p"));
+    b.p = p;
+    for e in b.pa { e.x = e.x + dx; e.z = e.z + dz; }
+    for n in b.nd { n[0] = n[0] + dx; n[1] = n[1] + dz; }
+    let qs = [];
+    let qm = {};
+    for k in scan(rk(p, "t/"), null, 65536) { let e2 = read(k); e2.x = e2.x + dx; e2.z = e2.z + dz; push(qs, e2.q); qm[join([e2.q], "")] = e2; }
+    b.st = [];
+    for q in sort(qs) { push(b.st, qm[join([q], "")]); }
+  }
   let ixc = w.num.solid.cells * w.num.solid.cells;
   w.f = w.f + F.blk + (len(b.pa) + len(b.st)) * F.blkPart + (b.ixn + ixc) * F.blkIx + len(b.nd) * F.blkNd;
   push(w.bl, b);
   push(w.bdirty, false);
   let ids = {};
-  for e in b.pa { ids[e.id] = e; }
-  for e2 in b.st { ids[e2.id] = e2; }
+  for e3 in b.pa { ids[e3.id] = e3; }
+  for e4 in b.st { ids[e4.id] = e4; }
   push(w.bid, ids);
   j = len(w.bl) - 1;
   w.bk[p] = j;
   return j;
 }
 
-// ---------------------------------------------------------------- goods: stocks, bags, nodes, loot
+// --goods: stocks, bags, nodes, loot
 
 fn btot(b) {
   let n = 0;
   for k, v in b { n = n + v; }
   return n;
 }
-// b plus (sign 1) or minus (sign -1) items: a new bag without empty entries (fu.bagI an item of either)
 fn badd(w, b, items, sign) {
   w.f = w.f + (len(b) + len(items)) * w.fu.bagI;
   let o = {};
@@ -242,8 +517,7 @@ fn toolTier(w, b) {
   for k, v in b { if v > 0 { t = max(t, w.num.mat[k][1]); } }
   return t;
 }
-// up to room items of bag b, the most valuable first (tier, then amount, then name: sim/units.js takeUpTo), by one
-// sort of integers: (4 - tier, the largest amounts first, the name's place)
+// up to room items of bag b, the most valuable first (sim/units.js takeUpTo): one sort of integers
 fn takeUpTo(w, b, room) {
   let ks = keys(b);
   w.f = w.f + w.fu.bag + len(ks) * w.fu.bagI;
@@ -261,7 +535,8 @@ fn takeUpTo(w, b, room) {
 }
 fn stock(w, p) {
   if w.stkH[p] { return w.stk[p]; }
-  let r = read(skey(p));
+  let r = {c: 0, s: {}};
+  if w.mi[p] < 0 { w.miss = w.miss + 1; } else { r = read(rk(p, "k")); }
   w.stk[p] = r;
   w.stkH[p] = true;
   w.f = w.f + w.fu.stk + len(r.s) * w.fu.stkI;
@@ -270,45 +545,62 @@ fn stock(w, p) {
 fn stockW(w, p) {
   if not w.stkD[p] { w.stkD[p] = true; w.res = w.res + w.fu.stkW + w.lim.gk * w.fu.stkWI; }
 }
-fn region(w, k) {
-  if w.rgH[k] { return w.rgs[k]; }
-  let l = read(rkey(k));
-  w.f = w.f + w.fu.rg + len(l) * w.fu.rgN;
-  let ix = {};
-  for i in range(0, len(l)) { ix[l[i].i] = i; }
-  let n = {ix: ix, l: l};
-  w.rgs[k] = n;
-  w.rgH[k] = true;
-  return n;
+fn nodeIn(w, k, e) {
+  let mi = w.mi[k];
+  e.x = e.x + w.ox[mi];
+  e.z = e.z + w.oz[mi];
+  e.q = k;
+  e.dd = false;
+  w.nds[e.i] = e;
 }
-fn rgW(w, k) {
-  if not w.rgD[k] { w.rgD[k] = true; w.res = w.res + w.fu.rgW + len(w.rgs[k].l) * w.fu.rgWN; }
+// the nodes of region k, read once a run
+fn region(w, k) {
+  if w.rgH[k] { return w.rgl[k]; }
+  w.rgH[k] = true;
+  let l = [];
+  if w.mi[k] < 0 { w.miss = w.miss + 1; } else {
+    for key in scan(rk(k, "d/"), null, 65536) {
+      let id = slice(key, len(rk(k, "d/")), len(key));
+      if has(w.nds, id) { push(l, w.nds[id]); } else { let e = read(key); nodeIn(w, k, e); push(l, e); }
+    }
+  }
+  w.f = w.f + w.fu.rg + len(l) * w.fu.rgN;
+  w.rgl[k] = l;
+  return l;
+}
+fn rgW(w, e) {
+  if not e.dd { e.dd = true; push(w.ndD, e); w.res = w.res + w.fu.rgW + w.fu.rgWN; }
 }
 // a node run out grows again at the start of its tick (sim/world.js _step): here when it is next read, the same
 fn refill(w, e) {
-  if e.a == 0 and e.rg > 0 and w.t + 1 >= e.rg { e.a = e.m; e.rg = 0; }
+  if e.a == 0 and e.rg > 0 and w.t >= e.rg { e.a = e.m; e.rg = 0; }
 }
 // the node id of region k ({} when it is not there)
 fn nodeOf(w, k, id) {
-  let r = region(w, k);
-  if not has(r.ix, id) { return {}; }
-  let e = r.l[r.ix[id]];
-  refill(w, e);
-  return e;
+  if not has(w.nds, id) {
+    if w.mi[k] < 0 { w.miss = w.miss + 1; return {}; }
+    let e = read(rk(k, join(["d/", id], "")));
+    nodeIn(w, k, e);
+    w.f = w.f + w.fu.rgN;
+  }
+  let e2 = w.nds[id];
+  refill(w, e2);
+  return e2;
 }
-// the node of the same kind, plot and goods left nearest the unit within num.repl of nd (sim/units.js _nearestNode;
-// of equal distances the first in the game's order, the node's number), in the regions the square of num.repl around
-// nd meets (at most 2 x 2: a region is wider than twice num.repl): {} when none
+// the node of the same kind, plot and goods left nearest the unit within num.repl of nd (sim/units.js _nearestNode; of
+// equal distances the node of the smaller number): {} when none
 fn nearestNode(w, nd, ux, uz) {
   let R = w.num.repl;
   let best = {};
   let found = false;
   let bd = 0;
-  for rr in range(axisOf(w, nd.z - R), axisOf(w, nd.z + R) + 1) {
-    for cc in range(axisOf(w, nd.x - R), axisOf(w, nd.x + R) + 1) {
-      let g = region(w, rr * w.grid + cc);
-      w.f = w.f + len(g.l) * w.fu.nscan;
-      for e in g.l {
+  for rr in range(axisR(w, nd.z - R, w.w0), axisR(w, nd.z + R, w.w0) + 1) {
+    for cc in range(axisR(w, nd.x - R, w.c0), axisR(w, nd.x + R, w.c0) + 1) {
+      // a land's nodes lie in its land: only the wild's are looked for in the regions around
+      let g = [];
+      if nd.p < 0 or rr * w.G + cc == nd.p { g = region(w, rr * w.G + cc); }
+      w.f = w.f + len(g) * w.fu.nscan;
+      for e in g {
         if e.t == nd.t and e.i != nd.i and e.p == nd.p {
           refill(w, e);
           if e.a > 0 and d2(e.x, e.z, nd.x, nd.z) <= R * R {
@@ -355,16 +647,25 @@ fn tickLoot(w) {
   w.loot = keep;
   lootW(w, 0);
 }
-fn water(w) {
-  if not w.wtH {
-    w.wt = read("game/wt");
-    w.wtH = true;
+// the water a unit of land p may drink from: its land's ponds and wells, then the ponds outside every land
+fn water(w, p) {
+  if not w.wtH[p] {
+    w.wtH[p] = true;
+    let f = w.fr[p];
+    let mi = w.mi[p];
+    let dx = w.ox[mi];
+    let dz = w.oz[mi];
+    let o = [];
+    for s in f.wo { push(o, [s[0], s[1], s[2] + dx, s[3] + dz, s[4]]); }
+    let u = [];
+    for s2 in f.pu { push(u, [s2[0], s2[1] + dx, s2[2] + dz]); }
+    w.wtc[p] = {o: o, u: u};
     w.f = w.f + w.fu.wt + w.lim.wtn * w.fu.wtI;
   }
-  return w.wt;
+  return w.wtc[p];
 }
 
-// ---------------------------------------------------------------- boxes (a part's or a station's footprint)
+// --boxes (a part's or a station's footprint)
 
 fn local(w, px, pz, b) {
   let dx = px - b.x;
@@ -377,7 +678,6 @@ fn inBox(w, px, pz, b, pad) {
   local(w, px, pz, b);
   return abs(w.v[0]) <= b.hx + pad and abs(w.v[1]) <= b.hz + pad;
 }
-// the closest point of the box to (px, pz) into w.v; gives the square of its distance
 fn closest(w, px, pz, b) {
   local(w, px, pz, b);
   let lx = max(-b.hx, min(b.hx, w.v[0]));
@@ -413,40 +713,68 @@ fn solidAt(w, x, z, ignore) {
   return 0;
 }
 
-// ---------------------------------------------------------------- the walk grid (sim/nav.js)
+// --the walk grid (sim/nav.js), a frame a region
 
-fn tileOf(w, k) {
-  let j = w.tk[k];
+// the tile of member m's frame holding its cell (fx, fz), game/<r>/n/<its number in the frame>
+fn tileOf(w, m, fx, fz) {
+  let sl = fz * w.FT + fx / w.T;
+  let j = w.tk[m][sl];
   if j >= 0 { return j; }
-  let t = [0, 0, 0, 0, 0, 0];
-  if not w.fresh { t = read(join(["game/n/", k], "")); }
-  // a tile read during the paths is paid from their work (a ring of nearestFree holds room for its tiles)
+  let k = rk(w.rs[m], join(["n/", sl], ""));
+  let t = list(w.T / w.PI, 0);
+  if not w.fresh { if exists(k) { t = read(k); } }
   if w.pt { w.pleft = w.pleft - w.fu.tile; } else { w.f = w.f + w.fu.tile; }
   push(w.td, t);
-  push(w.tkj, k);
+  push(w.tkey, k);
   push(w.tdj, false);
   push(w.tdn, false);
   j = len(w.td) - 1;
-  w.tk[k] = j;
+  w.tk[m][sl] = j;
   return j;
 }
-fn code(w, cx, cz) {
-  if cx < 0 or cz < 0 or cx >= w.N or cz >= w.N { return 1; }
-  let k = cz * w.row + cx / 48;
-  let j = w.tk[k];
-  if j < 0 { j = tileOf(w, k); }
-  return (w.td[j][(cx % 48) / 8] / w.p32[cx % 8]) % 32;
+// the member whose own ground holds cell (cx, cz) of the group (-1: none, -2: outside the World)
+fn cellM(w, cx, cz) {
+  if cx < w.clo or cz < w.rlo or cx >= w.chi or cz >= w.rhi { return -2; }
+  let col = min(w.G - 1, max(0, w.c0 + fdiv(cx - w.OC, w.SC)));
+  let row = min(w.G - 1, max(0, w.w0 + fdiv(cz - w.OC, w.SC)));
+  return w.mi[row * w.G + col];
 }
+// a member whose frame holds the cell (its copies of its neighbours' half strips are kept in step with them)
+fn frameM(w, cx, cz) {
+  for m in range(0, w.K) {
+    let fx = cx - w.ox[m] / w.C;
+    let fz = cz - w.oz[m] / w.C;
+    if fx >= 0 and fz >= 0 and fx < w.FC and fz < w.FC { return m; }
+  }
+  return -1;
+}
+fn code(w, cx, cz) {
+  let m = cellM(w, cx, cz);
+  if m == -2 { return 1; }
+  if m < 0 { m = frameM(w, cx, cz); if m < 0 { w.miss = w.miss + 1; return 1; } }
+  let fx = cx - w.ox[m] / w.C;
+  let fz = cz - w.oz[m] / w.C;
+  let j = tileOf(w, m, fx, fz);
+  let i = fx % w.T;
+  return (w.td[j][i / w.PI] / w.p32[i % w.PI]) % 32;
+}
+// a cell changed in every frame of the group that holds it (a frame holds the half strips of its neighbours too)
 fn setCode(w, cx, cz, c) {
-  let j = tileOf(w, cz * w.row + cx / 48);
-  let t = w.td[j];
-  let i = (cx % 48) / 8;
-  let m = w.p32[cx % 8];
-  t[i] = t[i] + (c - (t[i] / m) % 32) * m;
-  if not w.tdj[j] { w.res = w.res + w.fu.tileW; }
-  w.tdj[j] = true;
-  // the box's search reads the tiles from the store: a tile changed is written before the next paths (paths)
-  if not w.tdn[j] { w.tdn[j] = true; push(w.tdl, j); w.f = w.f + w.fu.tileW; }
+  for m in range(0, w.K) {
+    let fx = cx - w.ox[m] / w.C;
+    let fz = cz - w.oz[m] / w.C;
+    if fx >= 0 and fz >= 0 and fx < w.FC and fz < w.FC {
+      let j = tileOf(w, m, fx, fz);
+      let t = w.td[j];
+      let i = (fx % w.T) / w.PI;
+      let q = w.p32[fx % w.PI];
+      t[i] = t[i] + (c - (t[i] / q) % 32) * q;
+      if not w.tdj[j] { w.res = w.res + w.fu.tileW; }
+      w.tdj[j] = true;
+      if not w.tdn[j] { w.tdn[j] = true; push(w.tdl, j); w.f = w.f + w.fu.tileW; }
+    }
+  }
+  w.sxc = [];
 }
 fn mark(w, cx, cz, val, rect) {
   if cx < rect[0] or cx > rect[1] or cz < rect[2] or cz > rect[3] { return; }
@@ -466,10 +794,10 @@ fn raster(w, x, z, hx, hz, c, s, r, inf, rect, val) {
     ex = (abs(c) * ax + abs(s) * az + S - 1) / S;
     ez = (abs(s) * ax + abs(c) * az + S - 1) / S;
   }
-  let cx0 = max(0, cdiv(x - ex - H, C));
-  let cx1 = min(w.N - 1, fdiv(x + ex - H, C));
-  let cz0 = max(0, cdiv(z - ez - H, C));
-  let cz1 = min(w.N - 1, fdiv(z + ez - H, C));
+  let cx0 = max(w.clo, cdiv(x - ex - H, C));
+  let cx1 = min(w.chi - 1, fdiv(x + ex - H, C));
+  let cz0 = max(w.rlo, cdiv(z - ez - H, C));
+  let cz1 = min(w.rhi - 1, fdiv(z + ez - H, C));
   let ax0 = max(cx0, rect[0]);
   let ax1 = min(cx1, rect[1]);
   let az0 = max(cz0, rect[2]);
@@ -531,105 +859,202 @@ fn isFree(w, cx, cz, p) {
   let c = code(w, cx, cz);
   return c == 0 or c == 2 + p;
 }
-// the closest free point to (x, z) into w.v: itself when free, else the centre of the nearest free cell (each ring
-// of cells is paid from w.pleft, nav.freeFuel a cell and the tiles it reads; a ring it cannot pay is not looked at)
+// the closest free point to (x, z) into w.v: itself when free, else the centre of the nearest free cell (each ring of
+// cells is paid from w.pleft; a ring it cannot pay is not looked at)
 fn nearestFree(w, x, z, p) {
-  let n = w.N;
+  let n = w.chi - w.clo;
   let C = w.C;
-  let px = min(max(x, 0), w.size - 1);
-  let pz = min(max(z, 0), w.size - 1);
-  let c0x = min(n - 1, px / C);
-  let c0z = min(n - 1, pz / C);
+  let px = min(max(x, w.xlo), w.xhi - 1);
+  let pz = min(max(z, w.zlo), w.zhi - 1);
+  let c0x = min(w.chi - 1, fdiv(px, C));
+  let c0z = min(w.rhi - 1, fdiv(pz, C));
   if x == px and z == pz and isFree(w, c0x, c0z, p) { w.v[0] = x; w.v[1] = z; return; }
-  let best = -1;
+  let bx = 0;
+  let bz = 0;
+  let found = false;
   let bestD = 0;
   for r in range(0, n + 1) {
-    if best >= 0 and r > 0 {
+    if found and r > 0 {
       let minD = (r - 1) * C;
       if minD * minD > bestD { break; }
     }
     let ring = max(1, 8 * r) * w.pfr;
-    let tiles = min(2 * r + 1, n) * ((2 * r + 1) / 48 + 2) * w.fu.tile;
+    let tiles = min(2 * r + 1, n) * ((2 * r + 1) / w.T + 2) * w.fu.tile;
     if ring + tiles > w.pleft { break; }
     w.pleft = w.pleft - ring;
     let xa = c0x - r;
     let xb = c0x + r;
     let za = c0z - r;
     let zb = c0z + r;
-    for cz in range(max(za, 0), min(zb, n - 1) + 1) {
+    for cz in range(max(za, w.rlo), min(zb, w.rhi - 1) + 1) {
       let step = max(1, xb - xa);
       if cz == za or cz == zb { step = 1; }
       let cx = xa;
       while cx <= xb {
-        if cx >= 0 and cx < n and isFree(w, cx, cz, p) {
+        if cx >= w.clo and cx < w.chi and isFree(w, cx, cz, p) {
           let ddx = cx * C + C / 2 - px;
           let ddz = cz * C + C / 2 - pz;
           let dd = ddx * ddx + ddz * ddz;
-          if best < 0 or dd < bestD { bestD = dd; best = cz * n + cx; }
+          if not found or dd < bestD { bestD = dd; bx = cx; bz = cz; found = true; }
         }
         cx = cx + step;
       }
     }
   }
-  if best < 0 { w.v[0] = px; w.v[1] = pz; return; }
-  w.v[0] = (best % n) * C + C / 2;
-  w.v[1] = (best / n) * C + C / 2;
+  if not found { w.v[0] = px; w.v[1] = pz; return; }
+  w.v[0] = bx * C + C / 2;
+  w.v[1] = bz * C + C / 2;
 }
-// a path for p's units from (fx, fz) to (tx, tz), searched by the box (path, Era version 3): A* on the walk grid
-// inside a window of the start and goal cells grown by nav.margin cells, the straight line first when the goal is
-// free, the waypoints smoothed 12 ahead. {pts, reached, exp: the cells expanded as the game counts them}; the run's
-// path work pays the Era work, the tiles, the rings of nearestFree and the box's search (cut where its fuel ends)
+// cells x0..x1, z0..z1 copied from the frames, a row a key, deleted at the run's end ({} not paid), kept for the run's
+// searches it holds until a cell changes (setCode)
+fn scratch(w, h, x0, z0, x1, z1) {
+  for e in w.sxc { if e.ax <= x0 and x1 < e.ax + e.cols and e.z0 <= z0 and z1 < e.z0 + e.rows { return e; } }
+  let ax = fdiv(x0, w.T) * w.T;
+  let n = fdiv(x1, w.T) + 1 - fdiv(x0, w.T);
+  let rows = z1 - z0 + 1;
+  let cost = rows * (w.fu.cpy + n * w.fu.cpyT);
+  let mem = rows * (w.num.region.memRow + n * w.num.region.memTile);
+  if cost > w.pleft - w.pcall or mem > w.mb - w.mg { return {}; }
+  w.pleft = w.pleft - cost;
+  w.mg = w.mg + mem;
+  let solid = 0;
+  for i in range(0, w.PI) { solid = solid + w.p32[i]; }
+  w.sxn = w.sxn + 1;
+  let key = rk(w.rs[h], join(["x", w.sxn, "/"], ""));
+  let p0 = w.pleft;
+  for z in range(z0, z1 + 1) {
+    let row = [];
+    for tc in range(0, n) {
+      let cx = ax + tc * w.T;
+      let m = cellM(w, cx, z);
+      if m == -1 { m = frameM(w, cx, z); }
+      if m >= 0 { for v in w.td[tileOf(w, m, cx - w.ox[m] / w.C, z - w.oz[m] / w.C)] { push(row, v); } } else {
+        if m == -1 { w.miss = w.miss + 1; }
+        for i2 in range(0, w.T / w.PI) { push(row, solid); }
+      }
+    }
+    let k = join([key, z - z0], "");
+    write(k, row);
+    push(w.sxl, k);
+  }
+  w.pleft = p0;
+  let s = {ax: ax, cols: n * w.T, key: key, rows: rows, z0: z0};
+  push(w.sxc, s);
+  return s;
+}
+// a path for p's units (README.md "Paths"): {pts, reached, exp: the cells expanded as the game counts them}
 fn findPath(w, fx, fz, tx, tz, p) {
-  let n = w.N;
   let C = w.C;
   w.pleft = w.pleft - w.psrch;
   nearestFree(w, fx, fz, p);
   let spx = w.v[0];
   let spz = w.v[1];
-  let sx = spx / C;
-  let sz = spz / C;
+  let sx = fdiv(spx, C);
+  let sz = fdiv(spz, C);
   let toBlocked = blocked(w, tx, tz, p);
   let gpx = tx;
   let gpz = tz;
   if toBlocked { nearestFree(w, tx, tz, p); gpx = w.v[0]; gpz = w.v[1]; }
-  let gx = gpx / C;
-  let gz = gpz / C;
-  let M = w.pm;
-  let x0 = max(0, min(sx, gx) - M);
-  let x1 = min(n - 1, max(sx, gx) + M);
-  let z0 = max(0, min(sz, gz) - M);
-  let z1 = min(n - 1, max(sz, gz) + M);
+  let gx = fdiv(gpx, C);
+  let gz = fdiv(gpz, C);
+  let M = w.pmg;
+  let x0 = max(w.clo, min(sx, gx) - M);
+  let x1 = min(w.chi - 1, max(sx, gx) + M);
+  let z0 = max(w.rlo, min(sz, gz) - M);
+  let z1 = min(w.rhi - 1, max(sz, gz) + M);
   if w.pleft < w.pcall { return {exp: 0, pts: [spx, spz], reached: false}; }
-  let r = path(w.gr, {cost: w.pcost, from: [fx, fz], fuel: w.pleft - w.pcall, goal: [gx, gz], line: not toBlocked, max: w.pmax, pass: [0, 2 + p], smooth: 12, start: [sx, sz], to: [gpx, gpz], unit: C, win: [x0, z0, x1, z1]});
+  let home = w.mi[p];
+  let h = -1;
+  let order = [home];
+  for m0 in range(0, w.K) { if m0 != home { push(order, m0); } }
+  for m in order {
+    let hx = w.ox[m] / C;
+    let hz = w.oz[m] / C;
+    let fcx = fdiv(fx, C) - hx;
+    let fcz = fdiv(fz, C) - hz;
+    if h < 0 and x0 >= hx and z0 >= hz and x1 < hx + w.FC and z1 < hz + w.FC and fcx >= 0 and fcz >= 0 and fcx < w.FC and fcz < w.FC { h = m; }
+  }
+  let ux = 0;
+  let uz = 0;
+  let gr = {};
+  let cutW = false;
+  if h < 0 {
+    // the grid holds the window, and the unit's place and goal (nearestFree may have moved them out of it)
+    let s = scratch(w, home, min(x0, fdiv(fx, C)), min(z0, fdiv(fz, C)), max(x1, fdiv(fx, C)), max(z1, fdiv(fz, C)));
+    if has(s, "key") {
+      ux = s.ax;
+      uz = s.z0;
+      gr = {bits: 5, cols: s.cols, key: s.key, per: w.PI, rows: s.rows, tile: s.cols};
+    } else {
+      // a copy not paid: cut to a frame (README.md "Regions")
+      let bd = -1;
+      for m2 in order {
+        let hx2 = w.ox[m2] / C;
+        let hz2 = w.oz[m2] / C;
+        let fcx2 = fdiv(fx, C) - hx2;
+        let fcz2 = fdiv(fz, C) - hz2;
+        if fcx2 >= 0 and fcz2 >= 0 and fcx2 < w.FC and fcz2 < w.FC and sx >= hx2 and sz >= hz2 and sx < hx2 + w.FC and sz < hz2 + w.FC {
+          let d = abs(gx - min(max(gx, hx2), hx2 + w.FC - 1)) + abs(gz - min(max(gz, hz2), hz2 + w.FC - 1));
+          if bd < 0 or d < bd { bd = d; h = m2; }
+        }
+      }
+      if h < 0 { return {exp: 0, pts: [spx, spz], reached: false}; }
+      cutW = true;
+      let hx3 = w.ox[h] / C;
+      let hz3 = w.oz[h] / C;
+      x0 = max(x0, hx3);
+      z0 = max(z0, hz3);
+      x1 = min(x1, hx3 + w.FC - 1);
+      z1 = min(z1, hz3 + w.FC - 1);
+      let cgx = min(max(gx, x0), x1);
+      let cgz = min(max(gz, z0), z1);
+      if cgx != gx or cgz != gz { gx = cgx; gz = cgz; gpx = gx * C + C / 2; gpz = gz * C + C / 2; }
+    }
+  }
+  if h >= 0 {
+    ux = w.ox[h] / C;
+    uz = w.oz[h] / C;
+    gr = {bits: 5, cols: w.FC, key: rk(w.rs[h], "n/"), per: w.PI, rows: w.FC, tile: w.T};
+  }
+  let r = path(gr,{cost: w.pcost, from: [fx - ux * C, fz - uz * C], fuel: w.pleft - w.pcall, goal: [gx - ux, gz - uz], line: not toBlocked and not cutW, max: w.pmax, pass: [0, 2 + p], smooth: 12, start: [sx - ux, sz - uz], to: [gpx - ux * C, gpz - uz * C], unit: C, win: [x0 - ux, z0 - uz, x1 - ux, z1 - uz]});
   w.pleft = w.pleft - r.fuel;
   let exp = r.exp;
   if r.cut and exp == w.pmax { exp = exp + 1; }
   if len(r.pts) == 0 { return {exp: exp, pts: [spx, spz], reached: false}; }
-  return {exp: exp, pts: r.pts, reached: r.found and not toBlocked};
+  let pts = [];
+  for i in range(0, len(r.pts)) { if i % 2 == 0 { push(pts, r.pts[i] + ux * C); } else { push(pts, r.pts[i] + uz * C); } }
+  return {exp: exp, pts: pts, reached: r.found and not toBlocked and not cutW};
 }
-// a path as the tick would plan it now, read by anyone (and by the event form of movement, move.era)
-view fn route(x) {
-  let w = ctx(read("game/num"));
+// a path as the tick plans it, in region x.r's frame ({rs, r, fx, fz, tx, tz, p}); it changes nothing
+entry fn route(x) {
+  let tn = read("game/tn");
+  let w = ctx(tn, {mb: tn.region.grid, rs: x.rs, sh: min(tn.region.cap, len(x.rs) * read("game/cfg").sh), t: 0});
+  w.lim = read("game/lim");
+  let mi = w.mi[x.r];
+  let dx = w.ox[mi];
+  let dz = w.oz[mi];
   w.pt = true;
-  let r = findPath(w, x.fx, x.fz, x.tx, x.tz, x.p);
+  let r = findPath(w, x.fx + dx, x.fz + dz, x.tx + dx, x.tz + dz, x.p);
+  for k in w.sxl { delete(k); }
+  let pts = [];
+  for i in range(0, len(r.pts)) { if i % 2 == 0 { push(pts, r.pts[i] - dx); } else { push(pts, r.pts[i] - dz); } }
+  r.pts = pts;
   r.work = w.pb - w.pleft;
+  r.miss = w.miss;
   return r;
 }
 
-// ---------------------------------------------------------------- movement (sim/units.js)
+// --movement (sim/units.js)
 
 fn requestPath(w, u, x, z) {
   u.g = [x, z];
   u.rc = w.num.repath;
-  if not u.pq { u.pq = true; push(w.pq, u.id); }
+  if u.pq == 0 { u.pq = w.t * 2097152 + u.n * 64 + u.p; }
 }
-// the paths of the queue: the game's limits of a tick (nav.perTick searches, nav.budget cells, at least one) and the
-// Era version's own (nav.cap cells a search; a run spends on paths at most pb, and what its share leaves once its
-// count, the writing back, the last tick's work for each tick to come and an item are kept, but always nav.pathMin
-// of 100 of its share; nav.keep waypoints a path, a unit at the end of a path cut there asks again)
-fn paths(w, left) {
+// the paths of the queue within a tick's limits for the group (nav.perTick, nav.budget), the box's and the run's
+fn paths(w) {
   if len(w.tdl) > 0 {
-    for j in w.tdl { write(join(["game/n/", w.tkj[j]], ""), w.td[j]); w.tdn[j] = false; }
+    for j in w.tdl { write(w.tkey[j], w.td[j]); w.tdn[j] = false; }
     w.tdl = [];
   }
   let n = 0;
@@ -637,9 +1062,9 @@ fn paths(w, left) {
   let q = w.pq;
   let F = w.fu;
   let kp = 2 * w.keep * F.point;
-  let avail = fuel() - w.res;
+  let avail = fl(w) - w.res;
   let least = min(avail, w.sh / 100 * w.num.nav.pathMin - (w.pb - w.pleft));
-  let room = min(w.pleft, max(avail - left * w.wk - w.im, least));
+  let room = min(w.pleft, max(avail - w.wk - w.im, least));
   let need = w.psrch + 2 * F.tile + w.pcall + kp + F.pq;
   if room <= need { return; }
   let p0 = w.pleft;
@@ -650,10 +1075,9 @@ fn paths(w, left) {
     let id = q[w.pqi];
     w.pqi = w.pqi + 1;
     w.pleft = w.pleft - F.pq;
-    if not has(w.byId, id) { continue; }
     let u = w.byId[id];
-    if u.hp[0] == 0 or not u.pq { continue; }
-    u.pq = false;
+    if u.hp[0] == 0 or u.pq == 0 { continue; }
+    u.pq = 0;
     w.dirty[u.p] = true;
     if len(u.g) == 0 { continue; }
     n = n + 1;
@@ -682,7 +1106,6 @@ fn paths(w, left) {
   w.f = w.f + spent;
   w.pleft = p0 - spent;
 }
-// the needs below num.need.low (each slows a walk, a harvest and an attack)
 fn lowN(w, u) {
   let n = 0;
   for v in u.nd { if fcmp(v, w.nd.low) < 0 { n = n + 1; } }
@@ -738,7 +1161,6 @@ fn setOrder(w, u, o) {
   u.st = 0;
   u.hv = [0, 0];
 }
-// unloads what it carries into its land's stock, as far as there is room (sim/units.js _deliver)
 fn deliver(w, u) {
   let s = stock(w, u.p);
   let moved = takeUpTo(w, u.cy, max(0, s.c - btot(s.s)));
@@ -768,11 +1190,11 @@ fn tickRaid(w, u) {
     return;
   }
   let tp = u.o.p;
+  if w.mi[tp] < 0 { w.miss = w.miss + 1; return; }
   if w.owners[tp] == "" { setOrder(w, u, {t: "home"}); return; }
   let sp = w.sp[tp];
   let reach = w.num.near.reach;
   if d2(u.x, u.z, sp[0], sp[1]) <= reach * reach {
-    // what it can carry of the land's stock, the most valuable first (sim/units.js _steal; the market's escrow: none)
     let vs = stock(w, tp);
     let items = takeUpTo(w, vs.s, w.kinds[u.k].carry - btot(u.cy));
     if len(items) > 0 { vs.s = badd(w, vs.s, items, -1); stockW(w, tp); u.cy = badd(w, u.cy, items, 1); }
@@ -804,7 +1226,7 @@ fn tickGather(w, u) {
   let H = w.num.hv;
   if nd.a <= 0 {
     let alt = nearestNode(w, nd, u.x, u.z);
-    if has(alt, "i") { u.o = {ni: alt.i, nr: regionOf(w, alt.x, alt.z), t: "gather"}; u.g = []; u.pa = []; return; }
+    if has(alt, "i") { u.o = {ni: alt.i, nr: alt.q, t: "gather", x: alt.x, z: alt.z}; u.g = []; u.pa = []; return; }
     if ld > 0 { u.ph = "d"; u.g = []; u.pa = []; return; }
     if T.fd and nd.rg > 0 {
       if d2(u.x, u.z, nd.x, nd.z) <= H.reach * H.reach { u.pa = []; u.hv = [0, 0]; u.s = "waiting"; return; }
@@ -828,9 +1250,9 @@ fn tickGather(w, u) {
       u.hv = fsub(u.hv, iv);
       nd.a = nd.a - 1;
       got = got + 1;
-      if nd.a == 0 { nd.rg = w.t + 1 + T.rg; }
+      if nd.a == 0 { nd.rg = w.t + T.rg; }
     }
-    if got > 0 { u.cy = badd(w, u.cy, one(T.g, got), 1); rgW(w, u.o.nr); }
+    if got > 0 { u.cy = badd(w, u.cy, one(T.g, got), 1); rgW(w, nd); }
     if ld + got >= cap { u.ph = "d"; u.hv = [0, 0]; u.g = []; u.pa = []; }
     return;
   }
@@ -839,13 +1261,9 @@ fn tickGather(w, u) {
   if r2 == 3 { u.s = "blocked"; } else { u.s = "walking"; }
 }
 
-// ---------------------------------------------------------------- needs (sim/needs.js)
+// --needs (sim/needs.js)
 
-// a care under way: n the need, k its kind, its goal (x, z; or si a station of plot sp; ni a pond of plot np; bd a bed
-// and bf where it lay down), t its ticks, ac its acting ticks and e the meal's time (a double), on acting, ab
-// planned away from home, sk stuck ticks
 fn care(n, k, x, z) { return {ab: false, ac: 0, bd: "", bf: [], e: [0, 0], k: k, n: n, ni: "", np: -1, on: false, si: "", sk: 0, sp: -1, t: 0, x: x, z: z}; }
-// the distance a care reaches its goal at (near: walks to)
 fn careReach(w, c, near) {
   let R = w.nd.rc;
   if near { R = w.nd.nr; }
@@ -855,7 +1273,6 @@ fn careReach(w, c, near) {
   return R.gnd;
 }
 fn empty(u) { return len(u.nd) >= 2 and (u.nd[0][0] == 0 or u.nd[1][0] == 0); }
-// a sleeper in a bed gets up at the nearest free point to where it lay down, to 1/100 (the rings paid by fu.leave)
 fn leaveBed(w, u, c) {
   if len(c.bf) == 0 { return; }
   w.f = w.f + w.fu.leave;
@@ -882,7 +1299,6 @@ fn careEnd(w, u, retry) {
   u.st = 0;
   u.hv = [0, 0];
 }
-// decay, damage at 0 and death: true when the unit died (of hunger or thirst)
 fn decay(w, u) {
   let nk = len(u.nd);
   if nk == 0 { return false; }
@@ -916,7 +1332,6 @@ fn decay(w, u) {
   }
   return false;
 }
-// the care of need k planned ({} when it cannot be: no food, no water)
 fn planNeed(w, u, k) {
   w.f = w.f + w.fu.plan;
   let N = w.nd;
@@ -926,14 +1341,13 @@ fn planNeed(w, u, k) {
     return care(0, "eat", sp[0], sp[1]);
   }
   if k == 1 {
-    let W = water(w);
-    let own = W.o[u.p];
+    let W = water(w, u.p);
+    let own = W.o;
     let best = [];
     let bd = 0;
     let n = len(own);
     if u.k != "animal" { n = n + len(W.u); }
     w.f = w.f + n * w.fu.wtr;
-    // a well of the list that was destroyed is no water (the game lists the land's stations as they are now)
     let ids = {};
     for s0 in own { if s0[0] == 1 { ids = w.bid[blk(w, u.p)]; } }
     for s in own { if s[0] == 0 or (has(ids, s[1]) and ids[s[1]].hp > 0) { let d = d2(u.x, u.z, s[2], s[3]); if len(best) == 0 or d < bd { bd = d; best = s; } } }
@@ -963,7 +1377,6 @@ fn planSleep(w, u) {
   let sp = w.sp[u.p];
   return care(2, "sleep", sp[0], sp[1]);
 }
-// should a low need be looked after now (only: only needs at 0)? the plan, or {}
 fn wantCare(w, u, at, only) {
   let N = w.nd;
   let home = at == u.p;
@@ -987,7 +1400,6 @@ fn wantCare(w, u, at, only) {
   }
   return {};
 }
-// a care under way gives way to a more urgent need (sim/needs.js _recheckCare)
 fn recheck(w, u, at) {
   let c = u.cr;
   if c.k == "collapse" { return; }
@@ -1022,8 +1434,6 @@ fn recheck(w, u, at) {
     }
   }
 }
-// where the care's goal is now into w.v (a station's closest point, else its point): the square of its distance,
-// -1 when its station is gone
 fn careGoal(w, u, c) {
   if c.si != "" {
     let j = blk(w, c.sp);
@@ -1108,7 +1518,7 @@ fn tickCare(w, u) {
   careEnd(w, u, 0);
 }
 
-// ---------------------------------------------------------------- combat
+// --combat
 
 fn prof(w, u) {
   if u.k == "settler" { return w.atk[u.w]; }
@@ -1118,7 +1528,6 @@ fn profIndex(w, u) {
   if u.k == "settler" { return u.w; }
   return w.kinds[u.k].atk;
 }
-// the target of an order into w.tg ({k: 0 unit, 1 part, 2 station; u the unit or e the entry; p its plot}): found?
 fn resolve(w, kind, id, tp) {
   w.f = w.f + w.fu.resolve;
   let tg = w.tg;
@@ -1184,17 +1593,27 @@ fn canStrike(w, u, pf) {
   w.v[1] = az;
   return hp < 0 or (tg.k != 0 and hp == tg.p);
 }
-// a unit dead: out at the end of the tick, what it carried and its weapon dropped as loot (sim/units.js _killUnit)
+fn event(w, e) {
+  push(w.ev, e);
+  push(w.evk, w.act);
+}
+// a unit dead: out at the tick's end, what it carried and its weapon a heap of the region where it fell
 fn kill(w, u, byPlot, cause) {
-  w.killed = true;
   w.f = w.f + w.fu.ev + w.fu.drop;
   w.dirty[u.p] = true;
-  if cause == null { push(w.ev, ["kill", u.id, byPlot]); } else { push(w.ev, ["kill", u.id, byPlot, cause]); }
+  if cause == null { event(w, ["kill", u.id, byPlot]); } else { event(w, ["kill", u.id, byPlot, cause]); }
   let items = badd(w, u.cy, {}, 1);
   if u.w > 0 { items = badd(w, items, one(w.wpn[u.w], 1), 1); }
   let drop = {};
   for k, v in items { let d = v * w.num.loot.drop / 1000; if d > 0 { drop[k] = d; } }
-  if len(drop) > 0 { lootW(w, 1); push(w.loot, {i: drop, l: w.num.loot.ttl, x: rdiv(u.x, 100) * 100, z: rdiv(u.z, 100) * 100}); }
+  if len(drop) > 0 {
+    let x = rdiv(u.x, 100) * 100;
+    let z = rdiv(u.z, 100) * 100;
+    let r = regionAt(w, x, z);
+    if w.mi[r] < 0 { w.miss = w.miss + 1; r = u.p; }
+    lootW(w, 1);
+    push(w.loot, {i: drop, k: join([1000000000 + w.t, ".", w.act], ""), l: w.num.loot.ttl, r: r, x: x, z: z});
+  }
 }
 fn damageUnit(w, t, amount, by, byPlot) {
   w.f = w.f + w.fu.hit;
@@ -1219,7 +1638,6 @@ fn damageThing(w, p, e, amount, isPart) {
   if e.hp <= 0 { destroy(w, p, j, e, isPart); }
   return true;
 }
-// a part or station destroyed: out of its plot's lists, its solid index and its cells of the walk grid again
 fn destroy(w, p, j, e, isPart) {
   let b = w.bl[j];
   let F = w.fu;
@@ -1234,13 +1652,13 @@ fn destroy(w, p, j, e, isPart) {
   } else {
     for a2 in b.st { if a2.id != e.id { push(keep, a2); } }
     b.st = keep;
-    // the land's storage is its crates now (the game's storageCap of its stations)
+    push(w.sgone, [p, e.id]);
     if e.ty == "crate" and w.owners[p] != "" { let sc = stock(w, p); sc.c = sc.c - w.num.store.crate; stockW(w, p); }
   }
-  push(w.ev, ["destroyed", p, e.id]);
+  event(w, ["destroyed", p, e.id]);
   if not e.so { return; }
   let rect = destroyRect(w, e);
-  w.f = w.f + (rect[1] - rect[0] + 1) * (rect[3] - rect[2] + 1) * F.cell;
+  w.f = w.f + (rect[1] - rect[0] + 1) * (rect[3] - rect[2] + 1) * F.cell * w.K;
   for cz in range(rect[2], rect[3] + 1) { for cx in range(rect[0], rect[1] + 1) { setCode(w, cx, cz, 0); } }
   rasterPlot(w, p, b, rect);
 }
@@ -1250,9 +1668,8 @@ fn destroyRect(w, e) {
   let az = e.hz + w.inf;
   let ex = (abs(e.c) * ax + abs(e.s) * az + S - 1) / S + w.C;
   let ez = (abs(e.s) * ax + abs(e.c) * az + S - 1) / S + w.C;
-  return [max(0, fdiv(e.x - ex, w.C)), min(w.N - 1, fdiv(e.x + ex, w.C)), max(0, fdiv(e.z - ez, w.C)), min(w.N - 1, fdiv(e.z + ez, w.C))];
+  return [max(w.clo, fdiv(e.x - ex, w.C)), min(w.chi - 1, fdiv(e.x + ex, w.C)), max(w.rlo, fdiv(e.z - ez, w.C)), min(w.rhi - 1, fdiv(e.z + ez, w.C))];
 }
-// for each 2x2 cell of the plot (local), the solid parts whose footprint's extent touches it (w.ixc: its entries)
 fn solidIndex(w, p, pa) {
   let g = w.num.solid;
   let ix = [];
@@ -1296,9 +1713,8 @@ fn fire(w, u, pf) {
     if tg.k == 2 { tk = "station"; }
   }
   w.res = w.res + w.fu.shotW;
-  push(w.shots, {fr: u.id, lf: life, op: u.p, pf: profIndex(w, u), ti: ti, tk: tk, tp: tg.p, vd: dd, vx: dx, vz: dz, x: u.x, z: u.z});
+  push(w.shots, {fr: u.id, k: w.t * 2097152 + u.n * 64 + u.p, lf: life, op: u.p, pf: profIndex(w, u), ti: ti, tk: tk, tp: tg.p, vd: dd, vx: dx, vz: dz, x: u.x, z: u.z});
 }
-// attacks w.tg when it can (its cooldown longer for each low need), else (chase) walks towards it
 fn fight(w, u, chase) {
   let pf = prof(w, u);
   if canStrike(w, u, pf) {
@@ -1356,10 +1772,8 @@ fn autoCombat(w, u, at, fo) {
   return true;
 }
 
-// ---------------------------------------------------------------- the tick
+// --the tick
 
-// a unit's tick after its timers, in the game's order (sim/units.js _tickUnit): needs, healing, traps, a collapse,
-// loot, care at 0, defence, care, the order
 fn act(w, u, at, fo) {
   if decay(w, u) { return; }
   let K = w.kinds[u.k];
@@ -1443,17 +1857,16 @@ fn tickUnit(w, u, at, fo) {
   let pa0 = len(u.pa);
   let ot0 = u.o.t;
   let ph0 = u.ph;
+  let pq0 = u.pq;
   if u.cd > 0 { u.cd = u.cd - 1; }
   if u.rt > 0 { u.rt = u.rt - 1; }
   if u.rc > 0 { u.rc = u.rc - 1; }
   if u.tc > 0 { u.tc = u.tc - 1; }
   act(w, u, at, fo);
-  // writing it back holds room for a care begun and each kind it carries beyond what was counted at the run's start
   let uc = w.uc[u.id];
   if has(u.cr, "k") and uc[0] == 0 { uc[0] = 1; w.res = w.res + w.fu.unitWC; }
   if len(u.cy) > uc[1] { w.res = w.res + (len(u.cy) - uc[1]) * w.fu.unitWI; uc[1] = len(u.cy); }
-  // a unit with needs changes every tick; another when any of its fields did
-  if len(u.nd) > 0 or u.x != x0 or u.z != z0 or u.s != s0 or u.cd != cd0 or u.rt != rt0 or u.tc != tc0 or u.rc != rc0 or u.st != st0 or u.pi != pi0 or len(u.pa) != pa0 or u.o.t != ot0 or u.ph != ph0 {
+  if len(u.nd) > 0 or u.x != x0 or u.z != z0 or u.s != s0 or u.cd != cd0 or u.rt != rt0 or u.tc != tc0 or u.rc != rc0 or u.st != st0 or u.pi != pi0 or len(u.pa) != pa0 or u.o.t != ot0 or u.ph != ph0 or u.pq != pq0 {
     w.dirty[u.p] = true;
   }
 }
@@ -1467,13 +1880,14 @@ fn tickShots(w) {
   while j < ns {
     let s = w.shots[j];
     let pf = w.atk[s.pf];
-    if w.res + w.is + pf.stp * w.iss > fuel() {
+    if w.res + w.is + pf.stp * w.iss > fl(w) {
       w.ci = len(keep);
       for k2 in range(j, ns) { push(keep, w.shots[k2]); }
       w.shots = keep;
       return false;
     }
     j = j + 1;
+    w.act = actor(2, s.k);
     let travel = pf.spd;
     let steps = pf.stp;
     let foes = [];
@@ -1494,7 +1908,7 @@ fn tickShots(w) {
       s.x = s.x + rdiv(s.vx * travel, s.vd * steps);
       s.z = s.z + rdiv(s.vz * travel, s.vd * steps);
       s.lf = s.lf - 1;
-      if s.lf <= 0 or s.x < 0 or s.z < 0 or s.x >= w.size or s.z >= w.size { done = true; break; }
+      if s.lf <= 0 or s.x < w.xlo or s.z < w.zlo or s.x >= w.xhi or s.z >= w.zhi { done = true; break; }
       let by = null;
       if has(w.byId, s.fr) { if w.byId[s.fr].hp[0] > 0 { by = s.fr; } }
       for f2 in foes {
@@ -1527,32 +1941,28 @@ fn tickShots(w) {
   w.shots = keep;
   return true;
 }
-// a tick, or the rest of the one in progress (game/cfg ph, i), in the game's order: the paths of the queue, every
-// unit by its number, the shots, the loot, the dead taken out. A unit's or a shot's tick begins only when the writing
-// back and the most one item may cost are within the fuel left (fuel()); else the next run carries it on. The tick's
-// own work (own) is held with the writing back until the tick ends: it is not all spent yet.
-// `left`: the ticks still to come in this run, this one included. True when the tick ended
-fn tick(w, left) {
+// the group's tick, or the rest of the one in progress: the paths of the queue, every unit by its number, the shots,
+// the loot, the dead taken out. True when the tick ended
+fn tick1(w) {
   let F = w.fu;
   let all = w.all;
   let U = len(all);
   let own = F.tick + U * F.tickU;
-  if w.res + own > fuel() { return false; }
+  if w.res + own > fl(w) { return false; }
   w.f = w.f + own;
   w.res = w.res + own;
-  let f0 = fuel();
+  let f0 = fl(w);
   let whole = w.ph == 0;
   if whole {
-    paths(w, left);
-    f0 = fuel();
+    paths(w);
+    f0 = fl(w);
     w.ats = [];
     for u in all { push(w.ats, plotAt(w, u.x, u.z)); }
-    w.atw = true;
     w.ph = 1;
     w.ci = 0;
   }
   let fo = [];
-  for k in range(0, w.plots) { push(fo, []); }
+  for k in range(0, w.R) { push(fo, []); }
   for i in range(0, U) {
     let at = w.ats[i];
     if at >= 0 and at != all[i].p { push(fo[at], all[i]); }
@@ -1561,8 +1971,9 @@ fn tick(w, left) {
     while w.ci < U {
       let u2 = all[w.ci];
       if u2.hp[0] > 0 {
-        if w.res + unitMax(w, u2) > fuel() { return false; }
+        if w.res + unitMax(w, u2) > fl(w) { return false; }
         w.f = w.f + F.uTick;
+        w.act = actor(1, u2.n * 64 + u2.p);
         tickUnit(w, u2, w.ats[w.ci], fo);
       }
       w.ci = w.ci + 1;
@@ -1573,100 +1984,206 @@ fn tick(w, left) {
   if not tickShots(w) { return false; }
   tickLoot(w);
   let alive = [];
-  for u3 in all { if u3.hp[0] > 0 { push(alive, u3); } }
+  for u3 in all { if u3.hp[0] > 0 { push(alive, u3); } else { push(w.dead, u3); } }
   if len(alive) < U {
-    for p in range(0, w.plots) {
-      if w.owners[p] != "" {
-        let keep = [];
-        for u4 in w.units[p] { if u4.hp[0] > 0 { push(keep, u4); } }
-        if len(keep) < len(w.units[p]) { w.units[p] = keep; w.dirty[p] = true; }
-      }
+    for r in w.rs {
+      let keep = [];
+      for u4 in w.units[r] { if u4.hp[0] > 0 { push(keep, u4); } }
+      if len(keep) < len(w.units[r]) { w.units[r] = keep; w.dirty[r] = true; }
     }
   }
   w.all = alive;
-  w.killed = false;
   w.ats = [];
-  w.atw = false;
   w.ph = 0;
   w.ci = 0;
-  w.t = w.t + 1;
   w.res = w.res - own;
-  if whole { w.wk = f0 - fuel() + own; }
+  if whole { w.wk = f0 - fl(w) + own; }
   return true;
 }
 
-// ---------------------------------------------------------------- entries
+// --what the group's regions need next (the joining)
 
-// the rule that runs at every block: game/cfg n ticks of the game, as many as the rule's share holds; ok: the ticks
-// this run ended; f: the fuel spent when the writing back began (the share less fuel()) and what was held for it, at
-// most the share when the run was given it
-fn main(x) {
-  if caller() != "chain" { fail("only the chain runs the tick"); }
-  if read("game/ready") == null { return null; }
-  let w = loadRun(read("game/num"));
-  let t0 = w.t;
-  let k = 0;
-  while k < w.n {
-    if not tick(w, w.n - k) { break; }
-    k = k + 1;
+fn rectR(w, x0, z0, x1, z1, out) {
+  for row in range(axisR(w, z0, w.w0), axisR(w, z1, w.w0) + 1) { for col in range(axisR(w, x0, w.c0), axisR(w, x1, w.c0) + 1) { out[row * w.G + col] = true; } }
+}
+// the regions a unit's next tick may read (into out): where it stands; a guard's watch; its retaliation; its order's
+// target; the window of a search it waits for, when the frame of its land does not hold it
+fn needsOf(w, u, out) {
+  let Z = w.num.region;
+  let m = Z.pos;
+  rectR(w, u.x - m, u.z - m, u.x + m, u.z + m, out);
+  let o = u.o;
+  if o.t == "guard" { let g = Z.guard; rectR(w, o.x - g, o.z - g, o.x + g, o.z + g, out); }
+  if u.ri != null and u.rt > 0 { let q = prof(w, u).rng + Z.reach; rectR(w, u.x - q, u.z - q, u.x + q, u.z + q, out); }
+  if o.t == "attack" { out[o.tp] = true; }
+  if o.t == "raid" { out[o.p] = true; }
+  if o.t == "gather" {
+    out[o.nr] = true;
+    // another node replaces it only of its plot (a land's: inside the land) or of the wild, within num.repl
+    let low = true;
+    if w.mi[o.nr] >= 0 { let nd = nodeOf(w, o.nr, o.ni); low = nd.a <= len(w.all) and nd.p < 0; }
+    if low { let q2 = Z.node; rectR(w, o.x - q2, o.z - q2, o.x + q2, o.z + q2, out); }
   }
-  let left = fuel();
-  save(w);
-  return {ev: w.ev, f: w.sh - left + w.res, ok: w.t - t0, pc: w.pc, pn: w.pn, ph: w.ph, t: w.t};
+  if u.pq > 0 and len(u.g) == 2 { windowR(w, u, u.x, u.z, u.g[0], u.g[1], out); }
+}
+// a search's window: none when the frame of the unit's land holds it (its start and goal moved to the nearest free
+// cell as the search moves them, a few rings looked at); else its regions, grown by the slack such a move may take
+fn windowR(w, u, ax, az, bx, bz, out) {
+  let mi = w.mi[u.p];
+  let M = w.pmg * w.C;
+  if inF(w, w.ox[mi], w.oz[mi], ax, az, bx, bz, M) {
+    let q = [ax, az, bx, bz];
+    let ok = true;
+    for i in [0, 2] {
+      if blocked(w, q[i], q[i + 1], u.p) {
+        let p0 = w.pleft;
+        w.pleft = w.fu.leave;
+        nearestFree(w, q[i], q[i + 1], u.p);
+        w.pleft = p0;
+        if w.v[0] == q[i] and w.v[1] == q[i + 1] { ok = false; } else { q[i] = w.v[0]; q[i + 1] = w.v[1]; }
+      }
+    }
+    if ok and inF(w, w.ox[mi], w.oz[mi], q[0], q[1], q[2], q[3], M) { return; }
+  }
+  M = M + w.num.region.slack;
+  rectR(w, min(ax, bx) - M, min(az, bz) - M, max(ax, bx) + M, max(az, bz) + M, out);
+}
+fn inF(w, fx, fz, ax, az, bx, bz, M) {
+  let FW = w.FC * w.C;
+  return min(ax, bx) - M >= fx and min(az, bz) - M >= fz and max(ax, bx) + M < fx + FW and max(az, bz) + M < fz + FW;
+}
+fn listOf(out, but) {
+  let l = [];
+  for r in range(0, len(out)) { if out[r] and r != but { push(l, r); } }
+  return l;
 }
 
-// [cos, sin] of md thousandths of a degree, times 100,000,000 (exact at multiples of 90 degrees; chain.land's setup
-// turns the parts with the same function)
-fn sincos(md) {
-  let S = 100000000;
-  let r = md % 360000;
-  if r < 0 { r = r + 360000; }
-  let q = r / 90000;
-  let a = r % 90000;
-  let c = S;
-  let s = 0;
-  if a != 0 {
-    let flip = a > 45000;
-    if flip { a = 90000 - a; }
-    let x = rdiv(a * 174532925199, 100000000);
-    let x2 = rdiv(x * x, S);
-    let ps = S;
-    for dv in [110, 72, 42, 20, 6] { ps = S - rdiv(x2 * ps, S * dv); }
-    let sn = rdiv(x * ps, S);
-    let pc = S;
-    for dc in [132, 90, 56, 30, 12, 2] { pc = S - rdiv(x2 * pc, S * dc); }
-    c = pc;
-    s = sn;
-    if flip { c = sn; s = pc; }
+// --writing back
+
+fn save(w, done, x) {
+  let F = w.fu;
+  if len(w.tdl) > 0 { for j in w.tdl { w.tdn[j] = false; } w.tdl = []; }
+  for j2 in range(0, len(w.td)) { if w.tdj[j2] { write(w.tkey[j2], w.td[j2]); } }
+  for k in w.sxl { delete(k); }
+  let alive = {};
+  for s in w.shots { alive[join(["game/", s.op, "/h/", s.k], "")] = true; }
+  for k2 in w.h0 { if not has(alive, k2) { delete(k2); } }
+  for s2 in w.shots {
+    let mi = w.mi[s2.op];
+    s2.x = s2.x - w.ox[mi];
+    s2.z = s2.z - w.oz[mi];
+    write(rk(s2.op, join(["h/", s2.k], "")), s2);
   }
-  if q == 1 { return [-s, c]; }
-  if q == 2 { return [-c, -s]; }
-  if q == 3 { return [s, -c]; }
-  return [c, s];
+  let lalive = {};
+  for l in w.loot { lalive[rk(l.r, join(["l/", l.k], ""))] = true; }
+  for k3 in w.l0 { if not has(lalive, k3) { delete(k3); } }
+  if w.lootD {
+    for l2 in w.loot {
+      let mi2 = w.mi[l2.r];
+      l2.x = l2.x - w.ox[mi2];
+      l2.z = l2.z - w.oz[mi2];
+      write(rk(l2.r, join(["l/", l2.k], "")), l2);
+    }
+  }
+  for d in w.dead { delete(rk(d.p, join(["u/", d.id], ""))); }
+  for e in w.ndD {
+    let mi3 = w.mi[e.q];
+    write(rk(e.q, join(["d/", e.i], "")), {a: e.a, i: e.i, m: e.m, n: e.n, p: e.p, rg: e.rg, t: e.t, x: e.x - w.ox[mi3], z: e.z - w.oz[mi3]});
+  }
+  for j3 in range(0, len(w.bl)) {
+    if w.bdirty[j3] {
+      let b = w.bl[j3];
+      let mi4 = w.mi[b.p];
+      let dx = w.ox[mi4];
+      let dz = w.oz[mi4];
+      for a in b.pa { a.x = a.x - dx; a.z = a.z - dz; }
+      for nd in b.nd { nd[0] = nd[0] - dx; nd[1] = nd[1] - dz; }
+      write(rk(b.p, "p"), {ix: b.ix, ixn: b.ixn, nd: b.nd, pa: b.pa});
+      for st in b.st { st.x = st.x - dx; st.z = st.z - dz; write(rk(b.p, join(["t/", st.id], "")), st); }
+    }
+  }
+  for g in w.sgone { delete(rk(g[0], join(["t/", g[1]], ""))); }
+  let U = max(1, len(w.all));
+  for mi5 in range(0, w.K) {
+    let r = w.rs[mi5];
+    if w.stkD[r] { write(rk(r, "k"), w.stk[r]); }
+    let n = list(w.R, false);
+    let ws = [];
+    if done {
+      for u in w.units[r] {
+        let o = list(w.R, false);
+        needsOf(w, u, o);
+        let nr = listOf(o, r);
+        if len(nr) != len(u.nr) { w.dirty[r] = true; } else { for i in range(0, len(nr)) { if nr[i] != u.nr[i] { w.dirty[r] = true; } } }
+        u.nr = nr;
+        for q in nr { n[q] = true; }
+        if has(u.wo, "t") { push(ws, [u.id, u.wn]); }
+      }
+    }
+    if w.dirty[r] {
+      for u2 in w.units[r] {
+        shiftU(u2, -w.ox[mi5], -w.oz[mi5]);
+        write(rk(r, join(["u/", u2.id], "")), u2);
+      }
+    }
+    let c = {at: [], i: 0, ph: 0, t: w.ct[r], wk: w.wk * len(w.units[r]) / U};
+    if done { c.t = x.t; } else if mi5 == 0 { c.at = w.ats; c.i = w.ci; c.ph = w.ph; }
+    write(rk(r, "c"), c);
+    if done {
+      let h = list(w.R, false);
+      let shots = 0;
+      for s3 in w.shots {
+        if s3.op == r {
+          shots = shots + 1;
+          h[s3.tp] = true;
+          let pf = w.atk[s3.pf];
+          let q2 = s3.lf * pf.spd / pf.stp + w.num.region.pos;
+          let sx = s3.x + w.ox[mi5];
+          let sz = s3.z + w.oz[mi5];
+          rectR(w, sx - q2, sz - q2, sx + q2, sz + q2, h);
+        }
+      }
+      let heaps = 0;
+      for l3 in w.loot { if l3.r == r { heaps = heaps + 1; } }
+      for q3 in range(0, w.R) { if h[q3] { n[q3] = true; } }
+      let on = 0;
+      if len(w.units[r]) + shots + heaps > 0 { on = 1; }
+      write(rk(r, "j"), {a: on, h: listOf(h, r), n: listOf(n, r), s: w.fr[r].sl, u: len(w.units[r]), w: ws});
+    }
+  }
 }
-// the integer maths and the doubles against the game's floats (blockchain/test/game.test.js): {op, args} -> [...]
-view fn math(x) {
-  let P = [];
-  let p2 = 1;
-  for i in range(0, 53) { push(P, p2); if i < 52 { p2 = p2 * 2; } }
-  let w = {P: P};
-  let out = [];
-  for a in x.args {
-    if x.op == "isqrt" { push(out, isqrt(a)); }
-    if x.op == "sincos" { push(out, sincos(a)); }
-    if x.op == "rdiv" { push(out, rdiv(a[0], a[1])); }
-    if x.op == "dadd" { push(out, fadd(a[0], a[1])); }
-    if x.op == "dsub" { push(out, fsub(a[0], a[1])); }
-    if x.op == "dcmp" { push(out, fcmp(a[0], a[1])); }
+// a waiting order taken at the start of the tick the rule released it in (chain.game groups)
+fn release(w, ids) {
+  for id in ids {
+    if has(w.byId, id) {
+      let u = w.byId[id];
+      if has(u.wo, "t") {
+        setOrder(w, u, u.wo);
+        if has(u.cr, "k") { if u.cr.k != "collapse" { u.ch = w.nd.hold; careEnd(w, u, 0); } }
+        u.wo = {};
+        u.wn = [];
+        w.dirty[u.p] = true;
+      }
+    }
   }
-  return out;
+}
+// a group's tick {rs, t, sh, rel, g0, g1, ...} -> {done, ev, evk, f, miss, pc, pn, ph, rs, t} (README.md "Regions")
+entry fn tick(x) {
+  if caller() != "chain" and caller() != "chain.game" { fail("only the chain runs the tick"); }
+  let w = loadRun(read("game/tn"), x);
+  if w.ph == 0 { release(w, x.rel); }
+  let done = tick1(w);
+  let left = fl(w);
+  save(w, done, x);
+  return {done: done, ev: w.ev, evk: w.evk, f: w.sh - left + w.res, mg: w.mg, miss: w.miss, pc: w.pc, pn: w.pn, ph: w.ph, rs: w.rs, t: x.t};
 }
 
-// ==== chain.land: the second program of this file (load.js programsOf splits it here) ====
-// land: a land's orders and the world written once (sim/units.js orderUnits, sim/world.js craft and equipUnit), the
-// program chain.land of blockchain/game/README.md beside the tick above (chain.game): one program could not hold
-// both within a source's 65,536 characters. The same scale, keys and numbers as the tick; the functions both need
-// (the walk grid, a bed left, a run's most work) are the same text in both.
+fn main(x) { fail("call an entry: tick or route"); }
+
+// ==== chain.land: a land's orders and the World's setup (sim/units.js orderUnits, sim/world.js craft and equipUnit) ====
+// The same scale, keys and numbers as the tick; the functions both need (the walk grid of a frame, a bed left, a run's
+// most work, what a unit needs) are the same text. A land acts in the frame of its region: positions in its orders are
+// local to it.
 
 fn rdiv(a, b) {
   if a >= 0 { return (a + b / 2) / b; }
@@ -1678,6 +2195,7 @@ fn fdiv(a, b) {
 }
 fn cdiv(a, b) { return -fdiv(-a, b); }
 fn d2(ax, az, bx, bz) { return (ax - bx) * (ax - bx) + (az - bz) * (az - bz); }
+fn rk(r, k) { return join(["game/", r, "/", k], ""); }
 fn dnorm(w, m, k) {
   if m == 0 { return [0, 0]; }
   let P = w.P;
@@ -1713,36 +2231,46 @@ fn sincos(md) {
   if q == 3 { return [s, -c]; }
   return [c, s];
 }
-
-fn ctx(num) {
+// region r alone, in its frame (the fields the tick's shared functions read)
+fn ctx(num, r) {
   let nw = num.world;
   let nv = num.nav;
-  let o = [];
-  let sp = [];
-  if read("game/ready") != null { let lands = read("game/lands"); o = lands.o; sp = lands.sp; }
-  return {num: num, fu: num.fuel, f: 0, res: 0, lim: 0, iu: 0, iw: 0, ir: 0, is: 0, iss: 0, pt: false, pleft: 0, pfr: nv.freeFuel, ixc: 0,
-    C: nv.cell, N: nv.cells, row: nv.row, size: nw.size, wild: nw.wild, step: nw.step, ps: nw.plot, grid: nw.grid, plots: nw.plots, inf: nv.inflate,
-    kinds: num.units, owners: o, sp: sp, tk: list(nv.tiles, -1), td: [], tkj: [], tdj: [], tdn: [], tdl: [], fresh: false, v: [0, 0],
+  let G = nw.grid;
+  let C = nv.cell;
+  let SC = nw.step / C;
+  let w = {num: num, fu: num.fuel, f: 0, res: 0, lim: 0, iu: 0, iw: 0, ir: 0, is: 0, iss: 0, pt: false, pleft: 0, pfr: nv.freeFuel, ixc: 0, miss: 0, nlow: false,
+    C: C, size: nw.size, wild: nw.wild, step: nw.step, ps: nw.plot, G: G, R: nw.plots, inf: nv.inflate, kinds: num.units, v: [0, 0], pmg: nv.margin,
+    SC: SC, OC: nw.wild / 2 / C, FC: (nw.plot + 2 * nw.wild) / C, T: nv.tile, PI: nv.per,
+    td: [], tkey: [], tdj: [], tdn: [], tdl: [], fresh: false, sxl: [], sx: {}, K: 1, rs: [r], ox: [0], oz: [0], c0: r % G, w0: r / G,
     p32: [1, 32, 1024, 32768, 1048576, 33554432, 1073741824, 34359738368], P: num.dbl.p2, nd: num.need};
+  w.FT = w.FC / w.T;
+  w.mi = list(nw.plots, -1);
+  w.mi[r] = 0;
+  w.tk = [list(w.FT * w.FC, -1)];
+  w.clo = -w.c0 * SC;
+  w.chi = nv.cells - w.c0 * SC;
+  w.rlo = -w.w0 * SC;
+  w.rhi = nv.cells - w.w0 * SC;
+  w.xlo = -w.c0 * nw.step;
+  w.xhi = nw.size - w.c0 * nw.step;
+  w.zlo = -w.w0 * nw.step;
+  w.zhi = nw.size - w.w0 * nw.step;
+  return w;
 }
-fn ukey(p) { return join(["game/u/", p], ""); }
-fn bkey(p) { return join(["game/b/", p], ""); }
-fn skey(p) { return join(["game/s/", p], ""); }
-fn rkey(k) { return join(["game/r/", k], ""); }
 fn plotAt(w, x, z) {
   let cx = x - w.wild;
   let cz = z - w.wild;
-  if cx < 0 or cz < 0 { return -1; }
-  let col = cx / w.step;
-  let row = cz / w.step;
-  if col >= w.grid or row >= w.grid { return -1; }
+  let col = fdiv(cx, w.step);
+  let row = fdiv(cz, w.step);
+  let gc = w.c0 + col;
+  let gr = w.w0 + row;
+  if gc < 0 or gr < 0 or gc >= w.G or gr >= w.G { return -1; }
   if cx - col * w.step >= w.ps or cz - row * w.step >= w.ps { return -1; }
-  return row * w.grid + col;
+  return gr * w.G + gc;
 }
-fn originX(w, p) { return w.wild + (p % w.grid) * w.step; }
-fn originZ(w, p) { return w.wild + (p / w.grid) * w.step; }
-fn axisOf(w, x) { return min(w.grid - 1, max(0, fdiv(x - w.wild, w.step))); }
-fn regionOf(w, x, z) { return axisOf(w, z) * w.grid + axisOf(w, x); }
+fn originX(w, p) { return w.wild + (p % w.G - w.c0) * w.step; }
+fn originZ(w, p) { return w.wild + (p / w.G - w.w0) * w.step; }
+fn axisR(w, v, o) { return min(w.G - 1, max(0, o + fdiv(v - w.wild / 2, w.step))); }
 fn btot(b) {
   let n = 0;
   for k, v in b { n = n + v; }
@@ -1767,46 +2295,68 @@ fn toolTier(w, b) {
   return t;
 }
 // a land's own order or craft: the land, its participant (caller) and the world set up
-fn landOf(w, x) {
+fn landOf(x) {
   if read("game/ready") == null { fail("the world is not set up"); }
+  let num = read("game/num");
   let p = x.plot;
-  if p < 0 or p >= w.plots { fail("no such land"); }
-  if w.owners[p] == "" or caller() != w.owners[p] { fail("a unit obeys only its own land"); }
+  if p < 0 or p >= num.world.plots { fail("no such land"); }
+  let f = read(rk(p, "f"));
+  if f.o == "" or caller() != f.o { fail("a unit obeys only its own land"); }
   return p;
 }
+fn stations(p) {
+  let l = [];
+  for k in scan(rk(p, "t/"), null, 65536) { push(l, read(k)); }
+  return l;
+}
 
-// ---------------------------------------------------------------- the walk grid (as the tick)
+// --the walk grid of a frame (as the tick)
 
-fn tileOf(w, k) {
-  let j = w.tk[k];
+fn tileOf(w, m, fx, fz) {
+  let sl = fz * w.FT + fx / w.T;
+  let j = w.tk[m][sl];
   if j >= 0 { return j; }
-  let t = [0, 0, 0, 0, 0, 0];
-  if not w.fresh { t = read(join(["game/n/", k], "")); }
+  let k = rk(w.rs[m], join(["n/", sl], ""));
+  let t = list(w.T / w.PI, 0);
+  if not w.fresh { if exists(k) { t = read(k); } }
   if w.pt { w.pleft = w.pleft - w.fu.tile; } else { w.f = w.f + w.fu.tile; }
   push(w.td, t);
-  push(w.tkj, k);
+  push(w.tkey, k);
   push(w.tdj, false);
   push(w.tdn, false);
   j = len(w.td) - 1;
-  w.tk[k] = j;
+  w.tk[m][sl] = j;
   return j;
 }
+fn exists(k) {
+  let ks = scan(k, null, 1);
+  return len(ks) > 0 and ks[0] == k;
+}
+fn cellM(w, cx, cz) {
+  if cx < w.clo or cz < w.rlo or cx >= w.chi or cz >= w.rhi { return -2; }
+  let col = min(w.G - 1, max(0, w.c0 + fdiv(cx - w.OC, w.SC)));
+  let row = min(w.G - 1, max(0, w.w0 + fdiv(cz - w.OC, w.SC)));
+  return w.mi[row * w.G + col];
+}
 fn code(w, cx, cz) {
-  if cx < 0 or cz < 0 or cx >= w.N or cz >= w.N { return 1; }
-  let k = cz * w.row + cx / 48;
-  let j = w.tk[k];
-  if j < 0 { j = tileOf(w, k); }
-  return (w.td[j][(cx % 48) / 8] / w.p32[cx % 8]) % 32;
+  let fx = cx - w.ox[0] / w.C;
+  let fz = cz - w.oz[0] / w.C;
+  if fx < 0 or fz < 0 or fx >= w.FC or fz >= w.FC or cellM(w, cx, cz) == -2 { return 1; }
+  let j = tileOf(w, 0, fx, fz);
+  let i = fx % w.T;
+  return (w.td[j][i / w.PI] / w.p32[i % w.PI]) % 32;
 }
 fn setCode(w, cx, cz, c) {
-  let j = tileOf(w, cz * w.row + cx / 48);
-  let t = w.td[j];
-  let i = (cx % 48) / 8;
-  let m = w.p32[cx % 8];
-  t[i] = t[i] + (c - (t[i] / m) % 32) * m;
-  if not w.tdj[j] { w.res = w.res + w.fu.tileW; }
-  w.tdj[j] = true;
-  if not w.tdn[j] { w.tdn[j] = true; push(w.tdl, j); w.f = w.f + w.fu.tileW; }
+  let fx = cx - w.ox[0] / w.C;
+  let fz = cz - w.oz[0] / w.C;
+  if fx >= 0 and fz >= 0 and fx < w.FC and fz < w.FC {
+    let j = tileOf(w, 0, fx, fz);
+    let t = w.td[j];
+    let i = (fx % w.T) / w.PI;
+    let q = w.p32[fx % w.PI];
+    t[i] = t[i] + (c - (t[i] / q) % 32) * q;
+    w.tdj[j] = true;
+  }
 }
 fn mark(w, cx, cz, val, rect) {
   if cx < rect[0] or cx > rect[1] or cz < rect[2] or cz > rect[3] { return; }
@@ -1825,15 +2375,14 @@ fn raster(w, x, z, hx, hz, c, s, r, inf, rect, val) {
     ex = (abs(c) * ax + abs(s) * az + S - 1) / S;
     ez = (abs(s) * ax + abs(c) * az + S - 1) / S;
   }
-  let cx0 = max(0, cdiv(x - ex - H, C));
-  let cx1 = min(w.N - 1, fdiv(x + ex - H, C));
-  let cz0 = max(0, cdiv(z - ez - H, C));
-  let cz1 = min(w.N - 1, fdiv(z + ez - H, C));
+  let cx0 = max(w.clo, cdiv(x - ex - H, C));
+  let cx1 = min(w.chi - 1, fdiv(x + ex - H, C));
+  let cz0 = max(w.rlo, cdiv(z - ez - H, C));
+  let cz1 = min(w.rhi - 1, fdiv(z + ez - H, C));
   let ax0 = max(cx0, rect[0]);
   let ax1 = min(cx1, rect[1]);
   let az0 = max(cz0, rect[2]);
   let az1 = min(cz1, rect[3]);
-  w.f = w.f + w.fu.rfix;
   let found = cover(w, x, z, c, s, r, rr, ax, az, ax0, ax1, az0, az1, rect, val, true);
   if not found {
     let fx = fdiv(x, C);
@@ -1849,7 +2398,6 @@ fn cover(w, x, z, c, s, r, rr, ax, az, x0, x1, z0, z1, rect, val, put) {
   let C = w.C;
   let H = C / 2;
   let S = 100000000;
-  w.f = w.f + (x1 - x0 + 1) * (z1 - z0 + 1) * w.fu.rcell;
   let found = false;
   for cz in range(z0, z1 + 1) {
     let pz = cz * C + H - z;
@@ -1873,49 +2421,51 @@ fn isFree(w, cx, cz, p) {
   return c == 0 or c == 2 + p;
 }
 fn nearestFree(w, x, z, p) {
-  let n = w.N;
+  let n = w.chi - w.clo;
   let C = w.C;
-  let px = min(max(x, 0), w.size - 1);
-  let pz = min(max(z, 0), w.size - 1);
-  let c0x = min(n - 1, px / C);
-  let c0z = min(n - 1, pz / C);
+  let px = min(max(x, w.xlo), w.xhi - 1);
+  let pz = min(max(z, w.zlo), w.zhi - 1);
+  let c0x = min(w.chi - 1, fdiv(px, C));
+  let c0z = min(w.rhi - 1, fdiv(pz, C));
   if x == px and z == pz and isFree(w, c0x, c0z, p) { w.v[0] = x; w.v[1] = z; return; }
-  let best = -1;
+  let bx = 0;
+  let bz = 0;
+  let found = false;
   let bestD = 0;
   for r in range(0, n + 1) {
-    if best >= 0 and r > 0 {
+    if found and r > 0 {
       let minD = (r - 1) * C;
       if minD * minD > bestD { break; }
     }
     let ring = max(1, 8 * r) * w.pfr;
-    let tiles = min(2 * r + 1, n) * ((2 * r + 1) / 48 + 2) * w.fu.tile;
+    let tiles = min(2 * r + 1, n) * ((2 * r + 1) / w.T + 2) * w.fu.tile;
     if ring + tiles > w.pleft { break; }
     w.pleft = w.pleft - ring;
     let xa = c0x - r;
     let xb = c0x + r;
     let za = c0z - r;
     let zb = c0z + r;
-    for cz in range(max(za, 0), min(zb, n - 1) + 1) {
+    for cz in range(max(za, w.rlo), min(zb, w.rhi - 1) + 1) {
       let step = max(1, xb - xa);
       if cz == za or cz == zb { step = 1; }
       let cx = xa;
       while cx <= xb {
-        if cx >= 0 and cx < n and isFree(w, cx, cz, p) {
+        if cx >= w.clo and cx < w.chi and isFree(w, cx, cz, p) {
           let ddx = cx * C + C / 2 - px;
           let ddz = cz * C + C / 2 - pz;
           let dd = ddx * ddx + ddz * ddz;
-          if best < 0 or dd < bestD { bestD = dd; best = cz * n + cx; }
+          if not found or dd < bestD { bestD = dd; bx = cx; bz = cz; found = true; }
         }
         cx = cx + step;
       }
     }
   }
-  if best < 0 { w.v[0] = px; w.v[1] = pz; return; }
-  w.v[0] = (best % n) * C + C / 2;
-  w.v[1] = (best / n) * C + C / 2;
+  if not found { w.v[0] = px; w.v[1] = pz; return; }
+  w.v[0] = bx * C + C / 2;
+  w.v[1] = bz * C + C / 2;
 }
 
-// ---------------------------------------------------------------- a unit's plan (as the tick)
+// --a unit's plan and needs (as the tick)
 
 fn setOrder(w, u, o) {
   u.o = o;
@@ -1953,8 +2503,72 @@ fn careEnd(w, u, retry) {
   u.st = 0;
   u.hv = [0, 0];
 }
+fn rectR(w, x0, z0, x1, z1, out) {
+  for row in range(axisR(w, z0, w.w0), axisR(w, z1, w.w0) + 1) { for col in range(axisR(w, x0, w.c0), axisR(w, x1, w.c0) + 1) { out[row * w.G + col] = true; } }
+}
+fn needsOf(w, u, out) {
+  let Z = w.num.region;
+  let m = Z.pos;
+  rectR(w, u.x - m, u.z - m, u.x + m, u.z + m, out);
+  let o = u.o;
+  if o.t == "guard" { let g = Z.guard; rectR(w, o.x - g, o.z - g, o.x + g, o.z + g, out); }
+  if u.ri != null and u.rt > 0 { let q = prof(w, u).rng + Z.reach; rectR(w, u.x - q, u.z - q, u.x + q, u.z + q, out); }
+  if o.t == "attack" { out[o.tp] = true; }
+  if o.t == "raid" { out[o.p] = true; }
+  if o.t == "gather" { out[o.nr] = true; if w.nlow { let q2 = Z.node; rectR(w, o.x - q2, o.z - q2, o.x + q2, o.z + q2, out); } }
+  if u.pq > 0 and len(u.g) == 2 { windowR(w, u, u.x, u.z, u.g[0], u.g[1], out); }
+}
+fn windowR(w, u, ax, az, bx, bz, out) {
+  let M = w.pmg * w.C;
+  if inF(w, 0, 0, ax, az, bx, bz, M) {
+    let q = [ax, az, bx, bz];
+    let ok = true;
+    for i in [0, 2] {
+      if not isFree(w, fdiv(q[i], w.C), fdiv(q[i + 1], w.C), u.p) {
+        let p0 = w.pleft;
+        w.pleft = w.fu.leave;
+        nearestFree(w, q[i], q[i + 1], u.p);
+        w.pleft = p0;
+        if w.v[0] == q[i] and w.v[1] == q[i + 1] { ok = false; } else { q[i] = w.v[0]; q[i + 1] = w.v[1]; }
+      }
+    }
+    if ok and inF(w, 0, 0, q[0], q[1], q[2], q[3], M) { return; }
+  }
+  M = M + w.num.region.slack;
+  rectR(w, min(ax, bx) - M, min(az, bz) - M, max(ax, bx) + M, max(az, bz) + M, out);
+}
+fn inF(w, fx, fz, ax, az, bx, bz, M) {
+  let FW = w.FC * w.C;
+  return min(ax, bx) - M >= fx and min(az, bz) - M >= fz and max(ax, bx) + M < fx + FW and max(az, bz) + M < fz + FW;
+}
+fn prof(w, u) {
+  if u.k == "settler" { return w.num.atk[u.w]; }
+  return w.num.atk[w.kinds[u.k].atk];
+}
+fn listOf(out, but) {
+  let l = [];
+  for r in range(0, len(out)) { if out[r] and r != but { push(l, r); } }
+  return l;
+}
+// a region's summary again from its units' needs and its shots' (game/<p>/j)
+fn summary(w, p, j) {
+  let n = list(w.R, false);
+  for q in j.h { n[q] = true; }
+  let ws = [];
+  let units = 0;
+  for k in scan(rk(p, "u/"), null, 65536) {
+    let u = read(k);
+    units = units + 1;
+    for q2 in u.nr { n[q2] = true; }
+    if has(u.wo, "t") { push(ws, [u.id, u.wn]); }
+  }
+  j.n = listOf(n, p);
+  j.w = ws;
+  if units > 0 { j.a = 1; }
+  write(rk(p, "j"), j);
+}
 
-// ---------------------------------------------------------------- the most a run may need (as the tick)
+// --the most a run may need (as the tick)
 
 fn solidIndex(w, p, pa) {
   let g = w.num.solid;
@@ -1985,9 +2599,8 @@ fn destroyRect(w, e) {
   let az = e.hz + w.inf;
   let ex = (abs(e.c) * ax + abs(e.s) * az + S - 1) / S + w.C;
   let ez = (abs(e.s) * ax + abs(e.c) * az + S - 1) / S + w.C;
-  return [max(0, fdiv(e.x - ex, w.C)), min(w.N - 1, fdiv(e.x + ex, w.C)), max(0, fdiv(e.z - ez, w.C)), min(w.N - 1, fdiv(e.z + ez, w.C))];
+  return [max(w.clo, fdiv(e.x - ex, w.C)), min(w.chi - 1, fdiv(e.x + ex, w.C)), max(w.rlo, fdiv(e.z - ez, w.C)), min(w.rhi - 1, fdiv(e.z + ez, w.C))];
 }
-// the cells raster looks at for a shape at the most: its box, and its centre's cell
 fn shapeCells(w, x, z, hx, hz, c, s, r) {
   let C = w.C;
   let H = C / 2;
@@ -1998,25 +2611,25 @@ fn shapeCells(w, x, z, hx, hz, c, s, r) {
     ex = (abs(c) * (hx + w.inf) + abs(s) * (hz + w.inf) + S - 1) / S;
     ez = (abs(s) * (hx + w.inf) + abs(c) * (hz + w.inf) + S - 1) / S;
   }
-  let nx = max(0, min(w.N - 1, fdiv(x + ex - H, C)) - max(0, cdiv(x - ex - H, C)) + 1);
-  let nz = max(0, min(w.N - 1, fdiv(z + ez - H, C)) - max(0, cdiv(z - ez - H, C)) + 1);
+  let nx = max(0, min(w.chi - 1, fdiv(x + ex - H, C)) - max(w.clo, cdiv(x - ex - H, C)) + 1);
+  let nz = max(0, min(w.rhi - 1, fdiv(z + ez - H, C)) - max(w.rlo, cdiv(z - ez - H, C)) + 1);
   return nx * nz + 1;
 }
-// the most a part or station of a land destroyed may count to put the shapes again: each solid shape of the land
-// and each node near it, its cells looked at twice at the most; lim.rc, lim.rt: the largest rect a destroy clears
-// and the tiles it spans; near: the nodes whose box, grown by a cell, meets one of those rects
+// the most a part or station of a land destroyed may count to put the shapes again (each solid shape of the land and
+// each node near it, its cells looked at twice at the most); lim.rc, lim.rt: the largest rect a destroy clears and the
+// tiles it spans; near: the nodes whose box, grown by a cell, meets one of those rects
 fn destroyWork(w, pa, st, nodes, lim, near) {
   let F = w.fu;
   let shapes = [];
   for e in pa { if e.so { push(shapes, e); } }
   for e2 in st { if e2.so { push(shapes, e2); } }
   if len(shapes) == 0 { return 0; }
-  let u = [w.N, -1, w.N, -1];
+  let u = [w.chi, w.clo - 1, w.rhi, w.rlo - 1];
   let work = 0;
   for e3 in shapes {
     let r = destroyRect(w, e3);
     lim.rc = max(lim.rc, (r[1] - r[0] + 1) * (r[3] - r[2] + 1));
-    lim.rt = max(lim.rt, (r[3] - r[2] + 1) * (r[1] / 48 - r[0] / 48 + 1));
+    lim.rt = max(lim.rt, (r[3] - r[2] + 1) * (fdiv(r[1], w.T) - fdiv(r[0], w.T) + 1));
     u = [min(u[0], r[0]), max(u[1], r[1]), min(u[2], r[2]), max(u[3], r[3])];
     work = work + F.rfix + 2 * shapeCells(w, e3.x, e3.z, e3.hx, e3.hz, e3.c, e3.s, -1) * F.rcell;
   }
@@ -2038,7 +2651,7 @@ fn itemMax(w, U) {
   let blk1 = F.blk + L.mp * F.blkPart + (L.ixn + ixc) * F.blkIx + F.blkW + L.mp * F.blkWPart + (L.ixn + ixc) * F.blkWIx + 2 * L.nd * F.blkNd;
   let sol = F.solid + L.ixm * F.solidIx;
   let dst = 0;
-  if L.mp > 0 { dst = F.dst + L.mp * F.dPart + L.ixn * F.dIx + ixc * F.dCell + L.rc * F.cell + L.rt * (F.tile + 2 * F.tileW) + L.nd * F.node + L.dw + F.ev + F.stk + F.stkW + L.gk * (F.stkI + F.stkWI); }
+  if L.mp > 0 { dst = F.dst + L.mp * F.dPart + L.ixn * F.dIx + ixc * F.dCell + L.rc * F.cell * w.K + L.rt * w.K * (F.tile + 2 * F.tileW) + L.nd * F.node + L.dw + F.ev + F.stk + F.stkW + L.gk * (F.stkI + F.stkWI); }
   let bagT = F.bag + 5 * L.gk * F.bagI;
   let work = F.need + F.care + 6 * (F.plan + L.wt * F.wtr + (L.up + L.st) * F.bed) + F.wt + L.wtn * F.wtI;
   if L.rn > 0 { work = work + F.gat + 5 * (F.rg + L.rn * F.rgN) + 4 * L.rn * F.nscan + F.rgW + L.rn * F.rgWN; }
@@ -2053,121 +2666,161 @@ fn itemMax(w, U) {
   return max(w.iu + w.iw + w.ir, w.is + L.ss * w.iss);
 }
 
-// ---------------------------------------------------------------- entries
+// --entries
 
-// an order of a land's participant to units of its land (sim/units.js orderUnits): {plot, units: [id], order}
+// the most one item of a group's tick may count (itemMax), asked by chain.region's loadRun (its source has no room)
+view fn most(x) {
+  let w = {K: x.K, fu: x.fu, iu: 0, iw: 0, ir: 0, is: 0, iss: 0, lim: x.lim, num: {solid: {cells: x.cells}, units: {settler: {carry: x.carry}}}};
+  let m = itemMax(w, x.U);
+  return [w.iu, w.iw, w.ir, w.is, w.iss, m];
+}
+
+// an order of a land's participant to units of its land (sim/units.js orderUnits): {plot, units: [id], order}, a
+// point of the order local to the land's region. When the regions it would join pass the ceiling, it waits: kept
+// with the units (wo) and taken at the start of the tick the rule releases it in
 entry fn order(x) {
-  let w = ctx(read("game/num"));
-  let p = landOf(w, x);
+  let p = landOf(x);
+  let w = ctx(read("game/num"), p);
   let ids = x.units;
   if len(ids) < 1 or len(ids) > 100 { fail("1 to 100 units"); }
   let o = x.order;
   let t = o.type;
   let own = {t: t};
+  let G = w.G;
   if t == "move" or t == "guard" {
-    if o.x < 0 or o.x > w.size or o.z < 0 or o.z > w.size { fail("a point of the world"); }
+    if o.x < w.xlo or o.x > w.xhi or o.z < w.zlo or o.z > w.zhi { fail("a point of the world"); }
     own = {t: t, x: o.x, z: o.z};
   } else if t == "raid" {
-    if o.plotId < 0 or o.plotId >= w.plots { fail("no such land"); }
+    if o.plotId < 0 or o.plotId >= w.R { fail("no such land"); }
     if o.plotId == p { fail("you cannot raid your own land"); }
-    if w.owners[o.plotId] == "" { fail("that land has no owner"); }
-    own = {p: o.plotId, t: t};
+    let tf = read(rk(o.plotId, "f"));
+    if tf.o == "" { fail("that land has no owner"); }
+    own = {p: o.plotId, t: t, x: tf.sp[0] + (o.plotId % G - w.c0) * w.step, z: tf.sp[1] + (o.plotId / G - w.w0) * w.step};
   } else if t == "gather" {
     let ni = read("game/ni");
     if not has(ni, o.nodeId) { fail("node not found"); }
     let k = ni[o.nodeId];
-    let ty = "";
-    for n in read(rkey(k)) { if n.i == o.nodeId { ty = n.t; } }
-    let T = w.num.nt[ty];
+    let n = read(rk(k, join(["d/", o.nodeId], "")));
+    let T = w.num.nt[n.t];
     if T.g == "" { fail("water cannot be gathered: units drink from it by themselves"); }
-    if toolTier(w, read(skey(p)).s) < T.tl { fail("gathering it needs better tools"); }
-    own = {ni: o.nodeId, nr: k, t: t};
+    if toolTier(w, read(rk(p, "k")).s) < T.tl { fail("gathering it needs better tools"); }
+    own = {ni: o.nodeId, nr: k, t: t, x: n.x + (k % G - w.c0) * w.step, z: n.z + (k / G - w.w0) * w.step};
+    // a node with goods left runs out in the next tick only by gatherers already joined to its region (their needs hold
+    // the nodes around it): a node run out has the unit look for another at once
+    w.nlow = n.a == 0 and n.p < 0;
   } else if t == "attack" {
     let tg = o.target;
     let tp = get(tg, "plotId", -1);
     let lo = 0;
-    let hi = w.plots;
+    let hi = w.R;
     if tp >= 0 { lo = tp; hi = tp + 1; }
     tp = -1;
     if tg.kind == "unit" {
-      for q in range(lo, hi) { if w.owners[q] != "" { for v in read(ukey(q)) { if v.id == tg.id { tp = q; } } } }
-    } else if tg.kind == "part" or tg.kind == "station" {
-      for q2 in range(lo, hi) {
-        let b = read(bkey(q2));
-        for e2 in b.pa { if tg.kind == "part" and e2.id == tg.id { tp = q2; } }
-        for e3 in b.st { if tg.kind == "station" and e3.id == tg.id { tp = q2; } }
-      }
+      for q in range(lo, hi) { if exists(rk(q, join(["u/", tg.id], ""))) { tp = q; } }
+    } else if tg.kind == "part" {
+      for q2 in range(lo, hi) { for e2 in read(rk(q2, "p")).pa { if e2.id == tg.id { tp = q2; } } }
+    } else if tg.kind == "station" {
+      for q3 in range(lo, hi) { if exists(rk(q3, join(["t/", tg.id], ""))) { tp = q3; } }
     } else { fail("a target is a unit, a part or a station"); }
     if tp < 0 { fail("target not found"); }
     if tp == p { fail("you cannot attack your own land or units"); }
     own = {t: t, ti: tg.id, tk: tg.kind, tp: tp};
   } else if t != "idle" and t != "home" { fail("an order is idle, move, guard, gather, attack, raid or home"); }
-  let us = read(ukey(p));
+  let f = read(rk(p, "f"));
   let mine = [];
   for id in ids {
-    let k2 = -1;
-    for i in range(0, len(us)) { if us[i].id == id { k2 = i; } }
-    if k2 < 0 { fail("not one of your units"); }
-    push(mine, us[k2]);
+    let uk = rk(p, join(["u/", id], ""));
+    if not exists(uk) { fail("not one of your units"); }
+    push(mine, read(uk));
   }
-  let ordered = 0;
+  let taking = [];
   let skipped = [];
-  for u in mine {
+  for u2 in mine {
     let why = false;
-    if u.k == "ballista" and t != "idle" and t != "guard" and t != "attack" { why = true; }
-    if (t == "raid" or t == "gather") and w.kinds[u.k].carry <= 0 { why = true; }
-    if u.k == "animal" and (t == "move" or t == "guard") { if plotAt(w, o.x, o.z) != u.p { why = true; } }
-    if why { push(skipped, u.id); } else {
-      let mo = {t: t};
-      for key, val in own { mo[key] = val; }
-      if u.k == "ballista" and t == "guard" { mo.x = u.x; mo.z = u.z; }
-      setOrder(w, u, mo);
-      // the order runs now, not after the meal or the nap: needs above 0 wait need.hold ticks
-      if has(u.cr, "k") { if u.cr.k != "collapse" { u.ch = w.nd.hold; careEnd(w, u, 0); } }
-      ordered = ordered + 1;
-    }
+    if u2.k == "ballista" and t != "idle" and t != "guard" and t != "attack" { why = true; }
+    if (t == "raid" or t == "gather") and w.kinds[u2.k].carry <= 0 { why = true; }
+    if u2.k == "animal" and (t == "move" or t == "guard") { if plotAt(w, o.x, o.z) != u2.p { why = true; } }
+    if why { push(skipped, u2.id); } else { push(taking, u2); }
   }
-  if ordered == 0 { fail("no unit could take this order"); }
-  write(ukey(p), us);
-  return {ordered: ordered, skipped: skipped};
+  if len(taking) == 0 { fail("no unit could take this order"); }
+  // the regions the order joins: each unit's needs under it (its target's region, a guard's watch, the nodes around an
+  // empty wild node); its searches join the regions their windows reach when it asks for them, as a fight's do
+  let all = list(w.R, false);
+  let nrs = [];
+  for u3 in taking {
+    let mo = {t: t};
+    for key, val in own { mo[key] = val; }
+    if u3.k == "ballista" and t == "guard" { mo.x = u3.x; mo.z = u3.z; }
+    let o0 = u3.o;
+    let q0 = u3.pq;
+    u3.o = mo;
+    u3.pq = 0;
+    let out = list(w.R, false);
+    needsOf(w, u3, out);
+    u3.o = o0;
+    u3.pq = q0;
+    let nr = listOf(out, p);
+    for q4 in nr { all[q4] = true; }
+    push(nrs, [mo, nr]);
+  }
+  let joins = listOf(all, p);
+  let go = true;
+  if len(joins) > 0 { go = call("chain.game:fits", {n: joins, r: p}); }
+  let waits = 0;
+  for i in range(0, len(taking)) {
+    let u4 = taking[i];
+    if go {
+      setOrder(w, u4, nrs[i][0]);
+      // the order runs now, not after the meal or the nap: needs above 0 wait need.hold ticks
+      if has(u4.cr, "k") { if u4.cr.k != "collapse" { u4.ch = w.nd.hold; careEnd(w, u4, 0); } }
+      u4.wo = {};
+      u4.wn = [];
+      u4.nr = nrs[i][1];
+    } else {
+      u4.wo = nrs[i][0];
+      u4.wn = nrs[i][1];
+      waits = waits + 1;
+    }
+    write(rk(p, join(["u/", u4.id], "")), u4);
+  }
+  summary(w, p, read(rk(p, "j")));
+  return {ordered: len(taking), skipped: skipped, waits: waits};
 }
 
 // a recipe made by a land (sim/world.js craft): {plot, recipe, times}: at once, from its stock into its stock
 entry fn craft(x) {
-  let w = ctx(read("game/num"));
-  let p = landOf(w, x);
-  let R = w.num.rec;
+  let p = landOf(x);
+  let num = read("game/num");
+  let R = num.rec;
   if not has(R, x.recipe) { fail("no such recipe"); }
   let r = R[x.recipe];
   let times = x.times;
-  if times < 1 or times > w.num.craftMax { fail("times is 1 to the most a craft makes"); }
+  if times < 1 or times > num.craftMax { fail("times is 1 to the most a craft makes"); }
   if r.s != "" {
     let found = false;
-    for st in read(bkey(p)).st { if st.ty == r.s { found = true; } }
+    for st in stations(p) { if st.ty == r.s { found = true; } }
     if not found { fail("the recipe needs a station the land does not have"); }
   }
   let need = {};
   for k, v in r.i { need[k] = v * times; }
   let made = {};
   for k2, v2 in r.o { made[k2] = v2 * times; }
-  let s = read(skey(p));
+  let s = read(rk(p, "k"));
   for k3, v3 in need { if get(s.s, k3, 0) < v3 { fail("not enough goods"); } }
   let after = btot(s.s) - btot(need) + btot(made);
   if after > s.c and btot(made) > btot(need) { fail("not enough storage"); }
   s.s = badd(badd(s.s, need, -1), made, 1);
-  write(skey(p), s);
+  write(rk(p, "k"), s);
   return {made: made};
 }
 
 // a weapon given to a settler of the land from its stock, or put back (sim/units.js equipUnit): {plot, unit, weapon}
 entry fn equip(x) {
-  let w = ctx(read("game/num"));
-  let p = landOf(w, x);
-  let us = read(ukey(p));
-  let ui = -1;
-  for i in range(0, len(us)) { if us[i].id == x.unit { ui = i; } }
-  if ui < 0 { fail("not one of your units"); }
-  let u = us[ui];
+  let p = landOf(x);
+  let w = ctx(read("game/num"), p);
+  let uk = rk(p, join(["u/", x.unit], ""));
+  if not exists(uk) { fail("not one of your units"); }
+  let u = read(uk);
   if u.k != "settler" { fail("only settlers use weapons"); }
   let wn = x.weapon;
   let wt = 0;
@@ -2178,44 +2831,62 @@ entry fn equip(x) {
   }
   if u.w == wt { return {weapon: wt}; }
   if plotAt(w, u.x, u.z) != p { fail("a settler changes weapons on its land"); }
-  let s = read(skey(p));
+  let s = read(rk(p, "k"));
   if wt > 0 and get(s.s, wn, 0) <= 0 { fail("no such weapon in stock"); }
   if wt == 0 and s.c - btot(s.s) < 1 { fail("not enough storage to put the weapon back"); }
   if wt > 0 { s.s = badd(s.s, one(wn, 1), -1); }
   if u.w > 0 { s.s = badd(s.s, one(w.num.wpn[u.w], 1), 1); }
   u.w = wt;
-  write(skey(p), s);
-  write(ukey(p), us);
+  // the weapon's range is its retaliation's reach: the unit's needs again (those of the last tick kept, its search's
+  // window among them) and the region's summary, as an order writes them, so that the next tick joins what it reaches
+  let out = list(w.R, false);
+  for q in u.nr { out[q] = true; }
+  let q0 = u.pq;
+  u.pq = 0;
+  needsOf(w, u, out);
+  u.pq = q0;
+  u.nr = listOf(out, p);
+  write(rk(p, "k"), s);
+  write(uk, u);
+  summary(w, p, read(rk(p, "j")));
   return {weapon: wt};
 }
 
-// the world written once, from the game (blockchain/game/situations.mjs setupOf): numbers, lands, stocks, nodes,
-// parts and stations, units; the walk grid made from them; a share below what one run may need is refused
+// the World set up in three steps (blockchain/game/load.js setupSteps): setup {num, n, share: a region's, rule: the
+// rule's on one chain (0: not checked), tick}; region {r, o, sp, units, stock, nodes, wn, shapes, plots}, its things in
+// its frame, once a region; seal: the World's largest sizes, the floors, ready
 entry fn setup(x) {
-  if read("game/ready") != null { fail("the world is set up already"); }
-  let num = x.num;
-  write("game/num", num);
+  if exists("game/num") { fail("the world is set up already"); }
   if x.share < 1 { fail("the share of fuel a run is given"); }
-  let wk0 = num.fuel.tick + len(x.units) * (num.fuel.uTick + num.fuel.tickU);
-  write("game/cfg", {i: 0, n: x.n, pb: x.share / 100 * num.nav.pathPart, ph: 0, sh: x.share, t: x.tick, wk: wk0});
-  write("game/lands", {o: x.owners, sp: x.sp});
-  write("game/nodes", x.nodes);
-  write("game/shots", []);
-  write("game/pq", []);
-  write("game/at", []);
-  write("game/loot", []);
-  let w = ctx(num);
+  write("game/num", x.num);
+  // the numbers a group's tick reads (what the setup and the land's entries alone need left out: it reads them at every
+  // run of every group)
+  let tn = {};
+  for k, v in x.num { if k != "dbl" and k != "stations" and k != "rec" and k != "scale" and k != "tick" and k != "craftMax" and k != "maxUnits" and k != "regen" { tn[k] = v; } }
+  write("game/tn", tn);
+  write("game/cfg", {n: x.n, rule: get(x, "rule", 0), sh: x.share});
+  write("game/w", {gs: [], p: false, t: x.tick});
+  return {regions: x.num.world.plots};
+}
+// region r: its walk grid (every node and shape of a land that reaches its frame, in the game's order: the nodes, then
+// the lands by number), its land's parts with their solid index and stations, its stock, nodes, water and units, and the
+// regions whose frames copy cells its destroyed things change (sl)
+entry fn region(x) {
+  if not exists("game/num") or read("game/ready") != null { fail("the region is set up between the world's setup and its seal"); }
+  let num = read("game/num");
+  let r = x.r;
+  if r < 0 or r >= num.world.plots { fail("no such region"); }
+  if exists(rk(r, "f")) { fail("the region is set up already"); }
+  let w = ctx(num, r);
   w.fresh = true;
-  let lim = {bd: 0, dw: 0, gh: 0, gk: 0, ixm: 0, ixn: 0, mp: 0, nd: 0, rc: 0, rn: 0, rs: 0, rt: 0, ss: 0, st: 0, up: 0, wi: 0, wt: 0, wtn: 0};
-  let all = [0, w.N - 1, 0, w.N - 1];
-  for nd in x.nodes { raster(w, nd[0], nd[1], 0, 0, 0, 0, nd[2], w.inf, all, 1); }
+  let rect = [0, w.FC - 1, 0, w.FC - 1];
+  let lim = {bd: 0, dw: 0, ixm: 0, ixn: 0, mp: 0, nd: 0, rc: 0, rn: 0, rt: 0, st: 0, up: 0, wt: 0};
+  for nd in x.shapes { raster(w, nd[0], nd[1], 0, 0, 0, 0, nd[2], w.inf, rect, 1); }
   let sd = num.solid;
-  let sts = list(w.plots, 0);
-  for p0 in range(0, w.plots) { sts[p0] = []; }
-  let given = list(w.plots, false);
+  let pa0 = [];
+  let st0 = [];
   for pl in x.plots {
     let p = pl.p;
-    given[p] = true;
     let pa = [];
     for a in pl.pa {
       let cs = sincos(a[7]);
@@ -2223,124 +2894,184 @@ entry fn setup(x) {
       push(pa, {c: cs[0], ga: a[10], hp: a[8], hx: a[3] / 2, hz: a[4] / 2, id: a[0], mh: a[9], s: cs[1], so: so, x: a[1], z: a[2]});
     }
     let st = [];
-    let beds = 0;
-    for a2 in pl.st {
+    for i in range(0, len(pl.st)) {
+      let a2 = pl.st[i];
       let def = num.stations[a2[1]];
       let cs2 = sincos(a2[4]);
-      push(st, {c: cs2[0], hl: def.hl, hp: a2[5], hx: def.sx / 2, hz: def.sz / 2, id: a2[0], mh: def.hp, s: cs2[1], so: def.so, tr: def.tr, ty: a2[1], wa: def.wa, x: a2[2], z: a2[3]});
-      if a2[1] == "bed" { beds = beds + 1; }
+      push(st, {c: cs2[0], hl: def.hl, hp: a2[5], hx: def.sx / 2, hz: def.sz / 2, id: a2[0], mh: def.hp, q: i, s: cs2[1], so: def.so, tr: def.tr, ty: a2[1], wa: def.wa, x: a2[2], z: a2[3]});
     }
-    lim.bd = max(lim.bd, beds);
-    sts[p] = st;
-    for e in pa { if e.so { let val = 1; if e.ga { val = 2 + p; } raster(w, e.x, e.z, e.hx, e.hz, e.c, e.s, -1, w.inf, all, val); } }
-    for e2 in st { if e2.so { raster(w, e2.x, e2.z, e2.hx, e2.hz, e2.c, e2.s, -1, w.inf, all, 1); } }
-    let ix = solidIndex(w, p, pa);
-    let ixn = w.ixc;
-    lim.mp = max(lim.mp, len(pa) + len(st));
-    lim.st = max(lim.st, len(st));
-    for l in ix { lim.ixm = max(lim.ixm, len(l)); }
-    let near = [];
-    lim.dw = max(lim.dw, destroyWork(w, pa, st, x.nodes, lim, near));
-    lim.nd = max(lim.nd, len(near));
-    lim.ixn = max(lim.ixn, ixn);
-    write(bkey(p), {ix: ix, ixn: ixn, nd: near, p: p, pa: pa, st: st});
+    for e in pa { if e.so { let val = 1; if e.ga { val = 2 + p; } raster(w, e.x, e.z, e.hx, e.hz, e.c, e.s, -1, w.inf, rect, val); } }
+    for e2 in st { if e2.so { raster(w, e2.x, e2.z, e2.hx, e2.hz, e2.c, e2.s, -1, w.inf, rect, 1); } }
+    if p == r { pa0 = pa; st0 = st; }
   }
-  for p4 in range(0, w.plots) { if not given[p4] { write(bkey(p4), {ix: [], ixn: 0, nd: [], p: p4, pa: [], st: []}); } }
-  // the goods: each owned land's stock and storage, the nodes by region, and the water each land may drink from
-  // (its ponds, its wells, then the ponds outside every land)
-  let rs = get(x, "rs", []);
-  let stocks = get(x, "stock", []);
-  let goods = len(rs) > 0;
-  for p5 in range(0, w.plots) {
-    if x.owners[p5] != "" {
-      let crates = 0;
-      for s5 in sts[p5] { if s5.ty == "crate" { crates = crates + 1; } }
-      let have = {};
-      if len(stocks) > p5 { have = stocks[p5]; }
-      if len(have) > 0 { goods = true; }
-      write(skey(p5), {c: num.store.base + num.store.crate * crates, s: badd(have, {}, 1)});
-    }
+  let ix = solidIndex(w, r, pa0);
+  let ixn = w.ixc;
+  lim.mp = len(pa0) + len(st0);
+  lim.st = len(st0);
+  for l in ix { lim.ixm = max(lim.ixm, len(l)); }
+  let near = [];
+  lim.dw = destroyWork(w, pa0, st0, x.shapes, lim, near);
+  lim.nd = len(near);
+  lim.ixn = ixn;
+  let beds = 0;
+  for s0 in st0 { if s0.ty == "bed" { beds = beds + 1; } }
+  lim.bd = beds;
+  // the neighbours whose frames hold a cell a destroyed part or station of this land changes
+  let G = w.G;
+  let sl = list(w.R, false);
+  for e3 in pa0 { if e3.so { spill(w, destroyRect(w, e3), sl); } }
+  for e4 in st0 { if e4.so { spill(w, destroyRect(w, e4), sl); } }
+  write(rk(r, "p"), {ix: ix, ixn: ixn, nd: near, pa: pa0});
+  for e5 in st0 { write(rk(r, join(["t/", e5.id], "")), e5); }
+  if x.o != "" {
+    let crates = 0;
+    for s5 in st0 { if s5.ty == "crate" { crates = crates + 1; } }
+    write(rk(r, "k"), {c: num.store.base + num.store.crate * crates, s: badd(x.stock, {}, 1)});
   }
-  let regs = list(w.plots, 0);
-  for k in range(0, w.plots) { regs[k] = []; }
-  let ni = {};
-  let own = list(w.plots, 0);
-  for p6 in range(0, w.plots) { own[p6] = []; }
-  let pub = [];
-  for r in rs {
-    let k6 = regionOf(w, r[3], r[4]);
-    push(regs[k6], {a: r[5], i: r[0], m: r[6], n: r[1], p: r[7], rg: r[8], t: r[2], x: r[3], z: r[4]});
-    ni[r[0]] = k6;
-    if num.nt[r[2]].wa {
-      if r[7] >= 0 and r[7] != num.world.crater { push(own[r[7]], [0, r[0], r[3], r[4], r[7]]); } else { push(pub, [r[0], r[3], r[4]]); }
-    }
+  let ni = [];
+  for n in x.nodes {
+    write(rk(r, join(["d/", n[0]], "")), {a: n[5], i: n[0], m: n[6], n: n[1], p: n[7], rg: n[8], t: n[2], x: n[3], z: n[4]});
+    push(ni, n[0]);
   }
-  let wtn = len(pub);
-  for p7 in range(0, w.plots) {
-    for s7 in sts[p7] { if s7.wa { push(own[p7], [1, s7.id, s7.x, s7.z, p7]); } }
-    wtn = wtn + len(own[p7]);
-    lim.wt = max(lim.wt, len(own[p7]) + len(pub));
+  lim.rn = len(x.nodes);
+  let wo = [];
+  let pu = [];
+  for wn in x.wn {
+    if wn[3] >= 0 and wn[3] != num.world.crater { if wn[3] == r { push(wo, [0, wn[0], wn[1], wn[2], r]); } } else { push(pu, [wn[0], wn[1], wn[2]]); }
   }
-  lim.wtn = wtn;
-  for k7 in range(0, w.plots) { write(rkey(k7), regs[k7]); lim.rn = max(lim.rn, len(regs[k7])); }
-  write("game/ni", ni);
-  write("game/wt", {o: own, u: pub});
-  // the steps of a walk a tick (a step of the fastest unit crosses at most step / cell + 1 waypoints, and 4 more), the
-  // longest line of fire and shot's sub-steps a tick, the shots that can fly at once, the goods the world can hold
-  // (lim.gk kinds: all, once a node, a stock or a load is given; else the units' weapons; lim.gh heaps of loot: one a
-  // unit, or one a weapon), and the floor: what one run needs at the most (every unit read and written with a whole
-  // path, every shot and heap of loot, a tick begun and one item of it); a share below it is refused, since a run that
-  // could not end one item would stop the world
-  let rmax = 0;
-  for kn, kd in num.units { rmax = max(rmax, kd.r); lim.wi = max(lim.wi, kd.step / w.C + 5); }
-  for a3 in num.atk { if a3.spd > 0 { lim.rs = max(lim.rs, (a3.rng + rmax) / num.shot.step + 2); lim.ss = max(lim.ss, a3.stp); } }
+  for s7 in st0 { if s7.wa { push(wo, [1, s7.id, s7.x, s7.z, r]); } }
+  lim.wt = len(wo) + len(pu);
+  // the units: the shots they may have in flight at once, the weapons, goods
   let smax = 0;
-  let per = list(w.plots, 0);
   let armed = 0;
-  let wkinds = {};
-  for v2 in x.units {
-    per[v2[3]] = per[v2[3]] + 1;
-    if v2[7] > 0 { armed = armed + 1; wkinds[num.wpn[v2[7]]] = true; }
-    if len(v2) > 8 { if len(v2[10]) > 0 { goods = true; } }
-    let pi = num.units[v2[2]].atk;
-    if v2[2] == "settler" { pi = v2[7]; }
+  let wkinds = [];
+  let goods = len(x.nodes) > 0 or len(x.stock) > 0;
+  let U = len(x.units);
+  for v in x.units {
+    let K = num.units[v[2]];
+    if v[7] > 0 { armed = armed + 1; push(wkinds, num.wpn[v[7]]); }
+    let pi = K.atk;
+    if v[2] == "settler" { pi = v[7]; }
     let pf = num.atk[pi];
     if pf.spd > 0 {
       let life = 0;
       for lk, lv in pf.lf { life = max(life, lv); }
       smax = smax + ((life + pf.stp - 1) / pf.stp + pf.cd - 1) / pf.cd + 1;
     }
-  }
-  for c8 in per { lim.up = max(lim.up, c8); }
-  let U = len(x.units);
-  if goods { lim.gk = len(num.mat); lim.gh = U; } else { lim.gk = len(wkinds); lim.gh = armed; }
-  let F = num.fuel;
-  let owned = 0;
-  for ow in x.owners { if ow != "" { owned = owned + 1; } }
-  w.lim = lim;
-  let floor = F.run + F.save + 2 * owned * F.plot + U * (F.unit + F.unitC + F.unitW + F.unitWC + lim.gk * (F.unitI + F.unitWI) + 4 * num.nav.keep * F.point + 3 * F.pq + 2 * F.at + F.tickU) + lim.gh * (F.ltI + F.ltWI) + smax * (F.shot + F.shotW) + F.lt + F.ltW + F.tick + itemMax(w, U);
-  if floor > x.share { fail(join(["the share of fuel cannot hold a tick of this world: one run may need ", floor], "")); }
-  write("game/lim", lim);
-  let byPlot = [];
-  for p2 in range(0, w.plots) { push(byPlot, []); }
-  for v in x.units {
-    let K = num.units[v[2]];
     let hp = [];
-    let nd = [];
+    let nd2 = [];
     let cy = {};
-    if len(v) > 8 { hp = v[8]; nd = v[9]; cy = badd(v[10], {}, 1); } else {
+    if len(v) > 8 { hp = v[8]; nd2 = v[9]; cy = badd(v[10], {}, 1); if len(cy) > 0 { goods = true; } } else {
       if v[6] % num.scale.hp != 0 { fail("a unit set up without its double has whole health"); }
       hp = dnorm(w, v[6] / num.scale.hp, 0);
-      for i9 in range(0, K.nk) { push(nd, w.nd.full); }
+      for i9 in range(0, K.nk) { push(nd2, w.nd.full); }
     }
-    if len(nd) != K.nk { fail("a unit has the needs of its kind"); }
-    push(byPlot[v[3]], {cc: list(K.nk, 0), cd: 0, ch: 0, cr: {}, cy: cy, g: [], hp: hp, hv: [0, 0], id: v[0], k: v[2], n: v[1], nd: nd, o: {t: "idle"}, p: v[3], pa: [], ph: null, pi: 0, pq: false, pr: false, rc: 0, ri: null, rt: 0, s: "idle", st: 0, tc: 0, w: v[7], x: v[4], z: v[5]});
+    if len(nd2) != K.nk { fail("a unit has the needs of its kind"); }
+    write(rk(r, join(["u/", v[0]], "")), {cc: list(K.nk, 0), cd: 0, ch: 0, cr: {}, cy: cy, g: [], hp: hp, hv: [0, 0], id: v[0], k: v[2], n: v[1], nd: nd2, nr: [], o: {t: "idle"}, p: r, pa: [], ph: null, pi: 0, pq: 0, pr: false, rc: 0, ri: null, rt: 0, s: "idle", st: 0, tc: 0, w: v[7], wn: [], wo: {}, x: v[4], z: v[5]});
   }
-  for p3 in range(0, w.plots) { if x.owners[p3] != "" { write(ukey(p3), byPlot[p3]); } }
-  for k8 in range(0, num.nav.tiles) { tileOf(w, k8); w.tdj[w.tk[k8]] = true; }
-  for j in range(0, len(w.td)) { if w.tdj[j] { write(join(["game/n/", w.tkj[j]], ""), w.td[j]); } }
+  lim.up = U;
+  let sll = listOf(sl, r);
+  write(rk(r, "f"), {lm: lim, o: x.o, pu: pu, sl: sll, sp: x.sp, wo: wo});
+  write(rk(r, "c"), {at: [], i: 0, ph: 0, t: read("game/w").t, wk: num.fuel.tick + U * (num.fuel.uTick + num.fuel.tickU)});
+  let on = 0;
+  if U > 0 { on = 1; }
+  write(rk(r, "j"), {a: on, h: [], n: [], s: sll, u: U, w: []});
+  write(rk(r, "m"), {armed: armed, goods: goods, lim: lim, ni: ni, smax: smax, u: U, wk: wkinds});
+  let tiles = 0;
+  for j in range(0, len(w.td)) {
+    let nz = false;
+    for q in w.td[j] { if q != 0 { nz = true; } }
+    if nz { write(w.tkey[j], w.td[j]); tiles = tiles + 1; }
+  }
+  return {nodes: len(x.nodes), tiles: tiles, units: U};
+}
+fn spill(w, rr, sl) {
+  let FC = w.FC;
+  for dw in range(-1, 2) {
+    for dc in range(-1, 2) {
+      let c = w.c0 + dc;
+      let q = w.w0 + dw;
+      if (dc != 0 or dw != 0) and c >= 0 and q >= 0 and c < w.G and q < w.G {
+        let fx = dc * w.SC;
+        let fz = dw * w.SC;
+        if rr[1] >= fx and rr[0] < fx + FC and rr[3] >= fz and rr[2] < fz + FC { sl[q * w.G + c] = true; }
+      }
+    }
+  }
+}
+// the World's largest sizes, the floor of each region (what one run of it may need at the most; a group of k regions
+// is given k shares, at least the sum of their floors) and of a run of every region on one chain; a share below them is
+// refused, since a run that could not end one item would stop the world
+entry fn seal(x) {
+  if not exists("game/num") or read("game/ready") != null { fail("seal the world once, after its regions"); }
+  let num = read("game/num");
+  let R = num.world.plots;
+  let lim = {bd: 0, dw: 0, gh: 0, gk: 0, ixm: 0, ixn: 0, mp: 0, nd: 0, rc: 0, rn: 0, rs: 0, rt: 0, ss: 0, st: 0, up: 0, wi: 0, wt: 0, wtn: 0};
+  let ms = [];
+  let U = 0;
+  let armed = 0;
+  let goods = false;
+  let wk = {};
+  let ni = {};
+  for r in range(0, R) {
+    if not exists(rk(r, "m")) { fail("a region is not set up"); }
+    let m = read(rk(r, "m"));
+    push(ms, m);
+    for k, v in m.lim { lim[k] = max(lim[k], v); }
+    U = U + m.u;
+    armed = armed + m.armed;
+    if m.goods { goods = true; }
+    for kk in m.wk { wk[kk] = true; }
+    for id in m.ni { ni[id] = r; }
+  }
+  lim.wtn = lim.wt;
+  let w = ctx(num, 0);
+  let rmax = 0;
+  for kn, kd in num.units { rmax = max(rmax, kd.r); lim.wi = max(lim.wi, kd.step / w.C + 5); }
+  for a3 in num.atk { if a3.spd > 0 { lim.rs = max(lim.rs, (a3.rng + rmax) / num.shot.step + 2); lim.ss = max(lim.ss, a3.stp); } }
+  if goods { lim.gk = len(num.mat); lim.gh = U; } else { lim.gk = len(wk); lim.gh = armed; }
+  w.lim = lim;
+  let F = num.fuel;
+  let fl = [];
+  let f00 = [];
+  let ims = [];
+  let worst = 0;
+  let all = 0;
+  for r2 in range(0, R) {
+    let m2 = ms[r2];
+    let u2 = m2.u;
+    // a region's own largest sizes, the World's goods and loot (as a group's run counts them)
+    let lr = {};
+    for k3, v3 in lim { lr[k3] = v3; }
+    for k4, v4 in m2.lim { lr[k4] = v4; }
+    lr.wtn = lr.wt;
+    w.lim = lr;
+    // f0: reading the region and writing it back (every unit with a whole path, its shots, the loot, a tick begun); f
+    // with one item of its tick
+    let f0 = F.run + F.save + F.grp + F.grpW + u2 * (F.nds + F.unit + F.unitC + F.unitW + F.unitWC + lim.gk * (F.unitI + F.unitWI) + 4 * num.nav.keep * F.point + 3 * F.pq + 2 * F.at + F.tickU) + lim.gh * (F.ltI + F.ltWI) + m2.smax * (F.shot + F.shotW) + F.lt + F.ltW + F.tick;
+    let im = itemMax(w, u2);
+    let f = f0 + im;
+    push(fl, f);
+    push(f00, f0);
+    push(ims, [w.iu, w.iw, w.ir, w.is, w.iss, im]);
+    worst = max(worst, f);
+    all = all + f;
+  }
+  // game/fl, read by the rule on one chain: each region's floors and what planning a tick may cost; a region's own most
+  // of an item in its frame
+  let pm = F.join * R + F.joinW * U;
+  let cfg = read("game/cfg");
+  if worst > cfg.sh { fail(join(["the share of fuel cannot hold a tick of this world: one run may need ", worst], "")); }
+  // the rule begins a group only when its fuel left holds the group's whole share (at most num.region.cap), so it holds
+  // the largest group's, with its planning (a group of every region may need more than cap: BACKLOG.md)
+  let rule = pm + 2 * num.region.res + min(num.region.cap, R * cfg.sh);
+  if cfg.rule > 0 and rule > cfg.rule { fail(join(["the rule's share cannot hold a run of every region: it may need ", rule], "")); }
+  for r3 in range(0, R) { let fr = read(rk(r3, "f")); fr.im = ims[r3]; write(rk(r3, "f"), fr); }
+  write("game/fl", {f0: f00, fl: fl, pm: pm});
+  write("game/lim", lim);
+  write("game/ni", ni);
   write("game/ready", 1);
-  return {nodes: len(x.nodes), plots: len(x.plots), tiles: len(w.td), units: len(x.units)};
+  return {floor: worst, rule: rule, units: U};
 }
 
-fn main(x) { fail("call an entry: order, craft, equip or setup"); }
+fn main(x) { fail("call an entry: order, craft, equip, setup, region or seal"); }

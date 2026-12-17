@@ -281,6 +281,18 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     measurement because the script ignored unknown flags; it now prints its usage for `--help`
     and exits 2 on an unknown flag (0.2 s, measured). `vectors.test.js` alone takes 3.7 s
     (7 of 7 pass, measured after the run): the build's 78 s (#178) was load, not the file.
+    The `chain-game-regions` build (105.1 min wall, 34.9 in tools, 70.1 thinking, 21 partial
+    `node --test` runs, 8.1 min) broke two rules: the full chain suite three times (#270 in a
+    copy of the old tree 53 s, #271 81 s, #304 76 s; with `npm test` 79 s, about 4.8 min) and
+    159 Edit calls (14.1 min; `game.era` 103, 7.1 min), about 10 min over a three-a-file
+    budget; scratch probes ran in sequence (#236, #240, about 1.5 min). Its verifiers, fixer
+    and re-checker reuse #304 (every chain test file), #356 (`chain-game`, Chromium, 121 s) and
+    #360 (`measure-regions.mjs --out regions.json`, 84 s) and rerun none of them unchanged.
+    Its fixer (39.9 min wall, 23.6 in tools) spent 9.8 min on one full `measure.mjs --engines
+    node` that hit `timeout 590` (#123) and 4.6 min on five whole runs of `game.test.js` (#85 to
+    #97, about 55 s each; the file alone is 56 s, 17 of 17 pass, measured after the run, two
+    tests 14.8 s and 13.5 s): the fixer role now reruns one test by `--test-name-pattern`. The
+    reviewer, play tester and re-checker reran nothing of the reuse list.
     Tests of logic that depends on time use simulated
     time (`test/lib/sim-*.js`); real time belongs to the verification scenarios that need a real
     network, browser or process.

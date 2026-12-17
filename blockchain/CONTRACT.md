@@ -265,7 +265,7 @@ delivery chain-era-v4), and is usable alone.
 | 6 | **Review and $FABER.** Balances, the reward of a vote, the price of a proposal, deposits, the draw weighted by deposit, the cut for a wrong vote, planted test proposals. Built in two halves: $FABER first (balances, rewards, prices, deposits, the draw by deposit, the locked starting amount, the amounts), then review, the cut and planted proposals | A reviewed program changes from a block on and what was made under it follows; the total of $FABER equals what the chain created minus what was cut, on every node; splitting a deposit over many keys does not raise the chance of being drawn; a starting amount cannot be moved or spent before its judgements |
 | 7 | **Today's game as programs, measured.** The game's rules written in Era, outside the game, with the game's own scenarios as the reference (built: movement and combat, work and needs; building and the market are row 11) | Each family (crafting, gathering, needs, building, market, movement, combat) gives the results of `sim/` on recorded games; the time of one block with 24 lands is measured in the three engines |
 | 8 | **Era version 4 and prices version 4** (built: delivery chain-era-v4). `fuel()`, the decimals `fcmp`, `fadd`, `fsub`, every lookup of a long key priced by its length; the game's tick counts by the fuel it has left | The vectors in Node and Chromium; every fuel budget of the programs that read `fuel()`; the price test with the checker's two cases; the game's liveness tests on the new count; every recorded situation and the comparison beside `sim/` as before |
-| 9 | **The game's state by region** (not built): positions local to a region, one key a thing, a digest a region, the walk grid a region's own; one node still runs all 24 lands | The recorded situations against `sim/`, as today; the fuel and share of a region of one land, the bytes of its state |
+| 9 | **The game's state by region** (built: delivery chain-game-regions): positions local to a region, one key a thing, a digest a region, the walk grid a region's own; one node still runs all 24 lands | The recorded situations against `sim/`, as today; the fuel and share of a region of one land, the bytes of its state |
 | 10 | **Needs and timers computed when read** (not built); a walker's track in its record | Needs equal to the game's at every tick checked, in Node and Chromium; the track within 0.0045 of a unit |
 | 11 | **Building and the market as programs** (not built; the third part of row 7), the market on the common chain | Their recorded games against `sim/` |
 | 12 | **The game moves onto the chain** (not built). `sim/chain.js` and the rules are replaced; the test World of 24 lands, every node running every region; a new World starts | The verification suite of the game passes on the new chain, in Chromium |
@@ -570,6 +570,39 @@ a measurement asked) is row 13. Row 14 must not start before the seed of its dra
   the study said 1,500,000 and 3,750,000 at the earlier price of a lookup), w(c) more than 10,000,000, a region of one
   land of 10 at 10 ticks a block 400,000 for a worst block of 240,959 (the study guessed 225,000 to 270,000; the regions
   front 570,000). Firefox left the chain's tests and measurements.
+- Row 9, the game's state by region (delivery chain-game-regions), settled (`NOTES.md`, "Blockchain: the game's state by
+  region"; `game/README.md`, "Regions"; `game/MEASURE.md`, "By region"; `test/game-regions.test.js`): **a region** is a land
+  and half the wild strips beside it, region r plot r (25, the crater's included); **its frame** begins a wild strip before
+  its land (48 units a side); every position stored is local to the frame of the region its thing belongs to (a unit its
+  land's, a node, station, part, heap its ground's, a shot its shooter's land's); a group's run works in the frame of its
+  smallest column and row, shifting each thing by its region's offset (a whole number of cells, so the box's search gives
+  the same paths). **Keys**: `game/<r>/...`, one a unit, node, station, shot, heap; a land's parts one key with their solid
+  index; the walk grid 384 tiles of 24 cells a frame (absent: free), a frame holding copies of its neighbours' half strips,
+  changed in the same tick as their owner's by the spill links (a group of two or more joins the regions whose frames copy
+  cells its destroyed things change); a search whose window no frame of its group holds runs on rows copied from the frames
+  into keys of the run, deleted at its end. **Digests**: a region's from its pairs alone, the World's from the digest of its
+  own keys and the regions' in order; the chain's state digest unchanged. **Three programs**: `chain.game` (the rule: plans
+  each tick by the regions' summaries, union of what each region's things may read next, then calls `chain.region:tick` a
+  group, with its regions in the input slots its reach names, k shares of a region), `chain.region` (a group's tick),
+  `chain.land` (orders, the setup in steps: `setup`, `region` a region, `seal`). **The joining** reads state only: where a
+  unit stands, a guard's watch, a retaliation, an order's target land, a node's region, a waiting search's window, a shot's
+  target and flight (radii from the game's numbers, `num.region`); the groups the one World's results unit by unit, the
+  checker's probe raid sent as a plain move included. **The limit of 16 searches a tick (and 40,000 cells) is a group's**:
+  `busy` and `start` (72 units asking at once) are replayed against references recorded from the programs
+  (`test/game/*-regions.json`), the second part's `gather` and `long` beside the game as one group; with the limit lifted on
+  both sides the regions give the one World's (busy 300 ticks, gather 200). **The ceiling** 9 regions a group an order may
+  join (`game/numbers.mjs` REGION): an order that would pass it waits on its units and is taken at the start of the first
+  tick it fits, as an order given just before it; what the tick joins (searches, chases, shots) is not bounded by it (busy:
+  25). **The share** is a region's a run of a tick, k for a group, at most `num.region.cap` (8,000,000), its copies'
+  memory `num.region.grid`: fixed numbers on a node and on one chain, so a group's tick is a function of its regions'
+  keys and the World's numbers; setup's seal refuses a share below the largest region's floor (128,226 to 452,226 in the
+  recorded worlds) and, on one chain, a rule's share below the largest group's share with the tick's planning; there the
+  rule calls a group only when its fuel left holds the group's whole share and its memory left (`num.region.mem`) the
+  group's stated bound and `grid`. A search whose copied window the run cannot pay is cut to a frame of the group (the
+  unit walks); guard-raid gives the game's results from a region's share of 800,000. **Measured** (Node and Chromium, the same fuel): a region of one land of 10, 410,000 a tick-run, 520,011 fuel a block
+  of 10 ticks (2.8 times the one World's run, a run a tick reading and writing everything again); its state 13,397
+  characters (its own 10,780), 2,809 deflated, taken in and hashed in 3 ms; a block reads 119,210 and writes 56,073
+  characters of it; w(a) and w(b) as 24 regions 400,000 and 630,000 a region; the worst tick of a joined pair 490,727.
 - Delivery 5, settled by the maintainer: a vote lasts at most three days (in blocks) and ends
   early once more than 2/3 of the active participants approved; the rule comes into force one
   day later. Built (`NOTES.md`, "Blockchain: a rule of all"; `blockchain/LANGUAGE.md`, "A rule of all";
