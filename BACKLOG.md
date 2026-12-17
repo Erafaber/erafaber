@@ -752,6 +752,15 @@ first entry. The test World keeps this fault until then.
   delivery `chain-rules`, with `site` running with no other scenario beside it (it was the last one);
   123 of 124. Run again alone right after, same tree: 124 of 124. The delivery touches nothing the
   site uses. The check waits 8 s for the second tab; find what the wait depends on before changing it.
+- **`test/real/relay.test.js`: two `dev relay` tests failed now and then (2026-12-17, gate of chain-game-work).** "the World-wide
+  ceiling on new keys in open rooms" (an event without work answered ok instead of `pow: `, line 614) failed in 2 of 5 runs of
+  `npm run test:real`, and "one transport key with one stamp, flooding an open room" in 1 of 6 runs of the file; the first
+  passed 8 of 8 alone. No file these tests load was changed by the delivery (nothing under sim/, server/, scripts/dev-relay.mjs),
+  and they passed in every earlier gate. Another project on the same machine was running short bursts of processes at the time;
+  not shown to be the cause. To do: find why an event with a made-up stamp can be answered ok (1 in 256 by chance at 8 bits
+  does not explain 2 in 5), and make both tests independent of the machine's load.
+  The same evening one run of `npm run test:real` failed 17 of 71 and the next run, a minute later, passed 71 of 71, with no
+  file changed between them: the suite depends on what else the machine is doing.
 
 ## Blockchain: proposals and validators (`blockchain/`, delivery `chain-validators`)
 
@@ -1104,11 +1113,53 @@ first entry. The test World keeps this fault until then.
 - **The stated Era work around a search (`numbers.mjs` ERA searchFuel 2,000) is fitted, not proven**, as the other bounds
   (entry above): the tests check on every run of the replays and stress cases that the fuel spent is at most the count.
 
-## From the verifiers of chain-box-paths (2026-12-17)
+## From the builder of chain-game-work (2026-12-16)
 
-- **`blockchain/game/MEASURE.md`.** The 'holds / not in Firefox' verdicts rest on one block of a few hundred, and that block is an outlier of the machine, not of the game. The doc says replay `gate` in Firefox is 'not' within the block rate because of one block of 53 ms (median 2), and repeats it in the summary and recommendation as 'one block of `gate`'. In my full run the same fuel (worst block 112,437) took 6 ms in Firefox, 5.48 ms in Node and 7.6 ms in Chromium. In the same run Firefox (a) at 5 ticks a block had a worst block of 74 ms, against 12 ms in the doc. The worst-ms measure swings by 5 to 10 times between runs. Fix: Either report a high percentile (for example p99) or the best of 3 runs of the worst block, or say in the doc that the worst-ms rows of Firefox are single-sample and moved 5 to 10 times between two runs. Drop 'one block of `gate`' from the recommendation unless it repeats.
-- **`blockchain/game/MEASURE.md` line 225.** A claim is not supported by any table or experiment: in 'What would buy the most now' point 1, 'half of it is the rewrite of the units that did not move'. The 24 % (214,329 of 894,895 fuel) is measured, but the 'half' is not, and no 'measured' or 'derived' label is on it. The doc promises that nothing estimated is shown as measured. Fix: Measure it (read and write all units, against writing only the ones that moved), or mark it 'not measured' or delete it, because it is the argument for the next proposal.
-- **`blockchain/game/MEASURE.md`.** A maintainer who is not a programmer cannot act on the recommendation. The 'In short' paragraph is a single 12-line block. The recommendation depends on conditions ('on a genesis that names its fuel', 'by the work measured' against 'by the limits', 'Node and Chromium only'). It ends by deferring the real decision: 'whether it comes before row 9 should be decided on the families not yet measured'. It never states a decision the maintainer can take (do delivery 8 now or after row 9; what it costs; what is lost if it waits) or who has to measure the unmeasured families. The terms 'row 8', 'row 9' and 'share' are defined only in the glossary. Fix: Open with three plain lines: 'Is the WebAssembly engine needed for the game as it is today? No, in Node and Chromium; yes only for Firefox with the costliest orders at one tick a block. Can row 9 start without it? Yes. What would change the answer: crafting, gathering and building are not yet measured.' Move the by-limits detail below.
-- **`blockchain/CHAIN.md`.** An AI that has only LANGUAGE.md and CHAIN.md cannot start a chain that runs the new built-in from CHAIN.md alone. CHAIN.md has no mention of chain 3 or Era 3. Its examples are `install {era: 2}` and `makeGenesis(..., {chain: 2, ...})`. LANGUAGE.md says 'chain 3: Era 3' once, in its last line. I had to guess `{chain: 3}` for the genesis and `era: 3` in the install. On a chain of version 2 that install is refused with 306. The builder already filed this in BACKLOG.md, and it is real for the stated reader. Fix: Add one line to CHAIN.md: a genesis `{chain: 3}` runs programs of Era 2 or 3, install them with `era: 2` or `3`, and Era 3 on a chain 2 is refused with 306.
-- **`blockchain/LANGUAGE.md` line 43.** Gaps in what LANGUAGE.md says about `path`, found by writing a program from it. (1) It says nothing about what a program uses as its own owner key to build a grid key: there is no owner() built-in, and the reach is `{owner}/g/*`, so I passed the key in the input. (2) A `main` is required even when only entries are used (reason 109), but the text reads 'the host runs one entry'. (3) The limit per x bits <= 52 and 'a tile divides the columns' appear only in the error text, not in the grid description. (4) `pts` for unit 1 are cell indexes, but for unit 10 they are cell centres (35 for cell 3), and the text does not say so. (5) Not found gives a path to the nearest cell reached, and `to == from` or `max: 0` gives `pts [2,2]`, the start itself, although the text says 'after from'. (6) The answer has no path cost, so 'how long' has to be counted by the program (28 steps, diagonals not told apart). (7) The line 'v1: ...' is a literal ellipsis placeholder. Fix: Add 3 or 4 short clauses to the `path` entry: pts are cell centres in 1/unit; not found gives the path to the nearest reached cell; the answer carries no cost; per x bits <= 52. Add that a program takes its owner's key from its input (or that an `owner()` is wanted), and that `fn main` is required.
-- **`blockchain/src/paths.js` line 142.** The line of sight in `line()` decides each step by `d = bx * adz - bz * adx`, a Number product. Within LIMITS_V3 (unit up to 1,048,576, sides up to 4,096, at most 1,048,576 cells) that product reaches about 2^58, beyond 2^53, so the decision is rounded rather than exact. - A rounded d of 0 makes the walk take the exact-corner branch. That branch checks both side cells and skips the cell the exact segment crosses, or the reverse, so the walkable answer can differ from the integer definition in LANGUAGE.md ('integer only'). - The comment on LIMITS_V3.unit in blockchain/src/limits.js:254 ('so every product of the search stays below 2^53') is false. - Today every JavaScript engine rounds the same way (IEEE-754), so there is no split between Node, Chromium and Firefox. The WebAssembly engine of delivery 8 would disagree with the JavaScript box on such lines if it computed d exactly in 64-bit integers, and nodes would split. - The reference search in paths.test.js uses the same float formula and the generated grids use units of at most 5,000, so the tests cannot see it. The game is not affected (its unit is 5,000 with 384 cells a side). Fix: Lower LIMITS_V3.unit so every product stays below 2^53, for example 65,536: about 2^20 cells × 2^32 is 2^52. Version 3 is not released yet, so this is still an edit of the new version, not of an existing one. Then add a test case at the largest unit with a line that passes next to a corner. The alternative is to compute the comparison exactly (split the operands, or compare bx/adx against bz/adz with exact integer division and remainder). Either way, make the comment in limits.js true.
+- **The replays of the second part part a land for a listed cause of movement** (`blockchain/test/game-lockstep.js`):
+  a path of exactly equal cost (integer costs against the game's floats), or an arrival within the position error
+  (positions to 1/10,000). `gather` parts 2 lands of 24 and `long` 2; the tests state these counts. The cause check is
+  per unit and generic: any distance of `game/num` within 0.01 of the game's position at the tick before. It accepts
+  a difference such a distance happens to explain. Exact agreement would need the paths' costs as the game's doubles
+  in the box (a new Era version) and positions as doubles.
+- **A gather order costs 18,000 to 46,000 fuel** (MEASURE.md): the order entry reads `game/ni` (every node's region,
+  about 1,050 entries) to find the node. An order that names the node's region too, or a smaller index, would cost
+  a few thousand.
+- **Every unit is written back every tick** since its needs change every tick: about 486 fuel a unit, about 18 % of a
+  block of 30 settlers a land (derived, MEASURE.md). A shorter unit record would save part of it; not tried.
+- **Firefox's time of a unit of fuel grew to 27 to 69 ns** (the first part: 31.7; about 15 to 20 % between two full
+  runs), the most at N ticks a block. Why is not measured (perhaps the doubles' integers above 32 bits).
+- **The first part's liveness cases moved shares** (`game.test.js`): `ballista` and the gate world run on WORK_SHARE
+  1,000,000 instead of the chain's default 500,000, and the case below a whole tick on 320,000 instead of 250,000.
+  The needs made a tick dearer and the floor higher. What they assert is unchanged, but the chain's default share no
+  longer ends a whole tick of a world with walls at every run.
+- **Stubs left for later parts** (`blockchain/game/README.md`): recruits, dismissing, wanderers, truce, planting and
+  removing nodes, a stockpile moved, the market's escrow in a raid; building is the third part.
+- **The needs' share of a run was measured only on 30 settlers a land** (the decay done twice: 10.7 %). On 3 a land
+  the same method gives a negative difference: needs reaching care sooner replace walks that cost more. A method that
+  does not change the behaviour (the count by family, or the box counting a function's fuel) would give it.
+
+## From the verifiers of chain-game-work (2026-12-16)
+
+- **An AI with only the documents cannot start or read a land** (`blockchain/game/README.md`): the shape of the
+  `setup` input and where a world comes from are given only by `situations.mjs setupOf`, which imports the game; reading
+  a land (`node.read`, canonical JSON, doubles as [m, k]), the recipes with their stations, and which refusals a 214
+  stands for are not written down; nor that in this part a land's stations are only those of the setup. Fix: document
+  the setup input (or a helper that builds it from the game's world), the key reads with the double encoding, the recipe
+  table with stations and the reasons behind a 214.
+- **The replays' 'path' cause does not check that the two routes tie in cost** (`blockchain/test/game-lockstep.js`):
+  any path that differs while position and goal agree is excused (within the PARTED caps), and after the first land
+  parts the wild nodes and the loot are no longer compared (gather from tick 6 of 900, long from 402 of 3,000). Fix:
+  recompute both routes' grid cost and require equality; keep comparing the wild nodes and loot no parted land's unit
+  touched, or state in README.md that these comparisons stop at the first parting.
+- **Generated data covers only the game's current ranges** (`blockchain/game/numbers.mjs`): `hv.iv` is made for tool
+  differences 0 to 2 only (a material of tool 3 would fault the tick at every block), and `takeUpTo` packs its sort key
+  assuming a tier at most 4, fewer than 100 kinds and amounts below 10^10, none of it checked. Fix: generate iv up to
+  the largest material tool less the smallest node tool; throw in numbers.mjs on a tier above 4 or 100 materials; fail
+  setup on an amount of 10^10 or more.
+- **An order counts duplicate unit ids and dead units** (`blockchain/game/game.era` order entry): the game de-duplicates
+  ids; the programs push the same unit twice (ordered 2 for one unit), and while a tick is split across blocks a unit
+  killed earlier in it (hp [0, 0], not yet removed) can be ordered. The state ends the same; the receipt and the 'none
+  could take it' refusal differ. Fix: skip ids already seen, and treat a unit with hp[0] == 0 as not the land's.
+- **The suite grows by about 58 s of CPU against the brief's 30 s** (`game-work`, `game-needs`, `game-long`, and about
+  7 s more in `game.test.js`; the long replay, 3,000 ticks of 72 units beside the game, is the largest part). For the
+  maintainer to decide; otherwise compare every land in full only every k ticks, stocks and deaths every tick.

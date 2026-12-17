@@ -14,5 +14,8 @@ Then read `git diff HEAD` of the files the fixer report names and report any new
 problem the fix caused. Review nothing else, and do not run the full suites: the session that
 launched the workflow runs them next. Throwaway scripts go into the scratchpad through a Bash
 heredoc (you have no Write tool).
+Run each command in the foreground with a `timeout` and read its output when it returns; never
+`sleep N` and then read a log (`chain-game-work` #6: `sleep 20; cat vcg.txt`, 20 s for a
+command that had finished).
 
 Report only problems that are still present or new, with the same severities as the verifiers.

@@ -104,6 +104,15 @@ You build one delivery of Erafaber. Read `docs/plan/features.json`, the stage co
   row at the end, `box.js` 9 (81 s), `chain.js` 7 (46 s). Count before each Edit: the fourth
   Edit to a file, or the second Edit to a file you wrote in this run, is a Write of the whole
   file instead; a doc whose changes span more than three sections is one Write too.
+  `chain-game-work` broke this again: 65 Edit calls, `game.era` 11 (7 after its Write #129),
+  `game.test.js` 8, `situations.mjs` 8, `game-lockstep.js` 5 (about 22 over the budget).
+- `blockchain/game/measure.mjs` takes 456 s in full since `chain-game-work` (node 240 s,
+  browsers 216 s) and has no case filter: tune with `--quick` (1 s) and the game test files,
+  never `--engines node` in the loop; the full run is the last thing that touches the
+  measured code, so do not edit `measure*.js`, `game.era` or `situations.mjs` after it
+  (`chain-game-work` edited `measure.mjs` at #231 after #210/#212, leaving the numbers to the
+  verifiers' judgement). After a one-test fix to a test file, rerun that test with
+  `--test-name-pattern`, not the whole file (#153 then #155, 17 s + 18 s).
 - A new or changed test file runs first alone under a short bound: `timeout 180 node --test
   --test-timeout=120000 FILE > $S/t.log 2>&1` (Bash `timeout: 200000`); for a file whose
   usual time is known, bound it at four times that instead (`agent.test.js` about 15 s:

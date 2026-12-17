@@ -1,22 +1,23 @@
 // The game's programs on a chain of nodes (blockchain/game/README.md, "On the chain"): a genesis of chain version 3
-// (version 2 with Era version 3, whose box searches paths) whose seed is game.era (chain.game: its setup and its orders are calls of the lands), the version of it that runs
-// at every block put in force by a vote of all, then a block a run of the rule. Plain ES module, the same in Node and
-// in a browser; nothing of the game (sim/) is imported.
+// (version 2 with Era version 3, whose box searches paths) whose seeds are the two programs of game.era (chain.game,
+// the tick, and chain.land, whose setup, orders, crafts and weapons are calls of the lands), the version of the tick
+// that runs at every block put in force by a vote of all, then a block a run of the rule. Plain ES module, the same in
+// Node and in a browser; nothing of the game (sim/) is imported.
 //
 //   const c = await GameChain.create({crypto, game, setup, people, fuel})   people: the signers (people[0] votes)
 //   await c.start()           block 1 the setup, 2 the proposal, 3 the ballot (the rule runs from block 4)
-//   await c.order(signer, plot, units, order)   an order of a land, into the next block
+//   await c.order(signer, plot, units, order)   an order of a land, into the next block (craft, equip: the same)
 //   await c.block()           the next block on every node: {height, fuel, rules, agree, ms}
 import { Node, MemoryStorage } from '../src/node.js';
 import { makeGenesis, signOrder, genesisHash, readBlock } from '../src/chain.js';
 import { canon } from '../src/canon.js';
-import { gameSeed, GAME_REACH, GAME_NAME, GAME_ERA } from './load.js';
+import { gameSeed, landSeed, programsOf, GAME_REACH, GAME_NAME, GAME_ERA, LAND_NAME } from './load.js';
 /** The version of the chain the game runs on: version 3, the first whose programs may call the box's path search. */
 export const GAME_CHAIN_VERSION = 3;
 
 export const GAME_CHAIN = 'erafaber-game-test';
 export const CHARTER = 'The charter of the game test chain: approve what is possible in reality.\n';
-/** The version of game.era that runs at every block: the same program, one line more (a new id). */
+/** The version of the tick that runs at every block: the same program, one line more (a new id). */
 export const everyVersion = (game) => game + '\n// this version runs at every block (a rule of all)\n';
 /** The fuel the game's tick needs on a test chain (MEASURE.md): a run's whole budget for the rule. */
 export const GAME_FUEL = Object.freeze({ blockFuel: 100000000, ruleFuel: 80000000, ruleShare: 10000000 });
@@ -25,10 +26,11 @@ export class GameChain {
   constructor(o) { Object.assign(this, o); }
   static async create({ crypto, game, setup, people, fuel = GAME_FUEL, nodes = 3 }) {
     const author = people[0];
-    const genesis = makeGenesis(GAME_CHAIN, author.pub, [gameSeed(game)], { chain: GAME_CHAIN_VERSION, day: 1, charter: CHARTER, ...fuel });
+    const { game: tick, land } = programsOf(game);
+    const genesis = makeGenesis(GAME_CHAIN, author.pub, [gameSeed(tick), landSeed(land)], { chain: GAME_CHAIN_VERSION, day: 1, charter: CHARTER, ...fuel });
     const list = [await Node.create({ genesis, signer: author, crypto, storage: new MemoryStorage() })];
     for (let i = 1; i < nodes; i++) list.push(await Node.create({ genesis, crypto }));
-    return new GameChain({ crypto, game, setup, people, genesis, gh: genesisHash(genesis), nodes: list, heads: [] });
+    return new GameChain({ crypto, game: tick, land, setup, people, genesis, gh: genesisHash(genesis), nodes: list, heads: [] });
   }
   get a() { return this.nodes[0]; }
   async submit(signer, fields) {
@@ -37,9 +39,11 @@ export class GameChain {
     if (!r.ok) throw new Error('the queue refused an order: ' + r.why);
     return r;
   }
-  /** A call of chain.game's entry by signer. */
-  call(signer, entry, input) { return this.submit(signer, { kind: 'call', program: 'chain.' + GAME_NAME, entry, input: canon(input) }); }
+  /** A call of chain.land's entry by signer (the setup, a land's order, craft or weapon). */
+  call(signer, entry, input) { return this.submit(signer, { kind: 'call', program: 'chain.' + LAND_NAME, entry, input: canon(input) }); }
   order(signer, plot, units, order) { return this.call(signer, 'order', { order, plot, units }); }
+  craft(signer, plot, recipe, times) { return this.call(signer, 'craft', { plot, recipe, times }); }
+  equip(signer, plot, unit, weapon) { return this.call(signer, 'equip', { plot, unit, weapon }); }
   /** The next block, authored by the first node and run by every other: they must agree. */
   async block() {
     const t0 = performance.now();

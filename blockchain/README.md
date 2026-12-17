@@ -107,6 +107,20 @@ one run of its world. A genesis of version 2 may name the fuel of a block, of it
 {blockFuel, ruleFuel, ruleShare})`; absent, the chain's constants, so no genesis made before changed). `game/` reads
 the game only in its recording tools and its tests; nothing in `src/` imports it.
 
+The second part is **the settlers' work and needs** (`NOTES.md`, "Blockchain: the game as programs, work and needs"):
+gathering, hauling, the needs and their care (eating, drinking, sleeping, a collapse, death of hunger or thirst),
+crafting, a land's weapons and the loot of a death. `game.era` now holds two programs, because one source holds at most
+65,536 characters: `chain.game`, the tick, and `chain.land`, a land's orders, crafts and weapons and the setup. The
+game's needs, health and timers are kept as the game's own doubles, added and subtracted in integers with the rounding
+of IEEE 754, so every threshold is crossed at the game's tick. Replayed beside the game tick by tick, 24 lands working
+for 3,000 ticks equal it exactly in stock, needs, health and goods. The two lands of 24 that part do so for a listed
+cause of movement, a path of equal cost or an arrival within the position error. The measurement says one block a
+second of 10 ticks holds today's game in the three engines by the time measured. By the price test's margin, taken on
+the share a case needs to end its ticks (about twice the fuel it spends, since a run stops at its own count), it holds
+lands of 3 settlers in Node and Chromium only (a share of 3,000,000) and lands of 10 in no engine (8,500,000). So lands
+of 10 need a tighter count or the WebAssembly engine, and Firefox needs the engine (MEASURE.md). Building and the market are the third part. Era version 3's `path` takes a
+unit of at most 65,536 (it was 1,048,576), so its line of sight is exact in every engine.
+
 ## The box (`src/`)
 
 | File | What it is |

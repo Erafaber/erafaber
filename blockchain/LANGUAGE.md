@@ -6,7 +6,7 @@ same list two names; a function that is given a list or a record can change it f
 A program is a text of functions run in a closed box (no clock, chance, network or files). It sees
 one input, the store within its own declared reach (whoever calls it), the programs it calls, who
 signed and who called, and what the signer allowed it. The host runs one entry:
-`fn main(input)`, `entry fn name(x)` (may write), `view fn name(x)` (only reads). (v1: ...): how version 1 differs; version 3 is version 2 and path().
+`fn main(input)` (every program has one, even one called by entries only), `entry fn name(x)` (may write), `view fn name(x)` (only reads). A note "v1:" says how version 1 differs; version 3 is version 2 and path().
 VALUES. integer (-9007199254740991 to 9007199254740991; no fractions: keep them as scaled
 integers, e.g. thousandths), boolean (`true` `false`), `null`, string (`"text"`, escapes `\"`
 `\\` `\n`; compared with `==`, used as record keys), list (`[1, 2]`), record (`{wood: 2, "a b": 3}`).
@@ -40,12 +40,12 @@ BUILT IN, these and no others (v1: the first nine; there len is not of strings a
     call(name, v)  attempt(name, v)  signer()  caller()  allowance(thing)  consume(thing, n)   (below)
     numbers()       a new record of the numbers approved for this program ({} for any but a new thing)
     fail(text)      ends the run: a fault, reason 214, nothing it wrote kept (text: for the reader)
-    path(grid, ask) (version 3) a path on a grid of the store, its keys read as read() reads them. grid {key, cols, rows, tile,
-      per, bits}: tile k = z * (cols / tile) + x / tile is key + k, a list of tile / per integers of per cells of bits bits, the
-      first cell lowest (absent: zeros). ask {from, to: [x, z] in 1/unit of a cell, unit, win: [x0, z0, x1, z1] the cells looked at,
-      max: cells expanded; start, goal: cells; pass: values walked ([0]); cost: [straight, diagonal, weight in 1/1000]
-      ([1000000, 1414214, 1000]); line: straight line first; smooth: n ahead; fuel: most beyond its 200} -> {cut, exp, found,
-      fuel, line, pts: [x, z, ...] after from}. A* (8 neighbours, no corner cut; ties: the game's binary heap); cut: max or fuel.
+    path(grid, ask) (version 3) a path on a grid of the store, its keys read as read() reads them (a grid under {owner}/ takes the owner's
+      key from the input: no built-in gives it). grid {key, cols, rows, tile, per, bits; per x bits at most 52}: tile k = z * (cols / tile)
+      + x / tile is key + k, a list of tile / per integers of per cells of bits bits, the first lowest (absent: zeros). ask {from, to: [x, z]
+      in 1/unit of a cell, unit (at most 65,536), win: [x0, z0, x1, z1] the cells looked at, max: cells expanded; start, goal: cells; pass:
+      values walked ([0]); cost: [straight, diagonal, weight in 1/1000] ([1000000, 1414214, 1000]); line: straight line first; smooth: n ahead;
+      fuel: most beyond its 200} -> {cut, exp, found, fuel, line, pts: [x, z, ...] after from: cell centres in 1/unit, the last `to` when found; not found: to the nearest cell reached; no cost}. A* (8 neighbours, no corner cut; ties: the game's binary heap); cut: max or fuel.
     let k = join(["goods/", input.owner, "/", 3], "");  // "goods/ann/3"; sort(["b", "a"]): ["a", "b"]
 
 THE STORE. Keys are strings of at most 1,024 characters. A value is any value but null, kept as its

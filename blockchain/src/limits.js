@@ -49,7 +49,11 @@ export const LIMITS_V3 = Object.freeze({
   window: 262144, // cells of a search window (and the most cells a search expands)
   grid: 1048576, // cells of a grid (columns x rows), at most 4,096 a side
   side: 4096, // columns or rows of a grid
-  unit: 1048576, // units of a cell side, for the points of a path (so every product of the search stays below 2^53)
+  // units of a cell side, for the points of a path. A line of sight decides each step by bx * adz - bz * adx
+  // (paths.js line), where bx and bz are at most cols * unit and rows * unit, and adx and adz below them: with
+  // cols * rows <= grid (2^20) and unit <= 2^16, each product is below 2^20 * 2^32 = 2^52, so the decision is exact
+  // (it was 1,048,576 until delivery chain-game-work, where a product could pass 2^53 and round)
+  unit: 65536,
   pass: 16, // cell values a walker passes besides none
   smooth: 64, // waypoints a smoothing looks ahead
   cost: 4194304, // the cost of a straight step, and of a diagonal one

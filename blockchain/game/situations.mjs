@@ -2,15 +2,17 @@
 // (sim/), headless, and what the Era programs are given to start from. A tool and the tests import this file
 // (it reads the game); nothing in blockchain/src does.
 //
-//   situation(name)          {world, owners, ticks, snap, orders(world, tick) -> [{tick, plot, units, order}]}
-//   setupOf(world, owners, n)  the input of the Era setup entry: the world as integers of the scale (README.md)
+//   situation(name)          {world, owners, ticks, snap, orders(world, tick) -> [{tick, plot, units, order}], work?}
+//   setupOf(world, owners, n, share, {work})  the input of the Era setup entry: the world as integers of the scale
 //   record(name)             runs the game: {name, ticks, setup digest, orders given, snapshots, kills, destroyed}
-//   SITUATIONS               the names
+//   SITUATIONS               the first part's six (movement and combat), recorded into fixtures
+//   WORK_SITUATIONS          the second part's six (work and needs), recorded when the tests run (record.mjs)
 import { World } from '../../sim/world.js';
 import { CONFIG, plotOrigin, CRATER_PLOT } from '../../sim/config.js';
 import { NODES } from '../../sim/rules.js';
 import { createHash } from 'node:crypto';
 import { GAME_FUEL } from './chain-game.js';
+import { toD, countDown } from './numbers.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,14 +31,19 @@ export const ownerName = (plot) => 'land' + plot;
 export const GAME_SHARE = GAME_FUEL.ruleShare;
 const fx = (v) => Math.round(v * D);
 const nodeBlocks = (world, n) => world._nodeBlocks(n);
+const NEED = ['hunger', 'thirst', 'energy'];
 /**
  * The input of the setup entry (game.era): the numbers, the land owners (plot -> participant, "" for none), the
  * stockpiles, the blocking nodes [x, z, r], the parts [id, x, z, sx, sz, y, sy, rot in thousandths of a degree, hp,
  * max hp, gate] and stations [id, type, x, z, rot, hp] of each plot (world coordinates), the units [id, number,
  * kind, plot, x, z, hp, weapon tier], the tick, the ticks a run (a block) makes and the rule's share of fuel a run
- * (from it the cells of path search a run may expand, game.era setup).
+ * (from it the cells of path search a run may expand, game.era setup). With `work` (the second part's situations)
+ * also every node [id, number, type, x, z, amount, max, plot (-1 none), the tick it grows again (0 none)], each
+ * plot's stock, and each unit's health and needs as the game's doubles ([m, k], numbers.mjs toD) and what it
+ * carries; without it (the first part's six, whose digests stand) no stock and no node is given, health is the
+ * thousandths above and needs are full.
  */
-export function setupOf(world, owners, n = 1, share = GAME_SHARE) {
+export function setupOf(world, owners, n = 1, share = GAME_SHARE, { work = false } = {}) {
   const plots = [];
   for (const plot of world.plots) {
     if (!plot.parts.length && !plot.stations.length) continue;
@@ -47,9 +54,16 @@ export function setupOf(world, owners, n = 1, share = GAME_SHARE) {
       st: plot.stations.map((s) => [s.id, s.type, fx(o.x + s.x), fx(o.z + s.z), Math.round((s.rot || 0) * 1000), Math.round(s.hp * H)]),
     });
   }
-  const units = [...world.units.values()].map((u) => [u.id, Number(u.id.slice(1)), u.kind, u.plotId, fx(u.x), fx(u.z), Math.round(u.hp * H), u.weapon === 'crossbow' ? 2 : u.weapon === 'bow' ? 1 : 0]);
+  const units = [...world.units.values()].map((u) => {
+    const row = [u.id, Number(u.id.slice(1)), u.kind, u.plotId, fx(u.x), fx(u.z), Math.round(u.hp * H), u.weapon === 'crossbow' ? 2 : u.weapon === 'bow' ? 1 : 0];
+    if (work) {
+      if (u._care || u._careHold > 0 || Object.keys(u._careCd).length || u._phase || u._harvestT) throw new Error('setupOf: a unit is set up fresh (no care, timer, phase or harvest under way)');
+      row.push(toD(u.hp), NEED.filter((k) => k in u.needs).map((k) => toD(u.needs[k])), { ...u.carry });
+    }
+    return row;
+  });
   units.sort((a, b) => a[1] - b[1]);
-  return {
+  const out = {
     n, num: NUM, share,
     nodes: [...world.nodes.values()].filter((nd) => nodeBlocks(world, nd)).map((nd) => [fx(nd.x), fx(nd.z), fx(NODES[nd.type].radius)]),
     owners: world.plots.map((p) => (p.ownerId ? owners[p.id] : '')),
@@ -58,6 +72,15 @@ export function setupOf(world, owners, n = 1, share = GAME_SHARE) {
     tick: world.tickCount,
     units,
   };
+  if (work) {
+    for (const nd of world.nodes.values()) if (nd.planted) throw new Error('setupOf: planted nodes are building, a later part');
+    out.rs = [...world.nodes.values()].map((nd) => {
+      const left = world.regrow.get(nd.id);
+      return [nd.id, Number(nd.id.slice(1)), nd.type, fx(nd.x), fx(nd.z), nd.amount, nd.max, nd.plotId === null ? -1 : nd.plotId, left === undefined ? 0 : world.tickCount + countDown(left)];
+    });
+    out.stock = world.plots.map((p) => { const pl = p.ownerId ? world.players.get(p.ownerId) : null; return pl ? { ...pl.stock } : {}; });
+  }
+  return out;
 }
 // the share is the chain's, not the world's: left out, so the recorded digests stand
 export const setupDigest = ({ share, ...setup }) => createHash('sha256').update(JSON.stringify({ ...setup, num: null })).digest('hex');
@@ -83,20 +106,23 @@ export function eraOrder(o) {
   if (o.type === 'move' || o.type === 'guard') return { type: o.type, x: fx(o.x), z: fx(o.z) };
   if (o.type === 'raid') return { type: o.type, plotId: o.plotId };
   if (o.type === 'attack') return { type: o.type, target: { ...o.target } };
+  if (o.type === 'gather') return { type: o.type, nodeId: o.nodeId };
   return { type: o.type };
 }
 
 // ---------------------------------------------------------------- building the situations
 
-/** A world of 24 lands, each claimed by a player whose needs are full (needs are not part of this delivery). */
-function world24(seed) {
+/** A world of 24 lands, each claimed by a player; `full`: needs at 100 (the first part's six: needs were out of it). */
+function world24(seed, { full = true, online = false } = {}) {
   const world = new World({ seed });
   const players = new Map();
   for (const plot of LANDS) {
     const p = world.join('Land ' + plot, 'key-of-land-' + plot);
     players.set(p.plotId, p);
+    // a land whose owner is away enters truce after a minute: the long situations keep every owner online
+    if (online) world.setOnline(p.id, true);
   }
-  for (const u of world.units.values()) for (const k of Object.keys(u.needs)) u.needs[k] = 100;
+  if (full) for (const u of world.units.values()) for (const k of Object.keys(u.needs)) u.needs[k] = 100;
   const owners = {};
   for (const plot of LANDS) owners[plot] = ownerName(plot);
   return { world, players, owners };
@@ -105,11 +131,11 @@ const local = (plot, x, z) => { const o = plotOrigin(plot); return { x: o.x + x,
 const unitsOf = (world, plot) => [...world.units.values()].filter((u) => u.plotId === plot).map((u) => u.id);
 /** Gives a land what a step of the situation needs (the economy is not part of this delivery). */
 const give = (world, players, plot, stock) => Object.assign(players.get(plot).stock, stock);
-/** Removes the nodes of a land under a rectangle (local), so parts can stand there. */
-function clear(world, players, plot, x0, z0, x1, z1) {
+/** Removes the nodes of a land under a rectangle (local), so parts can stand there (`keepWater`: ponds stay). */
+function clear(world, players, plot, x0, z0, x1, z1, keepWater = false) {
   const o = plotOrigin(plot), pid = players.get(plot).id;
   for (const n of [...world.nodes.values()]) {
-    if (n.plotId !== plot) continue;
+    if (n.plotId !== plot || (keepWater && NODES[n.type].water)) continue;
     const lx = n.x - o.x, lz = n.z - o.z;
     if (lx > x0 - 1.2 && lx < x1 + 1.2 && lz > z0 - 1.2 && lz < z1 + 1.2) world.removeNode(pid, n.id);
   }
@@ -118,6 +144,14 @@ const wall = (x, z, sx, sz, extra = {}) => ({ shape: 'box', material: 'plank', x
 function recruit(world, players, plot, kind, at) { give(world, players, plot, { food: 100, plank: 20, rope: 10, iron: 10 }); return world.recruit(players.get(plot).id, kind, at).id; }
 function equip(world, players, plot, id, weapon) { give(world, players, plot, { [weapon]: 1 }); world.equipUnit(players.get(plot).id, id, weapon); }
 const fullNeeds = (world) => { for (const u of world.units.values()) for (const k of Object.keys(u.needs)) u.needs[k] = 100; };
+/** The node of `type` on a land nearest its stockpile with goods left (null: none). */
+function nearestOf(world, plot, type, skip = 0) {
+  const sp = world._stockpileWorld(plot);
+  const list = [...world.nodes.values()].filter((n) => n.plotId === plot && n.type === type && n.amount > 0);
+  list.sort((a, b) => (Math.hypot(a.x - sp.x, a.z - sp.z) - Math.hypot(b.x - sp.x, b.z - sp.z)) || (Number(a.id.slice(1)) - Number(b.id.slice(1))));
+  return list[Math.min(skip, list.length - 1)] || null;
+}
+const gatherAt = (tick, plot, id, node) => ({ tick, plot, units: [id], order: { type: 'gather', nodeId: node.id } });
 
 /** Each situation: its world after setup, the ticks it runs, the ticks between snapshots, and its orders. */
 const BUILD = {
@@ -254,13 +288,163 @@ const BUILD = {
 };
 export const SITUATIONS = Object.keys(BUILD);
 
+// ---------------------------------------------------------------- the second part: work and needs
+const TYPES = ['tree', 'rock', 'bush'];
+/** Every land's settlers to the nearest tree, rock and bush (one each) of their land. */
+function gatherAll(w, t, kinds = TYPES, shift = 0) {
+  const out = [];
+  for (const plot of LANDS) {
+    unitsOf(w, plot).forEach((id, i) => {
+      const u = w.units.get(id);
+      if (u.kind !== 'settler' || u.order.type !== 'idle') return;
+      const n = nearestOf(w, plot, kinds[(i + shift) % kinds.length], (plot + shift) % 2);
+      if (n) out.push(gatherAt(t, plot, id, n));
+    });
+  }
+  return out;
+}
+const WORK = {
+  // 24 lands gathering wood, stone and food and hauling it home: one settler a tree, one a rock, one a bush
+  gather() {
+    const { world, owners } = world24(21, { full: false, online: true });
+    const orders = (w, t) => (t === 0 || t === 450 ? gatherAll(w, t, TYPES, t ? 1 : 0) : []);
+    return { world, owners, ticks: 900, snap: 50, orders, work: true };
+  },
+  // a land with a workbench, a kiln and a furnace crafting a chain of recipes, its tools speeding its gathering,
+  // a bow crafted and equipped; crafts refused for a missing station, missing goods and a full stockpile
+  craft() {
+    const { world, players, owners } = world24(22, { full: false, online: true });
+    const A = 13, B = 14, pid = players.get(A).id;
+    clear(world, players, A, 2, 15, 23, 23, true);
+    give(world, players, A, { wood: 100, stone: 60, clay: 20, brick: 30, plank: 20, fiber: 10, rope: 2 });
+    world.buildStation(pid, { type: 'workbench', x: 5, z: 19 });
+    world.buildStation(pid, { type: 'kiln', x: 10, z: 19 });
+    world.buildStation(pid, { type: 'furnace', x: 15, z: 19 });
+    const stock = players.get(A).stock;
+    for (const k of Object.keys(stock)) delete stock[k];
+    Object.assign(stock, { wood: 40, stone: 12, fiber: 20, clay: 6, sand: 4, iron_ore: 12, gold: 1, food: 30 });
+    // the land east: a stockpile nearly full, so a craft that adds goods is refused for storage
+    Object.assign(players.get(B).stock, { wood: 122, stone: 50, fiber: 10, food: 8 });
+    const [s0, s1, s2] = unitsOf(world, A);
+    const C = (tick, plot, recipe, times = 1) => ({ tick, plot, craft: { recipe, times } });
+    const orders = (w, t) => {
+      const out = [];
+      if (t === 0) {
+        const rock = nearestOf(w, A, 'rock'), tree = nearestOf(w, A, 'tree');
+        out.push(gatherAt(t, A, s1, rock), gatherAt(t, A, s2, tree), C(t, A, 'plank', 2), C(t, A, 'glass'));
+      }
+      if (t === 20) out.push(C(t, A, 'stone_tools'), C(t, A, 'rope', 5), C(t, B, 'plank'), C(t, B, 'charcoal'), C(t, B, 'stone_tools'));
+      if (t === 40) out.push(C(t, A, 'charcoal', 4), C(t, A, 'bow'));
+      if (t === 60) out.push(C(t, A, 'brick', 2), C(t, A, 'iron', 4), C(t, A, 'coin'));
+      if (t === 80) out.push(C(t, A, 'glass'), C(t, A, 'iron_tools'), C(t, A, 'crossbow'), C(t, A, 'plank', 1000));
+      if (t === 100) out.push({ tick: t, plot: A, equip: { unit: s0, weapon: 'bow' } }, { tick: t, plot: B, equip: { unit: unitsOf(w, B)[0], weapon: 'bow' } });
+      if (t === 120) out.push({ tick: t, plot: A, equip: { unit: s0, weapon: null } }, C(t, A, 'bow'), { tick: t, plot: A, equip: { unit: s0, weapon: 'bow' } });
+      if (t === 300) out.push(...gatherAll(w, t, ['rock', 'tree', 'reeds']).filter((o) => o.plot === A));
+      return out;
+    };
+    return { world, owners, ticks: 600, snap: 25, orders, work: true };
+  },
+  // a land left without food: its settlers weaken (slower, slower work) and die of hunger; a land whose settlers eat
+  // and drink at its pond; one that sleeps on the ground and one in a bed; one that collapses away from home
+  hunger() {
+    const { world, players, owners } = world24(23, { full: false, online: true });
+    const A = 6, B = 7, C = 8, E = 9;
+    const set = (plot, i, needs, hp) => { const u = world.units.get(unitsOf(world, plot)[i]); Object.assign(u.needs, needs); if (hp !== undefined) u.hp = hp; return u.id; };
+    players.get(A).stock.food = 0;
+    const starving = [set(A, 0, { hunger: 3 }, 20), set(A, 1, { hunger: 1, thirst: 40 }, 12), set(A, 2, { hunger: 6 }, 35)];
+    set(B, 0, { hunger: 30 }); set(B, 1, { thirst: 33 }); set(B, 2, { hunger: 36, thirst: 36, energy: 22 });
+    give(world, players, C, { plank: 20, fiber: 20 });
+    clear(world, players, C, 14, 14, 22, 22, true);
+    world.buildStation(players.get(C).id, { type: 'bed', x: 17, z: 17 });
+    set(C, 0, { energy: 19 }); set(C, 1, { energy: 15 });
+    const tired = set(E, 0, { energy: 1.2 });
+    const orders = (w, t) => {
+      if (t === 0) {
+        // one of the starving gathers far, slower and slower; the two others wait at home
+        const far = nearestOf(w, A, 'rock', 2);
+        return [gatherAt(t, A, starving[0], far), gatherAt(t, B, unitsOf(w, B)[1], nearestOf(w, B, 'tree'))];
+      }
+      if (t === 3) { const q = local(E, -4, 12); return [{ tick: t, plot: E, units: [tired], order: { type: 'move', x: q.x, z: q.z } }]; }
+      if (t === 200) { const q = local(E, 3, 3); return [{ tick: t, plot: E, units: [unitsOf(w, E)[1]], order: { type: 'move', x: q.x, z: q.z } }]; }
+      return [];
+    };
+    return { world, owners, ticks: 1100, snap: 25, orders, work: true };
+  },
+  // gathering interrupted by a raid: a land gathers; its east neighbour's settlers raid its stockpile and carry the
+  // goods home, and one of them, armed, hunts a gatherer, whose load is dropped where it dies
+  'raid-work'() {
+    const { world, players, owners } = world24(24, { full: false, online: true });
+    const A = 13, B = 14;
+    const [h0, h1, h2] = unitsOf(world, B);
+    equip(world, players, B, h0, 'crossbow');
+    const [g0, g1, g2] = unitsOf(world, A);
+    equip(world, players, A, g2, 'bow');
+    const orders = (w, t) => {
+      if (t === 0) return [gatherAt(t, A, g0, nearestOf(w, A, 'tree')), gatherAt(t, A, g1, nearestOf(w, A, 'bush')), gatherAt(t, A, g2, nearestOf(w, A, 'rock'))];
+      if (t === 120) return [{ tick: t, plot: B, units: [h1, h2], order: { type: 'raid', plotId: A } }, { tick: t, plot: B, units: [h0], order: { type: 'attack', target: { kind: 'unit', id: g0, plotId: A } } }];
+      if (t === 400) return [{ tick: t, plot: B, units: [h1], order: { type: 'raid', plotId: A } }];
+      return [];
+    };
+    return { world, owners, ticks: 700, snap: 25, orders, work: true };
+  },
+  // a land's crates and well destroyed by its neighbour while it gathers, drinks and crafts: its storage falls with
+  // its crates (deliveries and a craft that adds goods then stop at the smaller storage) and its thirsty settlers
+  // drink elsewhere once the well is gone
+  ruin() {
+    const { world, players, owners } = world24(26, { full: false, online: true });
+    const A = 13, B = 14, pid = players.get(A).id;
+    clear(world, players, A, 6, 13, 18, 18, true);
+    give(world, players, A, { plank: 30, stone: 30, rope: 4, wood: 10 });
+    const c0 = world.buildStation(pid, { type: 'crate', x: 8, z: 15 }).id;
+    const c1 = world.buildStation(pid, { type: 'crate', x: 16, z: 15 }).id;
+    const well = world.buildStation(pid, { type: 'well', x: 12, z: 16 }).id;
+    world.buildStation(pid, { type: 'workbench', x: 12, z: 18 });
+    const stock = players.get(A).stock;
+    for (const k of Object.keys(stock)) delete stock[k];
+    // 2 crates: room for 690; after both are gone, 190, and the stock passes it with the first loads delivered
+    Object.assign(stock, { wood: 80, stone: 50, fiber: 20, food: 30, plank: 5 });
+    const [g0, g1, g2] = unitsOf(world, A);
+    Object.assign(world.units.get(g0).needs, { thirst: 37 });
+    Object.assign(world.units.get(g1).needs, { thirst: 52 });
+    Object.assign(world.units.get(g2).needs, { thirst: 46 });
+    const hs = unitsOf(world, B);
+    for (const h of hs) equip(world, players, B, h, 'crossbow');
+    const at = (t, units, id) => ({ tick: t, plot: B, units, order: { type: 'attack', target: { kind: 'station', id, plotId: A } } });
+    const orders = (w, t) => {
+      // g2 stays at home, by the well, until it is thirsty after the well is gone
+      if (t === 0) return [gatherAt(t, A, g0, nearestOf(w, A, 'tree')), gatherAt(t, A, g1, nearestOf(w, A, 'rock'))];
+      if (t === 10) return [at(t, [hs[0]], c0), at(t, [hs[1], hs[2]], well)];
+      if (t === 200) return [at(t, hs, c1), { tick: t, plot: A, craft: { recipe: 'plank', times: 5 } }];
+      if (t === 400) return [{ tick: t, plot: A, craft: { recipe: 'plank', times: 5 } }, { tick: t, plot: A, craft: { recipe: 'stone_tools', times: 1 } }];
+      return [];
+    };
+    return { world, owners, ticks: 700, snap: 25, orders, work: true };
+  },
+  // 24 lands all working at once for a long run: gathering wood, stone, food and fiber, eating, drinking, sleeping,
+  // crafting stone tools now and then; the idle ordered back to work every 200 ticks
+  long() {
+    const { world, owners } = world24(25, { full: false, online: true });
+    const kinds = ['tree', 'rock', 'bush', 'reeds'];
+    const orders = (w, t) => {
+      const out = t % 200 === 0 ? gatherAll(w, t, kinds, t / 200) : [];
+      if (t % 800 === 400) for (const plot of LANDS) out.push({ tick: t, plot, craft: { recipe: 'stone_tools', times: 1 } });
+      return out;
+    };
+    return { world, owners, ticks: 3000, snap: 250, orders, work: true };
+  },
+};
+export const WORK_SITUATIONS = Object.keys(WORK);
+
 /**
  * The measurement's crowds (MEASURE.md): the world of `start` with `perLand` settlers on every land, the starting
  * three and more placed on a grid of the land at the free spot nearest each point (the game's own walk grid). The game
  * holds at most 12 units a land (UNITS.MAX_PER_LAND): a crowd of 30 is for the measurement only, never replayed.
+ * `work`: the world of the second part (owners online, the stock and the nodes), its needs spread so that some of
+ * every land's settlers eat, drink and sleep within the measurement's 200 ticks (hunger, thirst and tiredness from
+ * just below to above the point where a settler looks after them).
  */
-export function crowd(perLand) {
-  const { world, owners } = world24(11);
+export function crowd(perLand, { work = false } = {}) {
+  const { world, owners } = work ? world24(21, { full: false, online: true }) : world24(11);
   for (const plot of LANDS) {
     const have = unitsOf(world, plot).length, o = plotOrigin(plot);
     for (let i = have; i < perLand; i++) {
@@ -268,12 +452,14 @@ export function crowd(perLand) {
       const u = world._makeUnit('settler', plot, Math.round(f.x * 100) / 100, Math.round(f.z * 100) / 100, 'Crowd ' + i);
       world.units.set(u.id, u);
     }
+    if (work) unitsOf(world, plot).forEach((id, i) => Object.assign(world.units.get(id).needs, { hunger: 31 + ((i * 7) % 15), thirst: 33 + ((i * 5) % 13), energy: 17 + ((i * 3) % 11) }));
   }
   return { world, owners };
 }
 export function situation(name) {
-  if (!BUILD[name]) throw new Error('no situation ' + name);
-  return BUILD[name]();
+  if (BUILD[name]) return BUILD[name]();
+  if (WORK[name]) return WORK[name]();
+  throw new Error('no situation ' + name);
 }
 
 // ---------------------------------------------------------------- recording
@@ -281,31 +467,58 @@ export function situation(name) {
 const r4 = (v) => Math.round(v * D);
 /** A unit at a snapshot: [id, x, z, hp, state, order type, the unit that hit it last] (x, z, hp in the scale). */
 const unitSnap = (u) => [u.id, r4(u.x), r4(u.z), Math.round(u.hp * H), u.state, u.order.type, u._retId];
+/** The same in the second part, and: its health and needs as the game's doubles, what it carries, its care. */
+const workSnap = (u) => [u.id, r4(u.x), r4(u.z), u.hp, u.state, u.order.type, u._retId, NEED.filter((k) => k in u.needs).map((k) => u.needs[k]), { ...u.carry }, u._care ? u._care.kind : null];
+const clean = (bag) => Object.fromEntries(Object.entries(bag).filter(([, v]) => v > 0).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
 
 /** Runs the situation in the game: what the replays compare with. */
 export function record(name) {
   const s = situation(name);
   const { world } = s;
-  const setup = setupOf(world, s.owners, 1);
+  const work = !!s.work;
+  const setup = setupOf(world, s.owners, 1, GAME_SHARE, { work });
   const given = [], snaps = [], kills = [], destroyed = [];
   let tick = 0;
-  world.on('event', (e) => { if (e.kind === 'kill') kills.push([tick, e.unitId, e.byPlotId]); });
+  world.on('event', (e) => { if (e.kind === 'kill') kills.push(work ? [tick, e.unitId, e.byPlotId, e.cause] : [tick, e.unitId, e.byPlotId]); });
   const partsOf = () => new Map(world.plots.map((p) => [p.id, new Set([...p.parts.map((x) => x.id), ...p.stations.map((x) => x.id)])]));
+  const ids = new Set(world.units.keys());
   let before = partsOf();
   for (tick = 0; tick <= s.ticks; tick++) {
     if (tick > 0) {
       world.tick(1);
       const now = partsOf();
-      for (const [p, ids] of before) for (const id of ids) if (!now.get(p).has(id)) destroyed.push([tick, p, id]);
+      for (const [p, ids2] of before) for (const id of ids2) if (!now.get(p).has(id)) destroyed.push([tick, p, id]);
       before = now;
-      for (const u of world.units.values()) if (u._care) throw new Error(`record ${name}: unit ${u.id} looks after a need at tick ${tick} (needs are not part of this delivery)`);
+      if (!work) for (const u of world.units.values()) if (u._care) throw new Error(`record ${name}: unit ${u.id} looks after a need at tick ${tick} (needs are not part of this delivery)`);
+      for (const id of world.units.keys()) if (!ids.has(id)) throw new Error(`record ${name}: a unit came at tick ${tick} (a wanderer or a recruit: not in this part)`);
+      for (const p of world.plots) if (p.truce) throw new Error(`record ${name}: land ${p.id} entered truce at tick ${tick} (not in this part)`);
     }
-    if (tick % s.snap === 0) snaps.push({ tick, units: [...world.units.values()].map(unitSnap) });
+    if (tick % s.snap === 0) {
+      const snap = { tick, units: [...world.units.values()].map(work ? workSnap : unitSnap) };
+      if (work) {
+        snap.stock = {};
+        for (const p of world.players.values()) snap.stock[p.plotId] = clean(p.stock);
+        snap.nodes = [...world.nodes.values()].filter((n) => n.amount !== n.max).map((n) => [n.id, n.amount]);
+        snap.loot = world.loot.map((l) => [r4(l.x), r4(l.z), clean(l.items)]);
+      }
+      snaps.push(snap);
+    }
     if (tick === s.ticks) break;
     for (const o of s.orders(world, tick)) {
-      let r;
-      try { r = world.orderUnits(world.plots[o.plot].ownerId, o.units, o.order); } catch (e) { r = { error: e.message }; }
-      given.push({ ...o, order: eraOrder(o.order), ordered: r.error ? 0 : r.ordered });
+      const owner = world.plots[o.plot].ownerId;
+      if (o.craft) {
+        let ok = 1;
+        try { world.craft(owner, o.craft.recipe, o.craft.times); } catch { ok = 0; }
+        given.push({ ...o, ok });
+      } else if (o.equip) {
+        let ok = 1;
+        try { world.equipUnit(owner, o.equip.unit, o.equip.weapon); } catch { ok = 0; }
+        given.push({ ...o, ok });
+      } else {
+        let r;
+        try { r = world.orderUnits(owner, o.units, o.order); } catch (e) { r = { error: e.message }; }
+        given.push({ ...o, order: eraOrder(o.order), ordered: r.error ? 0 : r.ordered });
+      }
     }
   }
   return { name, ticks: s.ticks, setup: setupDigest(setup), orders: given, snaps, kills, destroyed };

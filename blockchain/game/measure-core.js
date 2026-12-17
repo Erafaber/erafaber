@@ -41,6 +41,29 @@ function moveIdle(g, setup, rnd, event) {
 }
 function addTo(a, b) { for (const k of Object.keys(b)) a[k] = (a[k] || 0) + b[k]; }
 
+/** The working plan (the second part): each land sends its idle settlers to gather at a tree, rock, bush or reeds of its
+ * land (in turn), and every 50 ticks crafts stone tools; the orders and crafts are counted apart. */
+function workIdle(g, setup, block, tick) {
+  const out = { count: 0, fuel: 0, ms: 0, refused: 0, units: 0 };
+  const kinds = ['tree', 'rock', 'bush', 'reeds'];
+  for (const p of landsOf(setup)) {
+    const nodes = (setup.rs || []).filter((r) => r[7] === p && kinds.includes(r[2]));
+    const idle = (g.read('game/u/' + p) || []).filter((u) => u.o.t === 'idle' && u.k === 'settler' && u.hp[0] > 0);
+    idle.forEach((u, i) => {
+      if (!nodes.length) return;
+      const r = g.order(p, [u.id], { type: 'gather', nodeId: nodes[(i * 5 + block) % nodes.length][0] }, setup.owners[p]);
+      out.count++; out.units++; out.fuel += r.fuel; out.ms += r.ms + r.msApply;
+      if (r.ending !== 0) out.refused++;
+    });
+    if (tick % 50 === 0) {
+      const r = g.craft(p, 'stone_tools', 1, setup.owners[p]);
+      out.count++; out.fuel += r.fuel; out.ms += r.ms + r.msApply;
+      if (r.ending !== 0) out.refused++;
+    }
+  }
+  return out;
+}
+
 /** Runs one case. */
 export async function measureCase(c) {
   if (c.way === 'chain') return chainCase(c);
@@ -61,6 +84,8 @@ export async function measureCase(c) {
   for (let b = 1; b <= blocks; b++) {
     // the orders of the block (before the rule of the next block)
     if (c.plan === 'moving') addTo(orders, moveIdle(g, c.setup, rnd, c.way === 'event'));
+    else if (c.plan === 'working') addTo(orders, workIdle(g, c.setup, b, tick));
+    else if (c.plan === 'idle') { /* no order: the needs, their care and the writing back alone */ }
     else for (let t = tick - c.n + 1; t <= tick; t++) for (const o of byTick.get(t) || []) { const r = g.order(o.plot, o.units, o.order, c.setup.owners[o.plot]); orders.count++; orders.fuel += r.fuel; orders.ms += r.ms + r.msApply; if (r.ending) orders.refused++; }
     const r = c.way === 'event' ? g.moveTick(b) : g.tick(b);
     const t1 = now();
@@ -122,8 +147,9 @@ async function chainCase(c) {
   return { name: c.name, way: 'chain', n: c.n, ticks: runs.length * c.n, runs, orders, state: { keys: gc.a.stateSize, chars: 0 }, units: c.setup.units.length };
 }
 
-/** Median and worst of a list. */
+/** Median, the 99th percentile (the value below which 99 % of the list lies, nearest rank), worst and mean of a list. */
 export function spread(xs) {
   const s = [...xs].sort((a, b) => a - b);
-  return { median: s.length ? s[s.length >> 1] : 0, worst: s.length ? s[s.length - 1] : 0, mean: s.length ? s.reduce((a, b) => a + b, 0) / s.length : 0 };
+  const p99 = s.length ? s[Math.min(s.length - 1, Math.ceil(0.99 * s.length) - 1)] : 0;
+  return { median: s.length ? s[s.length >> 1] : 0, p99, worst: s.length ? s[s.length - 1] : 0, mean: s.length ? s.reduce((a, b) => a + b, 0) / s.length : 0 };
 }

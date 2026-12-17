@@ -412,6 +412,38 @@ Each ends with `npm run test:chain` green in Node, Chromium and Firefox, and is 
   Chromium**; in Firefox it is for the costliest orders by the margin and a tick a block at 10 blocks a second, and whether
   row 8 comes before row 9 is to be decided on the families not yet measured. The largest cost is now the units' own tick
   and reading and writing them (24 % of a block of 30 settlers a land).
+- Delivery 7, second part (the settlers' work and needs; delivery chain-game-work), settled (`NOTES.md`, "Blockchain: the
+  game as programs, work and needs"; `game/README.md`, `MEASURE.md`). **Families built**: gathering and hauling (the
+  gather order, nodes running out and growing again, the land's best tool setting the harvest's interval, carrying,
+  delivery into the stock up to its storage), a raid taking the stock, the needs and their care (decay, faster at work;
+  eating at the stockpile; drinking at a pond or well; sleeping in a free bed or on the ground; a collapse; slower walks,
+  harvests and attacks with needs low; death of hunger or thirst), crafting (instant, as in the game: there is no queue),
+  a land's weapons, the loot of a death. Building with free-form parts and the market are the third part (stubbed:
+  parts, stations and nodes fixed but for destruction, no escrow). **Two programs**: `game.era` holds `chain.game` (the
+  tick) and, from the line `// ==== chain.land`, `chain.land` (the setup, a land's `order`, `craft` and `equip`), since
+  one source holds at most 65,536 characters; both are seeds of the game's genesis, the tick's version that runs at every
+  block put in force by a vote of all. **The game's doubles**: a unit's health and needs and the times of a harvest and a
+  meal are kept as the game's own doubles ([m, k]) and added and subtracted in integers with IEEE 754's rounding. Exact
+  rationals cross the thresholds a tick before the game (hunger at 0 after 6,000 ticks against 6,001), and these never
+  do. **Against the game**: replayed beside it tick by tick (`test/game-lockstep.js`), every land equals it exactly in
+  stock, needs, health, loads, nodes, deaths and loot, positions within 0.01, until it parts for a listed cause of
+  movement: a path of exactly equal cost, an arrival within the position error, or a search the expansion budget puts in
+  another tick. 24 lands working 3,000 ticks part 2; the gathering of 24 lands parts 2; crafting, hunger and a raid on
+  gatherers part none. **The count**: a unit read and written by what it holds; world-derived bounds (the kinds of goods
+  and the heaps of loot it can hold). Floors: the first part's six worlds 280,278 to 459,288, 24 lands with goods 472,878.
+  A crate destroyed lowers its land's storage and a destroyed well is no longer drunk from (`ruin`, replayed beside the
+  game).
+  The first part's liveness cases that were on the default share run on 1,000,000 where walls make a tick dearer
+  (`ballista`, `gate`), and the case below a whole tick on 320,000. **What the measurement says about row 8**: by the time
+  measured, one block a second of 10 ticks holds lands of 3 and 10 settlers working in the three engines. By the price
+  test's margin, taken on the share a case needs to end its 10 ticks (a run stops at its own count, about twice the fuel
+  spent): lands of 3 need 3,000,000 and hold in Node and Chromium only; lands of 10 need 8,500,000 and hold in no engine.
+  A genesis share S needs ruleFuel of at least 8 S and blockFuel of at least 8 S + 16,000,000. A tick a block at 10
+  blocks a second does not hold by the margin (the game's results need 1,000,000 a tick; the margin allows 599,000,
+  271,000 in Firefox). So row 9 can start without row 8 only for small lands in Node and Chromium; lands of 10 need a
+  tighter count or row 8, and Firefox needs row 8. **Era version 3's `path`**: its unit is at
+  most 65,536 (it was 1,048,576, where a line of sight's product could pass 2^53 and round). Every product is now below
+  2^52 and exact; no vector or recorded head changed.
 - Delivery 5, settled by the maintainer: a vote lasts at most three days (in blocks) and ends
   early once more than 2/3 of the active participants approved; the rule comes into force one
   day later. Built (`NOTES.md`, "Blockchain: a rule of all"; `blockchain/LANGUAGE.md`, "A rule of all";

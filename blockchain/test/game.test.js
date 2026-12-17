@@ -16,7 +16,7 @@ import { CONFIG, WORLD_SIZE, plotOrigin } from '../../sim/config.js';
 import { gameNumbers, privateNumbers, countDown } from '../game/numbers.mjs';
 import { situation, setupOf, record, SITUATIONS, LANDS, ownerName } from '../game/situations.mjs';
 import { fixtureText, fixtureFile } from '../game/record.mjs';
-import { GameWorld } from '../game/load.js';
+import { GameWorld, doubleOf } from '../game/load.js';
 import { GameChain, GAME_FUEL } from '../game/chain-game.js';
 import { ed25519, hash } from '../src/crypto.js';
 import { makeGenesis, genesisShape, chainParams, CHAIN } from '../src/chain.js';
@@ -36,10 +36,13 @@ export const HP_ERROR = 1; // 1/1000 of a health point (the game's floats of hea
 /**
  * The fuel bounds of a tick of the 24-land start. Measured with the Era search (delivery chain-game-move): median
  * 45,945, worst 1,983,243, the tick of 16 paths (bounds 65,000 and 2,800,000); with the box's search (Era version 3,
- * chain-box-paths): median 54,997 (the run's own count of its work included), worst 169,999.
+ * chain-box-paths): median 54,997 (the run's own count of its work included), worst 169,999. Since the settlers'
+ * needs are in the tick (delivery chain-game-work: every unit's three needs decay every tick, so every land's units
+ * are written back every tick, and its health and needs are the game's doubles): median 137,790, worst 241,536, the
+ * bounds restated (about 1.16 and 1.41 times what they bound).
  */
-export const START_TICK_FUEL = 65000;
-export const START_WORST_FUEL = 240000;
+export const START_TICK_FUEL = 160000;
+export const START_WORST_FUEL = 340000;
 
 test('the numbers the programs read are generated from the game, and equal its own', () => {
   assert.deepEqual(gameNumbers(), NUM, 'numbers.json is what blockchain/game/numbers.mjs makes from sim/ now');
@@ -131,14 +134,16 @@ function replay(name, { n = 1 } = {}) {
     const snap = fx.snaps.find((x) => x.tick === t);
     if (snap) {
       const us = g.units();
-      const alive = [...us.values()].filter((u) => u.hp > 0).map((u) => u.id).sort();
+      // (since delivery chain-game-work a unit's health is the game's double, [m, k]: here in thousandths, as recorded)
+      const alive = [...us.values()].filter((u) => u.hp[0] > 0).map((u) => u.id).sort();
       assert.deepEqual(alive, snap.units.map((u) => u[0]).sort(), `${name} tick ${t}: the same units alive`);
       for (const [id, x, z, hp, state, order, ret] of snap.units) {
         const u = us.get(id);
         const d = Math.hypot(u.x - x, u.z - z);
         out.worst = Math.max(out.worst, d);
         assert.ok(d <= POSITION_ERROR, `${name} tick ${t}: ${id} at ${u.x}, ${u.z}, the game ${x}, ${z}`);
-        assert.ok(Math.abs(u.hp - hp) <= HP_ERROR, `${name} tick ${t}: ${id} health ${u.hp}, the game ${hp}`);
+        const uhp = Math.round(doubleOf(u.hp) * NUM.scale.hp);
+        assert.ok(Math.abs(uhp - hp) <= HP_ERROR, `${name} tick ${t}: ${id} health ${uhp}, the game ${hp}`);
         assert.equal(u.o.t, order, `${name} tick ${t}: ${id} order`);
         assert.equal(u.ri, ret, `${name} tick ${t}: ${id} was last hit by the same unit`);
         // the one difference of state: a raider bringing goods home is "hauling" in the game; goods are not in this part
@@ -247,8 +252,16 @@ test('a unit obeys only its own land', () => {
 /** A point inside plot 8's walled enclosure in the gate situation: no other land's unit can reach it. */
 const enclosed = () => { const o = plotOrigin(8); return { x: Math.round((o.x + 12) * D), z: Math.round((o.z + 9) * D) }; };
 
+/**
+ * The share a run of the recorded worlds with walls (ballista, gate) needs to end a whole tick at every run since the
+ * needs, the goods and the loot are in the tick (delivery chain-game-work: every unit's needs decay and its land is
+ * written back every tick); before, the chain's default share (500,000) held them, and it still holds busy and
+ * guard-raid (MEASURE.md). The cases below that were on the default share are on this one; what they assert is the same.
+ */
+export const WORK_SHARE = 1000000;
+
 test('no order of any land makes a run of the tick end out of fuel: path work is bounded by the share', () => {
-  for (const [n, share, runs] of [[1, GAME_FUEL.ruleShare, 12], [10, 2400000, 4], [1, RULES.share, 30]]) {
+  for (const [n, share, runs] of [[1, GAME_FUEL.ruleShare, 12], [10, 2400000, 4], [1, WORK_SHARE, 30]]) {
     const s = situation('gate'), g = new GameWorld({ game: GAME, share });
     assert.equal(g.setup(setupOf(s.world, s.owners, n, share)).ending, 0);
     const pb = g.read('game/cfg').pb;
@@ -295,10 +308,12 @@ test('the whole run is bounded, not its paths only: long orders in the battles n
   // the recorded battles replayed with their orders; from tick 90 (the ballista's shots and the wall's fall), and
   // again every 30 ticks, every land orders its other settlers to a far corner of the world: searches that fill the
   // path work, beside the battle's movement, combat, shots and walk grid made again. On the chain's default share a
-  // tick a block, on 2,400,000 at 10 ticks a block, and on 250,000, a share that cannot hold a whole tick of the
-  // battle (its ticks go on across runs)
+  // tick a block (ballista on WORK_SHARE), on 2,400,000 at 10 ticks a block, and on 320,000, a share that cannot hold
+  // a whole tick of the battle (its ticks go on across runs). That share was 250,000 until delivery chain-game-work:
+  // since the needs, the goods and the loot are in the tick, one run of the battle's world may need 302,076 (setup's
+  // floor), so 250,000 is refused at setup; 320,000 is the same case above the new floor
   const far = [{ x: 1900000, z: 20000 }, { x: 20000, z: 1900000 }, { x: 960000, z: 960000 }];
-  const cases = [['ballista', 1, RULES.share], ['busy', 1, RULES.share], ['guard-raid', 1, RULES.share], ['ballista', 10, 2400000], ['busy', 10, 2400000], ['guard-raid', 10, 2400000], ['guard-raid', 1, 250000]];
+  const cases = [['ballista', 1, WORK_SHARE], ['busy', 1, RULES.share], ['guard-raid', 1, RULES.share], ['ballista', 10, 2400000], ['busy', 10, 2400000], ['guard-raid', 10, 2400000], ['guard-raid', 1, 320000]];
   for (const [name, n, share] of cases) {
     const fx = fixture(name), s = situation(name), g = new GameWorld({ game: GAME, share });
     const su = g.setup(setupOf(s.world, s.owners, n, share));
@@ -319,7 +334,7 @@ test('the whole run is bounded, not its paths only: long orders in the battles n
       for (const o of fx.orders.filter((x) => Math.ceil(x.tick / n) === b)) g.order(o.plot, o.units, o.order, ownerName(o.plot));
       if (b * n >= 90 && (b * n - 90) % 30 < n) {
         const by = new Map();
-        for (const u of g.units().values()) if (u.k === 'settler' && u.hp > 0 && !given.has(u.id)) { if (!by.has(u.p)) by.set(u.p, []); by.get(u.p).push(u.id); }
+        for (const u of g.units().values()) if (u.k === 'settler' && u.hp[0] > 0 && !given.has(u.id)) { if (!by.has(u.p)) by.set(u.p, []); by.get(u.p).push(u.id); }
         let i = 0;
         for (const [p, ids] of by) assert.equal(g.order(p, ids, { type: 'move', ...far[(i++ + b) % 3] }, ownerName(p)).ending, 0);
       }

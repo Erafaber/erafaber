@@ -107,7 +107,10 @@
 //      path, cells expanded, fuel, memory and digest in every engine; in Node each unsmoothed generated path checked
 //      cell by cell against its grid and, found, against the least cost (Dijkstra); earlier versions cannot name it,
 //      chain version 2 refuses an Era 3 program (306), version 3 runs searches on three nodes that agree, with the
-//      same heads in every engine; and the price test's rule (price-measure.js priceTest) on the adversarial grids of
+//      same heads in every engine; the exact line of sight (delivery chain-game-work, A1: LIMITS_V3.unit 65,536):
+//      40 lines that pass a cell corner by d = 0, ±1, ±2 at the largest unit on a 4,096 x 256 grid, open and with each
+//      cell beside the corner blocked, each answer the exact BigInt reference's and the same with its fuel in every
+//      engine, and a question at the largest unit + 1 refused; and the price test's rule (price-measure.js priceTest) on the adversarial grids of
 //      price-cases.js WORST_V3 in each engine: the worst time a unit of fuel within PRICE_FACTOR of the ordinary one.
 // No other speed is checked here: the whole price test is in npm run test:chain.
 import { pathsProbe } from '../lib/chain-paths-probe.mjs';

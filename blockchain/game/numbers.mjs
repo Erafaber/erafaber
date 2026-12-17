@@ -1,9 +1,9 @@
-// The numbers of the game that movement and combat need, as integers of the scale of blockchain/game/README.md,
-// generated from the game itself: sim/rules.js and sim/config.js (imported), and the few constants of
-// sim/units.js, sim/nav.js and sim/world.js that those modules keep to themselves (read from their source text,
-// each by a pattern that must match exactly; a change of the game that moves one fails here, never silently).
-// A tool and a test may import this file; nothing in blockchain/src does. The Era programs never hold a number of
-// the game: setup writes this record into the state (game/num) and they read it there.
+// The numbers of the game that the programs need, as integers of the scale of blockchain/game/README.md, generated
+// from the game itself: sim/rules.js and sim/config.js (imported), and the few constants of sim/units.js,
+// sim/needs.js, sim/nav.js and sim/world.js that those modules keep to themselves (read from their source text, each
+// by a pattern that must match exactly; a change of the game that moves one fails here, never silently). A tool and a
+// test may import this file; nothing in blockchain/src does. The Era programs never hold a number of the game: setup
+// writes this record into the state (game/num) and they read it there.
 //
 //   node blockchain/game/numbers.mjs            writes blockchain/game/numbers.json
 //   node blockchain/game/numbers.mjs --check    fails unless numbers.json is what the game gives now
@@ -11,9 +11,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG, WORLD_SIZE, CRATER_PLOT } from '../../sim/config.js';
-import { UNITS, WEAPONS, RAID, STATIONS, PART } from '../../sim/rules.js';
+import { UNITS, WEAPONS, RAID, STATIONS, PART, NEEDS, NEED_KINDS, NODES, HARVEST, MATERIALS, RECIPES, STORAGE } from '../../sim/rules.js';
 import { TICK_DT } from '../../sim/world.js';
 import { PATH_EXPAND_BUDGET } from '../../sim/units.js';
+import { ORDER_HOLD_S } from '../../sim/needs.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SIM = path.join(here, '..', '..', 'sim');
@@ -51,13 +52,25 @@ export const ERA = Object.freeze({ tile: 48, perInt: 8, margin: 24, cap: 4000, p
  * shot's tick, a unit it looks at, a sub-step; dst, dPart, dIx, dCell a part destroyed, a part or station of its
  * land, an entry and a cell of the solid index made again; cell a cell of the walk grid cleared; node a node
  * looked at; rfix, rcell a shape put on the walk grid and a cell it covers; ev an event of the result.
+ * The second part (work and needs): unit, unitW now bound a unit with its needs and health (the game's doubles),
+ * unitC, unitWC a care under way, and unitI, unitWI each kind of goods it carries; need a unit's needs and their timers decayed
+ * (and its death of hunger or thirst); care a tick of looking after a need; plan a need's care planned, wtr a source
+ * of water and bed a bed or a unit looked at for it; gat a tick of gathering; nscan a node looked at for one that
+ * replaces a node run out; rg, rgN a region of nodes read: fixed, a node; rgW, rgWN written; stk, stkI a land's stock
+ * read: fixed, an item; stkW, stkWI written; bag, bagI goods taken from a bag (one sort) or a bag made again: fixed,
+ * an item; loot, ltS a pick of loot and a heap looked at; lt, ltI the loot read: fixed, a heap; ltW, ltWI written;
+ * drop a heap dropped at a death; leave a unit getting up from a bed (its nearest free point); wt, wtI the sources
+ * of water read: fixed, a source.
  */
 export const FUEL = Object.freeze({
-  run: 12000, save: 3000, plot: 300, unit: 400, unitW: 400, point: 12, shot: 400, shotW: 400, pq: 60, at: 30,
+  run: 12000, save: 3000, plot: 300, unit: 420, unitW: 560, unitC: 190, unitWC: 260, unitI: 12, unitWI: 16, point: 12, shot: 400, shotW: 400, pq: 60, at: 30,
   tick: 2000, tickU: 120, uTick: 600, combat: 200, move: 300, strike: 250, resolve: 150, hit: 150, fire: 400,
   walk: 500, foeFix: 60, foe: 40, stn: 150, rayFix: 300, ray: 120, solid: 100,
   solidIx: 150, blk: 400, blkPart: 300, blkIx: 8, blkW: 300, blkWPart: 300, blkWIx: 6, blkNd: 60, tile: 250, tileW: 250,
   shotT: 600, shotScan: 40, sub: 400, dst: 3000, dPart: 300, dIx: 40, dCell: 20, cell: 150, node: 60, rfix: 300, rcell: 150, ev: 150,
+  need: 700, care: 600, plan: 300, wtr: 40, bed: 40, gat: 800, nscan: 80, rg: 150, rgN: 90, rgW: 150, rgWN: 120,
+  stk: 150, stkI: 25, stkW: 150, stkWI: 25, bag: 250, bagI: 40, loot: 150, ltS: 40, lt: 80, ltI: 60, ltW: 80, ltWI: 90,
+  drop: 300, leave: 3000, wt: 150, wtI: 50,
 });
 
 const source = (file) => fs.readFileSync(path.join(SIM, file), 'utf8');
@@ -69,7 +82,15 @@ function found(file, re) {
   if (vals.length !== 1) throw new Error(`numbers: ${file} gives ${vals.join(', ')} for ${re}`);
   return Number(vals[0]);
 }
-/** The game's private constants and inline numbers that movement and combat use. */
+/** The text a pattern finds (once or always the same). */
+function foundText(file, re) {
+  const text = source(file), all = [...text.matchAll(new RegExp(re, 'g'))];
+  if (all.length === 0) throw new Error(`numbers: ${file} no longer has ${re}`);
+  const vals = [...new Set(all.map((m) => m[1]))];
+  if (vals.length !== 1) throw new Error(`numbers: ${file} gives several for ${re}`);
+  return vals[0];
+}
+/** The game's private constants and inline numbers that the programs use. */
 export function privateNumbers() {
   return {
     pathsPerTick: found('units.js', /const PATHS_PER_TICK = (\d+);/),
@@ -83,14 +104,28 @@ export function privateNumbers() {
     guardAt: found('units.js', /if \(dist\(u\.x, u\.z, o\.x, o\.z\) <= ([\d.]+) \|\| UNITS\[u\.kind\]\.speed <= 0\) \{ u\.state = 'guarding'/),
     guardNear: found('units.js', /const r = this\._moveToward\(u, o\.x, o\.z, ([\d.]+), dt\);\s*u\.state = r === 'stuck' \? 'blocked' : r === 'arrived' \? 'guarding'/),
     deliverLess: found('units.js', /this\._moveToward\(u, sp\.x, sp\.z, RAID\.REACH - ([\d.]+), dt\)/),
+    harvestLess: found('units.js', /this\._moveToward\(u, node\.x, node\.z, HARVEST\.REACH - ([\d.]+), dt\)/),
     hitPad: found('units.js', /UNITS\[f\.kind\]\.radius \+ ([\d.]+)\)/),
     boxPad: found('units.js', /pointInBox\(s\.x, s\.z, this\._targetBox\(t\), ([\d.]+)\)/),
     lifeExtra: found('units.js', /_left: w\.range \+ ([\d.]+) \+ flee/),
     fleeExtra: found('units.js', /UNITS\[t\.unit\.kind\]\.speed \* \(w\.range \+ ([\d.]+)\)\) \/ w\.speed/),
     ballistaReach: found('units.js', /u\.kind === 'ballista' \? this\._weaponOf\(u\)\.range \+ ([\d.]+) : Infinity/),
+    lootPick: found('units.js', /const LOOT_PICK_R = ([\d.]+);/),
+    replaceNode: found('units.js', /const REPLACE_NODE_R = ([\d.]+);/),
     inflate: found('nav.js', /setGroup\(groupId, shapes, inflate = ([\d.]+)\)/),
     w: found('nav.js', /const W = ([\d.]+);/),
     solidGrid: found('world.js', /const SOLID_GRID = (\d+);/),
+    craftMax: found('world.js', /times < 1 \|\| times > (\d+)\) fail\('times must be an integer/),
+    eatUntil: found('needs.js', /const EAT_UNTIL = ([\d.]+);/),
+    careMaxS: found('needs.js', /const CARE_MAX_S = ([\d.]+);/),
+    careRetryS: found('needs.js', /const CARE_RETRY_S = ([\d.]+);/),
+    careStuckS: found('needs.js', /const CARE_STUCK_S = ([\d.]+);/),
+    noFoodS: found('needs.js', /const NO_FOOD_RETRY_S = ([\d.]+);/),
+    bedReach: found('needs.js', /const BED_REACH = ([\d.]+);/),
+    groundMore: found('needs.js', /const GROUND_REACH = RAID\.REACH \+ ([\d.]+);/),
+    careLess: found('needs.js', /Math\.max\(0, c\.reach - ([\d.]+)\)/),
+    careOrder: JSON.parse(foundText('needs.js', /const CARE_ORDER = (\[[^\]]*\]);/).replace(/'/g, '"')),
+    workStates: JSON.parse(foundText('needs.js', /const WORK_STATES = new Set\((\[[^\]]*\])\);/).replace(/'/g, '"')),
   };
 }
 
@@ -101,21 +136,46 @@ function exact(v, scale, what) {
   return r;
 }
 // The game counts time in seconds of floats, a tick at a time (TICK_DT); the chain counts ticks. Each duration is
-// the number of ticks the game's own float sequence takes, so the two count the same ticks (README.md, "Time").
+// the number of ticks its own float sequence takes, so the two count the same ticks (README.md, "Time").
 /** Ticks until a countdown set to `s` and lowered by TICK_DT each tick is <= 0 (cooldowns, repath, trap). */
 export function countDown(s) { let t = s, k = 0; do { t -= TICK_DT; k++; } while (!(t <= 0) && k < 1e6); return k; }
 /** Ticks until a count from 0 raised by TICK_DT each tick is > `s` (stuck). */
 export function countUp(s) { let t = 0, k = 0; do { t += TICK_DT; k++; } while (!(t > s) && k < 1e6); return k; }
+/** Ticks until a count from 0 raised by TICK_DT each tick is >= `s` (drinking, sleeping where it fell). */
+export function countReach(s) { let t = 0, k = 0; do { t += TICK_DT; k++; } while (!(t >= s) && k < 1e6); return k; }
 /** Sub-steps a shot lives: its flight `left` lowered by travel / steps each sub-step until <= 0. */
 export function lifeOf(left, speed, steps) { const travel = speed * TICK_DT; let l = left, k = 0; do { l -= travel / steps; k++; } while (!(l <= 0) && k < 1e6); return k; }
 
+// ---------------------------------------------------------------- the game's floats as the programs keep them
+// A quantity the game keeps in a float and compares with thresholds (needs, health, the time of a harvest, the time
+// of a meal) is kept by the programs as that very double, exactly: [m, k], the value m / 2^k with m from 2^52 below
+// 2^53 (0 is [0, 0]); game.era adds and subtracts them with the rounding of IEEE 754 (to the nearest, ties to even),
+// in integers (README.md, "The scale").
+const T52 = 2 ** 52;
+/** The double x >= 0 as [m, k] (exact: only multiplications by 2). */
+export function toD(x) {
+  if (!(x >= 0) || !Number.isFinite(x)) throw new Error('numbers: a double of the programs is finite and not negative: ' + x);
+  if (x === 0) return [0, 0];
+  let m = x, k = 0;
+  while (m < T52) { m *= 2; k++; }
+  while (m >= 2 * T52) { m /= 2; k--; }
+  return [m, k];
+}
+/** The double [m, k] stands for (exact). */
+export const fromD = (d) => (d[0] === 0 ? 0 : d[0] * 2 ** -d[1]);
+
 /** The record setup writes into game/num. */
 export function gameNumbers() {
-  const P = privateNumbers(), D = SCALE.pos, H = SCALE.hp, hz = CONFIG.TICK_HZ;
+  const P = privateNumbers(), D = SCALE.pos, H = SCALE.hp, hz = CONFIG.TICK_HZ, dt = TICK_DT;
   const cells = Math.ceil(WORLD_SIZE / CONFIG.NAV_CELL - 1e-9);
   if (cells % ERA.tile !== 0 || ERA.tile % ERA.perInt !== 0) throw new Error('numbers: the walk grid does not divide into tiles');
   const perTick = (speed, what) => exact(speed / hz, D, what);
   const kinds = ['settler', 'animal', 'ballista'];
+  const NEED = ['hunger', 'thirst', 'energy'];
+  for (const k of kinds) if (NEED_KINDS[k].some((n, i) => n !== NEED[i])) throw new Error('numbers: the needs of a kind are not the first of hunger, thirst, energy');
+  // the multipliers of low needs (sim/needs.js _needMult): repeated products, as the game makes them
+  const speedOf = [1], workOf = [1];
+  for (let j = 1; j <= NEED.length; j++) { speedOf.push(speedOf[j - 1] * NEEDS.LOW_SPEED); workOf.push(workOf[j - 1] * NEEDS.LOW_WORK); }
   // attack profiles: 0..2 a settler's weapon by tier, 3 the guard dog, 4 the ballista
   const profiles = [...WEAPONS.map((w) => ({ name: 'weapon ' + w.tier, ...w })), { name: 'animal', ...UNITS.animal.attack }, { name: 'ballista', ...UNITS.ballista.attack }];
   const atk = profiles.map((a) => {
@@ -125,28 +185,56 @@ export function gameNumbers() {
       for (const k of kinds) life[k] = lifeOf(a.range + P.lifeExtra + (UNITS[k].speed * (a.range + P.fleeExtra)) / speed, speed, steps);
       life.thing = lifeOf(a.range + P.lifeExtra + 0, speed, steps);
     }
-    return { cd: countDown(a.cooldownS), dmg: exact(a.damage, H, a.name + ' damage'), lf: life, rng: exact(a.range, D, a.name + ' range'), spd: perTick(speed, a.name + ' speed'), stp: steps, vs: exact(a.vsParts ?? 1, 1000, a.name + ' vsParts') };
+    return { cd: countDown(a.cooldownS), cj: workOf.map((w) => countDown(a.cooldownS / w)), dd: toD(a.damage), dmg: exact(a.damage, H, a.name + ' damage'), lf: life, rng: exact(a.range, D, a.name + ' range'), spd: perTick(speed, a.name + ' speed'), stp: steps, vs: exact(a.vsParts ?? 1, 1000, a.name + ' vsParts') };
   });
   const units = {};
   for (const k of kinds) {
     const u = UNITS[k];
-    units[k] = { atk: k === 'settler' ? -1 : k === 'animal' ? 3 : 4, carry: u.carry, hit: exact(u.radius + P.hitPad, D, k + ' hit radius'), hp: exact(u.hp, H, k + ' hp'), r: exact(u.radius, D, k + ' radius'), step: perTick(u.speed, k + ' speed') };
+    units[k] = {
+      atk: k === 'settler' ? -1 : k === 'animal' ? 3 : 4, carry: u.carry, hd: toD(u.hp), hit: exact(u.radius + P.hitPad, D, k + ' hit radius'), hp: exact(u.hp, H, k + ' hp'),
+      nk: NEED_KINDS[k].length, r: exact(u.radius, D, k + ' radius'), sj: speedOf.map((m) => Math.round(u.speed * m * dt * D)), step: perTick(u.speed, k + ' speed'),
+    };
   }
+  const healers = Object.entries(STATIONS).filter(([, s]) => s.heal);
+  if (healers.length !== 1) throw new Error('numbers: one kind of station heals (the programs count them)');
   const stations = {};
   for (const [t, s] of Object.entries(STATIONS)) {
     stations[t] = {
       hl: s.heal ? [exact(s.heal.radius, D, t + ' heal radius'), exact(s.heal.perS / hz, H, t + ' heal')] : [],
       hp: exact(s.hp, H, t + ' hp'), so: s.solid !== false,
       sx: exact(s.size[0], D, t + ' size'), sz: exact(s.size[2], D, t + ' size'),
-      tr: s.trap ? [exact(s.trap.damage, H, t + ' trap damage'), countDown(s.trap.cooldownS)] : [],
+      tr: s.trap ? [exact(s.trap.damage, H, t + ' trap damage'), countDown(s.trap.cooldownS), toD(s.trap.damage)] : [],
+      wa: !!s.water,
     };
   }
+  // healing a tick at home with n healing stations in reach: (HOME_REGEN + perS + perS ...) * dt, as the game sums it
+  const heal = [];
+  { let h = UNITS.HOME_REGEN; for (let n = 0; n <= healers[0][1].max; n++) { heal.push(toD(h * dt)); h += healers[0][1].heal.perS; } }
   const step = CONFIG.PLOT_SIZE + CONFIG.WILD;
+  const fx = (v) => Math.round(v * D);
+  const nt = {};
+  for (const [t, n] of Object.entries(NODES)) nt[t] = { a: n.amount, fd: n.gives === 'food' && n.regrowS > 0, g: n.gives || '', rg: n.regrowS > 0 ? countDown(n.regrowS) : 0, tl: n.tool, wa: !!n.water };
+  const mat = {};
+  for (const [k, m] of Object.entries(MATERIALS)) mat[k] = [m.tier, m.tool || 0, m.weapon || 0];
+  const wpn = [''];
+  for (const w of WEAPONS.slice(1)) { if (MATERIALS[w.id]?.weapon !== w.tier) throw new Error('numbers: a weapon item is not its tier'); wpn.push(w.id); }
+  const rec = {};
+  for (const [k, r] of Object.entries(RECIPES)) rec[k] = { i: { ...r.in }, o: { ...r.out }, s: r.station || '' };
+  const careReach = { eat: RAID.REACH, drink: NEEDS.thirst.reach, bed: P.bedReach, gnd: RAID.REACH + P.groundMore };
+  const rc = {}, nr = {};
+  for (const [k, r] of Object.entries(careReach)) { rc[k] = fx(r); nr[k] = fx(Math.max(0, r - P.careLess)); }
+  const order = P.careOrder.map((n) => NEED.indexOf(n));
+  if (order.some((i) => i < 0) || order.length !== NEED.length) throw new Error('numbers: the care order names a need the programs do not know');
   return {
     aggro: exact(UNITS.AGGRO, D, 'AGGRO'),
     atk,
     ballistaExtra: exact(P.ballistaReach, D, 'ballista reach beyond its range'),
+    craftMax: P.craftMax,
+    dbl: { p2: Array.from({ length: 53 }, (_, i) => 2 ** i) },
     fuel: { ...FUEL },
+    hv: { inc: workOf.map((w) => toD(dt * w)), iv: [0, 1, 2].map((d) => toD(HARVEST.intervalS(d, 0))), near: fx(HARVEST.REACH - P.harvestLess), reach: fx(HARVEST.REACH) },
+    loot: { drop: exact(UNITS.DEATH_DROP, 1000, 'DEATH_DROP'), pick: fx(P.lootPick), ttl: countDown(UNITS.LOOT_TTL_S) },
+    mat,
     maxUnits: UNITS.MAX_PER_LAND,
     nav: {
       budget: PATH_EXPAND_BUDGET, callFuel: ERA.callFuel, cap: ERA.cap, cell: exact(CONFIG.NAV_CELL, D, 'NAV_CELL'), cells, d2: Math.round((Math.SQRT2 - 1) * SCALE.cost),
@@ -157,18 +245,32 @@ export function gameNumbers() {
       deliver: exact(RAID.REACH - P.deliverLess, D, 'deliver'), guard: exact(P.guardNear, D, 'guard near'), guardAt: exact(P.guardAt, D, 'guard at'),
       move: exact(P.moveNear, D, 'move near'), reach: exact(RAID.REACH, D, 'RAID.REACH'),
     },
+    need: {
+      ab: NEED.map((n) => toD(NEEDS[n].abroadAt)), bed: toD(NEEDS.energy.bedRecoverPerS * dt),
+      dec: NEED.map((n) => [toD(NEEDS[n].decayPerS * 1 * dt), toD(NEEDS[n].decayPerS * NEEDS.WORK_MULT * dt)]),
+      drink: countReach(NEEDS.thirst.drinkS), dt: toD(dt), eat: toD(NEEDS.hunger.eatS), fall: countReach(NEEDS.energy.zeroSleepS), food: toD(NEEDS.hunger.perFood),
+      full: toD(100), gnd: toD(NEEDS.energy.groundRecoverPerS * dt), heal, hold: countDown(ORDER_HOLD_S), low: toD(NEEDS.LOW_AT),
+      maxT: countUp(P.careMaxS), nofood: countDown(P.noFoodS), nr, order, rc, retry: countDown(P.careRetryS),
+      seek: NEED.map((n) => toD(NEEDS[n].seekAt)), start: toD(NEEDS.START), stuck: countUp(P.careStuckS), until: toD(P.eatUntil), wake: toD(NEEDS.energy.wakeAt),
+      work: [...P.workStates].sort(), zero: ['hunger', 'thirst'].map((n) => toD(NEEDS[n].zeroDamagePerS * dt)), zr: ['hunger', 'thirst'].map((n) => exact(NEEDS[n].zeroDamagePerS, 1000, n + ' zero damage')),
+    },
+    nt,
+    rec,
     regen: exact(UNITS.HOME_REGEN / hz, H, 'HOME_REGEN'),
     repath: countDown(P.repathS),
+    repl: fx(P.replaceNode),
     retaliate: countDown(P.retaliateS),
     scale: { ...SCALE },
     shot: { pad: exact(P.boxPad, D, 'box pad'), step: exact(P.shotStep, D, 'SHOT_STEP') },
     slack: exact(P.goalSlack, D, 'GOAL_SLACK'),
     solid: { cells: Math.ceil(CONFIG.PLOT_SIZE / P.solidGrid), grid: exact(P.solidGrid, D, 'SOLID_GRID'), maxY: exact(PART.SOLID_MAX_Y, D, 'SOLID_MAX_Y'), minY: exact(PART.SOLID_MIN_Y, D, 'SOLID_MIN_Y') },
     stations,
+    store: { base: STORAGE.BASE, crate: STORAGE.PER_CRATE },
     stuck: countUp(P.stuckS),
     tick: { hz },
     units,
     world: { crater: CRATER_PLOT, grid: CONFIG.GRID, plot: exact(CONFIG.PLOT_SIZE, D, 'PLOT_SIZE'), plots: CONFIG.GRID * CONFIG.GRID, size: exact(WORLD_SIZE, D, 'WORLD_SIZE'), step: exact(step, D, 'plot step'), wild: exact(CONFIG.WILD, D, 'WILD') },
+    wpn,
   };
 }
 

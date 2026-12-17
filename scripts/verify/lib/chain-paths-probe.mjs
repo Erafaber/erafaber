@@ -160,14 +160,89 @@ export function pathPrice({ perUnit, ordinaryCases, WORST_V3, samples, factor, m
   return { ordinary, factor, rows: rows.map((x) => ({ id: x.id, of: x.of, ns: x.ns, ratio: x.ratio, fuel: x.fuel, ending: x.ending })), ms: Math.round(performance.now() - t0) };
 }
 
+// ---------------------------------------------------------------- the line of sight, exact (delivery chain-game-work, A1)
+/** The cells paths.js line() visits from a to b (points in 1/U of a cell), in BigInt: the exact reference (a corner
+ * passed exactly visits both side cells). The same steps as blockchain/test/paths.test.js exactCells. */
+export function exactCells(ax, az, bx2, bz2, U) {
+  const B = BigInt, u = B(U), a = [B(ax), B(az)], b = [B(bx2), B(bz2)];
+  let cx = a[0] / u, cz = a[1] / u;
+  const ex = b[0] / u, ez = b[1] / u, out = [[Number(cx), Number(cz)]];
+  if (cx === ex && cz === ez) return out;
+  const dx = b[0] - a[0], dz = b[1] - a[1], sx = dx > 0n ? 1n : -1n, sz = dz > 0n ? 1n : -1n;
+  const adx = dx < 0n ? -dx : dx, adz = dz < 0n ? -dz : dz;
+  let bx = dx > 0n ? (cx + 1n) * u - a[0] : a[0] - cx * u, bz = dz > 0n ? (cz + 1n) * u - a[1] : a[1] - cz * u;
+  const limit = (ex > cx ? ex - cx : cx - ex) + (ez > cz ? ez - cz : cz - ez);
+  for (let step = 0n; step < limit && (cx !== ex || cz !== ez); step++) {
+    const d = adx === 0n ? 1n : adz === 0n ? -1n : bx * adz - bz * adx;
+    if (d === 0n) { out.push([Number(cx + sx), Number(cz)], [Number(cx), Number(cz + sz)]); cx += sx; cz += sz; bx += u; bz += u; } else if (d < 0n) { cx += sx; bx += u; } else { cz += sz; bz += u; }
+    out.push([Number(cx), Number(cz)]);
+  }
+  return out;
+}
+/** The line grid: 4,096 x 256 cells (the most a grid holds), a window of 4,096 x 64 (the most a window holds). */
+export const LINE_GRID = { key: 'g/', cols: 4096, rows: 256, tile: 64, per: 8, bits: 1 };
+const LZ0 = 96, LINE_WIN = [0, LZ0, 4095, LZ0 + 63];
+export const LINES = 40;
+const egcd = (p, q) => { let [r0, r1, s0, s1, t0, t1] = [p, q, 1n, 0n, 0n, 1n]; while (r1 !== 0n) { const k = r0 / r1; [r0, r1] = [r1, r0 - k * r1]; [s0, s1] = [s1, s0 - k * s1]; [t0, t1] = [t1, t0 - k * t1]; } return [r0, s0, t0]; };
+/** A line from a that passes the corner (X, Z) with P * dz - Q * dx = d (P, Q from a to the corner): at the corner's
+ * cell the step decides by exactly d (0: through the corner), its other end beyond the corner; null if none. */
+function nearCorner(u, X, Z, ax, az, d) {
+  const P = BigInt(X * u - ax), Q = BigInt(Z * u - az), [g, sp, tq] = egcd(P, Q), D = BigInt(d);
+  if (D % g !== 0n) return null;
+  const x0 = -tq * D / g, y0 = sp * D / g, stx = P / g, sty = Q / g;
+  let k = (P + 1n - x0) / stx;
+  while (x0 + k * stx <= P) k++;
+  const x = x0 + k * stx, y = y0 + k * sty;
+  if (y <= Q || x >= 2n * P || P * y - Q * x !== D) return null;
+  return [[ax, az], [ax + Number(x), az + Number(y)]];
+}
+/** The lines at unit U (integer generator): [{a, b, X, Z, d}], d cycling 0, 1, -1, 2, -2. */
+export function lineCases(U, n = LINES) {
+  const r = gen(2025);
+  const out = [];
+  while (out.length < n) {
+    const X = 400 + r(1600), Z = LZ0 + 4 + r(26), d = [0, 1, -1, 2, -2][out.length % 5];
+    const ax = r(X - 200) * U + r(U), az = (LZ0 + 1 + r(Z - LZ0 - 2)) * U + r(U);
+    const l = nearCorner(U, X, Z, ax, az, d);
+    if (l && l[1][1] < (LZ0 + 64) * U) out.push({ a: l[0], b: l[1], X, Z, d });
+  }
+  return out;
+}
+/** The store of the line grid with one cell blocked (tiles of 64 x 1, 8 numbers of 8 cells; a missing tile is open). */
+const oneCell = (c) => ({ ['g/' + (c[1] * 64 + Math.floor(c[0] / 64))]: '[' + Array.from({ length: 8 }, (_, i) => (i === Math.floor((c[0] % 64) / 8) ? 2 ** (c[0] % 8) : 0)).join(',') + ']' });
+/**
+ * Each line at the largest unit (box LIMITS_V3.unit) asked with `line: true, max: 0` three times: open, and with each
+ * of the two cells beside the corner blocked; `expect` is the exact reference's (the line holds unless it touches the
+ * blocked cell). Then one question at the largest unit + 1 (refused). In every engine: the same answers and fuel.
+ */
+export function runLines({ box }) {
+  const U = box.LIMITS_V3.unit;
+  const p = box.compile(MAIN, 3);
+  const ask = (a, b, unit, blocked) => {
+    const input = JSON.stringify({ g: LINE_GRID, a: { from: a, to: b, unit, win: LINE_WIN, max: 0, line: true } });
+    return print(box.run(p.program, input, { version: 3, store: blocked ? oneCell(blocked) : {}, reach: READ }));
+  };
+  const out = [];
+  for (const [i, l] of lineCases(U).entries()) {
+    const touched = new Set(exactCells(l.a[0], l.a[1], l.b[0], l.b[1], U).map((c) => c.join(',')));
+    for (const blocked of [null, [l.X, l.Z - 1], [l.X - 1, l.Z]]) {
+      out.push({ id: `line ${i} (d ${l.d})` + (blocked ? ' blocked ' + blocked.join(',') : ' open'), d: l.d, blocked, touched: blocked ? touched.has(blocked.join(',')) : false, expect: !(blocked && touched.has(blocked.join(','))), run: ask(l.a, l.b, U, blocked) });
+    }
+  }
+  const l0 = lineCases(U, 1)[0];
+  const over = ask(l0.a, l0.b, U + 1, null);
+  return { unit: U, rows: out, over };
+}
+
 export async function pathsProbe(m) {
   const t0 = performance.now();
   const cases = runCases(m);
   const casesMs = Math.round(performance.now() - t0);
   const versions = versionsProbe(m);
   const chain = await chainProbe(m);
+  const lines = runLines(m);
   const price = m.price ? pathPrice({ ...m.price, factor: m.box.PRICE_FACTOR }) : null;
-  return { cases, casesMs, versions, chain, price, ms: Math.round(performance.now() - t0) };
+  return { cases, casesMs, versions, chain, lines, price, ms: Math.round(performance.now() - t0) };
 }
 
 /**

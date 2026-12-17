@@ -1,7 +1,10 @@
 // The checks of scenarios/chain-box.mjs part 10 (delivery `chain-box-paths`) on what lib/chain-paths-probe.mjs gives,
 // the same for every engine; node: Node's run to agree with (null in Node, where the answers are also checked against
 // the grids themselves). Node only, never served.
-import { pathCases, pathValid, GENERATED } from './chain-paths-probe.mjs';
+import { pathCases, pathValid, GENERATED, LINES } from './chain-paths-probe.mjs';
+
+/** The largest unit of a path's points the contract states (delivery chain-game-work, A1: was 1,048,576). */
+const LARGEST_UNIT = 65536;
 
 const MIN_VALIDATED = 15;     // generated grids whose unsmoothed path is checked cell by cell (and its cost, when found)
 const short = (x) => { const s = JSON.stringify(x); return s && s.length > 400 ? s.slice(0, 397) + '...' : s; };
@@ -71,6 +74,21 @@ export function pathsChecks(r, E, x, node, { ENDING, REASON, REASON_V2, CHAIN_RE
     r.equal('Node: the Era 2 program costs the same fuel on chain version 2 and 3', ch.v3.calls[3][2], ch.v2.calls[3][2]);
   }
   for (const k of ['v2', 'v3']) r.ok(`${E}: chain version ${k.slice(1)}: three nodes agree on every block, no order refused at the queue`, x.chain[k] && x.chain[k].disagree === 0 && x.chain[k].refusedAtQueue === 0, short(x.chain[k]));
+  // the line of sight, exact (delivery chain-game-work, A1): lines past cell corners by d = 0, ±1, ±2 at the largest unit
+  const L = x.lines;
+  if (!L) r.ok(`${E}: the line of sight's cases ran`, false, 'no lines');
+  else {
+    r.equal(`${E}: the largest unit of a path's points (LIMITS_V3.unit, every product of a line below 2^52)`, L.unit, LARGEST_UNIT);
+    r.equal(`${E}: line-of-sight questions at the largest unit (${LINES} lines past a corner, each open and with either cell beside the corner blocked)`, L.rows.length, 3 * LINES);
+    const wrong = L.rows.filter((w) => w.run.ending !== ENDING.ok || JSON.parse(w.run.result).line !== w.expect).map((w) => w.id + ': ' + (w.run.ending === ENDING.ok ? 'line ' + JSON.parse(w.run.result).line : 'ending ' + w.run.ending + ' ' + w.run.text));
+    r.ok(`${E}: every line of sight near a cell corner at the largest unit ends ok and holds exactly when the exact (BigInt) reference says so`, wrong.length === 0, short(wrong));
+    const sides = new Map();
+    for (const w of L.rows.filter((q) => q.blocked)) { const k = w.id.split(' blocked')[0]; sides.set(k, [...(sides.get(k) || []), w]); }
+    const notSharp = [...sides].filter(([, ws]) => ws.filter((w) => w.touched).length !== (ws[0].d === 0 ? 2 : 1)).map(([k]) => k);
+    r.ok(`${E}: the lines are sharp: through a corner (d 0) the reference touches both cells beside it, past it by 1 or 2 exactly one`, notSharp.length === 0 && sides.size === LINES, short(notSharp));
+    r.ok(`${E}: a question at the largest unit + 1 is refused (${L.over.text})`, L.over.ending !== ENDING.ok && /unit/.test(L.over.text), short(L.over));
+    if (node) r.ok(`${E}: every line-of-sight answer and its fuel, memory and digest = Node's, and the refusal above the largest unit`, JSON.stringify(L) === JSON.stringify(node.lines), short(L.rows.filter((w, i) => !node.lines || JSON.stringify(w) !== JSON.stringify(node.lines.rows[i])).map((w) => w.id)));
+  }
   // the price: the price test's rule on the path search's adversarial grids
   const p = x.price;
   if (!p) { r.ok(`${E}: the path search's price was measured`, false, 'no price'); return; }

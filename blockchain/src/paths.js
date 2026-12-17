@@ -123,7 +123,11 @@ function free(cx, cz) {
   return PASS[v];
 }
 
-/** Every cell the segment touches is walkable (a corner passed exactly needs both side cells): 1, 0, or CUT. */
+/**
+ * Every cell the segment touches is walkable (a corner passed exactly needs both side cells): 1, 0, or CUT. Each step
+ * compares bx * adz with bz * adx: within LIMITS_V3 (unit, grid) both products are below 2^52, so the comparison is
+ * exact in every engine and equal to the one of 64-bit integers.
+ */
 function line(ax, az, bx2, bz2) {
   if (!pay(P.pathLine)) return CUT;
   const U = unit;

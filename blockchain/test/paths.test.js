@@ -245,3 +245,91 @@ test('chains: version 2 refuses a program of Era version 3; on version 3 three n
     assert.deepEqual(b2.receipts.map((x) => x.ending), [0, 0, 0], 'three searches on the chain');
   }
 });
+
+// ---------------------------------------------------------------- the line of sight, exact (delivery chain-game-work)
+/** The cells line() of paths.js visits from a to b (units of 1/U of a cell), in BigInt: the exact reference. */
+function exactCells(ax, az, bx2, bz2, U) {
+  const B = BigInt, u = B(U), a = [B(ax), B(az)], b = [B(bx2), B(bz2)];
+  let cx = a[0] / u, cz = a[1] / u;
+  const ex = b[0] / u, ez = b[1] / u, out = [[Number(cx), Number(cz)]];
+  if (cx === ex && cz === ez) return out;
+  const dx = b[0] - a[0], dz = b[1] - a[1], sx = dx > 0n ? 1n : -1n, sz = dz > 0n ? 1n : -1n;
+  const adx = dx < 0n ? -dx : dx, adz = dz < 0n ? -dz : dz;
+  let bx = dx > 0n ? (cx + 1n) * u - a[0] : a[0] - cx * u, bz = dz > 0n ? (cz + 1n) * u - a[1] : a[1] - cz * u;
+  const limit = (ex > cx ? ex - cx : cx - ex) + (ez > cz ? ez - cz : cz - ez);
+  for (let step = 0n; step < limit && (cx !== ex || cz !== ez); step++) {
+    const d = adx === 0n ? 1n : adz === 0n ? -1n : bx * adz - bz * adx;
+    if (d === 0n) { out.push([Number(cx + sx), Number(cz)], [Number(cx), Number(cz + sz)]); cx += sx; cz += sz; bx += u; bz += u; } else if (d < 0n) { cx += sx; bx += u; } else { cz += sz; bz += u; }
+    out.push([Number(cx), Number(cz)]);
+  }
+  return out;
+}
+/** The same steps in Numbers (paths.js before this delivery, at any unit): its decisions round once a product passes 2^53. */
+function numberCells(ax, az, bx2, bz2, U) {
+  let cx = Math.floor(ax / U), cz = Math.floor(az / U);
+  const ex = Math.floor(bx2 / U), ez = Math.floor(bz2 / U), out = [[cx, cz]];
+  const dx = bx2 - ax, dz = bz2 - az, sx = dx > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1, adx = Math.abs(dx), adz = Math.abs(dz);
+  let bx = dx > 0 ? (cx + 1) * U - ax : ax - cx * U, bz = dz > 0 ? (cz + 1) * U - az : az - cz * U;
+  const limit = Math.abs(ex - cx) + Math.abs(ez - cz);
+  for (let step = 0; step < limit && (cx !== ex || cz !== ez); step++) {
+    const d = adx === 0 ? 1 : adz === 0 ? -1 : bx * adz - bz * adx;
+    if (d === 0) { out.push([cx + sx, cz], [cx, cz + sz]); cx += sx; cz += sz; bx += U; bz += U; } else if (d < 0) { cx += sx; bx += U; } else { cz += sz; bz += U; }
+    out.push([cx, cz]);
+  }
+  return out;
+}
+
+test('a line of sight is exact at the largest unit: lines past cell corners against a BigInt reference', () => {
+  const U = LIMITS_V3.unit;
+  assert.equal(U, 65536, 'the largest unit (limits.js): every product of a line below 2^52');
+  // a grid of 4,096 x 256 cells (the most cells a grid holds), its window 4,096 x 64 (the most a window holds)
+  const g = { key: 'g/', cols: 4096, rows: 256, tile: 64, per: 8, bits: 1 }, Z0 = 96, win = [0, Z0, 4095, Z0 + 63];
+  let s = 2025;
+  const rnd = (n) => { s = (s * 1103515245 + 12345) % 2147483648; return Math.floor((s / 2147483648) * n); };
+  // a line from a that passes the corner (X, Z) of cells with P * adz - Q * adx = d (P, Q from a to the corner): the
+  // step at the corner's cell decides by exactly d, the least a line can miss a corner by (d = 0: through it), and its
+  // other end beyond the corner (the extended Euclid, in BigInt)
+  const egcd = (p, q) => { let [r0, r1, s0, s1, t0, t1] = [p, q, 1n, 0n, 0n, 1n]; while (r1 !== 0n) { const k = r0 / r1; [r0, r1] = [r1, r0 - k * r1]; [s0, s1] = [s1, s0 - k * s1]; [t0, t1] = [t1, t0 - k * t1]; } return [r0, s0, t0]; };
+  const nearCorner = (u, X, Z, ax, az, d) => {
+    const P = BigInt(X * u - ax), Q = BigInt(Z * u - az), [gg, sp, tq] = egcd(P, Q), D = BigInt(d);
+    if (D % gg !== 0n) return null;
+    // P * y - Q * x = d: y = sp * d / g + k * Q / g, x = -tq * d / g + k * P / g, x just beyond P
+    const x0 = -tq * D / gg, y0 = sp * D / gg, sx = P / gg, sy = Q / gg;
+    let k = (P + 1n - x0) / sx;
+    while (x0 + k * sx <= P) k++;
+    const x = x0 + k * sx, y = y0 + k * sy;
+    if (y <= Q || x >= 2n * P || P * y - Q * x !== D) return null;
+    return [[ax, az], [ax + Number(x), az + Number(y)]];
+  };
+  const lines = (u, n) => {
+    const out = [];
+    while (out.length < n) {
+      const X = 400 + rnd(1600), Z = Z0 + 4 + rnd(26), ax = rnd(X - 200) * u + rnd(u), az = (Z0 + 1 + rnd(Z - Z0 - 2)) * u + rnd(u);
+      const l = nearCorner(u, X, Z, ax, az, [0, 1, -1, 2, -2][out.length % 5]);
+      if (l && l[1][1] < (Z0 + 64) * u) out.push(l);
+    }
+    return out;
+  };
+  const cases = lines(U, 120);
+  const store = (cell) => ({ ['g/' + (cell[1] * 64 + Math.floor(cell[0] / 64))]: '[' + Array.from({ length: 8 }, (_, i) => (i === Math.floor((cell[0] % 64) / 8) ? 2 ** (cell[0] % 8) : 0)).join(',') + ']' });
+  const held = (a, b, blockedCell) => {
+    const r = boxPath(g, { from: a, to: b, unit: U, win, max: 0, line: true }, blockedCell ? store(blockedCell) : {});
+    assert.equal(r.ending, ENDING.ok, r.text);
+    return JSON.parse(r.result).line;
+  };
+  let wrongBefore = 0;
+  for (const [a, b] of cases) {
+    const cells = exactCells(a[0], a[1], b[0], b[1], U), seen = new Set(cells.map((c) => c.join(',')));
+    assert.equal(held(a, b, null), true, 'an open line holds');
+    // a cell the exact line touches, blocked, stops it; the cell beside it across the line's path does not
+    const k = 1 + rnd(cells.length - 2), c = cells[k];
+    assert.equal(held(a, b, c), false, `the line ${a} -> ${b} touches ${c}`);
+    const side = [[c[0], c[1] + 1], [c[0], c[1] - 1], [c[0] + 1, c[1]], [c[0] - 1, c[1]]].find((q) => !seen.has(q.join(',')) && q[1] >= win[1] && q[1] <= win[3]);
+    if (side) assert.equal(held(a, b, side), true, `the line ${a} -> ${b} misses ${side}`);
+  }
+  // the same kind of lines at the unit before (1,048,576): the Number products pass 2^53 and some decisions round
+  for (const [a, b] of lines(U * 16, 120)) if (JSON.stringify(numberCells(a[0], a[1], b[0], b[1], U * 16)) !== JSON.stringify(exactCells(a[0], a[1], b[0], b[1], U * 16))) wrongBefore++;
+  assert.ok(wrongBefore > 0, `at the unit before (1,048,576) the Number products misjudge some of these lines (${wrongBefore} of 120)`);
+  // and at the largest unit now they never do
+  for (const [a, b] of cases) assert.deepEqual(numberCells(a[0], a[1], b[0], b[1], U), exactCells(a[0], a[1], b[0], b[1], U));
+});

@@ -11,7 +11,12 @@ You are a verifier. Do NOT edit project files; only report.
    (`npm run verify -- --only NAME`) only to confirm something you saw while playing. Never run
    the full `blockchain/game/measure.mjs` or `engines.mjs`: take their numbers from the builder's
    report (`chain-box-paths`: a 128 s `measure.mjs` repeated the builder's 124 s #225, the third
-   delivery in a row with this repeat).
+   delivery in a row with this repeat; since `chain-game-work` the full run takes 456 s, so a
+   repeat costs 7.6 min). `measure.mjs --quick` (about 1 s) is allowed as a probe.
+   `chain-game-work` broke this rule again (#5: the full `measure.mjs`, 466 s, the builder's
+   #210/#212 unchanged): before any `measure.mjs` command, `ls` the scratchpad for the
+   builder's `--out` files (`m-node.json`, `m-web.json` or as its report names them) and read
+   those; if they are missing, report "measurement not reproduced by me" instead of running it.
 2. Play what was just delivered for about 10 minutes of play in all (not of script writing), in
    Chromium at 1400x860 and once in Firefox, through Playwright, from one script you extend
    (not one new script per step), run in the foreground with a `timeout`, waiting on page

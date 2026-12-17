@@ -246,6 +246,24 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     Chromium `chain-box` 73 s and `chain-game` 9 s while iterating, the final two-engine 120 s),
     the reviewer 19 s in tools; the play tester reran the full `measure.mjs` (128 s, 2.1 min),
     so that ban now opens the play-tester role, in its first rule.
+    The `chain-game-work` build (91.2 min wall, 18.1 in tools, 73.1 thinking, no full suite,
+    14 partial `node --test` runs, 2.6 min, 2 `verify --only chain-game --engine chromium`,
+    31 s) kept the suite rules; its cost was thinking, as in every chain build. Its full
+    `measure.mjs` now takes 456 s (#210 node 240 s, #212 browsers 216 s, in sequence, which is
+    right: two measurements never run at once), four times `chain-box-paths`' 124 s, and has
+    no case filter, so the fixer role no longer says `--engines node` for a quick check:
+    `--quick` (1 s) is that. Smaller waste: 65 Edit calls (3.7 min, about 22 over the
+    three-a-file budget, about 1.3 min), a whole `game.test.js` rerun after a one-test edit
+    (#155, 18 s). `measure.mjs` was edited at #231 after the measurement. Its verifiers, fixer
+    and re-checker reuse #186 (`game-long`, …), #197, #209, #210, #212 and #232 and rerun none
+    of them unchanged; a repeat of #210/#212 costs 7.6 min.
+    Whole run (checkpoint 2): build 91.2 min, fix 24.0 (15.9 in tools), scenario 11.9, play
+    11.4, review 7.6, re-check 1.9. The full `measure.mjs` ran three times (25 min): build
+    #210/#212 (7.6), play #5 (7.8, a pure repeat, against its role: the play tester now reads
+    the builder's `--out` files first) and fix #74 (9.6, justified: the fix touched
+    `measure.mjs` and `situations.mjs`). Re-check #6 slept 20 s on a finished log. Next
+    delivery: one full measurement by the builder, one by the fixer only if it touches the
+    measured code.
     Tests of logic that depends on time use simulated
     time (`test/lib/sim-*.js`); real time belongs to the verification scenarios that need a real
     network, browser or process.

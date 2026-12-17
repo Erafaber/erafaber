@@ -1,12 +1,17 @@
 // npm run chain:measure -- [--quick] [--engines node,chromium,firefox] [--out FILE]
 // The measurement of delivery 7 (blockchain/game/MEASURE.md): the game's tick as the chain runs it at every block, for
 // 24 lands with (a) their 3 starting settlers, (b) 10 and (c) 30 settlers a land, all moving (a land orders its idle
-// units to a point of its land at every block), and for the recorded raid situations (guard-raid, busy: their orders
-// replayed); written three ways: a tick a block, N ticks a block (the same rule, game/cfg n), and movement as an
-// event (move.era, a block of 10 ticks); and on a node of the chain (the block authored). In Node and in the cached
-// Chromium and Firefox (playwright-core, as engines.mjs launches them; nothing is downloaded), each in a worker.
-// --quick: Node only, the start and one block of each way: what the verification scenario runs. Prints the tables of
-// MEASURE.md; --out writes every run. Serves blockchain/ read-only on a port the system picks (never 3000).
+// units to a point of its land at every block), and since the second part all working (the world with its goods: a
+// land sends its idle settlers to gather at its trees, rocks, bushes and reeds and crafts stone tools every 50 ticks;
+// their needs spread so that some eat, drink and sleep), and for the recorded situations (their orders replayed);
+// written three ways: a tick a block, N ticks a block (the same rule, game/cfg n), and movement as an event (move.era,
+// a block of 10 ticks); and on a node of the chain (the block authored). In Node and in the cached Chromium and Firefox
+// (playwright-core, as engines.mjs launches them; nothing is downloaded), each in a worker. In Node also: the share
+// each recorded situation needs to give the game's results, the parts of a run's fuel (paths, needs, reading and
+// writing) measured by doing that work twice, the floor of each world, and the share each N-ticks case needs to end
+// its n ticks at every block (the share the margin of the limits is taken on). --quick: Node only, the start and one
+// block of each way: what the verification scenario runs. Prints the tables of MEASURE.md; --out writes every run.
+// Serves blockchain/ read-only on a port the system picks (never 3000).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,6 +21,7 @@ import { measureCase, pathCosts, loadCost, spread } from './measure-core.js';
 import { GameWorld } from './load.js';
 import { situation, setupOf, crowd, LANDS, ownerName, SITUATIONS, unreachableOrders } from './situations.mjs';
 import { fixtureFile } from './record.mjs';
+import { lockstep } from '../test/game-lockstep.js';
 import { ed25519, hash } from '../src/crypto.js';
 import { PRICE_FACTOR } from '../src/prices.js';
 import { CHAIN } from '../src/chain.js';
@@ -35,6 +41,9 @@ const named = (world, owners) => setupOf(world, owners, 1);
 const crowds = { a: crowd(3), b: crowd(10), c: crowd(30) };
 const setups = {};
 for (const [k, s] of Object.entries(crowds)) setups[k] = named(s.world, s.owners);
+// the second part's crowds: the world with its goods (stocks, nodes), the needs spread
+const wsetups = {};
+for (const [k, n] of [['a', 3], ['b', 10], ['c', 30]]) { const s = crowd(n, { work: true }); wsetups[k] = setupOf(s.world, s.owners, 1, undefined, { work: true }); }
 const replays = {};
 for (const name of SITUATIONS) {
   const s = situation(name), fx = JSON.parse(fs.readFileSync(fixtureFile(name), 'utf8'));
@@ -69,11 +78,17 @@ const cases = [];
 const add = (name, way, n, set, extra = {}) => cases.push({ name, way, n, ticks: extra.ticks || T, plan: 'moving', setup: set, seed: 7, ...extra });
 add('a 3 a land', 'tick', 1, setups.a);
 if (!quick) {
+  add('w a 3 a land, working', 'tick', 1, wsetups.a, { plan: 'working' });
   add('b 10 a land', 'tick', 1, setups.b);
   add('c 30 a land', 'tick', 1, setups.c);
+  add('w b 10 a land, working', 'tick', 1, wsetups.b, { plan: 'working' });
+  add('w c 30 a land, working', 'tick', 1, wsetups.c, { plan: 'working' });
+  add('w a 3 a land, idle', 'tick', 1, wsetups.a, { plan: 'idle' });
+  add('w c 30 a land, idle', 'tick', 1, wsetups.c, { plan: 'idle' });
   for (const name of Object.keys(replays)) add('replay ' + name, 'tick', 1, replays[name].setup, { plan: 'replay', orders: replays[name].orders, ticks: replays[name].ticks });
   for (const [k, l] of [['one', 'one land'], ['every', 'every land']]) add(`unreachable, ${l}`, 'tick', 1, enclosure.setup, { plan: 'replay', orders: enclosure[k] });
   for (const n of [5, 10]) for (const [k, l] of [['a', '3'], ['b', '10'], ['c', '30']]) add(`${k} ${l} a land`, 'tick', n, setups[k]);
+  for (const [k, l] of [['a', '3'], ['b', '10'], ['c', '30']]) add(`w ${k} ${l} a land, working`, 'tick', 10, wsetups[k], { plan: 'working' });
   for (const name of ['guard-raid', 'busy']) add('replay ' + name, 'tick', 10, replays[name].setup, { plan: 'replay', orders: replays[name].orders, ticks: replays[name].ticks });
   for (const [k, l] of [['one', 'one land'], ['every', 'every land']]) add(`unreachable, ${l}`, 'tick', 10, enclosure.setup, { plan: 'replay', orders: enclosure[k] });
   for (const [k, l] of [['a', '3'], ['b', '10'], ['c', '30']]) add(`${k} ${l} a land`, 'event', 10, setups[k]);
@@ -81,8 +96,10 @@ if (!quick) {
 } else {
   add('a 3 a land', 'tick', 10, setups.a, { ticks: 10 });
   add('a 3 a land', 'event', 10, setups.a, { ticks: 10 });
+  // the working crowd (delivery chain-game-work): the verification scenario compares it with its own Node run
+  add('w a 3 a land, working', 'tick', 1, wsetups.a, { plan: 'working' });
 }
-const job = { cases, paths: quick ? null : { setup: setups.a, pairs }, load: { setup: setups.c } };
+const job = { cases, paths: quick ? null : { setup: setups.a, pairs }, load: { setup: setups.c }, wload: quick ? null : { setup: wsetups.c } };
 
 // ---------------------------------------------------------------- the share a replay needs to give the game's results
 // (fuel and results are the same in every engine: Node only). The path work a run may do is a part of the share
@@ -117,26 +134,81 @@ function fidelity() {
   }
   return out;
 }
+// the second part's situations, replayed beside the game (game-lockstep.js) on smaller shares: the lands parted for
+// a listed cause, or the first difference that has none (the share made the programs late: their units start later)
+const WORK_SHARES = [500000, 1000000, 2000000, 10000000];
+const WORK_NAMES = ['gather', 'craft', 'hunger', 'raid-work', 'ruin'];
+function fidelityWork() {
+  const out = [];
+  for (const name of WORK_NAMES) {
+    const row = { name, shares: [] };
+    for (const share of WORK_SHARES) {
+      try {
+        const r = lockstep(name, { game: GAME, share });
+        row.shares.push({ share, parted: r.parted.map((p) => [p[0], p[1], p[2].split(' ')[0]]) });
+      } catch (e) { row.shares.push({ share, failed: /cannot hold a tick/.test(e.message) ? 'refused at setup' : e.message.split(':').slice(0, 2).join(':') }); }
+    }
+    out.push(row);
+  }
+  return out;
+}
 const setupsScale = setups.a.num.scale.pos;
 
-// ---------------------------------------------------------------- the part of a run's fuel in its path searches
-// (Node only): (a) and (c) a tick a block, all moving, 200 ticks, with every search of the tick done twice (the same
-// answer, the second kept): the difference is at least what the searches spend (the first one's path work also
-// lowers what the run may spend on later searches, so the difference is a lower bound)
+// ---------------------------------------------------------------- parts of a run's fuel, each by doing it twice
+// (Node only): a tick a block, 200 ticks, the same case with one piece of work done twice (the same answer, the
+// second kept): the difference is that work's fuel (a lower bound for paths: the first search's path work also lowers
+// what the run may spend on later searches; the needs twice decay twice as fast, so later work differs a little)
 const TWICE = 'let r0 = findPath(w, u.x, u.z, u.g[0], u.g[1], u.p);\n    let r = findPath(w, u.x, u.z, u.g[0], u.g[1], u.p);';
 const GAME_TWICE = GAME.replace('let r = findPath(w, u.x, u.z, u.g[0], u.g[1], u.p);', TWICE);
-async function pathsPart() {
-  if (GAME_TWICE === GAME) throw new Error('measure: game.era no longer has the search of paths() this measurement doubles');
+const GAME_NEEDS2 = GAME.replace('  if decay(w, u) { return; }\n  let K = w.kinds[u.k];', '  if decay(w, u) { return; }\n  if decay(w, u) { return; }\n  let K = w.kinds[u.k];');
+async function partsOf() {
+  if (GAME_TWICE === GAME || GAME_NEEDS2 === GAME) throw new Error('measure: game.era no longer has the search of paths() or the decay of act() this measurement doubles');
   const out = [];
-  for (const k of ['a', 'c']) {
-    const c = { name: k, way: 'tick', n: 1, ticks: T, plan: 'moving', setup: setups[k], seed: 7 };
-    const once = await measureCase({ ...c, game: GAME }), twice = await measureCase({ ...c, game: GAME_TWICE });
-    const sum = (x) => x.runs.reduce((a, r) => a + r.fuel, 0);
-    out.push({ name: k, once: sum(once), twice: sum(twice) });
+  const sum = (x) => x.runs.reduce((a, r) => a + r.fuel, 0);
+  for (const [k, c] of [['a moving', { setup: setups.a, plan: 'moving' }], ['c moving', { setup: setups.c, plan: 'moving' }], ['w a working', { setup: wsetups.a, plan: 'working' }], ['w c working', { setup: wsetups.c, plan: 'working' }]]) {
+    const base = { name: k, way: 'tick', n: 1, ticks: T, seed: 7, ...c };
+    const once = await measureCase({ ...base, game: GAME }), paths = await measureCase({ ...base, game: GAME_TWICE });
+    const row = { name: k, once: sum(once), paths: sum(paths) - sum(once) };
+    if (c.plan === 'working') row.needs = sum(await measureCase({ ...base, game: GAME_NEEDS2 })) - sum(once);
+    out.push(row);
+  }
+  return out;
+}
+// ---------------------------------------------------------------- the share an N-ticks case needs
+// (Node only: fuel and endings are the same in every engine). A run stops at its own count of its work (README.md,
+// "The fuel of a run"), which is above what it spends: on a share of the fuel spent the world ends fewer than its n
+// ticks a block and falls behind the clock. So the margin of the limits is taken on the smallest share, in steps of
+// NEED_STEP, on which every block of the case ends its n ticks, not on the fuel spent.
+const NEED_STEP = 250000, NEED_MAX = 10000000;
+async function sharesNeeded(results) {
+  const out = [];
+  for (let i = 0; i < cases.length; i++) {
+    const c = cases[i];
+    if (c.way !== 'tick' || c.n === 1) continue;
+    const spent = Math.max(...results[i].runs.map((r) => r.fuel));
+    const holds = (runs) => runs.every((r) => r.ending === 0 && (r.done ?? c.n) === c.n);
+    let need = null;
+    if (holds(results[i].runs)) {
+      for (let share = Math.max(NEED_STEP, Math.ceil(spent / NEED_STEP) * NEED_STEP); share <= NEED_MAX; share += NEED_STEP) {
+        let r;
+        try { r = await measureCase({ ...c, share, game: GAME, move: MOVE }); } catch (e) { if (/setup ended/.test(e.message)) continue; throw e; }
+        if (holds(r.runs)) { need = share; break; }
+      }
+    }
+    out.push({ name: c.name, n: c.n, spent, need });
   }
   return out;
 }
 const POSITION_ERROR = 0.01; // game.test.js: a unit's position within 0.01 of the game's
+/** What one run of each world may need at the most (setup's floor, README.md "The fuel of a run"). */
+function floors() {
+  const out = {};
+  const floorOf = (setup) => { const g = new GameWorld({ game: GAME, share: 1 }); return Number(/may need (\d+)/.exec(g.setup({ ...setup, share: 1 }).text)[1]); };
+  for (const [k, s] of Object.entries(setups)) out[k] = floorOf(s);
+  for (const [k, s] of Object.entries(wsetups)) out['w ' + k] = floorOf(s);
+  for (const name of [...SITUATIONS, ...WORK_NAMES, 'long']) { const s = situation(name); out[name] = floorOf(setupOf(s.world, s.owners, 1, undefined, { work: !!s.work })); }
+  return out;
+}
 
 // ---------------------------------------------------------------- the engines
 async function inNode() {
@@ -144,7 +216,8 @@ async function inNode() {
   for (const c of job.cases) out.cases.push(await measureCase({ ...c, game: GAME, move: MOVE }));
   if (job.paths) out.paths = pathCosts({ ...job.paths, game: GAME });
   if (job.load) out.load = loadCost({ ...job.load, game: GAME });
-  if (!quick) { out.fidelity = fidelity(); out.pathsPart = await pathsPart(); }
+  if (job.wload) out.wload = loadCost({ ...job.wload, game: GAME });
+  if (!quick) { out.need = await sharesNeeded(out.cases); out.fidelity = fidelity(); out.fidelityWork = fidelityWork(); out.parts = await partsOf(); out.floors = floors(); }
   return out;
 }
 const ALLOWED = /^\/(src|game)\/[A-Za-z0-9._/-]+\.(js|json|era)$/;
@@ -195,7 +268,7 @@ let failed = false;
 function print(engine, r) {
   if (r.failed) { console.log(`${engine}: FAILED ${r.failed.split('\n')[0]}`); failed = true; return; }
   console.log(`\n${engine}`);
-  console.log('| case | way | ticks a block | blocks | units | fuel a block, median / worst | ms a block, median / worst | of it: box / apply / digest (median ms) | ns a unit | not ok | ticks ended a block: median / least | orders: calls, fuel a call, ms a call | state keys / characters |');
+  console.log('| case | way | ticks a block | blocks | units | fuel a block, median / p99 / worst | ms a block, median / p99 / worst | of it: box / apply / digest (median ms) | ns a unit | not ok | ticks ended a block: median / least | orders: calls, fuel a call, ms a call | state keys / characters |');
   console.log('|---|---|---|---|---|---|---|---|---|---|---|---|---|');
   for (const c of r.cases) {
     const s = summary(c);
@@ -203,18 +276,28 @@ function print(engine, r) {
     // on a node of the chain the block is timed whole (the rule, applying, the digest, hash and signature): n/a apart
     const parts = c.way === 'chain' ? `${f2(s.box.median)} (the whole block) / n/a / n/a` : `${f2(s.box.median)} / ${f2(s.app.median)} / ${f2(s.dig.median)}`;
     const size = c.way === 'chain' ? `${f0(c.state.keys)} / n/a` : `${f0(c.state.keys)} / ${f0(c.state.chars)}`;
-    console.log(`| ${c.name} | ${c.way} | ${c.n} | ${c.runs.length} | ${c.units} | ${f0(s.fuel.median)} / ${f0(s.fuel.worst)} | ${f2(s.ms.median)} / ${f2(s.ms.worst)} | ${parts} | ${s.nsPerFuel.toFixed(1)} | ${s.notOk} | ${f0(s.done.median)} / ${f0(s.done.least)} | ${per} | ${size} |`);
+    console.log(`| ${c.name} | ${c.way} | ${c.n} | ${c.runs.length} | ${c.units} | ${f0(s.fuel.median)} / ${f0(s.fuel.p99)} / ${f0(s.fuel.worst)} | ${f2(s.ms.median)} / ${f2(s.ms.p99)} / ${f2(s.ms.worst)} | ${parts} | ${s.nsPerFuel.toFixed(1)} | ${s.notOk} | ${f0(s.done.median)} / ${f0(s.done.least)} | ${per} | ${size} |`);
   }
   if (r.paths) {
     const pf = spread(r.paths.map((p) => p.fuel)), pm = spread(r.paths.map((p) => p.ms)), pe = spread(r.paths.map((p) => p.exp));
     console.log(`paths: ${r.paths.length} searches of a settler to a point of its land: fuel median ${f0(pf.median)}, worst ${f0(pf.worst)}; ms median ${f2(pm.median)}, worst ${f2(pm.worst)}; cells expanded median ${f0(pe.median)}, worst ${f0(pe.worst)}; ${r.paths.filter((p) => p.exp === 0).length} straight lines (no search)`);
   }
   if (r.load) console.log(`load: reading the units of 24 lands of 30 and writing back the tick alone: ${f0(r.load.fuel)} fuel, ${f2(r.load.ms)} ms`);
+  if (r.wload) console.log(`load, the working world: reading the units of 24 lands of 30 and writing back the tick alone: ${f0(r.wload.fuel)} fuel, ${f2(r.wload.ms)} ms`);
+  if (r.need) {
+    console.log(`\nthe share an N-ticks case needs: the smallest (steps of ${f0(NEED_STEP)}) on which every block ends its n ticks | case | ticks a block | fuel spent, worst | share needed |`);
+    for (const x of r.need) console.log(`| ${x.name} | ${x.n} | ${f0(x.spent)} | ${x.need === null ? `more than ${f0(NEED_MAX)} (the box's limit of a call)` : f0(x.need)} |`);
+  }
   if (r.fidelity) {
     console.log(`\nthe replays against the game by the rule's share (a tick a block): | situation | ${FIDELITY_SHARES.map(f0).join(' | ')} |`);
     for (const row of r.fidelity) console.log(`| ${row.name} | ${row.shares.map((x) => (x.refused ? 'refused at setup' : x.notOk ? `${x.notOk} not ok` : x.same ? 'the game\'s' : `from tick ${x.first}, up to ${x.worst === Infinity ? 'a unit missing' : x.worst.toFixed(2)}${x.sameKills ? '' : ', kills differ'}`)).join(' | ')} |`);
   }
-  if (r.pathsPart) for (const p of r.pathsPart) console.log(`the path searches of ${T} ticks, ${p.name} all moving: at least ${f0(p.twice - p.once)} of ${f0(p.once)} fuel (${((p.twice - p.once) / p.once * 100).toFixed(1)} %; every search done twice, the difference)`);
+  if (r.fidelityWork) {
+    console.log(`\nthe second part's replays beside the game by the rule's share (a tick a block): | situation | ${WORK_SHARES.map(f0).join(' | ')} |`);
+    for (const row of r.fidelityWork) console.log(`| ${row.name} | ${row.shares.map((x) => (x.failed ? x.failed : x.parted.length ? `parted: ${x.parted.map((p) => `land ${p[1]} at ${p[0]} (${p[2]})`).join(', ')}` : 'the game\'s')).join(' | ')} |`);
+  }
+  if (r.parts) for (const p of r.parts) console.log(`the parts of ${T} ticks, ${p.name}: ${f0(p.once)} fuel; the path searches at least ${f0(p.paths)} (${(p.paths / p.once * 100).toFixed(1)} %)${p.needs !== undefined ? `; the needs' decay ${f0(p.needs)} (${(p.needs / p.once * 100).toFixed(1)} %)` : ''} (each done twice, the difference)`);
+  if (r.floors) console.log(`floors (what one run of the world may need): ${Object.entries(r.floors).map(([k, v]) => `${k} ${f0(v)}`).join(', ')}`);
   report[engine] = { ...r, load: r.load, machine: os.loadavg().map((x) => x.toFixed(2)).join(' ') };
 }
 
@@ -233,7 +316,7 @@ try {
       if (!browser) { console.log(`${engine}: FAILED to launch (${String(last && last.message).split('\n')[0]})`); failed = true; continue; }
       try {
         const page = await browser.newPage();
-        page.setDefaultTimeout(900000);
+        page.setDefaultTimeout(1800000);
         await page.goto(`http://127.0.0.1:${port}/page.html`);
         print(`${engine} ${browser.version()}`, await page.evaluate(inPage, job));
       } catch (e) { console.log(`${engine}: FAILED ${String(e && e.message).split('\n')[0]}`); failed = true; } finally { await browser.close().catch(() => {}); }

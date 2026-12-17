@@ -52,7 +52,7 @@ judge(proposal)'s vote for each waiting one. Refused (5), 309-325: src/registry.
 Proposals are numbered 1, 2, ... in the order blocks take them (one refused at once takes none): proposalsBy(pub)
 gives yours. TO START: a signer is ed25519.generate() or ed25519.signer(seed: 64 lowercase hex digits) (src/crypto.js);
 a chain, makeGenesis(name, author.pub, seeds, {chain: 2, day, charter}) (chain.js; day: blocks a day, 86,400 unless
-said; version 1, without the options, has no rules of all). seeds: [seed(name, source, reach)] (src/registry.js), each
+said; version 1, without the options, has no rules of all; {chain: 3} runs programs of Era 2 and of Era 3, path(): install or propose with era: 2 or era: 3, a seed {era: 3, ...}; Era 3 on a chain of version 2 is refused, 306). seeds: [seed(name, source, reach)] (src/registry.js), each
 "chain.<name>"; there are none unless given: [] has no chain.ledger (the ledger of these examples is LEDGER of
 test/chain-ledger.js). Its node, Node.create({genesis, signer: author}); submit orders, author() blocks.
 A RULE OF ALL (version 2). You are ACTIVE while one of your orders, whatever its receipt but 312 (or your delegated key's), is in the 7 days of
