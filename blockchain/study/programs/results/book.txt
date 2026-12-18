@@ -1,0 +1,24 @@
+# book: node v26.13.1, AMD Ryzen 9 5900X 12-Core Processor, load 1.16
+
+Finding the groups of a block as an Era program run in the real box (union and find over the links that stand), mix "village"
+| programs | which links                             | links   | ended   | fuel      | fuel a program | groups found | ms (one run) |
+| -------- | --------------------------------------- | ------- | ------- | --------- | -------------- | ------------ | ------------ |
+| 103      | every interaction a link (by geography) | 499     | ok      | 23,954    | 232.6          | 1            | 4.48         |
+| 103      | live links only (the proposal)          | 117     | ok      | 6,747     | 65.5           | 15           | 0.55         |
+| 103      | pure calls and split hubs out (better)  | 48      | ok      | 3,562     | 34.6           | 57           | 0.31         |
+| 1,003    | every interaction a link (by geography) | 5,270   | ok      | 255,046   | 254.3          | 1            | 9.85         |
+| 1,003    | live links only (the proposal)          | 1,338   | ok      | 74,487    | 74.3           | 109          | 1.13         |
+| 1,003    | pure calls and split hubs out (better)  | 589     | ok      | 39,769    | 39.7           | 460          | 0.57         |
+| 10,003   | every interaction a link (by geography) | 53,624  | ok      | 2,638,168 | 263.7          | 1            | 41.32        |
+| 10,003   | live links only (the proposal)          | 13,933  | ok      | 781,465   | 78.1           | 797          | 8.43         |
+| 10,003   | pure calls and split hubs out (better)  | 6,022   | ok      | 407,975   | 40.8           | 4,462        | 4.34         |
+| 30,003   | every interaction a link (by geography) | 161,144 | refused | 0         | 0              |              | 3.92         |
+| 30,003   | live links only (the proposal)          | 41,708  | ok      | 2,367,487 | 78.9           | 2,466        | 15.94        |
+| 30,003   | pure calls and split hubs out (better)  | 17,892  | ok      | 1,227,906 | 40.9           | 13,457       | 7.67         |
+
+One link opened, kept as a key (the groups kept between blocks, only the change paid): 365 fuel (the worst of 100, measured).
+A message: 512 fuel more than no message (sent in a result, applied in a run of its own; measured on 200 programs that each send one a turn: 1,970,548 against 951,867 a block, 1,990 messages).
+The mix "village" at 1,000 programs under "better": 15,051,702 fuel a block of work, 479 live links, 558 groups, 1,376 messages a block.
+Finding its groups from nothing every block: 39,769 fuel, 0.3 % of the work, done by every node (derived). Kept between blocks: only the links that change.
+
+(2 s)

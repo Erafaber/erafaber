@@ -1,0 +1,74 @@
+# shapes: node v26.13.1, AMD Ryzen 9 5900X 12-Core Processor, load 1.04
+How groups grow with each shape of graph and each kind of interaction. Proposal; then with pure calls on the last block's data. Every edge used half the turns.
+
+Groups of 1000 programs
+| shape                       | interaction       | by geography: groups | largest | proposal: groups | median | largest | at once | pure calls stale: groups | largest | at once | faults |
+| --------------------------- | ----------------- | -------------------- | ------- | ---------------- | ------ | ------- | ------- | ------------------------ | ------- | ------- | ------ |
+| isolated                    | read only         | 1,000                | 1       | 1,000            | 1      | 1       | 878.22  | 1,000                    | 1       | 878.22  | 0      |
+| pairs                       | read only         | 500                  | 2       | 1,000            | 1      | 1       | 835.45  | 1,000                    | 1       | 835.45  | 0      |
+| pairs                       | message only      | 500                  | 2       | 1,000            | 1      | 1       | 710.43  | 1,000                    | 1       | 710.43  | 0      |
+| pairs                       | pure call only    | 500                  | 2       | 500              | 2      | 2       | 372.04  | 1,000                    | 1       | 745.38  | 0      |
+| pairs                       | writing call only | 500                  | 2       | 500              | 2      | 2       | 366.65  | 500                      | 2       | 366.65  | 0      |
+| pairs                       | the four mixed    | 500                  | 2       | 628              | 2      | 2       | 336.01  | 801                      | 2       | 336.68  | 0      |
+| chains of 8                 | read only         | 125                  | 8       | 1,000            | 1      | 1       | 826.79  | 1,000                    | 1       | 826.79  | 0      |
+| chains of 8                 | message only      | 125                  | 8       | 1,000            | 1      | 1       | 682.77  | 1,000                    | 1       | 682.77  | 0      |
+| chains of 8                 | pure call only    | 125                  | 8       | 125              | 8      | 8       | 105.8   | 1,000                    | 1       | 721.32  | 0      |
+| chains of 8                 | writing call only | 125                  | 8       | 125              | 8      | 8       | 104.96  | 125                      | 8       | 104.96  | 0      |
+| chains of 8                 | the four mixed    | 125                  | 8       | 564              | 1      | 8       | 126.1   | 798                      | 4       | 210.92  | 0      |
+| one hub (star)              | read only         | 1                    | 1,000   | 1,000            | 1      | 1       | 835.54  | 1,000                    | 1       | 835.54  | 0      |
+| one hub (star)              | message only      | 1                    | 1,000   | 1,000            | 1      | 1       | 4.59    | 1,000                    | 1       | 4.59    | 0      |
+| one hub (star)              | pure call only    | 1                    | 1,000   | 1                | 1,000  | 1,000   | 1       | 1,000                    | 1       | 745.37  | 0      |
+| one hub (star)              | writing call only | 1                    | 1,000   | 1                | 1,000  | 1,000   | 1       | 1                        | 1,000   | 1       | 0      |
+| one hub (star)              | the four mixed    | 1                    | 1,000   | 498              | 1      | 503     | 1.73    | 766                      | 235     | 3.26    | 0      |
+| 10 hubs                     | read only         | 10                   | 100     | 1,000            | 1      | 1       | 834.75  | 1,000                    | 1       | 834.75  | 0      |
+| 10 hubs                     | message only      | 10                   | 100     | 1,000            | 1      | 1       | 40.81   | 1,000                    | 1       | 40.81   | 0      |
+| 10 hubs                     | pure call only    | 10                   | 100     | 10               | 100    | 100     | 9.73    | 1,000                    | 1       | 743.92  | 0      |
+| 10 hubs                     | writing call only | 10                   | 100     | 10               | 100    | 100     | 9.72    | 10                       | 100     | 9.72    | 0      |
+| 10 hubs                     | the four mixed    | 10                   | 100     | 501              | 1      | 61      | 14.37   | 768                      | 39      | 20.55   | 0      |
+| cliques of 4                | read only         | 250                  | 4       | 1,000            | 1      | 1       | 773.86  | 1,000                    | 1       | 773.86  | 0      |
+| cliques of 4                | message only      | 250                  | 4       | 1,000            | 1      | 1       | 634.77  | 1,000                    | 1       | 634.77  | 0      |
+| cliques of 4                | pure call only    | 250                  | 4       | 250              | 4      | 4       | 196.08  | 1,000                    | 1       | 645.21  | 0      |
+| cliques of 4                | writing call only | 250                  | 4       | 250              | 4      | 4       | 193.73  | 250                      | 4       | 193.73  | 0      |
+| cliques of 4                | the four mixed    | 250                  | 4       | 270              | 4      | 4       | 184.83  | 439                      | 4       | 184.71  | 0      |
+| cliques of 16               | read only         | 63                   | 16      | 1,000            | 1      | 1       | 754.59  | 1,000                    | 1       | 754.59  | 0      |
+| cliques of 16               | message only      | 63                   | 16      | 1,000            | 1      | 1       | 723.57  | 1,000                    | 1       | 723.57  | 0      |
+| cliques of 16               | pure call only    | 63                   | 16      | 63               | 16     | 16      | 57.42   | 1,000                    | 1       | 670.88  | 0      |
+| cliques of 16               | writing call only | 63                   | 16      | 63               | 16     | 16      | 57.39   | 63                       | 16      | 57.39   | 0      |
+| cliques of 16               | the four mixed    | 63                   | 16      | 63               | 16     | 16      | 55.29   | 63                       | 16      | 55.29   | 0      |
+| grid of neighbours          | read only         | 1                    | 1,000   | 1,000            | 1      | 1       | 745.42  | 1,000                    | 1       | 745.42  | 0      |
+| grid of neighbours          | message only      | 1                    | 1,000   | 1,000            | 1      | 1       | 647.51  | 1,000                    | 1       | 647.51  | 0      |
+| grid of neighbours          | pure call only    | 1                    | 1,000   | 1                | 1,000  | 1,000   | 1       | 1,000                    | 1       | 609.52  | 0      |
+| grid of neighbours          | writing call only | 1                    | 1,000   | 1                | 1,000  | 1,000   | 1       | 1                        | 1,000   | 1       | 0      |
+| grid of neighbours          | the four mixed    | 1                    | 1,000   | 12               | 1      | 986     | 1.01    | 228                      | 131     | 7.36    | 0      |
+| random, 0.5 edges a program | read only         | 487                  | 15      | 1,000            | 1      | 1       | 802.46  | 1,000                    | 1       | 802.46  | 0      |
+| random, 0.5 edges a program | message only      | 487                  | 15      | 1,000            | 1      | 1       | 409.08  | 1,000                    | 1       | 409.08  | 0      |
+| random, 0.5 edges a program | pure call only    | 487                  | 15      | 487              | 1      | 15      | 56.16   | 1,000                    | 1       | 653.86  | 0      |
+| random, 0.5 edges a program | writing call only | 487                  | 15      | 487              | 1      | 15      | 55.17   | 487                      | 15      | 55.17   | 0      |
+| random, 0.5 edges a program | the four mixed    | 487                  | 15      | 753              | 1      | 6       | 124.77  | 877                      | 6       | 124.89  | 0      |
+| random, 1                   | read only         | 5                    | 884     | 1,000            | 1      | 1       | 835.29  | 1,000                    | 1       | 835.29  | 0      |
+| random, 1                   | message only      | 5                    | 884     | 1,000            | 1      | 1       | 399.13  | 1,000                    | 1       | 399.13  | 0      |
+| random, 1                   | pure call only    | 5                    | 884     | 5                | 55     | 884     | 1.13    | 1,000                    | 1       | 744.92  | 0      |
+| random, 1                   | writing call only | 5                    | 884     | 5                | 55     | 884     | 1.13    | 5                        | 884     | 1.13    | 0      |
+| random, 1                   | the four mixed    | 5                    | 884     | 488              | 1      | 20      | 45.4    | 746                      | 14      | 65.47   | 0      |
+| random, 2                   | read only         | 1                    | 1,000   | 1,000            | 1      | 1       | 801.63  | 1,000                    | 1       | 801.63  | 0      |
+| random, 2                   | message only      | 1                    | 1,000   | 1,000            | 1      | 1       | 440.72  | 1,000                    | 1       | 440.72  | 0      |
+| random, 2                   | pure call only    | 1                    | 1,000   | 1                | 1,000  | 1,000   | 1       | 1,000                    | 1       | 682.25  | 0      |
+| random, 2                   | writing call only | 1                    | 1,000   | 1                | 1,000  | 1,000   | 1       | 1                        | 1,000   | 1       | 0      |
+| random, 2                   | the four mixed    | 1                    | 1,000   | 101              | 1      | 859     | 1.14    | 490                      | 28      | 35.52   | 0      |
+| random, 8 (dense)           | read only         | 1                    | 1,000   | 1,000            | 1      | 1       | 734.19  | 1,000                    | 1       | 734.19  | 0      |
+| random, 8 (dense)           | message only      | 1                    | 1,000   | 1,000            | 1      | 1       | 488.94  | 1,000                    | 1       | 488.94  | 0      |
+| random, 8 (dense)           | pure call only    | 1                    | 1,000   | 1                | 1,000  | 1,000   | 1       | 1,000                    | 1       | 635.72  | 0      |
+| random, 8 (dense)           | writing call only | 1                    | 1,000   | 1                | 1,000  | 1,000   | 1       | 1                        | 1,000   | 1       | 0      |
+| random, 8 (dense)           | the four mixed    | 1                    | 1,000   | 1                | 1,000  | 1,000   | 1       | 18                       | 981     | 1.02    | 0      |
+| power law, 1                | read only         | 4                    | 868     | 1,000            | 1      | 1       | 835.32  | 1,000                    | 1       | 835.32  | 0      |
+| power law, 1                | message only      | 4                    | 868     | 1,000            | 1      | 1       | 26.14   | 1,000                    | 1       | 26.14   | 0      |
+| power law, 1                | pure call only    | 4                    | 868     | 4                | 130    | 868     | 1.15    | 1,000                    | 1       | 745.01  | 0      |
+| power law, 1                | writing call only | 4                    | 868     | 4                | 130    | 868     | 1.15    | 4                        | 868     | 1.15    | 0      |
+| power law, 1                | the four mixed    | 4                    | 868     | 510              | 1      | 123     | 6.94    | 764                      | 51      | 15.1    | 0      |
+| power law, 2                | read only         | 1                    | 1,000   | 1,000            | 1      | 1       | 799.25  | 1,000                    | 1       | 799.25  | 0      |
+| power law, 2                | message only      | 1                    | 1,000   | 1,000            | 1      | 1       | 16.85   | 1,000                    | 1       | 16.85   | 0      |
+| power law, 2                | pure call only    | 1                    | 1,000   | 1                | 1,000  | 1,000   | 1       | 1,000                    | 1       | 676.84  | 0      |
+| power law, 2                | writing call only | 1                    | 1,000   | 1                | 1,000  | 1,000   | 1       | 1                        | 1,000   | 1       | 0      |
+| power law, 2                | the four mixed    | 1                    | 1,000   | 170              | 1      | 796     | 1.2     | 517                      | 270     | 3.24    | 0      |
+
+(26 s)

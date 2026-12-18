@@ -1,0 +1,19 @@
+# recheck poison: node v26.13.1
+
+The market of `village` written by message, 100 programs, 8 blocks; one bad message a block
+| how messages are applied                                                                | the bad message                      | messages the market applied | lost | runs that did not end ok | the market's slots at the end | fuel of applying, 8 blocks |
+| --------------------------------------------------------------------------------------- | ------------------------------------ | --------------------------- | ---- | ------------------------ | ----------------------------- | -------------------------- |
+| one run a block                                                                         | none                                 | 112                         | 0    | none                     | 9                             | 24,079                     |
+| one run a block                                                                         | its `to` names another program (209) | 0                           | 120  | 1:209 x8                 | 0                             | 19,109                     |
+| one run a block                                                                         | a text where a number is due         | 0                           | 120  | 1:205 x8                 | 0                             | 18,717                     |
+| one run a message                                                                       | none                                 | 112                         | 0    | none                     | 9                             | 40,108                     |
+| one run a message                                                                       | its `to` names another program (209) | 112                         | 8    | 1:209 x8                 | 9                             | 42,660                     |
+| one run a message                                                                       | a text where a number is due         | 112                         | 8    | 1:205 x8                 | 9                             | 42,268                     |
+| runs of at most 262,144 characters, each message under attempt()                        | none                                 | 112                         | 0    | none                     | 9                             | 45,407                     |
+| runs of at most 262,144 characters, each message under attempt()                        | its `to` names another program (209) | 112                         | 8    | none                     | 9                             | 48,531                     |
+| runs of at most 262,144 characters, each message under attempt()                        | a text where a number is due         | 112                         | 8    | none                     | 9                             | 48,131                     |
+| runs of at most 262,144 characters; a run that faults is done again a message at a time | none                                 | 112                         | 0    | none                     | 9                             | 24,079                     |
+| runs of at most 262,144 characters; a run that faults is done again a message at a time | its `to` names another program (209) | 112                         | 8    | 1:209 x16                | 9                             | 61,815                     |
+| runs of at most 262,144 characters; a run that faults is done again a message at a time | a text where a number is due         | 112                         | 8    | 1:205 x16                | 9                             | 61,031                     |
+
+(2 s)

@@ -1,0 +1,12 @@
+# resume: node v26.13.1, AMD Ryzen 9 5900X 12-Core Processor, load 1.16
+
+The box's carry-over on the generated programs (61 programs of every kind in cliques of 4 with reads, pure and writing calls 3 deep): each turn in one run, and again given its fuel a slice at a time
+| slice, fuel | runs | the same ending, fuel, memory, result and writes | slices  | fuel in all | the store after: one run | in slices    |
+| ----------- | ---- | ------------------------------------------------ | ------- | ----------- | ------------------------ | ------------ |
+| 1           | 214  | 214                                              | 696,179 | 770,169     | e406df17662e             | e406df17662e |
+| 7           | 214  | 214                                              | 99,554  | 770,169     | e406df17662e             | e406df17662e |
+| 64          | 214  | 214                                              | 10,980  | 770,169     | e406df17662e             | e406df17662e |
+| 1,000       | 214  | 214                                              | 805     | 770,169     | e406df17662e             | e406df17662e |
+| 4,096       | 214  | 214                                              | 284     | 770,169     | e406df17662e             | e406df17662e |
+
+(5 s)

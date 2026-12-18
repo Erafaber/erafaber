@@ -1,0 +1,8 @@
+# recheck toy: node v26.13.1
+
+The checker's toy of the rules (not the box)
+goods carried in a message, checked by a read: swords made 2, the seller still has 1
+the swords owned by one items program: B1 1, B2 0, S 0, answers {"ok":"B1"}@2 {"refused":"B2"}@2
+a price read, then an order: price seen 130, in force when applied 140
+
+(0 s)
