@@ -14,7 +14,7 @@ npm start          # http://localhost:3000 (PORT, DATA_FILE and the limits: see 
 npm run dev        # same, restarted on every change
 npm test           # the fast suites: test/*.test.js, rules and simulation in memory (about 10 s)
 npm run test:real  # the real-thing suites: test/real/*.test.js, real relays, the local Worker, the helper (about 30 s)
-npm run test:all   # npm test && npm run test:real
+npm run test:all   # npm test && npm run test:chain && npm run test:real
 npm run verify     # node scripts/verify/run.mjs : end-to-end verification suite, 2 heavy scenarios at a time (--jobs N)
 ```
 
@@ -27,7 +27,7 @@ npm run verify     # node scripts/verify/run.mjs : end-to-end verification suite
   client/relay-crypto.js, scripts/dev-relay.mjs, cloud/*; `cloud.test.js` cloud/* (worker.js,
   relay-config.js, dev.mjs, wrangler.jsonc, test/) and scripts/build-site.mjs; `helper.test.js` helper/*,
   client/ai-link.js, client/link-crypto.js, server/tool-schemas.js, sim/tools.js.
-- **Before every commit**: `npm test && npm run test:real && npm run verify` (`npm run test:all` is the first two).
+- **Before every commit**: `npm run test:all && npm run verify`.
 
 `npm test` holds the rules in memory: RelayCore, the relay link's checks, budgets and reassembly, the
 page's side of the AI link, the World's node and store, on simulated time where time matters (below).
@@ -69,7 +69,7 @@ Work is cut into small deliveries, each playable, and follows a loop (see the "D
 process" section of `docs/DESIGN.md`):
 
 1. **Build** the change.
-2. **Verify** it with the permanent suites (`npm test`, `npm run test:real`, `npm run verify`) and three checks in
+2. **Verify** it with the permanent suites (`npm run test:all`, `npm run verify`) and three checks in
    parallel: a scenario of the suite that covers the delivery, a play-test in real browsers,
    and a code review.
 3. **Fix** serious problems and repeat the verification.

@@ -11,7 +11,7 @@ npm install
 npm start            # Node development host, http://localhost:3000 (PORT, DATA_FILE: see README)
 npm test             # fast suites: test/*.test.js, rules and simulation in memory (~10 s)
 npm run test:real    # test/real/*.test.js: real relays, the local Worker, the AI helper (~30 s); when relay, cloud or helper code changes
-npm run test:all     # npm test && npm run test:real
+npm run test:all     # npm test && npm run test:chain && npm run test:real
 npm run verify       # end-to-end verification suite (scripts/verify/README.md); --only a,b / --no-browser
 npm run build:site   # static site into dist/ (--out DIR)
 npm run serve:site   # serves dist/ with its _headers, as Workers static assets do (--port N --dir DIR --relay)
@@ -21,7 +21,8 @@ node --check FILE    # syntax check of one file
 ## Read before changing things
 
 - `docs/DESIGN.md`: the decisions and their reasons. They are settled; do not reopen them.
-- `ROADMAP.md`: the order of the stages. `docs/plan/stageN.md`: the contract of the current stage.
+- `ROADMAP.md`: the order of the stages. `docs/plan/stageN.md`: the contract of the current stage;
+  the `chain-` deliveries have theirs in `blockchain/CONTRACT.md`.
 - `docs/plan/features.json`: the deliveries of the current stage, each with `passes`.
 - `SPEC.md`, `sim/rules.js`, `sim/config.js`: the contract files (see CONTRIBUTING.md).
 - `NOTES.md`: one entry per implementation decision. `BACKLOG.md`: known minor problems.
@@ -31,7 +32,8 @@ node --check FILE    # syntax check of one file
 `sim/` the simulation, shared by Node and the browser (no Node imports, no DOM) · `server/` the
 Node development host · `client/` the browser client and the in-tab host worker · `helper/`
 the stdio MCP helper of the player's AI · `blockchain/` the chain whose validators are AIs,
-built apart from the game (its own README; it imports nothing from the game) · `cloud/` the Cloudflare Worker (site and relay) · `test/`
+built apart from the game (its own README; `src/` and `agent/` import nothing from the game, while
+`game/` and `test/` read `sim/` to compare with it) · `cloud/` the Cloudflare Worker (site and relay) · `test/`
 the fast suites, `test/real/` the real-network ones · `scripts/` the verification suite and the
 site build · `dist/` git-ignored build output. Published at `https://erafaber.gmvale.workers.dev`.
 
@@ -66,7 +68,7 @@ site build · `dist/` git-ignored build output. Published at `https://erafaber.g
 
 Small deliveries, each playable, through build → verify → fix, run with the `/delivery`
 workflow (rules: `.claude/rules/orchestration.md`; roles: `.claude/agents/`). Its result is a
-claim. Before accepting it: run `npm test`, `npm run test:real` and the full `npm run verify` yourself
+claim. Before accepting it: run `npm run test:all` and the full `npm run verify` yourself
 (the gate before a commit: `npm run test:all && npm run verify`); read
 `git status` and `git diff --stat` (only the files the agents owned changed); check that
 `passes` matches what the suite covers. Not accepted if `stopped` is set or `unverified` or

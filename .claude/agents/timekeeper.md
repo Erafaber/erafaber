@@ -17,11 +17,14 @@ before the commit).
    an agent that should run a part; the same check repeated by two agents; fixed sleeps and
    polling loops; real-time waits in tests that the simulated-time harness (`test/lib/sim-*.js`)
    can replace; a scenario that waits longer than what it checks needs; steps run in sequence that
-   are independent; a slow command whose result nobody used; long thinking with no tool use on a
-   step that a written instruction would settle.
+   are independent; a slow command whose result nobody used. Report long thinking with the role's
+   `effort` as the setting to change, not as an instruction to think less.
 3. Act on what you are allowed to change, smallest change that removes the waste:
-   - always: the instructions of the roles (`.claude/agents/*.md`) and the timing notes of
-     `.claude/rules/orchestration.md` (which checks each role runs, in which form, how often);
+   - always: the instructions of the roles (`.claude/agents/*.md`) and rule 14 of
+     `.claude/rules/orchestration.md` (which checks each role runs, in which form, how often).
+     Write the rule and its reason, not the run that prompted it: delivery names, call numbers and
+     durations go in your report. Correct the sentence that already covers the case instead of
+     adding one. A stumble that is unlikely to recur in other deliveries goes only in the report;
    - only when your prompt says the other agents of the run have finished: test tooling
      (`package.json` scripts, `scripts/verify/run.mjs` and `scripts/verify/lib/*` options and
      scheduling, `test/lib/*`, moving a real-time test onto the simulated-time harness with the

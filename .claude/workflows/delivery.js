@@ -28,7 +28,7 @@ const a = args && typeof args === 'object' ? args : {}
 if (!a.feature) throw new Error('delivery: args.feature is required (an id in docs/plan/features.json)')
 if (!a.skipBuild && (!a.brief || !a.owns)) throw new Error('delivery: args.brief and args.owns are required (or skipBuild: true)')
 
-const STATE = `Delivery: "${a.feature}" of docs/plan/features.json. Read the stage contract in docs/plan/ and the matching sections of NOTES.md.${a.state ? `\nState: ${a.state}` : ''}`
+const STATE = `Delivery: "${a.feature}" of docs/plan/features.json. Read the delivery's contract (docs/plan/stageN.md, or blockchain/CONTRACT.md for a chain- delivery) and the matching sections of NOTES.md.${a.state ? `\nState: ${a.state}` : ''}`
 const TASK = `${a.brief ? `\n\nWhat was to be delivered:\n${a.brief}` : ''}${a.owns ? `\nFiles the builder owned: ${a.owns}` : ''}`
 const TREE = '\nThe delivery is uncommitted in the working tree: see `git status --porcelain`, `git diff HEAD`, and read in full every untracked file git status lists (git diff does not show them).'
 const PROBLEM = { type: 'object', required: ['file', 'severity', 'description', 'evidence', 'fix'], properties: {
@@ -63,7 +63,7 @@ const [cover, play, review, timeBuild] = await parallel([
     { label: 'verify: code review', phase: 'Verify', agentType: 'code-reviewer', schema: VERDICT, ...(a.reviewModel ? { model: a.reviewModel } : {}) }),
   // the timekeeper watches while the others work: here it may change only the roles' instructions (the fixer and
   // the re-checker start after it and read them), since the verifiers are using the test tooling
-  () => a.skipBuild ? null : agent(`${TIME}\nCheckpoint 1: the builder has finished; a scenario writer, a play-tester and a code reviewer are working now. Other agents of the run have NOT finished: change only the roles' instructions and the timing notes, and report. Do not run the suites yourself.`,
+  () => a.skipBuild ? null : agent(`${TIME}\nCheckpoint 1: the builder has finished; a scenario writer, a play-tester and a code reviewer are working now. Other agents of the run have NOT finished: change only the roles' instructions and rule 14 of .claude/rules/orchestration.md, and report. Do not run the suites yourself.`,
     { label: 'timing: build', phase: 'Timing', agentType: 'timekeeper' }),
 ])
 const unverified = [!cover && 'suite coverage and passes', !play && 'play', !review && 'code review'].filter(Boolean)

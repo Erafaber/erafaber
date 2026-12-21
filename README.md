@@ -306,7 +306,7 @@ and `get_rules` first.
 ```bash
 npm test             # fast suites: test/*.test.js, rules and simulation in memory (~10 s)
 npm run test:real    # test/real/*.test.js: real relays, the local Worker, the AI helper (~30 s); when relay, cloud or helper code changes
-npm run test:all     # npm test && npm run test:real
+npm run test:all     # npm test && npm run test:chain && npm run test:real
 npm run verify       # scripts/verify/run.mjs : end-to-end verification suite
 ```
 
