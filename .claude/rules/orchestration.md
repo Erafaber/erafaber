@@ -30,7 +30,7 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
    by type ("one agent writes features, another writes tests") into a telephone game.
    (Workflows: the default size guideline; multi-agent guidance: parallel work buys
    thoroughness, not speed, at 3 to 10 times the tokens, and verification subagents work.)
-5. **A deterministic check decides.** `npm run test:all` and `npm run verify` are the gate. Verifiers
+5. **A deterministic check decides.** `npm run test:all` and `npm run verify -- --changed` are the gate. Verifiers
    are separate agents that do not edit project files and report evidence (the command, the
    output, the screenshot they looked at). (Best practices: give Claude a check that returns
    pass or fail, and ask for evidence.)
@@ -93,16 +93,20 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     `npm run verify -- --only a,b`). During the work an agent whose change touches the relay,
     the cloud Worker or the AI helper also runs the matching file of `test/real/`
     (`node --test test/real/NAME.test.js`; each file names the sources it covers). The full
-    `npm run test:all` and the full `npm run verify` are run once, by the launching session,
-    before the commit; no agent of the workflow runs them (the launching session's full run is the
-    gate for `passes`). What each role runs, and in which form, is in its file in
-    `.claude/agents/`. What holds for all of them:
+    `npm run test:all` and `npm run verify -- --changed` are run once, by the launching session,
+    before the commit; no agent of the workflow runs them (the launching session's run is the
+    gate for `passes`). `--changed` reads the uncommitted files: when they are only `blockchain/`,
+    its scenarios, documents and `scripts/agent-times.mjs` it runs the chain scenarios and `determinism` (about 2 minutes),
+    otherwise every scenario (about 13). The full `npm run verify` always runs before the maintainer
+    publishes. A chain scenario's name and seconds go in `scripts/verify/lib/chain-scenarios.json`;
+    an edit of `run.mjs` or `package.json` makes the gate run everything. What each role runs, and in
+    which form, is in its file in `.claude/agents/`. What holds for all of them:
     - Nothing runs again unchanged: a test file, a scenario or a measurement is rerun only after
       an edit to what it covers (docs do not count). The verifiers, the fixer and the re-checker
       reuse the results in the builder's report and its logs and `--out` files.
     - While iterating, a two-engine scenario runs in one engine (`--engine chromium`, about half
       the time); the scenario writer's final run uses both engines, and a fix is checked in the second
-      engine only by the launching session's full `npm run verify`. The play-tester runs one
+      engine only by the launching session's `npm run verify -- --changed`. The play-tester runs one
       `npm run verify` scenario only to confirm something it saw while playing, and no test file the
       builder reported.
     - Several test files go in one `node --test A B` call and several scenarios in one

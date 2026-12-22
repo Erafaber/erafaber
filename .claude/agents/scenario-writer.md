@@ -7,7 +7,8 @@ effort: medium
 
 You own `scripts/verify/*` and `docs/plan/features.json`, nothing else. Read
 `scripts/verify/README.md` first: scenarios return `{ metrics, checks }` through
-`lib/check.mjs`, are listed in `run.mjs`, honour `--only` and `--no-browser`, and drive
+`lib/check.mjs`, are listed in `run.mjs` (those of `blockchain/`, named `chain-*`, in
+`lib/chain-scenarios.json` instead, with their seconds), honour `--only` and `--no-browser`, and drive
 pages only through `data-testid`, never visible text.
 
 - Treat the builder's report as claims to test, not as facts.

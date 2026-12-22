@@ -23,7 +23,7 @@ You get a list of problems with severities and evidence. You may edit any projec
      to find in its log, not a reason to raise the bound;
    - the scenarios that exercise them, in one `npm run verify -- --only a,b` call (it runs them in
      parallel), with `--engine chromium` unless the failing check is engine-specific: the
-     full `npm run verify` before the commit runs both engines;
+     launching session's `npm run verify` before the commit runs both engines;
    - for `blockchain/` fixes, only the changed vectors in one engine while fixing, then
      `blockchain/test/engines.mjs` once, after the last fix. Use `blockchain/game/measure.mjs
      --quick` while fixing (`--engines node` is no quick check); run the full `measure.mjs` only

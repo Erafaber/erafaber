@@ -13,6 +13,7 @@ npm test             # fast suites: test/*.test.js, rules and simulation in memo
 npm run test:real    # test/real/*.test.js: real relays, the local Worker, the AI helper (~30 s); when relay, cloud or helper code changes
 npm run test:all     # npm test && npm run test:chain && npm run test:real
 npm run verify       # end-to-end verification suite (scripts/verify/README.md); --only a,b / --no-browser
+npm run verify -- --changed   # the same, only the scenarios the uncommitted changes need: before a commit
 npm run build:site   # static site into dist/ (--out DIR)
 npm run serve:site   # serves dist/ with its _headers, as Workers static assets do (--port N --dir DIR --relay)
 node --check FILE    # syntax check of one file
@@ -61,6 +62,7 @@ site build · `dist/` git-ignored build output. Published at `https://erafaber.g
   `wrangler rollback`, `wrangler delete`, `wrangler secret`, `wrangler pages ...` or any other command
   that creates or changes something in the Cloudflare account (`cloud/README.md`). The project is one
   Cloudflare Worker (site and relay); locally only `npm run cloud:dev` (`wrangler dev --local`).
+  Before the maintainer publishes, the full `npm run verify` passes, whatever changed.
 - Commit and push only when the maintainer asks; agents and workflow agents never do.
   settings.json makes `git commit` and `git push` prompt.
 
@@ -68,8 +70,9 @@ site build · `dist/` git-ignored build output. Published at `https://erafaber.g
 
 Small deliveries, each playable, through build → verify → fix, run with the `/delivery`
 workflow (rules: `.claude/rules/orchestration.md`; roles: `.claude/agents/`). Its result is a
-claim. Before accepting it: run `npm run test:all` and the full `npm run verify` yourself
-(the gate before a commit: `npm run test:all && npm run verify`); read
+claim. Before accepting it: run the gate before a commit yourself
+(`npm run test:all && npm run verify -- --changed`: only the chain scenarios and `determinism` when
+nothing but `blockchain/` and documents changed, every scenario otherwise); read
 `git status` and `git diff --stat` (only the files the agents owned changed); check that
 `passes` matches what the suite covers. Not accepted if `stopped` is set or `unverified` or
 `stillOpen` is not empty. If `minorFiled` is false, append its `minor` problems to `BACKLOG.md`.

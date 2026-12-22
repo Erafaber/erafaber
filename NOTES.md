@@ -2130,6 +2130,27 @@ scenario's output is held and printed when it ends; the table and the summary ke
   is the next limit (BACKLOG "Site scenario timing under load").
 
 
+## The verification suite by what changed (`scripts/verify/run.mjs --changed`, `lib/changed.mjs`; tooling, 2026-12-21)
+
+The maintainer's decision: the gate before a commit is `npm run test:all && npm run verify -- --changed`; the full
+`npm run verify` runs before publishing, and before a commit of anything but `blockchain/` and documents.
+
+- **Why**: measured on 2026-12-21, the full suite takes 775 s and the chain scenarios with `determinism` 108 s. The
+  17 commits of `blockchain/` changed nothing the game loads, and the full suite ran 14 times for them (about 3 hours);
+  outside the chain scenarios it failed twice (`one-world`, `site`), and neither led to a change of the game.
+- **The list is of what may be left out**, never of what must run: an unknown file, a new folder, a clean tree or a git
+  error runs everything. `client/*.md` and `sim/*.md` are not documents here: the site build copies them.
+- **The guard**: `test/verify-changed.test.js`, in `npm test`, fails when a file of the game or of its scenarios names
+  `blockchain/`, a file of its scenarios or a document to read.
+- **`lib/chain-scenarios.json`**: the chain scenarios' names, time limits and expected seconds left `run.mjs`, because
+  nearly every chain delivery tuned one of them, and a change of `run.mjs` runs everything. The file is checked when
+  read: it can name only `chain-*` scenarios.
+- **Compared with the last commit only**: a commit made without its gate is not seen by the next one.
+- **Measured**: a copy of the repository with `blockchain/src/box.js` and `NOTES.md` edited: 111 s, 6 scenarios. Of the
+  17 commits of `blockchain/`, 13 would have run only these; the other 4 also changed `package.json`, which runs
+  everything. `scripts/agent-times.mjs` is on the list (the maintainer's decision): it prints a report, nothing starts it.
+
+
 ## Tests split: pure and real (`npm test`, `npm run test:real`, `test/real/`; tooling)
 
 The maintainer's decision: the slow relay tests are split into the pure rules, in memory on simulated

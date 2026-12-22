@@ -6,7 +6,8 @@ helper: `test/real/`): each scenario plays a whole situation, records measuremen
 against stated thresholds. Before a commit all three run (CONTRIBUTING.md "Which tests to run").
 
 ```
-npm run verify                         # every scenario
+npm run verify                         # every scenario (before publishing: always this one)
+npm run verify -- --changed            # only the scenarios the uncommitted changes need (the gate before a commit, below)
 npm run verify -- --no-browser         # skip the Playwright scenarios (browser, site, helper, ai-world) and the browser parts of determinism, chain, chain-box, chain-money, chain-game, relay, cloud and one-world
 npm run verify -- --only combat,market # some scenarios
 npm run verify -- --only ai-world --engine chromium   # while iterating: helper, site, one-world and ai-world in one engine (about half the time; not a gate run, `summary.json` says `engine`)
@@ -14,6 +15,14 @@ npm run verify -- --out ./verify-out   # where screenshots and summary.json go
 npm run verify -- --list               # names and one-line descriptions
 npm run verify -- --jobs 1             # one scenario at a time, in the order above (default: 2 heavy ones at a time)
 ```
+
+`--changed` (`lib/changed.mjs`) reads the files changed since the last commit, new ones included. When all of
+them are of `blockchain/`, of its scenarios (`scenarios/chain-*`, `lib/chain-*`, `lib/box-probe*`) or documents
+(`*.md` at the root, `docs/`, `.claude/**/*.md`, this file, `cloud/README.md`), or `scripts/agent-times.mjs` (a report no scenario starts), it runs the `chain` scenarios and
+`determinism`: nothing of the game loads `blockchain/`, so the others cannot change (`test/verify-changed.test.js`
+fails if that stops being true). Any other file, nothing changed, or no answer from git: every scenario. It prints
+what it chose and why (`changed` in `summary.json`). A scenario of `blockchain/` is named `chain-*` and is listed,
+with its time limit and expected seconds, in `lib/chain-scenarios.json`, not in `run.mjs`.
 
 Each scenario runs in a process of its own (`run.mjs --child NAME`, in its own process group). `--jobs N`
 lets up to N **heavy** scenarios run at a time (default 2), the light ones (economy to market,
