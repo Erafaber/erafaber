@@ -11,8 +11,9 @@ import { rulesSummary } from './rules-scenario.js';
 import { faberSummary } from './faber-scenario.js';
 import { reviewSummary } from './review-scenario.js';
 import { upgradeSummary } from './upgrade-scenario.js';
+import { messagesSummary } from './messages-scenario.js';
 
-const OPS = { head: (m) => chainHead(ed25519, Node, m.blocks), judge: () => judgeSummary(ed25519), rules: () => rulesSummary(ed25519), faber: () => faberSummary(ed25519), review: () => reviewSummary(ed25519), upgrade: () => upgradeSummary(ed25519), signatures: () => signatureFailures(ed25519) };
+const OPS = { head: (m) => chainHead(ed25519, Node, m.blocks), judge: () => judgeSummary(ed25519), rules: () => rulesSummary(ed25519), faber: () => faberSummary(ed25519), review: () => reviewSummary(ed25519), upgrade: () => upgradeSummary(ed25519), messages: () => messagesSummary(ed25519), signatures: () => signatureFailures(ed25519) };
 
 serveJobs(async (m) => {
   const t0 = performance.now(), value = await OPS[m.op](m);

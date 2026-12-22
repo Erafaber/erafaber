@@ -1,0 +1,7 @@
+{
+ "height": 13,
+ "hash": "6feed1179d859947468499ad7d587c6e429fcdb127b3fe0040ed05f9baf95ed0",
+ "state": "bab868b7cfae8305ce133e179e3533d5fd489a6c744dedc14a9c9f23fdd32465",
+ "heads": "7b24a17ee20b642550adb44b8a3fb4765f215a05df65aa5ca6e4c79dbf85d038",
+ "note": "the head of messages-scenario.js, and the hash of the heads of the blocks the three nodes ran: the same in Node and Chromium"
+}

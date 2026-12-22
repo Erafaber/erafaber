@@ -10,6 +10,9 @@
 // to 140 characters and no tool output. A command run in the background shows only the time until
 // it was put there (the transcript does not hold its end): such commands are marked "(bg)".
 // "#N" before a slow command is its place among the agent's calls, to tell what ran before what.
+// Calls of one message overlap: "in tools" counts each second once, "by tool" adds up the calls of
+// each tool. A call's time starts when it was written, so in a batch of edits it includes the
+// writing of the ones after it: consecutive overlapping edits are one line, "xN".
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -71,6 +74,27 @@ const suiteOf = (cmd) => {
   return null;
 };
 
+// Seconds covered by at least one of the calls.
+const covered = (calls) => {
+  let s = 0, end = -Infinity;
+  for (const c of [...calls].sort((a, b) => a.at - b.at || a.n - b.n)) {
+    const to = c.at + c.s * 1000;
+    if (to > end) { s += (to - Math.max(c.at, end)) / 1000; end = to; }
+  }
+  return s;
+};
+const EDITS = new Set(['Edit', 'Write', 'NotebookEdit']);
+function lines(calls) {
+  const out = [];
+  for (const c of calls) {
+    const b = out[out.length - 1], to = c.at + c.s * 1000;
+    if (b && EDITS.has(b.tool) && EDITS.has(c.tool) && c.at < b.to && b.at < to) {
+      b.at = Math.min(b.at, c.at); b.to = Math.max(b.to, to); b.s = (b.to - b.at) / 1000; b.batch += 1;
+    } else out.push({ ...c, to, batch: 1 });
+  }
+  return out;
+}
+
 const agents = [];
 for (const f of fs.readdirSync(dir).filter((n) => /^agent-.*\.jsonl$/.test(n)).sort()) {
   const id = f.slice(6, -6);
@@ -109,11 +133,11 @@ for (const f of fs.readdirSync(dir).filter((n) => /^agent-.*\.jsonl$/.test(n)).s
     suites[s] = suites[s] || { runs: 0, s: 0, bg: 0 };
     suites[s].runs += 1; suites[s].s += c.s; if (c.bg) suites[s].bg += 1;
   }
-  const toolS = calls.reduce((a, c) => a + c.s, 0);
+  const toolS = covered(calls);
   agents.push({
     id, label: labels.get(id) || '', wallS: (last - first) / 1000, toolS, calls: calls.length, byTool, suites,
-    slow: calls.filter((c) => c.s >= min).sort((a, b) => b.s - a.s).slice(0, top)
-      .map((c) => ({ s: Math.round(c.s), n: c.n, tool: c.tool, bg: c.bg, flag: flagOf(c), what: c.what.slice(0, 140) })),
+    slow: lines(calls).filter((c) => c.s >= min).sort((a, b) => b.s - a.s).slice(0, top)
+      .map((c) => ({ s: Math.round(c.s), n: c.n, tool: c.tool, batch: c.batch, bg: c.bg, flag: flagOf(c), what: c.what.slice(0, 140) })),
   });
 }
 agents.sort((a, b) => b.wallS - a.wallS);
@@ -131,7 +155,7 @@ for (const a of agents) {
     console.log(`  ${n}: ${v.runs} run(s), ${mm(v.s)}${v.bg ? ` (${v.bg} in the background, time not counted)` : ''}`);
     total[n] = total[n] || { runs: 0, s: 0 }; total[n].runs += v.runs; total[n].s += v.s;
   }
-  for (const c of a.slow) console.log(`  ${String(c.s).padStart(5)} s  #${String(c.n).padEnd(3)} ${c.tool}${c.bg ? ' (bg)' : ''}${c.flag ? ` [${c.flag}]` : ''}  ${c.what}`);
+  for (const c of a.slow) console.log(`  ${String(c.s).padStart(5)} s  #${String(c.n).padEnd(3)} ${c.tool}${c.batch > 1 ? ` x${c.batch}` : ''}${c.bg ? ' (bg)' : ''}${c.flag ? ` [${c.flag}]` : ''}  ${c.what}`);
   console.log('');
 }
 if (Object.keys(total).length) {

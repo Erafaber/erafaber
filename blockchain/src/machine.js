@@ -730,6 +730,32 @@ export function execute(p, input, fuel, memory, memoryBudget, w = null, fn = p.m
           if (mem > memoryBudget) { mem -= DECIMAL_MEM; throw new Stop(ENDING.outOfMemory, REASON.none, 'out of memory'); }
           R[base + a] = plus ? fadd(x, y) : fsub(x, y); break;
         }
+        // ---- Era version 5: the program's own name, a key that is there, messages between programs (state.js)
+        case 91: { // SELF
+          inWorld = true; w.fuel = fuel; w.mem = mem;
+          R[base + a] = w.selfNow();
+          fuel = w.fuel; mem = w.mem; inWorld = false; break;
+        }
+        case 92: { // EXISTS
+          inWorld = true; w.fuel = fuel; w.mem = mem;
+          R[base + a] = w.exists(R[base + b]);
+          fuel = w.fuel; mem = w.mem; inWorld = false; break;
+        }
+        case 93: { // SEND
+          inWorld = true; w.fuel = fuel; w.mem = mem;
+          R[base + a] = w.send(R[base + b], R[base + (c & 0xffff)], R[base + (c >> 16)]);
+          fuel = w.fuel; mem = w.mem; inWorld = false; break;
+        }
+        case 94: { // SENT
+          inWorld = true; w.fuel = fuel; w.mem = mem;
+          R[base + a] = w.sentNow(R[base + b]);
+          fuel = w.fuel; mem = w.mem; inWorld = false; break;
+        }
+        case 95: { // STAMP
+          inWorld = true; w.fuel = fuel; w.mem = mem;
+          R[base + a] = w.stampNow();
+          fuel = w.fuel; mem = w.mem; inWorld = false; break;
+        }
         default: throw new Error('box defect: an instruction the machine does not have');
       }
       pc += 4;

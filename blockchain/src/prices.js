@@ -194,3 +194,32 @@ export const PRICES_V4 = Object.freeze({
 const P4 = PRICES_V4;
 /** Extra fuel of finding a key of `length` characters in a record of n fields, in Era version 4. */
 export const lookupFuel4 = (n, length) => (bits(n) * (length + P4.lookupPad + (length > P4.lookupLong ? (length - P4.lookupLong) * P4.lookupLongMul : 0))) >> P4.lookupShift;
+
+/**
+ * The price list of Era version 5: every price of version 4, unchanged, and those of what only version 5 can do. The
+ * measurement behind each number: NOTES.md, "Blockchain: programs that meet by reading and by message".
+ *   self()          signer()'s price, for the characters of the name
+ *   exists(key)     read()'s price of a key that is not there, whatever it holds: no value is read
+ *   sent(n)         signer()'s price, for the characters of the program's name
+ *   stamp()         signer()'s price, for the characters of the sender's and the payer's names
+ *   send(name, value, carry)
+ *                   send + (characters of the name >> keyShift), the value as a write pays it (as a result written, and
+ *                   its characters once more: it is kept and hashed), consume()'s price for each thing carried, and
+ *                   what applying it may cost, before it is ever applied: applied * (call + the fuel the receiver's
+ *                   inbox asks), since a run of many messages that does not end ok is run again, each message alone
+ *   a message applied   deliver + its value as an input is read + resolving the entry's reach, all of it out of the
+ *                   fuel it brought; a run of messages pays `call` once
+ */
+export const PRICES_V5 = Object.freeze({
+  ...PRICES_V4,
+  version: 5,
+  send: 400, // the receiver resolved (programCall), and the chain's own work: the queue, four keys written and hashed, the block's record
+  applied: 2, // times a message may be applied: in a shared run, and alone when that one did not end ok
+  deliver: 30, // a message applied: its frame, its stamp, its allowances
+});
+
+const P5 = PRICES_V5;
+/** What a message pays for its applying when it is sent; `fuel`: what the receiver's inbox asks for one (0: it takes none). */
+export const applyFuel = (fuel) => (fuel === 0 ? 0 : P5.applied * (P5.call + fuel));
+/** The fixed part of send(name, ...): a name of `length` characters. */
+export const sendFuel = (length) => P5.send + (length >> P5.keyShift);

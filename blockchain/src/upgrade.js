@@ -19,6 +19,12 @@
 // fuel at the bound says nothing) refuse with 352. The record keeps `checked`, the fuel of each version on each
 // case, and ~cases/<n> {cases, results}: what the deciders see (judge.js waitingFor, rules.js describe).
 //
+// On chain version 5 (programs that meet by reading and by message) a case is as closed: its store is both the
+// program's live keys and what the last block left, so it reads only its own state. What each version sends is
+// compared too, message by message (362). A case may carry `message`, {block, number, carry: {thing: amount}}: it is
+// then a message to the program's inbox entry, from the case's caller (a program), its payer the case's signer when it
+// carries something. The declared reach that must be the same is the entries' and the inbox too (353).
+//
 // A CHANGE OF THE VIEW ALONE (change "view"): the new version changes only how the program is drawn. The chain
 // compares the two compiled programs: the writing entries (main unless it is a view, every `entry fn`) and
 // every function they reach, by calls, directly or through others, must be the same functions (name, kind,
@@ -43,7 +49,8 @@ import { run, ENDING, LIMITS_V2, MemoryStore, Program } from './box.js';
 import { canon, parseCanon, isRecord, hasFields, sortStrings } from './canon.js';
 import { OP, WIDTH } from './opcodes.js';
 import { UPGRADE } from './limits.js';
-import { CHAIN_REASON as R, KEY, HIDDEN, SEED_OWNER, THING_OWNER, IN_FORCE, REPLACED, RETIRED, fullName } from './registry.js';
+import { CHAIN_REASON as R, KEY, HIDDEN, SEED_OWNER, THING_OWNER, IN_FORCE, REPLACED, RETIRED, fullName, besideOf } from './registry.js';
+import { declaredData } from './declare.js';
 
 export const SAME = 'same', VIEW = 'view';
 /** The names of the chain's own votes and of the currency: no proposal of any kind takes them (334). */
@@ -68,12 +75,18 @@ function nestsOver(x, left) {
 /**
  * '' when the cases are {entry, input, signer, caller, state} records of strings and a state record without null,
  * each value nesting at most LIMITS_V2.nesting lists and records (a box value's bound), else why not. The other
- * bounds are the check's (352); this one is the order's shape, so that a case nested deeper is in no block.
+ * bounds are the check's (352); this one is the order's shape, so that a case nested deeper is in no block. v5 (chain
+ * version 5): a case may carry `message` (the top).
  */
-export function casesShape(cases) {
+export function casesShape(cases, v5 = false) {
   if (!Array.isArray(cases) || cases.length < 1) return 'cases is a list of 1 or more {entry, input, signer, caller, state}';
+  const whole = (n) => typeof n === 'number' && n >= 0 && n % 1 === 0 && n <= 9007199254740991;
   for (const c of cases) {
-    if (!hasFields(c, ['caller', 'entry', 'input', 'signer', 'state'])) return 'a case is {entry, input, signer, caller, state}';
+    if (!hasFields(c, ['caller', 'entry', 'input', 'signer', 'state'], v5 ? ['message'] : [])) return 'a case is {entry, input, signer, caller, state}' + (v5 ? ' and perhaps message' : '');
+    if (c.message !== undefined) {
+      const m = c.message, things = hasFields(m, ['block', 'carry', 'number']) && isRecord(m.carry) ? Object.keys(m.carry) : null;
+      if (things === null || !whole(m.block) || !whole(m.number) || things.length > LIMITS_V2.allowances || !things.every((t) => t.length >= 1 && t.length <= LIMITS_V2.thing && whole(m.carry[t]))) return 'a case\'s message is {block, number, carry: {thing: amount}}';
+    }
     if (![c.entry, c.input, c.signer, c.caller].every((x) => typeof x === 'string')) return 'a case\'s entry, input (JSON text), signer and caller are strings';
     if (!isRecord(c.state)) return 'a case\'s state is a record of keys and values';
     for (const k of Object.keys(c.state)) {
@@ -85,12 +98,12 @@ export function casesShape(cases) {
 }
 
 /** '' when the change fields of a proposal (change, cases; and with a change no numbers or every) are right, else why not. */
-export function changeShape(o) {
+export function changeShape(o, v5 = false) {
   if (o.change === undefined) return o.cases === undefined ? '' : 'cases go with change: "same"';
   if (o.change !== SAME && o.change !== VIEW) return 'change is "same" (the same behaviour, with cases) or "view" (only how it is drawn)';
   if (o.numbers !== undefined || o.every !== undefined) return 'a new version marked same or view carries no numbers and no every: it keeps the version in force\'s';
   if (o.change === VIEW) return o.cases === undefined ? '' : 'a change of the view carries no cases';
-  return casesShape(o.cases);
+  return casesShape(o.cases, v5);
 }
 
 // ---------------------------------------------------------------- the compiled form
@@ -153,12 +166,13 @@ const sameEntries = (a, b) => { const pa = Program.parts(a), pb = Program.parts(
 
 // ---------------------------------------------------------------- the cases
 
-/** Is `key` inside the declared reach (read or write patterns), filled for `owner` and the case's input (its JSON text)? */
-export function inReach(reach, owner, inputText, key) {
+/** Is `key` inside the declared reach (read or write patterns), filled for `owner`, `self` (the name it runs as) and the case's input (its JSON text)? */
+export function inReach(reach, owner, inputText, key, self = null) {
   let input = null;
   try { input = JSON.parse(inputText); } catch { input = null; }
   const valueOf = (x) => {
     if (x.what === 'owner') return owner;
+    if (x.what === 'self') return self;
     return input !== null && typeof input === 'object' && !Array.isArray(input) && Object.prototype.hasOwnProperty.call(input, x.field) ? input[x.field] : null;
   };
   for (const list of [reach.parsedRead, reach.parsedWrite]) {
@@ -180,14 +194,24 @@ export function inReach(reach, owner, inputText, key) {
 function runCase(registry, program, v, c) {
   const store = new MemoryStore();
   for (const k of sortStrings(Object.keys(c.state))) store.put(k, canon(c.state[k]));
-  return run(program, c.input, {
+  const o = {
     version: program.version, fuel: UPGRADE.fuel, memory: LIMITS_V2.memory, store,
-    reach: v.reach, programs: registry.resolver(null, true), signer: c.signer, caller: c.caller, owner: v.owner,
+    reach: v.reach, programs: registry.last.resolver(null, true), signer: c.signer, caller: c.caller, owner: v.owner,
     name: v.as, entry: c.entry, hidden: HIDDEN, numbers: v.numbers,
-  });
+  };
+  if (!registry.meet) return run(program, c.input, o);
+  // chain version 5: `before` absent is the same closed store; no message was sent before the case
+  o.entries = v.entries; o.own = v.own;
+  if (c.message !== undefined) {
+    const carry = sortStrings(Object.keys(c.message.carry)).map((thing) => ({ amount: c.message.carry[thing], thing }));
+    o.deliver = [{ block: c.message.block, carry, from: c.caller, fuel: UPGRADE.fuel, number: c.message.number, payer: carry.length ? c.signer : null, value: c.input }];
+  }
+  return run(program, c.input, o);
 }
 
 const writesOf = (r) => canon(r.writes.map((w) => [w[0], w[1]]));
+/** What a case sent, as text ('' for nothing, and on an older chain). */
+const sentOf = (r) => (r.messages === undefined || r.messages.length === 0 ? '' : canon(r.messages));
 
 /**
  * The check of a same-behaviour proposal: every case on the version in force `v` ({program, reach, owner, as,
@@ -205,10 +229,11 @@ export function sameCheck(registry, v, newProgram, cases, oldSource) {
     const c = cases[i], keys = sortStrings(Object.keys(c.state));
     if (c.input.length > UPGRADE.input) return bound('the input of case ' + i + ' is longer than ' + UPGRADE.input, canon({ case: i }));
     if (keys.length > UPGRADE.keys) return bound('case ' + i + ' starts from more than ' + UPGRADE.keys + ' keys', canon({ case: i }));
+    if (c.message !== undefined && (v.inbox === null || v.inbox.entry !== c.entry)) return bound('case ' + i + ' is a message to an entry that is not the program\'s inbox', canon({ case: i }));
     for (const s of [c.signer, c.caller]) if (s.length < 1 || s.length > LIMITS_V2.target) return bound('the signer and the caller of case ' + i + ' are 1 to ' + LIMITS_V2.target + ' characters', canon({ case: i }));
     for (const k of keys) {
       if (canon(c.state[k]).length > UPGRADE.value) return bound('a value of case ' + i + ' is longer than ' + UPGRADE.value, canon({ case: i, key: k }));
-      if (k.length > LIMITS_V2.key || k.startsWith(HIDDEN) || !inReach(v.reach, v.owner, c.input, k)) {
+      if (k.length > LIMITS_V2.key || k.startsWith(HIDDEN) || !inReach(v.reach, v.owner, c.input, k, v.as)) {
         return refusal(R.caseOutside, fuel, canon({ case: i, key: k }), 'case ' + i + ' starts from a key outside the program\'s declared reach: ' + k.slice(0, 80));
       }
     }
@@ -219,13 +244,15 @@ export function sameCheck(registry, v, newProgram, cases, oldSource) {
     const c = cases[i], ro = runCase(registry, v.program, v, c), rn = runCase(registry, newProgram, v, c);
     fuel += 2 * UPGRADE.caseFuel + ro.fuel + rn.fuel;
     if (ro.ending === ENDING.outOfFuel || rn.ending === ENDING.outOfFuel) return bound('case ' + i + ' needs more than ' + UPGRADE.fuel + ' fuel on a version', canon({ case: i, differs: 'fuel' }));
-    const wo = writesOf(ro), wn = writesOf(rn);
-    if (ro.result.length + wo.length > UPGRADE.output || rn.result.length + wn.length > UPGRADE.output) return bound('the result and writes of case ' + i + ' are longer than ' + UPGRADE.output, canon({ case: i }));
-    const differs = ro.ending !== rn.ending || ro.reason !== rn.reason ? ['ending', R.differsEnding] : ro.result !== rn.result ? ['result', R.differsResult] : wo !== wn ? ['writes', R.differsWrites] : null;
+    const wo = writesOf(ro), wn = writesOf(rn), so = sentOf(ro), sn = sentOf(rn);
+    if (ro.result.length + wo.length + so.length > UPGRADE.output || rn.result.length + wn.length + sn.length > UPGRADE.output) return bound('the result and writes of case ' + i + ' are longer than ' + UPGRADE.output, canon({ case: i }));
+    const differs = ro.ending !== rn.ending || ro.reason !== rn.reason ? ['ending', R.differsEnding] : ro.result !== rn.result ? ['result', R.differsResult] : wo !== wn ? ['writes', R.differsWrites] : so !== sn ? ['messages', R.differsMessages] : null;
     if (differs !== null) return refusal(differs[1], fuel, canon({ case: i, differs: differs[0] }), 'case ' + i + ' differs in its ' + differs[0]);
     checked.push([ro.fuel, rn.fuel]);
     oldTotal += ro.fuel; newTotal += rn.fuel;
-    results.push({ ending: ro.ending, reason: ro.reason, result: ro.result, writes: ro.writes.map((w) => [w[0], w[1]]) });
+    const res = { ending: ro.ending, reason: ro.reason, result: ro.result, writes: ro.writes.map((w) => [w[0], w[1]]) };
+    if (so !== '') res.messages = ro.messages.map((m) => ({ carry: m.carry, to: m.to, value: m.value }));
+    results.push(res);
   }
   if (newTotal >= oldTotal) return refusal(R.notCheaper, fuel, canon({ fuel: [oldTotal, newTotal] }), 'the new version uses ' + newTotal + ' fuel over the cases, the version in force ' + oldTotal + ': not cheaper');
   return { fuel, checked, results };
@@ -233,15 +260,16 @@ export function sameCheck(registry, v, newProgram, cases, oldSource) {
 
 /**
  * The checks of a proposal of `owner`.<o.name> marked o.change, its reach `reach` (declared, canonical) and its
- * compiled `program`: {replaces (the id in force), st (its state), fuel, checked?, results?} or a refusal
- * {reason, fuel, result, text}. The caller checked before that the new id is new to the registry (307).
+ * compiled `program`, beside: its entries' reach and its inbox (registry.beside): {replaces (the id in force), st
+ * (its state), fuel, checked?, results?} or a refusal {reason, fuel, result, text}. The caller checked before that
+ * the new id is new to the registry (307).
  */
-export function upgradeCheck(registry, owner, o, reach, program) {
+export function upgradeCheck(registry, owner, o, reach, program, beside) {
   const named = registry.name(owner, o.name);
   const st = named === null ? null : registry.stateOf(owner, named.id);
   if (st === null || st.state !== IN_FORCE) return refusal(R.nothingInForce, UPGRADE.checkFuel);
   const rec = registry.record(owner, named.id);
-  if (canon({ read: rec.reach.read, write: rec.reach.write }) !== canon({ read: reach.read, write: reach.write })) return refusal(R.reachDiffers, UPGRADE.checkFuel);
+  if (canon({ read: rec.reach.read, write: rec.reach.write, ...besideOf(rec) }) !== canon({ read: reach.read, write: reach.write, ...declaredData(beside.entries, beside.inbox) })) return refusal(R.reachDiffers, UPGRADE.checkFuel);
   const v = registry.find(fullName(owner, o.name), null, 0, null);
   if (o.change === VIEW) {
     const fuel = UPGRADE.checkFuel + UPGRADE.sourceChar * (rec.source.length + o.source.length), why = viewOnly(v.program, program);
@@ -271,7 +299,7 @@ export function casesOf(state, n, rec) {
  */
 export function replacesOf(registry, owner, name, id) {
   const rec = registry.record(owner, id), ids = registry.ids(owner, name) || [], st = registry.stateOf(owner, id);
-  const r = { version: ids.indexOf(id) + 1, id, source: rec.source, reach: { read: rec.reach.read, write: rec.reach.write } };
+  const r = { version: ids.indexOf(id) + 1, id, source: rec.source, reach: { read: rec.reach.read, write: rec.reach.write }, ...besideOf(rec) };
   if (st !== null && st.base !== undefined) r.acts = { version: ids.indexOf(st.base) + 1, id: st.base, source: registry.record(owner, st.base).source };
   return r;
 }

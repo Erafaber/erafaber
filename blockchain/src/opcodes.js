@@ -69,6 +69,12 @@ export const OP = Object.freeze({
   FCMP: 88, // R[a] = fcmp(R[b], R[c]): -1, 0 or 1 of two decimals [m, k] (doubles.js)
   FADD: 89, // R[a] = fadd(R[b], R[c]): a new decimal, the sum rounded as IEEE 754 rounds it
   FSUB: 90, // R[a] = fsub(R[b], R[c]): a new decimal, max(0, R[b] - R[c]) rounded as IEEE 754 rounds it
+  // Era version 5 only (the compilers of versions 1 to 4 never make them)
+  SELF: 91, // R[a] = self(): the full name of the program running now (null when it has none)
+  EXISTS: 92, // R[a] = exists(R[b]): is the key there, whatever kind of value it holds
+  SEND: 93, // R[a] = send(R[b], R[c & 0xffff], R[c >> 16]): a message to a program; its number
+  SENT: 94, // R[a] = sent(R[b]): what became of the program's message of that number ({reason, state}, or null)
+  STAMP: 95, // R[a] = stamp(): the chain's stamp of the message being applied ({block, from, number, payer}, or null)
 });
 
 /** Elements or fields of a literal made by one instruction (MKLIST, MKREC, APPEND, MERGE). */

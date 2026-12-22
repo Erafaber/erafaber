@@ -4509,3 +4509,88 @@ Row 9 of `blockchain/CONTRACT.md`. Decisions (the README's "Regions" says how it
   - *equip* recomputes the unit's needs (its retaliation's reach is its weapon's range; those of the last tick kept) and
     its region's summary, as an order does: the next tick joins what it reaches (`game-regions.test.js`).
   - `route` gives a group of its regions their share (`min(cap, k × sh)`), not one region's.
+
+## Blockchain: programs that meet by reading and by message (`blockchain/src/messages.js`, `declare.js`, `state.js`, `box.js`, `machine.js`, `compile.js`, `chain.js`, `rules.js`, `node.js`, `registry.js`, `judge.js`, `upgrade.js`, `faber.js`, `limits.js`, `prices.js`, `blockchain/agent/prompt.js`; delivery `chain-messages`, 2026-12-22)
+
+Row 9a of `blockchain/CONTRACT.md`: Era version 5 and chain version 5. No live links, no groups, no game (rows 9b, 9c).
+
+- **Versions.** Chain 5 admits Era 5 only, seeds included (306). A new version of a program in force must be in it too, "same
+  behaviour" and view-only included: a chain of version 5 holds nothing older, so there is nothing to carry over. The box makes
+  a program of version 5 and one of an older version unable to call each other (211): the older one knows nothing of "as the last
+  block left it". Every price and limit of version 4 is unchanged; only `SELF`, `EXISTS`, `SEND`, `SENT`, `STAMP` and the
+  applying of a message are new (`PRICES_V5`, `LIMITS_V5`). A genesis of version 5 always names `messageFuel`, `ruleFuel` and `ruleShare`.
+- **One writer a key: `{self}/`.** Every write pattern begins with it (359), for programs of mine, things, rules and seeds, so the key
+  shows its owner and no list of owners is kept. `{self}` is the name the program runs as; a thing home only writes under
+  `home.<author>.<name>/`, so what it wrote does not become `thing.<name>`'s when it is approved. The one exception is `chain.faber`,
+  which writes `faber/free/*`: the chain's own code (`Purse`) creates and destroys free $FABER in the keys the program moves. A
+  program of mine may now read any key but `~` (303 is of the older chains): nothing in the store was ever secret.
+- **The last block's data.** `StateStore` keeps the values that the block's writes replaced; `before` is a whole store as the last block
+  left it, not the live one with a filter, so that a scan of another program's keys never passes, for free, over keys this block wrote.
+  A pure call runs whole on `before`, its callees and the versions they resolve to included, the caller's own keys too.
+- **A call that may write is refused: 219**, a fault, seen by `attempt`. `World.linked(name)` (`state.js`) returns false always: row 9b
+  answers there. The undo of the messages sent inside a failed `attempt` is built and tested by answering true in the test; no chain
+  reaches it before row 9b, since the one program that can send is the one at the top. Row 9b must say whose number a message
+  takes when a linked callee sends it (CONTRACT.md).
+- **The inbox has a fourth field, `fuel`.** The contract asked for the entry, the queue and the limit a sender. Without a stated most a
+  sender cannot know what it pays, and the chain cannot know what a waiting message may cost. At most 240,000, so that one message
+  always fits a block's `messageFuel`. Queue and limit a sender at most 65,536.
+- **The sender pays twice, at `send`**: 2 x (100 + the inbox's fuel), beside 400 and the value as a write. Once for the shared run,
+  once for the run of its own if the shared one fails. **So who sends a message that faults pays its own part of the wasted run
+  and no more, and the honest senders in that run have paid theirs before**: no debt, no charge to someone absent, no way to make
+  another pay. The price is that an honest message costs its sender twice the most it may use; charging the culprit for the whole run
+  would need its balance at a later block, and $FABER does not buy fuel.
+- **The bound.** A message is taken into a block only while `cost = 300 + half its record's characters + 2 x (100 + F)` still fits its
+  `messageFuel` (4,000,000; the block is 16M of orders, 4M of rules, 4M of messages, each apart, so none starves another). What is
+  counted is what was used, and the first two parts for each message. The characters count because the chain reads the whole record
+  whatever fuel it brought: without them 432 messages of 64,000 characters sent to an inbox of fuel 1 took 510 ms and counted 184,140
+  units (170 to 200 times the ordinary time a unit; now under 3, `messages-price.test.js`). The box refuses a value whose
+  characters alone pass the message's fuel without reading it. **A message that does not fit is not read**: its record's length is
+  known, and the fuel it brought is in its key (`~msg/<receiver>/<block>/<sender>/<number>/<fuel>`), not in the record. While it was in
+  the record, a turn read the first message it could not take and counted nothing for it: 7,619 turns of a small message with one of
+  128,000 characters behind it took 6.6 s, against 78 ms with another small one behind it, for the same counted fuel. So a genesis's least `messageFuel` is 559,860: the longest record
+  (158,720 characters) at the most fuel; with less, such a message would wait for ever. Applying spends at most what the message
+  brought, alone or among others, each message paying its own resolve of the reach: so a message that passes in a shared run passes alone, and the reverse. Measured on the worst case of the test: 10,963,860
+  units of work against 15,618,032 paid.
+- **Turns.** The programs with waiting messages are served by name, from after the one served last; a turn is a sixteenth of
+  `messageFuel`, or one message. A long queue delays another program by a turn, not by its length.
+- **Runs** of at most 4,096 messages and 262,144 characters of their records (an input holds 1,048,576). A run that does not end ok has written
+  nothing; its messages run again one by one.
+- **Admission at the block's end**, by the inbox declared then: the first message of each sender before the second of any. When a queue
+  has not room for all, the senders go in the order of `hash(state digest after the block's orders, receiver, sender)`. By name, as it
+  was first built, an owner whose key sorts first took every place of a popular program's queue with 70 programs, at every block. The
+  state's digest, not the last block's hash: it is the same whatever the order of the block's orders (the populations' test), and a
+  sender does not know it when it signs, so an owner of many programs cannot send from the winning ones alone. It is asked only when a
+  queue overflows. What stays open: a chance for each program that sends, and the block's author, who can try several sets of orders.
+- **What a sender learns: it asks.** `sent(n)` gives `{state, reason}` as the last block left it. A notice delivered as a message could
+  loop (a notice of a lost notice) and be used to flood a third program; a question cannot. The chain keeps the last 4,096 fates
+  of a program, and every waiting one and what happens to it later; an applied message leaves no key; before that, "unknown". Goods asked
+  for do not vanish in silence: the buyer keeps `n` and acts when it reads the state (`message-programs.js` BUYER).
+- **`sent` and `stamp` always give a record.** `sent(n) == null` would fault when it is not null (205: a record compared), the very gap
+  `exists` closes; so "unknown" is a state and `stamp().from` is null outside a message.
+- **Who is who while a message is applied**: `caller()` and `stamp().from` the sending program, `signer()` null: a signature of an
+  earlier block authorises nothing now. `stamp().payer` is who signed the order that allowed what the message carries, null when
+  it carries nothing. An order may call the inbox entry directly; then `stamp().from` is null, which a receiver checks.
+- **Carrying.** `send(name, value, {thing: amount})` takes the amount from what the signer allowed that receiver (215 when it is more). An
+  allowance to one program is not carried to another: that would widen what the signer wrote. What the receiver does not consume, and
+  all a refused or lost message carried, vanishes: an allowance is a permission, so nothing has to be given back. For the same reason
+  what is carried to any program but `chain.faber` pays nobody, applied or not, and cannot be handed on (215): both guides say so.
+- **$FABER**: `FABER_V5` (`faberSeed(5)`), its `transfer` for the signer's own order, its inbox `pay` for a program's payment: moved
+  from the payer, at most what is carried. `call("chain.faber:transfer")` from a program, the way of the older chains, is 219.
+- **A home-only thing** sends, as `home.<author>.<name>`, and receives none: a message to `thing.<name>` would otherwise reach what no jury approved.
+- **Entries' reach** (`entries`) is inside the program's, pattern by pattern (360). The id covers entries and inbox only when declared, by
+  one canonical text; the agent shows both to the judge. A version marked `change` keeps them (353): a change of either is an
+  ordinary proposal. A "same behaviour" case may be a message (`message: {block, number, carry}`), and the messages each version sends
+  are compared (362).
+- **Measured fuel**, beside the study's figures (names as short as the study's): a read 50 (91), a pure call 223 (376), a message
+  sent 463 (515) and the prepaid 2 x (100 + F) apart, applying one of many in a shared run 220 (204). With names of a real key (64 digits)
+  applying the same message is about 411: the reach and the key are longer.
+- **The flood** (400 messages a block for 10 blocks, limit 4, queue 64) raises the receiver's work 1.036 times for a receiver with a
+  short name, as in the study (bound 1.06). **For a program of mine it was 1.073, over the bound**: the 4 messages a block
+  that are admitted cost about 190 more each, for the 64 digits in its keys, against the same work of its own. The test holds the
+  study's case only; the increase is what 4 admitted messages a sender cost, whatever the flood's size.
+- **Prices**: the worst new case of the box is 1.6 times the ordinary unit (a scan across the two stores); what the chain does for a
+  message outside the box 2.48 (sent), 2.23 (applied) and 4.06 (refused); the factor is 10.
+- **Tests that play older scenarios on chain 5** (`upgrade5.test.js`) change the orders, not the scenarios (`Bench.adapt`); its chain has a
+  name whose draws fit the scenario's checks, as the original's do.
+- `LANGUAGE.md` and `CHAIN.md` keep their bounds of 120 and 130 lines with longer lines (172 and 160 characters): the bounds count lines, so
+  in characters LANGUAGE.md is a quarter longer than it was and CHAIN.md a seventh.

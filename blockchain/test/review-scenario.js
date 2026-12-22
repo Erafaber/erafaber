@@ -34,7 +34,7 @@
 //   the middle of R1) takes the blocks after: each reaches the same head, balances, supply and records.
 // Plain ES module, the same in Node and in a browser.
 //
-//   const r = await reviewScenario(crypto)   {head, blocks, checks, heads, bench, texts, at}
+//   const r = await reviewScenario(crypto)   (or on a bench of its own: upgrade5.test.js)   {head, blocks, checks, heads, bench, texts, at}
 
 import { Node, MemoryStorage } from '../src/node.js';
 import { CHAIN_REASON as R } from '../src/chain.js';
@@ -79,8 +79,8 @@ export async function reviewSummary(crypto) {
   return { height: r.head.height, hash: r.head.hash, state: r.head.state, heads: hash(r.heads.join('\n')), checks: r.checks.length, failed: r.checks.filter((c) => !c.ok).map((c) => c.what) };
 }
 
-export async function reviewScenario(crypto) {
-  const B = await faberBench(crypto, { name: REVIEW_CHAIN, seed: 'erafaber-review-author', people: PEOPLE });
+export async function reviewScenario(crypto, bench = null) {
+  const B = bench || await faberBench(crypto, { name: REVIEW_CHAIN, seed: 'erafaber-review-author', people: PEOPLE });
   const P = (i) => B.p(i), pub = (i) => B.pub(i), a = B.a;
   const people = B.keys.people;
   const index = (k) => people.findIndex((p) => p.pub === k);

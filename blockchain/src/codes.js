@@ -92,6 +92,7 @@ export const REASON_V2 = Object.freeze({
   hiddenKey: 216, // a read, write, delete or scan of a key the host keeps for itself (options.hidden: on the chain, its records under ~)
   retired: 217, // a call of a version that the host's table says is retired (on the chain: replaced and not kept, or withdrawn by its owner)
   homeOnly: 218, // a call of a version that the host's table runs for another signer only (on the chain: a thing "home only", for its author)
+  noLink: 219, // Era version 5: a call that may write, of another program: refused (send it a message)
 });
 
 export const REASON_TEXT_V2 = Object.freeze({
@@ -112,4 +113,5 @@ export const REASON_TEXT_V2 = Object.freeze({
   216: 'a key the host keeps for itself: no program reaches it',
   217: 'that version is retired',
   218: 'that version is in force for its author only (home only)',
+  219: 'a call that may write is refused between two programs: send a message',
 });

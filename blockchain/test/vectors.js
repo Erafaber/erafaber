@@ -11,6 +11,7 @@
 //     every runner (Node, a worker, the chain-box scenario) passes them on unchanged.
 //   storeAfter (version 2): the store's content after the run, as a record; the digest covers
 //     the keys written and deleted with their value bytes
+//   messages (version 5): what the run sent, when it sent something
 //   ending, reason: the numeric codes; fuel: the fuel used; result: the exact result text
 //   digest: the box's digest of the run (version, codes, fuel, result bytes)
 // A batch vector runs one program on many inputs: {id, batch: true, source, inputs: [text...],
@@ -23,7 +24,7 @@
 
 import { sha256 } from '../src/box.js';
 
-export const VECTOR_FILES = ['samples.json', 'attacks.json', 'faults.json', 'language.json', 'state.json', 'paths.json', 'era4.json'];
+export const VECTOR_FILES = ['samples.json', 'attacks.json', 'faults.json', 'language.json', 'state.json', 'paths.json', 'era4.json', 'era5.json'];
 
 /** Runs a sweep vector (or its definition with `sweep: [from, to]`) on every budget: {count, counts, last, digest}. */
 export async function sweepRuns(v, source, runOne) {
@@ -71,6 +72,7 @@ export function observed(r, v = {}) {
   if (r.result.length > RESULT_INLINE) { o.resultLength = r.result.length; o.resultSha256 = sha256(r.result); } else o.result = r.result;
   o.digest = r.digest;
   if (r.writes !== undefined) o.storeAfter = storeAfter(v, r);
+  if (r.messages !== undefined && r.messages.length) o.messages = r.messages; // Era version 5: what it sent
   return o;
 }
 
@@ -81,6 +83,7 @@ export function differences(v, o) {
     if (v[k] === undefined && o[k] === undefined) continue;
     if (v[k] !== o[k]) out.push(k + ': expected ' + short(v[k]) + ', got ' + short(o[k]));
   }
+  if (JSON.stringify(v.messages) !== JSON.stringify(o.messages)) out.push('messages: expected ' + short(v.messages) + ', got ' + short(o.messages));
   if (storeText(v.storeAfter) !== storeText(o.storeAfter)) out.push('storeAfter: expected ' + short(v.storeAfter) + ', got ' + short(o.storeAfter));
   return out;
 }

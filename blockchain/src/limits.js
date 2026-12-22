@@ -139,3 +139,32 @@ export const UPGRADE = Object.freeze({
   checkFuel: 1000, // either check: the version in force read and its record compared
   sourceChar: 4, // a character of the version in force's source (compiled again) and, for a view, of the new one's (compared)
 });
+
+/**
+ * The limits of Era version 5: every limit of version 4, unchanged, and those of what a program sends another
+ * (send(name, value, carry)). Version 1 to 4 programs keep theirs.
+ */
+export const LIMITS_V5 = Object.freeze({
+  ...LIMITS_V4,
+  version: 5,
+  message: 65536, // characters of a message's value, in its canonical text (a value kept in the store)
+  deliver: 4096, // messages one run applies
+});
+
+/**
+ * The chain's numbers for messages between programs (messages.js; chain version 5, blockchain/CONTRACT.md row 9a). A
+ * change of any of them is a new version of the chain.
+ */
+export const MESSAGES = Object.freeze({
+  fuel: 4000000, // the fuel of a block set aside for applying messages (a genesis may name another: messageFuel)
+  most: 240000, // the most fuel an inbox may ask for one message: eight of them, each run twice, fit in `fuel`
+  share: 16, // one program's messages take at most 1/share of a block's fuel for messages (or one message) before the next program's turn
+  each: 300, // what the chain's own work for one message counts in that fuel, whatever applying it uses: its keys taken out;
+  // beside it, half its record's characters, as an input is read (messages.js ownOf)
+  record: 2 * LIMITS_V5.message + LIMITS_V5.allowances * (6 * LIMITS_V5.thing + 64) + 2048, // characters of the longest record of a waiting message
+  queue: 65536, // the most messages an inbox may let wait
+  sender: 65536, // the most an inbox may take from one sender a block
+  run: LIMITS_V5.deliver, // messages of one run, at most
+  chars: 262144, // characters of the records of one run's messages: a quarter of the box's limit of an input
+  fates: 4096, // a program's last messages whose fate the chain can tell (sent(n)): older ones are forgotten
+});

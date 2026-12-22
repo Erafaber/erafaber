@@ -126,6 +126,7 @@ export class Bench {
     this.blocks = 0;
     this.draws = [];
     this.heads = [];
+    this.adapt = null; // a function of an order's fields: how a scenario of an earlier chain is played on a newer one (upgrade5.test.js)
   }
   static async create(crypto, keys = null) {
     keys = keys || await judgeKeys(crypto);
@@ -147,7 +148,7 @@ export class Bench {
   }
   /** Signs and submits; the queue's answer. */
   async offer(signer, fields) {
-    const o = await signOrder(signer, this.gh, await this.a.nextSeq(signer.pub), fields);
+    const o = await signOrder(signer, this.gh, await this.a.nextSeq(signer.pub), this.adapt === null ? fields : this.adapt(fields));
     return this.a.submit(o);
   }
   /** The next block: authored by the first node, checked by the others; they must agree. Its receipts' reasons. */

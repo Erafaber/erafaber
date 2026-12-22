@@ -332,3 +332,47 @@ export const REPRICED_IN_V4 = [
   'has(r, x): a key of 60,000 that the host keeps two-byte, against a one-byte key (version 2)',
   'r[x]: a key of 60,000 that the host keeps two-byte, against a one-byte key (version 2)',
 ];
+
+// ---------------------------------------------------------------- Era version 5: the program's own name, a key that is there, messages
+//
+// Each case is a program "a.p" with a store (its own keys) and `before` (every other key, as the last block left it).
+// What the chain does with a message outside the box (the queue, its keys written and hashed) is measured on a chain by
+// messages-price.test.js; here, what the box does.
+
+const V5_NAME = 'a.p', LONG_NAME = 'a.' + rep('n', 62);
+const V5_REACH = { read: ['*'], write: ['{self}/*'] };
+const v5case = ({ options = () => ({}), ...c }) => ({ version: 5, ...c, options: () => ({ name: V5_NAME, reach: V5_REACH, ...options() }) });
+const TAKER5 = 'fn main(x) { return 0; }', FREE_INBOX = { fuel: 0 };
+const taker = (inbox = FREE_INBOX) => ({ [LONG_NAME]: { era: 5, reach: V5_REACH, inbox, source: TAKER5 }, k: { era: 5, reach: V5_REACH, inbox, source: 'view fn v(x) { return x; } entry fn e(x) { return x; } fn main(x) { return 0; }' } });
+const manyThings = (n) => { const out = []; for (let i = 0; i < n; i++) out.push({ program: 'k', thing: 't' + (1000 + i), amount: 1000000 }); return out; };
+const letters = (n, value, extra = {}) => { const out = []; for (let i = 0; i < n; i++) out.push({ block: 1, carry: [], from: LONG_NAME, fuel: 100000, number: i + 1, payer: null, value, ...extra }); return out; };
+const twoStores = () => {
+  const store = {}, before = {};
+  for (let i = 0; i < 2000; i++) { store['a.p/' + (10000 + i)] = '1'; before['a.p/' + (10000 + i)] = '0'; before['a.o/' + (10000 + i)] = '1'; before['a.q/' + (10000 + i)] = '1'; }
+  return { store, before };
+};
+export const WORST_V5 = [
+  v5case({ of: 'SELF', id: 'self() of a name of 256 characters', source: loop('x = self();', 'let x = 0;'), options: () => ({ name: rep('n', 256) }) }),
+  v5case({ of: 'SELF', id: 'self() of a short name', source: loop('x = self();', 'let x = 0;') }),
+  v5case({ of: 'EXISTS', id: 'exists of a key of 1,024 characters that is not there', source: loop(`x = exists("${rep('k', 1024)}");`, 'let x = 0;') }),
+  v5case({ of: 'EXISTS', id: 'exists of a short key of another program', source: loop('x = exists("b");', 'let x = 0;'), options: () => ({ before: { b: '[1]' } }) }),
+  v5case({ of: 'READ', id: 'read of another program\'s key, as the last block left it', source: loop('x = read("b");', 'let x = 0;'), options: () => ({ before: { b: '1' } }) }),
+  v5case({ of: 'SCAN', id: 'scan across the program\'s own keys and the others\' (two stores), one key a time', source: loop('a = scan("a.", "a.o/11999", 1); a = scan("a.", "a.p/11999", 1);', 'let a = 0;'), options: twoStores }),
+  v5case({ of: 'SCAN', id: 'scan across the program\'s own keys and the others\' (two stores), 3,000 keys a time', source: loop('a = scan("a.", "a.o/11500", 3000);', 'let a = 0;'), options: twoStores }),
+  v5case({ of: 'SEND', id: 'send of a small value to a program that asks nothing to take it', source: loop('send("k", 1, null);'), options: () => ({ programs: taker() }) }),
+  v5case({ of: 'SEND', id: 'send to a long name', source: loop(`send("${LONG_NAME}", 1, null);`), options: () => ({ programs: taker() }) }),
+  v5case({ of: 'SEND', id: 'send to a name that no program has', source: loop('send("nobody", 1, null);') }),
+  v5case({ of: 'SEND', id: 'send of a text of 60,000 characters', source: loop('send("k", t, null);', `let t = "${rep('é', 60000)}";`), options: () => ({ programs: taker() }) }),
+  v5case({ of: 'SEND', id: 'send of a list of 20,000 integers', source: loop('send("k", l, null);', 'let l = list(20000, 7);'), options: () => ({ programs: taker() }) }),
+  v5case({ of: 'SEND', id: 'send that carries 16 things', source: loop('send("k", 1, c);', 'let c = {}; for i in range(1000, 1016) { c[join(["t", i], "")] = 1; }'), options: () => ({ programs: taker(), allowances: manyThings(16) }) }),
+  v5case({ of: 'SEND', id: 'a send that fails under attempt is undone, again and again', source: `fn s(x) { send("k", 1, null); fail("no"); } fn main(input) { let r = 0; while true { r = attempt("s", 1); } return r; }` }),
+  v5case({ of: 'SENT', id: 'sent(n) of a message the last blocks left', source: loop('x = sent(3);', 'let x = 0;'), options: () => ({ sent: { last: 6, known: 5, fate: { 3: { reason: 365, state: 'refused' } } } }) }),
+  v5case({ of: 'SENT', id: 'sent(n) of a program with a name of 256 characters', source: loop('x = sent(3);', 'let x = 0;'), options: () => ({ name: rep('n', 256), sent: { last: 6 } }) }),
+  v5case({ of: 'STAMP', id: 'stamp() while a message is applied', source: `entry fn take(x) { let s = 0; while true { s = stamp(); } return 0; } ${TAKER5}`, options: () => ({ entry: 'take', deliver: letters(1, '1', { fuel: 2000000 }) }) }),
+  v5case({ of: 'STAMP', id: 'stamp() of a sender and a payer of long names', source: `entry fn take(x) { let s = 0; while true { s = stamp(); } return 0; } ${TAKER5}`, options: () => ({ entry: 'take', deliver: letters(1, '1', { fuel: 2000000, from: rep('s', 256), payer: rep('p', 256) }) }) }),
+  v5case({ of: 'deliver', id: '4,096 messages of one integer applied in one run, each doing nothing', source: `entry fn take(x) { return 0; } ${TAKER5}`, options: () => ({ entry: 'take', deliver: letters(4096, '1', { fuel: 2000 }) }) }),
+  v5case({ of: 'deliver', id: '4,096 messages applied in one run by an entry whose reach has 32 patterns with {self}', source: `entry fn take(x) { return 0; } ${TAKER5}`, options: () => { const read = []; for (let i = 0; i < 32; i++) read.push('{self}/' + i + '/*'); return { reach: { read, write: ['{self}/*'] }, entry: 'take', deliver: letters(4096, '1', { fuel: 2000 }) }; } }),
+  v5case({ of: 'deliver', id: '16 messages of 60,000 characters applied in one run', source: `entry fn take(x) { return 0; } ${TAKER5}`, options: () => ({ entry: 'take', deliver: letters(16, JSON.stringify(rep('é', 60000)), { fuel: 600000 }) }) }),
+  v5case({ of: 'XCALL', id: 'a pure call of another program, again and again', source: loop('x = call("k:v", 1);', 'let x = 0;'), options: () => ({ programs: taker() }) }),
+  v5case({ of: 'XTRY', id: 'attempt of a call that may write, refused (219), again and again', source: loop('x = attempt("k:e", 1);', 'let x = 0;'), options: () => ({ programs: taker() }) }),
+];

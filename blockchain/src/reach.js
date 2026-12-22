@@ -40,9 +40,10 @@ const isNameChar = (c) => isNameStart(c) || (c >= 48 && c <= 57);
 
 /**
  * Reads one pattern: {parts, prefix} where parts are strings and placeholders
- * ({what: 'owner' | 'input', field}), or a string saying why it is not valid.
+ * ({what: 'owner' | 'self' | 'input', field}), or a string saying why it is not valid. {self}, the full name the
+ * program runs as, is of Era version 5: a declaration of an older version that holds it is refused as before.
  */
-function parsePattern(text) {
+function parsePattern(text, version) {
   if (typeof text !== 'string') return 'a pattern is a string';
   if (text.length > L.key + 1) return 'a pattern is longer than ' + (L.key + 1) + ' characters';
   const parts = [];
@@ -70,7 +71,7 @@ function parsePattern(text) {
       return 'a placeholder is a whole segment of the key (before the end or a /): ' + text;
     }
     const name = sliceText(text, i + 1, j);
-    if (name === 'owner') add(parts, freeze({ what: name, field: '' }));
+    if (name === 'owner' || (name === 'self' && version >= 5)) add(parts, freeze({ what: name, field: '' }));
     else if (startsWith(name, 'input.') && name.length > 6) {
       const field = sliceText(name, 6, name.length);
       for (let k = 0; k < field.length; k++) {
@@ -78,7 +79,7 @@ function parsePattern(text) {
         if (!(k === 0 ? isNameStart(d) : isNameChar(d))) return 'not a field name: {' + name + '}';
       }
       add(parts, freeze({ what: 'input', field }));
-    } else return 'not a placeholder: {' + name + '} (there are {owner} and {input.NAME})';
+    } else return 'not a placeholder: {' + name + '} (there are ' + (version >= 5 ? '{self}, ' : '') + '{owner} and {input.NAME})';
     i = j + 1; from = i;
   }
   if (from < n) add(parts, sliceText(text, from, n));
@@ -117,9 +118,10 @@ export { NOTHING as NO_REACH };
 
 /**
  * Checks a declaration ({read, write}, lists of patterns; absent or null: nothing) and makes it
- * canonical: {ok: true, reach} or {ok: false, text}.
+ * canonical: {ok: true, reach} or {ok: false, text}. version: the language version of its program
+ * ({self} is a placeholder from version 5 on).
  */
-export function declare(data) {
+export function declare(data, version = 2) {
   if (data instanceof Reach) return { ok: true, reach: data };
   if (data === undefined || data === null) return { ok: true, reach: NOTHING };
   if (typeof data !== 'object' || isArray(data)) return { ok: false, text: 'a declaration of reach is a record {read: [...], write: [...]}' };
@@ -133,15 +135,33 @@ export function declare(data) {
     if (l.length > L.reach) return { ok: false, text: which + ' has more than ' + L.reach + ' patterns' };
     const parsed = [], texts = [];
     for (let i = 0; i < l.length; i++) {
-      const p = parsePattern(l[i]);
+      const p = parsePattern(l[i], version);
       if (typeof p === 'string') return { ok: false, text: p };
       add(texts, l[i]);
     }
     const sorted = sortedUnique(texts);
-    for (let i = 0; i < sorted.length; i++) add(parsed, parsePattern(sorted[i]));
+    for (let i = 0; i < sorted.length; i++) add(parsed, parsePattern(sorted[i], version));
     add(lists, sorted); add(lists, parsed);
   }
   return { ok: true, reach: new Reach(lists[0], lists[2], lists[1], lists[3]) };
+}
+
+/** Is pattern `p` inside one of the patterns `list` as they are written (so whatever fills their placeholders)? */
+function inPatterns(p, list) {
+  for (let i = 0; i < list.length; i++) {
+    const q = list[i], n = q.length;
+    if (p === q || (n > 0 && charCodeAt(q, n - 1) === 42 && startsWith(p, sliceText(q, 0, n - 1)))) return true;
+  }
+  return false;
+}
+/**
+ * Era version 5: is the reach `inner` of one entry inside `outer`, its program's: every pattern it writes inside one
+ * the program writes, every pattern it reads inside one the program reads or writes? The pattern that is not, or null.
+ */
+export function notWithin(inner, outer) {
+  for (let i = 0; i < inner.write.length; i++) if (!inPatterns(inner.write[i], outer.write)) return inner.write[i];
+  for (let i = 0; i < inner.read.length; i++) if (!inPatterns(inner.read[i], outer.read) && !inPatterns(inner.read[i], outer.write)) return inner.read[i];
+  return null;
 }
 
 // ---------------------------------------------------------------- reach in force
@@ -201,9 +221,10 @@ const isParty = (v) => {
   return true;
 };
 
-/** The value of a placeholder: a string, or null. */
+/** The value of a placeholder: a string, or null (ctx.self: the full name the program runs as, Era version 5). */
 function valueOf(x, ctx) {
   if (x.what === 'owner') return ctx.owner;
+  if (x.what === 'self') return ctx.self;
   if (ctx.input instanceof Rec) { const at = find(ctx.input.k, x.field); return at >= 0 ? ctx.input.v[at] : null; }
   return null;
 }
@@ -272,7 +293,7 @@ export function resolveWork(reach, filled) {
 /**
  * The reach of a declaration in force for one run of the program: {read, write}, two KeySets
  * (read holds every key that may be read: the read patterns and the write patterns).
- * ctx: {owner, input}: the program's owner, the program's input value.
+ * ctx: {owner, self, input}: the program's owner, the name it runs as, the program's input value.
  */
 export function resolve(reach, ctx) {
   const rt = [], rp = [], wt = [], wp = [];

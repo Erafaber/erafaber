@@ -18,6 +18,9 @@
 //   begin(), commit(), rollback()           a journal around a block: rollback undoes every apply since begin
 //                                           (the journal keeps a key's value before the block once,
 //                                           however often the block writes it)
+//   keepPrevious()                          from now on, `previous`: the store as it was before the open journal (as the
+//                                           last block left it; with none open, as it is), kept whole beside this one:
+//                                           get and scan cost what they cost here whatever the block changed (chain version 5)
 //   open                                    is a journal open (a block being made or checked)?
 //   digest()                                the state digest, brought up to date
 //   pairs()                                 every [key, value] in key order (a snapshot)
@@ -48,6 +51,7 @@ export class StateStore {
   #dirtyList = [];
   #journal = null;
   #journaled = null; // the keys in the journal
+  #previous = null; // keepPrevious(): a MemoryStore
   /** Work done by digest() since this store was made: {leaves, buckets, nodes} hashed. */
   work = { leaves: 0, buckets: 0, nodes: 0 };
 
@@ -76,6 +80,7 @@ export class StateStore {
   #set(key, value) {
     const before = this.#store.get(key);
     if (before === (value === null ? undefined : value)) return;
+    if (this.#previous !== null && this.#journal === null && !this.#undoing) { if (value === null) this.#previous.delete(key); else this.#previous.put(key, value); }
     if (this.#journal !== null && !this.#journaled.has(key)) { this.#journaled.add(key); add(this.#journal, [key, before]); }
     const b = this.#bucket(key), ks = this.#keys[b], leaves = this.#leaves[b];
     if (value === null) {
@@ -101,12 +106,28 @@ export class StateStore {
 
   get open() { return this.#journal !== null; }
   begin() { if (this.#journal !== null) throw new Error('a journal is already open'); this.#journal = []; this.#journaled = new Set(); }
-  commit() { this.#journal = null; this.#journaled = null; }
+  commit() {
+    const j = this.#journal, p = this.#previous;
+    this.#journal = null; this.#journaled = null;
+    if (p === null || j === null) return;
+    for (let i = 0; i < j.length; i++) { const v = this.#store.get(j[i][0]); if (v === undefined) p.delete(j[i][0]); else p.put(j[i][0], v); }
+  }
+  #undoing = false; // a rollback: the previous store has none of what it undoes
   rollback() {
     const j = this.#journal;
     if (j === null) throw new Error('no journal is open');
-    this.#journal = null; this.#journaled = null;
+    this.#journal = null; this.#journaled = null; this.#undoing = true;
     for (let i = j.length - 1; i >= 0; i--) this.#set(j[i][0], j[i][1] === undefined ? null : j[i][1]);
+    this.#undoing = false;
+  }
+
+  /** The store as the last block left it (undefined when it is not kept): get and scan only. */
+  get previous() { return this.#previous === null ? undefined : this.#previous; }
+  keepPrevious() {
+    if (this.#journal !== null) throw new Error('a journal is open');
+    const p = new MemoryStore(), pairs = this.#store.pairs();
+    for (let i = 0; i < pairs.length; i++) p.put(pairs[i][0], pairs[i][1]);
+    this.#previous = p;
   }
 
   /** The state digest (see the top), hashing again only what changed since it was last asked. */

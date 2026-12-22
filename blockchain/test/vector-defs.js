@@ -538,3 +538,95 @@ export function era4Defs() {
     sweep('a key of 2,000 characters looked up, fuel() read around it', `fn main(input) { let a = fuel(); let b = has(input, "${LONG}"); let c = fuel(); let r = input; r["${LONG}"] = 2; return [a - c, b, fuel()]; }`, {}, null),
   ].map((d) => (d.sweep && d.id.includes('2,000') ? { ...d, input: J({ [LONG]: 1 }) } : d));
 }
+
+// ---------------------------------------------------------------- Era version 5 (row 9a): the program's own name, a key that is there, its own keys live and every other as the last block left them, messages
+
+/** The options of a version 5 run: the program is "a.p", its keys "a.p/..."; it may read any key. */
+const v5 = (extra = {}) => ({ version: 5, name: 'a.p', signer: 'ann', reach: { read: ['*'], write: ['{self}/*'] }, ...extra });
+/** A keeper, "b.keep": it takes messages of 300 fuel, answers a pure call from its own keys, and has an entry that may write. */
+const KEEP = { era: 5, reach: { read: ['*'], write: ['{self}/*'] }, inbox: { fuel: 300 }, source: `view fn price(x) { return read("b.keep/price"); }
+view fn seen(x) { return [self(), caller(), signer(), stamp(), read("a.p/n"), sent(1), scan("", null, 100)]; }
+view fn deep(x) { return call("c.far:who", x); }
+entry fn put(x) { write("b.keep/price", x); return x; }
+fn main(x) { return 0; }` };
+const FAR = { era: 5, reach: { read: ['*'] }, source: 'view fn who(x) { return [self(), caller(), read("a.p/n"), x]; } fn main(x) { return 0; }' };
+const msg = (value, number, extra = {}) => ({ block: 7, carry: [], from: 'b.keep', fuel: 1000, number, payer: null, value, ...extra });
+
+export function era5Defs() {
+  const main = (body) => `fn main(input) { ${body} }`;
+  const APPLY = `entry fn take(x) {
+  let k = join([self(), "/sum"], "");
+  let v = 0;
+  if exists(k) { v = read(k); }
+  if x == "bad" { fail("a bad one"); }
+  if x == "spin" { while true { } }
+  if x == "ask" { let s = stamp(); write(join([self(), "/stamp"], ""), [s.block, s.from, s.number, s.payer, caller(), signer(), allowance("gold")]); return 0; }
+  if x == "pay" { consume("gold", 3); return 0; }
+  if x == "back" { send(caller(), {echo: stamp().number}, null); return 0; }
+  write(k, v + x);
+  return "never written out";
+}
+fn main(x) { return stamp(); }`;
+  const deliver = (id, list, expect, reason, extra = {}) => ({ id: 'version 5: applying: ' + id, source: APPLY, budget: v5({ entry: 'take', deliver: list, programs: { 'b.keep': KEEP }, ...extra }), expect, reason });
+  const store = { 'a.p/n': '2', 'b.keep/price': '20', 'b.keep/new': '1', 'z/last': '9' }, before = { 'a.p/n': '1', 'a.p/old': '5', 'b.keep/price': '10', 'z/first': '8' };
+  const programs = { 'b.keep': KEEP, 'c.far': FAR };
+  return [
+    // the program's own name, and a key that is there
+    { id: 'version 5: self() is the name the program runs as', source: main('return self();'), budget: v5(), expect: 'ok' },
+    { id: 'version 5: self() is null when the host gives no name', source: main('return self();'), budget: { version: 5 }, expect: 'ok' },
+    { id: 'version 5: self() of a callee is its own', source: main('return call("c.far:who", 7);'), budget: v5({ programs }), expect: 'ok' },
+    { id: 'version 5: exists of a key that holds a list, a record, an integer, and of none', source: main('return [exists("l"), exists("r"), exists("i"), exists("none")];'), budget: v5({ store: { l: '[1]', r: '{"a":1}', i: '0' } }), expect: 'ok' },
+    { id: 'version 5: exists sees what the run wrote and deleted', source: main('let k = join([self(), "/a"], ""); let a = exists(k); write(k, [1]); let b = exists(k); delete(k); return [a, b, exists(k)];'), budget: v5(), expect: 'ok' },
+    { id: 'version 5: exists outside the reach is a fault (209)', source: main('return exists("x");'), budget: v5({ reach: { read: ['y'] } }), expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'version 5: exists of a number is a fault (205)', source: main('return exists(1);'), budget: v5(), expect: 'fault', reason: REASON.wrongKind },
+    ...['self()', 'exists("a")', 'send("b.keep", 1, null)', 'sent(1)', 'stamp()'].map((c) => ({ id: `version 4 has no ${c.split('(')[0]} (106)`, source: main(`return ${c};`), budget: { version: 4 }, expect: 'refused', reason: REASON.unknownName })),
+    { id: 'version 5 keeps the programs of version 4 (the same result and fuel, its own digest)', source: 'fn main(input) { let l = [3, 1, 2]; return [sort(l), join(["a", 1], "-"), fuel() > 0, fadd([4503599627370496, 52], [4503599627370496, 52])]; }', budget: { version: 5 }, expect: 'ok' },
+    // one writer a key
+    { id: 'version 5: a write under the program\'s own name', source: main('write("a.p/x", 1); return 0;'), budget: v5(), expect: 'ok' },
+    { id: 'version 5: a write under another name is a fault whatever the reach says (209)', source: main('write("b.keep/price", 1); return 0;'), budget: v5({ reach: { write: ['*'] } }), expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'version 5: a delete of a key that begins with another name that begins with its own (209)', source: main('delete("a.pp/x"); return 0;'), budget: v5({ reach: { write: ['*'] } }), expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'version 5: {self} in a reach is the name the program runs as', source: main('return read("a.p/n");'), budget: v5({ reach: { read: ['{self}/n'] }, store }), expect: 'ok' },
+    { id: 'version 4 has no placeholder {self} (114)', source: main('return 0;'), budget: { version: 4, reach: { read: ['{self}/n'] } }, expect: 'refused', reason: REASON_V2.reachInvalid },
+    { id: 'version 5: the reach of an entry, narrower than the program\'s (209)', source: 'entry fn e(x) { write("a.p/b", 1); return 0; } fn main(x) { write("a.p/b", 1); return 0; }', budget: v5({ entry: 'e', entries: { e: { write: ['{self}/a'] } } }), expect: 'fault', reason: REASON_V2.outsideReach },
+    { id: 'version 5: the entry beside it keeps the program\'s reach', source: 'entry fn e(x) { write("a.p/b", 1); return 0; } fn main(x) { write("a.p/b", 1); return 0; }', budget: v5({ entries: { e: { write: ['{self}/a'] } } }), expect: 'ok' },
+    // its own keys live, every other as the last block left them
+    { id: 'version 5: its own keys as they are now, another\'s as the last block left them', source: main('return [read("a.p/n"), read("a.p/old"), read("b.keep/price"), read("b.keep/new"), read("z/first"), read("z/last"), exists("b.keep/new"), exists("z/first")];'), budget: v5({ store, before }), expect: 'ok' },
+    { id: 'version 5: a scan across both', source: main('write("a.p/m", 1); delete("a.p/n"); return [scan("", null, 100), scan("a", null, 100), scan("a.p/", null, 100), scan("b", null, 100), scan("", "a.p/m", 2), scan("", "a.p", 1), scan("", null, 2)];'), budget: v5({ store, before }), expect: 'ok' },
+    { id: 'version 5: a scan across both, the host\'s own keys between', source: main('return [scan("", null, 100), scan("", "~", 3)];'), budget: v5({ hidden: '~', store: { ...store, '~h': '1' }, before: { ...before, '~h': '1', '~~i': '1', '\u007f': '2' } }), expect: 'ok' },
+    { id: 'version 5: a pure call runs whole on what the last block left, the caller\'s own keys too', source: main('write("a.p/n", 3); return [read("a.p/n"), call("b.keep:price", 0), call("b.keep:seen", 0), call("b.keep:deep", 4)];'), budget: v5({ store, before, programs }), expect: 'ok' },
+    { id: 'version 5: path() reads another program\'s tiles as the last block left them', source: main('return path({key: "g/", cols: 8, rows: 8, tile: 8, per: 8, bits: 5}, {from: [1, 1], to: [15, 9], unit: 2, win: [0, 0, 7, 7], max: 64, line: true}).found;'), budget: v5({ store: { 'g/0': '[34636833,34636833,34636833,34636833,34636833,34636833,34636833,34636833]' }, before: {} }), expect: 'ok' },
+    // a call that may write
+    { id: 'version 5: a call that may write, of another program, is a fault of its own (219)', source: main('return call("b.keep:put", 1);'), budget: v5({ programs }), expect: 'fault', reason: REASON_V2.noLink },
+    { id: 'version 5: attempt() sees it, and a message goes instead', source: main('let r = attempt("b.keep:put", 1); if not r.ok and r.reason == 219 { return send("b.keep", 1, null); } return null;'), budget: v5({ programs }), expect: 'ok' },
+    { id: 'version 5: from a reading entry such a call is refused as before (210)', source: 'view fn v(x) { return call("b.keep:put", 1); } fn main(x) { return 0; }', budget: v5({ entry: 'v', programs }), expect: 'fault', reason: REASON_V2.readOnly },
+    { id: 'version 5 does not call a program of version 4 (211)', source: main('return call("old", 1);'), budget: v5({ programs: { old: { era: 4, source: 'view fn main(x) { return x; }' } } }), expect: 'fault', reason: REASON_V2.noProgram },
+    { id: 'version 4 does not call a program of version 5 (211)', source: main('return attempt("c.far:who", 1);'), budget: { version: 4, programs }, expect: 'ok' },
+    // sending
+    { id: 'version 5: messages are numbered from the last one sent before', source: main('return [send("b.keep", {a: [1, 2]}, null), send("c.far", "x", null), send("a.p", 0, null), send("nobody", 0, null)];'), budget: v5({ programs, sent: { last: 41 } }), expect: 'ok' },
+    { id: 'version 5: a run that faults sends nothing', source: main('send("b.keep", 1, null); fail("no");'), budget: v5({ programs }), expect: 'fault', reason: REASON_V2.failed },
+    { id: 'version 5: a reading entry cannot send (112)', source: 'fn s() { return send("b.keep", 1, null); } view fn v(x) { return s(); } fn main(x) { return 0; }', budget: v5(), expect: 'refused', reason: REASON_V2.viewWrites },
+    { id: 'version 5: send where a write is asked of a version and an entry (211)', source: main('return send("b.keep:put", 1, null);'), budget: v5({ programs }), expect: 'fault', reason: REASON_V2.noProgram },
+    { id: 'version 5: send to a name with a version (211)', source: main('return send("b.keep@1", 1, null);'), budget: v5({ programs }), expect: 'fault', reason: REASON_V2.noProgram },
+    { id: 'version 5: send to a number (205)', source: main('return send(1, 1, null);'), budget: v5(), expect: 'fault', reason: REASON.wrongKind },
+    { id: 'version 5: a message longer than 65,536 characters (207)', source: main('return send("b.keep", list(20000, 1000), null);'), budget: v5({ programs }), expect: 'fault', reason: REASON.resultTooLarge },
+    { id: 'version 5: a message carries a part of what the signer allowed its receiver', source: main('let a = allowance("gold"); return [a, send("b.keep", 1, {gold: 4, "a b": 0}), send("b.keep", 2, {gold: 6})];'), budget: v5({ programs, allowances: [{ program: 'b.keep', thing: 'gold', amount: 10 }, { program: 'a.p', thing: 'gold', amount: 2 }] }), expect: 'ok' },
+    { id: 'version 5: a message cannot carry more than is left (215)', source: main('send("b.keep", 1, {gold: 6}); return send("b.keep", 2, {gold: 5});'), budget: v5({ programs, allowances: [{ program: 'b.keep', thing: 'gold', amount: 10 }] }), expect: 'fault', reason: REASON_V2.beyondAllowance },
+    { id: 'version 5: what was allowed to another program is not carried (215)', source: main('return send("b.keep", 1, {gold: 1});'), budget: v5({ programs, allowances: [{ program: 'a.p', thing: 'gold', amount: 10 }] }), expect: 'fault', reason: REASON_V2.beyondAllowance },
+    { id: 'version 5: an amount below 0 is a fault (208)', source: main('return send("b.keep", 1, {gold: 0 - 1});'), budget: v5({ programs, allowances: [{ program: 'b.keep', thing: 'gold', amount: 10 }] }), expect: 'fault', reason: REASON.badArgument },
+    { id: 'version 5: sent(n): sent now, waiting, refused, lost, applied, never sent', source: main('let n = send("b.keep", 1, null); return [n, sent(n), sent(6), sent(1), sent(2), sent(3), sent(9), sent(0)];'), budget: v5({ programs, sent: { last: 6, known: 5, fate: { 1: { reason: 365, state: 'refused' }, 2: { reason: 214, state: 'lost' }, 3: { reason: 0, state: 'applied' } } } }), expect: 'ok' },
+    { id: 'version 5: stamp() when no message is applied says so', source: APPLY, budget: v5(), expect: 'ok' },
+    // applying
+    deliver('three messages in one run', [msg('1', 1), msg('2', 2), msg('30', 3)], 'ok'),
+    deliver('none', [], 'ok'),
+    deliver('the stamp, the sender as caller, no signer, what it carries', [msg('"ask"', 12, { carry: [{ amount: 9, thing: 'gold' }], payer: 'ann' })], 'ok'),
+    deliver('one that faults ends the run, nothing kept', [msg('1', 1), msg('"bad"', 2), msg('3', 3)], 'fault', REASON_V2.failed),
+    deliver('one that spins stops at the fuel it brought', [msg('1', 1), msg('"spin"', 2), msg('3', 3)], 'out of fuel'),
+    deliver('one that brought too little for its value', [msg('1', 1, { fuel: 20 })], 'out of fuel'),
+    deliver('consume within what it carries', [msg('"pay"', 1, { carry: [{ amount: 3, thing: 'gold' }], payer: 'ann' })], 'ok'),
+    deliver('consume beyond what it carries, though the one before carried enough (215)', [msg('1', 1, { carry: [{ amount: 9, thing: 'gold' }], payer: 'ann' }), msg('"pay"', 2, { carry: [{ amount: 2, thing: 'gold' }], payer: 'ann' })], 'fault', REASON_V2.beyondAllowance),
+    deliver('a message answered by a message', [msg('"back"', 5, { fuel: 3000 }), msg('4', 6)], 'ok'),
+    deliver('a value that is not Era (213)', [msg('{', 1)], 'fault', REASON_V2.storeValue),
+    deliver('a message without a sender is no message (116)', [{ block: 1, carry: [], fuel: 10, number: 1, payer: null, value: '1' }], 'refused', REASON_V2.contextInvalid),
+    { id: 'version 5: applying needs an entry that may write (116)', source: 'view fn take(x) { return x; } fn main(x) { return 0; }', budget: v5({ entry: 'take', deliver: [msg('1', 1)] }), expect: 'refused', reason: REASON_V2.contextInvalid },
+  ];
+}

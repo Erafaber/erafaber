@@ -134,7 +134,12 @@ family only: Firefox left the chain's tests and measurements.
 
 The study of a World organized by programs (`study/programs/`; the maintainer's decisions, `study/programs/DECISIONS.md`,
 2026-12-22) replaced the region of one land by the program and the group of programs joined by live links
-(`CONTRACT.md`, "The World in groups of programs"; its rows 9a to 9c). None of it is built.
+(`CONTRACT.md`, "The World in groups of programs"; its rows 9a to 9c). Row 9a is built: **chain version 5** runs programs of
+**Era version 5** only. Each program writes only keys under its own full name, sees every other program's as the last block
+left them, and changes another only by a message, which the chain stamps with its sender, keeps in the state and has the
+receiver's inbox apply in the next block; the sender pays, a bad message loses only itself, and a block's work on messages
+has a bound of its own (`src/messages.js`; `NOTES.md`, "Blockchain: programs that meet by reading and by message"). Live links
+and groups (row 9b) and the game's programs on it (row 9c) are not built.
 
 ## The box (`src/`)
 
@@ -143,11 +148,12 @@ The study of a World organized by programs (`study/programs/`; the maintainer's 
 | `box.js` | the box: `compile(source, version)`, `run(program or source, inputText, options)`, `digestOf`, `digestOf2`, `tableOf` (the options are at its top) |
 | `box-worker.js` | the box in a worker of its own, for a page (the message protocol is at its top) |
 | `limits.js` | the chain's fixed limits: source, nesting, depth, fuel, memory, input, result; version 2: keys, kept values, strings, reach, names; version 3: a grid's and a search window's cells, the values passed, the smoothing, the costs |
-| `prices.js` | the price lists of versions 1 to 4 (fuel and memory; version 4's long-key lookup), and the factor of the price test |
+| `prices.js` | the price lists of versions 1 to 5 (fuel and memory; version 4's long-key lookup; version 5's messages), and the factor of the price test |
 | `doubles.js` | Era version 4's decimals `fcmp`, `fadd`, `fsub`: [m, k] = m / 2^k, IEEE 754's rounding in integers only, a new list each |
 | `paths.js` | Era version 3's `path(grid, ask)`: the grid read from the store, A* in a window with the game's heap, the straight line first, smoothing, the answer; its buffers kept between calls, their memory charged once a run |
 | `codes.js` | the six endings and the reason codes (`REASON_V2`: those version 2 adds) |
 | `compile.js`, `opcodes.js`, `machine.js` | the compiler and the register machine (calls between programs are frames of its own stack) |
+| `declare.js` | what a program of chain version 5 declares beside its source: one writer a key (`{self}/`), the reach of an entry, the inbox |
 | `store.js` | the store's interface (get, put, delete, scan), `MemoryStore`, and the overlay that holds a run's writes |
 | `reach.js` | declarations of reach: checked, canonical text and digest, filled for a run (a callee acts within its own) |
 | `state.js` | what a version 2 run has beside its registers: the store, the reach in force, the frames of calls, the signer and the caller, the signer's allowances, text and sort |
@@ -166,6 +172,7 @@ The study of a World organized by programs (`study/programs/`; the maintainer's 
 | `validator.js` | `runValidator(node, signer, judge)`: the vote `judge(proposal)` returns, sent once for each proposal waiting for this validator (the only place an AI is plugged in); a judge that fails stops nothing; `voteFields`, `ballotFields`: a judge's vote or ballot checked before it is signed |
 | `chain.js` | the chain's constants (`CHAIN`: the block's fuel, an order's price, its allowances, its versions), the genesis and its seed programs (version 2: its day, its charter and, when it names them, the fuel of a block, of its rules and of a rule's share; `chainParams`: the lengths of time in blocks and the fuel), orders and their signatures, running an order into its receipt, blocks and their hash |
 | `registry.js` | the registry of programs in the state: ids, names, installs, things (`thing.<name>`: in force, home only, retired), versions kept or retired (a replaced version is retired unless the install keeps it; a retire order retires a kept one), what a program of mine may reach (its owner's keys only; the chain's own keys under `~` no program reaches), the seed programs of the genesis (owned by `chain`), the chain's reason codes |
+| `messages.js` | messages between programs (chain version 5): admitted at a block's end, waiting in the state, applied at the next block's start in runs of bounded size, their fates (`sent(n)`), the bounds (its header says all of it) |
 | `state-store.js` | the state: one store with a digest kept up as keys change (buckets and a tree of SHA-256), and a journal that undoes a refused block |
 | `crypto.js` | participants: Ed25519 through WebCrypto behind one interface (fixed test keys from a seed); SHA-256 |
 | `edwards.js` | the chain's own rules for Ed25519 keys and signatures (canonical points, no small order, S below L, keys of the prime group), in BigInt, so every engine accepts the same signatures |
@@ -266,6 +273,7 @@ node blockchain/test/rules-record.mjs       # records the head of the scenario o
 node blockchain/test/faber-record.mjs       # records the head of the scenario of $FABER (faber-head.json), the same way
 node blockchain/test/review-record.mjs      # records the head of the scenario of review (review-head.json), the same way
 node blockchain/test/upgrade-record.mjs     # records the head of the scenario of improving what exists (upgrade-head.json), the same way
+node blockchain/test/messages-record.mjs    # records the head of the scenario of messages (messages-head.json), the same way
 node blockchain/game/record.mjs             # records the game's situations into test/game/ (a fixture there is never rewritten; --check)
 node blockchain/game/numbers.mjs --check    # game/numbers.json is what the game (sim/) gives now
 npm run chain:measure                       # the game's tick in Node and Chromium: the tables of game/MEASURE.md (~8 min; --fuel: fuel alone, no times, ~2 min; --quick: Node only)
@@ -284,6 +292,16 @@ run at most its own count and the count at most the share, with every land order
 far away during the recorded battles, on the chain's default share, at 10 ticks a block and on a share that cannot hold a
 whole tick (every run ends ok and carries the tick on), and a share too small for a world refused at setup; the genesis's
 fuel parameters and their defaults; the move order as an event (`game/move.era`).
+
+The proof of programs that meet by reading and by message (delivery `chain-messages`, chain version 5) is in six files, on the
+programs of `message-programs.js`: `messages.test.js` (the recorded scenario of `messages-scenario.js` on three nodes, a node
+from a snapshot with messages waiting and one that replays every block, its head in `messages-head.json`; the bounds, fates and
+payments), `messages-attacks.test.js` (a bad message a block loses only itself, a flood, more characters than an input holds,
+a forged sender, one sword and two buyers, a limit price), `messages-population.test.js` (100 programs, seeds 1 to 3: one state
+digest whatever the order of the orders in each block), `messages-price.test.js` (what the chain does for a message, at the
+factor 10; the fuel of a read, a pure call and a message), `era5.test.js` (the language and what a declaration may hold; its
+vectors are `vectors/era5.json`) and `upgrade5.test.js` (review, the cut, planted proposals, both kinds of change, the id and
+the agent on chain version 5).
 
 The proof of improving what exists (delivery `chain-upgrades`) is `test/upgrade.test.js`: the recorded scenario of
 `upgrade-scenario.js` on three nodes of a chain with $FABER and a second seed (`chain.board`), the invariant after every

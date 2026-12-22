@@ -113,6 +113,70 @@ export const FABER_REACH = Object.freeze({ read: ['faber/*'], write: ['faber/fre
 /** The seed program of the currency, as a genesis lists it. */
 export const FABER = seed('faber', FABER_SOURCE, FABER_REACH);
 export const FABER_ID = programId(FABER.era, FABER.reach, FABER.source);
+/**
+ * The currency's seed on a chain of version 5, where no program calls another's writing entry (blockchain/CONTRACT.md
+ * row 9a): a participant's own order transfers, and a program that is to be paid sends chain.faber a message that carries
+ * what the order's signer allowed (send("chain.faber", {to, amount}, {"$FABER": amount})). The same rules otherwise.
+ */
+export const FABER_V5_SOURCE = `// chain.faber: $FABER, the currency of the chain (blockchain/src/faber.js), a seed program of the genesis,
+// the same for every chain of version 5 that has it. Its rules, for a judge:
+// F1. A participant (a public key, 64 lowercase hex digits) holds whole amounts, each a key absent when 0:
+//     faber/free/<key> (free), faber/locked/<key> (the starting amount, until freed), faber/deposit/<key>
+//     (its deposit), faber/dlocked/<key> (the deposit's part that came from the locked amount),
+//     faber/out/<key> (the part of the deposit asked back) and faber/due/<key> (the block it is paid at).
+// F2. This program writes free amounts only (its reach), and only to move them from a participant to a participant:
+//     (a) transfer, a participant's own order: from caller(); (b) pay, a message of a program: from the payer the
+//     chain stamps on it, the signer of the order it was sent in, at most the "$FABER" it carries, which the chain
+//     took from that order's allowance. What leaves one free amount enters another: nothing is made or destroyed.
+// F3. The chain alone, by its own code that no program and no order reaches, creates the starting amount
+//     (locked) and the reward of a valid vote (free), destroys the price of a proposal (free), puts amounts
+//     in deposit, pays a withdrawal back and frees a starting amount.
+fn amount(k) {
+  let v = read(k);
+  if v == null { return 0; }
+  return v;
+}
+fn at(kind, p) { return join(["faber/", kind, "/", p], ""); }
+fn isKey(p) {
+  if len(p) != 64 { return false; }
+  for i in range(0, 64) {
+    let c = slice(p, i, i + 1);
+    if not ((compare(c, "0") >= 0 and compare(c, "9") <= 0) or (compare(c, "a") >= 0 and compare(c, "f") <= 0)) { return false; }
+  }
+  return true;
+}
+view fn balance(x) {
+  let p = x.holder;
+  return {free: amount(at("free", p)), locked: amount(at("locked", p)), deposit: amount(at("deposit", p)), depositLocked: amount(at("dlocked", p)), withdrawing: amount(at("out", p)), due: amount(at("due", p))};
+}
+view fn main(x) { return balance(x); }
+fn move(from, to, n) {
+  if n < 1 { fail("move 1 or more"); }
+  if not isKey(to) { fail("$FABER goes to a participant: 64 lowercase hex digits"); }
+  let kf = at("free", from);
+  let have = amount(kf);
+  if have < n { fail("not enough free $FABER (locked and deposited $FABER never move)"); }
+  if have == n { delete(kf); } else { write(kf, have - n); }
+  let kt = at("free", to);
+  let got = amount(kt) + n;
+  write(kt, got);
+  return {from: amount(kf), to: got};
+}
+entry fn transfer(x) { return move(caller(), x.to, x.amount); }
+entry fn pay(x) {
+  let s = stamp();
+  if s.from == null { fail("pay is what a program asks by message: a participant transfers"); }
+  if s.payer == null { fail("the message carries no $FABER"); }
+  consume("$FABER", x.amount);
+  return move(s.payer, x.to, x.amount);
+}
+`;
+/** What its inbox asks: a payment (measured: NOTES.md) with room; every program may send as many as the chain takes. */
+export const FABER_INBOX = Object.freeze({ entry: 'pay', fuel: 4000, queue: 65536, sender: 65536 });
+/** The seed program of the currency on a chain of version 5. */
+export const FABER_V5 = seed('faber', FABER_V5_SOURCE, FABER_REACH, 5, { inbox: FABER_INBOX });
+/** The currency's seed for a chain of `version`. */
+export const faberSeed = (version) => (version >= 5 ? FABER_V5 : FABER);
 /** Its full name, and the thing an allowance to it names. */
 export const FABER_NAME = 'chain.faber', FABER_THING = '$FABER';
 
@@ -155,7 +219,7 @@ export function amountsShape(a) {
   return a.ceiling >= a.deposit ? '' : 'the ceiling of a deposit\'s weight is at least the smallest deposit';
 }
 
-const sameSeed = (s) => s.era === FABER.era && s.source === FABER.source && canon(s.reach) === canon(FABER.reach);
+const sameSeed = (s, version) => canon(s) === canon(faberSeed(version));
 
 /**
  * Could a declared reach, for a program of owner `owner`, write a key of the currency (faber/...)? A
@@ -183,7 +247,8 @@ export function faberShape(g) {
   const f = seeds.find((s) => s !== null && typeof s === 'object' && s.name === 'faber');
   if (f === undefined) return '';
   if (g.chain < 2) return 'the seed faber (the currency) needs chain version 2';
-  if (!sameSeed(f)) return 'the seed faber is the currency: FABER of blockchain/src/faber.js';
+  if (!sameSeed(f, g.chain)) return 'the seed faber is the currency: ' + (g.chain >= 5 ? 'FABER_V5' : 'FABER') + ' of blockchain/src/faber.js';
+  if (g.chain >= 5) return ''; // every other seed writes its own keys only (registry.js seedsShape)
   for (const s of seeds) if (s !== f && writesCurrency(s.reach, 'chain')) return 'the seed ' + s.name + ' could write the currency\'s keys (faber/)';
   return '';
 }

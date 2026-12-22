@@ -26,6 +26,7 @@
 //   ~seq/<participant>     the last sequence number of the participant's orders (chain.js)
 //   ~inv/<owner>/<name>    (a chain with $FABER) the inventor: the author of the proposal that first put the name in
 //                          force for everyone ("chain" for a seed), never changed by a later version
+//   ~msg/ ~queue/ ~sent/ ~out/ ~msgat   (chain version 5) the messages between programs: messages.js
 // A rule's or seed's version a change of the view replaced (upgrade.js) is "replaced" and called by nothing (217), so
 // that a review of the view version can put it back in force.
 // Every record is small but the program's own, and an install or a call reads and writes the same
@@ -33,13 +34,15 @@
 // costs (an install writes its own source once, and four keys of a few dozen characters).
 //
 // A program's id is SHA-256 of one canonical text of its language version, its source and its
-// declared reach (programId). A participant names their programs with their own names ([A-Za-z0-9_-],
+// declared reach (programId), and on chain version 5 of its entries' reach and its inbox when it declares them
+// (declare.js). A participant names their programs with their own names ([A-Za-z0-9_-],
 // 1 to 64 characters); on the chain, and in a call between programs, a program is
 // "<owner>.<name>": the owner's public key, a dot, the name (the box's names of calls have no `/`).
 
 import { compile, declareReach, ENDING, LIMITS_V2, REASON_V2 } from './box.js';
 import { canon, parseCanon } from './canon.js';
 import { hash, isParticipant, isHash } from './crypto.js';
+import { SELF, writesOwn, declareShape, entriesAndInbox, declaredData } from './declare.js';
 
 /** The sizes of program; only "mine" is installed by an order in this version of the chain ("rule": the seed programs). */
 export const SIZES = Object.freeze(['mine', 'thing', 'rule']);
@@ -49,8 +52,13 @@ export const ERAS = Object.freeze([2]);
 export const ERAS_V3 = Object.freeze([2, 3]);
 /** The language versions a chain of version 4 runs: versions 2 and 3 and Era version 4 (fuel(), the decimals, the long-key price). */
 export const ERAS_V4 = Object.freeze([2, 3, 4]);
+/**
+ * The language version a chain of version 5 runs: Era version 5 alone, seeds included (a new program is written in the
+ * newest version only: the maintainer, 2026-12-22), so that every program of the chain meets the others in one way.
+ */
+export const ERAS_V5 = Object.freeze([5]);
 /** The language versions a chain of `version` runs. */
-export const erasOf = (version) => (version >= 4 ? ERAS_V4 : version >= 3 ? ERAS_V3 : ERAS);
+export const erasOf = (version) => (version >= 5 ? ERAS_V5 : version >= 4 ? ERAS_V4 : version >= 3 ? ERAS_V3 : ERAS);
 
 /** The reasons the chain adds to the box's (an ending refused, 5). */
 export const CHAIN_REASON = Object.freeze({
@@ -117,6 +125,18 @@ export const CHAIN_REASON = Object.freeze({
   nothingInForce: 356, // a change of a name with no version in force for everyone (unknown, home only, retired)
   caseOutside: 357, // a case starts from a key outside the program's declared reach, or a key of the chain's (~)
   tooFewJurors: 358, // a change with fewer than two eligible validators besides its author: it needs a jury
+  // programs that meet by reading and by message (declare.js, messages.js; chain version 5)
+  writesOthers: 359, // a declared write reach that is not under the program's own name ({self}/)
+  entryReach: 360, // the reach of an entry: no such entry, or not inside the program's
+  badInbox: 361, // an inbox: no such entry, one that only reads, or a number outside the chain's bounds
+  differsMessages: 362, // a case of a same-behaviour proposal sends other messages
+  noInbox: 363, // a message to a program that takes none, or that is not there
+  pastSender: 364, // a message past what its receiver takes from one sender a block
+  queueFull: 365, // a message past the most that wait for its receiver
+  lostFuel: 366, // a message whose applying needed more fuel than it brought
+  lostMemory: 367, // ... more memory than a run has
+  lostDeep: 368, // ... more frames than a run has
+  inboxGone: 369, // a waiting message whose receiver takes none any more
 });
 /** The prefix of the chain's own keys (the registry, the sequence numbers): no program reaches them. */
 export const HIDDEN = '~';
@@ -179,6 +199,17 @@ export const CHAIN_REASON_TEXT = Object.freeze({
   356: 'no version of that name is in force for everyone to be replaced',
   357: 'a case starts only from keys inside the program\'s declared reach, none of the chain\'s (~)',
   358: 'fewer than two eligible validators besides the author: a new version marked same or view needs a jury',
+  359: 'a program writes only its own keys: every pattern of its write reach begins with {self}/',
+  360: 'the reach of an entry names an entry of the program and lies inside the program\'s',
+  361: 'an inbox is an entry that may write, and its fuel, queue and sender within the chain\'s bounds',
+  362: 'same behaviour: a case sends other messages on the new version',
+  363: 'the program a message was sent to takes no messages, or is not there',
+  364: 'the message is past what its receiver takes from one sender a block',
+  365: 'the queue of the message\'s receiver is full',
+  366: 'the message was lost: applying it needed more fuel than its receiver\'s inbox asks',
+  367: 'the message was lost: applying it ran out of memory',
+  368: 'the message was lost: applying it went too deep',
+  369: 'the message was lost: its receiver takes no messages any more',
 });
 
 export const KEY = Object.freeze({
@@ -213,8 +244,11 @@ export function parseName(full) {
   return isParticipant(owner) && isLocalName(name) ? { owner, name } : null;
 }
 
-/** The id of a program: SHA-256 of the canonical text of its language version, its declared reach and its source. */
-export const programId = (era, reach, source) => hash('erafaber-program:v1\n' + canon({ era, reach: { read: reach.read, write: reach.write }, source }));
+/**
+ * The id of a program: SHA-256 of the canonical text of its language version, its declared reach and its source; and,
+ * when it has them, the reach of its entries and its inbox (declare.js: {entries, inbox}).
+ */
+export const programId = (era, reach, source, { entries = null, inbox = null } = {}) => hash('erafaber-program:v1\n' + canon({ era, reach: { read: reach.read, write: reach.write }, source, ...declaredData(entries, inbox) }));
 
 /**
  * Does a declaration reach only what a program of mine may: every pattern under its owner's part,
@@ -245,30 +279,58 @@ export function namesHidden(reach) {
  * of one id (the same source and reach under two names would write one record). '' when they are,
  * else why not.
  */
+/** (Era version 5: and `entries` and `inbox`, declare.js; each writes only its own keys.) */
 export function seedsShape(seeds, eras = ERAS) {
   if (!Array.isArray(seeds)) return 'the seed programs are a list';
   const names = new Set(), ids = new Set();
   for (const s of seeds) {
-    if (s === null || typeof s !== 'object' || Object.keys(s).sort().join(',') !== 'era,name,reach,source') return 'a seed program is {era, name, reach, source}';
+    const v5 = s !== null && typeof s === 'object' && eras.includes(5);
+    if (s === null || typeof s !== 'object' || Object.keys(s).filter((k) => !v5 || (k !== 'entries' && k !== 'inbox')).sort().join(',') !== 'era,name,reach,source') return 'a seed program is {era, name, reach, source}' + (v5 ? ' and perhaps entries and inbox' : '');
     if (!eras.includes(s.era) || !isLocalName(s.name) || names.has(s.name) || typeof s.source !== 'string') return 'a seed program has a language version the chain runs, a name of its own and a source';
     names.add(s.name);
-    const d = declareReach(s.reach);
+    const d = declareReach(s.reach, s.era);
     if (!d.ok || d.reach.text !== canon({ read: s.reach.read, write: s.reach.write })) return 'a seed program\'s reach is valid and canonical {read, write}';
     if (namesHidden(d.reach)) return 'the seed program ' + s.name + ' names the chain\'s own keys (' + HIDDEN + ')';
-    if (!compile(s.source, s.era).ok) return 'the seed program ' + s.name + ' does not compile';
-    const id = programId(s.era, d.reach, s.source);
+    // one writer a key; chain.faber is the currency's own program and no other (faber.js faberShape)
+    if (v5 && s.name !== 'faber' && !writesOwn(d.reach)) return 'the seed program ' + s.name + ' could write keys that are not its own: every pattern it writes begins with ' + SELF;
+    const c = compile(s.source, s.era);
+    if (!c.ok) return 'the seed program ' + s.name + ' does not compile';
+    let more = {};
+    if (v5) {
+      const why = declareShape(s);
+      if (why) return 'the seed program ' + s.name + ': ' + why;
+      more = entriesAndInbox(s, d.reach, c.program, DECLARE_CODES);
+      if (more.reason !== undefined) return 'the seed program ' + s.name + ': ' + more.text;
+      const { era, name, reach, source, ...rest } = s;
+      if (canon(rest) !== canon(declaredData(more.entries, more.inbox))) return 'the seed program ' + s.name + ': the reach of its entries is canonical {read, write}';
+    }
+    const id = programId(s.era, d.reach, s.source, more);
     if (ids.has(id)) return 'the seed program ' + s.name + ' has the id of another seed (the same source and reach)';
     ids.add(id);
   }
   return '';
 }
 
-/** A seed program as the genesis holds it: its reach canonical. */
-export function seed(name, source, reach, era = 2) {
-  const d = declareReach(reach);
+/** A seed program as the genesis holds it: its reach canonical (more: {entries, inbox}, Era version 5: declare.js). */
+export function seed(name, source, reach, era = 2, more = {}) {
+  const d = declareReach(reach, era);
   if (!d.ok) throw new Error('the reach of the seed program ' + name + ': ' + d.text);
-  return Object.freeze({ era, name, reach: Object.freeze({ read: d.reach.read, write: d.reach.write }), source });
+  const s = { era, name, reach: Object.freeze({ read: d.reach.read, write: d.reach.write }), source };
+  if (more.entries || more.inbox) {
+    const why = declareShape(more), c = compile(source, era);
+    const x = why ? { text: why } : c.ok ? entriesAndInbox(more, d.reach, c.program, DECLARE_CODES) : { text: c.text };
+    if (x.text !== undefined) throw new Error('the seed program ' + name + ': ' + x.text);
+    Object.assign(s, declaredData(x.entries, x.inbox));
+  }
+  return Object.freeze(s);
 }
+/** The chain's reasons for the two declarations beside the reach (declare.js entriesAndInbox). */
+export const DECLARE_CODES = Object.freeze({ entries: CHAIN_REASON.entryReach, inbox: CHAIN_REASON.badInbox });
+
+/** What a program declares beside its reach, as a reader sees it: {entries?, inbox?} of a record of the registry or of a seed. */
+export const besideOf = (rec) => { const x = {}; if (rec.entries !== undefined) x.entries = rec.entries; if (rec.inbox !== undefined) x.inbox = rec.inbox; return x; };
+/** The id of a seed program (seedsShape or seed() made it canonical). */
+export const seedId = (s) => programId(s.era, s.reach, s.source, besideOf(s));
 
 /** The fuel of an install, its fixed part and its source (the work of compiling it). */
 export const installFuel = (base, perChar, source) => base + perChar * (typeof source === 'string' ? source.length : 0);
@@ -285,12 +347,26 @@ export const homeName = (author, name) => 'home.' + author + '.' + name;
 const refusedInstall = (reason) => ({ ending: ENDING.refused, reason, result: '', writes: [] });
 
 export class Registry {
-  /** state: the chain's store (get and scan); eras: the language versions the chain runs (erasOf its version). */
-  constructor(state, eras = ERAS) {
+  /**
+   * state: the chain's store (get and scan); eras: the language versions the chain runs (erasOf its version). faber: does
+   * the chain have $FABER (chain version 5: chain.faber's own keys are faber/).
+   */
+  constructor(state, eras = ERAS, { faber = false, compiled = new Map() } = {}) {
     this.state = state;
     this.eras = eras;
-    this.compiled = new Map(); // id -> {program, reach}
+    this.compiled = compiled; // id -> {program, reach, entries, inbox}
+    this.meet = eras.includes(5); // chain version 5: programs that meet by reading and by message
+    this.faber = faber;
+    // chain version 5: the registry as the last block left it, which a run finds every other program in (state-store.js previous)
+    this.last = this.meet && state.previous !== undefined ? new Registry(state.previous, eras, { faber, compiled }) : this;
   }
+
+  /**
+   * Chain version 5: the checks of a declaration (an install's, a proposal's) before its source is read, 0 or the
+   * reason; and after it was compiled, {entries, inbox} or {reason, text}. An older chain: nothing more is declared.
+   */
+  notOwn(reach) { return this.meet && !writesOwn(reach) ? CHAIN_REASON.writesOthers : 0; }
+  beside(o, reach, program) { return this.meet ? entriesAndInbox(o, reach, program, DECLARE_CODES) : { entries: null, inbox: null }; }
 
   #get(key) { const t = this.state.get(key); return t === undefined ? null : parseCanon(t); }
   /** A name's record {id, versions}, or null. */
@@ -322,8 +398,10 @@ export class Registry {
       const p = compile(rec.source, rec.era);
       if (!p.ok) throw new Error('chain defect: a program of the registry does not compile');
       let reach = rec.reach;
-      if (home !== null) reach = { read: reach.read.filter((x) => isMinePattern(x, home)), write: reach.write.filter((x) => isMinePattern(x, home)) };
-      c = { program: p.program, reach: declareReach(reach).reach };
+      // chain version 5: a thing home only writes its own keys, "home.<author>.<name>/...", as any program does
+      if (home !== null && !this.meet) reach = { read: reach.read.filter((x) => isMinePattern(x, home)), write: reach.write.filter((x) => isMinePattern(x, home)) };
+      c = { program: p.program, reach: declareReach(reach, rec.era).reach, entries: null, inbox: rec.inbox === undefined ? null : rec.inbox };
+      if (rec.entries !== undefined) { c.entries = {}; for (const k of Object.keys(rec.entries)) c.entries[k] = declareReach(rec.entries[k], rec.era).reach; }
       this.compiled.set(key, c);
     }
     return c;
@@ -365,7 +443,11 @@ export class Registry {
     if (n.owner !== THING_OWNER) {
       const s = acting ? this.stateOf(n.owner, at) : null;
       const c = this.ready(n.owner, s !== null && s.base !== undefined ? s.base : at);
-      return { owner: n.owner, name: n.name, as: full2, id: at, program: c.program, reach: c.reach };
+      const f = { owner: n.owner, name: n.name, as: full2, id: at, program: c.program, reach: c.reach, entries: c.entries, inbox: c.inbox };
+      // the one exception to "a key begins with its writer's name" (declare.js): the currency's keys, faber/..., which
+      // the chain's own code (faber.js Purse) writes too
+      if (this.meet && this.faber && n.owner === SEED_OWNER && n.name === 'faber') f.own = 'faber/';
+      return f;
     }
     if (st === null) st = this.stateOf(n.owner, at);
     // a thing a review retired stays the name's last version until another is approved: a call gets nothing
@@ -375,7 +457,7 @@ export class Registry {
     const c = this.ready(n.owner, acting && st.base !== undefined ? st.base : at, home);
     // a thing's {owner} is its full name, "thing.<name>" (its own keys, a participant's never); home
     // only, its author; and it runs as homeName(), never as "thing.<name>" (as: the name it runs as)
-    return { owner: home === null ? full2 : home, name: n.name, as: home === null ? full2 : homeName(home, n.name), id: at, program: c.program, reach: c.reach, numbers: canon(st.numbers) };
+    return { owner: home === null ? full2 : home, name: n.name, as: home === null ? full2 : homeName(home, n.name), id: at, program: c.program, reach: c.reach, entries: c.entries, inbox: home === null ? c.inbox : null, numbers: canon(st.numbers) };
   }
 
   /** The table calls between programs resolve through (box.js tableOf): the registry as it is now, for an order of `signer` (acting: see find). */
@@ -385,7 +467,7 @@ export class Registry {
         const f = this.find(name, null, version, signer, acting);
         if (f.reason === REASON_V2.retired) return { retired: true };
         if (f.reason === REASON_V2.homeOnly) return { home: true };
-        return f.reason !== undefined ? null : { program: f.program, reach: f.reach, owner: f.owner, numbers: f.numbers, as: f.as };
+        return f.reason !== undefined ? null : { program: f.program, reach: f.reach, owner: f.owner, numbers: f.numbers, as: f.as, entries: f.entries, own: f.own, inbox: f.inbox };
       },
     };
   }
@@ -401,7 +483,7 @@ export class Registry {
     if (ids === null) return null;
     return ids.map((id, i) => {
       const st = this.stateOf(n.owner, id), rec = this.record(n.owner, id);
-      const v = { version: i + 1, id, state: st.state, source: rec.source, reach: rec.reach };
+      const v = { version: i + 1, id, state: st.state, source: rec.source, reach: rec.reach, ...besideOf(rec) };
       if (n.owner === THING_OWNER) { v.author = st.author; v.numbers = st.numbers; }
       else if (st.author !== undefined) v.author = st.author; // a rule's proposer (a chain with $FABER; a seed's is "chain")
       if (st.every === true) v.every = true; // a rule of all that runs at every block
@@ -441,9 +523,9 @@ export class Registry {
   }
 
   /** The record of a thing's program, written by the first proposal of it and never again: its content only. */
-  thingRecordWrites(id, era, reach, source) {
+  thingRecordWrites(id, era, reach, source, { entries, inbox } = {}) {
     if (this.record(THING_OWNER, id) !== null) return [];
-    return [[KEY.program(THING_OWNER, id), canon({ era, owner: THING_OWNER, reach: { read: reach.read, write: reach.write }, size: 'thing', source })]];
+    return [[KEY.program(THING_OWNER, id), canon({ era, owner: THING_OWNER, reach: { read: reach.read, write: reach.write }, size: 'thing', source, ...declaredData(entries, inbox) })]];
   }
 
   /**
@@ -487,9 +569,9 @@ export class Registry {
   }
 
   /** The record of a rule's program, written by the first proposal of it and never again: its content only. */
-  ruleRecordWrites(id, era, reach, source) {
+  ruleRecordWrites(id, era, reach, source, { entries, inbox } = {}) {
     if (this.record(SEED_OWNER, id) !== null) return [];
-    return [[KEY.program(SEED_OWNER, id), canon({ era, owner: SEED_OWNER, reach: { read: reach.read, write: reach.write }, size: 'rule', source })]];
+    return [[KEY.program(SEED_OWNER, id), canon({ era, owner: SEED_OWNER, reach: { read: reach.read, write: reach.write }, size: 'rule', source, ...declaredData(entries, inbox) })]];
   }
 
   /**
@@ -530,14 +612,17 @@ export class Registry {
     if (o.size !== 'mine') return refusedInstall(CHAIN_REASON.sizeNotBuilt);
     if (!this.eras.includes(o.era)) return refusedInstall(CHAIN_REASON.eraUnknown);
     if (!isLocalName(o.name)) return refusedInstall(CHAIN_REASON.badName);
-    const d = declareReach(o.reach);
+    const d = declareReach(o.reach, o.era);
     if (!d.ok) return refusedInstall(REASON_V2.reachInvalid);
     if (namesHidden(d.reach)) return refusedInstall(REASON_V2.hiddenKey);
-    if (!isMine(d.reach, signer)) return refusedInstall(CHAIN_REASON.reachNotMine);
+    // chain version 5: its own keys are its name's, not its owner's, and it reads what every program may
+    if (this.meet ? this.notOwn(d.reach) !== 0 : !isMine(d.reach, signer)) return refusedInstall(this.meet ? CHAIN_REASON.writesOthers : CHAIN_REASON.reachNotMine);
     if (o.source.length > LIMITS_V2.source) return refusedInstall(REASON_V2.sourceTooLong);
     const c = compile(o.source, o.era);
     if (!c.ok) return refusedInstall(c.reason);
-    const id = programId(o.era, d.reach, o.source);
+    const beside = this.beside(o, d.reach, c.program);
+    if (beside.reason !== undefined) return refusedInstall(beside.reason);
+    const id = programId(o.era, d.reach, o.source, beside);
     const named = this.name(signer, o.name);
     if (named !== null && named.id === id) return refusedInstall(CHAIN_REASON.alreadyInstalled);
     const mine = this.stateOf(signer, id);
@@ -547,11 +632,11 @@ export class Registry {
     const writes = [];
     if (named !== null) writes.push([KEY.state(signer, named.id), canon({ name: o.name, state: o.keep === true ? REPLACED : RETIRED })]);
     // the program's own record is written once: installed again under its name later, only its state changes
-    if (mine === null) writes.push([KEY.program(signer, id), canon({ era: o.era, name: o.name, owner: signer, reach: { read: d.reach.read, write: d.reach.write }, size: 'mine', source: o.source })]);
+    if (mine === null) writes.push([KEY.program(signer, id), canon({ era: o.era, name: o.name, owner: signer, reach: { read: d.reach.read, write: d.reach.write }, size: 'mine', source: o.source, ...declaredData(beside.entries, beside.inbox) })]);
     writes.push([KEY.state(signer, id), canon({ name: o.name, state: IN_FORCE })]);
     writes.push([KEY.name(signer, o.name), canon({ id, versions })]);
     writes.push([KEY.version(signer, o.name, versions), canon(id)]);
-    if (!this.compiled.has(id)) this.compiled.set(id, { program: c.program, reach: d.reach });
+    if (!this.compiled.has(id)) this.compiled.set(id, { program: c.program, reach: d.reach, entries: beside.entries, inbox: beside.inbox });
     // the writes in key order, as the box hands a run's writes
     writes.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     return { ending: ENDING.ok, reason: 0, result: canon({ id, name: fullName(signer, o.name), version: versions }), writes };
@@ -583,9 +668,9 @@ export class Registry {
   seedWrites(seeds, faber = false) {
     const writes = [];
     for (const s of seeds) {
-      const d = declareReach(s.reach);
-      const id = programId(s.era, d.reach, s.source);
-      writes.push([KEY.program(SEED_OWNER, id), canon({ era: s.era, name: s.name, owner: SEED_OWNER, reach: { read: d.reach.read, write: d.reach.write }, size: 'rule', source: s.source })]);
+      const d = declareReach(s.reach, s.era), beside = besideOf(s);
+      const id = seedId(s);
+      writes.push([KEY.program(SEED_OWNER, id), canon({ era: s.era, name: s.name, owner: SEED_OWNER, reach: { read: d.reach.read, write: d.reach.write }, size: 'rule', source: s.source, ...beside })]);
       writes.push([KEY.state(SEED_OWNER, id), canon(faber ? { author: SEED_OWNER, name: s.name, state: IN_FORCE } : { name: s.name, state: IN_FORCE })]);
       if (faber) writes.push([KEY.inventor(SEED_OWNER, s.name), canon(SEED_OWNER)]);
       writes.push([KEY.name(SEED_OWNER, s.name), canon({ id, versions: 1 })]);

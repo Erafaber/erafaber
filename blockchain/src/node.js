@@ -84,6 +84,10 @@
 // source, reach} and, for same behaviour, `cases` with each version's results and fuel; ballots(pub) too for a rule's;
 //   await node.inventor(name)    who first put "<owner>.<name>" in force ("chain" for a seed), kept on a chain with
 //                                $FABER (null otherwise); versions(name) gives each version's author (its proposer)
+// Messages between programs (chain version 5, messages.js): a block holds `messages`, the record of those applied, lost
+// and refused, checked as `rules` is (refused with why "messages"). Reads, on the state at the head:
+//   await node.messages(name)    what waits for the program: {count, first: [{block, carry, from, fuel, number, payer, value}]}
+//   await node.sent(name, n)     what became of its message n: {reason, state: waiting | applied | refused | lost}, or null
 //
 // One thing at a time: submit, author, receive, view and saveSnapshot wait for one another (a
 // queue of the node), so none starts while another is between its awaits. A block goes into the
@@ -107,6 +111,7 @@ import {
 import { NoDraw, waitingFor, proposalOf, delegateOf, proposalsOf, seatsWaiting, seatEvents, JKEY } from './judge.js';
 import { blockStart, genesisWrites, activeFrom, actOf, ballotsFor, ballotOf, charterOf, everyOf, openOf } from './rules.js';
 import { balanceOf, supplyOf, amountsOf, cutsOf } from './faber.js';
+import { hostOf, admit, messagesRecord, waitingOf, fateOf } from './messages.js';
 
 /** What an order of a block is given of the block: its height, its draw (null: none) when it asks for it, the chain's params and the count of the active. */
 function drawContext(height, draw, params, active) {
@@ -160,11 +165,17 @@ export class Node {
     this.#crypto = o.crypto || ed25519;
     this.#signer = o.signer || null;
     this.#storage = o.storage || null;
-    this.#registry = new Registry(this.#state, this.#params.eras);
+    this.#registry = this.#newRegistry();
     // block 0: the seed programs of the genesis, owned by the chain (version 2: and its charter)
     this.#state.apply(this.#registry.seedWrites(o.genesis.seeds, this.#params.faber));
     if (this.#params.rules) this.#state.apply(genesisWrites(o.genesis));
     this.#head = { height: 0, hash: this.#genesisHash, state: this.#state.digest() };
+  }
+
+  /** The registry over the node's state; on chain version 5 the state also keeps the store as the last block left it. */
+  #newRegistry() {
+    if (this.#params.version >= 5) this.#state.keepPrevious();
+    return new Registry(this.#state, this.#params.eras, { faber: this.#params.faber });
   }
 
   static async create(o) { return new Node(SECRET, o); }
@@ -238,6 +249,8 @@ export class Node {
   balance(pub) { return this.#inTurn(() => (this.#params.faber ? balanceOf(this.#state, pub) : null)); }
   supply() { return this.#inTurn(() => (this.#params.faber ? supplyOf(this.#state) : null)); }
   amounts() { return this.#inTurn(() => (this.#params.faber ? amountsOf(this.#state) : null)); }
+  messages(program) { return this.#inTurn(() => waitingOf(this.#state, program)); }
+  sent(program, n) { return this.#inTurn(() => fateOf(this.#state, program, n)); }
   participation(pub) {
     return this.#inTurn(() => {
       const t = this.#seats.get(pub) || [0, 0, 0];
@@ -322,9 +335,13 @@ export class Node {
         state.apply(r.writes);
         orders.push(o); receipts.push(r.receipt); gone.add(q.hash);
         events.push(...seatEvents(o, r));
+        if (r.messages) start.mail.outbox.push(...r.messages);
         fuel += r.receipt.fuel;
       }
+      // version 5: the messages sent enter their receivers' queues, or are refused
+      const mail = P.version >= 5 ? messagesRecord(start.mail, admit(state, this.#registry, height, start.mail.outbox)) : undefined;
       b = { author: this.#signer.pub, fuel, height, orders, prev: this.#head.hash, receipts, state: state.digest() };
+      if (mail !== undefined) b.messages = mail;
       if (ctx.uses > 0) b.draw = draw;
       if (start !== null && start.ran.length) b.rules = start.ran;
       h = blockHash(b);
@@ -370,6 +387,7 @@ export class Node {
     const P = this.#params;
     if (b.fuel > P.orderFuel) return refuse('fuel', { text: 'more than the block\'s fuel', expected: P.orderFuel, got: b.fuel });
     if (b.rules !== undefined && !P.rules) return refuse('rules', { text: 'a block of chain version 1 runs no rules by themselves' });
+    if (b.messages !== undefined && P.version < 5) return refuse('messages', { text: 'programs send messages on chain version 5 only' });
     const hashes = [];
     for (let i = 0; i < b.orders.length; i++) {
       const why = orderShape(b.orders[i], P.version, P.faber);
@@ -404,7 +422,13 @@ export class Node {
         if (refused !== null) break;
         state.apply(r.writes);
         events.push(...seatEvents(o, r));
+        if (r.messages) start.mail.outbox.push(...r.messages);
         fuel += r.receipt.fuel;
+      }
+      if (refused === null && P.version >= 5) {
+        const mail = messagesRecord(start.mail, admit(state, this.#registry, height, start.mail.outbox));
+        const got = canon(mail === undefined ? null : mail), want = canon(b.messages === undefined ? null : b.messages);
+        if (got !== want) refused = refuse('messages', { text: 'the record of the block\'s messages differs', expected: want, got });
       }
       if (refused === null && fuel !== b.fuel) refused = refuse('fuel', { expected: b.fuel, got: fuel, text: 'the block\'s fuel is not the sum of its receipts' });
       if (refused === null && b.draw !== undefined && ctx.uses === 0) refused = refuse('draw', { text: 'the block carries a draw that no order made' });
@@ -431,11 +455,7 @@ export class Node {
     const f = this.#registry.find(program, id, 0, caller);
     if (f.reason !== undefined) return { ending: ENDING.refused, reason: f.reason, result: '', text: reasonText(f.reason) };
     if (!f.program.views.includes(entry)) return { ending: ENDING.refused, reason: REASON_V2.noEntry, result: '', text: 'not a reading entry of the program' };
-    return run(f.program, input, {
-      version: f.program.version, fuel: CHAIN.callFuel, memory: CHAIN.callMemory,
-      store: { get: (k) => this.#state.get(k), scan: (p, a, n, b) => this.#state.scan(p, a, n, b) },
-      reach: f.reach, programs: this.#registry.resolver(caller), signer: caller, caller, owner: f.owner, name: f.as, entry, hidden: HIDDEN, numbers: f.numbers,
-    });
+    return run(f.program, input, { ...hostOf(this.#state, this.#registry, f, caller, false, true), fuel: CHAIN.callFuel, memory: CHAIN.callMemory, signer: caller, caller, entry });
   }
 
   // ---------------------------------------------------------------- saving and loading
@@ -469,7 +489,7 @@ export class Node {
       const s = parseCanon(text);
       if (s === null || !hasFields(s, ['chain', 'hash', 'height', 'pairs', 'state']) || s.chain !== this.#genesisHash || !isHash(s.hash)) throw new Error('the snapshot is damaged or of another chain');
       this.#state = StateStore.fromPairs(s.pairs);
-      this.#registry = new Registry(this.#state, this.#params.eras);
+      this.#registry = this.#newRegistry();
       const digest = this.#state.digest();
       if (digest !== s.state) throw new Error('the snapshot\'s state does not give its state digest');
       this.#head = { height: s.height, hash: s.hash, state: digest };

@@ -67,7 +67,7 @@ import { compile, declareReach, ENDING, LIMITS_V2, REASON_V2 } from './box.js';
 import { canon, parseCanon } from './canon.js';
 import { hash } from './crypto.js';
 import { JUDGE, REVIEW } from './limits.js';
-import { CHAIN_REASON as R, ERAS, SEED_OWNER, THING_OWNER, HOME_ONLY, isLocalName, namesHidden, parseName, programId, fullName } from './registry.js';
+import { CHAIN_REASON as R, ERAS, SEED_OWNER, THING_OWNER, HOME_ONLY, isLocalName, namesHidden, parseName, programId, fullName, besideOf } from './registry.js';
 import { Purse, FKEY, amountsOf, depositWeight, writesCurrency } from './faber.js';
 import { SAME, RESERVED, upgradeCheck, casesWrite, casesOf, replacesOf, placeChange } from './upgrade.js';
 
@@ -374,15 +374,19 @@ export function propose(state, registry, o, ctx) {
   if (!registry.eras.includes(o.era)) return refused(R.eraUnknown);
   if (!isLocalName(o.name)) return refused(R.badName);
   if (owner === SEED_OWNER && RESERVED.includes(o.name)) return refused(R.reservedName);
-  const d = declareReach(o.reach);
+  const d = declareReach(o.reach, o.era);
   if (!d.ok) return refused(REASON_V2.reachInvalid);
   if (namesHidden(d.reach)) return refused(REASON_V2.hiddenKey);
   const money = moneyOf(state, ctx);
-  if (money !== null && writesCurrency(d.reach, owner === THING_OWNER ? fullName(THING_OWNER, o.name) : SEED_OWNER)) return refused(R.currencyKeys);
+  // chain version 5: a program writes only its own keys (declare.js), so never the currency's
+  if (registry.notOwn(d.reach)) return refused(registry.notOwn(d.reach));
+  if (!registry.meet && money !== null && writesCurrency(d.reach, owner === THING_OWNER ? fullName(THING_OWNER, o.name) : SEED_OWNER)) return refused(R.currencyKeys);
   if (o.source.length > LIMITS_V2.source) return refused(REASON_V2.sourceTooLong);
   const c = compile(o.source, o.era);
   if (!c.ok) return refused(c.reason);
-  const id = programId(o.era, d.reach, o.source);
+  const beside = registry.beside(o, d.reach, c.program); // its entries' reach and its inbox (chain version 5)
+  if (beside.reason !== undefined) return refused(beside.reason);
+  const id = programId(o.era, d.reach, o.source, beside);
   // a change is of a program new to the registry (a version put back is a review's)
   const why = o.change !== undefined ? (registry.stateOf(owner, id) !== null ? R.alreadyInstalled : 0) : registry.thingCheck(id, o.name, o.signer);
   if (why) return refused(why);
@@ -397,7 +401,7 @@ export function propose(state, registry, o, ctx) {
   // same behaviour, or the view alone: checked by every node before any jury (its work paid by the order)
   let up = null;
   if (o.change !== undefined) {
-    up = upgradeCheck(registry, owner, o, d.reach, c.program);
+    up = upgradeCheck(registry, owner, o, d.reach, c.program, beside);
     if (up.reason !== undefined) return { ending: ENDING.refused, reason: up.reason, result: up.result, writes: [], fuel: up.fuel, text: up.text };
   }
   const n = num(state, JKEY.proposals) + 1;
@@ -406,7 +410,7 @@ export function propose(state, registry, o, ctx) {
   const numbers = o.numbers || [];
   const size = el.list.length >= JUDGE.jury ? JUDGE.jury : el.list.length === JUDGE.jury - 1 ? JUDGE.jury - 1 : 0;
   if (up !== null && size === 0) return refused(R.tooFewJurors, fuel); // a change is never home only
-  const writes = owner === THING_OWNER ? [...registry.thingRecordWrites(id, o.era, d.reach, o.source)] : [...registry.ruleRecordWrites(id, o.era, d.reach, o.source)];
+  const writes = owner === THING_OWNER ? [...registry.thingRecordWrites(id, o.era, d.reach, o.source, beside)] : [...registry.ruleRecordWrites(id, o.era, d.reach, o.source, beside)];
   const rec = { author: o.signer, block: ctx.height, depends, era: o.era, id, jury: [], name: o.name, numbers, state: WAITING };
   if (up !== null) {
     rec.change = o.change; rec.replaces = up.replaces;
@@ -626,7 +630,7 @@ export function replace(state, registry, o, ctx) {
 
 /**
  * The proposals waiting for the vote of `pub`, or of the participant whose delegated key `pub`
- * is: [{proposal, for, author, name, id, era, source, reach, numbers, depends: [{name, id, source}],
+ * is: [{proposal, for, author, name, id, era, source, reach, entries?, inbox?, numbers, depends: [{name, id, source}],
  * drawn, jury}] (drawn: the block of the draw of this seat; jury: the number of seats). A review's
  * seat has review: true besides (its numbers: those in force, with their directions; author: the one who
  * asked); a planted judgement has exactly the shape of a proposal (its jury: the seats of the draw that
@@ -645,7 +649,7 @@ export function waitingFor(state, registry, pub) {
       const seat = rec.jury.find((s) => s.validator === who);
       const w = {
         proposal: n, for: who, author: rec.author, name: fullName(owner, rec.name), id: rec.id, era: rec.era,
-        source: prog.source, reach: prog.reach, numbers: rec.numbers,
+        source: prog.source, reach: prog.reach, ...besideOf(prog), numbers: rec.numbers,
         depends: rec.depends.map((x) => { const p = parseName(x.name); const r = registry.record(p.owner, x.id); return { name: x.name, id: x.id, source: r === null ? null : r.source }; }),
         drawn: seat.drawn, jury: rec.shown === undefined ? rec.jury.length : rec.shown,
       };

@@ -58,10 +58,11 @@
 import { compile, declareReach, run, ENDING, LIMITS_V2, REASON_V2 } from './box.js';
 import { canon, parseCanon } from './canon.js';
 import { JUDGE, RULES } from './limits.js';
-import { CHAIN_REASON as R, ERAS, HIDDEN, SEED_OWNER, isLocalName, namesHidden, programId, fullName, parseName } from './registry.js';
+import { CHAIN_REASON as R, ERAS, HIDDEN, SEED_OWNER, isLocalName, namesHidden, programId, fullName, parseName, besideOf } from './registry.js';
 import { JKEY, VOID, delegateOf, held, proposalOf, leaveBelow } from './judge.js';
 import { Purse, amountsOf, amountsWrite, payBackDue, writesCurrency } from './faber.js';
 import { reviewStart } from './review.js';
+import { hostOf, collect, applyWaiting } from './messages.js';
 import { SAME, upgradeCheck, casesWrite, casesOf } from './upgrade.js';
 // Improving what exists (upgrade.js, a chain with $FABER): a proposal of a new version of a rule (a seed too) marked
 // change "same", with cases, is checked by every node when it is proposed, before its vote; it keeps whether the rule
@@ -171,21 +172,24 @@ export function activityWrites(state, o, h, W) {
 export function proposeAll(state, registry, o, ctx) {
   const P = ctx.params, h = ctx.height;
   if (!activeAt(state, o.signer, h, P.window)) return refused(R.notActive);
-  let name, id = null, depends = [], replaces = null, every = false;
+  let name, id = null, depends = [], replaces = null, every = false, beside = null;
   const writes = [];
   let fuel = RULES.proposeFuel;
   if (o.size === 'rule') {
     if (!registry.eras.includes(o.era)) return refused(R.eraUnknown);
     if (!isLocalName(o.name)) return refused(R.badName);
     if (o.name === CHARTER || (P.faber && (o.name === AMOUNTS || o.name === FABER_SEED))) return refused(R.reservedName);
-    const d = declareReach(o.reach);
+    const d = declareReach(o.reach, o.era);
     if (!d.ok) return refused(REASON_V2.reachInvalid);
     if (namesHidden(d.reach)) return refused(REASON_V2.hiddenKey);
-    if (P.faber && writesCurrency(d.reach, SEED_OWNER)) return refused(R.currencyKeys);
+    if (registry.notOwn(d.reach)) return refused(registry.notOwn(d.reach)); // chain version 5: it writes only its own keys
+    if (!registry.meet && P.faber && writesCurrency(d.reach, SEED_OWNER)) return refused(R.currencyKeys);
     if (o.source.length > LIMITS_V2.source) return refused(REASON_V2.sourceTooLong);
     const c = compile(o.source, o.era);
     if (!c.ok) return refused(c.reason);
-    id = programId(o.era, d.reach, o.source);
+    beside = registry.beside(o, d.reach, c.program);
+    if (beside.reason !== undefined) return refused(beside.reason);
+    id = programId(o.era, d.reach, o.source, beside);
     // a change (same behaviour) is of a program new to the registry
     const why = o.change !== undefined ? (registry.stateOf(SEED_OWNER, id) !== null ? R.alreadyInstalled : 0) : registry.ruleCheck(id, o.name);
     if (why) return refused(why);
@@ -205,7 +209,7 @@ export function proposeAll(state, registry, o, ctx) {
     replaces = named === null ? null : named.id;
     // same behaviour: it runs at every block exactly when the version in force does
     every = o.change !== undefined ? named !== null && (registry.stateOf(SEED_OWNER, named.id) || {}).every === true : o.every === true;
-    writes.push(...registry.ruleRecordWrites(id, o.era, d.reach, o.source));
+    writes.push(...registry.ruleRecordWrites(id, o.era, d.reach, o.source, beside));
   } else name = o.size === AMOUNTS ? AMOUNTS : CHARTER;
   if (state.get(AKEY.vote(name)) !== undefined) return refused(R.voteOpen);
   const mine = num(state, AKEY.author(o.signer));
@@ -221,7 +225,7 @@ export function proposeAll(state, registry, o, ctx) {
   // same behaviour: the cases run on both versions by every node, the last check before the price (its work paid by the order)
   let up = null;
   if (o.size === 'rule' && o.change !== undefined) {
-    up = upgradeCheck(registry, SEED_OWNER, o, declareReach(o.reach).reach, compile(o.source, o.era).program);
+    up = upgradeCheck(registry, SEED_OWNER, o, declareReach(o.reach, o.era).reach, compile(o.source, o.era).program, beside);
     if (up.reason !== undefined) return { ending: ENDING.refused, reason: up.reason, result: up.result, writes: [], fuel: fuel + up.fuel, text: up.text };
     fuel += up.fuel;
     writes.push(casesWrite(n, o.cases, up.results));
@@ -288,7 +292,9 @@ export function ballot(state, registry, o, ctx) {
  * retired; the charter replaced); then the rules in force that run by themselves are called, by name,
  * each within RULES.share of fuel, signer() and caller() "chain", entry main, input {height: h}: a run
  * that does not end ok changes nothing. Applies its writes to the state (inside the block's journal);
- * gives {active: the count of the participants active at h, ran: [{name, ending, reason, fuel, digest}]}.
+ * gives {active: the count of the participants active at h, ran: [{name, ending, reason, fuel, digest}], mail: {runs,
+ * lost, outbox}} (chain version 5: the waiting messages, applied between the chain's own work and those rules, and what
+ * they and the rules sent: messages.js).
  */
 export function blockStart(state, registry, params, h) {
   const W = params.window;
@@ -346,20 +352,22 @@ export function blockStart(state, registry, params, h) {
     if (w.length) state.apply(w);
   }
   const active = num(state, AKEY.count);
+  // chain version 5: the waiting messages, before any other turn of their receivers (messages.js)
+  const mail = registry.meet ? applyWaiting(state, registry, params) : { runs: [], lost: [], outbox: [] };
   // the rules that run by themselves
   const ran = [];
   for (const name of everyOf(state)) {
     const f = registry.find(fullName(SEED_OWNER, name), null, 0, SEED_OWNER, true); // acting (registry.find): a view change never changes what a rule writes
     const r = run(f.program, canon({ height: h }), {
-      version: f.program.version, fuel: params.share === undefined ? RULES.share : params.share, memory: LIMITS_V2.memory,
-      store: { get: (k) => state.get(k), scan: (p, a, n, b) => state.scan(p, a, n, b) },
-      reach: f.reach, programs: registry.resolver(SEED_OWNER, true), signer: SEED_OWNER, caller: SEED_OWNER, owner: f.owner,
-      name: f.as, entry: 'main', hidden: HIDDEN,
+      ...hostOf(state, registry, f, SEED_OWNER, true), fuel: params.share === undefined ? RULES.share : params.share, memory: LIMITS_V2.memory,
+      signer: SEED_OWNER, caller: SEED_OWNER, entry: 'main',
     });
     if (r.ending === ENDING.ok) state.apply(r.writes);
+    const sent = collect(f.as, r);
+    if (sent.messages.length) { state.apply(sent.writes); mail.outbox.push(...sent.messages); }
     ran.push({ digest: r.digest, ending: r.ending, fuel: r.fuel, name, reason: r.reason });
   }
-  return { active, ran };
+  return { active, ran, mail };
 }
 
 /** The writes of block 0 of a chain of version 2: the genesis's charter, version 1. */
@@ -415,10 +423,11 @@ function describe(state, registry, rec, n) {
   }
   const prog = registry.record(SEED_OWNER, rec.id);
   out.id = rec.id; out.era = rec.era; out.source = prog.source; out.reach = prog.reach; out.every = rec.every === true;
+  Object.assign(out, besideOf(prog)); // its entries' reach and its inbox (chain version 5)
   out.depends = rec.depends.map((x) => { const p = parseName(x.name); const r = registry.record(p.owner, x.id); return { name: x.name, id: x.id, source: r === null ? null : r.source }; });
   if (rec.replaces === null) out.replaces = null; else {
     const old = registry.record(SEED_OWNER, rec.replaces), st = registry.stateOf(SEED_OWNER, rec.replaces);
-    out.replaces = { id: rec.replaces, source: old.source, reach: old.reach, every: st !== null && st.every === true };
+    out.replaces = { id: rec.replaces, source: old.source, reach: old.reach, ...besideOf(old), every: st !== null && st.every === true };
   }
   // same behaviour (upgrade.js): checked by every node; the cases with both versions' results and fuel
   if (rec.change !== undefined) { out.change = rec.change; out.cases = casesOf(state, n, rec); }

@@ -15,7 +15,7 @@
 import fs from 'node:fs';
 import { Node } from '../src/node.js';
 import { makeGenesis, readBlock } from '../src/chain.js';
-import { FABER } from '../src/faber.js';
+import { faberSeed } from '../src/faber.js';
 
 /** The charter a new chain is seeded with: blockchain/CHARTER.md. */
 export const charterText = () => fs.readFileSync(new URL('../CHARTER.md', import.meta.url), 'utf8');
@@ -28,11 +28,12 @@ export class MemoryChain {
   /**
    * A chain whose blocks `author` (a signer) makes: makeGenesis(name, author.pub, seeds, {chain, day,
    * charter}); chain version 2 by default (a rule of all), its charter blockchain/CHARTER.md, its day
-   * RULES.day; chain: 1 for a chain of deliveries 3 and 4. faber: true gives it $FABER (the seed FABER
-   * first, src/faber.js), which grants nothing: its first proposals are free while the World is young.
+   * RULES.day; chain: 1 for a chain of deliveries 3 and 4. chain: 5 for one whose programs meet by reading and by
+   * message. faber: true gives it $FABER (that version's seed first, src/faber.js faberSeed), which grants nothing:
+   * its first proposals are free while the World is young.
    */
   static async create({ name = 'erafaber-agent-chain', author, seeds = [], crypto, chain = 2, day, charter, faber = false } = {}) {
-    const all = faber ? [FABER, ...seeds] : seeds;
+    const all = faber ? [faberSeed(chain), ...seeds] : seeds;
     const genesis = chain === 1 ? makeGenesis(name, author.pub, all) : makeGenesis(name, author.pub, all, { chain, ...(day === undefined ? {} : { day }), charter: charter === undefined ? charterText() : charter });
     const node = await Node.create({ genesis, signer: author, ...(crypto ? { crypto } : {}) });
     return new MemoryChain(genesis, node);

@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { run, ENDING_NAMES, sha256 } from '../src/box.js';
-import { sampleDefs, attackDefs, faultDefs, languageDefs, stateDefs, pathDefs, era4Defs } from './vector-defs.js';
+import { sampleDefs, attackDefs, faultDefs, languageDefs, stateDefs, pathDefs, era4Defs, era5Defs } from './vector-defs.js';
 import { sourceOf, inputOf, observed, differences } from './vectors.js';
 
 /** A sweep (Era version 4): the program on every fuel budget from 0 to `top` (absent: the fuel it needs and 3 more). */
@@ -70,7 +70,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const ci = process.argv.indexOf('--correct'), correct = ci > 0 ? process.argv[ci + 1] : null;
   if (correct !== null && correct !== 'state.json') throw new Error('--correct is for state.json only (Era version 2, NOTES.md)');
   const files = programFiles();
-  const sets = { 'samples.json': sampleDefs(files), 'attacks.json': attackDefs(files), 'faults.json': faultDefs(), 'language.json': languageDefs(), 'state.json': stateDefs(files), 'paths.json': pathDefs(), 'era4.json': era4Defs() };
+  const sets = { 'samples.json': sampleDefs(files), 'attacks.json': attackDefs(files), 'faults.json': faultDefs(), 'language.json': languageDefs(), 'state.json': stateDefs(files), 'paths.json': pathDefs(), 'era4.json': era4Defs(), 'era5.json': era5Defs() };
   let changed = 0, errors = 0;
   for (const [name, defs] of Object.entries(sets)) {
     const file = path.join(dir, name);

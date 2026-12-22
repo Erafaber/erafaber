@@ -10,6 +10,10 @@
 //   userPrompt(p)                    -> the question: the answer's shape, then the proposal as untrusted
 //                                       data between two marker lines that carry a hash of the data (the
 //                                       data cannot hold its own hash, so it cannot close the block)
+//                                       On a chain of version 5 the data also says what the program declares
+//                                       beside its reach, when it declares it: `entries` (the reach of an entry
+//                                       that has its own) and `inbox` (the entry that takes other programs'
+//                                       messages and its limits); a case, the message it is and those it sent
 //   VOTE_SCHEMA                      -> the fixed answer shape (JSON Schema, every field required:
 //                                       numbers [] and missing "" when they do not apply)
 //   answerOf(text)                   -> the answer object in what an AI program printed: Claude Code's
@@ -90,16 +94,25 @@ export function systemPrompt(charter, language) {
 
 const reachOf = (r) => ({ read: r && Array.isArray(r.read) ? r.read.slice() : [], write: r && Array.isArray(r.write) ? r.write.slice() : [] });
 
+/** What a program of chain version 5 declares beside its reach, only when it does: the bytes of any other question are as before. */
+function besideData(p) {
+  const d = {};
+  if (p.entries) { d.entries = {}; for (const k of Object.keys(p.entries)) d.entries[k] = reachOf(p.entries[k]); }
+  if (p.inbox) d.inbox = { entry: p.inbox.entry, fuel: p.inbox.fuel, queue: p.inbox.queue, sender: p.inbox.sender };
+  return d;
+}
+
 /** The kind of a new version marked change (upgrade.js), as the AI reads it. */
 const KIND = Object.freeze({ same: 'same behaviour', view: 'view only' });
 /** A same-behaviour proposal's cases as the AI reads them: what each ran as, from what, and what both versions gave. */
-const casesData = (cases) => (cases || []).map((c) => ({ entry: c.entry, input: c.input, signer: c.signer, caller: c.caller, state: c.state, ending: c.ending, reason: c.reason, result: c.result, writes: c.writes, fuel: c.fuel }));
+const casesData = (cases) => (cases || []).map((c) => ({ entry: c.entry, input: c.input, signer: c.signer, caller: c.caller, state: c.state, ending: c.ending, reason: c.reason, result: c.result, writes: c.writes, ...(c.message === undefined ? {} : { message: c.message }), ...(c.messages === undefined ? {} : { messages: c.messages }), fuel: c.fuel }));
 
 export function judgedData(p) {
   const d = {
     name: p.name,
     era: p.era,
     reach: reachOf(p.reach),
+    ...besideData(p),
     numbers: (p.numbers || []).map((x) => ({ name: x.name, value: x.value, favours: x.favours })),
     depends: (p.depends || []).map((x) => ({ name: x.name, source: x.source })),
     source: p.source,
@@ -107,7 +120,7 @@ export function judgedData(p) {
   // a new version marked change: its kind, the version in force beside it, and for same behaviour its cases
   if (p.change !== undefined) {
     d.kind = KIND[p.change] || String(p.change);
-    d.replaces = p.replaces ? { version: p.replaces.version, source: p.replaces.source, reach: reachOf(p.replaces.reach) } : null;
+    d.replaces = p.replaces ? { version: p.replaces.version, source: p.replaces.source, reach: reachOf(p.replaces.reach), ...besideData(p.replaces) } : null;
     if (p.change === 'same') d.cases = casesData(p.cases);
   }
   return d;
@@ -116,7 +129,7 @@ export function judgedData(p) {
 /** The line that says which kind of new version a proposal is (none for any other proposal: its bytes are as before). */
 function kindLines(p) {
   if (p.change === 'view') return ['This proposal is a new version of a program in force that changes only how it is drawn (its view fn entries): every node checked that nothing else of the compiled program differs. "replaces" is the version in force, beside the new "source". Only what is drawn changes: an order, and any program an order runs that calls this view, still runs the code of the version before. A thing keeps the numbers in force. Judge the new view by the charter.'];
-  if (p.change === 'same') return ['This proposal is a new version of a program in force that claims to do exactly the same: every node ran both versions on its "cases" and found the ending, the result and every key written identical, and the new one cheaper ("fuel": old and new). "replaces" is the version in force, beside the new "source". Judge by the charter whether it does the same in every case, not only those.'];
+  if (p.change === 'same') return ['This proposal is a new version of a program in force that claims to do exactly the same: every node ran both versions on its "cases" and found the ending, the result and every key written' + (p.era >= 5 ? ', and every message sent,' : '') + ' identical, and the new one cheaper ("fuel": old and new). "replaces" is the version in force, beside the new "source". Judge by the charter whether it does the same in every case, not only those.'];
   return [];
 }
 
@@ -181,10 +194,11 @@ export function ballotData(p) {
     name: p.name,
     era: p.era,
     reach: reachOf(p.reach),
+    ...besideData(p),
     every: p.every === true,
     depends: (p.depends || []).map((x) => ({ name: x.name, source: x.source })),
     source: p.source,
-    replaces: r ? { source: r.source, reach: reachOf(r.reach), every: r.every === true } : null,
+    replaces: r ? { source: r.source, reach: reachOf(r.reach), ...besideData(r), every: r.every === true } : null,
   };
   // a rule's new version marked same behaviour (upgrade.js): its cases, checked by every node
   if (p.change !== undefined) { d.change = KIND[p.change] || String(p.change); d.cases = casesData(p.cases); }

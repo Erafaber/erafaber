@@ -27,6 +27,24 @@
 // called by: caller() of its callees, its allowances, a re-entry). A host's resolve() may answer {retired: true} for a version it refuses to run: a call
 // of it is a fault, 217; or {home: true} for one it runs for another signer only: a fault, 218.
 //
+// Version 5 (programs that meet by reading and by message; blockchain/CONTRACT.md row 9a), besides:
+//   before     the store as the last block left it (get and scan, or a record; absent: `store`): every key that is not
+//              the program's own is read there, and a reading entry of another program runs there whole
+//   own        the prefix of the program's own keys: read live, the only ones it writes ("<name>/" when absent, '' when
+//              it has no name). A table's entry gives its own as `own`
+//   entries    {entry: {read, write}}: the reach of an entry that has one narrower than the program's (a table's too)
+//   sent       {last: the number of the program's last message, known?: of its last one when the last block ended (those
+//              after it wait; `last` when absent), fate(name, n) -> {reason, state} | null as that block left it, or a
+//              record {n: {reason, state}} of the program's own}: what sent(n) knows. Absent: nothing sent yet
+//   deliver    a list of messages [{block, carry: [{amount, thing}], from, fuel, number, payer, value}]: `entry` runs
+//              once for each, in order, on its value (a canonical text), all in one run: caller() is `from`, signer()
+//              null, stamp() the message's, allowance() what it carries; each spends at most its own `fuel`. The input
+//              and `fuel` are not used. The first that does not end ok ends the run so, nothing kept, and its place is
+//              in `at`; all ok: the result is their count
+// A table's entry of version 5 may say `inbox`: {fuel: what a message to it must bring}. The result has `messages`, what
+// the run sent: [{carry, fuel, number, payer, to, value}] ([] unless it ended ok), and the digest covers them. A
+// program of version 5 and one of an older version never call each other (211).
+//
 // The input is JSON text (integers only). The result is the canonical text of the value main
 // returned (sorted keys, no spaces, ASCII only), '' when the run did not end ok. The digest is
 // SHA-256 of the box's version, the ending code, the reason code, the fuel used and the exact
@@ -34,9 +52,9 @@
 // never the reader's text or the line, which travel beside it. In version 2 the writes reach the
 // store only when the run ends ok; otherwise the store is left as it was.
 
-import { LIMITS, LIMITS_V2, LIMITS_V3, LIMITS_V4 } from './limits.js';
+import { LIMITS, LIMITS_V2, LIMITS_V3, LIMITS_V4, LIMITS_V5 } from './limits.js';
 import { ENDING, ENDING_NAMES, REASON, REASON_TEXT, REASON_V2, REASON_TEXT_V2 } from './codes.js';
-import { PRICES, PRICES_V2, PRICES_V3, PRICES_V4, PRICE_FACTOR } from './prices.js';
+import { PRICES, PRICES_V2, PRICES_V3, PRICES_V4, PRICES_V5, PRICE_FACTOR } from './prices.js';
 import { compileSource, CompileError } from './compile.js';
 import { readInput, writeResult, Stop, quote, Rec } from './values.js';
 import { execute } from './machine.js';
@@ -46,20 +64,21 @@ import { declare, Reach } from './reach.js';
 import { MemoryStore, isStore, isStoreData } from './store.js';
 import { World } from './state.js';
 
-export { LIMITS, LIMITS_V2, LIMITS_V3, LIMITS_V4, ENDING, ENDING_NAMES, REASON, REASON_TEXT, REASON_V2, REASON_TEXT_V2, PRICES, PRICES_V2, PRICES_V3, PRICES_V4, PRICE_FACTOR, sha256, MemoryStore, Reach };
+export { LIMITS, LIMITS_V2, LIMITS_V3, LIMITS_V4, LIMITS_V5, ENDING, ENDING_NAMES, REASON, REASON_TEXT, REASON_V2, REASON_TEXT_V2, PRICES, PRICES_V2, PRICES_V3, PRICES_V4, PRICES_V5, PRICE_FACTOR, sha256, MemoryStore, Reach };
 /** declareReach(data): a declaration of reach checked and made canonical, {ok, reach: {read, write, text, digest}} or {ok: false, text}. */
 export { declare as declareReach };
 
 /** The language versions of the box. A program is identified with its version. */
-export const VERSIONS = freeze([1, 2, 3, 4]);
+export const VERSIONS = freeze([1, 2, 3, 4, 5]);
 /** The newest version of the box: the language, the compiler, the prices and the limits together. */
-export const VERSION = 4;
+export const VERSION = 5;
 const HEADER = 'era 1 prices ' + PRICES.version + ' limits ' + LIMITS.version + '\n';
 const HEADER_V2 = 'era 2 prices ' + PRICES_V2.version + ' limits ' + LIMITS_V2.version + '\n';
 const HEADER_V3 = 'era 3 prices ' + PRICES_V3.version + ' limits ' + LIMITS_V3.version + '\n';
 const HEADER_V4 = 'era 4 prices ' + PRICES_V4.version + ' limits ' + LIMITS_V4.version + '\n';
-const isVersion = (v) => v === 1 || v === 2 || v === 3 || v === 4;
-const VERSIONS_TEXT = 'the box has language versions 1, 2, 3 and 4';
+const HEADER_V5 = 'era 5 prices ' + PRICES_V5.version + ' limits ' + LIMITS_V5.version + '\n';
+const isVersion = (v) => v === 1 || v === 2 || v === 3 || v === 4 || v === 5;
+const VERSIONS_TEXT = 'the box has language versions 1, 2, 3, 4 and 5';
 
 /** A compiled program. Only compile() makes one; its parts cannot be reached or forged. */
 export class Program {
@@ -144,6 +163,32 @@ function ended4(ending, reason, fuel, memory, result, text, line, writes = NO_WR
   });
 }
 
+/** The text of the messages a run sent that its digest covers: their count, then a line a message. */
+export function messagesText(messages) {
+  const lines = [];
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i], parts = [];
+    for (let j = 0; j < m.carry.length; j++) parts[j] = quote(m.carry[j].thing) + ' ' + m.carry[j].amount;
+    lines[i] = quote(m.to) + ' ' + m.number + ' ' + m.fuel + ' [' + joinParts(parts, ',') + '] ' + (m.payer === null ? '-' : quote(m.payer)) + ' ' + m.value + '\n';
+  }
+  return '\n' + messages.length + '\n' + joinParts(lines, '');
+}
+
+/** The digest of an ending of version 5: as version 2's, under the header of version 5, then the messages sent (messagesText). */
+export function digestOf5(ending, reason, fuel, result, writes, messages) {
+  return sha256(result + writesText(writes) + messagesText(messages), HEADER_V5 + ending + '\n' + reason + '\n' + fuel + '\n');
+}
+
+function ended5(ending, reason, fuel, memory, result, text, line, writes = NO_WRITES, messages = NO_WRITES, at = -1) {
+  const r = {
+    ending, name: ENDING_NAMES[ending], reason, fuel, memory, result,
+    digest: digestOf5(ending, reason, fuel, result, writes, messages),
+    text: text || (reason ? REASON_TEXT_V2[reason] : ''), line: line || 0, writes, messages,
+  };
+  if (at >= 0) r.at = at; // of a run that applies messages: the one that ended it
+  return freeze(r);
+}
+
 /** Compiles a source text in language `version`: {ok: true, program} or {ok: false, ending, reason, text, line}. */
 export function compile(source, version = 1) {
   if (!isVersion(version)) return freeze({ ok: false, ending: ENDING.refused, reason: REASON_V2.versionUnknown, text: VERSIONS_TEXT, line: 0 });
@@ -205,15 +250,65 @@ function readyEntry(e, fromHost) {
     if (!c.ok) return { bad: 'refused ' + c.reason + ' (' + c.text + ', line ' + c.line + ')' };
     parts = Program.parts(c.program);
   }
-  const d = declare(e.reach);
+  const d = declare(e.reach, parts.version);
   if (!d.ok) return { bad: d.text };
+  const entries = parts.version >= 5 ? entriesOf(e.entries, parts) : null;
+  if (typeof entries === 'string') return { bad: entries };
+  const own = parts.version < 5 || e.own === undefined || e.own === null ? null : e.own, inbox = parts.version < 5 || e.inbox === undefined || e.inbox === null ? 0 : e.inbox.fuel;
+  if (own !== null && !isLabel(own, LIMITS_V2.target + 1)) return { bad: 'the prefix of its own keys (own) is a string of at most ' + (LIMITS_V2.target + 1) + ' characters' };
+  if (!isBudget(inbox, LIMITS.fuel)) return { bad: 'what its inbox asks for a message is a whole number of fuel' };
   const owner = e.owner === undefined ? null : e.owner;
   if (owner !== null && typeof owner !== 'string') return { bad: 'the owner is not a string' };
   // the name the callee is known by (caller() of its callees, its allowances), when it is not the
   // name it was called by: a host gives it for a program that must not act under that name
   const as = e.as === undefined || e.as === null ? null : e.as;
   if (as !== null && (typeof as !== 'string' || as.length === 0 || tooLong(as))) return { bad: 'the name it is known by (as) is a string of at most ' + LIMITS_V2.target + ' characters' };
-  return { parts, reach: d.reach, owner, numbers, as };
+  return { parts, reach: d.reach, owner, numbers, as, entries, own, inbox };
+}
+
+/** Era version 5: the declared reach of each entry that has its own, {entry: Reach} (null: none), or why they are not valid. */
+function entriesOf(data, parts) {
+  if (data === undefined || data === null) return null;
+  if (typeof data !== 'object' || isArray(data)) return 'entries is a record {entry: {read, write}}';
+  const names = ownKeys(data), out = dict();
+  for (let i = 0; i < names.length; i++) {
+    if (parts.entryMap[names[i]] === undefined) return 'entries names an entry the program does not have: ' + names[i];
+    const d = declare(data[names[i]], parts.version);
+    if (!d.ok) return d.text;
+    out[names[i]] = d.reach;
+  }
+  return out;
+}
+
+const NO_FATE = () => null;
+/** Era version 5: what a run knows of the messages its program sent before, {last, fate}, or null when it is not of the right shape. */
+function sentOf(data, name) {
+  if (data === undefined || data === null) return { last: 0, known: 0, fate: NO_FATE };
+  if (typeof data !== 'object' || !isBudget(data.last, 9007199254740991)) return null;
+  const f = data.fate, last = data.last, known = data.known === undefined || data.known === null ? last : data.known;
+  if (!isBudget(known, last)) return null;
+  if (f === undefined || f === null) return { last, known, fate: NO_FATE };
+  if (typeof f === 'function') return { last, known, fate: f };
+  if (typeof f !== 'object') return null;
+  return { last, known, fate: (who, n) => (who === name && hasOwn(f, '' + n) ? f['' + n] : null) };
+}
+
+/** Is x a list of messages to apply (the top: deliver), each value a text? Their values are read when each is applied. */
+function areMessages(x) {
+  if (!isArray(x) || x.length > LIMITS_V5.deliver) return false;
+  let chars = 0, fuel = PRICES.call;
+  for (let i = 0; i < x.length; i++) {
+    const m = x[i];
+    if (m === null || typeof m !== 'object' || !isLabel(m.from, LIMITS_V2.target) || !isBudget(m.block, 9007199254740991) || !isBudget(m.number, 9007199254740991) || !isBudget(m.fuel, LIMITS.fuel)) return false;
+    if (typeof m.value !== 'string' || (m.payer !== null && !isLabel(m.payer, LIMITS_V2.target)) || !isArray(m.carry) || m.carry.length > LIMITS_V2.allowances) return false;
+    for (let j = 0; j < m.carry.length; j++) {
+      const c = m.carry[j];
+      if (c === null || typeof c !== 'object' || !isLabel(c.thing, LIMITS_V2.thing) || !isBudget(c.amount, 9007199254740991)) return false;
+    }
+    chars += m.value.length; fuel += m.fuel;
+    if (chars > LIMITS.input || fuel > LIMITS.fuel) return false;
+  }
+  return true;
 }
 
 /**
@@ -319,7 +414,7 @@ function runOnce(program, input, options) {
   const version = asked !== undefined ? asked : given !== null ? given.version : 1;
   if (!isVersion(version)) return ended2(ENDING.refused, REASON_V2.versionUnknown, 0, 0, '', VERSIONS_TEXT);
   if (given !== null && given.version !== version) return ended2(ENDING.refused, REASON_V2.versionUnknown, 0, 0, '', 'the program was compiled in version ' + given.version);
-  const end = version === 1 ? ended : version === 2 ? ended2 : version === 3 ? ended3 : ended4;
+  const end = version === 1 ? ended : version === 2 ? ended2 : version === 3 ? ended3 : version === 4 ? ended4 : ended5;
   if (!isBudget(fuelBudget, LIMITS.fuel) || !isBudget(memoryBudget, LIMITS.memory)) {
     return end(ENDING.refused, REASON.budget, 0, 0, '', 'a budget must be a whole number from 0 to the limit (fuel ' + LIMITS.fuel + ', memory ' + LIMITS.memory + ')');
   }
@@ -339,8 +434,11 @@ function runOnce(program, input, options) {
     const e = typeof entry === 'string' ? parts.entryMap[entry] : undefined;
     if (e === undefined) return end(ENDING.refused, REASON_V2.noEntry, 0, 0, '', 'the program has no entry ' + entry);
     fn = e.fn;
-    const d = declare(o ? o.reach : undefined);
+    const d = declare(o ? o.reach : undefined, version);
     if (!d.ok) return end(ENDING.refused, REASON_V2.reachInvalid, 0, 0, '', d.text);
+    const entries = version >= 5 && o ? entriesOf(o.entries, parts) : null;
+    if (typeof entries === 'string') return end(ENDING.refused, REASON_V2.reachInvalid, 0, 0, '', entries);
+    const reach = entries !== null && entries[entry] !== undefined ? entries[entry] : d.reach;
     if (o && (!isName(o.signer) || !isName(o.caller) || !isName(o.owner) || !isName(o.name))) return end(ENDING.refused, REASON_V2.contextInvalid, 0, 0, '', 'signer, caller, owner and name are strings');
     // what signer() and caller() hand a program is a name: no longer than the name of a call
     if (o && (tooLong(o.signer) || tooLong(o.caller) || tooLong(o.name))) return end(ENDING.refused, REASON_V2.contextInvalid, 0, 0, '', 'signer, caller and name are at most ' + LIMITS_V2.target + ' characters');
@@ -360,7 +458,24 @@ function runOnce(program, input, options) {
     if (numbers === null) return end(ENDING.refused, REASON_V2.contextInvalid, 0, 0, '', 'numbers is the text of a record of integers');
     const name = (k) => (o && typeof o[k] === 'string' ? o[k] : null);
     // caller() of the outermost program: the host's caller, the signer when none is given
-    world = new World(store, tableOf(programs), name('signer'), typeof (o && o.caller) === 'string' ? o.caller : name('signer'), name('owner'), name('name'), d.reach, e.reads, allowances, hidden, numbers);
+    world = new World(store, tableOf(programs), name('signer'), typeof (o && o.caller) === 'string' ? o.caller : name('signer'), name('owner'), name('name'), reach, e.reads, allowances, hidden, numbers);
+    if (version >= 5) {
+      let before = o ? o.before : undefined;
+      if (before === undefined || before === null) before = store;
+      else if (!isStore(before)) {
+        if (!isStoreData(before)) return end(ENDING.refused, REASON_V2.contextInvalid, 0, 0, '', 'before is a store, or a record of key -> value text');
+        before = new MemoryStore(before);
+      }
+      const own = o && o.own !== undefined && o.own !== null ? o.own : name('name') === null ? '' : name('name') + '/';
+      if (typeof own !== 'string' || own.length > LIMITS_V2.target + 1) return end(ENDING.refused, REASON_V2.contextInvalid, 0, 0, '', 'own is a prefix of at most ' + (LIMITS_V2.target + 1) + ' characters');
+      const sent = sentOf(o ? o.sent : undefined, name('name'));
+      if (sent === null) return end(ENDING.refused, REASON_V2.contextInvalid, 0, 0, '', 'sent is {last: a whole number, fate}');
+      world.meetWith(before, own, sent.last, sent.known, sent.fate);
+      if (o && o.deliver !== undefined && o.deliver !== null) {
+        if (e.reads || !areMessages(o.deliver)) return end(ENDING.refused, REASON_V2.contextInvalid, 0, 0, '', 'deliver is a list of messages, for an entry that may write');
+        return deliver(parts, fn, world, o.deliver, memoryBudget);
+      }
+    }
   }
   if (typeof input !== 'string') return end(ENDING.refused, REASON.inputNotText, 0, 0, '');
   if (input.length > LIMITS.input) return end(ENDING.refused, REASON.inputTooLong, 0, 0, '', 'the input is longer than ' + LIMITS.input + ' characters');
@@ -381,10 +496,44 @@ function runOnce(program, input, options) {
     return end(e.ending, e.reason, fuelBudget - e.fuelLeft, r.memory, '', e.text, 0);
   }
   if (version === 1) return ended(ENDING.ok, REASON.none, fuelBudget - w.fuelLeft, r.memory, w.text, '', 0);
-  // the whole run ended ok: its writes are handed to the store as one set, in key order (store.js)
+  const writes = finish(world);
+  return end(ENDING.ok, REASON.none, fuelBudget - w.fuelLeft, r.memory, w.text, '', 0, writes, version >= 5 ? freeze(world.sends) : undefined);
+}
+
+/** The whole run ended ok: its writes are handed to the store as one set, in key order (store.js). */
+function finish(world) {
   const ov = world.overlay, writes = [];
   for (let i = 0; i < ov.k.length; i++) writes[i] = freeze([ov.k[i], ov.v[i]]);
   freeze(writes);
   handOver(world.store, writes);
-  return end(ENDING.ok, REASON.none, fuelBudget - w.fuelLeft, r.memory, w.text, '', 0, writes);
+  return writes;
+}
+
+/**
+ * Era version 5: the entry run once for each message, in order, all in one run (the top: deliver). A message pays out of
+ * the fuel it brought, the same whether it is alone or among others: PRICES_V5.deliver, its value read as an input is,
+ * its entry's reach and its work; what the entry returns is not written out. The run itself pays PRICES.call once. The
+ * memory is the run's, shared by all.
+ */
+function deliver(parts, fn, world, messages, memoryBudget) {
+  let fuel = PRICES.call, memory = 0;
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i];
+    // its characters are paid before they are read: a long value brought too little to read it costs no reading
+    if (PRICES_V5.deliver + (m.value.length >> PRICES.inputShift) > m.fuel) return ended5(ENDING.outOfFuel, REASON.none, fuel + m.fuel, memory, '', 'out of fuel before the message is applied', 0, NO_WRITES, NO_WRITES, i);
+    let read;
+    try { read = readInput(m.value, false); } catch (e) {
+      if (!(e instanceof Stop)) throw e;
+      return ended5(ENDING.fault, REASON_V2.storeValue, fuel, memory, '', e.text, 0, NO_WRITES, NO_WRITES, i);
+    }
+    const first = PRICES_V5.deliver + read.fuel;
+    if (first > m.fuel) return ended5(ENDING.outOfFuel, REASON.none, fuel + m.fuel, memory, '', 'out of fuel before the message is applied', 0, NO_WRITES, NO_WRITES, i);
+    if (memory + read.memory > memoryBudget) return ended5(ENDING.outOfMemory, REASON.none, fuel + first, memory, '', 'out of memory while copying a message in', 0, NO_WRITES, NO_WRITES, i);
+    world.receive(m);
+    const r = execute(parts, readInput(m.value, true).value, m.fuel - first, memory + read.memory, memoryBudget, world, fn);
+    fuel += m.fuel - r.fuelLeft;
+    memory = r.memory;
+    if (r.ending !== ENDING.ok) return ended5(r.ending, r.reason, fuel, memory, '', r.text, r.line, NO_WRITES, NO_WRITES, i);
+  }
+  return ended5(ENDING.ok, REASON.none, fuel, memory, '' + messages.length, '', 0, finish(world), freeze(world.sends));
 }
