@@ -88,8 +88,8 @@ anything else the receiver runs, `take` runs once for each message, its input v,
 is null, caller() and stamp().from the sender (believe them, never a field of v; an order may call `take` too: then from is null), allowance and consume what the message
 carries, payer who allowed it (null: it carries nothing). A message that faults, or uses more than `fuel`, is lost alone. What a block cannot apply waits. THE SENDER PAYS:
 400 + the value as a write + 2 * (100 + the receiver's `fuel`): ask for what the longest message needs (its value read, about 100, the work, the whole price of each send).
-WHAT IS CARRIED IS A PERMISSION, NOT A PAYMENT: carry and consume move no goods and no money, applied or lost: only chain.faber moves $FABER, by a message sent to it that
-carries what the signer allowed "chain.faber". A receiver cannot pass on what it was carried (215). So a program that sells sends that payment itself, in the buyer's order.
+WHAT IS CARRIED IS A PERMISSION, NOT A PAYMENT: carry and consume move no goods and no money; only chain.faber moves $FABER, by a message that carries what the signer
+allowed "chain.faber"; an order cannot allow $FABER to another. A receiver cannot pass on what it was carried (215). So a program that sells sends that payment itself.
 NOTHING IS TOLD: keep n, and in a later run act by sent(n).state; never give before it is "applied". A price read is the last block's: send your limit with the order, and
 let the receiver fail() above it. What can change hands is held by ONE program, which every buyer asks. An entry can have a reach of its own, narrower: entries {"take":
 {"write": ["{self}/stock/*"]}} (360 when it is not inside the program's).

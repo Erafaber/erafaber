@@ -235,6 +235,11 @@ to 4 and its programs stay as they are.
 - **A group is the programs joined by links that stand, and it has a ceiling.** Links are taken oldest
   first; one that would pass the ceiling does not stand. So a newcomer takes no place from a group that
   stands, but a program that accepts a stranger before its own mates gives their places away.
+- **A group has a budget of fuel a block** (not built, row 9b): each program brings its own, the group has their sum up to a
+  ceiling, and is charged what its runs spend, not the share they reserve. Who accepts a live link accepts to pay for the
+  other: a heavy member uses the others' room, and when there is none the whole group slows (measured: every member at
+  100 % while there is room, all at 46 % when not). **When a group's work does not fit, only that group runs slower**;
+  each program counts its own turns, and no program outside loses one.
 - **Goods that change hands are keys of one program that keeps them.** A transfer is a message to it. A
   message never carries goods (in the checker's toy of the rules, 1 sword became 2).
 - **A program meant for many takes its writes by message, or by a slot for each caller.** The charter tells
@@ -255,12 +260,12 @@ to 4 and its programs stay as they are.
 
 | Before row | Question |
 |---|---|
-| 9b | P7, a group's budget, with F1 and F2 (what is counted against a second, and what happens when the work does not fit) asked again for groups |
 | 12 | F3, the factor as one number or two; F6, what ties the fuel of a block to the second |
 | 13 | P8, which is F5: how a run that does not fit goes on. Until then programs keep their reserves |
 | 14 | P12, whose digest |
 | 16 | P11, where messages travel |
 
+Answered on 2026-12-22, for row 9b: **a group's budget** (P7, F1 and F2, asked for groups), the bullet above.
 Answered on 2026-12-22 (`study/fuel/DECISIONS.md`), for row 9a: **a new program is written in the newest
 version of the language only**, from the chain version of row 9a on, and programs in force keep theirs (F4);
 **the corrected prices come with the WebAssembly engine**, row 13, measured on it and attacked before, so the
@@ -270,7 +275,8 @@ version of row 9a keeps the prices of version 4 for what version 4 can do (F7).
 - Row 9a: settled ("Open, to settle inside the delivery named", its entry "Row 9a").
 - Row 9b: who the sender is, and whose number a message takes, when a program called along a link sends one
   (today only the program an order, a rule or a message runs can send, so the question does not arise); the size of the ceiling, and whether it counts programs or work (16 heavy programs are too many for a
-  node with a jury of 3); an accepting rule that sees the room left in the group; how many blocks "a few" is;
+  node with a jury of 3; the group's budget has a ceiling too, and one may do for both); a program's own budget, and who says it; how programs
+  that have counted different numbers of turns run together once a link stands; an accepting rule that sees the room left in the group; how many blocks "a few" is;
   who accepts the link of a fight, since the attacked would refuse it (a refused attack still arrives, by
   message, a block later).
 - Row 9c: which programs a land is, and how programs of one text, the same for every land, each own their keys
@@ -354,8 +360,8 @@ delivery chain-era-v4), and is usable alone.
 | 7 | **Today's game as programs, measured.** The game's rules written in Era, outside the game, with the game's own scenarios as the reference (built: movement and combat, work and needs; building and the market are row 11) | Each family (crafting, gathering, needs, building, market, movement, combat) gives the results of `sim/` on recorded games; the time of one block with 24 lands is measured in the three engines |
 | 8 | **Era version 4 and prices version 4** (built: delivery chain-era-v4). `fuel()`, the decimals `fcmp`, `fadd`, `fsub`, every lookup of a long key priced by its length; the game's tick counts by the fuel it has left | The vectors in Node and Chromium; every fuel budget of the programs that read `fuel()`; the price test with the checker's two cases; the game's liveness tests on the new count; every recorded situation and the comparison beside `sim/` as before |
 | 9 | **The game's state by region** (built: delivery chain-game-regions; row 9c cuts it again by program): positions local to a region, one key a thing, a digest a region, the walk grid a region's own; one node still runs all 24 lands | The recorded situations against `sim/`, as today; the fuel and share of a region of one land, the bytes of its state |
-| 9a | **Programs that meet by reading and by message** (built: delivery chain-messages): a new version of Era and of the chain. One program writes each key; a read and a reading entry of another program on the last block's data; messages stamped by the chain, applied in the next block in runs of bounded size with retry; the queue's size and the limit a sender; the sender pays. With them the gaps of Era the study found: a test for a key that is not there, a program's own name, a reach for each entry | The study's populations give one World with the programs run in any order, in Node and Chromium; the checker's attacks as tests: a bad message a block loses only itself, a flood raises its victim's work by at most 6 %, a message past the input's limit of a run is not lost |
-| 9b | **Live links and groups** (not built; not before P7 is answered): a link asked, accepted, closed by either side or by disuse, kept as chain state with its age; the group's ceiling, oldest links first; the refusal the caller sees | Groups run apart and everything in one run give one World; no group passes the ceiling; a stranger's newer links change nobody (the checker's case: 0 of 105) |
+| 9a | **Programs that meet by reading and by message** (built: delivery chain-messages): a new version of Era and of the chain. One program writes each key; a read and a reading entry of another program on the last block's data; messages stamped by the chain, applied in the next block in runs of bounded size with retry; the queue's size and the limit a sender; the sender pays. With them the gaps of Era the study found: a test for a key that is not there, a program's own name, a reach for each entry | The study's populations give one World with the programs run in any order, in Node and Chromium; the checker's attacks as tests: a bad message a block loses only itself, a flood costs its receiver only the few messages that the limit a sender admits, whatever its size, a message past the input's limit of a run is not lost |
+| 9b | **Live links and groups** (not built): a link asked, accepted, closed by either side or by disuse, kept as chain state with its age; the group's ceiling, oldest links first; the refusal the caller sees | Groups run apart and everything in one run give one World; no group passes the ceiling; a stranger's newer links change nobody (the checker's case: 0 of 105) |
 | 9c | **The game's state by program** (not built): the state of row 9 cut again by program, a fight as a live link | The recorded situations against `sim/`, equal inside a group; what crosses between groups is later by the blocks the model says, each case stated by its test; the fuel of a block of 24 lands beside row 9's |
 | 10 | **Needs and timers computed when read** (not built); a walker's track in its record | Needs equal to the game's at every tick checked, in Node and Chromium; the track within 0.0045 of a unit |
 | 11 | **Building, the keeper of goods and the market as programs** (not built; the third part of row 7), the market and the keeper written to by message (until 2026-12-22: the market on the common chain) | Their recorded games against `sim/`, a trade later by the blocks the model says; no good made or lost (the checker's toy as a test) |
@@ -546,7 +552,12 @@ later. (The order not taken: rows 10, 11 and 12 on the programs of row 9, and 9a
   **Allowances and $FABER**: `send`'s third value takes from what the signer allowed the receiver, at once, and the message carries
   it; while it is applied `allowance` and `consume` see only that, `signer()` is null, `caller()` and `stamp().from` are the sender,
   `stamp().payer` who allowed it. A refused or lost message spends nothing. `chain.faber` (`FABER_V5`) takes a payment by message:
-  `send("chain.faber", {to, amount}, {"$FABER": amount})` inside the order's allowance to `chain.faber`.
+  `send("chain.faber", {to, amount}, {"$FABER": amount})` inside the order's allowance to `chain.faber`. **An order allows $FABER to
+  no other program** (the maintainer, 2026-12-22): it is no order (`shape`), since a shop that consumed it would believe it was paid.
+  Other things may be allowed to, and carried to, any program: a permission a keeper of goods can use (row 11).
+  **A flood** costs its receiver the messages that the limit a sender admits, paid by who sends them, and nothing for the rest: 400 a
+  block cost what 4 do. Beside a victim's own 23,000 units a block, 4 more messages a block are 1.036 times the work for a program
+  with a short name, 1.073 for a program of mine, whose keys carry 64 digits (the study's bound of 6 % was for the first).
   **The three gaps**: `self()`; `exists(key)`; `entries: {entry: {read, write}}`, each inside the program's reach (360). The id
   covers entries and inbox, a judge is shown both, a version marked `change` keeps both (353), and a "same behaviour" case may be
   a message; the messages each version sends are compared (362).

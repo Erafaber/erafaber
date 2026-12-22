@@ -6,7 +6,7 @@ import { PARTS, POPULATION, SEEDS, TURNS, ORDERS, FLOOD, LONG, MONEY_BLOCKS } fr
 
 const MIN_CHECKS = 19;        // the recorded scenario's own checks: it must not silently lose some
 const MIN_VECTORS = 55;       // era5.json
-const FLOOD_MOST = 1.06;      // the victim's work under the flood against its work without one (the study's case)
+const FLOOD_MOST = { seed: 1.06, mine: 1.08 }; // the victim's work under the flood against its work without one: a short name (the study's case), a program of mine
 const WORK = [200000, 260000]; // the victim's work without a flood: the study's was 232,801 in 10 blocks. More would hide a flood
 const RUN_CHARS = 262144;     // characters of values one run applies, at most (limits.js MESSAGES.chars)
 const INPUT = 1048576;        // characters the box takes as an input
@@ -52,13 +52,14 @@ export function messagesChecks(r, E, x, node, record) {
   });
 
   part('flood', (o) => {
-    const [quiet, flooded] = o.seed, sent = FLOOD.times * FLOOD.blocks, admitted = FLOOD.sender * FLOOD.blocks, honest = 3 * FLOOD.blocks;
+    const [quiet, flooded, few] = o.seed, sent = FLOOD.times * FLOOD.blocks, admitted = FLOOD.sender * FLOOD.blocks, honest = 3 * FLOOD.blocks;
     r.ok(`${E}: the victim's own work in ${FLOOD.blocks} blocks is the study's size (${WORK.join(' to ')} units)`, quiet.own + quiet.applying >= WORK[0] && quiet.own + quiet.applying <= WORK[1], quiet.own + quiet.applying);
-    r.atMost(`${E}: a flood of ${FLOOD.times} messages a block for ${FLOOD.blocks} blocks, ${FLOOD.sender} a sender and a queue of ${FLOOD.queue}: the work of the study's victim (a short name), times`, ratio(flooded, quiet), FLOOD_MOST);
+    r.atMost(`${E}: a flood of ${FLOOD.times} messages a block for ${FLOOD.blocks} blocks, ${FLOOD.sender} a sender and a queue of ${FLOOD.queue}: the work of the study's victim (a short name), times`, ratio(flooded, quiet), FLOOD_MOST.seed);
     const [mq, mf, ms] = o.mine;
-    // A program of mine pays more a message (64 digits in its keys): its ratio is a metric, not held to the study's 1.06
-    r.equal(`${E}: a program of mine: the flood costs it what ${FLOOD.sender} messages a block of that sender cost, whatever the flood's size`, [mf.own, mf.applying, mf.applied], [ms.own, ms.applying, ms.applied]);
-    for (const [who, q, f] of [['a seed', quiet, flooded], ['a program of mine', mq, mf]]) {
+    // a program of mine pays more a message (64 digits in its keys)
+    r.atMost(`${E}: the same flood on a program of mine: its work, times`, ratio(mf, mq), FLOOD_MOST.mine);
+    for (const [who, q, f, s] of [['a seed', quiet, flooded, few], ['a program of mine', mq, mf, ms]]) {
+      r.equal(`${E}: ${who}: the flood costs it what ${FLOOD.sender} messages a block of that sender cost, whatever the flood's size`, [f.own, f.applying, f.applied], [s.own, s.applying, s.applied]);
       r.equal(`${E}: ${who}: every honest message applied, ${FLOOD.sender} a block of the flood, the rest refused ${PAST_SENDER}, no one else's`, [q.applied, f.applied, f.refused, f.reasons, f.others], [honest, honest + admitted, sent - admitted, [PAST_SENDER], 0]);
       r.atLeast(`${E}: ${who}: what the flood cost its sender, over the work it made`, f.attacker / (f.applying - q.applying), 2);
     }

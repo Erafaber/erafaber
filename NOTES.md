@@ -4585,12 +4585,17 @@ Row 9a of `blockchain/CONTRACT.md`: Era version 5 and chain version 5. No live l
   sent 463 (515) and the prepaid 2 x (100 + F) apart, applying one of many in a shared run 220 (204). With names of a real key (64 digits)
   applying the same message is about 411: the reach and the key are longer.
 - **The flood** (400 messages a block for 10 blocks, limit 4, queue 64) raises the receiver's work 1.036 times for a receiver with a
-  short name, as in the study (bound 1.06). **For a program of mine it was 1.073, over the bound**: the 4 messages a block
-  that are admitted cost about 190 more each, for the 64 digits in its keys, against the same work of its own. The test holds the
-  study's case only; the increase is what 4 admitted messages a sender cost, whatever the flood's size.
+  short name, as in the study (bound 1.06), and 1.073 times for a program of mine (bound 1.08): the 4 messages a block that are
+  admitted cost about 190 more each, for the 64 digits in its keys. In both, 400 a block cost exactly what 4 a block do: what is
+  refused costs the receiver nothing. The maintainer decided (2026-12-22) that this is the promise, not one figure for every name.
+- **An order cannot allow $FABER to any program but `chain.faber`** (the maintainer, 2026-12-22; chain version 5 with $FABER): a shop that
+  took `consume("$FABER", n)` for a payment gave its goods for nothing. It is a matter of the order's shape (`allowShape`), not of `send`:
+  so the order never enters a block, whoever submits it is told why at once, and the same trap closes for a shop called directly.
+  What a message carries comes only from an order's allowances, so none carries $FABER elsewhere either. Chains 1 to 4 are as before.
 - **Prices**: the worst new case of the box is 1.6 times the ordinary unit (a scan across the two stores); what the chain does for a
   message outside the box 2.48 (sent), 2.23 (applied) and 4.06 (refused); the factor is 10.
 - **Tests that play older scenarios on chain 5** (`upgrade5.test.js`) change the orders, not the scenarios (`Bench.adapt`); its chain has a
   name whose draws fit the scenario's checks, as the original's do.
-- `LANGUAGE.md` and `CHAIN.md` keep their bounds of 120 and 130 lines with longer lines (172 and 160 characters): the bounds count lines, so
-  in characters LANGUAGE.md is a quarter longer than it was and CHAIN.md a seventh.
+- `LANGUAGE.md` and `CHAIN.md` kept their bounds of 120 and 130 lines with longer lines: in characters LANGUAGE.md grew by 29 % and CHAIN.md
+  by 16 %. The maintainer decided (2026-12-22) to bound the characters too, near what they are: 16,500 and 18,000
+  (`review.test.js`). What comes next fits by condensing what is there.

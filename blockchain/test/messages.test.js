@@ -147,7 +147,7 @@ test('the longest message (65,536 characters, each written twice as long in its 
   assert.deepEqual(B.checks, []);
 });
 
-test('the two guides say what is true on a chain of version 5: how a program knows its owner, which seed gives $FABER, that what a message carries moves nothing outside chain.faber', async () => {
+test('the two guides say what is true on a chain of version 5: how a program knows its owner, which seed gives $FABER, that only chain.faber moves $FABER and an order allows it to no other program', async () => {
   const guide = (name) => fs.readFileSync(new URL('../' + name, import.meta.url), 'utf8').replace(/\s+/g, ' ');
   const lang = guide('LANGUAGE.md'), chain = guide('CHAIN.md');
   // the owner: the idiom of the guide holds, the one of the older versions proves nothing
@@ -158,11 +158,11 @@ test('the two guides say what is true on a chain of version 5: how a program kno
   const B = await messageBench(ed25519, { people: 3, count: 2 });
   await B.order(B.p(0), installMine('till', till(check)));
   await B.order(B.p(0), installMine('old', till('caller() == x.owner')));
-  // a shop that believes what a message carries is money, and one that hands it on
+  // a shop that believes what it is allowed is money, and one that hands on what a message carried
   const shop = (body) => ({ source: `entry fn take(x) { ${body} return 0; }\nfn main(x) { return 0; }\n`, reach: { write: ['{self}/*'] }, inbox: { entry: 'take', fuel: 20000, queue: 4, sender: 4 } });
-  await B.order(B.p(0), installMine('shop', shop('consume("$FABER", 5); write(join([self(), "/sold"], ""), 1);')));
-  await B.order(B.p(0), installMine('hand', shop(`send("chain.faber", {amount: 5, to: "${B.pub(0)}"}, {"$FABER": 5});`)));
-  await B.order(B.p(1), installMine('buys', { source: 'fn main(to) { return send(to, 1, {"$FABER": 5}); }\n', reach: {} }));
+  await B.order(B.p(0), installMine('shop', shop('consume(x, 5); write(join([self(), "/sold"], ""), 1);')));
+  await B.order(B.p(0), installMine('hand', shop('send("chain.faber", x, {gold: 5});')));
+  await B.order(B.p(1), installMine('buys', { source: 'fn main(x) { let c = {}; c[x.thing] = 5; return send(x.to, x.thing, c); }\n', reach: {} }));
   assert.deepEqual((await B.block()).reasons, [0, 0, 0, 0, 0]);
   await B.call(0, B.pub(0) + '.till', 'name', { price: 100 });
   for (const p of ['till', 'old']) await B.call(1, B.pub(0) + '.' + p, 'name', { owner: B.pub(1), price: 1 });
@@ -175,7 +175,18 @@ test('the two guides say what is true on a chain of version 5: how a program kno
   // carried
   for (const text of [lang, chain]) assert.ok(text.includes('only chain.faber moves $FABER'), 'both guides say what moves money');
   const before = [await B.a.balance(B.pub(0)), await B.a.balance(B.pub(1))];
-  for (const p of ['shop', 'hand']) await B.order(B.p(1), { kind: 'call', program: B.pub(1) + '.buys', input: J(B.pub(0) + '.' + p), allow: [{ amount: 5, program: B.pub(0) + '.' + p, thing: FABER_THING }] });
+  // $FABER allowed to a shop is no order, whether the shop is called or sent a message: it would take it for a payment
+  const buys = (p, thing, to = B.pub(0) + '.' + p) => ({ kind: 'call', program: B.pub(1) + '.buys', input: J({ thing, to }), allow: [{ amount: 5, program: to, thing }] });
+  const takes = { kind: 'call', program: B.pub(0) + '.shop', entry: 'take', input: J(FABER_THING), allow: [{ amount: 5, program: B.pub(0) + '.shop', thing: FABER_THING }] };
+  for (const o of [buys('shop', FABER_THING), takes]) {
+    const r = await B.offer(B.p(1), o);
+    assert.deepEqual([r.ok, r.why], [false, 'shape'], J(r));
+    assert.match(r.text, /only chain\.faber moves \$FABER/);
+  }
+  const shaped = (o) => ({ ...o, signer: B.pub(1), seq: 1, sig: '0'.repeat(128) });
+  assert.deepEqual([orderShape(shaped(takes), 4, true), orderShape(shaped(takes), 5, false), orderShape(shaped(buys('', FABER_THING, FABER_NAME)), 5, true)], ['', '', ''], 'earlier chains, a chain without $FABER and chain.faber itself: as before');
+  // any other thing is carried as before, a permission that its receiver cannot hand on
+  for (const p of ['shop', 'hand']) await B.order(B.p(1), buys(p, 'gold'));
   assert.deepEqual((await B.block()).reasons, [0, 0]);
   const b = await B.block();
   assert.deepEqual([mailOf(b).lost.map((x) => [x.to, x.reason]), B.a.read(B.pub(0) + '.shop/sold')], [[[B.pub(0) + '.hand', REASON_V2.beyondAllowance]], '1']);

@@ -61,19 +61,19 @@ test('one bad message a block among honest ones, of both kinds (it faults; it ne
   assert.deepEqual(B.checks, []);
 });
 
-test('a flood of 400 messages a block for 10 blocks against 4 a sender and a queue of 64: the receiver\'s work rises by at most 6 %, and honest senders are still heard', async () => {
-  // the receiver is a program for many, a seed (chain.box), as short a name as the study's; a program of mine, whose keys
-  // begin with its owner's 64 digits, pays about 190 more a message for them (1.07 times in this same case)
-  const work = async (flood) => {
+test('a flood of 400 messages a block for 10 blocks against 4 a sender and a queue of 64 costs its receiver what 4 messages a block cost, a seed and a program of mine; honest senders are still heard', async () => {
+  // a seed (chain.box) has as short a name as the study's victim; a program of mine, whose keys begin with its owner's 64
+  // digits, pays about 190 more for each message applied
+  const work = async (mine, flood) => {
     const p = COUNT({ fuel: 500, queue: 64, sender: 4 });
     const B = await bench(p, 4, { seeds: [seed('box', p.source, p.reach, 5, { inbox: p.inbox })] });
-    B.to = 'chain.box';
+    if (!mine) B.to = 'chain.box';
     let fuel = 0, refused = 0;
     for (let h = 0; h < 11; h++) {
       if (h < 10) {
         for (const i of [1, 2, 3]) await B.send(i, [[B.to, { a: 1 }, 1]]);
         await B.call(0, B.to, 'work', 5000); // its own turn: about 23,000 units a block, as the study's victim
-        if (flood) await B.send(4, [[B.to, { a: 1 }, 400]]);
+        if (flood) await B.send(4, [[B.to, { a: 1 }, flood]]);
       }
       const b = await B.block();
       if (h < 10) fuel += b.block.receipts[3].fuel;
@@ -84,11 +84,14 @@ test('a flood of 400 messages a block for 10 blocks against 4 a sender and a que
     assert.deepEqual(B.checks, []);
     return { fuel, refused, applied: num(B, B.to + '/n') };
   };
-  const quiet = await work(false), flooded = await work(true);
-  assert.deepEqual([quiet.refused, quiet.applied, flooded.refused, flooded.applied], [0, 30, 3960, 70]);
-  assert.ok(quiet.fuel > 200000 && quiet.fuel < 260000, 'the receiver\'s own turns: ' + quiet.fuel);
-  assert.ok(flooded.fuel <= quiet.fuel * 1.06, `${flooded.fuel} against ${quiet.fuel}: ${(flooded.fuel / quiet.fuel).toFixed(3)} times`);
-  console.log(`a flood of 400 messages a block: the receiver's fuel ${quiet.fuel} -> ${flooded.fuel} (${(flooded.fuel / quiet.fuel).toFixed(3)} times)`);
+  for (const [who, mine, most] of [['a seed', false, 1.06], ['a program of mine', true, 1.08]]) {
+    const quiet = await work(mine, 0), few = await work(mine, 4), flooded = await work(mine, 400), times = (flooded.fuel / quiet.fuel).toFixed(3);
+    assert.deepEqual([quiet.refused, quiet.applied, few.refused, few.applied, flooded.refused, flooded.applied], [0, 30, 0, 70, 3960, 70], who);
+    assert.ok(quiet.fuel > 200000 && quiet.fuel < 260000, who + ', the receiver\'s own turns: ' + quiet.fuel);
+    assert.equal(flooded.fuel, few.fuel, who + ': what is refused costs the receiver nothing');
+    assert.ok(flooded.fuel <= quiet.fuel * most, `${who}: ${flooded.fuel} against ${quiet.fuel}: ${times} times`);
+    console.log(`a flood of 400 messages a block, ${who}: the receiver's fuel ${quiet.fuel} -> ${flooded.fuel} (${times} times), the same as 4 a block`);
+  }
 });
 
 test('more characters for one program in one block than an input may hold (14,000 messages of 75, 5,000 of 275), its queue admitting them: none is lost, each run within its bound', { timeout: 60000 }, async () => {

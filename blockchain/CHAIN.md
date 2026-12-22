@@ -58,7 +58,7 @@ same (362). There is no chain.ledger here (its Era is older: 306; what is said o
 $FABER BY MESSAGE: the genesis lists the seed FABER_V5, not FABER. chain.faber's transfer is for your own order ({to, amount}). A program is paid, or pays, with
 your order's allow to "chain.faber": send("chain.faber", {to: "<64 hex digits>", amount: n}, {"$FABER": n}) (inbox fuel 4,000): moved in the next block from who
 signed, or lost and nothing spent; at most the order's allow. The program that sells sends it itself and gives in a later order, when sent(n).state is "applied":
-only chain.faber moves $FABER; an amount carried to any other program pays nobody and cannot be passed on (215).
+only chain.faber moves $FABER, so an order that allows it to another program is no order ("shape").
 A RULE OF ALL (version 2). You are ACTIVE while one of your orders, whatever its receipt but 312 (or your delegated key's), is in the 7 days of blocks before
 this one. Any active participant proposes a rule "chain.<name>" (new, or a new version of one in force, a seed such as chain.ledger included), or the charter
 (the text validators judge by, 1 to 16,384, no control character but newline and tab):

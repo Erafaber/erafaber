@@ -1202,13 +1202,6 @@ first entry. The test World keeps this fault until then.
 
 ## From the verifiers of chain-messages (2026-12-22)
 
-- **The 6 % of a flood holds for a receiver with a short name only** (`blockchain/CONTRACT.md` row 9a,
-  `blockchain/test/messages-attacks.test.js`, `metrics.flood` of the `chain-messages` scenario): 1.036 times for a seed, 1.073
-  for a program of mine, whose keys carry its owner's 64 digits. The rise is the 4 messages a block its own limit admits (about
-  411 units each, paid by the flooder), the same for a flood of 4 or of 400. For the maintainer to decide. Fix: state the bound
-  in row 9a as the admitted messages of one sender, whatever the flood's size, and test a seed and a program of mine against
-  their own figures; or make applying a message cheaper with long names and hold `flood.mine` to 1.06 in
-  `scripts/verify/lib/chain-messages-checks.mjs`.
 - **A turn of one message is priced above the factor 10** (`blockchain/src/limits.js` `MESSAGES.each`, `messages.js`
   `applyWaiting`): with one message a receiver, each is a run and a block record of its own, counted 300 and what it used:
   10.7 to 11.1 times the ordinary time a unit applied, 13.6 to 18.5 lost (3,000 or 4,000 receivers, inbox fuel 120, 30 or 1).
@@ -1224,10 +1217,6 @@ first entry. The test World keeps this fault until then.
   count in the block's fuel for messages (up to 1,536 characters a name of 256 written as \u escapes, 16 things). The block's
   bound holds; the sender pays up to about 10,000 units less than is counted. Fix: charge in `send` half the characters each
   thing takes in the record, and record the era5 vectors that carry again.
-- **An amount can be carried to a program that can do nothing with it** (`send`'s third value; `blockchain/CONTRACT.md` row 9a): only
-  `chain.faber` moves $FABER, so a shop that takes `consume("$FABER", n)` for a payment is not paid (both guides say so now).
-  For the maintainer to decide. Fix: refuse a carry to any program but `chain.faber` until another holds goods by allowance,
-  or keep it as the permission it is.
 - **More than 4,096 messages sent in one block leave fates that are never forgotten** (`blockchain/src/messages.js` `admit`): only the
   number `m.number - 4096` is looked up, in the state before the block's writes; after 9,000 sends in one block 9,000 `~out/` keys
   stay, 9,904 after 5,000 more. The same for a message that still waited at its turn and was lost later. Fix: delete every
@@ -1241,6 +1230,3 @@ first entry. The test World keeps this fault until then.
   `ed25519.signer` gives a promise, that a charter is required from chain 2 on, that `seed(...)` is of Era 2 unless told
   (`seed(name, source, reach, 5, {entries, inbox})`), or that `node.view` takes (program, entry, input). Fix: one short example,
   run by a test.
-- **The two guides grew within their bounds of lines** (`blockchain/LANGUAGE.md`, `CHAIN.md`): lines are up to 185 and 173 characters
-  long, so the bounds of 120 and 130 lines no longer say what an AI must hold (about a quarter and a sixth more characters than
-  before). For the maintainer to decide. Fix: condense the older sections, and bound the characters beside the lines.

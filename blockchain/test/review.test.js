@@ -196,11 +196,14 @@ test('a cancelled proposal or review takes no vote, even in the block of its can
   assert.deepEqual(B.checks.filter((c) => !c.ok).map((c) => c.what), []);
 });
 
-test('the documents an AI is given: LANGUAGE.md the language Era, at most 120 lines; CHAIN.md the chain (orders, things, votes, rules of all, $FABER, review), at most 130 lines', () => {
+test('the documents an AI is given: LANGUAGE.md the language Era, at most 120 lines and 16,500 characters; CHAIN.md the chain (orders, things, votes, rules of all, $FABER, review), at most 130 lines and 18,000 characters', () => {
   const lang = fs.readFileSync(new URL('../LANGUAGE.md', import.meta.url), 'utf8');
   const chain = fs.readFileSync(new URL('../CHAIN.md', import.meta.url), 'utf8');
   assert.ok(lang.split('\n').length - 1 <= 120, lang.split('\n').length - 1 + ' lines in LANGUAGE.md');
   assert.ok(chain.split('\n').length - 1 <= 130, chain.split('\n').length - 1 + ' lines in CHAIN.md');
+  // the maintainer's decision of 2026-12-22: lines alone let the guides grow in longer lines
+  assert.ok(lang.length <= 16500, lang.length + ' characters in LANGUAGE.md');
+  assert.ok(chain.length <= 18000, chain.length + ' characters in CHAIN.md');
   assert.ok(lang.includes('blockchain/CHAIN.md'), 'LANGUAGE.md says where the chain is');
   // what an AI needs of the second half: the price while young, review, its verdicts, the cut, cancel, planted judgements
   for (const w of ['WHILE THE WORLD IS YOUNG', '{kind: "review", program: "thing.<name>"}', '{kind: "cancel", proposal: N}', '{verdict: "keep"}', '"retire" with', 'wrong:', 'THE CUT', 'a part asked back included', 'copies of earlier proposals', 'participation(pub).cuts', 'grants nothing', 'node.blockText(height)', 'call("chain.faber:transfer"', 'the deposit\'s free part first']) assert.ok(chain.includes(w), w);

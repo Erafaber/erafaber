@@ -16,7 +16,8 @@
 // owner's only), and what a program takes of the signer's balances in a seed program goes through
 // allow: [{program, thing, amount}, ...], at most CHAIN.allowances, each program a full name, thing
 // 1 to CHAIN.thing characters, amount a whole number from 0, no (program, thing) twice, the list not
-// empty when present (absent: none). During this order's run, and only then, `program` may
+// empty when present (absent: none); on chain version 5 with $FABER, `thing` "$FABER" only for chain.faber, the one
+// program that moves it (a shop that consumed it would believe it was paid). During this order's run, and only then, `program` may
 // consume up to `amount` of `thing` (box.js). entry is main when absent; input is the JSON text of the
 // input. sig: Ed25519 by signer of "erafaber-chain-order:v1\n" + the hash of the chain's genesis +
 // "\n" + the canonical text of the order without sig: an order is of one chain only. An order that
@@ -119,7 +120,7 @@ import { hostOf, collect, costOf, isMessagesRecord } from './messages.js';
 import { changeShape } from './upgrade.js';
 import { JUDGE_FUEL, enrol, delegate, revoke, propose, vote, replace, deposit, withdraw, delegateOf } from './judge.js';
 import { proposeAll, ballot, activityWrites, activeAt, actOf, isRuleRecord } from './rules.js';
-import { hasFaber, faberShape, amountsShape, startWrites } from './faber.js';
+import { hasFaber, faberShape, amountsShape, startWrites, FABER_NAME, FABER_THING } from './faber.js';
 import { review, cancel, voteAny } from './review.js';
 
 /** The fixed constants of the chain. A change of any of them is a new version of the chain. */
@@ -286,8 +287,11 @@ const CHARTER_BAD = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]|[\ud800-\udbff](?
 export const isCharterText = (x) => typeof x === 'string' && x.length >= 1 && x.length <= RULES.charter && !CHARTER_BAD.test(x);
 const isStringList = (l) => Array.isArray(l) && l.every(isText);
 
-/** Are these the allowances of a call: a list of 1 to CHAIN.allowances {amount, program, thing}? '' when they are, else why not. */
-export function allowShape(allow) {
+/**
+ * Are these the allowances of a call: a list of 1 to CHAIN.allowances {amount, program, thing}? '' when they are, else why
+ * not. money: the chain has $FABER and is of version 5 or later, where an order allows $FABER to chain.faber only.
+ */
+export function allowShape(allow, money = false) {
   if (!Array.isArray(allow) || allow.length < 1 || allow.length > CHAIN.allowances) return 'allow is a list of 1 to ' + CHAIN.allowances + ' allowances';
   const seen = new Set();
   for (const a of allow) {
@@ -295,6 +299,7 @@ export function allowShape(allow) {
     if (parseName(a.program) === null) return 'an allowance names a program: "<owner>.<name>"';
     if (!isText(a.thing) || a.thing.length < 1 || a.thing.length > CHAIN.thing) return 'an allowance\'s thing is 1 to ' + CHAIN.thing + ' characters';
     if (!isSeq(a.amount) && a.amount !== 0) return 'an allowance\'s amount is a whole number from 0';
+    if (money && a.thing === FABER_THING && a.program !== FABER_NAME) return 'only chain.faber moves $FABER: an order allows it to no other program';
     const k = a.program + '\n' + a.thing;
     if (seen.has(k)) return 'an allowance is given once for one program and one thing';
     seen.add(k);
@@ -410,7 +415,7 @@ export function orderShape(o, version = 1, faber = false) {
   } else if (o.kind === 'call') {
     if (!hasFields(o, ['kind', 'signer', 'seq', 'program', 'input', 'sig'], ['id', 'entry', 'allow'])) return 'a call has kind, signer, seq, program, input, sig and perhaps id, entry and allow';
     if (!isText(o.program) || !isText(o.input) || (o.entry !== undefined && !isText(o.entry)) || (o.id !== undefined && !isHash(o.id))) return 'a call\'s program, entry and input are strings, its id a hash';
-    if (o.allow !== undefined) { const why = allowShape(o.allow); if (why) return why; }
+    if (o.allow !== undefined) { const why = allowShape(o.allow, faber && version >= 5); if (why) return why; }
   } else if (o.kind === 'retire') {
     if (!hasFields(o, ['kind', 'signer', 'seq', 'name', 'version', 'sig'])) return 'a retire order has kind, signer, seq, name, version and sig';
     if (!isText(o.name) || !isSeq(o.version)) return 'a retire order\'s name is a string, its version a whole number from 1';

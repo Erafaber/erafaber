@@ -273,7 +273,7 @@ export async function messagesProbe(m, parts = PARTS) {
         o.applied = num(B, to + '/n'); o.failing = failing(B);
         return o;
       };
-      return { seed: [await play('seed', 0), await play('seed', FLOOD.times)], mine: [await play('mine', 0), await play('mine', FLOOD.times), await play('mine', FLOOD.sender)] };
+      return { seed: [await play('seed', 0), await play('seed', FLOOD.times), await play('seed', FLOOD.sender)], mine: [await play('mine', 0), await play('mine', FLOOD.times), await play('mine', FLOOD.sender)] };
     },
 
     async long() {

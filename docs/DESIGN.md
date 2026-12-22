@@ -152,7 +152,7 @@ the site.
 **Not designed yet.** The network between tabs at this scale, the detail of the order
 blocks, phones, rule upgrades, and measurements in real browsers.
 
-## The World in groups of programs (decided, not built yet)
+## The World in groups of programs (decided; reading and messages built, live links and groups not yet)
 
 Decided by the maintainer on 2026-12-22, on the study of a World organized by programs
 (`blockchain/study/programs/REPORT.md`; the answers are its `DECISIONS.md`). It says what the World
@@ -168,6 +168,9 @@ section of the same name, the table of deliveries).
 - **A group** is the programs joined by live links. It has a ceiling. A link that would pass it does not
   stand, the oldest links first; the program is told and usually sends a message instead. A link nobody
   uses closes after a few blocks.
+- **A group shares the work it may do in a second**: the sum of what its programs bring, up to a ceiling. Who
+  accepts a live link accepts that a heavy partner uses their room. When the work does not fit, that group
+  alone runs slower and the rest of the World goes on at its pace.
 - **Nobody can drown another.** A program says how many messages it keeps waiting and how many it takes
   from one sender; the sender pays, and what is past the limits is refused. One bad message loses only
   itself.
