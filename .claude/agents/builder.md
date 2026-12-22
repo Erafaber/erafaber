@@ -60,8 +60,8 @@ section of `docs/DESIGN.md` and the matching sections of `NOTES.md` before writi
   `node --test "blockchain/test/*.test.js"`, which is the same full suite.
 - Change files with Edit or Write, not `python3 - <<'EOF'` replace scripts or `sed -i` in Bash,
   even for one line: a Bash replace gives no error when the old text is not found.
-- `blockchain/game/measure.mjs` takes minutes in full and has no case filter: tune with `--quick`
-  and the game test files, never `--engines node` in the loop. The full run is the last thing that
+- `blockchain/game/measure.mjs` takes about 8 minutes in full: tune with `--quick`, with `--fuel` (about
+  2 minutes: the fuel of every case, no times) and the game test files, never `--engines node` in the loop. The full run is the last thing that
   touches the measured code, so do not edit `measure*.js`, `game.era` or `situations.mjs` after it.
 - A new or changed test file runs first alone under a short bound: `timeout 180 node --test
   --test-timeout=120000 FILE > $S/t.log 2>&1` (Bash `timeout: 200000`), or four times its usual

@@ -16,6 +16,10 @@
 // review (review-scenario.js) and of improving what exists (upgrade-scenario.js) and fails unless each head is the one recorded in chain-head.json,
 // judge-head.json, rules-head.json, faber-head.json, review-head.json and upgrade-head.json (--no-chain: not; --chain-only: only that; --chain-speed: also
 // the blocks a second a node authors and checks with 24 and 1,000 calls a block, chain-speed.js).
+// In three steps. First what is the same under any load, every engine together: the vectors, the signature cases and
+// the recorded scenarios (Node: threads, engines-jobs.mjs; a browser: workers). Then what is a speed (--speed,
+// --chain-speed), one engine at a time with nothing else running. Then the price test of every engine together: each
+// takes one core, and the test keeps the smallest time of several rounds because load only ever adds time.
 // Serves blockchain/ read-only on a port the system picks (never 3000) and closes it at the end.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -26,16 +30,10 @@ import { run } from '../src/box.js';
 import { VECTOR_FILES, runVectors } from './vectors.js';
 import { priceTest, samplesOf, speed } from './price-measure.js';
 import { programFiles } from './build-vectors.mjs';
-import { Node } from '../src/node.js';
 import { ed25519 } from '../src/crypto.js';
-import { chainHead, BLOCKS } from './chain-scenario.js';
+import { BLOCKS } from './chain-scenario.js';
 import { chainSpeed } from './chain-speed.js';
-import { signatureFailures } from './signature-cases.js';
-import { judgeSummary } from './judge-scenario.js';
-import { rulesSummary } from './rules-scenario.js';
-import { faberSummary } from './faber-scenario.js';
-import { reviewSummary } from './review-scenario.js';
-import { upgradeSummary } from './upgrade-scenario.js';
+import { runJobs } from './job-pool.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
@@ -72,9 +70,12 @@ const server = http.createServer((req, res) => {
   res.end(fs.readFileSync(file));
 });
 
-/** What the page does: the vectors through box-worker.js, both orders, then the price test in its own worker. */
-/** What the page does for the chain: chain-worker.js, the head of the 1,000 blocks, then the speed cases. */
-async function chainInPage({ blocks, cases }) {
+/** The recorded scenarios of the chain, the longest first, and how many run at once in an engine. */
+const SCENARIOS = ['judge', 'head', 'rules', 'review', 'faber', 'upgrade'];
+const AT_ONCE = 3;
+
+/** What the page does for the chain: every scenario in a chain-worker.js of its own, `atOnce` at a time. */
+async function chainInPage({ blocks, scenarios, atOnce }) {
   const ask = (m) => new Promise((resolve) => {
     const w = new Worker('/test/chain-worker.js', { type: 'module' });
     w.onmessage = (e) => { w.terminate(); resolve(e.data); };
@@ -83,19 +84,25 @@ async function chainInPage({ blocks, cases }) {
   });
   const { ed25519 } = await import('/src/crypto.js');
   const { signatureFailures } = await import('/test/signature-cases.js');
-  const signatures = await signatureFailures(ed25519);
-  const head = await ask({ op: 'head', blocks });
-  const judge = await ask({ op: 'judge' });
-  const rules = await ask({ op: 'rules' });
-  const faber = await ask({ op: 'faber' });
-  const review = await ask({ op: 'review' });
-  const upgrade = await ask({ op: 'upgrade' });
+  const out = { signatures: await signatureFailures(ed25519), speed: [] }, queue = [...scenarios];
+  const next = async () => { while (queue.length) { const op = queue.shift(); out[op] = await ask({ op, blocks }); } };
+  await Promise.all(Array.from({ length: atOnce }, next));
+  return out;
+}
+/** What the page does for --chain-speed: each case in a worker of its own, one after the other. */
+async function chainSpeedInPage(cases) {
   const speed = [];
-  for (const [calls, n] of cases) speed.push(await ask({ op: 'speed', calls, blocks: n }));
-  return { head, judge, rules, faber, review, upgrade, speed, signatures };
+  for (const [calls, blocks] of cases) speed.push(await new Promise((resolve) => {
+    const w = new Worker('/test/chain-worker.js', { type: 'module' });
+    w.onmessage = (e) => { w.terminate(); resolve(e.data); };
+    w.onerror = (e) => { w.terminate(); resolve({ ok: false, error: 'worker error: ' + (e.message || 'unknown') }); };
+    w.postMessage({ op: 'speed', calls, blocks });
+  }));
+  return speed;
 }
 
-async function inPage({ files, names, withPrice, withSpeed }) {
+/** What the page does for the box: the vectors through box-worker.js, in both orders. */
+async function vectorsInPage({ files }) {
   const { runVectors, VECTOR_FILES } = await import('/test/vectors.js');
   const sets = [];
   for (const f of VECTOR_FILES) sets.push([f, await (await fetch('/test/vectors/' + f)).json()]);
@@ -114,16 +121,19 @@ async function inPage({ files, names, withPrice, withSpeed }) {
   const backward = await runVectors(sets.map(([f, vs]) => [f, [...vs].reverse()]).reverse(), files, runOne);
   const vectorMs = performance.now() - t0;
   worker.terminate();
-  let price = null, speed = null;
-  if (withPrice) {
-    const pw = new Worker('/test/price-worker.js', { type: 'module' });
-    const m = await new Promise((resolve) => { pw.onmessage = (e) => resolve(e.data); pw.onerror = (e) => resolve({ failed: e.message || 'price worker error' }); pw.postMessage({ files, speed: withSpeed }); });
-    pw.terminate();
-    price = m.failed ? { failed: m.failed } : m.price;
-    speed = m.speed || null;
-  }
-  return { forward, backward, vectorMs, price, speed, names };
+  return { forward, backward, vectorMs };
 }
+/** The price test's worker in the page, started once and answering (its files are read: from there on it needs nothing
+ * of this process, which Node's own test holds). The speed of the samples is asked before the test runs other programs in it. */
+function priceStart() {
+  const w = window.priceWorker = new Worker('/test/price-worker.js', { type: 'module' });
+  window.askPrice = (m) => new Promise((resolve) => { w.onmessage = (e) => resolve(e.data); w.onerror = (e) => resolve({ failed: e.message || 'price worker error' }); w.postMessage(m); });
+  return window.askPrice({ price: false }).then((m) => { if (m.failed) throw new Error(m.failed); });
+}
+const askSpeed = (files) => window.askPrice({ files, speed: true, price: false });
+/** Starts the test and returns at once. */
+const beginPrice = (files) => { window.priceDone = window.askPrice({ files }); };
+const endPrice = () => window.priceDone.then((m) => { window.priceWorker.terminate(); return m.failed ? { failed: m.failed } : m.price; });
 
 function launchOptions(engine) {
   const cache = path.join(os.homedir(), '.cache/ms-playwright');
@@ -209,64 +219,81 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const port = server.address().port;
 if (port === 3000) throw new Error('port 3000 is not ours');
 const base = `http://127.0.0.1:${port}`;
+const files = programFiles();
+const withNode = engines.includes('node');
+const results = {}; // engine -> {name, box: {forward, backward, vectorMs, price, speed}, chain}
+const browsers = []; // {engine, browser, page, errors}: those that run
+/** A browser's part: what fails there is that engine's failure, and the others go on. */
+const inBrowser = async (b, what) => {
+  if (b.dead) return;
+  try { await what(b.page, results[b.engine]); } catch (e) { console.log(`${b.engine}: FAILED ${String(e && e.message).split('\n')[0]}`); failed = true; b.dead = true; }
+};
+async function launch(pw, engine) {
+  let browser = null, last = null;
+  for (const t of launchOptions(engine)) { try { browser = await pw[engine].launch({ headless: true, ...t }); break; } catch (e) { last = e; } }
+  if (!browser) { console.log(`${engine}: FAILED to launch (${String(last && last.message).split('\n')[0]})`); failed = true; return; }
+  const b = { engine, browser, page: null, errors: [], dead: false };
+  browsers.push(b);
+  results[engine] = { name: `${engine} ${browser.version()}`, box: null, chain: null };
+  await inBrowser(b, async () => {
+    b.page = await browser.newPage();
+    b.page.setDefaultTimeout(600000);
+    b.page.on('pageerror', (e) => b.errors.push(String(e)));
+    await b.page.goto(base + '/page.html');
+  });
+}
 try {
-  const files = programFiles();
-  if (engines.includes('node') && !chainOnly) {
+  if (withNode) results.node = { name: 'node ' + process.version, box: null, chain: null };
+
+  // 1. the same under any load: every engine together. Node's vectors hold this thread, which serves the browsers' files:
+  // they run once the threads of the chain have their work and before a page is open.
+  const nodeVectors = async () => {
     const runOne = async (source, input, budget) => run(source, input, budget);
-    const sets = loadSets();
-    const t0 = performance.now();
+    const sets = loadSets(), t0 = performance.now();
     const forward = await runVectors(sets, files, runOne);
     const backward = await runVectors(reversed(sets), files, runOne);
-    const vectorMs = performance.now() - t0;
-    const fast = withPrice && withSpeed ? speed(files) : null; // before the price test runs other programs
-    summarize('node ' + process.version, { forward, backward, vectorMs, price: withPrice ? priceTest(samplesOf(files)) : null, speed: fast });
+    results.node.box = { forward, backward, vectorMs: performance.now() - t0, price: null, speed: null };
+  };
+  const nodeChain = async () => {
+    const [signatures, ...heads] = await runJobs(new URL('./engines-jobs.mjs', import.meta.url), [{ op: 'signatures' }, ...SCENARIOS.map((op) => ({ op, blocks: BLOCKS }))], { threads: AT_ONCE });
+    results.node.chain = { ...Object.fromEntries(SCENARIOS.map((op, i) => [op, heads[i]])), signatures: signatures.value, speed: [] };
+  };
+  const parts = [];
+  if (withNode && withChain) parts.push(nodeChain());
+  if (withNode && !chainOnly) await nodeVectors();
+  const named = ['chromium', 'firefox'].filter((e) => engines.includes(e));
+  if (named.length) { const pw = await import('playwright-core'); for (const engine of named) await launch(pw, engine); }
+  for (const b of browsers) {
+    if (!chainOnly) parts.push(inBrowser(b, async (page, r) => { r.box = { ...(await page.evaluate(vectorsInPage, { files })), price: null, speed: null }; }));
+    if (withChain) parts.push(inBrowser(b, async (page, r) => { r.chain = await page.evaluate(chainInPage, { blocks: BLOCKS, scenarios: SCENARIOS, atOnce: AT_ONCE }); }));
   }
-  if (engines.includes('node') && withChain) {
-    const t0 = performance.now();
-    const head = { ok: true, value: await chainHead(ed25519, Node, BLOCKS) };
-    head.ms = performance.now() - t0;
-    const t1 = performance.now();
-    const judge = { ok: true, value: await judgeSummary(ed25519) };
-    judge.ms = performance.now() - t1;
-    const t2 = performance.now();
-    const rules = { ok: true, value: await rulesSummary(ed25519) };
-    rules.ms = performance.now() - t2;
-    const t3 = performance.now();
-    const faber = { ok: true, value: await faberSummary(ed25519) };
-    faber.ms = performance.now() - t3;
-    const t4 = performance.now();
-    const review = { ok: true, value: await reviewSummary(ed25519) };
-    review.ms = performance.now() - t4;
-    const t5 = performance.now();
-    const upgrade = { ok: true, value: await upgradeSummary(ed25519) };
-    upgrade.ms = performance.now() - t5;
-    const speed = [];
-    if (withChainSpeed) for (const [calls, n] of SPEED_CASES) speed.push({ ok: true, value: await chainSpeed(ed25519, calls, n) });
-    chainReport('node ' + process.version, { head, judge, rules, faber, review, upgrade, speed, signatures: await signatureFailures(ed25519) });
+  await Promise.all(parts);
+
+  // 2. the speeds, one engine at a time, alone
+  if (!chainOnly && withPrice) for (const b of browsers) await inBrowser(b, (page) => page.evaluate(priceStart));
+  if (!chainOnly && withPrice && withSpeed) {
+    if (withNode) results.node.box.speed = speed(files); // before the price test runs other programs
+    for (const b of browsers) await inBrowser(b, async (page, r) => { const m = await page.evaluate(askSpeed, files); if (m.failed) throw new Error(m.failed); r.box.speed = m.speed; });
   }
-  const pw = await import('playwright-core');
-  for (const engine of ['chromium', 'firefox']) {
-    if (!engines.includes(engine)) continue;
-    let browser = null, last = null;
-    for (const t of launchOptions(engine)) { try { browser = await pw[engine].launch({ headless: true, ...t }); break; } catch (e) { last = e; } }
-    if (!browser) { console.log(`${engine}: FAILED to launch (${String(last && last.message).split('\n')[0]})`); failed = true; continue; }
-    try {
-      const page = await browser.newPage();
-      page.setDefaultTimeout(600000);
-      const errors = [];
-      page.on('pageerror', (e) => errors.push(String(e)));
-      await page.goto(base + '/page.html');
-      if (!chainOnly) {
-        const r = await page.evaluate(inPage, { files, names: VECTOR_FILES, withPrice, withSpeed });
-        summarize(`${engine} ${browser.version()}`, r);
-      }
-      if (withChain) chainReport(`${engine} ${browser.version()}`, await page.evaluate(chainInPage, { blocks: BLOCKS, cases: withChainSpeed ? SPEED_CASES : [] }));
-      if (errors.length) { console.log(`  page errors: ${errors.join('; ')}`); failed = true; }
-    } catch (e) {
-      console.log(`${engine}: FAILED ${String(e && e.message).split('\n')[0]}`); failed = true;
-    } finally { await browser.close().catch(() => {}); }
+  if (withChain && withChainSpeed) {
+    if (withNode) for (const [calls, n] of SPEED_CASES) results.node.chain.speed.push({ ok: true, value: await chainSpeed(ed25519, calls, n) });
+    for (const b of browsers) await inBrowser(b, async (page, r) => { r.chain.speed = await page.evaluate(chainSpeedInPage, SPEED_CASES); });
   }
-} finally { server.close(); }
+
+  // 3. the price test, every engine together
+  if (!chainOnly && withPrice) {
+    for (const b of browsers) await inBrowser(b, (page) => page.evaluate(beginPrice, files));
+    if (withNode) results.node.box.price = priceTest(samplesOf(files));
+    for (const b of browsers) await inBrowser(b, async (page, r) => { r.box.price = await page.evaluate(endPrice); });
+  }
+
+  for (const r of Object.values(results)) {
+    if (r.box) summarize(r.name, r.box);
+    if (r.chain) chainReport(r.name, r.chain);
+    const b = browsers.find((x) => results[x.engine] === r);
+    if (b && b.errors.length) { console.log(`  page errors: ${b.errors.join('; ')}`); failed = true; }
+  }
+} finally { server.close(); await Promise.all(browsers.map((b) => b.browser.close().catch(() => {}))); }
 if (outFile) fs.writeFileSync(outFile, JSON.stringify(report, null, 1));
 console.log(failed ? 'engines: FAILED' : 'engines: ' + (chainOnly ? '' : 'every vector gives the same ending, fuel, result and digest in ' + Object.keys(report).join(', ') + (withPrice ? '; the price test holds in each' : '') + '; ') + (withChain ? 'every signature case, the chain\'s 1,000 blocks and the scenarios of proposals and validators, of a rule of all and of $FABER give the recorded heads in each' : ''));
 process.exitCode = failed ? 1 : 0;

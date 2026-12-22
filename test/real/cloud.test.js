@@ -24,7 +24,7 @@ import { WebSocket as WsClient } from 'ws';
 import { readConfig } from '../../cloud/dev.mjs';
 import { RELAY_PATH, cloudLimits, worldOpenRooms, siteBits, WORKER_HEADERS } from '../../cloud/relay-config.js';
 import { RELAY_PROTO, RELAY_LIMITS } from '../../sim/relay-proto.js';
-import { WORK, stampTag } from '../../sim/relay-work.js';
+import { WORK, stampTag, workBits } from '../../sim/relay-work.js';
 import { SITE } from '../../client/site-config.js';
 import { newTransportKey, signEvent, roomFromName } from '../../client/relay-crypto.js';
 import { siteRelays } from '../../client/relay-link.js';
@@ -200,9 +200,14 @@ test('per source: open-room events are charged to the forwarded client address, 
   assert.equal((await answer(b, await ev(1, 0)))[2], true);
   assert.equal((await answer(c, await ev(2, 0)))[2], true);
   // without valid work: refused by the relay itself (the World genesis, the site's bits)
-  const weak = await signEvent({ created_at: now, tags: [['x', room], stampTag({ ...st[2], nonce: '00'.repeat(8) })], content: 'weak' }, keys[2]);
+  // (a nonce that is work here by chance, 1 in 2^BITS for a random key, is passed over)
+  const worksHere = (s) => workBits(gid, room, keys[2].pub, s.lc, s.window, s.nonce) >= BITS;
+  const lazy = ['00', '01', '02', '03'].map((x) => ({ ...st[2], nonce: x.repeat(8) })).find((s) => !worksHere(s));
+  const weak = await signEvent({ created_at: now, tags: [['x', room], stampTag(lazy)], content: 'weak' }, keys[2]);
   assert.match((await answer(c, weak))[3], /^pow: /);
-  const otherWorld = await signEvent({ created_at: now, tags: [['x', room], stampTag(await stamp(keys[2].pub, room, { genesis: 'ab'.repeat(32) }))], content: 'another world' }, keys[2]);
+  let other;
+  do other = await stamp(keys[2].pub, room, { genesis: 'ab'.repeat(32) }); while (worksHere(other));
+  const otherWorld = await signEvent({ created_at: now, tags: [['x', room], stampTag(other)], content: 'another world' }, keys[2]);
   assert.match((await answer(c, otherWorld))[3], /^pow: /);
   const s = await state();
   for (const src of ['2001:db8:aa:1::/64', '2001:db8:aa:2::/64', '198.51.100.23']) assert.ok(s.sources.includes(src), `${src} in ${s.sources}`);

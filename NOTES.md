@@ -2151,6 +2151,31 @@ The maintainer's decision: the gate before a commit is `npm run test:all && npm 
   everything. `scripts/agent-times.mjs` is on the list (the maintainer's decision): it prints a report, nothing starts it.
 
 
+## The measurements, faster (`blockchain/test/engines.mjs`, `job-pool.mjs`, `blockchain/game/measure*.mjs`, `chain-box`; tooling, 2026-12-22)
+
+Agents waited 84 minutes for `engines.mjs` and 53 for `measure.mjs` in the deliveries so far, and since the regions the
+full `measure.mjs` no longer ended within 10 minutes.
+
+- **The waste**: `measure-core.js` read every unit of the World again for each of the 24 lands at every block: 72 % of a
+  case's time (a block on a node of the chain: 325 s for 60 of them, now 19 s). It is read once a block; a land's order
+  changes its own units only. Fuel, endings, writes, states and orders of all 35 cases are what they were.
+- **The rule**: what is the same under any load (fuel, endings, digests, heads) runs on threads (`job-pool.mjs`, 8 at the
+  most); what is timed runs alone. Tried and dropped: Node's and Chromium's cases timed at the same time (medians 4 to
+  5 % higher, the 99th percentile 10 %, up to 60 %); and `test:chain`, `test:real` and the scenarios all at once before a
+  commit (about 120 s instead of 190, but in one of three runs the price test's worst was 9.8 times the ordinary, the factor being 10).
+- **`measure.mjs`**: the full run 7 min 41 s (Node's part alone took 31 min 48 s before); `--fuel` (new) 2 min 15 s.
+- **A wrong table corrected**: "the share an N-ticks case needs" started its search at the fuel of a whole block. Since the
+  regions a share is one region's for one tick, so it would have said 6,750,000 for 24 lands of 3 working. It says 400,000 now (lands
+  of 10: 630,000; one land of 10: 410,000), as `measure-regions.mjs`. No document quoted the wrong values: that full run was never made.
+- **`engines.mjs`**: with every flag 186 s before, 100 s now; without flags 65 s. The price test runs in Node and
+  Chromium at the same time (one core each): the same worst case in each, 6.4 to 6.8 times the ordinary in Node.
+- **`chain-box`**: Node's side of parts 7, 10 and 11 on a thread beside the others (`lib/chain-box-node.mjs`): 112 s
+  before, 84 s now, the same 381 checks. The prices come last in it: first, beside the suite's start, the worst path
+  price was 5.5 times the ordinary instead of 3 to 4.
+- **False alarms in `test:real`**: three tests sent "invalid" work with a fixed or random nonce, which is valid by chance
+  for some random keys: about 1 run in 20 (the junk test), 1 in 256 (the new-key ceiling), 1 in 4,096 (`cloud.test.js`,
+  seen on 2026-12-22). The nonce is now drawn or chosen until it carries no work; what is checked did not change.
+
 ## Tests split: pure and real (`npm test`, `npm run test:real`, `test/real/`; tooling)
 
 The maintainer's decision: the slow relay tests are split into the pure rules, in memory on simulated

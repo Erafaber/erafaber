@@ -561,7 +561,12 @@ test('open room: junk from fresh transport keys through an honest relay does not
   for (let i = 0; i < 750; i++) {
     // two in three without a stamp, one in three with a made-up one (the right shape, no work)
     const tags = [['x', room]];
-    if (i % 3 === 2) tags.push(['pow', 'ab'.repeat(32), String(workWindow(now)), toHex(crypto.getRandomValues(new Uint8Array(8)))]);
+    if (i % 3 === 2) {
+      // drawn again when it is work by chance (1 in 4,096: among 250 stamps, one run in twenty had one)
+      let s;
+      do s = { lc: 'ab'.repeat(32), window: workWindow(now), nonce: toHex(crypto.getRandomValues(new Uint8Array(8))) }; while (workBits(G, room, keys[i % keys.length].pub, s.lc, s.window, s.nonce) >= lim.workBits);
+      tags.push(stampTag(s));
+    }
     pool.push(await signEvent({ created_at: now, tags, content: `${'A'.repeat(100)}${i}` }, keys[i % keys.length]));
   }
   let sent = 0;
@@ -611,7 +616,9 @@ test('dev relay: the World-wide ceiling on new keys in open rooms holds whatever
   const j = await anonSocket(url, '127.0.0.20');
   const bad = await stamped(J, 'real');
   for (let i = 0; i < 5; i++) assert.match((await answer(j, { ...bad, content: `forged ${i}` }))[3], /^invalid: bad id or signature/);
-  assert.match((await answer(j, await signEvent({ created_at: now, tags: [['x', room], ['pow', 'ab'.repeat(32), String(workWindow(now)), '00'.repeat(8)]], content: 'no work' }, J.transport)))[3], /^pow: /);
+  // (a nonce that is work by chance, 1 in 256 for a random key at 8 bits, is passed over)
+  const madeUp = Array.from({ length: 32 }, (_, i) => ({ lc: 'ab'.repeat(32), window: workWindow(now), nonce: toHex(new Uint8Array(8).fill(i)) })).find((s) => workBits(G, room, J.transport.pub, s.lc, s.window, s.nonce) < 8);
+  assert.match((await answer(j, await signEvent({ created_at: now, tags: [['x', room], stampTag(madeUp)], content: 'no work' }, J.transport)))[3], /^pow: /);
   // eight new keys, each from an address of its own (each far under its per-address budget): four get in
   const P = await Promise.all(Array.from({ length: 8 }, () => party()));
   const socks = [];

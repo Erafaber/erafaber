@@ -17,13 +17,13 @@ with free-form parts and the market are row 11. The game is not changed; `blockc
 | `chain-game.js` | the same on nodes of the chain: a genesis whose seeds are the three programs, the rule's version that runs at every block put in force by a vote of all |
 | `situations.mjs`, `record.mjs` | the situations built in the real game, headless, and the tool that records them: the first part's six as fixtures in `blockchain/test/game/`, the second part's six recorded again when a test needs them, with their digests in `blockchain/test/game/work.json`. These two files import the game; nothing else here does |
 | `record-regions.mjs` | the regions' references of `busy` and `start` (`blockchain/test/game/*-regions.json`), recorded once from the programs ("The reference") |
-| `measure.mjs`, `measure-core.js`, `measure-worker.js`, `measure-regions.mjs` | the measurement (`npm run chain:measure`, `--quick`; `npm run chain:measure-regions`) in Node and Chromium |
+| `measure.mjs`, `measure-core.js`, `measure-worker.js`, `measure-fuel.mjs`, `measure-regions.mjs` | the measurement (`npm run chain:measure`, `--fuel`, `--quick`; `npm run chain:measure-regions`) in Node and Chromium; `measure-fuel.mjs` its parts that are fuel alone, on threads |
 
 ```bash
 node blockchain/game/numbers.mjs            # numbers.json from the game (--check: fails unless it is what the game gives)
 node blockchain/game/record.mjs             # the fixtures and digests of the situations (never rewritten; --check; --out DIR)
 node blockchain/game/record-regions.mjs     # the regions' references of busy and start (never rewritten; --check)
-npm run chain:measure                       # the tables of MEASURE.md (~8 min); --quick: Node, a few ticks
+npm run chain:measure                       # the tables of MEASURE.md (~8 min); --fuel: fuel alone, no times (~2 min); --quick: Node, a few ticks
 npm run chain:measure-regions               # MEASURE.md "By region": Node and Chromium (~1.5 min); --quick
 node --test blockchain/test/game.test.js    # the first part: numbers, maths, the six replays, three nodes, the walk grid, liveness
 node --test blockchain/test/game-work.test.js blockchain/test/game-needs.test.js blockchain/test/game-long.test.js

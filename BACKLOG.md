@@ -426,13 +426,6 @@ found while verifying go here too (see CONTRIBUTING.md).
   it computes `now` and the work window once, so a slow run that crosses a window or a per-address
   budget refill boundary may see a refusal. Fix: take `now` per event (or retry the stamp on a window
   change) and assert on the refusal reason, not only on `ok`.
-- **Tests: "open room: junk from fresh transport keys through an honest relay ..." fails about one run in
-  twenty (`test/real/relay.test.js`).** One junk event in three carries a made-up stamp with a random nonce, and
-  the test's link checks the work at `workBits: 12`: a random nonce passes 12 bits with probability 1/4096,
-  so among the ~200 made-up stamps sent one passes now and then and is unsealed ("only the real claims were
-  unsealed": 11 !== 10, seen once in a full `npm test`). The relay and the link behave as specified. Fix:
-  draw each made-up nonce until `workBits(...)` is below `lim.workBits` (one hash each), so the junk
-  verifiably carries no work.
 
 ## Tooling
 

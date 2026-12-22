@@ -31,7 +31,8 @@ the sections below at 10 ticks a block, 20 blocks (the first block, where every 
 medians); w(b) cut to land 0 as the scale study's region; guard-raid a tick a block. The tables of the sections below are
 of before the regions (one run of the World a block) and were not run again: `measure.mjs --quick` runs on the new
 programs (3.6 s); its full run in Node did not end within 590 s (each tick is now 24 runs and more; it took 240 s
-before the regions), so it was not made. Measured again after the review's fixes (a copied window's price, copies
+before the regions), so it was not made (since 2026-12-22 it ends, in 7 min 41 s: NOTES.md "The measurements, faster";
+the tables below are still the old ones). Measured again after the review's fixes (a copied window's price, copies
 shared and cut to a frame, a group's share and memory fixed numbers), the same day; the numbers of the first
 measurement in brackets where they changed.
 

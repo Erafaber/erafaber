@@ -124,13 +124,10 @@
 // Since delivery chain-era-v4 the chain runs on Chromium-family browsers only (blockchain/CONTRACT.md, "The World in
 // regions"): the browser parts run in Chromium, never Firefox.
 // No other speed is checked here: the whole price test is in npm run test:chain.
-import { pathsProbe, pathPrice } from '../lib/chain-paths-probe.mjs';
 import { pathsChecks } from '../lib/chain-paths-checks.mjs';
-import { era4Probe } from '../lib/chain-era4-probe.mjs';
 import { era4Checks } from '../lib/chain-era4-checks.mjs';
 import { WORST_V4 } from '../../../blockchain/test/price-cases.js';
-import { gridStore, ordinaryCases, WORST_V3 } from '../../../blockchain/test/price-cases.js';
-import { perUnit, samplesOf } from '../../../blockchain/test/price-measure.js';
+import { WORST_V3 } from '../../../blockchain/test/price-cases.js';
 import * as boxMod from '../../../blockchain/src/box.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -153,9 +150,7 @@ import { fullName } from '../../../blockchain/src/registry.js';
 import { calls, fingerprints, compare, storeChecks } from '../lib/box-probe.mjs';
 import { replayProbe, priceProbe, allowanceProbe, registryProbe, headsDigest } from '../lib/chain-blocks-probe.mjs';
 import { REASON_V2 } from '../../../blockchain/src/box.js';
-import * as judgeMod from '../../../blockchain/test/judge-scenario.js';
 import { JUDGE } from '../../../blockchain/src/limits.js';
-import { judgeProbe } from '../lib/chain-judge-probe.mjs';
 import { MemoryStorage } from '../../../blockchain/src/node.js';
 import * as rulesScenarioMod from '../../../blockchain/test/rules-scenario.js';
 import { RULES } from '../../../blockchain/src/limits.js';
@@ -430,9 +425,32 @@ function pageLoopsStart({ sources, n }) {
   return true;
 }
 
+/** Node's side of parts 7, 10 and 11 on a thread of its own (lib/chain-box-node.mjs): {judge, paths, era4}, or {failed}. */
+const nodeThread = (workerData) => new Promise((resolve) => {
+  const w = new Worker(path.join(HERE, '..', 'lib', 'chain-box-node.mjs'), { workerData });
+  w.once('message', (m) => { resolve(m); w.terminate(); });
+  w.once('error', (e) => resolve({ failed: String(e?.stack || e) }));
+});
+/** The answer of one part of the thread: its value, or its error thrown. */
+const valueOf = (answers, part) => {
+  const a = answers.failed ? { error: answers.failed } : answers[part];
+  if (a.error) throw new Error(a.error);
+  return a.value;
+};
+/** The Era functions of the decimals that version 4 replaced, from game.era at ERA3_REF ('' when they are not there). */
+function era3DecimalsText() {
+  const g = execFileSync('git', ['show', `${ERA3_REF}:blockchain/game/game.era`], { cwd: ROOT, encoding: 'utf8' });
+  const a = g.indexOf('fn dnorm('), b = g.indexOf('fn ctx(');
+  return a > 0 && b > a ? g.slice(a, b).replace(/\n\/\/ -{10,}[^\n]*\n/g, '\n') : '';
+}
+
 export async function run(ctx) {
   const r = new Report();
   const log = ctx?.log || console.log;
+  // parts 7, 10 and 11 in Node: started now, beside the parts of this thread; read and checked in their places below
+  let era3Decimals = '';
+  try { era3Decimals = era3DecimalsText(); } catch { /* git does not know the commit: part 11 checks it */ }
+  const thread = nodeThread({ era3Decimals });
 
   // ---- 1. Node: the vectors against their expectations, both orders ----
   const files = programFiles();
@@ -524,7 +542,7 @@ export async function run(ctx) {
   let judgeNode = null;
   try {
     const judgeRecord = JSON.parse(fs.readFileSync(JUDGE_RECORD, 'utf8'));
-    judgeNode = await judgeProbe({ Node: ChainNode, chain: chainMod, canon: canonMod, crypto: cryptoMod, judge: judgeMod });
+    judgeNode = valueOf(await thread, 'judge');
     r.metric('nodeJudge', { ms: judgeNode.ms, scenarioMs: judgeNode.scenarioMs, replayMs: judgeNode.replayMs, height: judgeNode.head.height, draws: judgeNode.draws, checks: judgeNode.checks });
     judgeChecks(r, 'Node', judgeNode, null, judgeRecord);
     log(`judge: ${judgeNode.head.height} blocks, ${judgeNode.proposals.length} proposals, head ${judgeNode.head.hash.slice(0, 16)}`);
@@ -544,7 +562,7 @@ export async function run(ctx) {
   const PATHS_WORKER_MS = 90000;    // a browser worker's cases, chains and price measurement, at most
   let pathsNode = null;
   try {
-    pathsNode = await pathsProbe({ box: boxMod, gridStore, chain: chainMod, Node: ChainNode, MemoryStorage, crypto: cryptoMod, canon: canonMod, price: { perUnit, ordinaryCases, WORST_V3, samples: samplesOf(files) } });
+    pathsNode = valueOf(await thread, 'paths');
     r.metric('nodePaths', { ms: pathsNode.ms, casesMs: pathsNode.casesMs, priceMs: pathsNode.price.ms });
     pathsChecks(r, 'Node', pathsNode, null, pathMods);
     log(`paths: ${pathsNode.cases.length} cases, chain 3 head ${pathsNode.chain.v3.head.hash.slice(0, 16)}, price ${pathsNode.price.ms} ms`);
@@ -559,7 +577,6 @@ export async function run(ctx) {
   r.atLeast(`${ERA4_FILE}: sweep vectors (one program on every fuel budget of a range)`, e4.filter((v) => v.sweep).length, MIN_ERA4_SWEEPS);
   r.atLeast('Node: runs of the sweep vectors (every budget, each against its sweep\'s digest)', fwd.budgets, MIN_ERA4_BUDGETS);
   r.ok(`${ERA4_FILE}: every vector runs at version 4 but those that show what version 3 refuses or keeps`, e4.every((v) => (v.budget && v.budget.version) === 4 || /version 3/.test(v.id)), short(e4.filter((v) => (v.budget && v.budget.version) !== 4 && !/version 3/.test(v.id)).map((v) => v.id)));
-  let era3Decimals = '';
   try {
     const sameAsRef = (rel) => { const old = execFileSync('git', ['show', `${ERA3_REF}:${rel}`], { cwd: ROOT, maxBuffer: 1 << 28 }); const now = path.join(ROOT, rel); return fs.existsSync(now) && fs.readFileSync(now).equals(old); };
     const older = execFileSync('git', ['ls-tree', '-r', '--name-only', ERA3_REF, '--', 'blockchain/test/vectors'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean);
@@ -567,15 +584,11 @@ export async function run(ctx) {
     r.ok(`versions 1 to 3 untouched: every vector file of ${ERA3_REF} (${older.length}, paths.json and state.json among them; all but ${ERA4_FILE}) byte-identical`, older.length >= 7 && older.some((f) => f.endsWith('/paths.json')) && changed.length === 0, short(changed));
     const heads = RECORDED_HEADS.filter((f) => !sameAsRef('blockchain/test/' + f));
     r.ok(`every recorded head of blockchain/test (${RECORDED_HEADS.join(', ')}) byte-identical to ${ERA3_REF}`, heads.length === 0, short(heads));
-    const g = execFileSync('git', ['show', `${ERA3_REF}:blockchain/game/game.era`], { cwd: ROOT, encoding: 'utf8' });
-    const a = g.indexOf('fn dnorm('), b = g.indexOf('fn ctx(');
-    era3Decimals = a > 0 && b > a ? g.slice(a, b).replace(/\n\/\/ -{10,}[^\n]*\n/g, '\n') : '';
     r.ok(`game.era of ${ERA3_REF} holds the Era functions of the decimals (dnorm, dcmp, dadd, dsub)`, ['fn dnorm(', 'fn dcmp(', 'fn dadd(', 'fn dsub('].every((f) => era3Decimals.includes(f)));
   } catch (e) { r.ok(`git knows ${ERA3_REF} (the last commit of Era version 3)`, false, String(e.message).split('\n')[0]); }
   let era4Node = null;
   try {
-    era4Node = await era4Probe({ box: boxMod, chain: chainMod, Node: ChainNode, MemoryStorage, crypto: cryptoMod, canon: canonMod, era3Decimals,
-      price: { pathPrice, perUnit, ordinaryCases, WORST_V4, samples: samplesOf(files), factor: boxMod.PRICE_FACTOR } });
+    era4Node = valueOf(await thread, 'era4');
     r.metric('nodeEra4', { ms: era4Node.ms, totalMs: era4Node.totalMs, pairs: era4Node.decimals.pairs, fuel3: era4Node.decimals.fuel3, fuel4: era4Node.decimals.fuel4, worstPrice: era4Node.price && Math.max(...era4Node.price.rows.map((q) => q.ratio)) });
     era4Checks(r, 'Node', era4Node, null, era4Mods);
     log(`era 4: ${era4Node.reads.length} fuel() programs, ${era4Node.decimals.pairs} pairs of decimals, chain 4 head ${era4Node.chains.v4.head.hash.slice(0, 16)}, ${era4Node.totalMs} ms`);

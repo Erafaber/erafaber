@@ -26,7 +26,7 @@ You get a list of problems with severities and evidence. You may edit any projec
      launching session's `npm run verify` before the commit runs both engines;
    - for `blockchain/` fixes, only the changed vectors in one engine while fixing, then
      `blockchain/test/engines.mjs` once, after the last fix. Use `blockchain/game/measure.mjs
-     --quick` while fixing (`--engines node` is no quick check); run the full `measure.mjs` only
+     --quick` or `--fuel` while fixing (`--engines node` is no quick check); run the full `measure.mjs` only
      if the fix changes `game.era`, `measure*.js` or the box, and `measure-regions.mjs` only if it
      changes the regions code it measures: once, after the last fix, node and then the browsers in
      two calls under `timeout 590`, never two measurements at the same time. A full measurement

@@ -5,9 +5,11 @@
 // the lands' orders are timed and counted apart (they are calls the lands pay, not the rule). Nothing of the game
 // (sim/) is imported: the setups and the orders come from measure.mjs.
 //
-//   measureCase(case) -> {name, way, n, runs: [{fuel, ms, msApply, msDigest, ending, keys, chars}], orders, state}
+//   measureCase(case) -> {name, way, n, runs: [{fuel, counted, ms, msApply, msDigest, ending, done, keys, chars}], orders, state}
+//     counted: the most one of the block's runs counted of its own work (a region's tick; its share must hold it)
 //   case: {name, way: 'tick' | 'event' | 'chain', game, move, setup, n (ticks a block), ticks, plan: 'moving' | 'replay',
-//          orders (replay: [{tick, plot, units, order}]), share, seed, people (chain: seeds of the lands' keys)}
+//          orders (replay: [{tick, plot, units, order}]), share, seed, people (chain: seeds of the lands' keys),
+//          untilShort (stop after the first block that does not end its n ticks: is a share enough?)}
 import { GameWorld, digestOfPairs } from './load.js';
 import { StateStore } from '../src/state-store.js';
 import { GameChain, GAME_FUEL } from './chain-game.js';
@@ -24,14 +26,24 @@ function pointOf(setup, p, rnd) {
   return { x: o.x + m + Math.floor(rnd() * span), z: o.z + m + Math.floor(rnd() * span) };
 }
 const landsOf = (setup) => setup.owners.map((o, p) => (o ? p : -1)).filter((p) => p >= 0);
+/** Every land's units, land -> its units by number, from one reading of the World a block: a land's order changes its own
+ * units only, so the reading holds for every land's orders of the block (reading it again for each land was most of the
+ * measurement's time). */
+function unitsByLand(units) {
+  const out = new Map();
+  for (const u of units.values()) { if (!out.has(u.p)) out.set(u.p, []); out.get(u.p).push(u); }
+  for (const us of out.values()) us.sort((a, b) => a.n - b.n);
+  return out;
+}
 
 /** One order a land for its units standing idle: to a point of its land. {count, fuel, ms, refused}. */
 function moveIdle(g, setup, rnd, event) {
   const out = { count: 0, fuel: 0, ms: 0, refused: 0, units: 0 };
+  const lands = event ? null : unitsByLand(g.units());
   for (const p of landsOf(setup)) {
     const idle = event
       ? (g.read('move/u/' + p) || []).filter((u) => u.pts.length === 0).map((u) => u.id)
-      : [...g.units().values()].filter((u) => u.p === p && u.o.t === 'idle').sort((a, b) => a.n - b.n).map((u) => u.id);
+      : (lands.get(p) || []).filter((u) => u.o.t === 'idle').map((u) => u.id);
     if (!idle.length) continue;
     const to = pointOf(setup, p, rnd);
     const r = event ? g.moveOrder({ plot: p, units: idle, x: to.x, z: to.z }, setup.owners[p]) : g.order(p, idle, { type: 'move', x: to.x, z: to.z }, setup.owners[p]);
@@ -46,10 +58,10 @@ function addTo(a, b) { for (const k of Object.keys(b)) a[k] = (a[k] || 0) + b[k]
  * land (in turn), and every 50 ticks crafts stone tools; the orders and crafts are counted apart. */
 function workIdle(g, setup, block, tick) {
   const out = { count: 0, fuel: 0, ms: 0, refused: 0, units: 0 };
-  const kinds = ['tree', 'rock', 'bush', 'reeds'];
+  const kinds = ['tree', 'rock', 'bush', 'reeds'], lands = unitsByLand(g.units());
   for (const p of landsOf(setup)) {
     const nodes = (setup.rs || []).filter((r) => r[7] === p && kinds.includes(r[2]));
-    const idle = [...g.units().values()].filter((u) => u.p === p && u.o.t === 'idle' && u.k === 'settler' && u.hp[0] > 0).sort((a, b) => a.n - b.n);
+    const idle = (lands.get(p) || []).filter((u) => u.o.t === 'idle' && u.k === 'settler' && u.hp[0] > 0);
     idle.forEach((u, i) => {
       if (!nodes.length) return;
       const r = g.order(p, [u.id], { type: 'gather', nodeId: nodes[(i * 5 + block) % nodes.length][0] }, setup.owners[p]);
@@ -94,8 +106,10 @@ export async function measureCase(c) {
     const msDigest = now() - t1;
     // done: the ticks the run ended (game.era main ok; fewer than n when its share could not hold them)
     const done = c.way !== 'event' && r.result && r.result.ok !== undefined ? r.result.ok : c.n;
-    runs.push({ ending: r.ending, fuel: r.fuel, ms: r.ms, msApply: r.msApply, msDigest, keys: r.keys, chars: r.chars, memory: r.memory, done });
+    const counted = (r.runs || []).reduce((m, x) => Math.max(m, x.f || 0), 0);
+    runs.push({ ending: r.ending, fuel: r.fuel, counted, ms: r.ms, msApply: r.msApply, msDigest, keys: r.keys, chars: r.chars, memory: r.memory, done });
     tick += c.n;
+    if (c.untilShort && (r.ending !== 0 || done !== c.n)) break;
   }
   const state = g.sizeOf('');
   return { name: c.name, way: c.way, n: c.n, ticks: blocks * c.n, runs, orders, state, wallMs: now() - t0, units: su.result.units };
@@ -138,8 +152,9 @@ async function chainCase(c) {
   const rnd = lcg(c.seed || 7);
   const runs = [], orders = { count: 0, fuel: 0, ms: 0, refused: 0, units: 0 };
   for (let b = 1; b <= Math.ceil(c.ticks / c.n); b++) {
+    const lands = unitsByLand(gc.reader().units());
     for (const p of landsOf(c.setup)) {
-      const idle = [...gc.reader().units().values()].filter((u) => u.p === p && u.o.t === 'idle').sort((a, b) => a.n - b.n).map((u) => u.id);
+      const idle = (lands.get(p) || []).filter((u) => u.o.t === 'idle').map((u) => u.id);
       if (!idle.length) continue;
       const to = pointOf(c.setup, p, rnd);
       await gc.order(byPub.get(c.setup.owners[p]), p, idle, { type: 'move', x: to.x, z: to.z });
