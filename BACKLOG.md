@@ -444,12 +444,8 @@ found while verifying go here too (see CONTRIBUTING.md).
   scenario failed once "chromium: second tab shows single-host" (static server) and once "takeover: same
   land, tick not lower" (tickClose 517, tick 508; a copy pointed at the Worker). Fix: re-run on a quiet
   machine first; if it persists, widen the timing of those checks without weakening what they assert.
-  Seen again in parallel runs: "second tab shows single-host" failed whenever another heavy scenario ran
-  beside site (--jobs 2, 3, 4); `run.mjs` now runs site with no other heavy scenario (NOTES.md "The
-  verification suite in parallel").
-- **Verification: the browser scenarios each keep about 11.5 of 24 threads busy** (measured alone; pages
-  render continuously, WebGL in software). This caps `npm run verify` at two heavy scenarios at a time.
-  Fix: a test switch that renders only when a check looks at the scene (or a smaller viewport).
+  It also failed whenever another heavy scenario ran beside site while every page drew its scene at every
+  frame; with the scene drawn every 5 s it passes beside three (NOTES.md "The scene drawn every 5 s").
 
 
 - **Cloud relay: one address can hold most of the shared unread budget** (`cloud/worker.js` `out`).
@@ -1050,8 +1046,8 @@ first entry. The test World keeps this fault until then.
 - **The event form of movement is the move order only and never plans again (`blockchain/game/move.era`).** Its arrival is the end
   of the path (the game stops within 0.3), a part built after an order does not stop the walk, and a re-ordered unit's old arrival
   key stays until its tick (it is skipped). It exists for the measurement; a game on events would need these and combat per tick.
-- **Firefox's clock in a worker counts whole milliseconds (`blockchain/game/measure.mjs`).** Its medians in MEASURE.md are whole
-  numbers; the means and the ns a unit (sums) are what compare. Fix: time several blocks together in Firefox, or give the tables means.
+- **Firefox's clock in a worker counts whole milliseconds (`blockchain/game/measure.mjs`).** Its medians (in MEASURE.md's history: Firefox is
+  measured only when named now) are whole numbers; the means and the ns a unit (sums) are what compare. Fix: time several blocks together in Firefox, or give the tables means.
 - **A land's units are one key (`blockchain/game/game.era` save).** A land of 30 rewrites about 9,000 characters whenever one of
   its units moves; partial writes (MEASURE.md, "What would buy the most") or a key a moving unit would cut it.
 - **The "95 times" of a path search is a whole view run (`blockchain/game/MEASURE.md`, `CONTRACT.md` delivery 7).** The mean
@@ -1118,7 +1114,7 @@ first entry. The test World keeps this fault until then.
   about 1,050 entries) to find the node. An order that names the node's region too, or a smaller index, would cost
   a few thousand.
 - **Every unit is written back every tick** since its needs change every tick: about 486 fuel a unit, about 18 % of a
-  block of 30 settlers a land (derived, MEASURE.md). A shorter unit record would save part of it; not tried.
+  block of 30 settlers a land (derived, before the regions: MEASURE.md's history). A shorter unit record would save part of it; not tried.
 - **Firefox's time of a unit of fuel grew to 27 to 69 ns** (the first part: 31.7; about 15 to 20 % between two full
   runs), the most at N ticks a block. Why is not measured (perhaps the doubles' integers above 32 bits).
 - **The first part's liveness cases moved shares** (`game.test.js`): `ballista` and the gate world run on WORK_SHARE

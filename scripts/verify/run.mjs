@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Erafaber verification suite. Usage: see scripts/verify/README.md.
-//   node scripts/verify/run.mjs [--only a,b | --changed] [--no-browser] [--engine chromium|firefox] [--jobs N] [--out DIR] [--list]
+//   node scripts/verify/run.mjs [--only a,b | --changed] [--no-browser] [--engine chromium|firefox] [--jobs N] [--draw-all] [--out DIR] [--list]
 // Prints a table and a JSON summary; exits 1 when any scenario fails.
 //
 // Each scenario runs in a process of its own (this file with --child NAME, in a process group of its
@@ -11,9 +11,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fork } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ENGINE_ENV } from './lib/check.mjs';
+import { canOwnNet, inOwnNet } from './lib/own-net.mjs';
 import { readChainScenarios, changedPaths, scenariosFor } from './lib/changed.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -27,39 +28,48 @@ const ORDER = ['economy', 'production', 'building', 'combat', 'market', 'determi
 const TIMEOUT_S = { browser: 120, live: 90, chain: 150, ...chainSeconds('timeoutS'), site: 300, helper: 180, relay: 240, cloud: 240, world: 300, 'one-world': 420, 'ai-world': 420 };   // per scenario; everything else gets 90 s
 const BROWSER_ONLY = ['browser', 'site', 'helper', 'ai-world'];   // skipped by --no-browser
 // What may run together, measured on the maintainer's machine (12 cores, 24 threads; NOTES.md "The
-// verification suite in parallel"). A HEAVY scenario's browsers keep about 11.5 of the 24 threads busy
-// (browser, site, helper, relay, cloud, one-world); `world` waits most of the time (0.2 threads) but its
-// liar check is a race that a loaded machine decides the other way, so it counts as heavy too. Three
-// heavy scenarios at once failed checks (one-world, world, site); two at once failed only site's.
-// --jobs N: at most N heavy scenarios at a time (default 2); the light ones (under 1.5 threads, quick)
-// run beside them.
-const DEFAULT_JOBS = 2;
+// verification suite in parallel" and "The scene drawn every 5 s"). A HEAVY scenario opens the game's pages
+// (browser, site, helper, relay, cloud, one-world, ai-world): drawn without pause they kept about 11.5 of the 24
+// threads busy, and three such scenarios at once failed checks; their scene is drawn every 5 s now
+// (lib/calm-scene.mjs), and four run at once. `world` waits most of the time (0.2 threads) but its liar check is a
+// race that a loaded machine decides the other way, so it counts as heavy too.
+// --jobs N: at most N heavy scenarios at a time (default 4); the light ones (under 1.5 threads, quick)
+// run beside them. --draw-all: every page draws every frame, as before; the default is then 2.
+const DEFAULT_JOBS = 4, DRAW_ALL_JOBS = 2;
 const HEAVY = ['browser', 'site', 'helper', 'relay', 'cloud', 'world', 'one-world', 'ai-world'];
-// Heavy scenarios that run with no other heavy one: site ("second tab shows single-host" within 8 s
-// failed whenever another heavy scenario ran beside it: --jobs 2, 3 and 4).
+// The heavy scenario whose page draws every frame, as a player's does: the one that looks at the scene itself.
+const DRAWS_ALL = ['browser'];
+// With --draw-all, heavy scenarios that run with no other heavy one: site ("second tab shows single-host" within
+// 8 s failed whenever another heavy scenario ran beside it: --jobs 2, 3 and 4).
 const ALONE = ['site'];
+// Light scenarios that keep 1.4 to 2.9 threads busy for up to two minutes: beside heavy ones, two at a time (all of
+// them at the start, with eight pages of the game loading, left the pages of one-world without an answer for 10 s).
+const STEADY = ['chain', 'determinism', ...Object.keys(CHAIN)], STEADY_BESIDE_HEAVY = 2;
 // Seconds a scenario takes alone (measured): with several jobs the longest start first, so the
 // suite's wall time is close to its heavy scenarios' time divided by the jobs.
 const EXPECTED_S = { 'ai-world': 240, 'one-world': 215, world: 209, cloud: 172, site: 155, relay: 130, helper: 50, browser: 37, chain: 27, ...chainSeconds('expectedS'), determinism: 6 };
-// Scenarios that hold the same resource never run at the same time: the AI helper's fixed ports
+// Where each scenario has a network of its own (lib/own-net.mjs) no two meet on a port. Elsewhere, scenarios
+// that hold the same resource never run at the same time: the AI helper's fixed ports
 // (127.0.0.1:47800-47809, helper/link.js DEFAULT_PORTS) are filled by `helper` (helpers and impostors)
-// and scanned by the pages of `site` (its "Connect my AI" checks).
+// and by `ai-world`. `site` only opens the "Connect my AI" panel: a page looks for a helper when "Link my AI" is
+// clicked, and site checks that its pages open none of these ports, so it needs no lock.
 // `one-world` and `ai-world` (several World tabs with software 3D each, about half the machine) run side
 // by side again: one-world's "reopened holder is catching up" check, which missed a notice shown for under
 // 4 s with its 150 ms poll in 2 of 2 side-by-side runs, now reads what the page drew (a MutationObserver
 // records every draw of world-behind; one run saw it up for 5 ms). Two side-by-side runs in both engines
 // passed at load 6 to 12; two earlier ones at load 20 to 37 (other work on the machine) failed other
 // timing checks, as any heavy scenario does on a machine that loaded.
-const LOCKS = { helper: ['helper-ports'], site: ['helper-ports'], 'ai-world': ['helper-ports'] };
+const LOCKS = { helper: ['helper-ports'], 'ai-world': ['helper-ports'] };
 
 function parseArgs(argv) {
-  const o = { only: null, changed: false, browser: true, engine: null, out: null, list: false, jobs: DEFAULT_JOBS, child: null };
+  const o = { only: null, changed: false, browser: true, engine: null, out: null, list: false, jobs: null, drawAll: false, child: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const val = () => { const v = a.includes('=') ? a.split('=').slice(1).join('=') : argv[++i]; if (!v) throw new Error(`${a} needs a value`); return v; };
     if (a === '--only' || a.startsWith('--only=')) o.only = val().split(',').map((s) => s.trim()).filter(Boolean);
     else if (a === '--changed') o.changed = true;
     else if (a === '--no-browser') o.browser = false;
+    else if (a === '--draw-all') o.drawAll = true;
     else if (a === '--engine' || a.startsWith('--engine=')) {
       const v = val();
       if (!ENGINES.includes(v)) throw new Error(`--engine needs one of ${ENGINES.join(', ')}, not ${v}`);
@@ -90,6 +100,7 @@ async function child(args) {
   const ctx = { outDir: args.out, browser: args.browser, log: (...a) => console.log('   ', ...a) };
   let res;
   try {
+    if (args.browser && !args.drawAll && HEAVY.includes(n) && !DRAWS_ALL.includes(n)) (await import('./lib/calm-scene.mjs')).calmScenes();
     const mod = await import(pathToFileURL(path.join(HERE, 'scenarios', `${n}.mjs`)).href);
     res = await mod.run(ctx);
   } catch (e) {
@@ -110,11 +121,12 @@ function killGroup(pid) {
  * Runs scenario `n` in a child process. onOutput(chunk): its stdout and stderr as they come.
  * → { res, seconds }
  */
-function runScenario(n, args, outDir, onOutput, running) {
+function runScenario(n, args, outDir, onOutput, running, ownNet) {
   const t0 = performance.now();
   const limit = TIMEOUT_S[n] || 90;
   return new Promise((resolve) => {
-    const cp = fork(SELF, ['--child', n, '--out', outDir, ...(args.browser ? [] : ['--no-browser'])], {
+    const node = [process.execPath, [SELF, '--child', n, '--out', outDir, ...(args.browser ? [] : ['--no-browser']), ...(args.drawAll ? ['--draw-all'] : [])]];
+    const cp = spawn(...(ownNet ? inOwnNet(...node) : node), {
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'], detached: true,
     });
     running.add(cp.pid);
@@ -148,7 +160,7 @@ async function main() {
   try { args = parseArgs(process.argv.slice(2)); } catch (e) { console.error(e.message); process.exit(2); }
   if (args.child) return child(args);
   if (args.help) {
-    console.log(`node scripts/verify/run.mjs [--only economy,production,... | --changed] [--no-browser] [--engine chromium|firefox] [--jobs N (default ${DEFAULT_JOBS})] [--out DIR] [--list]`);
+    console.log(`node scripts/verify/run.mjs [--only economy,production,... | --changed] [--no-browser] [--engine chromium|firefox] [--jobs N (default ${DEFAULT_JOBS})] [--draw-all] [--out DIR] [--list]`);
     process.exit(0);
   }
   if (args.list) {
@@ -174,10 +186,11 @@ async function main() {
   const outDir = path.resolve(args.out || process.env.ERAFABER_VERIFY_OUT
     || path.join(os.tmpdir(), 'erafaber-verify', new Date().toISOString().replace(/[:.]/g, '-')));
   fs.mkdirSync(outDir, { recursive: true });
-  const jobs = args.jobs;
+  const jobs = args.jobs || (args.drawAll ? DRAW_ALL_JOBS : DEFAULT_JOBS), alone = args.drawAll ? ALONE : [];
+  const ownNet = canOwnNet(), locks = ownNet ? {} : LOCKS;
   // --engine NAME: the two-engine scenarios run in that engine only (for iterating on one; not a gate run)
   if (args.engine) process.env[ENGINE_ENV] = args.engine; else delete process.env[ENGINE_ENV];   // never one engine by accident
-  console.log(`Erafaber verify: ${names.join(', ')}\n${chosen ? `changed: ${chosen.why}\n` : ''}output folder: ${outDir}\njobs: ${jobs}${args.engine ? `\nengine: ${args.engine} only (not a gate run)` : ''}\n`);
+  console.log(`Erafaber verify: ${names.join(', ')}\n${chosen ? `changed: ${chosen.why}\n` : ''}output folder: ${outDir}\njobs: ${jobs}${args.engine ? `\nengine: ${args.engine} only (not a gate run)` : ''}\nnetwork: ${ownNet ? 'each scenario its own' : 'the machine\'s (a change of it can fail a page)'}\n`);
 
   // stop every running scenario's group when this process is interrupted
   const running = new Set();
@@ -186,7 +199,7 @@ async function main() {
   // one job: the given order, output as it comes; several: the longest first, output when it ends
   const queue = jobs > 1 ? [...names].sort((a, b) => (EXPECTED_S[b] || 1) - (EXPECTED_S[a] || 1) || ORDER.indexOf(a) - ORDER.indexOf(b)) : [...names];
   const held = new Set();
-  const heavy = new Set();   // the heavy scenarios running
+  const heavy = new Set(), steady = new Set();   // the heavy and the steady scenarios running
   const byName = new Map();
   const wall0 = performance.now();
   await new Promise((allDone) => {
@@ -194,19 +207,22 @@ async function main() {
     const startNext = () => {
       for (;;) {
         // one job: one scenario at a time. Several: a heavy one while fewer than `jobs` heavy ones run
-        // (one of ALONE only when no other heavy one runs, and none beside it), a light one any time
-        const fits = (n) => !(LOCKS[n] || []).some((l) => held.has(l)) && (jobs === 1 ? active === 0
-          : !HEAVY.includes(n) || (heavy.size < jobs && ![...heavy].some((h) => ALONE.includes(h)) && (!ALONE.includes(n) || heavy.size === 0)));
+        // (one of ALONE only when no other heavy one runs, and none beside it), a light one any time (a
+        // STEADY one: two at a time while a heavy one runs or waits)
+        const steadyFits = (n) => !STEADY.includes(n) || steady.size < STEADY_BESIDE_HEAVY || !(heavy.size || queue.some((q) => HEAVY.includes(q)));
+        const fits = (n) => !(locks[n] || []).some((l) => held.has(l)) && (jobs === 1 ? active === 0
+          : !HEAVY.includes(n) ? steadyFits(n) : (heavy.size < jobs && ![...heavy].some((h) => alone.includes(h)) && (!alone.includes(n) || heavy.size === 0)));
         const i = queue.findIndex(fits);
         if (i < 0) break;
         const [n] = queue.splice(i, 1);
         active++;
         if (HEAVY.includes(n)) heavy.add(n);
-        for (const l of LOCKS[n] || []) held.add(l);
+        if (STEADY.includes(n)) steady.add(n);
+        for (const l of locks[n] || []) held.add(l);
         const chunks = [];
         const onOutput = jobs > 1 ? (d) => chunks.push(d) : (d) => process.stdout.write(d);
         if (jobs > 1) console.log(`  started ${n}`);
-        runScenario(n, args, outDir, onOutput, running).then(({ res, seconds }) => {
+        runScenario(n, args, outDir, onOutput, running, ownNet).then(({ res, seconds }) => {
           const failed = res.checks.filter((c) => !c.pass);
           const pass = res.checks.length > 0 && failed.length === 0;
           byName.set(n, { name: n, pass, seconds, checks: res.checks.length, failed, metrics: res.metrics });
@@ -218,8 +234,9 @@ async function main() {
           text += `${pad(n, 11)} ${pass ? 'PASS' : 'FAIL'} ${String(seconds).padStart(5)} s  ${res.checks.length - failed.length}/${res.checks.length} checks\n`;
           for (const f of failed) text += `      x ${f.name}${f.detail ? ` -- ${f.detail}` : ''}\n`;
           process.stdout.write(text);
-          for (const l of LOCKS[n] || []) held.delete(l);
+          for (const l of locks[n] || []) held.delete(l);
           heavy.delete(n);
+          steady.delete(n);
           active--;
           if (!queue.length && !active) allDone();
           else startNext();

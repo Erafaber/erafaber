@@ -13,7 +13,8 @@ npm run verify -- --only combat,market # some scenarios
 npm run verify -- --only ai-world --engine chromium   # while iterating: helper, site, one-world and ai-world in one engine (about half the time; not a gate run, `summary.json` says `engine`)
 npm run verify -- --out ./verify-out   # where screenshots and summary.json go
 npm run verify -- --list               # names and one-line descriptions
-npm run verify -- --jobs 1             # one scenario at a time, in the order above (default: 2 heavy ones at a time)
+npm run verify -- --jobs 1             # one scenario at a time, in the order above (default: 4 heavy ones at a time)
+npm run verify -- --draw-all           # every page draws its 3D scene at every frame, 2 heavy scenarios at a time (about twice the time)
 ```
 
 `--changed` (`lib/changed.mjs`) reads the files changed since the last commit, new ones included. When all of
@@ -25,18 +26,23 @@ what it chose and why (`changed` in `summary.json`). A scenario of `blockchain/`
 with its time limit and expected seconds, in `lib/chain-scenarios.json`, not in `run.mjs`.
 
 Each scenario runs in a process of its own (`run.mjs --child NAME`, in its own process group). `--jobs N`
-lets up to N **heavy** scenarios run at a time (default 2), the light ones (economy to market,
-determinism, chain, chain-box, chain-money, chain-game, chain-agent, live: quick, under 1.5 CPU threads) beside them, the longest first; `--jobs 1` runs
+lets up to N **heavy** scenarios run at a time (default 4), the light ones (economy to market,
+determinism, chain, chain-box, chain-money, chain-game, chain-agent, live) beside them, the longest first (while a heavy
+one runs or waits, two at a time of `determinism` and the chain ones: 1.4 to 2.9 threads each); `--jobs 1` runs
 every scenario one after the other. Heavy: `browser`, `site`, `helper`, `relay`, `cloud`, `one-world` and `ai-world`
-(their browsers keep about 11.5 of the maintainer's 24 threads busy) and `world` (it waits, but its liar
-check is a race a loaded machine decides the other way). `site` runs with no other heavy scenario (its
-"second tab shows single-host" within 8 s fails beside one). Measurements: NOTES.md "The verification
-suite in parallel". A scenario that throws, crashes or passes its time limit fails alone: on its time
-limit its process group is killed, and the others go on. Scenarios that hold the same resource never
-run together (`LOCKS` in `run.mjs`: `helper`, `ai-world` and `site` use the AI helper's fixed ports
-47800-47809); every other scenario uses ports the OS gives (port 0) and temporary folders of its own. A
-new scenario that needs a fixed port, a fixed folder or anything else machine-wide gets a lock there; a
-new heavy one goes in `HEAVY`.
+(they open the game's pages) and `world` (it waits, but its liar check is a race a loaded machine decides the
+other way). In all of them but `browser` a page's 3D scene is drawn every 5 s and before every screenshot
+(`lib/calm-scene.mjs`): the page's own code runs at every frame, only the draw calls between are left out. Drawn at every frame, by the processor, one page keeps about 11.5 of the maintainer's 24
+threads busy; `--draw-all` does that (`site` then runs with no other heavy scenario: its "second tab shows
+single-host" within 8 s fails beside one). A check that needs the canvas drawn at every frame goes in `browser`.
+Measurements: NOTES.md "The verification suite in parallel" and "The scene drawn every 5 s". A scenario that throws, crashes or passes its time limit fails alone: on its time
+limit its process group is killed, and the others go on. On Linux each scenario runs in a network of its own, a loopback
+nobody else is on and a card that leads nowhere (`lib/own-net.mjs`; no root needed): no two scenarios meet on a port, none reaches the internet, and
+a change of the machine's network (a Wi-Fi or a VPN that drops) does not fail a page. The run says so in its
+first lines (`network: each scenario its own`). Where the machine cannot, the scenarios share its network, and those that
+hold the same port never run together (`LOCKS` in `run.mjs`: `helper` and `ai-world` use the AI helper's fixed ports
+47800-47809; `site` checks that its pages open none of them). Every scenario uses temporary folders of its own. A new
+scenario that needs a fixed port gets a lock there; a new heavy one goes in `HEAVY`.
 
 The run prints one line per scenario (failed checks are listed under it), a table, the wall time and a
 JSON summary on the last line. With one job a scenario's output appears as it comes; with several it is
@@ -94,7 +100,7 @@ Since then (the state by region: a run a group a tick, and the chain shim of old
 main thread the battle 11 s, the working day 9 s, the cases 8 s, the default share 5 s, the floor share 21 s, the raids 7 s, the ceiling and
 the craft 1 s; beside them, started first, the tool (4 s), the situations by region in a Node worker thread (about 30 s) and the Chromium
 worker (about 62 s: battle, working day, cases and situations by region). So it keeps up to three threads busy for about a minute (light
-still: one browser, one page, one worker; the machine's 24 threads hold it beside two heavy scenarios); `--no-browser` and `--engine` skip
+still: one browser, one page, one worker; the machine's 24 threads hold it beside the heavy scenarios); `--no-browser` and `--engine` skip
 its browser parts. It drives no interface and adds no `data-testid` (deliveries `chain-game-move`, `chain-game-work` and
 `chain-game-regions` have no screen, the builders list none; its page is its own empty
 `page.html`, where it starts `chain-game-worker.mjs`). Part 10 of `chain-box` gains the line of sight's 121 questions, about 0.05 s an engine.
@@ -303,6 +309,6 @@ Create `scenarios/<name>.mjs` exporting `name`, `description` and `async run(ctx
 to `ORDER` in `run.mjs`. `run` returns `{ metrics, checks }`; build it with `Report` from
 `lib/check.mjs` (`ok`, `equal`, `atLeast`, `below`, `throws`, `succeeds`, `metric`). A scenario
 passes when it recorded at least one check and all passed; an exception or a timeout (90 s, 120 s
-for the browser, 150 s for `chain`, 360 s for `chain-box`, 120 s for `chain-game`, 120 s for `chain-agent` (about 12 s alone: its 2 s time limits run beside two heavy scenarios), 300 s for `site`, 180 s for `helper`, 240 s for `relay` and `cloud`, 300 s for `world`, 420 s for `one-world` and `ai-world`) fails it. `ctx.outDir` is the output folder. `lib/sim.mjs` has in-process helpers
+for the browser, 150 s for `chain`, 360 s for `chain-box`, 120 s for `chain-game`, 120 s for `chain-agent` (about 12 s alone: its 2 s time limits run beside the heavy scenarios), 300 s for `site`, 180 s for `helper`, 240 s for `relay` and `cloud`, 300 s for `world`, 420 s for `one-world` and `ai-world`) fails it. `ctx.outDir` is the output folder. `lib/sim.mjs` has in-process helpers
 (`newWorld`, `advance`, `unitsOf`, `give`, `clearNodes`...); `lib/live.mjs` starts the shared live
 server and has WebSocket and MCP clients.

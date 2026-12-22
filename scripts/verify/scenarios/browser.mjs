@@ -78,13 +78,22 @@ export async function run(ctx) {
     };
 
     // ---- join ----
-    await page.goto(base, { waitUntil: 'load' });
+    // the name is typed before the game's scripts run (a slow connection: main.js is held back until it is there)
+    let sendMain;
+    const typed = new Promise((done) => { sendMain = done; });
+    await page.route('**/main.js', async (route) => { await typed; await route.continue(); });
+    await page.goto(base, { waitUntil: 'commit' });
     const nameInput = page.getByTestId('join-name');
     const joinVisible = await nameInput.waitFor({ state: 'visible', timeout: 10000 }).then(() => true, () => false);
     r.ok('join-name visible', joinVisible);
+    const playerName = `Pw${Date.now() % 100000}`;
+    if (joinVisible) await nameInput.fill(playerName);
+    sendMain();
+    await page.waitForLoadState('load');
     await shot('join');
     if (!joinVisible) return r.result();
-    const playerName = `Pw${Date.now() % 100000}`;
+    const ready = await page.waitForFunction(() => !!document.querySelector('#login-form')?.onsubmit, null, { timeout: 15000, polling: 100 }).then(() => true, () => false);
+    r.ok('a name typed before the scripts ran is still there when the form is ready', ready && await nameInput.inputValue() === playerName, { ready, value: await nameInput.inputValue() });
     await nameInput.fill(playerName);
     await page.getByTestId('join-button').click();
     const inGame = await page.getByTestId('stock-panel').waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false);

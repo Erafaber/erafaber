@@ -2130,6 +2130,34 @@ scenario's output is held and printed when it ends; the table and the summary ke
   is the next limit (BACKLOG "Site scenario timing under load").
 
 
+## The scene drawn every 5 s, and a network for each scenario (`scripts/verify/lib/calm-scene.mjs`, `own-net.mjs`, `run.mjs`; tooling, 2026-12-22)
+
+The full suite took 787 s because only two heavy scenarios fit in the machine at a time (section above). It takes
+325 to 350 s now (six runs in a row, all passed, while the machine's network dropped 3 to 14 times in each), with the
+same checks and three more.
+
+- **What a page costs** (the join screen alone, 1400 x 860, 24 threads): drawn without pause, 11.5 threads in Chromium at
+  3.6 frames a second and 11.4 in Firefox at 20; never drawn, 1.9 and 0.2, its own code at 55 and 60 frames a second; drawn
+  once a second, 4.7 and 0.6. Without antialiasing or in a smaller window a frame costs nearly the same.
+- **The scene**: in the heavy scenarios but `browser`, the WebGL draw calls run every 5 s and before each screenshot;
+  the page's code, three.js included, runs at every frame. No check reads the canvas. `browser` still draws every frame.
+  `--draw-all`: every scenario does, two heavy ones at a time and `site` alone, as before.
+- **Four heavy scenarios at a time** instead of two, `site` beside others, and at most two of the chain scenarios and
+  `determinism` beside heavy ones (together they took about 8 threads in the first minute, when eight pages load).
+- **A network for each scenario.** Three of four runs in a row failed, in other places each time: pages half loaded,
+  "failed to fetch", `net::ERR_NETWORK_CHANGED`. The maintainer's machine was losing its network (WSL's log, several times
+  a minute at the time of each failure), and Chromium then fails every request waiting for a connection, to 127.0.0.1
+  too. Reproduced: an address added to the machine while a page loads 24 scripts leaves 6 of them; with the browser in a
+  network of its own all 24 arrive. Two scenarios picking the same free port
+  (one `cloud` failure) ends with it too, and so does the lock on the AI helper's ports. That network has a card with an
+  address of a local network that leads nowhere: without one `helper` skipped, in silence, its check that the AI helper is
+  not reached from the local network. Earlier runs that "failed under load" may have been this: not known.
+- **Not explained**: with the scene drawn once a second, before the networks were apart, two runs of four failed at the same
+  step of `one-world` (a page that did not answer for 10 s), with no network error recorded.
+- **A fault of the game it uncovered**: the join screen erased a name typed before the scripts had run (`client/hud.js`
+  showLogin set the field without looking), so a player on a slow connection lost it. It is kept now, and `browser` holds
+  `main.js` back until the name is typed.
+
 ## The verification suite by what changed (`scripts/verify/run.mjs --changed`, `lib/changed.mjs`; tooling, 2026-12-21)
 
 The maintainer's decision: the gate before a commit is `npm run test:all && npm run verify -- --changed`; the full
@@ -2167,6 +2195,9 @@ full `measure.mjs` no longer ended within 10 minutes.
 - **A wrong table corrected**: "the share an N-ticks case needs" started its search at the fuel of a whole block. Since the
   regions a share is one region's for one tick, so it would have said 6,750,000 for 24 lands of 3 working. It says 400,000 now (lands
   of 10: 630,000; one land of 10: 410,000), as `measure-regions.mjs`. No document quoted the wrong values: that full run was never made.
+- **`MEASURE.md` has the tables of the full run now** (Node and Chromium, by region); those of before the regions, with
+  Firefox, are in its history (commit c346372). Since the regions 24 lands of 30 working stop after their first tick: every
+  region joins one group, which needs more than `num.region.cap` (known, BACKLOG; beyond today's 12 units a land).
 - **`engines.mjs`**: with every flag 186 s before, 100 s now; without flags 65 s. The price test runs in Node and
   Chromium at the same time (one core each): the same worst case in each, 6.4 to 6.8 times the ordinary in Node.
 - **`chain-box`**: Node's side of parts 7, 10 and 11 on a thread beside the others (`lib/chain-box-node.mjs`): 112 s

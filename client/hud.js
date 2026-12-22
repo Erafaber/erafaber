@@ -44,7 +44,7 @@ export class Hud {
   showLogin(defaultName, hasLand, onSubmit, opts = {}) {
     const input = $('name-input');
     const local = opts.mode === 'static';
-    input.value = defaultName || '';
+    if (!input.value) input.value = defaultName || '';   // the form is there before the scripts: what was typed stays
     $('join-button').classList.toggle('hidden', local);
     $('start-local').classList.toggle('hidden', !local);
     // opts.world (the static site since delivery one-world): the one World, shared by everyone

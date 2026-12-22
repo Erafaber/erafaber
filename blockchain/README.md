@@ -100,7 +100,7 @@ programs may be of Era version 2 or 3 (a chain of version 1 or 2 refuses a progr
 head unchanged). `game.era` searches with it: the game's results now need a share of 1,000,000 (500,000, the chain's
 default, for five of the six recorded situations), paths are at least 4 % of the fuel, and by the limits one block a
 second of 10 ticks holds today's game in the three engines and the costliest orders in Node and Chromium: the
-WebAssembly engine is no longer needed for movement and combat in Node and Chromium (MEASURE.md). A run counts
+WebAssembly engine is no longer needed for movement and combat in Node and Chromium (MEASURE.md, its history). A run counts
 its whole work by stated bounds and begins a unit's or a shot's tick only when its share holds it, so no land's order
 can stop the tick: a tick the share cannot hold goes on at the next block, and `setup` refuses a share too small for
 one run of its world. A genesis of version 2 may name the fuel of a block, of its rules and of a rule's share (`makeGenesis(...,
@@ -118,7 +118,7 @@ cause of movement, a path of equal cost or an arrival within the position error.
 second of 10 ticks holds today's game in the three engines by the time measured. By the price test's margin, taken on
 the share a case needs to end its ticks (about twice the fuel it spends, since a run stops at its own count), it holds
 lands of 3 settlers in Node and Chromium only (a share of 3,000,000) and lands of 10 in no engine (8,500,000). So lands
-of 10 need a tighter count or the WebAssembly engine, and Firefox needs the engine (MEASURE.md). Building and the market are the third part. Era version 3's `path` takes a
+of 10 need a tighter count or the WebAssembly engine, and Firefox needs the engine (MEASURE.md, its history). Building and the market are the third part. Era version 3's `path` takes a
 unit of at most 65,536 (it was 1,048,576), so its line of sight is exact in every engine.
 
 The scale study (`study/scale/`; the maintainer's decisions, `study/scale/DECISIONS.md`, 2026-12-17) decided the

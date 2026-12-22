@@ -26,6 +26,7 @@ import { World } from '../../../sim/world.js';
 import { SITE } from '../../../client/site-config.js';
 import { worldPolicy } from '../../../sim/world-chain.js';
 import { enterAndFound } from '../lib/world-page.mjs';
+import { RANGE as HELPER_PORTS } from '../lib/ai-helper.mjs';
 
 export const name = 'site';
 export const description = 'Static site (build + serve-site --relay), the World in the tab (a tab founds it): gather, real time, catch-up, reload, single host, key flow, ai-local, a solo save kept; Chromium + Firefox';
@@ -140,6 +141,7 @@ async function playSite(r, engine, browser, base, outDir) {
   const m = {};
   r.metric(engine, m);
   const problems = [];   // console errors, page errors, failed requests, CSP violations
+  const helperSockets = [];   // sockets to the AI helper's ports: none, "Link my AI" is never clicked here
   const context = await browser.newContext({ viewport: VIEWPORT, acceptDownloads: true });
   await context.addInitScript(() => {
     try { localStorage.setItem('erafaber.helpSeen', '1'); } catch {}
@@ -159,6 +161,7 @@ async function playSite(r, engine, browser, base, outDir) {
     });
     page.on('response', (res) => { if (res.status() >= 400) problems.push(`${label} HTTP ${res.status()}: ${res.url()}`); });
     page.on('worker', (w) => w.on?.('console', (msg) => { if (msg.type() === 'error') problems.push(`${label} worker console: ${msg.text()}`); }));
+    page.on('websocket', (ws) => { const u = new URL(ws.url()); if (u.hostname === '127.0.0.1' && HELPER_PORTS.includes(Number(u.port))) helperSockets.push(`${label} ${ws.url()}`); });
   };
   const cspOf = async (page) => { try { return await page.evaluate(() => window.__csp || []); } catch { return []; } };
   const cspSeen = [];
@@ -472,6 +475,8 @@ async function playSite(r, engine, browser, base, outDir) {
   m.csp = cspSeen.slice(0, 10);
   r.equal(P('console errors, page errors, failed requests'), problems.length, 0);
   r.equal(P('CSP violations'), cspSeen.length + problems.filter((p) => / csp: /.test(p)).length, 0);
+  // also what lets this scenario run beside `helper` and `ai-world`, which hold those ports (run.mjs LOCKS)
+  r.equal(P('the page opens no socket to the AI helper\'s ports: "Link my AI" was not clicked'), helperSockets, []);
 }
 
 /**

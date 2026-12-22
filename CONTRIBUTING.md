@@ -15,7 +15,7 @@ npm run dev        # same, restarted on every change
 npm test           # the fast suites: test/*.test.js, rules and simulation in memory (about 10 s)
 npm run test:real  # the real-thing suites: test/real/*.test.js, real relays, the local Worker, the helper (about 30 s)
 npm run test:all   # npm test && npm run test:chain && npm run test:real
-npm run verify     # node scripts/verify/run.mjs : end-to-end verification suite, 2 heavy scenarios at a time (--jobs N)
+npm run verify     # node scripts/verify/run.mjs : end-to-end verification suite, 4 heavy scenarios at a time (--jobs N)
 npm run verify -- --changed   # only the scenarios the uncommitted changes need (scripts/verify/README.md)
 ```
 
