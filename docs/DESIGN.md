@@ -48,8 +48,8 @@ pathfinding budgets, every piece of unit state serialised.
 land's own production (trade, gifts and raid loot do not count) and is capped. Offline
 lands are in truce and outside the active set. Equivocation is provable and costs the
 validator its weight. (Since 2026-12-17 "The World in regions" replaces this for checking the
-World's runs: a jury of 3 drawn by deposit runs each region's block again, and one honest juror
-stops a false result.)
+World's runs: a jury of 3 drawn by deposit runs each region's block again, since 2026-12-22 each
+group of programs' block, and one honest juror stops a false result.)
 
 **Joining.** Open: anyone may claim a land, drawn by lot, followed by a probation period
 with no validator weight and no jury duty.
@@ -99,15 +99,16 @@ joins the World.
 gather, trade and raid up to 3 plots from their own land, across any internal division,
 from the first version of the shared world.
 
-**Underneath.** One tab cannot simulate thousands of lands, so the World is computed by
-regions of one land each ("The World in regions", 2026-12-17). A tab runs the region of its own
-land, those joined to it by a fight, and those it is drawn to check; beyond them the camera shows
-what the tabs running those regions send, about a second late. Every fact has one deciding
-region; for a fight the regions are joined into one run, and what crosses a border in peace
-travels as a numbered message. (Until 2026-12-17 a tab ran the 7×7 cells around its land: 49
-lands need about 17,000,000 fuel of a run, above the box's limit of one.)
+**Underneath.** One tab cannot simulate thousands of lands, so the World is computed by its
+programs ("The World in groups of programs", 2026-12-22). A tab runs its player's programs, those
+linked to them, and those it is drawn to check; beyond them the camera shows what the tabs running
+the others send, about a second late. Every fact has one owner, a program, and only that program
+changes it; two programs that must change each other in the same instant are linked and run together,
+and everything else between them travels as a numbered message. (Until 2026-12-17 a tab ran the 7×7
+cells around its land: 49 lands need about 17,000,000 fuel of a run, above the box's limit of one.
+Until 2026-12-22 the World was to be computed by regions of one land, joined while they fight.)
 
-**Who checks.** Each region's block is checked by a jury of 3, drawn by deposit among every node
+**Who checks.** Each group's block is checked by a jury of 3, drawn by deposit among every node
 with a deposit; one honest juror stops a false result. (Until 2026-12-17: the nearest eligible
 lands online, with the dual quorum, nothing final with fewer than 9 distinct checkers; the study
 showed that the nearest lands are something a cheat can arrange, and that nine checkers would be
@@ -118,8 +119,9 @@ no order can be placed in the past.
 player's own units, and its block comes 1 to 2 s later; when the block differs, the screen
 corrects what it guessed (measured: the cheapest form of the guess was off by more than a unit in
 12 % to 17 % of the unit-seconds of a busy scene). Until 2026-12-17 this read "every order starts
-0.5 to 1 s later"; "what crosses a cell line arrives up to 0.2 s later" was never measured. What
-leaves an area (loot carried home, goods sold, knowledge) stays pending for 2 minutes.
+0.5 to 1 s later"; "what crosses a cell line arrives up to 0.2 s later" was never measured. What one program asks
+of another by message is applied one block later, and a trade, which goes through the keeper of the
+goods, two. What leaves an area (loot carried home, goods sold, knowledge) stays pending for 2 minutes.
 
 **Fraud.** The world never goes back in time. During the 2 minutes, a proven fraud cancels
 only what was pending. A fraud proven later is punished and cleaned up instead of undone:
@@ -150,15 +152,51 @@ the site.
 **Not designed yet.** The network between tabs at this scale, the detail of the order
 blocks, phones, rule upgrades, and measurements in real browsers.
 
+## The World in groups of programs (decided, not built yet)
+
+Decided by the maintainer on 2026-12-22, on the study of a World organized by programs
+(`blockchain/study/programs/REPORT.md`; the answers are its `DECISIONS.md`). It says what the World
+is computed by. Where the section above or "The World in regions", below, differs, this one holds.
+The detail, the questions still open and the order of building are in `blockchain/CONTRACT.md` (the
+section of the same name, the table of deliveries).
+
+- **The unit is the program and what it owns**, no longer the land. Every piece of data has one owner,
+  a program, and only that program changes it. A player's land is programs the player links as they like.
+- **Programs meet in three ways.** One **reads** what another holds, as it was in the last block, a
+  second ago. One sends a **message**, which the other applies in the next block. Or both accept a **live
+  link** and run together, in one run. Only live links make programs depend on one computer.
+- **A group** is the programs joined by live links. It has a ceiling. A link that would pass it does not
+  stand, the oldest links first; the program is told and usually sends a message instead. A link nobody
+  uses closes after a few blocks.
+- **Nobody can drown another.** A program says how many messages it keeps waiting and how many it takes
+  from one sender; the sender pays, and what is past the limits is refused. One bad message loses only
+  itself.
+- **Goods that change hands are kept by one program, the same for everyone.** A trade is a request to it.
+  Goods never travel inside a message: whoever sends the same sword to two buyers would make two.
+- **A program made for many** (a market) takes requests as messages. The validators refuse one that would
+  tie everyone who uses it to one computer.
+- **Why.** In the simulation, 10,000 programs like those of today's game leave the busiest computer with
+  17 % of its second, and 1,000 with 16 %: the load hardly grows with the World. When everything that touches a neighbour is joined to
+  it, all of them become one group that no computer can run.
+- **What it costs the player.** A value read from another program is a second old, a trade takes two blocks, and
+  an order that depends on a price must carry its limit ("at most 130"). About 100 programs of that kind
+  fill one player's computer. One market holds about 10,000 programs that all trade on it; past that it
+  must be split.
+- **What is not known.** The programs of the study were synthetic, with no network and no real jury.
+
 ## The World in regions (decided, not built yet)
+
+**Since 2026-12-22 the unit is the group of programs, not the region of one land** (the section above).
+What is said here of a region's jury, draw, cut and sleep holds for a group's.
 
 Decided by the maintainer on 2026-12-17, on the scale study (`blockchain/study/scale/REPORT.md`;
 the answers are its `DECISIONS.md`). It says how the World is computed and checked when it holds
 many players; where the section above differs, this one holds. The detail, and the order in which
 it is built, are in `blockchain/CONTRACT.md` ("The World in regions", the table of deliveries).
 
-- **Regions of one land.** The player's computer runs its own land's region; a jury runs it again.
-  What leaves a region waits two minutes for objections.
+- **Regions of one land** (replaced on 2026-12-22 by groups of programs). The player's computer runs its
+  own land's region; a jury runs it again. What leaves a region waits two minutes for objections (open: how
+  this applies to a message, which the other program applies a block later).
 - **The jury of a run is 3, on every block**, drawn by deposit. Every computer with a deposit may be
   drawn; checking a run is redoing the calculation, so it needs no AI, and it is unpaid: a duty that
   goes with the deposit. The programs proposed are still judged by AIs.
@@ -168,7 +206,7 @@ it is built, are in `blockchain/CONTRACT.md` ("The World in regions", the table 
   be designed and attacked before the jury of runs is built.
 - **A result proven false costs the whole deposit**, of whoever computed it and of every juror who
   signed it.
-- **A fight across a border joins the regions** into one run while it lasts; the tick sees the
+- **A fight across a border joins the regions** (replaced on 2026-12-22 by the live link) into one run while it lasts; the tick sees the
   neighbour's units near the border, and a ceiling limits how many lands may be joined.
 - **Needs and timers are computed when read**, not at every tick; walking and work stay ticked.
 - **The far view's summary** of a region (its ground and buildings) is part of what the jury checks,
@@ -265,7 +303,7 @@ always a call to a program that exists; there is no other kind of order.
 | A new thing | an item, a machine, a building, a unit | three validators drawn by lot, 2 of 3; with no jury yet, on the home land only |
 | A rule of all | how hunger works, how much a settler carries | a vote of all active lands, more than 2/3, in force some days later at an agreed block |
 
-**The validators are AIs** (of proposals: a juror of a region's run is any computer with a deposit
+**The validators are AIs** (of proposals: a juror of a run is any computer with a deposit
 and needs no AI, "The World in regions"). A land with an AI linked is a validator. A validator's AI receives
 the program and its numbers without knowing whose it is, judges it and returns a vote signed by
 its land: approve, approve with corrected numbers, or refuse naming what is missing. The AI
@@ -370,7 +408,8 @@ with it; the views everyone starts with (the ground, the panels, the map) are ru
 A change of the view alone always goes to three validators, whatever the size of the program
 (it cannot change the World, only how it is seen).
 Settled on 2026-12-17 ("The World in regions"): one look has a fuel limit of 100,000 for one thing,
-and the far view's summary of a region is checked state. Open: the set of drawing primitives and
+and the far view's summary of a region is checked state (since 2026-12-22 the unit is the program:
+whether the summary is a program's or a place's is not studied). Open: the set of drawing primitives and
 how it grows; how often a view runs (the study proposes on change, not every frame, handed only the
 fields it declares); views drawn on a phone.
 
@@ -408,7 +447,7 @@ and when it is active.
 
 **What crosses the relays.** Signed commands and blocks, not the state of the world: every
 tab re-runs the world from the commands. With the World in regions (2026-12-17) some state does
-cross: a juror drawn to a region it does not hold, a newcomer and a looker are sent a region's
+cross: a juror drawn to a group of programs it does not hold, a newcomer and a looker are sent its
 state under its digest (13,680 bytes deflated for a land of 10, measured) or the fields they draw. Only messages from lands registered on the chain
 are listened to, so strangers cannot flood a room.
 

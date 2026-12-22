@@ -24,7 +24,9 @@ study (`blockchain/study/scale/REPORT.md`) and the maintainer's decisions on it 
 game's state by region, then the game onto the chain, and the WebAssembly engine right after it, a
 certain delivery and not one a measurement must ask for ("no limits on what fits inside a land").
 The order is the table of deliveries below; "The World in regions" says what was decided. Nothing
-is cut from the box to make it fit.
+is cut from the box to make it fit. On 2026-12-22 the maintainer decided, on the study of a World
+organized by programs, that the World is computed by programs and their groups and no longer by
+regions of one land ("The World in groups of programs"): rows 9a, 9b and 9c of the table come from it.
 
 ## Rules of this folder
 
@@ -86,7 +88,8 @@ input and of a result. A caller cannot ask for more. The study's values are the 
 in regions (2026-12-17): a look (a view run for the screen) has a fuel limit of 100,000 for one
 thing; and, derived from the limits there are, the path grid of Era version 3 (1,048,576 cells)
 bounds a region at about 460 units a side, and the fuel of a call (10,000,000) bounds how many
-lands one run may join.
+lands one run may join (true of the programs of row 9; with groups of programs a group is many runs
+and its ceiling bounds it).
 
 **What the language gains over the prototype**, each with its prices and vectors: reading and
 writing the state a little at a time (below); calling another program of the registry, with the
@@ -99,7 +102,9 @@ order. Lists and records stay held by reference; the description given to AIs sa
 store of keys and values and reads and writes single keys, each read and write charged by
 size. A program of the size "mine" reaches only its owner's part of the store; what a "new
 thing" or a "rule of all" may reach is declared with the program and is part of what its
-validators judge. The writes of a run that does not end `ok` are discarded.
+validators judge. The writes of a run that does not end `ok` are discarded. (Decided on 2026-12-22, not
+built: each key is written by one program only, and another program's key is read as the last block
+left it, "The World in groups of programs".)
 
 **What a program may do with what is another's** (settled on 2026-12-15, after the review of
 delivery 3 showed that a program reaching its caller's keys lets one participant empty another).
@@ -137,7 +142,8 @@ place of 32, and its characters past the first 32 four times). A
 chain names in its genesis the versions its programs may be written in: chain versions 1 and 2 run Era version 2 only,
 chain version 3 (version 2 with Era version 3) Era versions 2 and 3, chain version 4 (version 2 with Era version 4) Era
 versions 2, 3 and 4; a chain made before a version keeps its heads. A program runs at its own version's prices, whoever
-calls it.
+calls it. (Decided on 2026-12-22, not built: from the chain version of row 9a on, a new program is written in the newest
+version only.)
 
 ## The chain
 
@@ -150,12 +156,13 @@ calls it.
   signature. A node checks the signature and the sequence, runs the program in the box with the
   chain's limits, and applies its writes if it ended `ok`.
 - **A block** holds calls, proposals and votes, in order, with the digest of the state after
-  it. Every node runs the block and compares the digest. (With the World in regions, below, this
-  is true of the common chain's block; a region's block is run by its producer and its jury.)
+  it. Every node runs the block and compares the digest. (With the World in groups of programs,
+  below, this is true of the common chain's block; a group's block is run by its producer and its
+  jury.)
 - **Rules that run by themselves** are programs of the size "rule of all" that the chain calls
   at every block, in a fixed order, each within its share of the block's fuel. A rule that runs
-  out of fuel changes nothing in that block and the block says so. (A region's rule runs while
-  the region is awake, on a share of its own; a sleeping region is not run.)
+  out of fuel changes nothing in that block and the block says so. (With the World in groups of
+  programs a program has turns of its own, in its group; a sleeping group is not run.)
 - **Proposals and validators.** A proposal carries the program and what it declares. For "a
   new thing" the chain draws three validators from the block's own data; each returns a signed
   vote (approve, approve with corrected numbers, refuse with what is missing); 2 of 3 decide;
@@ -197,16 +204,93 @@ calls it.
   regions: a proven false digest of a region's run costs the whole deposit, of the producer and of
   every juror who signed it; jurors of runs are not paid, so it adds no point of creation.
 
+## The World in groups of programs (decided by the maintainer on 2026-12-22; not built)
+
+The study of a World organized by programs (`blockchain/study/programs/REPORT.md` and its check) asked
+again what the World is computed by; the maintainer's answers are `blockchain/study/programs/DECISIONS.md`.
+The unit is the program, no longer the region of one land. Where "The World in regions", below, says
+otherwise, this section holds. It comes with a new version of Era and of the chain: a chain of versions 1
+to 4 and its programs stay as they are.
+
+- **The unit is a program and the keys it owns.** Each key has one owner, a program, and only that
+  program's code writes it. A player's land is programs the player links as they like.
+- **A program reads another's data as the last block left it**, by a read or through a reading entry of
+  the other program (a pure call). Neither ever joins the two, whoever else is linked, so what a program
+  computes does not depend on who else is in its group.
+- **A message** is applied by its receiver in the next block, before the receiver's own turns, in the
+  order (block sent, sender, number). The chain, not the sender, says who sent it and to whom. The state
+  it meets is two blocks newer than the one its sender read, so it carries its own conditions (a limit
+  price).
+- **A block's messages for one program are applied in runs of bounded size.** A run that faults has
+  changed nothing, and its messages are applied again, each in a run of its own: only the bad one is lost.
+- **A program states the size of its queue and the most it takes from one sender a block.** What is past
+  either is refused. The sender pays for the applying.
+- **A live link is the only way two programs run together.** One asks, a rule of the other accepts, and it
+  stands from the next block. Either side closes it at any block, and it closes by itself after a few
+  blocks without use. A call that may write, along no link that stands, is refused; the caller sees the
+  refusal and decides (most will send a message). The chain never turns a call into a message by itself.
+- **A group is the programs joined by links that stand, and it has a ceiling.** Links are taken oldest
+  first; one that would pass the ceiling does not stand. So a newcomer takes no place from a group that
+  stands, but a program that accepts a stranger before its own mates gives their places away.
+- **Goods that change hands are keys of one program that keeps them.** A transfer is a message to it. A
+  message never carries goods (in the checker's toy of the rules, 1 sword became 2).
+- **A program meant for many takes its writes by message, or by a slot for each caller.** The charter tells
+  the validators to refuse one that does not; the ceiling is the net. (`CHARTER.md` gains the line with the
+  delivery that builds messages.)
+- **What it gives and what it costs**, measured on synthetic programs, on one machine, with no network and no
+  jury: on the mix that stands for today's game, 10,000 programs with a ceiling of 16 leave the busiest node
+  at 17 % of its second at the factor 10, where one group of everything takes 3,108 %. A player who owns
+  about 100 programs of that mix fills a node (95 %, with its jury work). One program that everyone writes
+  to stops near 30,000 small messages a block, and the keeper of goods near 20,000 trades. A value read from
+  another program is one block old, a message one block late, a trade through the keeper two.
+- **Kept from "The World in regions"**: the jury of 3 on every block (of a group), the seed of its draw, the
+  cut of the whole deposit, needs and timers computed when read, the screen running the rule ahead, the
+  Chromium family only, the margin, the fuel limit of a look.
+
+**Questions of the two last studies still to be answered**, each before the row that needs it (P: section 9 of
+`study/programs/REPORT.md`; F: section 8 of `study/fuel/REPORT.md`):
+
+| Before row | Question |
+|---|---|
+| 9b | P7, a group's budget, with F1 and F2 (what is counted against a second, and what happens when the work does not fit) asked again for groups |
+| 12 | F3, the factor as one number or two; F6, what ties the fuel of a block to the second |
+| 13 | P8, which is F5: how a run that does not fit goes on. Until then programs keep their reserves |
+| 14 | P12, whose digest |
+| 16 | P11, where messages travel |
+
+Answered on 2026-12-22 (`study/fuel/DECISIONS.md`), for row 9a: **a new program is written in the newest
+version of the language only**, from the chain version of row 9a on, and programs in force keep theirs (F4);
+**the corrected prices come with the WebAssembly engine**, row 13, measured on it and attacked before, so the
+version of row 9a keeps the prices of version 4 for what version 4 can do (F7).
+
+**To settle inside the delivery named**:
+- Row 9a: whether a new version of a program in force, a "same behaviour" proposal included, must also be in
+  the newest version of the language; what a sender learns when its message is refused; whether the sender of a message that faults pays
+  for the wasted run; how an order's allowances and `chain.faber` work when a writing call of another program
+  needs a link or a message.
+- Row 9b: the size of the ceiling, and whether it counts programs or work (16 heavy programs are too many for a
+  node with a jury of 3); an accepting rule that sees the room left in the group; how many blocks "a few" is;
+  who accepts the link of a fight, since the attacked would refuse it (a refused attack still arrives, by
+  message, a block later).
+- Row 9c: which programs a land is, and how programs of one text, the same for every land, each own their keys
+  (the programs of row 9 are one for the whole World, their keys split by region).
+- Row 14: how the two minutes for objections apply to a message, which its receiver applies in the next block.
+- Row 18: nothing yet bounds how old the values of a program whose node is away may be.
+
 ## The World in regions (decided by the maintainer on 2026-12-17; not built)
+
+**Since 2026-12-22 the unit is the group of programs, not the region of one land** (the section above). What
+is said here of a region's run, block, jury and sleep holds for a group's; the points marked replaced do not hold.
 
 The scale study (`blockchain/study/scale/REPORT.md`, its three fronts and their checks) asked how the
 World holds many players on one planet; the maintainer's answers are `blockchain/study/scale/DECISIONS.md`
 (D1 to D15). Where they differ from the study's recommendation, they hold. What follows is decided; each
 part is built by a delivery of the table below, with its test.
 
-- **Regions of one land.** The World is computed by regions; a region is one land and the ground
-  around it. The player's node runs its own region; a node also runs the regions joined to it by a
-  fight and those it is drawn to check. The common chain (deliveries 3 to 6: registry, orders,
+- **Regions of one land** (replaced on 2026-12-22 by programs and their groups: a node runs the groups of
+  its player's programs and those it is drawn to check). The World is computed by regions; a region is one
+  land and the ground around it. The player's node runs its own region; a node also runs the regions joined
+  to it by a fight and those it is drawn to check. What stays: the common chain (deliveries 3 to 6: registry, orders,
   proposals, votes, review, $FABER) stays one chain that every node runs.
 - **A region's block** is run by its producer, the player's node, and run again by a jury; what
   leaves the region (loot carried home, goods sold, knowledge) waits two minutes for objections. A
@@ -223,14 +307,16 @@ part is built by a delivery of the table below, with its test.
 - **The cut for a proven false digest** is the whole deposit, of the producer and of every juror who
   signed it.
 - **The state digest** is one for each region, and a tree of the regions' digests on the common chain.
-- **A fight across a border joins the regions**: while they fight they are run as one, the tick sees
+  (By program or by group: question P12, open.)
+- **A fight across a border joins the regions** (replaced on 2026-12-22 by the live link and the ceiling of a
+  group; a peaceful crossing is a message between programs, and carries no goods): while they fight they are run as one, the tick sees
   the neighbour's units in a border zone, and a ceiling limits how many lands may be joined (the fuel
   of a call bounds it today). Peaceful crossings are messages between regions.
 - **Needs and timers are computed when read** (a value and a rate), not ticked; walking and work
   stay ticked.
 - **The far view's summary** of a region, its ground and its buildings, is checked state, remade only
   when they change; where the units are stays a look, which nothing checks. A look has a fuel limit of
-  100,000 for one thing.
+  100,000 for one thing. (Of a program or of a place, now that a region is not the unit: not studied.)
 - **A region whose only player is away**: while the World is small the common chain keeps a
   compressed copy of the sleeping region's state; past a measured size the keeping passes to the
   region's last jurors (300,000 lands would be about 4 GB on every node).
@@ -244,8 +330,9 @@ part is built by a delivery of the table below, with its test.
   this chain and keeps Firefox until the game moves onto it (row 12).
 - **The margin**: the price test's factor stays 10 until the worst case is measured on more than one
   machine, then it is set, never below 5 ("Fuel" above).
-- **New things of the chain, not built**: messages between regions; joining and parting; a region
-  asleep and awake; the hand-over of a region's state to a juror under its digest.
+- **New things of the chain, not built**: messages between programs; links asked, accepted and closed, kept
+  as chain state with their age; a group asleep and awake; the hand-over to a juror of a group's state
+  under its digest, with the links that stand.
 - **Open, not settled by the study**: who orders the blocks, of the common chain and of a region; one
   person holding many keys, **urgent** now (with juries of runs, many keys also buy seats on one's own
   jury; delivery 6's open point below); the network at this scale (no delay of it was measured).
@@ -265,25 +352,35 @@ delivery chain-era-v4), and is usable alone.
 | 6 | **Review and $FABER.** Balances, the reward of a vote, the price of a proposal, deposits, the draw weighted by deposit, the cut for a wrong vote, planted test proposals. Built in two halves: $FABER first (balances, rewards, prices, deposits, the draw by deposit, the locked starting amount, the amounts), then review, the cut and planted proposals | A reviewed program changes from a block on and what was made under it follows; the total of $FABER equals what the chain created minus what was cut, on every node; splitting a deposit over many keys does not raise the chance of being drawn; a starting amount cannot be moved or spent before its judgements |
 | 7 | **Today's game as programs, measured.** The game's rules written in Era, outside the game, with the game's own scenarios as the reference (built: movement and combat, work and needs; building and the market are row 11) | Each family (crafting, gathering, needs, building, market, movement, combat) gives the results of `sim/` on recorded games; the time of one block with 24 lands is measured in the three engines |
 | 8 | **Era version 4 and prices version 4** (built: delivery chain-era-v4). `fuel()`, the decimals `fcmp`, `fadd`, `fsub`, every lookup of a long key priced by its length; the game's tick counts by the fuel it has left | The vectors in Node and Chromium; every fuel budget of the programs that read `fuel()`; the price test with the checker's two cases; the game's liveness tests on the new count; every recorded situation and the comparison beside `sim/` as before |
-| 9 | **The game's state by region** (built: delivery chain-game-regions): positions local to a region, one key a thing, a digest a region, the walk grid a region's own; one node still runs all 24 lands | The recorded situations against `sim/`, as today; the fuel and share of a region of one land, the bytes of its state |
+| 9 | **The game's state by region** (built: delivery chain-game-regions; row 9c cuts it again by program): positions local to a region, one key a thing, a digest a region, the walk grid a region's own; one node still runs all 24 lands | The recorded situations against `sim/`, as today; the fuel and share of a region of one land, the bytes of its state |
+| 9a | **Programs that meet by reading and by message** (not built): a new version of Era and of the chain. One program writes each key; a read and a reading entry of another program on the last block's data; messages stamped by the chain, applied in the next block in runs of bounded size with retry; the queue's size and the limit a sender; the sender pays. With them the gaps of Era the study found: a test for a key that is not there, a program's own name, a reach for each entry | The study's populations give one World with the programs run in any order, in Node and Chromium; the checker's attacks as tests: a bad message a block loses only itself, a flood raises its victim's work by at most 6 %, a message past the input's limit of a run is not lost |
+| 9b | **Live links and groups** (not built; not before P7 is answered): a link asked, accepted, closed by either side or by disuse, kept as chain state with its age; the group's ceiling, oldest links first; the refusal the caller sees | Groups run apart and everything in one run give one World; no group passes the ceiling; a stranger's newer links change nobody (the checker's case: 0 of 105) |
+| 9c | **The game's state by program** (not built): the state of row 9 cut again by program, a fight as a live link | The recorded situations against `sim/`, equal inside a group; what crosses between groups is later by the blocks the model says, each case stated by its test; the fuel of a block of 24 lands beside row 9's |
 | 10 | **Needs and timers computed when read** (not built); a walker's track in its record | Needs equal to the game's at every tick checked, in Node and Chromium; the track within 0.0045 of a unit |
-| 11 | **Building and the market as programs** (not built; the third part of row 7), the market on the common chain | Their recorded games against `sim/` |
-| 12 | **The game moves onto the chain** (not built). `sim/chain.js` and the rules are replaced; the test World of 24 lands, every node running every region; a new World starts | The verification suite of the game passes on the new chain, in Chromium |
-| 13 | **The WebAssembly engine** (not built), a certain delivery right after row 12 | Every vector gives the interpreter's result, ending and fuel, inside a run too (on every budget), in Node and Chromium; the faults the study found in candidate B have vectors |
-| 14 | **A region's run checked by a jury** (not built; not before the seed of its draw is designed and attacked): the hand-over of a state under its digest, the run again, the draw with its new seed, the cut | Nodes in memory: a planted false digest is stopped by one honest juror; the checker's seed-grinding probe finds no friendly jury |
-| 15 | **The common chain as a tree of the regions' digests** (not built) | A node checks its own branch only; a false child is refused |
-| 16 | **Crossing a border in peace** (not built): a unit, goods, a shot as messages | The study's peaceful crossings, equal unit by unit |
-| 17 | **Fights across a border** (not built): the border zone in the tick, joining and parting, the ceiling | The study's five battles equal at every tick; the checker's raid sent as a plain move gives the one-world result; `busy` against a new reference with the path limit a region's |
-| 18 | **Regions asleep and awake** (not built): the compressed copy on the common chain while the World is small, its last jurors' past a measured size | A region sleeps, its player's node is lost, it wakes from the kept copy under its digest |
-| 19 | **Over the real relay** (not built) | `npm run test:real`: two machines' regions, a jury, a join, a lost message |
+| 11 | **Building, the keeper of goods and the market as programs** (not built; the third part of row 7), the market and the keeper written to by message (until 2026-12-22: the market on the common chain) | Their recorded games against `sim/`, a trade later by the blocks the model says; no good made or lost (the checker's toy as a test) |
+| 12 | **The game moves onto the chain** (not built). `sim/chain.js` and the rules are replaced; the test World of 24 lands, every node running every program; a new World starts | The verification suite of the game passes on the new chain, in Chromium |
+| 13 | **The WebAssembly engine** (not built), a certain delivery right after row 12, with the version of the language that corrects the prices (F7) | Every vector gives the interpreter's result, ending and fuel, inside a run too (on every budget), in Node and Chromium; the faults the study found in candidate B have vectors; the price test, with the cases of the fuel study's checker, on the new list, attacked by someone who did not write it |
+| 14 | **A group's run checked by a jury** (not built; not before the seed of its draw is designed and attacked): the hand-over of a state under its digest, with the links that stand, the run again, the draw with its new seed, the cut | Nodes in memory: a planted false digest is stopped by one honest juror; the checker's seed-grinding probe finds no friendly jury |
+| 15 | **The common chain as a tree of the digests** (not built; of programs or of groups: P12) | A node checks its own branch only; a false child is refused |
+| 16 | **Messages between nodes** (not built; until 2026-12-22: crossing a border in peace, a unit, goods, a shot as messages): the messages of row 9a when sender and receiver run on different nodes | The scale study's peaceful crossings, equal unit by unit but for the message's block; a receiver and its jurors can prove a message was sent; a forged one is refused |
+| 17 | **Groups that form and part between nodes** (not built; until 2026-12-22: fights across a border, the border zone in the tick): who runs a new group, the hand-over when a link starts and ends to stand | The scale study's five battles equal at every tick once the link stands; the checker's raid sent as a plain move gives the one-world result; `busy` against a new reference with the path limit a region's |
+| 18 | **Groups asleep and awake** (not built): the compressed copy on the common chain while the World is small, its last jurors' past a measured size | A group sleeps, its player's node is lost, it wakes from the kept copy under its digest; the queue of a program whose node is away stays within its size |
+| 19 | **Over the real relay** (not built) | `npm run test:real`: two machines' groups, a jury, a join, a lost message |
 | 20 | **Views** (not built): values in and out, run on change, the fields they declare, the fuel limit of a look, scenes sent to the page in pieces; the screen running the rule ahead | One look gives one scene in Node and Chromium; a look that loops ends at its limit |
-| 21 | **Lookers and the far view** (not built): following by drawn fields, a region's summary of ground and buildings as checked state | A looker's picture equals the state under the region's digest |
-| 22 | **The planet** (not built): regions named by a tree of quarters, the ground program answering a grid, a region opened when first reached | Positions never leave a region's frame; the ground the same in Node and Chromium |
+| 21 | **Lookers and the far view** (not built): following by drawn fields, a summary of ground and buildings as checked state (of a program or of a place: not studied) | A looker's picture equals the state under its digest |
+| 22 | **The planet** (not built; here a region is a place of the map, not a unit of computation): regions named by a tree of quarters, the ground program answering a grid, a region opened when first reached | Positions never leave a region's frame; the ground the same in Node and Chromium |
 
 Rows 8 to 22 replaced, on 2026-12-17, rows 8 (the WebAssembly engine, only if delivery 7 showed the interpreter does not
 fit) and 9 (the game moves onto the chain) of 2026-12-15: they are the order of construction of the scale study (its section 5)
 as the maintainer changed it. Its step 2 (Firefox over a long run) is dropped, and its step 16 (the WebAssembly engine, only if
 a measurement asked) is row 13. Row 14 must not start before the seed of its draw is designed.
+
+Rows 9a, 9b and 9c were added on 2026-12-22, after the decision that the unit is the program; the other rows
+keep their numbers, which code, notes and studies cite. The maintainer confirmed their place, before row 10 and
+before the game moves, on the same day. The reason: what a program sees when it reads another, and how two
+programs change each other, is part of the meaning of every program. Settled after row 12, it would change
+under programs that players' AIs had already written. The cost: the game reaches the chain three deliveries
+later. (The order not taken: rows 10, 11 and 12 on the programs of row 9, and 9a to 9c after them.)
 
 ## Open, to settle inside the delivery named
 

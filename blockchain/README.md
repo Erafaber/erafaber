@@ -132,6 +132,10 @@ instead of 8,500,000, within the margin in Node and Chromium, and a region of on
 (MEASURE.md). The World on the chain supports the Chromium
 family only: Firefox left the chain's tests and measurements.
 
+The study of a World organized by programs (`study/programs/`; the maintainer's decisions, `study/programs/DECISIONS.md`,
+2026-12-22) replaced the region of one land by the program and the group of programs joined by live links
+(`CONTRACT.md`, "The World in groups of programs"; its rows 9a to 9c). None of it is built.
+
 ## The box (`src/`)
 
 | File | What it is |

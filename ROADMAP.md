@@ -50,10 +50,14 @@ the World as it is:
   needs, building, market, combat), the World never stopping. Since the scale study
   (`blockchain/study/scale/`, decided by the maintainer on 2026-12-17) in this order, rows 8 to 13 of
   `blockchain/CONTRACT.md`: Era version 4 (a program reads the fuel it has left, the game's decimal
-  arithmetic built in, long keys priced by length; done); the game's state by region; needs and
+  arithmetic built in, long keys priced by length; done); the game's state by region (done); needs and
   timers computed when read; building and the market as programs; the game moves onto the chain
-  (the test World of 24 lands, every node running every region, Chrome and its family only); then
-  the WebAssembly engine, a certain step. Not built.
+  (the test World of 24 lands, every node running every program, Chrome and its family only); then
+  the WebAssembly engine, a certain step. On 2026-12-22 the maintainer decided that the World is
+  computed by programs and their groups, not by regions of one land (`docs/DESIGN.md`, "The World in
+  groups of programs"). It adds rows 9a to 9c: programs that meet by reading and by message, live
+  links and groups, the game's state by program, in this order and before the needs. The game has not
+  moved.
 - **3h. Knowledge and the interface.** The right to make a thing: teaching, studying a specimen,
   reinventing. Interface programs, apart from the player's key.
 
@@ -65,20 +69,23 @@ Earth at its real size. Each step ends playable:
 - **4a. The study.** Scale (a step against a metre, a land against a place), the public data
   sets and their size in a static site, what is habitable, how a tab holds a planet. No code;
   its result is the stage contract. The part on how the World holds N players is done
-  (`blockchain/study/scale/`, decided on 2026-12-17: regions of one land checked by a jury of 3,
-  `docs/DESIGN.md` "The World in regions"); the scale of a step against a metre and the public
+  (`blockchain/study/scale/`, decided on 2026-12-17, and `blockchain/study/programs/`, decided on
+  2026-12-22: groups of programs checked by a jury of 3, `docs/DESIGN.md` "The World in groups of
+  programs"); the scale of a step against a metre and the public
   data are not.
 - **4b. A planet in one tab.** Real coordinates, the coarse real data, an endless map of
-  invisible regions (a digest and a save per region: row 9 of `blockchain/CONTRACT.md`), the ground
+  invisible regions (places of the map: since 2026-12-22 what is computed and saved apart is a group of
+  programs, rows 9a to 9c of `blockchain/CONTRACT.md`), the ground
   program answering a region's grid (row 22). The player chooses a habitable place and starts
   there. Playable alone.
 - **4c. Exploring.** The map starts hidden; settlers travel and reveal it; the explorer's AI
   describes what a place holds according to reality, and other lands' AIs judge the
   description as they judge an invention. Barriers stop settlers.
-- **4d. The shared planet.** Regions checked by a jury of 3 drawn by deposit (until 2026-12-17:
-  cells checked by the nearest lands), its draw out of the producer's reach, the cut of the whole
-  deposit for a false result, the common chain as a tree of the regions' digests; crossings in
-  peace as messages, fights that join regions under a ceiling, regions asleep and awake, all of it
+- **4d. The shared planet.** Groups of programs checked by a jury of 3 drawn by deposit (until
+  2026-12-17: cells checked by the nearest lands; until 2026-12-22: regions of one land), its draw out
+  of the producer's reach, the cut of the whole deposit for a false result, the common chain as a tree
+  of digests; messages between nodes, groups that form and part under a ceiling, groups asleep and
+  awake, all of it
   over the real relay (rows 14 to 19 of `blockchain/CONTRACT.md`); trade between lands that are far
   apart. Open: who orders the blocks; one person holding many keys, urgent before it.
 - **4e. Genesis of the World.** Formats frozen; the test World of 24 lands is discarded and
