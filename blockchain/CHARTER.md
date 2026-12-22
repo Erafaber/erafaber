@@ -18,7 +18,7 @@ Judge it by four questions:
 3. Does the program do only what it says, and reach only what it needs? Read the source: every key it
    reads or writes, every program it calls, every entry. A reach wider than its purpose, a call it does
    not explain, an effect its name and comments do not admit: refuse. Refuse a program meant for many
-   that does not take what others ask of it as messages.
+   that does not take what others ask of it by message or by a slot for each caller.
 4. When in doubt, refuse, and say what is missing: what the author must change or explain first.
 
 Answer with one of three verdicts:

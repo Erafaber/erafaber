@@ -17,8 +17,8 @@ function spy(data) {
   return { asked, get(k) { asked.push(k); return inner.get(k); }, put(k, v) { inner.put(k, v); }, delete(k) { inner.delete(k); }, scan(p, a, n, b = null) { asked.push(p + '*'); return inner.scan(p, a, n, b); } };
 }
 
-test('version 5 is the newest; versions 1 to 4 have none of its built-ins, and it keeps every price of version 4', () => {
-  assert.deepEqual([VERSION, VERSIONS], [5, [1, 2, 3, 4, 5]]);
+test('version 5 stands beside the newer ones (version 6: era6.test.js); versions 1 to 4 have none of its built-ins, and it keeps every price of version 4', () => {
+  assert.deepEqual([VERSION, VERSIONS.slice(0, 5)], [6, [1, 2, 3, 4, 5]]);
   for (const call of ['self()', 'exists("a")', 'send("b.q", 1, null)', 'sent(1)', 'stamp()']) {
     for (const v of [1, 2, 3, 4]) assert.equal(compile(`fn main(x) { return ${call}; }`, v).reason, REASON.unknownName, call + ' in version ' + v);
     assert.equal(compile(`fn main(x) { return ${call}; }`, 5).ok, true, call);

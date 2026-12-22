@@ -6,7 +6,8 @@
 // scenario of $FABER (faber-scenario.js), faberSummary(); {op: 'review'} the recorded scenario of review
 // (review-scenario.js), reviewSummary(); {op: 'upgrade'} the recorded scenario of improving what exists
 // (upgrade-scenario.js), upgradeSummary(); {op: 'messages'} the recorded scenario of programs that meet by reading and
-// by message (messages-scenario.js), messagesSummary(). Answers {ok: true, value} or {ok: false, error}.
+// by message (messages-scenario.js), messagesSummary(); {op: 'links'} that of live links,
+// groups and slots (links-scenario.js), linksSummary(). Answers {ok: true, value} or {ok: false, error}.
 import { Node } from '../src/node.js';
 import { ed25519 } from '../src/crypto.js';
 import { chainHead } from './chain-scenario.js';
@@ -17,8 +18,9 @@ import { faberSummary } from './faber-scenario.js';
 import { reviewSummary } from './review-scenario.js';
 import { upgradeSummary } from './upgrade-scenario.js';
 import { messagesSummary } from './messages-scenario.js';
+import { linksSummary } from './links-scenario.js';
 
-const OPS = { judge: judgeSummary, rules: rulesSummary, faber: faberSummary, review: reviewSummary, upgrade: upgradeSummary, messages: messagesSummary };
+const OPS = { judge: judgeSummary, rules: rulesSummary, faber: faberSummary, review: reviewSummary, upgrade: upgradeSummary, messages: messagesSummary, links: linksSummary };
 
 self.onmessage = async (e) => {
   const m = e.data;

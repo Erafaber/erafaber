@@ -4599,3 +4599,73 @@ Row 9a of `blockchain/CONTRACT.md`: Era version 5 and chain version 5. No live l
 - `LANGUAGE.md` and `CHAIN.md` kept their bounds of 120 and 130 lines with longer lines: in characters LANGUAGE.md grew by 29 % and CHAIN.md
   by 16 %. The maintainer decided (2026-12-22) to bound the characters too, near what they are: 16,500 and 18,000
   (`review.test.js`). What comes next fits by condensing what is there.
+
+## Blockchain: live links, groups and slots (`blockchain/src/links.js`, `groups.js`, `messages.js`, `state.js`, `reach.js`, `declare.js`, `box.js`, `machine.js`, `compile.js`, `chain.js`, `rules.js`, `node.js`, `registry.js`, `upgrade.js`, `faber.js`, `limits.js`, `prices.js`, `blockchain/agent/`; delivery `chain-links`, 2026-12-22)
+
+Row 9b of `blockchain/CONTRACT.md`: Era version 6 and chain version 6. No game (row 9c), and every node still runs every group.
+
+- **Versions.** Chain 6 is chain 5 with links, groups and slots; it admits Era 6 only (306), and a run of version 6 never calls an
+  older program (211). Every price and limit of version 5 is kept but the fixed part of `send` (400 to 1,200) and the names of what
+  is carried, which mend faults of version 5.
+- **One link a pair, serving both ways.** Both agreed to run together, so there is no reason to ask twice. Re-entry is refused as it
+  always was (212): A calls B calls A faults, whichever asked.
+- **Asking is a message to the chain.** `link(name)` takes the sender's next number, waits in the state, and its fate is read by
+  `sent(n)`; `linked(name)` gives "none", "asked", "waits" or "stands" as the block began. No notice, so none can loop. Asked in block h,
+  decided at the start of h + 1, standing from h + 2.
+- **The deciding entry** (`links: {entry, fuel}`, fuel to 20,000, covered by the id) gets `{brings, from, room, size}` and returns the most programs
+  the group may hold with this link, not only yes or no: several asks accepted in one block could each see the same room, so a bare yes
+  could not keep a place for a mate. `true` is the chain's ceiling. It runs with no signer, `caller()` the asker. The asker pays for it.
+- **A link is between names**: a replaced program keeps its links, and the version in force when the block began runs. A retired
+  program answers 217 and its links close by disuse. A program home only neither asks nor accepts; `chain.faber` accepts none.
+- **Closing**: `unlink(name)` by a program, or the order `unlink` by its owner, which spends nothing of the group's budget: a partner that spends
+  the whole budget cannot stop it. It does wait behind orders its signer sent before (sequence numbers), so CHAIN.md says to sign it first.
+- **Disuse: 8 blocks.** The study's table 5 B: closing shrinks groups only when calls are rare and the link closes at once, so it is no defence;
+  it gives forgotten places back. Opening again costs two blocks, and 8 keeps any link used once in eight. A call tried along a link
+  that waits for room counts as use, or a waiting link would close before its turn.
+- **Bounds**: 16 links a program, 2 of them waiting; 64 asks waiting for one, the first of every owner first; 500 looks at disuse a block.
+- **Groups are kept, not found again.** A block where no link changed does nothing. A closing finds its own group again among its at
+  most 16 members; waiting links are looked at again, oldest first (block accepted, asker, asked), only when a group they touch lost programs.
+- **Both ceilings are kept.** Programs (16) bound the work of finding groups; fuel (1,500,000 a group) bounds the work of running them. A program
+  brings 500,000, what a rule at every block always had. Both are parameters of the genesis (`programFuel`, `groupFuel`), never of the author, who
+  would always name the most. Three programs hold today's fullest land (920,000 to 1,030,000); 16 heavy ones (1,760,000) do not fit; a node's
+  own group and three it checks are 6,000,000 of the 6,250,000 of its second at the factor 10.
+- **What is charged**: the runs that start in a program of the group, with all they do elsewhere. Of a budget at most 1/16 decides asks, 1/2 applies
+  messages, 1/4 runs orders of who owns no program of the group. An order's fixed part, installs, votes and `unlink` orders are the block's.
+- **Slower**: messages and asks wait; the author holds an order back, and a block that holds one past the budget is refused (`group`); a rule misses
+  its turn (377). A run that had a whole budget and still wants fuel ends out of fuel. `fuel()` never shows what mates spent.
+- **The author's policy** (`node.js`; not checked by others): it stops trying a group after 2 orders that do not fit, counted apart for owners and
+  strangers; a first order that finds too little left waits at most 8 blocks; after a block that held an order back, the next takes the first
+  order of every signer before the second of any. First in, first out otherwise.
+- **Who sends** is the program that calls `send`, `link` or `unlink`, at any depth: its name, its number, its fate. A callee cannot carry on what the
+  order allowed (215); it may consume what was allowed to it.
+- **Slots: `{slot}`, the caller's full name.** The old `{caller}` stood for the signer and let a reach go into one participant's keys, wherever they
+  were. Here every key is under `{self}/` and the segment is the chain's own word for the immediate caller, so an entry can touch only the program's
+  own keys, in the place of the one who called. In a slot entry only that slot is live; everyone else, the program included, sees slots as the last
+  block left them, and the program can never write one (209). So no key is written by two groups. To take what lies in a slot the program marks it in
+  keys of its own, and the caller's next call sees the mark and clears. **Where the slots are is one answer for a whole block**: what the version
+  the last block left in force says (`registry.js` `placesOf`), for every run of any version, called by an order or by a program. A kept version
+  called by its id, or one installed in the block, so reads those keys as the last block left them and cannot write them (209), and its own slot
+  entry does not run (219) when it keeps slots elsewhere: before, such a version wrote a key another group wrote in the same block. The first
+  block of a new program is one without slot calls for the same reason (nobody else can call it in that block anyway).
+  A slot entry that needs a key shared by callers is refused (375); it cannot send, link or call what writes (220).
+- **The link of a fight**: nothing forces one. A refused attack arrives by message a block later. Row 9c gives a land's programs a rule that accepts it
+  within the room their mates need, and a message of attack that holds by itself.
+- **Turns counted apart**: a program is given `height()`; nothing assumes that two linked programs counted the same.
+- **Faults of version 5 mended**: 600 counted for each run that applies messages; carried names paid; old fates forgotten after the block's
+  writes; the entry `__proto__` refused (360); the first place in a full queue by owner. By owner and not by program because slots
+  give one owner's many programs no more places either; many keys of one person stay the open limit.
+- **Measured fuel** (`era6.test.js`), beside the study's 365 for opening a link: an ask 8,303 (7,000 of it for the link's whole life, the rest the ask and the
+  deciding; 1,003 when the other has no rule), an acceptance 176, a call along a link 337, a slot call 269, a close 7,003, `linked` 63. The study
+  priced no finding of groups. With less, cutting groups of 16 with waiting links at their edges passed the factor 10.
+- **Prices** (`links-price.test.js`, times the ordinary unit, at most 10): ask 1.20, accept 1.79, use 8.20, close 0.90 to 2.10, 20 groups of 16 cut in two with 32 links
+  waiting 7.99, joined again 7.58; turns of one message 4.44 applied and 6.48 lost. 500 links closed by disuse in one block: 76 ms.
+- **Groups apart and all in one run give one World** (`links-population.test.js`): 100 programs, seeds 1 to 3, 9 blocks; no key written by two groups, the same
+  digest whole, with groups' orders mixed, and with each group alone. Seed 1: 12 groups, the largest 15 programs.
+- **The ceiling**: largest group 16 on a clique, a random graph and a power law. **The stranger**: with its links the newest 0 of 105 mates compute
+  anything else; with the oldest, 0 of 105 behind a rule that looks at the room, 105 without; closing the link and asking the mates
+  again in the same block repairs it in 3 blocks (105, 75, 0).
+- **The budget** (`links-budget.test.js`): a program asking twice its budget alone runs at 40 %. In a group of 9 asked for 1.65 budgets the heavy member runs at
+  45 % and its mates at 100 %; the study had all at 46 %. The rule is the same (the group has one budget); the difference is the
+  author's turns by signer, which rules and messages do not have (not measured for them). Every program outside: 100 %.
+- **A flood of 80 asks**: 64 waited and were decided over 13 blocks; deciding used 365,439 units of the 1,245,456 paid.
+- `guide.test.js` runs the example of CHAIN.md and programs built from the lines of LANGUAGE.md: an example that no longer runs fails.

@@ -75,6 +75,11 @@ export const OP = Object.freeze({
   SEND: 93, // R[a] = send(R[b], R[c & 0xffff], R[c >> 16]): a message to a program; its number
   SENT: 94, // R[a] = sent(R[b]): what became of the program's message of that number ({reason, state}, or null)
   STAMP: 95, // R[a] = stamp(): the chain's stamp of the message being applied ({block, from, number, payer}, or null)
+  // Era version 6 only (the compilers of versions 1 to 5 never make them)
+  LINK: 96, // R[a] = link(R[b]): asks a program for a live link; the ask's number
+  UNLINK: 97, // R[a] = unlink(R[b]): closes the link with a program, or takes back the ask; its number
+  LINKED: 98, // R[a] = linked(R[b]): the link with a program as the block began ("none", "asked", "waits" or "stands")
+  HEIGHT: 99, // R[a] = height(): the number of the block the run is part of
 });
 
 /** Elements or fields of a literal made by one instruction (MKLIST, MKREC, APPEND, MERGE). */

@@ -47,9 +47,11 @@
 import { run, ENDING, LIMITS_V2 } from './box.js';
 import { canon, parseCanon, hasFields } from './canon.js';
 import { hash, isHash } from './crypto.js';
-import { MESSAGES } from './limits.js';
+import { MESSAGES, MESSAGES_V6, LINKS, GROUPS } from './limits.js';
 import { PRICES_V5, applyFuel } from './prices.js';
-import { CHAIN_REASON as R, HIDDEN } from './registry.js';
+import { CHAIN_REASON as R, HIDDEN, THING_OWNER, fullName } from './registry.js';
+import { ownerOf } from './groups.js';
+import { LKEY, linkState, asksFor, askOut, answerOf, settleLinks, linksRecord } from './links.js';
 
 const pad = (n, width) => { let s = '' + n; while (s.length < width) s = '0' + s; return s; };
 export const MKEY = Object.freeze({
@@ -86,9 +88,9 @@ export function fateOf(store, from, n) {
  * What every run of a program is given of the chain (box.js options): f, the program found (registry.find), signer
  * (null: none) and acting (registry.find). On chain version 5: its own keys live; everything else, and the version of
  * every program it calls, as the last block left it (state-store.js previous). view: a node's read at the head, where
- * the last block's is the head's.
+ * the last block's is the head's. height: the block being made (the head's for a view): what height() gives on version 6.
  */
-export function hostOf(state, registry, f, signer, acting, view = false) {
+export function hostOf(state, registry, f, signer, acting, view = false, height = 0) {
   const store = { get: (k) => state.get(k), scan: (p, a, n, b) => state.scan(p, a, n, b) }; // read only: the block applies the writes
   const o = { version: f.program.version, store, reach: f.reach, owner: f.owner, name: f.as, hidden: HIDDEN, numbers: f.numbers };
   if (!registry.meet) { o.programs = registry.resolver(signer, acting); return o; }
@@ -97,11 +99,33 @@ export function hostOf(state, registry, f, signer, acting, view = false) {
   o.before = view ? store : { get: (k) => was.get(k), scan: (p, a, n, b) => was.scan(p, a, n, b) };
   o.entries = f.entries; o.own = f.own;
   o.sent = { last: num(state, MKEY.sent(f.as)), known: num(was, MKEY.sent(f.as)), fate: (from, n) => fateOf(was, from, n) };
+  if (!registry.linked) return o;
+  // chain version 6: the links as the block began; the numbers of a program called along one; the block's number
+  const others = new Map();
+  o.sent.others = (name) => {
+    let x = others.get(name);
+    if (x === undefined) { x = { last: num(state, MKEY.sent(name)), known: num(was, MKEY.sent(name)) }; others.set(name, x); }
+    return x;
+  };
+  o.links = (self, name) => linkState(was, self, name);
+  // its slots lie where the version the last block left in force keeps them, whichever version runs (a kept one called by
+  // its id, one installed in this block): what its callers write in this block, in runs of their own groups (registry.js)
+  o.height = height; o.slots = f.slots; o.places = last.placesOf(f.as.startsWith('home.') ? fullName(THING_OWNER, f.name) : f.as, signer, acting);
   return o;
 }
 
-/** The messages a run of `from` sent (r.messages), as the block collects them, and the write of the sender's last number: {writes, messages}. */
+/**
+ * The messages a run of `from` sent (r.messages), as the block collects them, and the write of the sender's last number:
+ * {writes, messages}. Chain version 6: each program's own (r.messages says who sent each), its asks and closes among
+ * them, and {kind: "used", pair} for each link the run called along.
+ */
 export function collect(from, r) {
+  if (r.used !== undefined) {
+    if (r.ending !== ENDING.ok) return { writes: [], messages: [] };
+    const last = new Map();
+    for (const m of r.messages) last.set(m.from, m.number);
+    return { writes: [...last].map(([name, n]) => [MKEY.sent(name), canon(n)]), messages: [...r.messages, ...r.used.map((pair) => ({ kind: 'used', pair }))] };
+  }
   if (r.ending !== ENDING.ok || r.messages === undefined || r.messages.length === 0) return { writes: [], messages: [] };
   const messages = r.messages.map((m) => ({ ...m, from }));
   return { writes: [[MKEY.sent(from), canon(messages[messages.length - 1].number)]], messages };
@@ -123,18 +147,23 @@ function rankOf(drawn, to) {
 
 /**
  * The end of block h: the messages its runs sent, `outbox`, enter their receivers' queues or are refused. Applies its
- * writes; gives the refused: [{from, number, reason, to}] by sender and number.
+ * writes; gives the refused: [{from, number, reason, to}] by sender and number. Chain version 6 (`six`): the turns of a
+ * queue without room for all are of owners, not of programs (one owner's hundred programs take one turn, not a hundred),
+ * and what is forgotten is settle's to say (forget).
  */
-export function admit(state, registry, h, outbox) {
+export function admit(state, registry, h, outbox, six = false) {
   if (outbox.length === 0) return [];
-  const boxes = new Map(), refused = [], writes = [];
+  const boxes = new Map(), refused = [], writes = [], ownerIn = (from) => (six ? ownerOf(from) || from : from);
   // the place of each among its sender's messages of the block to its receiver
   const list = [...outbox].sort((a, b) => byText(a.from, b.from) || a.number - b.number), place = new Map();
   for (const m of list) {
     const k = m.from + '/' + m.to, n = (place.get(k) || 0) + 1;
     place.set(k, n);
     if (!boxes.has(m.to)) boxes.set(m.to, []);
-    boxes.get(m.to).push({ m, n });
+    let turn = n;
+    if (six) { const o = ownerIn(m.from) + '//' + m.to; turn = (place.get(o) || 0) + 1; place.set(o, turn); }
+    boxes.get(m.to).push({ m, n, turn });
+    if (six) continue;
     // the sender's fate of long ago is forgotten, unless it still waits
     const old = m.number - MESSAGES.fates, t = old >= 1 ? state.get(MKEY.out(m.from, old)) : undefined;
     if (t !== undefined && t !== WAITING) writes.push([MKEY.out(m.from, old), null]);
@@ -146,7 +175,7 @@ export function admit(state, registry, h, outbox) {
     if (inbox !== null && was + asking.length > inbox.queue) {
       if (drawn === null) drawn = state.digest();
       const rank = rankOf(drawn, to);
-      asking.sort((a, b) => a.n - b.n || byText(rank(a.m.from), rank(b.m.from)) || byText(a.m.from, b.m.from));
+      asking.sort((a, b) => a.turn - b.turn || byText(rank(ownerIn(a.m.from)), rank(ownerIn(b.m.from))) || byText(a.m.from, b.m.from));
     }
     let count = was;
     for (const { m, n } of asking) {
@@ -239,6 +268,184 @@ export function applyWaiting(state, registry, params) {
   if (from !== first) state.apply([[MKEY.at, canon(from.slice(MKEY.queues.length))]]);
   lost.sort((a, b) => byText(a.from, b.from) || a.number - b.number);
   return { runs, lost, outbox };
+}
+
+// ---------------------------------------------------------------- chain version 6: asks and messages, a group at a time
+
+/** What applying a message may cost a block of chain version 6, at most: as costOf, and the runs it may take (MESSAGES_V6.turn). */
+export const costOf6 = (fuel, chars) => MESSAGES_V6.turn + costOf(fuel, chars);
+
+/** The next program with something waiting for it, messages or asks, after `at` in the order of names (null: the first). */
+function waitingAfter(state, at) {
+  let first = null;
+  for (const kind of [MKEY.queues, LKEY.waiting]) {
+    const k = state.scan(kind, at === null ? null : kind + at, 1);
+    if (k.length && (first === null || k[0].slice(kind.length) < first)) first = k[0].slice(kind.length);
+  }
+  return first;
+}
+
+/**
+ * The start of block h on chain version 6: the asks that wait are decided and the waiting messages applied, a group at a
+ * time, each within its budget (groups.js: a GROUPS.asks-th of it for asks, a GROUPS.mail-th for messages), all of them
+ * within the block's messageFuel. A group's own work, its order included, depends on nothing of another's: its programs
+ * take turns, in an order drawn anew each block. The groups go by the name of the first program of theirs that has
+ * something waiting, beginning with the one the block before stopped in for want of its own fuel (AT, written only then).
+ * Applies its writes; gives {runs, lost, answers, outbox} (applyWaiting; answers: the links' record of the asks decided).
+ */
+export function startMeeting(state, registry, params, h, meter) {
+  const runs = [], lost = [], answers = [], outbox = [];
+  let left = params.messageFuel, full = false;
+  const t = state.get(MKEY.at), first = t === undefined ? null : parseCanon(t), done = new Set();
+  // a fate past the sender's last MESSAGES.fates (as the last block left them) is forgotten, a loss too
+  const was = registry.last.state, remembered = (m) => m.number > num(was, MKEY.sent(m.from)) - MESSAGES.fates;
+  /** One ask decided: true, or false when the group or the block has no room for it. */
+  const decide = (g, to, x) => {
+    if (x.fuel > meter.room(g, 'asks')) return false;
+    if (LINKS.each + x.fuel > left) { full = true; return false; }
+    const f = registry.find(to, null, 0, null, true), writes = askOut(state, to, x);
+    let r = null, reason = R.noLinks, how = 'refused';
+    if (f.reason === undefined && f.links !== null) {
+      const with_ = meter.of(x.from), brings = with_ === g ? 0 : with_.members.length;
+      r = run(f.program, canon({ brings, from: x.from, room: GROUPS.programs - g.members.length, size: g.members.length }), {
+        ...hostOf(state, registry, f, null, true, false, h), fuel: x.fuel, memory: LIMITS_V2.memory, signer: null, caller: x.from, entry: f.links.entry,
+      });
+      meter.spend(g, 'asks', r.fuel);
+      const most = r.ending === ENDING.ok ? answerOf(r.result) : 0;
+      if (r.ending === ENDING.ok) { const c = collect(f.as, r); state.apply([...r.writes, ...c.writes]); outbox.push(...c.messages); }
+      if (most > 0) { reason = 0; outbox.push({ kind: 'accepted', from: x.from, number: x.number, to, most }); }
+      else if (r.ending === ENDING.ok) reason = R.linkRefused;
+      else { reason = lossOf(r); how = 'lost'; }
+    }
+    left -= LINKS.each + (r === null ? 0 : r.fuel);
+    writes.push([MKEY.out(x.from, x.number), reason === 0 || !remembered(x) ? null : canon({ reason, state: how })]);
+    state.apply(sortWrites(writes));
+    answers.push({ digest: r === null ? hash('') : r.digest, ending: r === null ? ENDING.refused : r.ending, from: x.from, fuel: r === null ? 0 : r.fuel, number: x.number, reason, to });
+    return true;
+  };
+  /** One turn of a program's messages: true, or false when none waits or the group or the block has no room for one. */
+  const turn = (g, to) => {
+    const room = meter.room(g, 'mail'), batch = nextOf6(state, to, left, room, Math.floor(meter.whole(g, 'mail') / 4));
+    if (batch === null) { full = true; return false; }
+    if (batch.length === 0) return false;
+    const writes = [], f = registry.find(to, null, 0, null, true);
+    const drop = (x, reason) => {
+      writes.push([x.key, null], [MKEY.out(x.m.from, x.m.number), reason === 0 || !remembered(x.m) ? null : canon({ reason, state: 'lost' })]);
+      if (reason !== 0) lost.push({ from: x.m.from, number: x.m.number, reason, to });
+    };
+    if (f.reason !== undefined || f.inbox === null) {
+      for (const x of batch) { drop(x, R.inboxGone); left -= x.own; }
+      left -= MESSAGES_V6.turn;
+    } else {
+      const apply = (list) => {
+        const r = run(f.program, '', { ...hostOf(state, registry, f, null, true, false, h), memory: LIMITS_V2.memory, entry: f.inbox.entry, deliver: list });
+        if (r.ending === ENDING.ok) { const c = collect(f.as, r); state.apply([...r.writes, ...c.writes]); outbox.push(...c.messages); }
+        left -= MESSAGES_V6.turn + r.fuel;
+        meter.spend(g, 'mail', r.fuel);
+        return r;
+      };
+      const r = apply(batch.map((x) => x.m));
+      const rec = { count: batch.length, digest: r.digest, ending: r.ending, fuel: r.fuel, reason: r.reason, to };
+      if (r.ending === ENDING.ok) for (const x of batch) drop(x, 0);
+      else if (batch.length === 1) drop(batch[0], lossOf(r));
+      else {
+        let fuel = 0, digests = '';
+        for (const x of batch) { const one = apply([x.m]); fuel += one.fuel; digests += one.digest; drop(x, one.ending === ENDING.ok ? 0 : lossOf(one)); }
+        rec.alone = { digest: hash(digests), fuel };
+      }
+      runs.push(rec);
+      for (const x of batch) left -= x.own;
+    }
+    const count = num(state, MKEY.queue(to)) - batch.length;
+    writes.push([MKEY.queue(to), count === 0 ? null : canon(count)]);
+    state.apply(sortWrites(writes));
+    return true;
+  };
+  let at = first, before = first, wrapped = first === null;
+  while (!full) {
+    const name = waitingAfter(state, at);
+    if (name === null || (wrapped && first !== null && name > first)) { if (wrapped) break; wrapped = true; at = null; continue; }
+    before = at; at = name;
+    const g = meter.of(name);
+    if (done.has(g)) continue;
+    done.add(g);
+    const draw = new Map(g.members.map((m) => [m, g.members.length === 1 ? '' : hash('erafaber-chain-turn:v1\n' + h + '\n' + m)]));
+    const members = [...g.members].sort((a, b) => byText(draw.get(a), draw.get(b)));
+    // the asks, one a program and round; then the messages, a turn a program and round
+    for (const one of [(m) => { const x = asksFor(state, m, 1); return x.length > 0 && decide(g, m, x[0]); }, (m) => turn(g, m)]) {
+      let on = members;
+      while (on.length && !full) on = on.filter((m) => !full && one(m));
+    }
+    if (full) break;
+  }
+  // the group the block's fuel ended in goes first in the next one, so that none waits for ever for a block with room
+  const next = full && before !== null ? canon(before) : null;
+  if ((t === undefined ? null : t) !== next) state.apply([[MKEY.at, next]]);
+  lost.sort((a, b) => byText(a.from, b.from) || a.number - b.number);
+  // each program's runs in the order they ran, the programs by name: the same however the groups were taken
+  const order = new Map(runs.map((r, i) => [r, i]));
+  runs.sort((a, b) => byText(a.to, b.to) || order.get(a) - order.get(b));
+  answers.sort((a, b) => byText(a.from, b.from) || a.number - b.number);
+  return { runs, lost, answers, outbox };
+}
+
+/**
+ * The next messages of `to` that one run applies: as nextOf, within the group's `room` (what their runs may use, the
+ * shared one and each alone) and a turn's `share`, or one message. [] when none waits or the group has no room for the
+ * first; null when the block has none (`left`).
+ */
+function nextOf6(state, to, left, room, share) {
+  const prefix = MKEY.messagesOf(to), out = [];
+  let after = null, chars = 0, fuel = PRICES_V5.call, cost = MESSAGES_V6.turn, alone = 0;
+  for (;;) {
+    const keys = state.scan(prefix, after, 64);
+    for (const key of keys) {
+      if (out.length >= MESSAGES.run) return out;
+      const text = state.get(key), stamp = stampOf(key, prefix), own = ownOf(text.length);
+      chars += text.length; fuel += stamp.fuel; alone += PRICES_V5.call + stamp.fuel;
+      cost += own + stamp.fuel + (out.length === 0 ? PRICES_V5.call : MESSAGES_V6.turn + PRICES_V5.call + stamp.fuel);
+      if (out.length === 1) cost += MESSAGES_V6.turn + PRICES_V5.call + out[0].m.fuel; // with a second message, the first may run again alone
+      const uses = out.length === 0 ? fuel : fuel + alone;
+      if (uses > room) return out;
+      if (cost > left) return out.length ? out : null;
+      if (out.length > 0 && (uses > share || chars > MESSAGES.chars || fuel > LIMITS_V2.fuel)) return out;
+      out.push({ key, own, m: { ...stamp, ...parseCanon(text) } });
+    }
+    if (keys.length < 64) return out;
+    after = keys[keys.length - 1];
+  }
+}
+
+/**
+ * The end of block h on chain version 6: the messages enter their queues (admit), then the links change (links.js
+ * settleLinks) by what the block's runs and orders asked. start: what startMeeting gave, its outbox with all that the
+ * block's runs sent since. Applies its writes; gives the block's two records, {messages, links} (undefined: nothing to say).
+ */
+export function settle(state, registry, h, start) {
+  const box = { message: [], ask: [], close: [], used: [], accepted: [] };
+  for (const m of start.outbox) box[m.kind].push(m);
+  const refused = admit(state, registry, h, box.message, true);
+  const used = new Map(box.used.map((u) => [u.pair.join('/'), u.pair]));
+  let drawn = null;
+  const s = settleLinks(state, registry, h, { accepted: box.accepted, closes: box.close, asks: box.ask, used: [...used.values()] },
+    (to) => { if (drawn === null) drawn = state.digest(); return rankOf(drawn, to); });
+  const writes = [];
+  for (const m of s.admitted) writes.push([MKEY.out(m.from, m.number), WAITING]);
+  for (const m of s.refused) if (m.number > 0) writes.push([MKEY.out(m.from, m.number), canon({ reason: m.reason, state: 'refused' })]);
+  state.apply(sortWrites(writes));
+  forget(state, [...box.message, ...box.ask, ...box.close]);
+  return { messages: messagesRecord(start, refused), links: linksRecord(start.answers, s) };
+}
+
+/** Chain version 6: the fates past each sender's last MESSAGES.fates are forgotten, however many it sent in the block; never one that still waits. */
+function forget(state, sent) {
+  const last = new Map(), writes = [];
+  for (const m of sent) if (m.number > (last.get(m.from) || 0)) last.set(m.from, m.number);
+  for (const m of sent) {
+    const old = m.number - MESSAGES.fates, t = old >= 1 && last.has(m.from) ? state.get(MKEY.out(m.from, old)) : undefined;
+    if (t !== undefined && t !== WAITING) writes.push([MKEY.out(m.from, old), null]);
+  }
+  state.apply(sortWrites(writes));
 }
 
 /** The block's record of its messages, {lost, refused, runs}, or undefined when there is nothing to say. */

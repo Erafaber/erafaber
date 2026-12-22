@@ -168,3 +168,41 @@ export const MESSAGES = Object.freeze({
   chars: 262144, // characters of the records of one run's messages: a quarter of the box's limit of an input
   fates: 4096, // a program's last messages whose fate the chain can tell (sent(n)): older ones are forgotten
 });
+
+/** The limits of Era version 6: every limit of version 5, unchanged, and those of slots (reach.js {slot}). */
+export const LIMITS_V6 = Object.freeze({
+  ...LIMITS_V5,
+  version: 6,
+  slots: 4, // places in a program's keys where it keeps slots ("{self}/<place>/{slot}/..."), at most
+});
+
+/** The chain's numbers for messages on chain version 6: those of version 5, and what each run that applies some counts. */
+export const MESSAGES_V6 = Object.freeze({
+  ...MESSAGES,
+  turn: 600, // each run that applies messages, whatever it uses: the program found, the run made, its record in the block
+});
+
+/**
+ * The chain's numbers for live links, groups and their budgets (links.js, groups.js; chain version 6,
+ * blockchain/CONTRACT.md row 9b). A change of any of them is a new version of the chain.
+ */
+export const LINKS = Object.freeze({
+  per: 16, // links a program may have, those that stand and those that wait for room
+  waits: 2, // of them, those that wait for room
+  asks: 64, // asks that wait for one program, at most (one asker has one at a time to one program)
+  most: 20000, // the most fuel a program may ask for deciding one
+  each: 7000, // what the chain's own work for deciding one counts in the block's fuel for messages, whatever deciding uses
+  idle: 8, // a link closes by itself after this many blocks without a writing call along it
+  looks: 500, // links whose disuse a block looks at, at most, the oldest due first (the others in the next one)
+});
+export const GROUPS = Object.freeze({
+  programs: 16, // the ceiling of programs
+  own: 500000, // the budget each program brings (a genesis may name another: programFuel): the share a rule at every block always had
+  fuel: 1500000, // the ceiling of a group's budget (groupFuel): four groups, a node's own and three it checks, in its second at the factor 10
+  // of a group's budget in a block, at most: 1/16 to decide asks, 1/2 to apply messages, 1/4 to the orders of who owns none of its programs
+  asks: 16,
+  mail: 2,
+  others: 4,
+  patience: 8, // blocks an author holds back an order that is the first of its group and still finds too little left, before it lets it end
+  tries: 2, // orders of one group an author finds do not fit before it leaves the group's others for the next block
+});

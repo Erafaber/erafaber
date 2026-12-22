@@ -14,11 +14,20 @@
 //            applies one, its input the message's value; fuel: what applying one may use at most, which each sender pays
 //            when it sends; queue: the most messages that wait for the program; sender: the most it takes from one
 //            sender a block. The chain's own bounds: MESSAGES (limits.js).
+//
+// Chain version 6 (row 9b), besides:
+//   entries  the reach of an entry may name {slot} (reach.js): a slot entry, which any program may call live without a link;
+//            it writes only its caller's slot, so an entry that also writes a key every caller shares is refused (375).
+//            The inbox and the rule for links are no slot entries. An entry named __proto__ has no reach of its own (360:
+//            version 5 lost it in silence)
+//   links    {entry, fuel}, optional: the program takes live links (links.js; absent: every ask is refused, 370). entry:
+//            the writing entry that decides an ask; fuel: what deciding one may use at most, the call included, which the
+//            asker pays (376)
 
 import { declareReach, REASON_V2 } from './box.js';
 import { isRecord, hasFields, sortStrings } from './canon.js';
-import { notWithin } from './reach.js';
-import { MESSAGES } from './limits.js';
+import { notWithin, slotsOf } from './reach.js';
+import { MESSAGES, LINKS, LIMITS_V6 } from './limits.js';
 
 /** What begins every pattern a program of chain version 5 writes. */
 export const SELF = '{self}/';
@@ -26,10 +35,14 @@ const isList = (l) => l === undefined || (Array.isArray(l) && l.every((x) => typ
 const isReach = (r) => isRecord(r) && hasFields(r, [], ['read', 'write']) && isList(r.read) && isList(r.write);
 const whole = (x, lo, hi) => typeof x === 'number' && x % 1 === 0 && x >= lo && x <= hi;
 
-/** The shape of the fields `entries` and `inbox` of an order or a seed: '' or why not (their meaning: entriesAndInbox). */
+/** The names of what a program declares beside its reach on a chain of `version` (5 or later). */
+export const besideFields = (version) => (version >= 6 ? ['entries', 'inbox', 'links'] : ['entries', 'inbox']);
+
+/** The shape of the fields `entries`, `inbox` and `links` of an order or a seed: '' or why not (their meaning: entriesAndInbox). */
 export function declareShape(o) {
   if (o.entries !== undefined && (!isRecord(o.entries) || Object.keys(o.entries).length === 0 || !Object.keys(o.entries).every((k) => isReach(o.entries[k])))) return 'entries is a record {entry: {read: [...], write: [...]}} of one entry or more, or absent';
   if (o.inbox !== undefined && (!hasFields(o.inbox, ['entry', 'fuel', 'queue', 'sender']) || typeof o.inbox.entry !== 'string' || ![o.inbox.fuel, o.inbox.queue, o.inbox.sender].every((n) => typeof n === 'number'))) return 'inbox is {entry, fuel, queue, sender}: the name of an entry and three whole numbers';
+  if (o.links !== undefined && (!hasFields(o.links, ['entry', 'fuel']) || typeof o.links.entry !== 'string' || typeof o.links.fuel !== 'number')) return 'links is {entry, fuel}: the name of the entry that decides an ask, and a whole number';
   return '';
 }
 
@@ -37,37 +50,53 @@ export function declareShape(o) {
 export const writesOwn = (reach) => reach.write.every((p) => p.startsWith(SELF));
 
 /**
- * The entries' reach and the inbox of a declaration, canonical: {entries: {entry: Reach} | null, inbox | null}, or
- * {reason, text}. o: the order or the seed; reach: the program's own, checked; program: compiled. codes: {entries,
- * inbox}, the chain's reasons for each.
+ * The entries' reach, the inbox and the rule for links of a declaration, canonical: {entries: {entry: Reach} | null,
+ * inbox | null, links | null}, or {reason, text}. o: the order or the seed; reach: the program's own, checked; program:
+ * compiled. codes: {entries, inbox, links, slots}, the chain's reasons for each.
  */
 export function entriesAndInbox(o, reach, program, codes) {
   const bad = (reason, text) => ({ reason, text });
-  let entries = null, inbox = null;
+  const six = program.version >= 6;
+  let entries = null, inbox = null, links = null, slots = null;
   if (o.entries !== undefined) {
     entries = {};
     for (const name of sortStrings(Object.keys(o.entries))) {
       if (!program.entries.includes(name) && !program.views.includes(name)) return bad(codes.entries, 'the program has no entry ' + name);
-      const d = declareReach(o.entries[name], program.version);
+      if (six && name === '__proto__') return bad(codes.entries, 'an entry named __proto__ has no reach of its own');
+      const d = declareReach(o.entries[name], program.version, true);
       if (!d.ok) return bad(REASON_V2.reachInvalid, d.text);
       const out = notWithin(d.reach, reach);
       if (out !== null) return bad(codes.entries, 'the reach of the entry ' + name + ' is not inside the program\'s: ' + out);
       entries[name] = d.reach;
     }
+    if (six) {
+      slots = slotsOf(entries, LIMITS_V6.slots);
+      if (typeof slots === 'string') return bad(codes.slots, slots);
+      if (slots !== null) for (const name of Object.keys(slots.entries)) if (program.views.includes(name)) return bad(codes.slots, 'the entry ' + name + ' only reads: it writes no slot');
+    }
   }
+  const slotted = (name) => slots !== null && slots.entries[name] === true;
   if (o.inbox !== undefined) {
     const { entry, fuel, queue, sender } = o.inbox;
     if (!program.entries.includes(entry) || program.views.includes(entry)) return bad(codes.inbox, 'the inbox names an entry of the program that may write');
     if (!whole(fuel, 1, MESSAGES.most) || !whole(queue, 1, MESSAGES.queue) || !whole(sender, 1, MESSAGES.sender)) return bad(codes.inbox, 'an inbox asks 1 to ' + MESSAGES.most + ' fuel a message, a queue of 1 to ' + MESSAGES.queue + ' and 1 to ' + MESSAGES.sender + ' from one sender a block');
+    if (slotted(entry)) return bad(codes.inbox, 'the inbox is no slot entry: what it applies is the program\'s own work');
     inbox = Object.freeze({ entry, fuel, queue, sender });
   }
-  return { entries, inbox };
+  if (six && o.links !== undefined) {
+    const { entry, fuel } = o.links;
+    if (!program.entries.includes(entry) || program.views.includes(entry) || slotted(entry)) return bad(codes.links, 'links names an entry of the program that may write and is no slot entry');
+    if (!whole(fuel, 1, LINKS.most)) return bad(codes.links, 'deciding an ask for a link takes 1 to ' + LINKS.most + ' fuel');
+    links = Object.freeze({ entry, fuel });
+  }
+  return { entries, inbox, links };
 }
 
-/** The entries' reach and the inbox as the registry's record and a reader hold them: {entries?, inbox?} (absent when none). */
-export function declaredData(entries, inbox) {
+/** What a declaration holds beside the reach, as the registry's record and a reader hold it: {entries?, inbox?, links?} (absent when none). */
+export function declaredData({ entries = null, inbox = null, links = null } = {}) {
   const out = {};
   if (entries) { out.entries = {}; for (const k of Object.keys(entries)) out.entries[k] = { read: [...entries[k].read], write: [...entries[k].write] }; }
   if (inbox) out.inbox = { entry: inbox.entry, fuel: inbox.fuel, queue: inbox.queue, sender: inbox.sender };
+  if (links) out.links = { entry: links.entry, fuel: links.fuel };
   return out;
 }

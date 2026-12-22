@@ -28,7 +28,10 @@ You are a verifier. Do NOT edit project files; only report.
    (look once with `ss -ltn`), try again once at the end of play; if it is still busy, say the
    pairing is not checked by you (the `ai-world` scenario covers it).
 3. Confirm what existed before still works (the Node development host: join, gather, the
-   Connect my AI commands).
+   Connect my AI commands). When `git status` shows changes only in `blockchain/`,
+   `scripts/verify/`, `test/` and documents, that is the chain's earlier behaviour instead: play
+   the delivery through throwaway scripts and open no site or host, because the game loads nothing
+   from `blockchain/` (`test/verify-changed.test.js` checks it) and would run the same code as before.
 
 Other agents' servers and browsers share this machine: before you report the world running
 slow or fast, measure game time against wall time twice.

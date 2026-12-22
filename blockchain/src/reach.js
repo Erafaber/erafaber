@@ -15,11 +15,12 @@
 //
 // A program acts within its own reach, whoever calls it: a call neither narrows nor widens it (the
 // maintainer's decision of 2026-12-15, blockchain/CONTRACT.md "What a program may do with what is
-// another's"). There is no placeholder of the caller or of the signer: what a program reaches does
-// not follow who uses it; a program learns who it is dealing with from signer() and caller().
+// another's"). There is no placeholder of the caller or of the signer in a program's reach: what a program
+// reaches does not follow who uses it; a program learns who it is dealing with from signer() and caller().
+// (Era version 6: the reach of an ENTRY may name {slot}, below: a part of the program's own keys, never another's.)
 
 import { LIMITS_V2 } from './limits.js';
-import { charCodeAt, sliceText, isArray, ownKeys, freeze, joinParts } from './capture.js';
+import { charCodeAt, sliceText, isArray, ownKeys, freeze, joinParts, dict } from './capture.js';
 import { Rec, find, quote } from './values.js';
 import { sha256 } from './sha256.js';
 import { bits } from './prices.js';
@@ -41,9 +42,13 @@ const isNameChar = (c) => isNameStart(c) || (c >= 48 && c <= 57);
 /**
  * Reads one pattern: {parts, prefix} where parts are strings and placeholders
  * ({what: 'owner' | 'self' | 'input', field}), or a string saying why it is not valid. {self}, the full name the
- * program runs as, is of Era version 5: a declaration of an older version that holds it is refused as before.
+ * program runs as, is of Era version 5: a declaration of an older version that holds it is refused as before. {slot}, the
+ * name of who calls the entry, is of version 6 and of the reach of an entry only (`slots`), in one form: a place under the
+ * program's own name, then the slot, then what lies in it, "{self}/<place>/{slot}/..." (what it only reads may end there:
+ * "{self}/taken/{slot}"). So it never names a key that is not the program's, and what follows the caller is only which part
+ * of the program's own keys the entry may touch. slots: false, 'read' or 'write', the list the pattern is of.
  */
-function parsePattern(text, version) {
+function parsePattern(text, version, slots) {
   if (typeof text !== 'string') return 'a pattern is a string';
   if (text.length > L.key + 1) return 'a pattern is longer than ' + (L.key + 1) + ' characters';
   const parts = [];
@@ -72,6 +77,10 @@ function parsePattern(text, version) {
     }
     const name = sliceText(text, i + 1, j);
     if (name === 'owner' || (name === 'self' && version >= 5)) add(parts, freeze({ what: name, field: '' }));
+    else if (name === 'slot' && version >= 6 && slots) {
+      if (parts.length !== 2 || parts[0].what !== 'self' || parts[1].length < 3 || (slots === 'write' && j + 2 >= n)) return 'a slot is one place of the program\'s own keys, "{self}/<place>/{slot}/...": ' + text;
+      add(parts, freeze({ what: name, field: '' }));
+    }
     else if (startsWith(name, 'input.') && name.length > 6) {
       const field = sliceText(name, 6, name.length);
       for (let k = 0; k < field.length; k++) {
@@ -79,7 +88,7 @@ function parsePattern(text, version) {
         if (!(k === 0 ? isNameStart(d) : isNameChar(d))) return 'not a field name: {' + name + '}';
       }
       add(parts, freeze({ what: 'input', field }));
-    } else return 'not a placeholder: {' + name + '} (there are ' + (version >= 5 ? '{self}, ' : '') + '{owner} and {input.NAME})';
+    } else return 'not a placeholder: {' + name + '} (there are ' + (version >= 5 ? '{self}, ' : '') + '{owner} and {input.NAME}' + (version >= 6 ? ', and {slot} in the reach of an entry)' : ')');
     i = j + 1; from = i;
   }
   if (from < n) add(parts, sliceText(text, from, n));
@@ -119,9 +128,9 @@ export { NOTHING as NO_REACH };
 /**
  * Checks a declaration ({read, write}, lists of patterns; absent or null: nothing) and makes it
  * canonical: {ok: true, reach} or {ok: false, text}. version: the language version of its program
- * ({self} is a placeholder from version 5 on).
+ * ({self} is a placeholder from version 5 on). slots: it is the reach of an entry, which from version 6 on may name {slot}.
  */
-export function declare(data, version = 2) {
+export function declare(data, version = 2, slots = false) {
   if (data instanceof Reach) return { ok: true, reach: data };
   if (data === undefined || data === null) return { ok: true, reach: NOTHING };
   if (typeof data !== 'object' || isArray(data)) return { ok: false, text: 'a declaration of reach is a record {read: [...], write: [...]}' };
@@ -135,12 +144,12 @@ export function declare(data, version = 2) {
     if (l.length > L.reach) return { ok: false, text: which + ' has more than ' + L.reach + ' patterns' };
     const parsed = [], texts = [];
     for (let i = 0; i < l.length; i++) {
-      const p = parsePattern(l[i], version);
+      const p = parsePattern(l[i], version, slots && which);
       if (typeof p === 'string') return { ok: false, text: p };
       add(texts, l[i]);
     }
     const sorted = sortedUnique(texts);
-    for (let i = 0; i < sorted.length; i++) add(parsed, parsePattern(sorted[i], version));
+    for (let i = 0; i < sorted.length; i++) add(parsed, parsePattern(sorted[i], version, slots && which));
     add(lists, sorted); add(lists, parsed);
   }
   return { ok: true, reach: new Reach(lists[0], lists[2], lists[1], lists[3]) };
@@ -162,6 +171,35 @@ export function notWithin(inner, outer) {
   for (let i = 0; i < inner.write.length; i++) if (!inPatterns(inner.write[i], outer.write)) return inner.write[i];
   for (let i = 0; i < inner.read.length; i++) if (!inPatterns(inner.read[i], outer.read) && !inPatterns(inner.read[i], outer.write)) return inner.read[i];
   return null;
+}
+
+/**
+ * Era version 6: the slots a program keeps, from the reach of its entries ({entry: Reach} or null): {entries: {entry:
+ * true} the slot entries, places: ["<place>/", ...] where they lie under its own keys, sorted}, null when it has none, or a
+ * string saying why they are not valid. A slot entry is one that writes to {slot}; all it writes lies in slots (an entry that
+ * also needs a key every caller shares is none: it takes messages, or a live link). No place lies inside another.
+ */
+export function slotsOf(entries, most) {
+  if (entries === null) return null;
+  const out = dict(), places = [], names = ownKeys(entries);
+  for (let i = 0; i < names.length; i++) {
+    const w = entries[names[i]].parsedWrite;
+    let n = 0;
+    for (let j = 0; j < w.length; j++) {
+      const parts = w[j].parts;
+      if (parts.length < 3 || parts[2].what !== 'slot') continue;
+      n++;
+      add(places, sliceText(parts[1], 1, parts[1].length));
+    }
+    if (n === 0) continue;
+    if (n !== w.length) return 'the entry ' + names[i] + ' writes in its caller\'s slot and also keys every caller shares';
+    out[names[i]] = true;
+  }
+  if (places.length === 0) return null;
+  const sorted = sortedUnique(places);
+  if (sorted.length > most) return 'a program keeps slots in at most ' + most + ' places';
+  for (let i = 1; i < sorted.length; i++) if (startsWith(sorted[i], sorted[i - 1])) return 'a place of slots lies inside another: ' + sorted[i];
+  return freeze({ entries: freeze(out), places: freeze(sorted) });
 }
 
 // ---------------------------------------------------------------- reach in force
@@ -225,6 +263,7 @@ const isParty = (v) => {
 function valueOf(x, ctx) {
   if (x.what === 'owner') return ctx.owner;
   if (x.what === 'self') return ctx.self;
+  if (x.what === 'slot') return ctx.slot;
   if (ctx.input instanceof Rec) { const at = find(ctx.input.k, x.field); return at >= 0 ? ctx.input.v[at] : null; }
   return null;
 }
@@ -293,7 +332,7 @@ export function resolveWork(reach, filled) {
 /**
  * The reach of a declaration in force for one run of the program: {read, write}, two KeySets
  * (read holds every key that may be read: the read patterns and the write patterns).
- * ctx: {owner, self, input}: the program's owner, the name it runs as, the program's input value.
+ * ctx: {owner, self, slot, input}: the program's owner, the name it runs as, who calls it (Era version 6: caller()), its input value.
  */
 export function resolve(reach, ctx) {
   const rt = [], rp = [], wt = [], wp = [];

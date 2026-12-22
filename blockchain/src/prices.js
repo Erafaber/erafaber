@@ -223,3 +223,35 @@ const P5 = PRICES_V5;
 export const applyFuel = (fuel) => (fuel === 0 ? 0 : P5.applied * (P5.call + fuel));
 /** The fixed part of send(name, ...): a name of `length` characters. */
 export const sendFuel = (length) => P5.send + (length >> P5.keyShift);
+
+/**
+ * The price list of Era version 6: every price of version 5 but two of send()'s, and those of what only version 6 can do.
+ * The measurement behind each number: NOTES.md, "Blockchain: live links, groups and slots".
+ *   send(...)       its fixed part larger: a message may take a run and a record of the block's to itself (version 5
+ *                   counted neither: 10.7 to 18.5 times the ordinary unit); and each thing carried pays for its name as
+ *                   the record keeps it (carryFuel)
+ *   link(name)      ask + (characters of the name >> keyShift); and, when the program asked has a rule, all that may
+ *                   follow, whoever ends it: the fuel its deciding may use, and `open`
+ *   unlink(name)    unlink + (characters of the name >> keyShift): a close by disuse was paid by who asked
+ *   linked(name)    linked + (characters of the name >> keyShift)
+ *   height()        its instruction's unit only
+ *   a call that may write of another program: along, before the link is looked up, whether it stands or not
+ *   a program that keeps slots, called: slot for each place it keeps them
+ */
+export const PRICES_V6 = Object.freeze({
+  ...PRICES_V5,
+  version: 6,
+  send: 1200,
+  carry: 40, // characters a thing carried takes in a message's record beside its name: read and kept as the value is
+  ask: 1000, // an ask: as a message, its keys written, hashed and taken out, its record in the block
+  open: 7000, // a link accepted, standing and closed: its keys, the groups of both sides found again twice
+  unlink: 7000, // a closing: its keys, the group cut in two and named again, the links that wait at its edges looked at again
+  linked: 60, // the state of a link: up to four keys looked up
+  along: 150, // the link looked up, its use written down at the end of the block
+  slot: 20, // a place of slots named for a call
+});
+const P6 = PRICES_V6;
+/** The fixed part of send(name, ...), link(name), unlink(name) and linked(name) in Era version 6: `what` the price's name. */
+export const nameFuel = (what, length) => P6[what] + (length >> P6.keyShift);
+/** Era version 6: what a thing carried pays for the characters its name takes in the record, `written` as the chain writes it. */
+export const carryFuel = (written) => (written + P6.carry) >> P6.inputShift;

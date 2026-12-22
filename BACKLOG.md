@@ -426,6 +426,11 @@ found while verifying go here too (see CONTRIBUTING.md).
   it computes `now` and the work window once, so a slow run that crosses a window or a per-address
   budget refill boundary may see a refusal. Fix: take `now` per event (or retry the stamp on a window
   change) and assert on the refusal reason, not only on `ok`.
+- **Tests: two races in `test/real/cloud.test.js` (2026-12-22, one failure each in five runs of the file).** "the WebSocket
+  endpoint refuses what is not the protocol ..." waits for the four `OK` and the two `CLOSED` and then asserts that the event reached
+  the subscription, but the relay sends `OK` before it delivers (`sim/relay-proto.js` `_event`), so the event may come a moment later.
+  Fix: wait for the `EVENT` too. And `cloud/dev.mjs` `freePort` closes the port it found before `wrangler dev` takes it: another program
+  may take it between ("Address already in use"), and all 15 tests of the file fail. Fix: try again with another port on that error.
 
 ## Tooling
 
@@ -1202,31 +1207,26 @@ first entry. The test World keeps this fault until then.
 
 ## From the verifiers of chain-messages (2026-12-22)
 
-- **A turn of one message is priced above the factor 10** (`blockchain/src/limits.js` `MESSAGES.each`, `messages.js`
-  `applyWaiting`): with one message a receiver, each is a run and a block record of its own, counted 300 and what it used:
-  10.7 to 11.1 times the ordinary time a unit applied, 13.6 to 18.5 lost (3,000 or 4,000 receivers, inbox fuel 120, 30 or 1).
-  `messages-price.test.js` measures one receiver only. Fix: a fixed amount for each run that applies messages (in `costOf`'s
-  worst case and in `left`), `each` and `PRICES_V5.send` raised to what the measurement gives, both cases added to the test.
-- **Many programs of one owner still take most places of a full queue** (`blockchain/src/messages.js` `rankOf`): the draw gives each
-  program that sends the same chance, and a program costs no $FABER, so N programs against a queue of Q leave an honest sender
-  about Q / N; the block's author can also try several sets of orders. Part of the open limit of many keys (`CONTRACT.md`,
-  "nothing limits one person holding many keys"). Fix: count the first place by owner, not by program (`thing.` and `chain.`
-  programs each their own), or weigh it by deposit; decide with row 9b's slots.
-- **The names of what a message carries are not paid in full** (`blockchain/src/state.js` `send`, `prices.js` `allowFuel`): a thing carried
-  costs its sender 20 + the allowances + a quarter of its name, while its characters are kept in the record and half of them
-  count in the block's fuel for messages (up to 1,536 characters a name of 256 written as \u escapes, 16 things). The block's
-  bound holds; the sender pays up to about 10,000 units less than is counted. Fix: charge in `send` half the characters each
-  thing takes in the record, and record the era5 vectors that carry again.
-- **More than 4,096 messages sent in one block leave fates that are never forgotten** (`blockchain/src/messages.js` `admit`): only the
-  number `m.number - 4096` is looked up, in the state before the block's writes; after 9,000 sends in one block 9,000 `~out/` keys
-  stay, 9,904 after 5,000 more. The same for a message that still waited at its turn and was lost later. Fix: delete every
-  fate of the sender at or below its last number less 4,096 that is not waiting (a scan, or a pointer to the oldest kept in
-  `~sent`), and a loss past them at once; extend the fates test with one block of more than 4,096 sends.
-- **An entry named `__proto__` loses its declared reach in silence** (`blockchain/src/declare.js` `entriesAndInbox`, `declaredData`,
-  `Registry.ready`): the record of entries is a plain object, so the name sets its prototype; an install shows `entries: {}` and
-  the entry runs with the whole program's reach. Fix: build these records with `Object.create(null)`, or refuse the name with
-  360; add the case to the "one writer a key" test.
-- **"TO START" of `blockchain/CHAIN.md` is not enough to write a script that runs**: it does not name `genesisHash(genesis)`, nor say that
-  `ed25519.signer` gives a promise, that a charter is required from chain 2 on, that `seed(...)` is of Era 2 unless told
-  (`seed(name, source, reach, 5, {entries, inbox})`), or that `node.view` takes (program, entry, input). Fix: one short example,
-  run by a test.
+What delivery chain-links mended holds on chain version 6; a version is never edited, so on **chain version 5 only** these stay:
+
+- **A turn of one message is priced above the factor 10** (`limits.js` `MESSAGES.each`): 10.7 to 11.1 times the ordinary time a unit
+  applied, 13.6 to 18.5 lost, with one message a receiver. On version 6: `MESSAGES_V6.turn`, `PRICES_V6.send`.
+- **Many programs of one owner take most places of a full queue** (`messages.js` `rankOf`). On version 6 the first place is counted by
+  owner; many keys of one person still count as many owners (`CONTRACT.md`, "nothing limits one person holding many keys").
+- **The names of what a message carries are not paid in full** (`state.js` `send`): up to about 10,000 units less than is counted.
+- **More than 4,096 messages sent in one block leave fates that are never forgotten** (`messages.js` `admit`).
+- **An entry named `__proto__` loses its declared reach in silence** (`declare.js` `entriesAndInbox`): it runs with the whole program's
+  reach. Refused (360) on version 6.
+
+## From the verifiers of chain-links (2026-12-22)
+
+- **`fuel()` shows more than a run has on chain version 6, and the guide says it only in one sentence** (`blockchain/src/chain.js` `runOne`,
+  `told`; `blockchain/LANGUAGE.md`, BUILT IN `fuel()`): an order counts down from 1,500,000 whatever its group has, so a program alone ends at
+  500,000 used while `fuel()` still says 1,000,000, and an absolute reserve (`while fuel() > 50000`, as in `blockchain/game/game.era`) loses the
+  run. Hiding what mates spent is right. Fix: say under `fuel()` that a reserve is kept against the fuel used since the run began, with 500,000 for each
+  program of the own group as the budget; say it in NOTES.md, and use it in row 9c.
+- **The first order of a group in a block may end out of fuel for want of what the group's messages and rules spent, and every node takes that block**
+  (`blockchain/src/chain.js` `runOne`, `cut && g.orders > 0`; `node.js` refuses only `late`): waiting up to 8 blocks for more room is the author's policy
+  (`GROUPS.patience`), which nobody checks. CONTRACT.md ("Slower means") states the exception; CHAIN.md does not. Refusing every such order is no fix: one that never
+  finds a whole budget would hold its signer's later ones for ever. It matters when more than one author makes blocks: then keep in the
+  state how long the order was held back, so that every node can check the wait.

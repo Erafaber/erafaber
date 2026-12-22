@@ -62,7 +62,8 @@ import { CHAIN_REASON as R, ERAS, HIDDEN, SEED_OWNER, isLocalName, namesHidden, 
 import { JKEY, VOID, delegateOf, held, proposalOf, leaveBelow } from './judge.js';
 import { Purse, amountsOf, amountsWrite, payBackDue, writesCurrency } from './faber.js';
 import { reviewStart } from './review.js';
-import { hostOf, collect, applyWaiting } from './messages.js';
+import { hostOf, collect, applyWaiting, startMeeting } from './messages.js';
+import { Meter } from './groups.js';
 import { SAME, upgradeCheck, casesWrite, casesOf } from './upgrade.js';
 // Improving what exists (upgrade.js, a chain with $FABER): a proposal of a new version of a rule (a seed too) marked
 // change "same", with cases, is checked by every node when it is proposed, before its vote; it keeps whether the rule
@@ -294,7 +295,8 @@ export function ballot(state, registry, o, ctx) {
  * that does not end ok changes nothing. Applies its writes to the state (inside the block's journal);
  * gives {active: the count of the participants active at h, ran: [{name, ending, reason, fuel, digest}], mail: {runs,
  * lost, outbox}} (chain version 5: the waiting messages, applied between the chain's own work and those rules, and what
- * they and the rules sent: messages.js).
+ * they and the rules sent: messages.js). Chain version 6: `mail` also has the asks decided (`answers`), and `meter` what each
+ * group of programs has left of its budget for the block's orders; a rule whose group has too little left misses its turn (377).
  */
 export function blockStart(state, registry, params, h) {
   const W = params.window;
@@ -352,22 +354,35 @@ export function blockStart(state, registry, params, h) {
     if (w.length) state.apply(w);
   }
   const active = num(state, AKEY.count);
-  // chain version 5: the waiting messages, before any other turn of their receivers (messages.js)
-  const mail = registry.meet ? applyWaiting(state, registry, params) : { runs: [], lost: [], outbox: [] };
+  // chain version 5: the waiting messages, before any other turn of their receivers (messages.js); version 6: the asks for
+  // links first, all of it a group at a time, each within its budget (groups.js: `meter`, which the block's orders go on)
+  const meter = registry.linked ? new Meter(state, params) : null;
+  const mail = meter !== null ? startMeeting(state, registry, params, h, meter) : registry.meet ? applyWaiting(state, registry, params) : { runs: [], lost: [], outbox: [] };
   // the rules that run by themselves
   const ran = [];
-  for (const name of everyOf(state)) {
-    const f = registry.find(fullName(SEED_OWNER, name), null, 0, SEED_OWNER, true); // acting (registry.find): a view change never changes what a rule writes
-    const r = run(f.program, canon({ height: h }), {
-      ...hostOf(state, registry, f, SEED_OWNER, true), fuel: params.share === undefined ? RULES.share : params.share, memory: LIMITS_V2.memory,
-      signer: SEED_OWNER, caller: SEED_OWNER, entry: 'main',
-    });
-    if (r.ending === ENDING.ok) state.apply(r.writes);
-    const sent = collect(f.as, r);
-    if (sent.messages.length) { state.apply(sent.writes); mail.outbox.push(...sent.messages); }
-    ran.push({ digest: r.digest, ending: r.ending, fuel: r.fuel, name, reason: r.reason });
+  for (const name of everyOf(state)) ran.push(everyRun(state, registry, params, h, name, meter, mail.outbox));
+  return { active, ran, mail, meter };
+}
+
+/** One turn of the rule `name` at the start of block h: its record; what it sent goes into `outbox`. */
+function everyRun(state, registry, params, h, name, meter, outbox) {
+  const f = registry.find(fullName(SEED_OWNER, name), null, 0, SEED_OWNER, true); // acting (registry.find): a view change never changes what a rule writes
+  const o = { ...hostOf(state, registry, f, SEED_OWNER, true, false, h), fuel: params.share === undefined ? RULES.share : params.share, memory: LIMITS_V2.memory, signer: SEED_OWNER, caller: SEED_OWNER, entry: 'main' };
+  let g = null, least = 0;
+  if (meter !== null) {
+    g = meter.of(f.as);
+    o.shown = Math.min(o.fuel, params.groupFuel); // what fuel() says it has, whatever its group left
+    least = Math.min(o.shown, g.whole); // the budget of its own: a whole group's, at most
+    o.fuel = Math.min(o.shown, g.left);
   }
-  return { active, ran, mail };
+  const r = run(f.program, canon({ height: h }), o);
+  if (g !== null) meter.spend(g, null, r.fuel);
+  // chain version 6: what others of its group spent left it too little: it missed this block's turn, and that is no failure of its own
+  if (r.ending === ENDING.outOfFuel && o.fuel < least) return { digest: r.digest, ending: ENDING.refused, fuel: r.fuel, name, reason: R.groupSpent };
+  if (r.ending === ENDING.ok) state.apply(r.writes);
+  const sent = collect(f.as, r);
+  if (sent.messages.length) { state.apply(sent.writes); outbox.push(...sent.messages); }
+  return { digest: r.digest, ending: r.ending, fuel: r.fuel, name, reason: r.reason };
 }
 
 /** The writes of block 0 of a chain of version 2: the genesis's charter, version 1. */

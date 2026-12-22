@@ -175,8 +175,10 @@ entry fn pay(x) {
 export const FABER_INBOX = Object.freeze({ entry: 'pay', fuel: 4000, queue: 65536, sender: 65536 });
 /** The seed program of the currency on a chain of version 5. */
 export const FABER_V5 = seed('faber', FABER_V5_SOURCE, FABER_REACH, 5, { inbox: FABER_INBOX });
+/** ... and on a chain of version 6: the same program in Era version 6. It declares no rule for links, so it takes none: no one shares its group. */
+export const FABER_V6 = seed('faber', FABER_V5_SOURCE, FABER_REACH, 6, { inbox: FABER_INBOX });
 /** The currency's seed for a chain of `version`. */
-export const faberSeed = (version) => (version >= 5 ? FABER_V5 : FABER);
+export const faberSeed = (version) => (version >= 6 ? FABER_V6 : version >= 5 ? FABER_V5 : FABER);
 /** Its full name, and the thing an allowance to it names. */
 export const FABER_NAME = 'chain.faber', FABER_THING = '$FABER';
 
@@ -247,7 +249,7 @@ export function faberShape(g) {
   const f = seeds.find((s) => s !== null && typeof s === 'object' && s.name === 'faber');
   if (f === undefined) return '';
   if (g.chain < 2) return 'the seed faber (the currency) needs chain version 2';
-  if (!sameSeed(f, g.chain)) return 'the seed faber is the currency: ' + (g.chain >= 5 ? 'FABER_V5' : 'FABER') + ' of blockchain/src/faber.js';
+  if (!sameSeed(f, g.chain)) return 'the seed faber is the currency: ' + (g.chain >= 6 ? 'FABER_V6' : g.chain >= 5 ? 'FABER_V5' : 'FABER') + ' of blockchain/src/faber.js';
   if (g.chain >= 5) return ''; // every other seed writes its own keys only (registry.js seedsShape)
   for (const s of seeds) if (s !== f && writesCurrency(s.reach, 'chain')) return 'the seed ' + s.name + ' could write the currency\'s keys (faber/)';
   return '';

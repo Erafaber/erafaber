@@ -13,9 +13,9 @@
 // 1,000 blocks (chain-scenario.js, in a worker in the browsers) and the scenario of proposals and
 // validators (judge-scenario.js, three nodes, a day in blocks) and the scenario of a rule of all
 // (rules-scenario.js, chain version 2, a short day) and the scenarios of $FABER (faber-scenario.js) and of
-// review (review-scenario.js), of improving what exists (upgrade-scenario.js) and of messages between programs
-// (messages-scenario.js, chain version 5) and fails unless each head is the one recorded in chain-head.json, judge-head.json,
-// rules-head.json, faber-head.json, review-head.json, upgrade-head.json and messages-head.json (--no-chain: not; --chain-only: only that; --chain-speed: also
+// review (review-scenario.js), of improving what exists (upgrade-scenario.js) of messages between programs
+// (messages-scenario.js, chain version 5) and of live links (links-scenario.js, chain version 6) and fails unless each head is the one recorded in chain-head.json, judge-head.json,
+// rules-head.json, faber-head.json, review-head.json, upgrade-head.json, messages-head.json and links-head.json (--no-chain: not; --chain-only: only that; --chain-speed: also
 // the blocks a second a node authors and checks with 24 and 1,000 calls a block, chain-speed.js).
 // In three steps. First what is the same under any load, every engine together: the vectors, the signature cases and
 // the recorded scenarios (Node: threads, engines-jobs.mjs; a browser: workers). Then what is a speed (--speed,
@@ -53,6 +53,7 @@ const FABER_RECORD = JSON.parse(fs.readFileSync(path.join(here, 'faber-head.json
 const REVIEW_RECORD = JSON.parse(fs.readFileSync(path.join(here, 'review-head.json'), 'utf8'));
 const UPGRADE_RECORD = JSON.parse(fs.readFileSync(path.join(here, 'upgrade-head.json'), 'utf8')); // delivery chain-upgrades
 const MESSAGES_RECORD = JSON.parse(fs.readFileSync(path.join(here, 'messages-head.json'), 'utf8')); // row 9a
+const LINKS_RECORD = JSON.parse(fs.readFileSync(path.join(here, 'links-head.json'), 'utf8')); // row 9b
 /** The cases of --chain-speed: [calls a block, blocks measured]. */
 const SPEED_CASES = [[24, 40], [1000, 4]];
 
@@ -73,7 +74,7 @@ const server = http.createServer((req, res) => {
 });
 
 /** The recorded scenarios of the chain, the longest first, and how many run at once in an engine. */
-const SCENARIOS = ['judge', 'head', 'rules', 'review', 'faber', 'upgrade', 'messages'];
+const SCENARIOS = ['judge', 'head', 'rules', 'review', 'faber', 'upgrade', 'messages', 'links'];
 const AT_ONCE = 3;
 
 /** What the page does for the chain: every scenario in a chain-worker.js of its own, `atOnce` at a time. */
@@ -195,6 +196,12 @@ const chainReport = (engine, r) => {
     const j = r.messages.value, same6 = ['height', 'hash', 'state', 'heads'].every((k) => j[k] === MESSAGES_RECORD[k]) && j.failed.length === 0;
     console.log(`${engine}: messages, ${j.height} blocks on three nodes, ${j.checks} checks${j.failed.length ? ', FAILED: ' + j.failed.join('; ') : ''}, head ${j.hash.slice(0, 16)}: ${same6 ? 'the recorded head' : 'DIFFERENT from the record ' + MESSAGES_RECORD.hash.slice(0, 16)} (${(r.messages.ms / 1000).toFixed(1)} s)`);
     if (!same6) failed = true;
+  }
+  // row 9b: the recorded scenario of live links, groups and slots (links-scenario.js, chain version 6)
+  if (!r.links.ok) { console.log(`${engine}: links FAILED ${r.links.error.split('\n')[0]}`); failed = true; } else {
+    const j = r.links.value, same7 = ['height', 'hash', 'state', 'heads'].every((k) => j[k] === LINKS_RECORD[k]) && j.failed.length === 0;
+    console.log(`${engine}: links, ${j.height} blocks on three nodes, ${j.checks} checks${j.failed.length ? ', FAILED: ' + j.failed.join('; ') : ''}, head ${j.hash.slice(0, 16)}: ${same7 ? 'the recorded head' : 'DIFFERENT from the record ' + LINKS_RECORD.hash.slice(0, 16)} (${(r.links.ms / 1000).toFixed(1)} s)`);
+    if (!same7) failed = true;
   }
   for (const s of r.speed) {
     if (!s.ok) { console.log(`  chain speed FAILED ${s.error.split('\n')[0]}`); failed = true; continue; }

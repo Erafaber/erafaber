@@ -104,7 +104,8 @@ size. A program of the size "mine" reaches only its owner's part of the store; w
 thing" or a "rule of all" may reach is declared with the program and is part of what its
 validators judge. The writes of a run that does not end `ok` are discarded. From chain version 5 on (row 9a)
 each key is written by one program only, the one whose full name it begins with, and another program's key is
-read as the last block left it ("The World in groups of programs").
+read as the last block left it ("The World in groups of programs"); from chain version 6 on (row 9b) two programs joined by
+a live link call each other's writing entries in one run.
 
 **What a program may do with what is another's** (settled on 2026-12-15, after the review of
 delivery 3 showed that a program reaching its caller's keys lets one participant empty another).
@@ -141,11 +142,14 @@ version 3 unchanged but one formula: a key looked up in a record pays a larger f
 place of 32, and its characters past the first 32 four times), version 5 (delivery chain-messages: version 4 and
 `self()`, `exists(key)`, `send(name, value, carry)`, `sent(n)`, `stamp()`; another program's data as the last block left
 it, a call that may write from one program to another refused, 219; `LIMITS_V5`, `PRICES_V5`, every limit and price of
-version 4 unchanged). A
+version 4 unchanged), version 6 (delivery chain-links: version 5 and `link(name)`, `unlink(name)`, `linked(name)`,
+`height()`, the placeholder `{slot}` in the reach of an entry; a call that may write runs along a link that stands, or of a
+slot entry; `LIMITS_V6`, `PRICES_V6`, every limit and price of version 5 unchanged but `send`'s: its fixed part 1,200 in
+place of 400, and the names of what it carries). A
 chain names in its genesis the versions its programs may be written in: chain versions 1 and 2 run Era version 2 only,
 chain version 3 (version 2 with Era version 3) Era versions 2 and 3, chain version 4 (version 2 with Era version 4) Era
-versions 2, 3 and 4, chain version 5 (version 4 with messages) Era version 5 only, seeds included: from it on a new
-program is written in the newest version only. A chain made before a version keeps its heads. A program runs at its own
+versions 2, 3 and 4, chain version 5 (version 4 with messages) Era version 5 only, seeds included, chain version 6
+(version 5 with links, groups and slots) Era version 6 only: from version 5 on a new program is written in the newest version only. A chain made before a version keeps its heads. A program runs at its own
 version's prices, whoever calls it.
 
 ## The chain
@@ -207,13 +211,13 @@ version's prices, whoever calls it.
   regions: a proven false digest of a region's run costs the whole deposit, of the producer and of
   every juror who signed it; jurors of runs are not paid, so it adds no point of creation.
 
-## The World in groups of programs (decided by the maintainer on 2026-12-22; reads and messages built, row 9a; links and groups not)
+## The World in groups of programs (decided by the maintainer on 2026-12-22; reads and messages built, row 9a; links, groups and slots, row 9b; run by every node still)
 
 The study of a World organized by programs (`blockchain/study/programs/REPORT.md` and its check) asked
 again what the World is computed by; the maintainer's answers are `blockchain/study/programs/DECISIONS.md`.
 The unit is the program, no longer the region of one land. Where "The World in regions", below, says
-otherwise, this section holds. It comes with a new version of Era and of the chain: a chain of versions 1
-to 4 and its programs stay as they are.
+otherwise, this section holds. It came with two new versions of Era and of the chain (5, reads and messages; 6, links,
+groups and slots): a chain of versions 1 to 4 and its programs stay as they are.
 
 - **The unit is a program and the keys it owns.** Each key has one owner, a program, and only that
   program's code writes it. A player's land is programs the player links as they like.
@@ -235,16 +239,16 @@ to 4 and its programs stay as they are.
 - **A group is the programs joined by links that stand, and it has a ceiling.** Links are taken oldest
   first; one that would pass the ceiling does not stand. So a newcomer takes no place from a group that
   stands, but a program that accepts a stranger before its own mates gives their places away.
-- **A group has a budget of fuel a block** (not built, row 9b): each program brings its own, the group has their sum up to a
+- **A group has a budget of fuel a block**: each program brings its own, the group has their sum up to a
   ceiling, and is charged what its runs spend, not the share they reserve. Who accepts a live link accepts to pay for the
   other: a heavy member uses the others' room, and when there is none the whole group slows (measured: every member at
-  100 % while there is room, all at 46 % when not). **When a group's work does not fit, only that group runs slower**;
+  100 % while there is room, all at 46 % when not; on the chain, where the work comes as its owners' orders, the author gives each
+  signer's first order its turn, so the heavy one alone fell to 45 %). **When a group's work does not fit, only that group runs slower**;
   each program counts its own turns, and no program outside loses one.
 - **Goods that change hands are keys of one program that keeps them.** A transfer is a message to it. A
   message never carries goods (in the checker's toy of the rules, 1 sword became 2).
 - **A program meant for many takes its writes by message, or by a slot for each caller.** The charter tells
-  the validators to refuse one that does not (messages since row 9a; the slot comes with row 9b); the ceiling is
-  the net.
+  the validators to refuse one that does not; the ceiling is the net.
 - **What it gives and what it costs**, measured on synthetic programs, on one machine, with no network and no
   jury: on the mix that stands for today's game, 10,000 programs with a ceiling of 16 leave the busiest node
   at 17 % of its second at the factor 10, where one group of everything takes 3,108 %. A player who owns
@@ -265,7 +269,7 @@ to 4 and its programs stay as they are.
 | 14 | P12, whose digest |
 | 16 | P11, where messages travel |
 
-Answered on 2026-12-22, for row 9b: **a group's budget** (P7, F1 and F2, asked for groups), the bullet above.
+Answered on 2026-12-22, for row 9b (built): **a group's budget** (P7, F1 and F2, asked for groups), the bullet above.
 Answered on 2026-12-22 (`study/fuel/DECISIONS.md`), for row 9a: **a new program is written in the newest
 version of the language only**, from the chain version of row 9a on, and programs in force keep theirs (F4);
 **the corrected prices come with the WebAssembly engine**, row 13, measured on it and attacked before, so the
@@ -273,13 +277,9 @@ version of row 9a keeps the prices of version 4 for what version 4 can do (F7).
 
 **To settle inside the delivery named**:
 - Row 9a: settled ("Open, to settle inside the delivery named", its entry "Row 9a").
-- Row 9b: who the sender is, and whose number a message takes, when a program called along a link sends one
-  (today only the program an order, a rule or a message runs can send, so the question does not arise); the size of the ceiling, and whether it counts programs or work (16 heavy programs are too many for a
-  node with a jury of 3; the group's budget has a ceiling too, and one may do for both); a program's own budget, and who says it; how programs
-  that have counted different numbers of turns run together once a link stands; an accepting rule that sees the room left in the group; how many blocks "a few" is;
-  who accepts the link of a fight, since the attacked would refuse it (a refused attack still arrives, by
-  message, a block later).
-- Row 9c: which programs a land is, and how programs of one text, the same for every land, each own their keys
+- Row 9b: settled (the same section, its entry "Row 9b").
+- Row 9c: what row 9b leaves it about a fight: nothing forces a link, so the programs of a land carry a rule that accepts the
+  attacker's (within the room its mates need), or the attack arrives by message a block later, with its own conditions; which programs a land is, and how programs of one text, the same for every land, each own their keys
   (the programs of row 9 are one for the whole World, their keys split by region).
 - Row 14: how the two minutes for objections apply to a message, which its receiver applies in the next block.
 - Row 18: nothing yet bounds how old the values of a program whose node is away may be.
@@ -337,8 +337,8 @@ part is built by a delivery of the table below, with its test.
   this chain and keeps Firefox until the game moves onto it (row 12).
 - **The margin**: the price test's factor stays 10 until the worst case is measured on more than one
   machine, then it is set, never below 5 ("Fuel" above).
-- **New things of the chain, not built** (messages between programs are, row 9a): links asked, accepted and closed, kept
-  as chain state with their age; a group asleep and awake; the hand-over to a juror of a group's state
+- **New things of the chain, not built** (messages between programs are, row 9a; links, kept as chain state with their age, row
+  9b): a group asleep and awake; the hand-over to a juror of a group's state
   under its digest, with the links that stand.
 - **Open, not settled by the study**: who orders the blocks, of the common chain and of a region; one
   person holding many keys, **urgent** now (with juries of runs, many keys also buy seats on one's own
@@ -361,8 +361,8 @@ delivery chain-era-v4), and is usable alone.
 | 8 | **Era version 4 and prices version 4** (built: delivery chain-era-v4). `fuel()`, the decimals `fcmp`, `fadd`, `fsub`, every lookup of a long key priced by its length; the game's tick counts by the fuel it has left | The vectors in Node and Chromium; every fuel budget of the programs that read `fuel()`; the price test with the checker's two cases; the game's liveness tests on the new count; every recorded situation and the comparison beside `sim/` as before |
 | 9 | **The game's state by region** (built: delivery chain-game-regions; row 9c cuts it again by program): positions local to a region, one key a thing, a digest a region, the walk grid a region's own; one node still runs all 24 lands | The recorded situations against `sim/`, as today; the fuel and share of a region of one land, the bytes of its state |
 | 9a | **Programs that meet by reading and by message** (built: delivery chain-messages): a new version of Era and of the chain. One program writes each key; a read and a reading entry of another program on the last block's data; messages stamped by the chain, applied in the next block in runs of bounded size with retry; the queue's size and the limit a sender; the sender pays. With them the gaps of Era the study found: a test for a key that is not there, a program's own name, a reach for each entry | The study's populations give one World with the programs run in any order, in Node and Chromium; the checker's attacks as tests: a bad message a block loses only itself, a flood costs its receiver only the few messages that the limit a sender admits, whatever its size, a message past the input's limit of a run is not lost |
-| 9b | **Live links and groups** (not built): a link asked, accepted, closed by either side or by disuse, kept as chain state with its age; the group's ceiling, oldest links first; the refusal the caller sees | Groups run apart and everything in one run give one World; no group passes the ceiling; a stranger's newer links change nobody (the checker's case: 0 of 105) |
-| 9c | **The game's state by program** (not built): the state of row 9 cut again by program, a fight as a live link | The recorded situations against `sim/`, equal inside a group; what crosses between groups is later by the blocks the model says, each case stated by its test; the fuel of a block of 24 lands beside row 9's |
+| 9b | **Live links and groups** (built: delivery chain-links; every node still runs every group): a link asked, accepted, closed by either side or by disuse, kept as chain state with its age; the group's ceiling, oldest links first; the refusal the caller sees; the group's budget; a slot for each caller | Groups run apart and everything in one run give one World; no group passes the ceiling; a stranger's newer links change nobody (the checker's case: 0 of 105) |
+| 9c | **The game's state by program** (not built): the state of row 9 cut again by program, a fight as a live link that the attacked land's rule accepts, or a message | The recorded situations against `sim/`, equal inside a group; what crosses between groups is later by the blocks the model says, each case stated by its test; the fuel of a block of 24 lands beside row 9's |
 | 10 | **Needs and timers computed when read** (not built); a walker's track in its record | Needs equal to the game's at every tick checked, in Node and Chromium; the track within 0.0045 of a unit |
 | 11 | **Building, the keeper of goods and the market as programs** (not built; the third part of row 7), the market and the keeper written to by message (until 2026-12-22: the market on the common chain) | Their recorded games against `sim/`, a trade later by the blocks the model says; no good made or lost (the checker's toy as a test) |
 | 12 | **The game moves onto the chain** (not built). `sim/chain.js` and the rules are replaced; the test World of 24 lands, every node running every program; a new World starts | The verification suite of the game passes on the new chain, in Chromium |
@@ -561,6 +561,51 @@ later. (The order not taken: rows 10, 11 and 12 on the programs of row 9, and 9a
   **The three gaps**: `self()`; `exists(key)`; `entries: {entry: {read, write}}`, each inside the program's reach (360). The id
   covers entries and inbox, a judge is shown both, a version marked `change` keeps both (353), and a "same behaviour" case may be
   a message; the messages each version sends are compared (362).
+- Row 9b (delivery chain-links: live links, groups, their budget, slots), settled (`NOTES.md`, "Blockchain: live links, groups
+  and slots"; `blockchain/LANGUAGE.md`, "LIVE LINKS" to "SLOTS"; `src/links.js`, `src/groups.js`), on **chain version 6** only: chains
+  of versions 1 to 5, their recorded heads and every vector before are unchanged. Every node still runs every group; what is
+  built is the rule that lets groups run apart, and the proof that they could (`test/links-population.test.js`).
+  **A link** joins two names, both ways, one a pair. `link(name)` in block h; the rule the other declares, `links: {entry, fuel}`
+  (at most 20,000), decides at the start of h + 1, told who asks, how many programs come with it, the size of its own group and
+  **the room left**; its answer is the most programs the group may have with this link (`true`: the ceiling); the link stands from
+  h + 2. The asker reads the answer (`sent`, `linked`): no notice. Either side closes it, by `unlink(name)` or its owner's order
+  `unlink`, from the next block. **"A few" blocks without a call is 8**: the study (table 5 B) found that closing shrinks a
+  group only when calls are rare and the link closes almost at once, so it is no defence, it only gives forgotten places back; a
+  link costs two blocks to open again, and 8 keeps any used once in eight. A program has at most 16 links, 2 of
+  them waiting for room, and at most 64 asks wait for it, the first of every owner before the second of any.
+  **A program with no rule accepts none**; a rule that faults, never ends or answers anything else accepts nobody.
+  **A call along a link** needs a link between the two programs themselves; it runs the version in force when the block began, live
+  on the callee's keys, in the caller's run and fuel. A program that is running is not entered again (212). A replaced program
+  keeps its links (they are its name's); a retired one is 217, and its links close by disuse; one home only has none.
+  **Who sends**: the program that calls `send`, `link` or `unlink`, whoever called it: its name, its own numbers, its own fates. What
+  the order allowed can be carried on only by the program the signer called; a callee may consume what was allowed to it.
+  **The ceiling is 16 programs, and the budget has its own**: 500,000 fuel a program (what a rule at every block always had),
+  1,500,000 a group, both parameters of the genesis (`programFuel`, `groupFuel`): an author who named its own would name the most. One
+  ceiling does not do for both: the first bounds the finding of groups, the second the work. Three programs hold today's fullest
+  land (920,000 to 1,030,000); 16 heavy programs (1,760,000) do not fit, and are slow; four groups at the ceiling, a node's own and
+  three it checks, are 6,000,000 of the 6,250,000 a second holds at the factor 10.
+  **What is charged to a group**: the runs that start in one of its programs (orders, messages, rules, the deciding of asks) with all
+  they do along links and in the slots of others; not an order's fixed part, an install, a vote or an `unlink` order. Of a budget at
+  most 1/16 decides asks, 1/2 applies messages, 1/4 is for orders of who owns none of its programs.
+  **Slower means**: a message or an ask waits; an order past the budget is held back by the block's author, and a block that holds one
+  is refused; a rule misses its turn (377). A run that finds a whole budget and ends for want of fuel is over: it is not carried on
+  (row 13). A run cut by what others spent is no failure of its own, with **one exception no node checks**: the first order of a group
+  in a block may end out of fuel for want of what the group's asks, messages and rules spent before it. Were it always refused, an order that
+  never finds a whole budget would hold its signer's later ones for ever. The author of this repository waits 8 blocks for more room
+  before it lets one end so (`GROUPS.patience`); another author need not (`BACKLOG.md`, "From the verifiers of chain-links").
+  **Turns counted apart**: a program is given `height()`, the block's number, and nothing assumes that two linked programs counted the
+  same.
+  **A slot for each caller**: an entry whose write patterns are all `{self}/<place>/{slot}/...` is called live without a link and
+  joins nobody. In it the caller's slot is live and all else is the last block's; everyone else, the program itself too, sees slots
+  as the last block left them, and the program never writes one: it marks what it took in keys of its own, and the caller clears.
+  The places are those of the version in force when the block began, whichever version runs: a slot entry of a kept version, or of
+  one installed in the block, that keeps slots elsewhere is refused (219).
+  **The link of a fight**: nothing forces a link on a program that refuses it. A refused attack still arrives, by message, a block
+  later. So row 9c must give a land's programs a rule that accepts the link of a fight while its own programs have their places,
+  and make the attack's message hold by itself (who, where, with what), since the state it meets is two blocks newer.
+  **Mended from version 5, on version 6 only**: a turn of one message within the factor 10; the names of what is carried paid; the
+  fates past the last 4,096 forgotten however many a block sent; an entry named `__proto__` refused (360); the first place in a
+  full queue counted by owner.
 - Delivery chain-upgrades (improving what exists: "A new version" above; `docs/DESIGN.md`, "Improving what exists"), settled
   (`NOTES.md`, "Blockchain: improving what exists"; `blockchain/CHAIN.md`, "IMPROVING WHAT EXISTS"; `src/upgrade.js`), on a chain with
   $FABER only (every other chain, and the recorded heads of deliveries 3 to 5 and the vectors, unchanged). **What the World has

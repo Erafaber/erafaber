@@ -13,7 +13,9 @@
 //                                       On a chain of version 5 the data also says what the program declares
 //                                       beside its reach, when it declares it: `entries` (the reach of an entry
 //                                       that has its own) and `inbox` (the entry that takes other programs'
-//                                       messages and its limits); a case, the message it is and those it sent
+//                                       messages and its limits); a case, the message it is and those it sent.
+//                                       Version 6: `links` too (the entry that decides who may link), and a line
+//                                       before the data for it and for the entries that write the caller's slot
 //   VOTE_SCHEMA                      -> the fixed answer shape (JSON Schema, every field required:
 //                                       numbers [] and missing "" when they do not apply)
 //   answerOf(text)                   -> the answer object in what an AI program printed: Claude Code's
@@ -94,18 +96,22 @@ export function systemPrompt(charter, language) {
 
 const reachOf = (r) => ({ read: r && Array.isArray(r.read) ? r.read.slice() : [], write: r && Array.isArray(r.write) ? r.write.slice() : [] });
 
-/** What a program of chain version 5 declares beside its reach, only when it does: the bytes of any other question are as before. */
+/** Has it slot entries (chain version 6: an entry whose reach writes the calling program's own slot)? */
+const keepsSlots = (p) => p.era >= 6 && !!p.entries && Object.keys(p.entries).some((k) => reachOf(p.entries[k]).write.some((w) => w.split('/').includes('{slot}')));
+
+/** What a program of chain version 5 or 6 declares beside its reach, only when it does: the bytes of any other question are as before. */
 function besideData(p) {
   const d = {};
   if (p.entries) { d.entries = {}; for (const k of Object.keys(p.entries)) d.entries[k] = reachOf(p.entries[k]); }
   if (p.inbox) d.inbox = { entry: p.inbox.entry, fuel: p.inbox.fuel, queue: p.inbox.queue, sender: p.inbox.sender };
+  if (p.links) d.links = { entry: p.links.entry, fuel: p.links.fuel };
   return d;
 }
 
 /** The kind of a new version marked change (upgrade.js), as the AI reads it. */
 const KIND = Object.freeze({ same: 'same behaviour', view: 'view only' });
 /** A same-behaviour proposal's cases as the AI reads them: what each ran as, from what, and what both versions gave. */
-const casesData = (cases) => (cases || []).map((c) => ({ entry: c.entry, input: c.input, signer: c.signer, caller: c.caller, state: c.state, ending: c.ending, reason: c.reason, result: c.result, writes: c.writes, ...(c.message === undefined ? {} : { message: c.message }), ...(c.messages === undefined ? {} : { messages: c.messages }), fuel: c.fuel }));
+const casesData = (cases) => (cases || []).map((c) => ({ entry: c.entry, input: c.input, signer: c.signer, caller: c.caller, state: c.state, ending: c.ending, reason: c.reason, result: c.result, writes: c.writes, ...(c.message === undefined ? {} : { message: c.message }), ...(c.messages === undefined ? {} : { messages: c.messages }), ...(c.height === undefined ? {} : { height: c.height }), ...(c.links === undefined ? {} : { links: c.links }), ...(c.used === undefined ? {} : { used: c.used }), fuel: c.fuel }));
 
 export function judgedData(p) {
   const d = {
@@ -133,6 +139,15 @@ function kindLines(p) {
   return [];
 }
 
+/** The lines that say how other programs reach this one live (none when it declares neither: its bytes are as before).
+ * They name nothing the author chose, not even an entry: those names stand in the untrusted data only. */
+function meetLines(p) {
+  const out = [];
+  if (p.links) out.push('This program accepts live links: the entry its data names under "links" decides who joins its group, and returns the most programs that group may hold. Once linked, the other calls its writing entries live, on its own keys, and the two share one budget of work. Judge whom it lets in, and whether it leaves room for those it needs.');
+  if (keepsSlots(p)) out.push('Its entries whose "write" patterns name {slot} (in "entries") may be called live by any program without a link, each writing only the calling program\'s own slot.');
+  return out;
+}
+
 const LINE = (n) => '-'.repeat(n);
 
 /** The data between two marker lines that carry the first 16 hex digits of its hash. */
@@ -155,6 +170,7 @@ export function userPrompt(p) {
     'numbers is [] unless the verdict is "correct"; then it holds only numbers the proposal declares, each once.',
     'missing is "" unless the verdict is "refuse"; then it says what is missing, in 1 to ' + JUDGE.text + ' characters.',
     ...kindLines(p),
+    ...meetLines(p),
     '',
     ...untrusted(judgedData(p)),
   ].join('\n');
@@ -169,6 +185,7 @@ export function reviewPrompt(p) {
     '{"verdict": "keep" | "correct" | "retire", "numbers": [{"name": "<a number of the thing>", "value": <a whole number>}], "wrong": "<text>"}',
     'numbers is [] unless the verdict is "correct" (keep it with corrected numbers); then it holds only numbers the thing has, each once.',
     'wrong is "" unless the verdict is "retire"; then it says what is wrong, in 1 to ' + JUDGE.text + ' characters.',
+    ...meetLines(p),
     '',
     ...untrusted(judgedData(p)),
   ].join('\n');
@@ -218,6 +235,7 @@ export function ballotPrompt(p) {
     'reason says why, in 1 to ' + REASON_MAX + ' characters; it stays with your player and is not sent to the chain.',
     'When in doubt, vote no.',
     ...kindLines(p),
+    ...meetLines(p),
     '',
     ...untrusted(ballotData(p)),
   ].join('\n');

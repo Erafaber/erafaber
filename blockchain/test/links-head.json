@@ -1,0 +1,7 @@
+{
+ "height": 16,
+ "hash": "062fa8145ce49052a4e930cd0844532e69a7d82d7cf4a82b0a8033cc53092821",
+ "state": "210c3461419b7ed2750d4119a8cce6994fe3ac12a989441f18d15af650d8357c",
+ "heads": "b8e82b73a2f79a4b9d089822f8928be22d77effacb071256d150caeeea77315f",
+ "note": "the head of links-scenario.js, and the hash of the heads of the blocks the three nodes ran: the same in Node and Chromium"
+}

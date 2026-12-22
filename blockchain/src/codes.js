@@ -92,7 +92,8 @@ export const REASON_V2 = Object.freeze({
   hiddenKey: 216, // a read, write, delete or scan of a key the host keeps for itself (options.hidden: on the chain, its records under ~)
   retired: 217, // a call of a version that the host's table says is retired (on the chain: replaced and not kept, or withdrawn by its owner)
   homeOnly: 218, // a call of a version that the host's table runs for another signer only (on the chain: a thing "home only", for its author)
-  noLink: 219, // Era version 5: a call that may write, of another program: refused (send it a message)
+  noLink: 219, // Era version 5: a call that may write, of another program: refused (version 6: unless a live link stands)
+  slotOnly: 220, // Era version 6: a slot entry that sends, links or calls an entry that may write: it writes its caller's slot alone
 });
 
 export const REASON_TEXT_V2 = Object.freeze({
@@ -113,5 +114,6 @@ export const REASON_TEXT_V2 = Object.freeze({
   216: 'a key the host keeps for itself: no program reaches it',
   217: 'that version is retired',
   218: 'that version is in force for its author only (home only)',
-  219: 'a call that may write is refused between two programs: send a message',
+  219: 'a call that may write is refused between two programs that no live link joins: send a message',
+  220: 'a slot entry writes its caller\'s slot and nothing else',
 });

@@ -27,6 +27,7 @@
 //   ~inv/<owner>/<name>    (a chain with $FABER) the inventor: the author of the proposal that first put the name in
 //                          force for everyone ("chain" for a seed), never changed by a later version
 //   ~msg/ ~queue/ ~sent/ ~out/ ~msgat   (chain version 5) the messages between programs: messages.js
+//   ~ask/ ~asks/ ~asked/ ~link/ ~stand/ ~wait/ ~idle/ ~in/ ~group/   (chain version 6) live links and groups: links.js
 // A rule's or seed's version a change of the view replaced (upgrade.js) is "replaced" and called by nothing (217), so
 // that a review of the view version can put it back in force.
 // Every record is small but the program's own, and an install or a call reads and writes the same
@@ -42,7 +43,9 @@
 import { compile, declareReach, ENDING, LIMITS_V2, REASON_V2 } from './box.js';
 import { canon, parseCanon } from './canon.js';
 import { hash, isParticipant, isHash } from './crypto.js';
-import { SELF, writesOwn, declareShape, entriesAndInbox, declaredData } from './declare.js';
+import { SELF, writesOwn, declareShape, entriesAndInbox, declaredData, besideFields } from './declare.js';
+import { slotsOf } from './reach.js';
+import { LIMITS_V6 } from './limits.js';
 
 /** The sizes of program; only "mine" is installed by an order in this version of the chain ("rule": the seed programs). */
 export const SIZES = Object.freeze(['mine', 'thing', 'rule']);
@@ -57,8 +60,15 @@ export const ERAS_V4 = Object.freeze([2, 3, 4]);
  * newest version only: the maintainer, 2026-12-22), so that every program of the chain meets the others in one way.
  */
 export const ERAS_V5 = Object.freeze([5]);
+/** The language version a chain of version 6 runs: Era version 6 alone, for the same reason. */
+export const ERAS_V6 = Object.freeze([6]);
+/** Do the programs of a chain that runs these versions meet by reading and by message (chain version 5 on)? */
+const meets = (eras) => eras[eras.length - 1] >= 5;
+/** Where a program found (find) keeps slots: ["<place>/", ...]. */
+const placesIn = (f) => (f.reason !== undefined || f.slots === null || f.slots === undefined ? NO_PLACES : f.slots.places);
+const NO_PLACES = Object.freeze([]);
 /** The language versions a chain of `version` runs. */
-export const erasOf = (version) => (version >= 5 ? ERAS_V5 : version >= 4 ? ERAS_V4 : version >= 3 ? ERAS_V3 : ERAS);
+export const erasOf = (version) => (version >= 6 ? ERAS_V6 : version >= 5 ? ERAS_V5 : version >= 4 ? ERAS_V4 : version >= 3 ? ERAS_V3 : ERAS);
 
 /** The reasons the chain adds to the box's (an ending refused, 5). */
 export const CHAIN_REASON = Object.freeze({
@@ -137,6 +147,18 @@ export const CHAIN_REASON = Object.freeze({
   lostMemory: 367, // ... more memory than a run has
   lostDeep: 368, // ... more frames than a run has
   inboxGone: 369, // a waiting message whose receiver takes none any more
+  // live links, groups and slots (links.js, groups.js, declare.js; chain version 6)
+  noLinks: 370, // an ask of a program that takes no links, that is not there, or by or of a thing home only
+  linkedAlready: 371, // an ask of a program linked or asked already (by either of the two), or of the asker itself
+  tooManyAsks: 372, // an ask past LINKS.asks waiting for one program
+  tooManyLinks: 373, // an ask by or of a program with LINKS.per links
+  linkRefused: 374, // an ask the other program's rule did not accept
+  badSlots: 375, // a declaration of slots: an entry that writes also what every caller shares, a place inside another, too many
+  badLinks: 376, // a declaration of links: no such entry, one that only reads or a slot entry, or fuel outside the chain's bounds
+  groupSpent: 377, // a rule at every block that missed its turn: its group had spent its budget
+  closedBySide: 378, // a link closed by one of its two programs, or by the owner of one
+  closedByDisuse: 379, // a link closed after LINKS.idle blocks without a writing call along it
+  nothingToClose: 380, // an unlink of a program neither linked nor asked
 });
 /** The prefix of the chain's own keys (the registry, the sequence numbers): no program reaches them. */
 export const HIDDEN = '~';
@@ -210,6 +232,17 @@ export const CHAIN_REASON_TEXT = Object.freeze({
   367: 'the message was lost: applying it ran out of memory',
   368: 'the message was lost: applying it went too deep',
   369: 'the message was lost: its receiver takes no messages any more',
+  370: 'the program asked takes no live links, or is not there, or one of the two is home only',
+  371: 'the two programs are linked already, or one has asked the other, or are one',
+  372: 'too many asks wait for the program asked',
+  373: 'one of the two programs has as many links as a program may',
+  374: 'the rule of the program asked did not accept the link',
+  375: 'a slot entry writes only under {self}/<place>/{slot}/, a program has at most 4 places, none inside another, and a slot entry may write',
+  376: 'links is an entry that may write and is no slot entry, and its fuel within the chain\'s bounds',
+  377: 'the group of the rule had spent its budget of the block: the rule missed its turn',
+  378: 'the link was closed by one of its two sides',
+  379: 'the link was closed: no writing call along it for too many blocks',
+  380: 'there is no link and no ask with that program to close',
 });
 
 export const KEY = Object.freeze({
@@ -246,9 +279,9 @@ export function parseName(full) {
 
 /**
  * The id of a program: SHA-256 of the canonical text of its language version, its declared reach and its source; and,
- * when it has them, the reach of its entries and its inbox (declare.js: {entries, inbox}).
+ * when it has them, the reach of its entries, its inbox and its rule for links (declare.js: {entries, inbox, links}).
  */
-export const programId = (era, reach, source, { entries = null, inbox = null } = {}) => hash('erafaber-program:v1\n' + canon({ era, reach: { read: reach.read, write: reach.write }, source, ...declaredData(entries, inbox) }));
+export const programId = (era, reach, source, beside = {}) => hash('erafaber-program:v1\n' + canon({ era, reach: { read: reach.read, write: reach.write }, source, ...declaredData(beside) }));
 
 /**
  * Does a declaration reach only what a program of mine may: every pattern under its owner's part,
@@ -279,13 +312,13 @@ export function namesHidden(reach) {
  * of one id (the same source and reach under two names would write one record). '' when they are,
  * else why not.
  */
-/** (Era version 5: and `entries` and `inbox`, declare.js; each writes only its own keys.) */
+/** (Era version 5: and `entries` and `inbox`, version 6 `links` too, declare.js; each writes only its own keys.) */
 export function seedsShape(seeds, eras = ERAS) {
   if (!Array.isArray(seeds)) return 'the seed programs are a list';
-  const names = new Set(), ids = new Set();
+  const names = new Set(), ids = new Set(), beside = besideFields(eras[eras.length - 1]);
   for (const s of seeds) {
-    const v5 = s !== null && typeof s === 'object' && eras.includes(5);
-    if (s === null || typeof s !== 'object' || Object.keys(s).filter((k) => !v5 || (k !== 'entries' && k !== 'inbox')).sort().join(',') !== 'era,name,reach,source') return 'a seed program is {era, name, reach, source}' + (v5 ? ' and perhaps entries and inbox' : '');
+    const v5 = s !== null && typeof s === 'object' && meets(eras);
+    if (s === null || typeof s !== 'object' || Object.keys(s).filter((k) => !v5 || !beside.includes(k)).sort().join(',') !== 'era,name,reach,source') return 'a seed program is {era, name, reach, source}' + (v5 ? ' and perhaps ' + beside.join(' and ') : '');
     if (!eras.includes(s.era) || !isLocalName(s.name) || names.has(s.name) || typeof s.source !== 'string') return 'a seed program has a language version the chain runs, a name of its own and a source';
     names.add(s.name);
     const d = declareReach(s.reach, s.era);
@@ -302,7 +335,7 @@ export function seedsShape(seeds, eras = ERAS) {
       more = entriesAndInbox(s, d.reach, c.program, DECLARE_CODES);
       if (more.reason !== undefined) return 'the seed program ' + s.name + ': ' + more.text;
       const { era, name, reach, source, ...rest } = s;
-      if (canon(rest) !== canon(declaredData(more.entries, more.inbox))) return 'the seed program ' + s.name + ': the reach of its entries is canonical {read, write}';
+      if (canon(rest) !== canon(declaredData(more))) return 'the seed program ' + s.name + ': the reach of its entries is canonical {read, write}';
     }
     const id = programId(s.era, d.reach, s.source, more);
     if (ids.has(id)) return 'the seed program ' + s.name + ' has the id of another seed (the same source and reach)';
@@ -311,24 +344,24 @@ export function seedsShape(seeds, eras = ERAS) {
   return '';
 }
 
-/** A seed program as the genesis holds it: its reach canonical (more: {entries, inbox}, Era version 5: declare.js). */
+/** A seed program as the genesis holds it: its reach canonical (more: {entries, inbox, links}, Era versions 5 and 6: declare.js). */
 export function seed(name, source, reach, era = 2, more = {}) {
   const d = declareReach(reach, era);
   if (!d.ok) throw new Error('the reach of the seed program ' + name + ': ' + d.text);
   const s = { era, name, reach: Object.freeze({ read: d.reach.read, write: d.reach.write }), source };
-  if (more.entries || more.inbox) {
+  if (more.entries || more.inbox || more.links) {
     const why = declareShape(more), c = compile(source, era);
     const x = why ? { text: why } : c.ok ? entriesAndInbox(more, d.reach, c.program, DECLARE_CODES) : { text: c.text };
     if (x.text !== undefined) throw new Error('the seed program ' + name + ': ' + x.text);
-    Object.assign(s, declaredData(x.entries, x.inbox));
+    Object.assign(s, declaredData(x));
   }
   return Object.freeze(s);
 }
-/** The chain's reasons for the two declarations beside the reach (declare.js entriesAndInbox). */
-export const DECLARE_CODES = Object.freeze({ entries: CHAIN_REASON.entryReach, inbox: CHAIN_REASON.badInbox });
+/** The chain's reasons for the declarations beside the reach (declare.js entriesAndInbox). */
+export const DECLARE_CODES = Object.freeze({ entries: CHAIN_REASON.entryReach, inbox: CHAIN_REASON.badInbox, links: CHAIN_REASON.badLinks, slots: CHAIN_REASON.badSlots });
 
-/** What a program declares beside its reach, as a reader sees it: {entries?, inbox?} of a record of the registry or of a seed. */
-export const besideOf = (rec) => { const x = {}; if (rec.entries !== undefined) x.entries = rec.entries; if (rec.inbox !== undefined) x.inbox = rec.inbox; return x; };
+/** What a program declares beside its reach, as a reader sees it: {entries?, inbox?, links?} of a record of the registry or of a seed. */
+export const besideOf = (rec) => { const x = {}; for (const k of ['entries', 'inbox', 'links']) if (rec[k] !== undefined) x[k] = rec[k]; return x; };
 /** The id of a seed program (seedsShape or seed() made it canonical). */
 export const seedId = (s) => programId(s.era, s.reach, s.source, besideOf(s));
 
@@ -354,8 +387,9 @@ export class Registry {
   constructor(state, eras = ERAS, { faber = false, compiled = new Map() } = {}) {
     this.state = state;
     this.eras = eras;
-    this.compiled = compiled; // id -> {program, reach, entries, inbox}
-    this.meet = eras.includes(5); // chain version 5: programs that meet by reading and by message
+    this.compiled = compiled; // id -> {program, reach, entries, inbox, links, slots}
+    this.meet = meets(eras); // chain version 5 on: programs that meet by reading and by message
+    this.linked = eras.includes(6); // chain version 6 on: and by live links, in groups
     this.faber = faber;
     // chain version 5: the registry as the last block left it, which a run finds every other program in (state-store.js previous)
     this.last = this.meet && state.previous !== undefined ? new Registry(state.previous, eras, { faber, compiled }) : this;
@@ -363,10 +397,10 @@ export class Registry {
 
   /**
    * Chain version 5: the checks of a declaration (an install's, a proposal's) before its source is read, 0 or the
-   * reason; and after it was compiled, {entries, inbox} or {reason, text}. An older chain: nothing more is declared.
+   * reason; and after it was compiled, {entries, inbox, links} or {reason, text}. An older chain: nothing more is declared.
    */
   notOwn(reach) { return this.meet && !writesOwn(reach) ? CHAIN_REASON.writesOthers : 0; }
-  beside(o, reach, program) { return this.meet ? entriesAndInbox(o, reach, program, DECLARE_CODES) : { entries: null, inbox: null }; }
+  beside(o, reach, program) { return this.meet ? entriesAndInbox(o, reach, program, DECLARE_CODES) : { entries: null, inbox: null, links: null }; }
 
   #get(key) { const t = this.state.get(key); return t === undefined ? null : parseCanon(t); }
   /** A name's record {id, versions}, or null. */
@@ -400,8 +434,9 @@ export class Registry {
       let reach = rec.reach;
       // chain version 5: a thing home only writes its own keys, "home.<author>.<name>/...", as any program does
       if (home !== null && !this.meet) reach = { read: reach.read.filter((x) => isMinePattern(x, home)), write: reach.write.filter((x) => isMinePattern(x, home)) };
-      c = { program: p.program, reach: declareReach(reach, rec.era).reach, entries: null, inbox: rec.inbox === undefined ? null : rec.inbox };
-      if (rec.entries !== undefined) { c.entries = {}; for (const k of Object.keys(rec.entries)) c.entries[k] = declareReach(rec.entries[k], rec.era).reach; }
+      c = { program: p.program, reach: declareReach(reach, rec.era).reach, entries: null, inbox: rec.inbox === undefined ? null : rec.inbox, links: rec.links === undefined ? null : rec.links, slots: null };
+      if (rec.entries !== undefined) { c.entries = {}; for (const k of Object.keys(rec.entries)) c.entries[k] = declareReach(rec.entries[k], rec.era, true).reach; }
+      if (rec.era >= 6) c.slots = slotsOf(c.entries, LIMITS_V6.slots);
       this.compiled.set(key, c);
     }
     return c;
@@ -443,7 +478,7 @@ export class Registry {
     if (n.owner !== THING_OWNER) {
       const s = acting ? this.stateOf(n.owner, at) : null;
       const c = this.ready(n.owner, s !== null && s.base !== undefined ? s.base : at);
-      const f = { owner: n.owner, name: n.name, as: full2, id: at, program: c.program, reach: c.reach, entries: c.entries, inbox: c.inbox };
+      const f = { owner: n.owner, name: n.name, as: full2, id: at, program: c.program, reach: c.reach, entries: c.entries, inbox: c.inbox, links: c.links, slots: c.slots };
       // the one exception to "a key begins with its writer's name" (declare.js): the currency's keys, faber/..., which
       // the chain's own code (faber.js Purse) writes too
       if (this.meet && this.faber && n.owner === SEED_OWNER && n.name === 'faber') f.own = 'faber/';
@@ -457,7 +492,7 @@ export class Registry {
     const c = this.ready(n.owner, acting && st.base !== undefined ? st.base : at, home);
     // a thing's {owner} is its full name, "thing.<name>" (its own keys, a participant's never); home
     // only, its author; and it runs as homeName(), never as "thing.<name>" (as: the name it runs as)
-    return { owner: home === null ? full2 : home, name: n.name, as: home === null ? full2 : homeName(home, n.name), id: at, program: c.program, reach: c.reach, entries: c.entries, inbox: home === null ? c.inbox : null, numbers: canon(st.numbers) };
+    return { owner: home === null ? full2 : home, name: n.name, as: home === null ? full2 : homeName(home, n.name), id: at, program: c.program, reach: c.reach, entries: c.entries, inbox: home === null ? c.inbox : null, links: home === null ? c.links : null, slots: c.slots, numbers: canon(st.numbers) };
   }
 
   /** The table calls between programs resolve through (box.js tableOf): the registry as it is now, for an order of `signer` (acting: see find). */
@@ -467,10 +502,21 @@ export class Registry {
         const f = this.find(name, null, version, signer, acting);
         if (f.reason === REASON_V2.retired) return { retired: true };
         if (f.reason === REASON_V2.homeOnly) return { home: true };
-        return f.reason !== undefined ? null : { program: f.program, reach: f.reach, owner: f.owner, numbers: f.numbers, as: f.as, entries: f.entries, own: f.own, inbox: f.inbox };
+        if (f.reason !== undefined) return null;
+        const r = { program: f.program, reach: f.reach, owner: f.owner, numbers: f.numbers, as: f.as, entries: f.entries, own: f.own, inbox: f.inbox };
+        // where its slots are is what the version in force says, whichever version is called (state.js open)
+        if (this.linked) { r.links = f.links; r.slots = f.slots; r.places = version === 0 ? placesIn(f) : this.placesOf(name, signer, acting); }
+        return r;
       },
     };
   }
+
+  /**
+   * Where a program keeps its slots (chain version 6): where the version in force says, for every run of any version of it
+   * ([] when none is in force for `signer`). Asked of the registry the last block left (messages.js hostOf, resolver), it
+   * is one answer for a whole block: a slot is written by its caller's group alone, and read by nobody else live.
+   */
+  placesOf(full, signer, acting) { return placesIn(this.find(full, null, 0, signer, acting)); }
 
   /**
    * Every version of a name, for a reader: [{version, id, state, source}] (a thing's also with
@@ -523,9 +569,9 @@ export class Registry {
   }
 
   /** The record of a thing's program, written by the first proposal of it and never again: its content only. */
-  thingRecordWrites(id, era, reach, source, { entries, inbox } = {}) {
+  thingRecordWrites(id, era, reach, source, beside = {}) {
     if (this.record(THING_OWNER, id) !== null) return [];
-    return [[KEY.program(THING_OWNER, id), canon({ era, owner: THING_OWNER, reach: { read: reach.read, write: reach.write }, size: 'thing', source, ...declaredData(entries, inbox) })]];
+    return [[KEY.program(THING_OWNER, id), canon({ era, owner: THING_OWNER, reach: { read: reach.read, write: reach.write }, size: 'thing', source, ...declaredData(beside) })]];
   }
 
   /**
@@ -569,9 +615,9 @@ export class Registry {
   }
 
   /** The record of a rule's program, written by the first proposal of it and never again: its content only. */
-  ruleRecordWrites(id, era, reach, source, { entries, inbox } = {}) {
+  ruleRecordWrites(id, era, reach, source, beside = {}) {
     if (this.record(SEED_OWNER, id) !== null) return [];
-    return [[KEY.program(SEED_OWNER, id), canon({ era, owner: SEED_OWNER, reach: { read: reach.read, write: reach.write }, size: 'rule', source, ...declaredData(entries, inbox) })]];
+    return [[KEY.program(SEED_OWNER, id), canon({ era, owner: SEED_OWNER, reach: { read: reach.read, write: reach.write }, size: 'rule', source, ...declaredData(beside) })]];
   }
 
   /**
@@ -632,11 +678,11 @@ export class Registry {
     const writes = [];
     if (named !== null) writes.push([KEY.state(signer, named.id), canon({ name: o.name, state: o.keep === true ? REPLACED : RETIRED })]);
     // the program's own record is written once: installed again under its name later, only its state changes
-    if (mine === null) writes.push([KEY.program(signer, id), canon({ era: o.era, name: o.name, owner: signer, reach: { read: d.reach.read, write: d.reach.write }, size: 'mine', source: o.source, ...declaredData(beside.entries, beside.inbox) })]);
+    if (mine === null) writes.push([KEY.program(signer, id), canon({ era: o.era, name: o.name, owner: signer, reach: { read: d.reach.read, write: d.reach.write }, size: 'mine', source: o.source, ...declaredData(beside) })]);
     writes.push([KEY.state(signer, id), canon({ name: o.name, state: IN_FORCE })]);
     writes.push([KEY.name(signer, o.name), canon({ id, versions })]);
     writes.push([KEY.version(signer, o.name, versions), canon(id)]);
-    if (!this.compiled.has(id)) this.compiled.set(id, { program: c.program, reach: d.reach, entries: beside.entries, inbox: beside.inbox });
+    if (!this.compiled.has(id)) this.compiled.set(id, { program: c.program, reach: d.reach, entries: beside.entries, inbox: beside.inbox, links: beside.links, slots: o.era >= 6 ? slotsOf(beside.entries, LIMITS_V6.slots) : null });
     // the writes in key order, as the box hands a run's writes
     writes.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
     return { ending: ENDING.ok, reason: 0, result: canon({ id, name: fullName(signer, o.name), version: versions }), writes };

@@ -10,11 +10,11 @@
 
 import { LIMITS, LIMITS_V2, LIMITS_V5 } from './limits.js';
 import { ENDING, REASON_V2 as REASON } from './codes.js';
-import { PRICES_V2 as P, keyFuel, reachFuel, whoFuel, allowFuel, scanFuel, joinFuel, sliceFuel, sortFuelOf, stringFuel, lookupFuel, moveFuel, listMemory, recordMemory, stringMemory, sendFuel, applyFuel } from './prices.js';
-import { Rec, find, Stop, newArray, readInput, writeResult } from './values.js';
+import { PRICES_V2 as P, PRICES_V6 as P6, keyFuel, reachFuel, whoFuel, allowFuel, scanFuel, joinFuel, sliceFuel, sortFuelOf, stringFuel, lookupFuel, moveFuel, listMemory, recordMemory, stringMemory, sendFuel, applyFuel, nameFuel, carryFuel } from './prices.js';
+import { Rec, find, Stop, newArray, readInput, writeResult, quote } from './values.js';
 import { resolve, holds, holdsPrefix, resolveWork, filledChars, startsWith, EMPTY_SET } from './reach.js';
 import { Overlay } from './store.js';
-import { isArray, sliceText, joinParts, charCodeAt, freeze } from './capture.js';
+import { isArray, sliceText, joinParts, charCodeAt, freeze, dict } from './capture.js';
 import { pathSearch } from './paths.js';
 
 const L2 = LIMITS_V2;
@@ -23,6 +23,9 @@ const WAITING = freeze({ reason: 0, state: 'waiting' });
 const UNKNOWN = freeze({ reason: 0, state: 'unknown' });
 /** What stamp() says when no message is being applied. */
 const NO_STAMP = freeze({ block: 0, from: null, number: 0, payer: null });
+const NONE = freeze([]);
+/** What linked(name) may say (Era version 6): the states a host may give a pair of programs. */
+const LINK_STATES = freeze(['none', 'asked', 'waits', 'stands']);
 // what follows the host's prefix in `past` (World): L2.key times U+FFFF, made once with the captured
 // functions, so that every key under the prefix (at most L2.key characters) sorts before it
 const PAST_TAIL = (() => { const t = newArray(L2.key); for (let i = 0; i < L2.key; i++) t[i] = '\uFFFF'; return joinParts(t, ''); })();
@@ -106,6 +109,15 @@ export class World {
   // fate(name, n): what the chain knows of an earlier one; stamp: the message being applied
   // (of those up to `known`, the last one of the block before)
   sends = []; lastSent = 0; known = 0; fate = null; stamp = null; fSends = [];
+  // Era version 6, live links and slots (linkWith() turns it on; an older run never does). links(self, name): the link of
+  // two programs as the block began; others(name): {last, known} of the messages of a program called along one; height:
+  // the block's number; shown: what fuel() adds to what is left (the limit the run is told, less what it was given).
+  // places: where the running program keeps slots, whole prefixes ("<name>/<place>/"): not live to it. slot: inside a
+  // slot entry, the prefixes of its caller's slot, the only keys live there; null anywhere else. used: the pairs of
+  // programs this run made a writing call between; counts: what each program sent in this run
+  six = false; links = null; others = null; height = 0; shown = 0;
+  places = NONE; slot = null; fPlaces = []; fSlot = [];
+  used = []; counts = dict();
 
   /**
    * store: the store (the interface of store.js); table(name, version) -> {parts, reach, owner}
@@ -133,14 +145,45 @@ export class World {
   meetWith(before, own, lastSent, known, fate) {
     this.meet = true; this.before = before; this.own = own; this.lastSent = lastSent; this.known = known; this.fate = fate;
   }
-  /** Is `key` read live, by the program running now? */
-  live(key) { return !this.meet || (!this.stale && startsWith(key, this.own)); }
   /**
-   * Does a live link join the program running now with `name`? LINKS ARE ROW 9b of blockchain/CONTRACT.md: here none
-   * stands, so every call that may write is refused (219). Along a link that stands, open() would go on, the callee
-   * live (stale false) with its own keys; what an attempt() along it sent and wrote is undone already (unwind).
+   * An Era version 6 run, after meetWith(): the top, and places: where the outermost program keeps slots, under its own
+   * prefix; slotted: the entry the host runs is a slot entry (its caller's slot alone is live).
    */
-  linked(name) { return false; }
+  linkWith(links, others, height, shown, places, slotted) {
+    this.six = true; this.links = links; this.others = others; this.height = height; this.shown = shown;
+    this.places = under(this.own, places, '');
+    this.slot = slotted ? (this.caller === null ? NONE : under(this.own, places, this.caller + '/')) : null;
+  }
+  /** Is `key` read live, by the program running now? */
+  live(key) {
+    if (!this.meet) return true;
+    if (this.stale || !startsWith(key, this.own)) return false;
+    if (this.slot !== null) return startsAny(key, this.slot);
+    return !startsAny(key, this.places);
+  }
+  /**
+   * Does a live link join the program running now with `name`? Never in Era version 5: every call that may write is
+   * refused (219). In version 6 a link that stood when the block began (whichever of the two asked for it) joins them:
+   * open() goes on, the callee live with its own keys, and what an attempt() along it wrote and sent is undone (unwind).
+   * The use is written down, that of a link that still waits for room too: who goes on asking keeps its place in line.
+   */
+  linked(name) {
+    if (!this.six) return false;
+    const self = this.running();
+    this.charge(nameFuel('along', name.length));
+    if (self === null) return false;
+    const s = this.linkOf(self, name);
+    if (s !== 'stands' && s !== 'waits') return false;
+    this.alloc(P.entry);
+    this.used[this.used.length] = freeze(self < name ? [self, name] : [name, self]);
+    return s === 'stands';
+  }
+  /** What the host says of the link of two programs. */
+  linkOf(self, name) {
+    const s = this.links(self, name);
+    for (let i = 0; i < LINK_STATES.length; i++) if (LINK_STATES[i] === s) return LINK_STATES[i];
+    throw new Error('box defect: the host gave a link a state that is none');
+  }
 
   /** A fault when key is one the host keeps for itself. */
   visible(key, what) {
@@ -165,7 +208,7 @@ export class World {
 
   /** The reach of the outermost program, filled with its owner and its input. */
   begin(input) {
-    const ctx = { owner: this.owner, self: this.topName, input };
+    const ctx = { owner: this.owner, self: this.topName, slot: this.caller, input };
     this.fill(this.topReach, ctx);
     const r = resolve(this.topReach, ctx);
     this.read = r.read;
@@ -270,6 +313,8 @@ export class World {
     if (!holds(ws, key)) throw fault(REASON.outsideReach, what + " of '" + shown(key) + "' is outside the declared reach");
     // Era version 5: one writer a key, whatever the declaration says (the chain refuses one that says otherwise)
     if (this.meet && !startsWith(key, this.own)) throw fault(REASON.outsideReach, what + " of '" + shown(key) + "': a program writes only its own keys, those that begin with '" + shown(this.own) + "'");
+    // Era version 6: a slot's keys are written by its caller's call alone, and that call writes nothing else
+    if (this.six && !this.live(key)) throw fault(REASON.outsideReach, what + " of '" + shown(key) + "': " + (this.slot === null ? 'a slot is written only by a call of its own caller' : 'a slot entry writes only its caller\'s slot'));
   }
 
   /** write(key, value) */
@@ -311,6 +356,7 @@ export class World {
     const hide = this.hidden !== null && startsWith(this.hidden, prefix) ? this.hidden : null;
     this.alloc(P.list);
     const from = after !== null && after >= prefix ? after : null;
+    if (this.six) return this.tour(prefix, from, n, hide);
     if (this.meet && !this.live(prefix)) return this.scanMeet(prefix, from, n, hide);
     let oi = find(ov.k, from === null ? prefix : from);
     if (oi < 0) oi = -1 - oi; else if (from !== null) oi++;
@@ -377,6 +423,51 @@ export class World {
     return l;
   }
 
+  /**
+   * scan in Era version 6: as scanMeet, and the slots of the running program are holes in its own keys, listed as the
+   * last block left them; inside a slot entry, the other way round, its caller's slot is an island in them. The keys
+   * under one prefix sort together, so the answer is walked region by region, each inside the one that holds it.
+   */
+  tour(prefix, from, n, hide) {
+    const out = [], live = this.live(prefix), marks = this.slot !== null ? this.slot : this.places;
+    this.charge(P6.slot * marks.length);
+    // the regions inside `prefix` that are not as it is, sorted and apart
+    const inner = [];
+    if (!this.stale) for (let i = 0; i < marks.length; i++) if (startsWith(marks[i], prefix) && marks[i] !== prefix) inner[inner.length] = { at: marks[i], live: this.slot !== null, holes: NONE };
+    let holes = inner;
+    if (!this.stale && this.slot === null && this.own !== prefix && startsWith(this.own, prefix)) holes = [{ at: this.own, live: true, holes: inner }];
+    if (live && this.slot !== null) holes = NONE;
+    if (hide !== null) { // the host's own keys: a region never listed
+      const all = [];
+      let put = false;
+      for (let i = 0; i < holes.length; i++) {
+        if (startsWith(holes[i].at, hide)) continue;
+        if (!put && hide < holes[i].at) { all[all.length] = { at: hide, live: null, holes: NONE }; put = true; }
+        all[all.length] = holes[i];
+      }
+      if (!put) all[all.length] = { at: hide, live: null, holes: NONE };
+      holes = all;
+    }
+    this.walk(prefix, live, holes, from, out, n, hide);
+    const l = newArray(out.length);
+    for (let i = 0; i < out.length; i++) l[i] = out[i];
+    return l;
+  }
+  /** One region of a tour: the keys under `prefix` after `from`, live or not, but for those of the regions inside it. */
+  walk(prefix, live, holes, from, out, n, hide) {
+    const source = live ? this.store : this.before;
+    let cursor = from;
+    for (let i = 0; i < holes.length; i++) {
+      const h = holes[i], past = h.at + PAST_TAIL;
+      if (cursor !== null && cursor >= past) continue;
+      const inside = cursor !== null && cursor >= h.at;
+      if (!inside) this.stretch(source, prefix, cursor, h.at, live, out, n, hide);
+      if (h.live !== null) this.walk(h.at, h.live, h.holes, inside ? cursor : null, out, n, null);
+      cursor = past;
+    }
+    this.stretch(source, prefix, cursor, null, live, out, n, hide);
+  }
+
   /** Adds to out, up to n in all, the keys of `store` under prefix after `after` and below `bound`; live: with this run's writes. */
   stretch(store, prefix, after, bound, live, out, n, hide) {
     const ov = this.overlay;
@@ -395,7 +486,7 @@ export class World {
         if (batch.length < want) done = true;
       }
       const sk = bi < batch.length ? batch[bi] : null;
-      const okey = live && oi < ov.k.length && startsWith(ov.k[oi], prefix) ? ov.k[oi] : null;
+      const okey = live && oi < ov.k.length && startsWith(ov.k[oi], prefix) && (bound === null || ov.k[oi] < bound) ? ov.k[oi] : null;
       if (sk === null && okey === null) return;
       let key, gone = false;
       if (okey !== null && (sk === null || okey <= sk)) { key = okey; gone = ov.v[oi] === null; oi++; if (sk === key) bi++; } else { key = sk; bi++; }
@@ -455,7 +546,8 @@ export class World {
     if (c.retired === true) throw fault(REASON.retired, "'" + name + "'" + (version ? ' version ' + version : '') + ' is retired');
     if (c.home === true) throw fault(REASON.homeOnly, "'" + name + "'" + (version ? ' version ' + version : '') + ' is in force for its author only');
     if (c.bad !== undefined) throw fault(REASON.noProgram, "the program '" + name + "' cannot run: " + c.bad);
-    // what a program sees of another is part of its version's meaning: the two meanings never share a run
+    // what a program sees of another is part of its version's meaning: two meanings never share a run
+    if (this.six !== (c.parts.version >= 6)) throw fault(REASON.noProgram, "the program '" + name + "' cannot run: a program of Era version 6 and one of an older version do not call each other");
     if (this.meet !== (c.parts.version >= 5)) throw fault(REASON.noProgram, "the program '" + name + "' cannot run: a program of Era version 5 and one of an older version do not call each other");
     const as = c.as === null ? name : c.as;
     if (as !== name) {
@@ -466,10 +558,17 @@ export class World {
     if (e === undefined) throw fault(REASON.noProgram, "the program '" + name + "' has no entry '" + entry + "'");
     if (this.ro && !e.reads) throw fault(REASON.readOnly, "only reading is allowed here, and '" + entry + "' of '" + name + "' is not a reading entry");
     const pure = this.meet && e.reads;
-    if (this.meet && !pure && !this.linked(as)) throw fault(REASON.noLink, "'" + entry + "' of '" + name + "' may write: a program changes another only by a message (send)");
+    // Era version 6: a slot entry needs no link, whoever calls it, and always writes the caller's slot alone; its version
+    // must keep its slots where the version in force does (a kept older one that does not is not called so)
+    const slotted = this.six && !pure && c.slots !== null && c.slots.entries[entry] === true;
+    if (this.six && !pure && this.slot !== null) throw fault(REASON.slotOnly, "'" + entry + "' of '" + name + "' may write, and a slot entry calls none that may");
+    if (slotted) {
+      if (!within(c.slots.places, c.places)) throw fault(REASON.noLink, "'" + entry + "' of '" + name + "' writes slots where the version in force keeps none");
+    } else if (this.meet && !pure && !this.linked(as)) throw fault(REASON.noLink, "'" + entry + "' of '" + name + "' may write: a program changes another only by a message (send)" + (this.six ? ' or along a live link' : ''));
+    if (this.six) this.charge(P6.slot * c.places.length);
     // the reach it acts within: its own (or its entry's, Era version 5), filled for this call (its owner, its input),
     // whoever calls it: a call neither narrows nor widens it; a reading entry writes nothing
-    const ctx = { owner: c.owner, self: as, input: value }, reach = c.entries !== null && c.entries[entry] !== undefined ? c.entries[entry] : c.reach;
+    const ctx = { owner: c.owner, self: as, slot: this.running(), input: value }, reach = c.entries !== null && c.entries[entry] !== undefined ? c.entries[entry] : c.reach;
     this.fill(reach, ctx);
     const own = resolve(reach, ctx);
     const rs = this.read, ws = this.write;
@@ -479,10 +578,21 @@ export class World {
     this.fMark[f] = this.overlay.mark; this.fTry[f] = attempt; this.fDepth[f] = depth; this.fAMark[f] = this.aLog.length;
     this.fNumbers[f] = c.numbers; this.fAs[f] = as;
     this.fOwn[f] = this.own; this.fStale[f] = this.stale; this.fSends[f] = this.sends.length;
+    this.fPlaces[f] = this.places; this.fSlot[f] = this.slot;
     if (this.meet) { this.own = c.own === null ? as + '/' : c.own; this.stale = this.stale || pure; }
+    if (this.six) {
+      this.places = this.marks(under(this.own, c.places, ''));
+      this.slot = !slotted ? null : ctx.slot === null ? NONE : this.marks(under(this.own, c.places, ctx.slot + '/'));
+    }
     if (attempt) this.tries++;
     this.read = own.read; this.write = e.reads ? EMPTY_SET : own.write; this.ro = e.reads;
     this.calleeParts = c.parts; this.calleeFn = e.fn; this.calleeInput = input;
+  }
+
+  /** Prefixes made for a call, their memory charged. */
+  marks(list) {
+    for (let i = 0; i < list.length; i++) this.alloc(stringMemory(list[i].length));
+    return list;
   }
 
   /** The machine depth of the innermost call between programs, or -1. */
@@ -493,6 +603,7 @@ export class World {
     const v = this.copy(value, LIMITS.result);
     const f = this.fName.length - 1, wasTry = this.fTry[f];
     this.read = this.fRead[f]; this.write = this.fWrite[f]; this.ro = this.fRo[f]; this.own = this.fOwn[f]; this.stale = this.fStale[f];
+    this.places = this.fPlaces[f]; this.slot = this.fSlot[f];
     this.pop(f);
     if (!wasTry) return v;
     this.tries--;
@@ -507,6 +618,7 @@ export class World {
     this.fMark.length = f; this.fTry.length = f; this.fDepth.length = f; this.fAMark.length = f;
     this.fNumbers.length = f; this.fAs.length = f;
     this.fOwn.length = f; this.fStale.length = f; this.fSends.length = f;
+    this.fPlaces.length = f; this.fSlot.length = f;
   }
 
   /** Is there an attempt() that a fault would end in? */
@@ -525,8 +637,11 @@ export class World {
     const log = this.aLog, mark = this.fAMark[f];
     for (let i = log.length - 2; i >= mark; i -= 2) this.aLeft[log[i]] = log[i + 1];
     log.length = mark;
-    this.sends.length = this.fSends[f]; // and what they sent was never sent
+    // and what they sent was never sent: their numbers are free again
+    if (this.six) for (let i = this.sends.length - 1; i >= this.fSends[f]; i--) this.counts['' + this.sends[i].from]--;
+    this.sends.length = this.fSends[f];
     this.read = this.fRead[f]; this.write = this.fWrite[f]; this.ro = this.fRo[f]; this.own = this.fOwn[f]; this.stale = this.fStale[f];
+    this.places = this.fPlaces[f]; this.slot = this.fSlot[f];
     const depth = this.fDepth[f];
     for (let g = f; g < this.fName.length; g++) if (this.fTry[g]) this.tries--;
     this.pop(f);
@@ -609,9 +724,8 @@ export class World {
   send(target, value, carry) {
     if (typeof target !== 'string') throw wrongKind('send needs the name of a program', target);
     if (carry !== null && !(carry instanceof Rec)) throw wrongKind('send(name, value, carry): carry is null or a record {thing: amount}', carry);
-    this.charge(sendFuel(target.length));
-    if (this.ro) throw fault(REASON.readOnly, 'send where only reading is allowed');
-    if (target.length > L2.target || !parseTarget(this, target) || this.tName !== target) throw fault(REASON.noProgram, "send needs the name of a program, without a version or an entry: '" + shown(target) + "'");
+    this.charge(this.six ? nameFuel('send', target.length) : sendFuel(target.length));
+    this.maySend(target, 'send');
     const c = this.table === null ? null : this.table(target, 0);
     const fuel = c === null || c.inbox === undefined || c.inbox === null ? 0 : c.inbox;
     this.charge(applyFuel(fuel));
@@ -622,10 +736,12 @@ export class World {
       if (n < 0) throw fault(REASON.badArgument, 'send(name, value, carry): an amount is 0 or more');
       this.charge(allowFuel(this.aProg.length, thing.length));
       let at = -1;
-      for (let j = 0; j < this.aProg.length; j++) if (this.aProg[j] === target && this.aThing[j] === thing) at = j;
+      // what the signer allowed `target` is sent on by the program the signer called, never by one that program calls
+      for (let j = 0; j < this.aProg.length; j++) if (this.aProg[j] === target && this.aThing[j] === thing && !(this.six && this.fAs.length > 0)) at = j;
       const left = at < 0 ? 0 : this.aLeft[at];
       if (n > left) throw fault(REASON.beyondAllowance, 'send with ' + n + ' ' + shown(thing) + ': the signer allowed ' + left + " more to '" + shown(target) + "'");
       if (n === 0) continue;
+      if (this.six) this.charge(carryFuel(quote(thing).length));
       this.alloc(P.entry);
       const log = this.aLog;
       log[log.length] = at; log[log.length] = left;
@@ -640,11 +756,69 @@ export class World {
     this.fuel = w.fuelLeft;
     this.charge(w.text.length);
     this.alloc(P.writer + P.entry + stringMemory(w.text.length));
-    const number = this.lastSent + this.sends.length + 1;
     // whose money it carries: the order's signer; of a message being applied (one sent to the program itself), its payer
     const payer = things.length === 0 ? null : this.stamp !== null ? this.stamp.payer : this.signer;
+    if (this.six) return this.sendAs('message', freeze(things), fuel, payer, target, w.text);
+    const number = this.lastSent + this.sends.length + 1;
     this.sends[this.sends.length] = freeze({ carry: freeze(things), fuel, number, payer, to: target, value: w.text });
     return number;
+  }
+
+  /** The checks of what leaves a program for another: where, and to whom. */
+  maySend(target, what) {
+    if (this.ro) throw fault(REASON.readOnly, what + ' where only reading is allowed');
+    if (this.slot !== null) throw fault(REASON.slotOnly, what + ' inside a slot entry, which writes its caller\'s slot alone');
+    this.named(target, what);
+  }
+  /** target must name a program, without a version or an entry. */
+  named(target, what) {
+    if (target.length > L2.target || !parseTarget(this, target) || this.tName !== target) throw fault(REASON.noProgram, what + " needs the name of a program, without a version or an entry: '" + shown(target) + "'");
+  }
+  /** Era version 6: what the program running now sends, under its own name and its own next number, whoever called it. */
+  sendAs(kind, carry, fuel, payer, to, value) {
+    const from = this.running(), k = '' + from;
+    const n = (this.counts[k] === undefined ? 0 : this.counts[k]) + 1;
+    this.counts[k] = n;
+    const number = this.sentOf(from).last + n;
+    this.sends[this.sends.length] = freeze({ carry, from, fuel, kind, number, payer, to, value });
+    return number;
+  }
+  /** {last, known} of the messages the program `name` sent before this run. */
+  sentOf(name) { return !this.six || this.fAs.length === 0 ? { last: this.lastSent, known: this.known } : this.others(name); }
+
+  // ---------------------------------------------------------------- live links (Era version 6)
+
+  /**
+   * link(target): asks the program `target` for a live link; gives the ask's number (it is numbered among what the
+   * program sends, and sent(n) says what became of it: waiting, then applied, refused or lost). The run pays here for
+   * the deciding, by the fuel the other's rule asked when the last block ended, and for the link's whole life. Nothing
+   * else follows in this run: a link stands from a later block.
+   */
+  ask(target) {
+    if (typeof target !== 'string') throw wrongKind('link needs the name of a program', target);
+    this.charge(nameFuel('ask', target.length));
+    this.maySend(target, 'link');
+    const c = this.table === null ? null : this.table(target, 0), fuel = c === null || c.links === undefined || c.links === null ? 0 : c.links;
+    if (fuel > 0) this.charge(P6.open + P6.call + fuel);
+    this.alloc(P.entry);
+    return this.sendAs('ask', NONE, fuel, null, target, 'null');
+  }
+  /** unlink(target): closes the link with `target`, whoever asked for it, or takes back the ask; from the next block on. */
+  unlink(target) {
+    if (typeof target !== 'string') throw wrongKind('unlink needs the name of a program', target);
+    this.charge(nameFuel('unlink', target.length));
+    this.maySend(target, 'unlink');
+    this.alloc(P.entry);
+    return this.sendAs('close', NONE, 0, null, target, 'null');
+  }
+  /** linked(target): the link of the program running now with `target` as the block began: "none", "asked", "waits" or "stands". */
+  linkedNow(target) {
+    if (typeof target !== 'string') throw wrongKind('linked needs the name of a program', target);
+    this.charge(nameFuel('linked', target.length));
+    this.named(target, 'linked');
+    const self = this.running(), s = self === null ? 'none' : this.linkOf(self, target);
+    this.alloc(stringMemory(s.length));
+    return s;
   }
 
   /**
@@ -656,7 +830,9 @@ export class World {
     const name = this.running();
     this.charge(whoFuel(name === null ? 0 : name.length));
     let f = null;
-    if (!this.stale && n > this.known && n <= this.lastSent + this.sends.length) f = WAITING;
+    const s = this.sentOf(name), more = !this.six ? this.sends.length : this.counts['' + name] === undefined ? 0 : this.counts['' + name];
+    // (inside a slot entry the program's own sends of this block are another group's to know: only what the last block left)
+    if (!this.stale && this.slot === null && n > s.known && n <= s.last + more) f = WAITING;
     else if (name !== null && n >= 1) f = this.fate(name, n);
     if (f === null) f = UNKNOWN;
     this.alloc(recordMemory(2) + stringMemory(f.state.length));
@@ -758,6 +934,17 @@ export class World {
     return src;
   }
 }
+
+/** The places of slots as whole prefixes under a program's own: own + place + tail. */
+function under(own, places, tail) {
+  if (places.length === 0) return NONE;
+  const out = newArray(places.length);
+  for (let i = 0; i < places.length; i++) out[i] = own + places[i] + tail;
+  return out;
+}
+const startsAny = (key, list) => { for (let i = 0; i < list.length; i++) if (startsWith(key, list[i])) return true; return false; };
+/** Is every string of `a` in `b`? */
+export const within = (a, b) => { for (let i = 0; i < a.length; i++) { let there = false; for (let j = 0; j < b.length; j++) if (a[i] === b[j]) there = true; if (!there) return false; } return true; };
 
 /**
  * The store's answer to scan must be what the interface says: a defect of the host otherwise. With

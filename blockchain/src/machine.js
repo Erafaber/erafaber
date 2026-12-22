@@ -58,6 +58,8 @@ export function execute(p, input, fuel, memory, memoryBudget, w = null, fn = p.m
   let mem = memory, pc = entries[fn], base = 0, depth = 0, hw = frames[fn];
   // the depth at which a RET returns to another program (version 2), -1 when none
   let boundary = -1, inWorld = false, pending = null;
+  // Era version 6: what fuel() adds to what is left, when the host gives a run less than its limit (World.shown); 0 before
+  const shown = w === null ? 0 : w.shown;
   lookupFuel = lookupOf(p);
   R[0] = input;
   for (;;) {
@@ -713,7 +715,7 @@ export function execute(p, input, fuel, memory, memoryBudget, w = null, fn = p.m
           fuel = w.fuel; mem = w.mem; inWorld = false; break;
         }
         // ---- Era version 4: the fuel left, the decimals (doubles.js)
-        case 87: R[base + a] = fuel; break; // FUEL: what the run has left, this instruction's unit paid
+        case 87: R[base + a] = fuel + shown; break; // FUEL: what the run has left of its limit, this instruction's unit paid
         case 88: { // FCMP
           const x = R[base + b], y = R[base + c];
           checkDecimals(x, y, 'fcmp');
@@ -756,6 +758,13 @@ export function execute(p, input, fuel, memory, memoryBudget, w = null, fn = p.m
           R[base + a] = w.stampNow();
           fuel = w.fuel; mem = w.mem; inWorld = false; break;
         }
+        // ---- Era version 6: live links between programs, the block's number (state.js)
+        case 96: case 97: case 98: { // LINK, UNLINK, LINKED
+          inWorld = true; w.fuel = fuel; w.mem = mem;
+          R[base + a] = code[pc] === 96 ? w.ask(R[base + b]) : code[pc] === 97 ? w.unlink(R[base + b]) : w.linkedNow(R[base + b]);
+          fuel = w.fuel; mem = w.mem; inWorld = false; break;
+        }
+        case 99: R[base + a] = w.height; break; // HEIGHT
         default: throw new Error('box defect: an instruction the machine does not have');
       }
       pc += 4;

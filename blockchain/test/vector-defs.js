@@ -630,3 +630,103 @@ fn main(x) { return stamp(); }`;
     { id: 'version 5: applying needs an entry that may write (116)', source: 'view fn take(x) { return x; } fn main(x) { return 0; }', budget: v5({ entry: 'take', deliver: [msg('1', 1)] }), expect: 'refused', reason: REASON_V2.contextInvalid },
   ];
 }
+
+// ---------------------------------------------------------------- Era version 6 (row 9b): live links, calls along them, who sends, slots, the block's number
+
+/** The options of a version 6 run: the program is "a.p"; a link that stands joins it with "b.mate" and "b.mate" with "c.next". */
+const LINKED6 = { 'a.p b.mate': 'stands', 'b.mate c.next': 'stands', 'a.p d.full': 'waits', 'a.p e.new': 'asked' };
+const v6 = (extra = {}) => ({ version: 6, name: 'a.p', signer: 'ann', reach: { read: ['*'], write: ['{self}/*'] }, links: LINKED6, programs: TABLE6, height: 41, ...extra });
+/** A mate: writing entries, one that goes on along its own link, one that sends, one that faults after both. */
+const MATE6 = `entry fn put(x) { let k = join([self(), "/n"], ""); let o = 0; if exists(k) { o = read(k); } write(k, x); return [o, caller(), self(), signer()]; }
+entry fn far(x) { write(join([self(), "/far"], ""), x); return [call("c.next:put", x + 1), caller()]; }
+entry fn tell(x) { let n = send("a.p", x, null); return [n, sent(n), link("e.new"), unlink("d.full")]; }
+entry fn bad(x) { write(join([self(), "/n"], ""), 99); send("a.p", x, null); fail("no"); }
+entry fn both(x) { attempt(join([self(), ":put"], ""), 1); return call("a.p:main", x); }
+entry fn back(x) { return attempt("a.p:main", x); }
+entry fn spin(x) { while true { } }
+entry fn spend(x) { return consume("gold", x); }
+entry fn pay(x) { return send("chain.till", 1, {gold: x}); }
+view fn look(x) { let k = join([self(), "/n"], ""); if exists(k) { return read(k); } return null; }
+view fn state(x) { return [linked("a.p"), linked("c.next"), linked("d.full"), height()]; }
+fn main(x) { return 0; }`;
+/** A program meant for many: slots in two places; put writes its caller's in one, sum() reads all of them. */
+const BOX6 = `entry fn put(x) { let k = join([self(), "/box/", caller(), "/x"], ""); let o = null; if exists(k) { o = read(k); } write(k, x); return [o, read(k)]; }
+entry fn other(x) { write(join([self(), "/box/", x, "/x"], ""), 1); return 0; }
+entry fn all(x) { return [scan(join([self(), "/"], ""), null, 100), exists(join([self(), "/box/c.next/x"], "")), read(join([self(), "/free"], ""))]; }
+entry fn tells(x) { return send("b.mate", x, null); }
+entry fn calls(x) { return call("b.mate:put", x); }
+entry fn own(x) { write(join([self(), "/box/", caller(), "/x"], ""), 1); return 0; }
+view fn see(x) { return scan(join([self(), "/box/"], ""), null, 100); }
+fn main(x) { write(join([self(), "/free"], ""), x); return [scan(join([self(), "/"], ""), null, 100), exists(join([self(), "/box/a.p/x"], ""))]; }`;
+const SLOT6 = { read: ['{self}/*'], write: ['{self}/box/{slot}/*'] };
+const BOX_ENTRIES = { put: SLOT6, other: SLOT6, all: { read: ['{self}/*'], write: ['{self}/box/{slot}/*', '{self}/desk/{slot}/*'] }, tells: SLOT6, calls: SLOT6 };
+const REACH6 = { read: ['*'], write: ['{self}/*'] };
+const TABLE6 = {
+  'b.mate': { era: 6, reach: REACH6, inbox: { fuel: 300 }, links: { fuel: 900 }, source: MATE6 },
+  'c.next': { era: 6, reach: REACH6, source: MATE6 }, 'd.full': { era: 6, reach: REACH6, source: MATE6 },
+  'e.new': { era: 6, reach: REACH6, links: { fuel: 500 }, source: MATE6 },
+  'f.box': { era: 6, reach: REACH6, entries: BOX_ENTRIES, source: BOX6 },
+  'a.p': { era: 6, reach: REACH6, inbox: { fuel: 100 }, source: 'fn main(x) { return x; }' },
+  'chain.till': { era: 6, reach: {}, inbox: { fuel: 100 }, source: 'entry fn take(x) { return 0; } fn main(x) { return 0; }' },
+  old: { era: 5, source: 'view fn main(x) { return x; }' },
+};
+
+export function era6Defs() {
+  const main = (body) => `fn main(input) { ${body} }`;
+  const six = (id, source, expect, reason, extra = {}) => ({ id: 'version 6: ' + id, source, budget: v6(extra), expect, ...(reason === undefined ? {} : { reason }) });
+  const F = REASON_V2;
+  const kept = { 'a.p/n': '1', 'b.mate/n': '7', 'c.next/n': '8' }, was = { 'a.p/n': '0', 'b.mate/n': '5', 'c.next/n': '6' };
+  const boxes = { 'f.box/a': '1', 'f.box/box/a.p/x': '2', 'f.box/box/c.next/x': '3', 'f.box/desk/a.p/y': '4', 'f.box/free': '5', 'f.box/z': '6' };
+  const boxesWere = { 'f.box/a': '1', 'f.box/box/a.p/x': '9', 'f.box/box/a.p/w': '9', 'f.box/free': '4' };
+  return [
+    // what a program asks of its links
+    six('linked() says none, asked, waits, stands, and of itself none', main('return [linked("nobody"), linked("e.new"), linked("d.full"), linked("b.mate"), linked("a.p")];'), 'ok'),
+    six('linked() of a callee is of its own links', main('return [call("b.mate:state", 0), call("c.next:state", 0)];'), 'ok'),
+    six('linked() of a name with an entry (211)', main('return linked("b.mate:put");'), 'fault', F.noProgram),
+    six('linked() of a number (205)', main('return linked(3);'), 'fault', REASON.wrongKind),
+    six('height() is the block\'s', main('return height();'), 'ok'),
+    { id: 'version 6: height() is 0 when the host gives none', source: main('return height();'), budget: { version: 6 }, expect: 'ok' },
+    ...['link("b.mate")', 'unlink("b.mate")', 'linked("b.mate")', 'height()'].map((c) => ({ id: `version 5 has no ${c.split('(')[0]} (106)`, source: main(`return ${c};`), budget: { version: 5 }, expect: 'refused', reason: REASON.unknownName })),
+    six('link and unlink are numbered with what the program sends', main('return [send("b.mate", 1, null), link("b.mate"), unlink("d.full"), link("nobody"), sent(8)];'), 'ok', undefined, { sent: { last: 6 } }),
+    six('a run that faults asks and closes nothing', main('link("b.mate"); unlink("d.full"); fail("no");'), 'fault', F.failed),
+    six('an ask undone under attempt gives its number back', main('attempt("b.mate:bad", 1); return [link("b.mate"), attempt("b.mate:bad", 2), link("e.new")];'), 'ok'),
+    six('a reading entry cannot ask (112)', 'view fn v(x) { return link("b.mate"); } fn main(x) { return 0; }', 'refused', F.viewWrites),
+    six('a reading entry cannot close (112)', 'view fn v(x) { return unlink("b.mate"); } fn main(x) { return 0; }', 'refused', F.viewWrites),
+    six('link with a version (211)', main('return link("b.mate@1");'), 'fault', F.noProgram),
+    // calls along a link
+    six('a writing call along a link that stands writes the callee\'s own keys, live, and gives its value back', main('write("a.p/n", 3); let a = call("b.mate:put", 11); return [a, call("b.mate:put", 12), read("b.mate/n"), call("b.mate:look", 0), read("a.p/n")];'), 'ok', undefined, { store: kept, before: was }),
+    six('a chain of calls along links: three programs in one run', main('return [call("b.mate:far", 20), attempt("c.next:put", 1).reason];'), 'ok', undefined, { store: kept, before: was }),
+    six('a link that waits does not serve (219)', main('return call("d.full:put", 1);'), 'fault', F.noLink),
+    six('one that is asked does not serve (219), and attempt() goes on by message', main('let r = attempt("e.new:put", 1); return [r, send("b.mate", 1, null)];'), 'ok'),
+    six('no link, no call (219)', main('return call("c.next:put", 1);'), 'fault', F.noLink),
+    six('what a callee that faults wrote and sent is undone', main('let r = attempt("b.mate:bad", 1); return [r, call("b.mate:put", 2)];'), 'ok', undefined, { store: kept, before: was }),
+    six('a program that runs is not entered again along a link (212)', main('return [call("b.mate:back", 1), attempt("b.mate:both", 1)];'), 'ok'),
+    six('a callee that never ends spends its caller\'s fuel', main('return attempt("b.mate:spin", 1);'), 'out of fuel', undefined, { fuel: 5000 }),
+    six('a reading entry reaches no entry that may write along a link (210)', 'view fn v(x) { return call("b.mate:put", 1); } fn main(x) { return 0; }', 'fault', F.readOnly, { entry: 'v' }),
+    six('a program of version 5 is not called (211)', main('return call("old", 1);'), 'fault', F.noProgram),
+    { id: 'version 5 does not call a program of version 6 (211)', source: main('return call("b.mate:look", 1);'), budget: v5({ programs: { 'b.mate': TABLE6['b.mate'] } }), expect: 'fault', reason: F.noProgram },
+    // who sends, and what is allowed
+    six('what a callee sends, asks and closes is its own: its name, its numbers', main('let a = send("b.mate", 1, null); let b = call("b.mate:tell", 5); return [a, b, call("b.mate:tell", 6), send("b.mate", 2, null)];'), 'ok', undefined, { sent: { last: 10, programs: { 'b.mate': { last: 30 } } } }),
+    six('a callee takes what the signer allowed it, and only that', main('return [call("b.mate:spend", 3), attempt("b.mate:spend", 3)];'), 'ok', undefined, { allowances: [{ program: 'b.mate', thing: 'gold', amount: 5 }] }),
+    six('a callee cannot send on what the signer allowed another (215)', main('return call("b.mate:pay", 3);'), 'fault', F.beyondAllowance, { allowances: [{ program: 'chain.till', thing: 'gold', amount: 5 }] }),
+    six('the program the signer called can', main('return send("chain.till", 1, {gold: 3});'), 'ok', undefined, { allowances: [{ program: 'chain.till', thing: 'gold', amount: 5 }] }),
+    // slots
+    six('a slot entry needs no link and writes its caller\'s slot, which later calls of the run see', main('return [call("f.box:put", 1), call("f.box:put", 2), call("f.box:see", 0)];'), 'ok', undefined, { store: boxes, before: boxesWere }),
+    six('inside a slot entry all but the caller\'s slot is the last block\'s', main('call("f.box:put", 1); return call("f.box:all", 0);'), 'ok', undefined, { store: boxes, before: boxesWere }),
+    six('it writes no other caller\'s slot (209)', main('return call("f.box:other", "c.next");'), 'fault', F.outsideReach),
+    six('it sends nothing (220)', main('return call("f.box:tells", 1);'), 'fault', F.slotOnly),
+    six('it calls nothing that may write (220)', main('return call("f.box:calls", 1);'), 'fault', F.slotOnly),
+    six('an entry of the same program that is no slot entry needs a link (219)', main('return call("f.box:own", 1);'), 'fault', F.noLink),
+    { ...six('the program itself sees slots as the last block left them', BOX6, 'ok', undefined, { store: boxes, before: boxesWere }), budget: v6({ name: 'f.box', entries: BOX_ENTRIES, store: boxes, before: boxesWere }), input: '7' },
+    { ...six('the program itself writes no slot (209)', BOX6, 'fault', F.outsideReach), budget: v6({ name: 'f.box', entries: { ...BOX_ENTRIES }, entry: 'own', caller: 'ann' }) },
+    { ...six('a participant has a slot too', BOX6, 'ok'), budget: v6({ name: 'f.box', entries: BOX_ENTRIES, entry: 'put' }), input: '7' },
+    { ...six('an entry that writes a slot and a key all callers share is no declaration (114)', BOX6, 'refused', F.reachInvalid), budget: v6({ name: 'f.box', entries: { put: { write: ['{self}/box/{slot}/*', '{self}/free'] } } }) },
+    { ...six('a place inside another (114)', BOX6, 'refused', F.reachInvalid), budget: v6({ name: 'f.box', entries: { put: { write: ['{self}/box/{slot}/*', '{self}/box/in/{slot}/*'] } } }) },
+    { ...six('{slot} is no placeholder of a program\'s reach (114)', BOX6, 'refused', F.reachInvalid), budget: v6({ name: 'f.box', reach: { write: ['{self}/box/{slot}/*'] } }) },
+    { id: 'version 5 has no {slot} (114)', source: BOX6, budget: v5({ name: 'f.box', entries: { put: SLOT6 } }), expect: 'refused', reason: F.reachInvalid },
+    // applying, and what fuel() says
+    six('a message applied calls along a link', 'entry fn take(x) { return call("b.mate:put", x); } fn main(x) { return 0; }', 'ok', undefined, { entry: 'take', deliver: [msg('1', 1, { from: 'c.next' }), msg('2', 2, { from: 'c.next' })] }),
+    six('fuel() tells the limit of the chain, not what a group had left', main('return fuel();'), 'ok', undefined, { fuel: 3000, shown: 10000 }),
+    { id: 'version 6 keeps the programs of version 5 (the same result and fuel, its own digest)', source: main('write("a.p/x", [1, 2]); return [self(), exists("a.p/x"), stamp(), sent(1), scan("a.", null, 5)];'), budget: v6({ store: kept }), expect: 'ok' },
+  ];
+}

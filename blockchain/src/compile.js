@@ -57,8 +57,13 @@ const BUILTINS_V5 = dict();
 for (const k in BUILTINS_V4) BUILTINS_V5[k] = BUILTINS_V4[k];
 BUILTINS_V5.self = [OP.SELF, 0]; BUILTINS_V5.exists = [OP.EXISTS, 1];
 BUILTINS_V5.send = [OP.SEND, 3]; BUILTINS_V5.sent = [OP.SENT, 1]; BUILTINS_V5.stamp = [OP.STAMP, 0];
-/** The built-ins that change the store or the signer's allowances, or send: none may be reached from a reading entry. */
+/** The built-ins of version 6: those of version 5, live links between programs and the block's number. */
+const BUILTINS_V6 = dict();
+for (const k in BUILTINS_V5) BUILTINS_V6[k] = BUILTINS_V5[k];
+BUILTINS_V6.link = [OP.LINK, 1]; BUILTINS_V6.unlink = [OP.UNLINK, 1]; BUILTINS_V6.linked = [OP.LINKED, 1]; BUILTINS_V6.height = [OP.HEIGHT, 0];
+/** The built-ins that change the store, the signer's allowances or a link, or send: none may be reached from a reading entry. */
 const WRITES = dict();
+WRITES[OP.LINK] = true; WRITES[OP.UNLINK] = true;
 WRITES[OP.WRITE] = true; WRITES[OP.DELETE] = true; WRITES[OP.CONSUME] = true; WRITES[OP.SEND] = true;
 
 // ---------------------------------------------------------------- tokens
@@ -782,7 +787,7 @@ function generate(fns, BUILTINS, version) {
     while (stack.length) {
       const f = stack[stack.length - 1];
       drop(stack);
-      if (writeLines[f]) throw new CompileError(VIEW_WRITES, "the reading entry '" + fns[i].name + "' reaches write, delete" + (version >= 5 ? ', consume or send' : ' or consume') + " (in '" + fns[f].name + "')", writeLines[f]);
+      if (writeLines[f]) throw new CompileError(VIEW_WRITES, "the reading entry '" + fns[i].name + "' reaches write, delete" + (version >= 6 ? ', consume, send, link or unlink' : version >= 5 ? ', consume or send' : ' or consume') + " (in '" + fns[f].name + "')", writeLines[f]);
       for (let k = 0; k < calls[f].length; k++) { const g = calls[f][k]; if (!seen[g]) { seen[g] = 1; add(stack, g); } }
     }
   }
@@ -828,6 +833,6 @@ const ENTRY_SHAPE = 111, VIEW_WRITES = 112; // codes.js REASON_V2
 export function compileSource(source, version = 1) {
   if (typeof source !== 'string') throw new CompileError(REASON.sourceNotText, 'the source is not text', 0);
   if (source.length > LIMITS.source) throw new CompileError(REASON.sourceTooLong, 'the source is longer than ' + LIMITS.source + ' characters', 0);
-  const B = version >= 5 ? BUILTINS_V5 : version >= 4 ? BUILTINS_V4 : version >= 3 ? BUILTINS_V3 : version >= 2 ? BUILTINS_V2 : BUILTINS;
+  const B = version >= 6 ? BUILTINS_V6 : version >= 5 ? BUILTINS_V5 : version >= 4 ? BUILTINS_V4 : version >= 3 ? BUILTINS_V3 : version >= 2 ? BUILTINS_V2 : BUILTINS;
   return generate(parse(tokenize(source), B, version), B, version);
 }

@@ -40,8 +40,9 @@ const ODD = {
   inbox: { entry: 'take', fuel: 200, queue: 3, sender: 2 },
 };
 
-export async function messagesScenario(crypto) {
-  const B = await messageBench(crypto);
+/** opts: messageBench's; { chain: 6 } plays it on a chain of version 6. */
+export async function messagesScenario(crypto, opts = {}) {
+  const B = await messageBench(crypto, opts);
   const P = (i) => B.p(i), pub = (i) => B.pub(i), a = B.a;
   const read = (k) => { const t = a.read(k); return t === undefined || t === null ? null : JSON.parse(t); };
   const free = async (i) => (await a.balance(pub(i))).free;

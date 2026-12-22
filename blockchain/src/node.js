@@ -88,6 +88,12 @@
 // and refused, checked as `rules` is (refused with why "messages"). Reads, on the state at the head:
 //   await node.messages(name)    what waits for the program: {count, first: [{block, carry, from, fuel, number, payer, value}]}
 //   await node.sent(name, n)     what became of its message n: {reason, state: waiting | applied | refused | lost}, or null
+// Live links and groups (chain version 6, links.js, groups.js): a block holds `links`, the record of the asks decided and of
+// the links closed, refused, begun and waiting, checked as `messages` is (why "links"); one that holds an order past its
+// group's budget is refused (why "group"). The author leaves such an order in its queue, and its signer's later ones with
+// it, for the next block. Reads, on the state at the head:
+//   await node.link(a, b)        the link of two programs: {state: none | asked | waits | stands, at?, from?, most?, used?}
+//   await node.links(name)       {asks: [{block, from, fuel, number}] waiting for it, group: [names], stands, waits: [names]}
 //
 // One thing at a time: submit, author, receive, view and saveSnapshot wait for one another (a
 // queue of the node), so none starts while another is between its awaits. A block goes into the
@@ -111,11 +117,13 @@ import {
 import { NoDraw, waitingFor, proposalOf, delegateOf, proposalsOf, seatsWaiting, seatEvents, JKEY } from './judge.js';
 import { blockStart, genesisWrites, activeFrom, actOf, ballotsFor, ballotOf, charterOf, everyOf, openOf } from './rules.js';
 import { balanceOf, supplyOf, amountsOf, cutsOf } from './faber.js';
-import { hostOf, admit, messagesRecord, waitingOf, fateOf } from './messages.js';
+import { hostOf, admit, messagesRecord, waitingOf, fateOf, settle } from './messages.js';
+import { linkOf, linksOfProgram } from './links.js';
+import { GROUPS } from './limits.js';
 
-/** What an order of a block is given of the block: its height, its draw (null: none) when it asks for it, the chain's params and the count of the active. */
-function drawContext(height, draw, params, active) {
-  return { height, params, active, uses: 0, seed() { if (draw === null) throw new NoDraw(); this.uses++; return draw; } };
+/** What an order of a block is given of the block: its height, its draw (null: none) when it asks for it, the chain's params, and what the block's start (rules.js) left: the count of the active and, on chain version 6, the groups' budgets. */
+function drawContext(height, draw, params, start) {
+  return { height, params, active: start === null ? 0 : start.active, meter: start === null ? null : start.meter, uses: 0, seed() { if (draw === null) throw new NoDraw(); this.uses++; return draw; } };
 }
 
 /** The author of every block is one fixed participant. */
@@ -146,6 +154,9 @@ export class Node {
   #head;
   #queue = []; // {order, hash}, first in first out
   #pending = new Map(); // signer -> orders of theirs in the queue
+  #held = new Map(); // chain version 6: hash of an order in the queue -> blocks this node, their author, held it back as the first of its group
+  #served = new Map(); // chain version 6: signer -> the block this node last took a call of theirs in (inTurns)
+  #crowded = false; // chain version 6: did the last block this node made hold back an order of a group with no budget left
   #verified = new Set(); // hashes of orders whose signature this node checked
   #loading = false;
   #turn = Promise.resolve(); // the node's queue of operations
@@ -251,6 +262,8 @@ export class Node {
   amounts() { return this.#inTurn(() => (this.#params.faber ? amountsOf(this.#state) : null)); }
   messages(program) { return this.#inTurn(() => waitingOf(this.#state, program)); }
   sent(program, n) { return this.#inTurn(() => fateOf(this.#state, program, n)); }
+  link(a, b) { return this.#inTurn(() => (this.#params.version >= 6 ? linkOf(this.#state, a, b) : null)); }
+  links(program) { return this.#inTurn(() => (this.#params.version >= 6 ? linksOfProgram(this.#state, program) : null)); }
   participation(pub) {
     return this.#inTurn(() => {
       const t = this.#seats.get(pub) || [0, 0, 0];
@@ -316,14 +329,27 @@ export class Node {
     try {
       // version 2: the chain's own work at the start of the block, before its orders
       const start = P.rules ? blockStart(state, this.#registry, P, height) : null;
-      const ctx = drawContext(height, draw, P, start === null ? 0 : start.active);
-      for (; taken < this.#queue.length; taken++) {
-        const q = this.#queue[taken], o = q.order;
+      const ctx = drawContext(height, draw, P, start);
+      // chain version 6: the signers with an order that waits for its group's next budget (their later orders wait with
+      // it), the groups with no more room, and what is known of the orders held
+      const waits = new Set(), full = new Map(), held = new Map(), line = this.#crowded ? this.#inTurns(height) : this.#queue;
+      for (; taken < line.length; taken++) {
+        const q = line[taken], o = q.order;
+        if (waits.has(o.signer)) { if (this.#held.has(q.hash)) held.set(q.hash, this.#held.get(q.hash)); continue; }
         const last = lastSeq(state, o.signer);
         if (o.seq !== last + 1) { gone.add(q.hash); dropped.push({ hash: q.hash, why: o.seq <= last ? 'replay' : 'gap' }); continue; }
         if (isViewCall(this.#registry, o)) { gone.add(q.hash); dropped.push({ hash: q.hash, why: 'view' }); continue; }
-        const uses = ctx.uses;
+        const uses = ctx.uses, group = start !== null && start.meter && o.kind === 'call' ? this.#laneOf(start.meter, o) : null, tries = full.get(group) || 0;
+        if (group !== null && tries >= GROUPS.tries) { waits.add(o.signer); continue; }
         const r = runOrder(state, this.#registry, o, ctx);
+        // chain version 6: its group's budget of the block is spent: it waits. The first order of a group that finds too
+        // little waits too, GROUPS.patience blocks for a budget the group's messages and rules did not touch; then it ends
+        const seen = this.#held.get(q.hash) || 0;
+        if (r.late || (r.cut && seen < GROUPS.patience)) {
+          if (r.undo) state.apply(r.undo);
+          waits.add(o.signer); full.set(group, tries + 1); held.set(q.hash, r.late ? seen : seen + 1);
+          continue;
+        }
         if (fuel + r.receipt.fuel > P.orderFuel) {
           ctx.uses = uses; // an order not taken drew nothing
           if (r.undo) state.apply(r.undo); // and made no starting amount
@@ -333,15 +359,19 @@ export class Node {
           break; // the next order would pass the block's fuel: it waits
         }
         state.apply(r.writes);
+        if (r.take) r.take();
         orders.push(o); receipts.push(r.receipt); gone.add(q.hash);
+        if (r.group !== undefined) this.#served.set(o.signer, height);
         events.push(...seatEvents(o, r));
         if (r.messages) start.mail.outbox.push(...r.messages);
         fuel += r.receipt.fuel;
       }
-      // version 5: the messages sent enter their receivers' queues, or are refused
-      const mail = P.version >= 5 ? messagesRecord(start.mail, admit(state, this.#registry, height, start.mail.outbox)) : undefined;
+      this.#held = held;
+      this.#crowded = waits.size > 0;
+      const { messages: mail, links } = this.#settle(height, start);
       b = { author: this.#signer.pub, fuel, height, orders, prev: this.#head.hash, receipts, state: state.digest() };
       if (mail !== undefined) b.messages = mail;
+      if (links !== undefined) b.links = links;
       if (ctx.uses > 0) b.draw = draw;
       if (start !== null && start.ran.length) b.rules = start.ran;
       h = blockHash(b);
@@ -359,6 +389,31 @@ export class Node {
     this.stats.authored++; this.stats.dropped += dropped.length;
     return { ok: true, text, height, hash: h, orders: orders.length, left: this.#queue.length, dropped, fuel };
   }
+
+  /**
+   * The end of a block, after its orders: version 5, the messages sent enter their receivers' queues or are refused;
+   * version 6, the links change too. The block's records of both, {messages, links} (undefined: nothing to say).
+   */
+  #settle(height, start) {
+    const V = this.#params.version;
+    if (V >= 6) return settle(this.#state, this.#registry, height, start.mail);
+    return V >= 5 ? { messages: messagesRecord(start.mail, admit(this.#state, this.#registry, height, start.mail.outbox)) } : {};
+  }
+
+  /**
+   * Chain version 6: the queue as the author takes it after a block that held an order back for want of its group's budget
+   * (otherwise it is first in, first out, as on every version). The first order of every signer comes before the second of any, and
+   * of the first ones those of who was served longest ago: a partner of a group that sends more than its budget holds
+   * takes the turns that are left, never its mates' first one. Each signer's orders keep their order.
+   */
+  #inTurns(height) {
+    const seen = new Map(), at = (q) => { const t = this.#served.get(q.order.signer); return t === undefined ? 0 : t; };
+    for (const [signer, h] of this.#served) if (h < height - GROUPS.patience) this.#served.delete(signer);
+    return this.#queue.map((q, i) => { const n = seen.get(q.order.signer) || 0; seen.set(q.order.signer, n + 1); return [n, n === 0 ? at(q) : 0, i, q]; })
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map((x) => x[3]);
+  }
+  /** The part of a group's budget an order spends from, by name: the author counts what did not fit of each apart. */
+  #laneOf(meter, o) { const g = meter.of(o.program); return g.id + '/' + meter.laneOf(g, o.signer); }
 
   /** The block into the storage (not while loading from it): before the head moves. */
   async #store(height, text) {
@@ -388,6 +443,7 @@ export class Node {
     if (b.fuel > P.orderFuel) return refuse('fuel', { text: 'more than the block\'s fuel', expected: P.orderFuel, got: b.fuel });
     if (b.rules !== undefined && !P.rules) return refuse('rules', { text: 'a block of chain version 1 runs no rules by themselves' });
     if (b.messages !== undefined && P.version < 5) return refuse('messages', { text: 'programs send messages on chain version 5 only' });
+    if (b.links !== undefined && P.version < 6) return refuse('links', { text: 'live links join programs from chain version 6 on' });
     const hashes = [];
     for (let i = 0; i < b.orders.length; i++) {
       const why = orderShape(b.orders[i], P.version, P.faber);
@@ -406,7 +462,7 @@ export class Node {
       if (start !== null && canon(start.ran.length ? start.ran : null) !== canon(b.rules === undefined ? null : b.rules)) {
         refused = refuse('rules', { text: 'the record of the rules that ran by themselves differs', expected: canon(b.rules === undefined ? [] : b.rules), got: canon(start.ran) });
       }
-      const ctx = drawContext(height, b.draw === undefined ? null : b.draw, P, start === null ? 0 : start.active);
+      const ctx = drawContext(height, b.draw === undefined ? null : b.draw, P, start);
       for (let i = 0; i < b.orders.length && refused === null; i++) {
         const o = b.orders[i], last = lastSeq(state, o.signer);
         if (o.seq !== last + 1) { refused = refuse('order', { index: i, text: o.seq <= last ? 'a replay' : 'a gap', expected: last + 1, got: o.seq }); break; }
@@ -417,18 +473,22 @@ export class Node {
           refused = refuse('draw', { index: i, text: 'order ' + i + ' draws and the block carries no draw' });
           break;
         }
+        if (r.late) { refused = refuse('group', { index: i, text: 'order ' + i + ' does not fit: ' + r.text }); break; }
         const want = b.receipts[i];
         for (const f of RECEIPT_FIELDS) if (r.receipt[f] !== want[f]) { refused = refuse('receipt', { index: i, field: f, expected: want[f], got: r.receipt[f], text: 'receipt ' + i + ' differs in ' + f }); break; }
         if (refused !== null) break;
         state.apply(r.writes);
+        if (r.take) r.take();
         events.push(...seatEvents(o, r));
         if (r.messages) start.mail.outbox.push(...r.messages);
         fuel += r.receipt.fuel;
       }
       if (refused === null && P.version >= 5) {
-        const mail = messagesRecord(start.mail, admit(state, this.#registry, height, start.mail.outbox));
-        const got = canon(mail === undefined ? null : mail), want = canon(b.messages === undefined ? null : b.messages);
-        if (got !== want) refused = refuse('messages', { text: 'the record of the block\'s messages differs', expected: want, got });
+        const ends = this.#settle(height, start);
+        for (const what of ['messages', 'links']) {
+          const got = canon(ends[what] === undefined ? null : ends[what]), want = canon(b[what] === undefined ? null : b[what]);
+          if (got !== want && refused === null) refused = refuse(what, { text: 'the record of the block\'s ' + what + ' differs', expected: want, got });
+        }
       }
       if (refused === null && fuel !== b.fuel) refused = refuse('fuel', { expected: b.fuel, got: fuel, text: 'the block\'s fuel is not the sum of its receipts' });
       if (refused === null && b.draw !== undefined && ctx.uses === 0) refused = refuse('draw', { text: 'the block carries a draw that no order made' });
@@ -455,7 +515,7 @@ export class Node {
     const f = this.#registry.find(program, id, 0, caller);
     if (f.reason !== undefined) return { ending: ENDING.refused, reason: f.reason, result: '', text: reasonText(f.reason) };
     if (!f.program.views.includes(entry)) return { ending: ENDING.refused, reason: REASON_V2.noEntry, result: '', text: 'not a reading entry of the program' };
-    return run(f.program, input, { ...hostOf(this.#state, this.#registry, f, caller, false, true), fuel: CHAIN.callFuel, memory: CHAIN.callMemory, signer: caller, caller, entry });
+    return run(f.program, input, { ...hostOf(this.#state, this.#registry, f, caller, false, true, this.#head.height), fuel: CHAIN.callFuel, memory: CHAIN.callMemory, signer: caller, caller, entry });
   }
 
   // ---------------------------------------------------------------- saving and loading

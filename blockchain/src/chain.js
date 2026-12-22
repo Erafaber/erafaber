@@ -109,14 +109,30 @@
 //   a block  first the chain's own work, then the waiting messages (at most messageFuel), then the rules that run by
 //            themselves, then the orders, then the messages sent enter their queues or are refused. `messages`, present
 //            when there is something to say: {lost, refused, runs} (messages.js), which every node checks as `rules`
+//
+// LIVE LINKS, GROUPS AND SLOTS: chain version 6 (row 9b). It is version 5 with:
+//   the genesis {author, blockFuel, chain: 6, charter, day, era: 6, groupFuel, messageFuel, name, programFuel, ruleFuel,
+//            ruleShare, seeds}: the budget each program brings to its group and the ceiling of a group's (groups.js);
+//            every program of Era version 6 alone (306)
+//   install, propose  may carry links? too (declare.js): the entry that decides who may link
+//   unlink   {kind: "unlink", signer, seq, name, with, sig}   closes the link of the signer's own program `name` with "<owner>.<name>"
+//   a run    is given what its program's group has left of its budget; a call that may write, of a program a link that
+//            stands joins it with, runs live in the same run; a slot entry (reach.js {slot}) needs no link
+//   a block  first the chain's own work, then the asks decided and the messages applied, a group at a time (messages.js
+//            startMeeting), then the rules, then the orders; at its end the messages enter their queues and the links
+//            change (links.js). `links`, present when there is something to say: {answers, closed, refused, stand, wait},
+//            which every node checks. A block that holds an order past its group's budget is refused
 
 import { run, digestOf2, LIMITS_V2, ENDING, REASON_TEXT_V2 } from './box.js';
 import { canon, parseCanon, hasFields, isRecord } from './canon.js';
 import { hash, isParticipant, isHash, isSignature } from './crypto.js';
 import { Registry, KEY, CHAIN_REASON, CHAIN_REASON_TEXT, HIDDEN, installFuel, parseName, seedsShape, isLocalName, erasOf } from './registry.js';
-import { JUDGE, RULES, REVIEW, UPGRADE, MESSAGES } from './limits.js';
-import { declareShape } from './declare.js';
-import { hostOf, collect, costOf, isMessagesRecord } from './messages.js';
+import { JUDGE, RULES, REVIEW, UPGRADE, MESSAGES, GROUPS } from './limits.js';
+import { declareShape, besideFields } from './declare.js';
+import { hostOf, collect, costOf, costOf6, isMessagesRecord } from './messages.js';
+import { isLinksRecord, linkState } from './links.js';
+import { Meter } from './groups.js';
+import { PRICES_V6 } from './prices.js';
 import { changeShape } from './upgrade.js';
 import { JUDGE_FUEL, enrol, delegate, revoke, propose, vote, replace, deposit, withdraw, delegateOf } from './judge.js';
 import { proposeAll, ballot, activityWrites, activeAt, actOf, isRuleRecord } from './rules.js';
@@ -125,12 +141,13 @@ import { review, cancel, voteAny } from './review.js';
 
 /** The fixed constants of the chain. A change of any of them is a new version of the chain. */
 export const CHAIN = Object.freeze({
-  version: 5, // the newest version; a genesis names the one its chain runs (versions)
-  versions: Object.freeze([1, 2, 3, 4, 5]),
+  version: 6, // the newest version; a genesis names the one its chain runs (versions)
+  versions: Object.freeze([1, 2, 3, 4, 5, 6]),
   era: 2, // the language version a genesis of chain version 1 or 2 names
   era3: 3, // and one of version 3 (version 2 with Era version 3: the path search built into the box; registry.js erasOf)
   era4: 4, // and one of version 4 (version 2 with Era versions 3 and 4: fuel(), the decimals, the long-key price)
   era5: 5, // and one of version 5 (version 4 with Era version 5 alone: programs that meet by reading and by message)
+  era6: 6, // and one of version 6 (version 5 with Era version 6 alone: live links, groups with a budget, slots)
   blockFuel: 20000000, // the fuel of one block: two calls at the call's limit, about 0.3 to 0.6 s of ordinary work
   orderFuel: 1000, // every order: its signature, its sequence, its receipt
   orderShift: 2, // and its canonical text, a unit for 4 characters (read, hashed, checked, kept): so a block's size is bounded by its fuel
@@ -174,7 +191,7 @@ export const reasonText = (r) => CHAIN_REASON_TEXT[r] || REASON_TEXT_V2[r] || ''
  * with the seed FABER (faber.js: the currency), which grants nothing (opts.grants is refused). Version 5: messageFuel
  * too, the fuel of a block for messages (MESSAGES.fuel by default), and by default a blockFuel that holds it besides.
  */
-export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.day, charter = null, grants = null, messageFuel = MESSAGES.fuel, ruleFuel = RULES.fuel, blockFuel = chain >= 5 ? CHAIN.blockFuel - RULES.fuel + ruleFuel + messageFuel : CHAIN.blockFuel, ruleShare = RULES.share } = {}) {
+export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.day, charter = null, grants = null, messageFuel = MESSAGES.fuel, ruleFuel = RULES.fuel, blockFuel = chain >= 5 ? CHAIN.blockFuel - RULES.fuel + ruleFuel + messageFuel : CHAIN.blockFuel, ruleShare = RULES.share, programFuel = GROUPS.own, groupFuel = GROUPS.fuel } = {}) {
   const why = seedsShape(seeds, erasOf(chain));
   if (why) throw new Error('the genesis: ' + why);
   if (grants !== null) throw new Error('the genesis: a genesis grants nothing: proposals are free while the World is young');
@@ -189,19 +206,21 @@ export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.d
   // the fuel of a block, of the rules that run at every block and of each one (delivery 7: what the game needs) are
   // written only when one of them is not the chain's constant, so every genesis made before keeps its text and hash
   if (chain < 5 && messageFuel !== MESSAGES.fuel) throw new Error('the genesis: the fuel for messages is a parameter of chain version 5');
-  const fuel = chain >= 5 ? { messageFuel, ruleFuel, ruleShare } : fuelGiven ? { ruleFuel, ruleShare } : {};
+  if (chain < 6 && (programFuel !== GROUPS.own || groupFuel !== GROUPS.fuel)) throw new Error('the genesis: the budgets of a program and of a group are parameters of chain version 6');
+  const fuel = chain >= 6 ? { groupFuel, messageFuel, programFuel, ruleFuel, ruleShare } : chain >= 5 ? { messageFuel, ruleFuel, ruleShare } : fuelGiven ? { ruleFuel, ruleShare } : {};
   const g = Object.freeze({ author, blockFuel, chain, charter, day, era: eraOf(chain), name, ...fuel, seeds: Object.freeze([...seeds]) });
   const bad = genesisShape(g);
   if (bad) throw new Error('the genesis: ' + bad);
   return g;
 }
 /** The language version the genesis of a chain of `version` names (version 3: Era version 3, the path search). */
-const eraOf = (version) => (version >= 5 ? CHAIN.era5 : version >= 4 ? CHAIN.era4 : version >= 3 ? CHAIN.era3 : CHAIN.era);
+const eraOf = (version) => (version >= 6 ? CHAIN.era6 : version >= 5 ? CHAIN.era5 : version >= 4 ? CHAIN.era4 : version >= 3 ? CHAIN.era3 : CHAIN.era);
 /** Is g a genesis this version of the chain runs? '' when it is, else why not. */
 export function genesisShape(g) {
-  const v5 = isRecord(g) && g.chain === 5, v2 = isRecord(g) && (g.chain === 2 || g.chain === 3 || g.chain === 4 || v5);
+  const v6 = isRecord(g) && g.chain === 6, v5 = v6 || (isRecord(g) && g.chain === 5), v2 = isRecord(g) && (g.chain === 2 || g.chain === 3 || g.chain === 4 || v5);
   const fields = v2 ? ['author', 'blockFuel', 'chain', 'charter', 'day', 'era', 'name', 'seeds'] : ['author', 'blockFuel', 'chain', 'era', 'name', 'seeds'];
   if (v5) fields.push('messageFuel', 'ruleFuel', 'ruleShare');
+  if (v6) fields.push('groupFuel', 'programFuel');
   if (!isRecord(g) || !hasFields(g, fields, v2 && !v5 ? ['ruleFuel', 'ruleShare'] : [])) return 'a genesis has ' + fields.join(', ');
   if (!CHAIN.versions.includes(g.chain) || g.era !== eraOf(g.chain) || (!v2 && g.blockFuel !== CHAIN.blockFuel) || !isParticipant(g.author) || typeof g.name !== 'string') return 'a genesis of another version of the chain';
   if (v2) {
@@ -219,7 +238,9 @@ export const MAX_BLOCK_FUEL = 2147483647;
  * fits a block: maxOrderFuel) to MAX_BLOCK_FUEL; ruleFuel and ruleShare both present or both absent (absent: RULES.fuel
  * and RULES.share); a rule's share at most a run's budget (the box's limit, LIMITS_V2.fuel), the rules' fuel room for
  * RULES.every shares and below the block's, the block's orders keeping at least CHAIN.blockFuel - RULES.fuel. Version 5
- * names all three and messageFuel: room for the longest message at the most an inbox may ask (messages.js costOf).
+ * names all three and messageFuel: room for the longest message at the most an inbox may ask (messages.js costOf). Version
+ * 6 names besides programFuel, what each program brings to its group's budget of a block, and groupFuel, that budget's
+ * ceiling (groups.js).
  */
 function fuelShape(g) {
   const whole = (x, lo, hi) => typeof x === 'number' && x % 1 === 0 && x >= lo && x <= hi;
@@ -228,7 +249,12 @@ function fuelShape(g) {
   if (g.chain >= 5) {
     if (!whole(g.ruleShare, 1, LIMITS_V2.fuel)) return 'a genesis\'s ruleShare is a whole number from 1 to ' + LIMITS_V2.fuel + ' (the budget of a run)';
     if (!whole(g.ruleFuel, g.ruleShare * RULES.every, g.blockFuel)) return 'a genesis\'s ruleFuel holds ' + RULES.every + ' shares';
-    const one = costOf(MESSAGES.most, MESSAGES.record);
+    const one = (g.chain >= 6 ? costOf6 : costOf)(MESSAGES.most, MESSAGES.record);
+    if (g.chain >= 6) {
+      const least1 = GROUPS.mail * (PRICES_V6.call + MESSAGES.most);
+      if (!whole(g.programFuel, least1, LIMITS_V2.fuel)) return 'a genesis\'s programFuel is a whole number from ' + least1 + ' (half of it applies the largest message an inbox may ask for) to ' + LIMITS_V2.fuel;
+      if (!whole(g.groupFuel, g.programFuel, LIMITS_V2.fuel)) return 'a genesis\'s groupFuel is a whole number from its programFuel to ' + LIMITS_V2.fuel + ' (the budget of a run)';
+    }
     if (!whole(g.messageFuel, one, g.blockFuel)) return 'a genesis\'s messageFuel is a whole number from ' + one + ' (one message, the longest, at the most an inbox may ask)';
     return g.blockFuel - g.ruleFuel - g.messageFuel >= least ? '' : 'a genesis\'s ruleFuel and messageFuel leave a block\'s orders at least ' + least;
   }
@@ -250,6 +276,7 @@ export const genesisHash = (g) => hash(GENESIS_HEAD + canon(g));
 export function chainParams(g) {
   const v2 = g.chain >= 2, day = v2 ? g.day : JUDGE.day;
   const more = g.chain >= 5 ? { messageFuel: g.messageFuel } : {}; // of a block, for applying messages
+  if (g.chain >= 6) { more.programFuel = g.programFuel; more.groupFuel = g.groupFuel; } // what a program brings to its group's budget; the ceiling of that
   return Object.freeze({
     ...more,
     version: g.chain, rules: v2, day, window: RULES.activeDays * day, vote: RULES.voteDays * day, delay: RULES.delayDays * day,
@@ -362,7 +389,7 @@ function allShape(o, faber, version) {
     if (!isText(o.name) || typeof o.era !== 'number' || !isText(o.source)) return 'a proposal\'s name and source are strings, its era an integer';
     if (o.reach !== undefined && !isReach(o.reach)) return 'a reach is {read: [...], write: [...]} of strings';
     if (o.every !== undefined && o.every !== true) return 'every is true, or absent (the rule runs when it is called)';
-    const why = changeShape(o, version >= 5);
+    const why = changeShape(o, version);
     if (why) return why;
     return o.depends === undefined ? '' : dependsShape(o.depends);
   }
@@ -381,9 +408,11 @@ function allShape(o, faber, version) {
  */
 export function orderShape(o, version = 1, faber = false) {
   if (!isRecord(o)) return 'an order is a record';
-  // chain version 5: a declaration may hold the reach of its entries and its inbox (declare.js); the rest is as before
-  if (version >= 5 && (o.entries !== undefined || o.inbox !== undefined) && (o.kind === 'install' || (o.kind === 'propose' && (o.size === undefined || o.size === 'rule')))) {
-    const { entries, inbox, ...rest } = o;
+  // chain version 5: a declaration may hold the reach of its entries and its inbox, on version 6 its rule for links too
+  // (declare.js); the rest is as before
+  if (version >= 5 && besideFields(version).some((k) => o[k] !== undefined) && (o.kind === 'install' || (o.kind === 'propose' && (o.size === undefined || o.size === 'rule')))) {
+    const rest = { ...o };
+    for (const k of besideFields(version)) delete rest[k];
     return declareShape(o) || orderShape(rest, version, faber);
   }
   const signed = () => (isParticipant(o.signer) ? isSeq(o.seq) ? isSignature(o.sig) ? '' : 'the signature is 128 hex digits' : 'the sequence number is a whole number from 1' : 'the signer is a public key (64 hex digits, canonical, not of small order)');
@@ -405,6 +434,10 @@ export function orderShape(o, version = 1, faber = false) {
   }
   if (faber && o.kind === 'cancel') {
     if (!hasFields(o, ['kind', 'signer', 'seq', 'proposal', 'sig']) || !isSeq(o.proposal)) return 'a cancel order has kind, signer, seq, proposal (a whole number from 1) and sig';
+    return signed();
+  }
+  if (version >= 6 && o.kind === 'unlink') {
+    if (!hasFields(o, ['kind', 'signer', 'seq', 'name', 'with', 'sig']) || !isText(o.name) || parseName(o.with) === null) return 'an unlink order has kind, signer, seq, name (the signer\'s own program), with ("<owner>.<name>") and sig';
     return signed();
   }
   if (o.kind === 'install') {
@@ -429,7 +462,7 @@ export function orderShape(o, version = 1, faber = false) {
   } else if (o.kind === 'propose') {
     if (!hasFields(o, ['kind', 'signer', 'seq', 'name', 'era', 'source', 'sig'], faber ? ['reach', 'numbers', 'depends', 'change', 'cases'] : ['reach', 'numbers', 'depends'])) return 'a proposal has kind, signer, seq, name, era, source, sig and perhaps reach, numbers and depends' + (faber ? ', or change and cases' : '');
     if (!isText(o.name) || typeof o.era !== 'number' || !isText(o.source)) return 'a proposal\'s name and source are strings, its era an integer';
-    { const why = changeShape(o, version >= 5); if (why) return why; }
+    { const why = changeShape(o, version); if (why) return why; }
     if (o.reach !== undefined && !(isRecord(o.reach) && hasFields(o.reach, [], ['read', 'write']) && (o.reach.read === undefined || isStringList(o.reach.read)) && (o.reach.write === undefined || isStringList(o.reach.write)))) return 'a reach is {read: [...], write: [...]} of strings';
     if (o.numbers !== undefined) { const why = numbersShape(o.numbers, true); if (why) return why; }
     if (o.depends !== undefined) {
@@ -453,7 +486,7 @@ export function orderShape(o, version = 1, faber = false) {
     if (o.for !== undefined && (!isParticipant(o.for) || o.for === o.signer)) return 'for names the validator a delegated key votes for';
   } else if (o.kind === 'replace') {
     if (!hasFields(o, ['kind', 'signer', 'seq', 'proposal', 'sig']) || !isSeq(o.proposal)) return 'a replace order has kind, signer, seq, proposal (a whole number from 1) and sig';
-  } else return 'the kinds of order are install, call, retire, enrol, delegate, revoke, propose, vote and replace' + (version >= 2 ? ', and ballot' : '') + (faber ? ', deposit, withdraw, review and cancel' : '');
+  } else return 'the kinds of order are install, call, retire, enrol, delegate, revoke, propose, vote and replace' + (version >= 2 ? ', and ballot' : '') + (version >= 6 ? ', unlink' : '') + (faber ? ', deposit, withdraw, review and cancel' : '');
   if (!isParticipant(o.signer)) return 'the signer is a public key (64 hex digits, canonical, not of small order)';
   if (!isSeq(o.seq)) return 'the sequence number is a whole number from 1';
   if (!isSignature(o.sig)) return 'the signature is 128 hex digits';
@@ -520,6 +553,9 @@ const JUDGED = Object.freeze({
  * On a chain with $FABER the starting amount of a key's first order is applied to the state here, before
  * the order runs; `undo` (then present) gives the writes that take it back, for an author that does not
  * take the order into its block after all.
+ * On chain version 6 a call is given what its group has left (ctx.meter: the block's Meter, groups.js; `take`, when present,
+ * is called by who takes the order into the block: it charges the group); `late`: the group has no room for it in this
+ * block, which cannot hold it; `cut`: it ended for want of what others spent before it.
  */
 export function runOrder(state, registry, o, ctx = null) {
   const P = (ctx && ctx.params) || V1_PARAMS;
@@ -533,7 +569,7 @@ export function runOrder(state, registry, o, ctx = null) {
   // every order counts for its participant's activity but one the signer may not sign at all (312: a
   // delegated key's other orders, or a vote for someone whose key it is not): it counts for no one, so
   // a withdrawn vote-only key that still sends votes never becomes active (and can be delegated again)
-  if (P.rules && r.receipt.reason !== CHAIN_REASON.votesOnly) r.writes.push(...activityWrites(state, o, ctx.height, P.window));
+  if (P.rules && r.late !== true && r.receipt.reason !== CHAIN_REASON.votesOnly) r.writes.push(...activityWrites(state, o, ctx.height, P.window));
   return r;
 }
 
@@ -563,17 +599,48 @@ function runOne(state, registry, o, ctx) {
     const receipt = { digest: digestOf2(r.ending, r.reason, 0, r.result, r.writes), ending: r.ending, fuel: base, reason: r.reason };
     return { receipt, writes: [...r.writes, seqWrite], result: r.result, text: reasonText(r.reason) };
   }
+  if (o.kind === 'unlink') return unlinkOrder(state, registry, o, base, seqWrite);
   // acting: a version that came in as a change of the view alone runs, in an order, as the code it changed the view of (registry.find)
   const f = registry.find(o.program, o.id, 0, o.signer, true);
+  // chain version 6: what its group has left, in its lane, and the limit it is told, the same for every order (groups.js)
+  const P = (ctx && ctx.params) || V1_PARAMS, meter = !registry.linked || f.reason !== undefined ? null : ctx.meter || new Meter(state, P);
+  const told = meter === null ? CHAIN.callFuel : Math.min(CHAIN.callFuel, P.groupFuel);
+  const g = meter === null ? null : meter.of(f.as), lane = g === null ? null : meter.laneOf(g, o.signer), fuel = g === null ? told : Math.min(told, meter.room(g, lane));
+  const host = f.reason !== undefined ? null : hostOf(state, registry, f, o.signer, true, false, ctx === null ? 0 : ctx.height);
+  if (g !== null) host.shown = told;
   const r = f.reason !== undefined ? refusedRun(f.reason) : run(f.program, o.input, {
-    ...hostOf(state, registry, f, o.signer, true), fuel: CHAIN.callFuel, memory: CHAIN.callMemory,
+    ...host, fuel, memory: CHAIN.callMemory,
     signer: o.signer, caller: o.signer, entry: o.entry === undefined ? 'main' : o.entry, allowances: o.allow,
   });
   const receipt = { digest: r.digest, ending: r.ending, fuel: base + r.fuel, reason: r.reason };
+  let cut = false;
+  if (g !== null) {
+    // cut: it ended for want of fuel with less than its group's whole budget of a block. After another order of the group
+    // it is no order of this block (late: it waits for the next); as the first it may end so, since nothing says that a
+    // later block will have more, but an author waits for one (node.js)
+    cut = r.ending === ENDING.outOfFuel && fuel < Math.min(told, meter.whole(g, lane));
+    if (cut && g.orders > 0) return { late: true, receipt, writes: [], result: '', text: 'the group ' + g.id + ' has spent its budget of the block' };
+  }
+  const spend = () => { if (g !== null) { meter.spend(g, lane, r.fuel); g.orders++; } };
   const out = { receipt, writes: r.ending === ENDING.ok ? [...r.writes, seqWrite] : [seqWrite], result: r.result || '', text: r.text || reasonText(r.reason) };
   // chain version 5: what it sent, which the block keeps when it takes the order (messages.js)
   const sent = collect(f.as, r);
   if (sent.messages.length) { out.writes.push(...sent.writes); out.messages = sent.messages; }
+  if (g !== null) { out.group = g.id; out.take = spend; if (cut) out.cut = true; }
+  return out;
+}
+
+/**
+ * The order unlink (chain version 6): the owner of a program closes its link with another, or takes back its ask, from the
+ * next block on. It runs no program and takes nothing of a group's budget: a partner that spends all of it does not
+ * keep its group.
+ */
+function unlinkOrder(state, registry, o, base, seqWrite) {
+  const full = o.signer + '.' + o.name, was = registry.last.state;
+  const reason = !isLocalName(o.name) ? CHAIN_REASON.badName : registry.name(o.signer, o.name) === null ? CHAIN_REASON.noName : linkState(was, full, o.with) === 'none' ? CHAIN_REASON.nothingToClose : 0;
+  const ending = reason === 0 ? ENDING.ok : ENDING.refused, result = reason === 0 ? canon({ name: full, with: o.with }) : '', fuel = PRICES_V6.unlink;
+  const out = { receipt: { digest: digestOf2(ending, reason, fuel, result, []), ending, fuel: base + fuel, reason }, writes: [seqWrite], result, text: reasonText(reason) };
+  if (reason === 0) out.messages = [{ from: full, kind: 'close', number: 0, to: o.with }];
   return out;
 }
 
@@ -586,6 +653,7 @@ const unsignedBlock = (b) => {
   if (b.draw !== undefined) u.draw = b.draw;
   if (b.rules !== undefined) u.rules = b.rules; // version 2: the rules that ran by themselves at its start
   if (b.messages !== undefined) u.messages = b.messages; // version 5: the messages applied, lost and refused (messages.js)
+  if (b.links !== undefined) u.links = b.links; // version 6: the asks decided, the links closed, refused, begun and waiting (links.js)
   return u;
 };
 /** The hash of a block: SHA-256 of its canonical text without the signature. */
@@ -600,7 +668,8 @@ export function readBlock(text) {
   if (typeof text !== 'string') return { bad: 'a block is a text' };
   const b = parseCanon(text);
   if (b === null) return { bad: 'not the canonical text of a block' };
-  if (!hasFields(b, BLOCK_FIELDS, ['draw', 'messages', 'rules'])) return { bad: 'a block has ' + BLOCK_FIELDS.join(', ') + ' and perhaps draw, messages and rules' };
+  if (!hasFields(b, BLOCK_FIELDS, ['draw', 'links', 'messages', 'rules'])) return { bad: 'a block has ' + BLOCK_FIELDS.join(', ') + ' and perhaps draw, links, messages and rules' };
+  if (b.links !== undefined && !isLinksRecord(b.links)) return { bad: 'links is {answers, closed, refused, stand, wait}: what became of the block\'s links' };
   if (b.messages !== undefined && !isMessagesRecord(b.messages)) return { bad: 'messages is {lost, refused, runs}: what became of the block\'s messages' };
   if (b.rules !== undefined && !(Array.isArray(b.rules) && b.rules.length >= 1 && b.rules.length <= RULES.every && b.rules.every((x) => isRuleRecord(x) && isHash(x.digest)))) return { bad: 'rules is a list of 1 to ' + RULES.every + ' {name, ending, reason, fuel, digest}' };
   if (!isSeq(b.height) || !isHash(b.prev) || !isParticipant(b.author) || !isHash(b.state) || !isSignature(b.sig) || (b.draw !== undefined && !isSignature(b.draw))) return { bad: 'height, prev, author, state, sig or draw is not of its shape' };

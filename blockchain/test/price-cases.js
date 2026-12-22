@@ -376,3 +376,45 @@ export const WORST_V5 = [
   v5case({ of: 'XCALL', id: 'a pure call of another program, again and again', source: loop('x = call("k:v", 1);', 'let x = 0;'), options: () => ({ programs: taker() }) }),
   v5case({ of: 'XTRY', id: 'attempt of a call that may write, refused (219), again and again', source: loop('x = attempt("k:e", 1);', 'let x = 0;'), options: () => ({ programs: taker() }) }),
 ];
+
+// ---------------------------------------------------------------- Era version 6: live links, slots, the block's number
+//
+// Each case is the program "a.p" with a link that stands with "k" and one that waits with LONG_NAME. What the chain does
+// with an ask, a link and a group outside the box is measured on a chain by links-price.test.js.
+
+const v6case = ({ options = () => ({}), ...c }) => ({ version: 6, ...c, options: () => ({ name: V5_NAME, reach: V5_REACH, links: { 'a.p k': 'stands', ['a.p ' + LONG_NAME]: 'waits' }, ...options() }) });
+const MATE6 = 'view fn v(x) { return x; } entry fn e(x) { return x; } entry fn w(x) { write("k/x", 1); return x; } entry fn s(x) { return send("k", 1, null); } entry fn bad(x) { write("k/x", 1); fail("no"); } entry fn put(x) { return x; } entry fn putw(x) { write(join(["k/b/", caller(), "/x"], ""), 1); return x; } fn main(x) { return 0; }';
+const mates = (extra = {}) => { const e = { era: 6, reach: V5_REACH, inbox: FREE_INBOX, source: MATE6, ...extra }; return { k: e, [LONG_NAME]: e }; };
+const places = (n) => { const out = []; for (let i = 0; i < n; i++) out.push('{self}/' + (i === 0 ? 'b' : rep(String(i), 200)) + '/{slot}/*'); return out; };
+const slotted = (n) => ({ entries: { put: { write: places(n) }, putw: { write: ['{self}/b/{slot}/*'] } } });
+const v6programs = (extra) => () => ({ programs: mates(extra) });
+/** The program's own keys with four places of slots among them, live and as the last block left them. */
+const fourPlaces = () => {
+  const store = {}, before = {};
+  for (let i = 0; i < 400; i++) for (const p of ['b/', 'c', 'd/', 'e', 'f/', 'g']) { store['a.p/' + p + (10000 + i)] = '1'; before['a.p/' + p + (10000 + i)] = '0'; }
+  return { store, before, entries: { put: { write: ['{self}/b/{slot}/*', '{self}/d/{slot}/*', '{self}/f/{slot}/*', '{self}/h/{slot}/*'] } } };
+};
+const PUT6 = 'entry fn put(x) { return 0; } ';
+export const WORST_V6 = [
+  v6case({ of: 'HEIGHT', id: 'height() again and again', source: loop('x = height();', 'let x = 0;') }),
+  v6case({ of: 'LINKED', id: 'linked() of a short name', source: loop('x = linked("k");', 'let x = 0;') }),
+  v6case({ of: 'LINKED', id: 'linked() of a name of 64 characters that no program has', source: loop(`x = linked("b.${rep('z', 62)}");`, 'let x = 0;') }),
+  v6case({ of: 'LINK', id: 'link() with a program that asks nothing to decide', source: loop('link("k");'), options: v6programs({ links: { fuel: 0 } }) }),
+  v6case({ of: 'LINK', id: 'link() with a name that no program has', source: loop('link("nobody");') }),
+  v6case({ of: 'UNLINK', id: 'unlink() again and again', source: loop('unlink("k");') }),
+  v6case({ of: 'UNLINK', id: 'unlink() of a long name', source: loop(`unlink("${LONG_NAME}");`) }),
+  v6case({ of: 'SEND', id: 'send of a small value to a program that asks nothing to take it (version 6)', source: loop('send("k", 1, null);'), options: v6programs() }),
+  v6case({ of: 'SEND', id: 'send that carries 16 things of names of 64 characters (version 6)', source: loop('send("k", 1, c);', `let c = {}; for i in range(1000, 1016) { c[join(["${rep('t', 60)}", i], "")] = 1; }`),
+    options: () => ({ programs: mates(), allowances: manyThings(16).map((a) => ({ ...a, thing: rep('t', 60) + a.thing.slice(1) })) }) }),
+  v6case({ of: 'XCALL', id: 'a writing call along a link, its callee doing nothing', source: loop('x = call("k:e", 1);', 'let x = 0;'), options: v6programs() }),
+  v6case({ of: 'XCALL', id: 'a writing call along a link, its callee writing a key', source: loop('x = call("k:w", 1);', 'let x = 0;'), options: v6programs() }),
+  v6case({ of: 'XCALL', id: 'a writing call along a link, its callee sending', source: loop('x = call("k:s", 1);', 'let x = 0;'), options: v6programs() }),
+  v6case({ of: 'XTRY', id: 'attempt along a link, what the callee wrote undone', source: loop('x = attempt("k:bad", 1);', 'let x = 0;'), options: v6programs() }),
+  v6case({ of: 'XTRY', id: 'attempt along a link that waits, refused (219)', source: loop(`x = attempt("${LONG_NAME}:e", 1);`, 'let x = 0;'), options: v6programs() }),
+  v6case({ of: 'XCALL', id: 'a slot entry that does nothing, of a program with one place', source: loop('x = call("k:put", 1);', 'let x = 0;'), options: v6programs(slotted(1)) }),
+  v6case({ of: 'XCALL', id: 'a slot entry of a program with four places of long names', source: loop('x = call("k:put", 1);', 'let x = 0;'), options: v6programs(slotted(4)) }),
+  v6case({ of: 'XCALL', id: 'a slot entry that writes its caller\'s slot', source: loop('x = call("k:putw", 1);', 'let x = 0;'), options: v6programs(slotted(1)) }),
+  v6case({ of: 'SCAN', id: 'scan across four places of slots, one key a time', source: PUT6 + loop('a = scan("a.p/", "a.p/g10398", 1); a = scan("a.p/", "a.p/b/10399", 1);', 'let a = 0;'), options: fourPlaces }),
+  v6case({ of: 'SCAN', id: 'scan across four places of slots, 2,400 keys a time', source: PUT6 + loop('a = scan("a.p/", null, 3000);', 'let a = 0;'), options: fourPlaces }),
+  v6case({ of: 'WRITE', id: 'a write beside four places of slots of long names', source: PUT6 + loop('write("a.p/x", 1);'), options: () => ({ entries: { put: { write: places(4) } } }) }),
+];

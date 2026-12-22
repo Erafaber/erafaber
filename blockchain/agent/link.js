@@ -29,7 +29,7 @@ export class MemoryChain {
    * A chain whose blocks `author` (a signer) makes: makeGenesis(name, author.pub, seeds, {chain, day,
    * charter}); chain version 2 by default (a rule of all), its charter blockchain/CHARTER.md, its day
    * RULES.day; chain: 1 for a chain of deliveries 3 and 4. chain: 5 for one whose programs meet by reading and by
-   * message. faber: true gives it $FABER (that version's seed first, src/faber.js faberSeed), which grants nothing:
+   * message, chain: 6 for one with live links, groups and slots besides. faber: true gives it $FABER (that version's seed first, src/faber.js faberSeed), which grants nothing:
    * its first proposals are free while the World is young.
    */
   static async create({ name = 'erafaber-agent-chain', author, seeds = [], crypto, chain = 2, day, charter, faber = false } = {}) {

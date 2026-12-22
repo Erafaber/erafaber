@@ -7,12 +7,12 @@ import assert from 'node:assert/strict';
 import { PRICE_FACTOR, PRICES, PRICES_V2 } from '../src/box.js';
 import { OP } from '../src/opcodes.js';
 import { priceTest, samplesOf } from './price-measure.js';
-import { WORST, WORST_V2, WORST_V3, WORST_V4, WORST_V5, REPRICED_IN_V4 } from './price-cases.js';
-import { PRICES_V3, PRICES_V4, PRICES_V5, lookupFuel, lookupFuel4, bits } from '../src/prices.js';
+import { WORST, WORST_V2, WORST_V3, WORST_V4, WORST_V5, WORST_V6, REPRICED_IN_V4 } from './price-cases.js';
+import { PRICES_V3, PRICES_V4, PRICES_V5, PRICES_V6, lookupFuel, lookupFuel4, bits } from '../src/prices.js';
 import { programFiles } from './build-vectors.mjs';
 
 test('every instruction and built-in has a worst case in the price test', () => {
-  const named = new Set([...WORST, ...WORST_V2, ...WORST_V3, ...WORST_V4, ...WORST_V5].flatMap((c) => c.of.replace(/\(K\)/g, '').split(/\s+/)));
+  const named = new Set([...WORST, ...WORST_V2, ...WORST_V3, ...WORST_V4, ...WORST_V5, ...WORST_V6].flatMap((c) => c.of.replace(/\(K\)/g, '').split(/\s+/)));
   // version 4 keeps every price of version 3 but the fixed part of a key compared, and adds fuel(), the decimals and one
   // formula: a key's characters beyond the first 32 count four times when it is looked up in a record
   assert.equal(PRICES_V4.version, 4);
@@ -32,6 +32,11 @@ test('every instruction and built-in has a worst case in the price test', () => 
   assert.equal(PRICES_V5.version, 5);
   for (const k of Object.keys(PRICES_V4)) if (k !== 'version') assert.equal(PRICES_V5[k], PRICES_V4[k], 'version 5 keeps the price ' + k + ' of version 4');
   for (const [of, n] of [['SELF', 2], ['EXISTS', 2], ['SEND', 6], ['SENT', 2], ['STAMP', 2], ['deliver', 3]]) assert.ok(WORST_V5.filter((c) => c.of === of && c.version === 5).length >= n, of + ' has its worst cases');
+  // version 6 keeps every price of version 5 but the fixed part of send, and prices links, calls along them and slots
+  assert.equal(PRICES_V6.version, 6);
+  for (const k of Object.keys(PRICES_V5)) if (k !== 'version' && k !== 'send') assert.equal(PRICES_V6[k], PRICES_V5[k], 'version 6 keeps the price ' + k + ' of version 5');
+  assert.ok(PRICES_V6.send > PRICES_V5.send);
+  for (const [of, n] of [['HEIGHT', 1], ['LINKED', 2], ['LINK', 2], ['UNLINK', 2], ['SEND', 2], ['XCALL', 6], ['XTRY', 2], ['SCAN', 2]]) assert.ok(WORST_V6.filter((c) => c.of === of && c.version === 6).length >= n, of + ' has its worst cases');
   const covered = (op) => named.has(op) || (op.endsWith('K') && named.has(op.slice(0, -1)));
   for (const op of Object.keys(OP)) assert.ok(covered(op), op + ' has no worst case');
   assert.ok(named.has('input') && named.has('result'), 'the walls');
