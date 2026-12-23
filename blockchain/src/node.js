@@ -102,6 +102,19 @@
 // storage before the head moves: a storage that fails leaves the node at the head it had, its
 // state as it was, and the error is the storage's.
 //
+// THE TURNS: which of the waiting orders an author takes. It is the author's choice: no node refuses a block for it.
+// While all that waits fits in the block's fuel, first in, first out. From chain version 8, when an order finds no room,
+// the block is undone and made again in turns: the first order of every signer, in the order they arrived, then the
+// second of each, and so on; a signer's own keep their order. So however many orders one participant has waiting, they
+// delay nobody's first order: that one is left out only when it does not fit after the first orders of others that came
+// before it. (An order its group has no budget for waits apart, with its signer's later ones, and takes no room: inTurns.)
+//   The block ends at the first order in turn that does not fit, whoever has a smaller one after it: what an order uses
+// is known only by running it, so looking further would cost the author runs it throws away. That order never waits
+// for ever: ahead of it in the next block are only first orders that arrived before it.
+//   For TURNS.blocks blocks after one that could not hold all that waited, the author takes turns at once, whatever
+// waits: so nobody makes it build a block twice more than once in nine. Many keys that each send a dear order still
+// fill the blocks (CONTRACT.md, Open, "Delivery 6").
+//
 // The author is behind an interface, authority.authorOf(height) -> participant: in this delivery one
 // fixed participant authors every block (fixedAuthor). The storage is any object with async get,
 // put, delete and list(prefix) of texts by name (MemoryStorage). Nothing here uses a clock: a node
@@ -146,6 +159,8 @@ const blockName = (h) => 'block/' + String(h).padStart(12, '0');
 const SNAPSHOT = 'snapshot';
 const TALLY = 'tally'; // the count of seats (participation) at the snapshot's height, beside it
 const VERIFIED_KEEP = 200000;
+/** The author's turns (THE TURNS, at the top): from which version of the chain, and for how many blocks after one that could not hold all that waited. */
+const TURNS = Object.freeze({ chain: 8, blocks: 8 });
 
 export class Node {
   #state = new StateStore();
@@ -159,13 +174,14 @@ export class Node {
   #held = new Map(); // chain version 6: hash of an order in the queue -> blocks this node, their author, held it back as the first of its group
   #served = new Map(); // chain version 6: signer -> the block this node last took a call of theirs in (inTurns)
   #crowded = false; // chain version 6: did the last block this node made hold back an order of a group with no budget left
+  #turnsTo = 0; // chain version 8: the last block this node makes in turns without trying first in, first out (THE TURNS)
   #verified = new Set(); // hashes of orders whose signature this node checked
   #loading = false;
   #turn = Promise.resolve(); // the node's queue of operations
   #seats = new Map(); // participant -> [drawn, voted, replaced], from the blocks run since #since
   #since = 0;
-  /** What this node did: blocks authored and checked, orders dropped, time spent on the state digest. */
-  stats = { authored: 0, checked: 0, refused: 0, dropped: 0 };
+  /** What this node did: blocks authored (those made twice too) and checked, blocks refused, orders dropped. */
+  stats = { authored: 0, twice: 0, checked: 0, refused: 0, dropped: 0 };
 
   constructor(key, o) {
     if (key !== SECRET) throw new Error('a Node is made by Node.create() or Node.load()');
@@ -320,57 +336,24 @@ export class Node {
   async #author() {
     const height = this.#head.height + 1;
     if (this.#signer === null || this.#authority.authorOf(height) !== this.#signer.pub) throw new Error('this node is not the author of block ' + height);
-    const state = this.#state, orders = [], receipts = [], gone = new Set(), dropped = [], events = [];
-    let fuel = 0, taken = 0, b, h, text;
+    const state = this.#state, P = this.#params;
     // the block's draw, signed before any order runs (it holds nothing an order chooses); kept in
     // the block only when an order taken drew
-    const draws = this.#params.version >= CHAIN.senders || this.#queue.some((q) => q.order.kind === 'propose' || q.order.kind === 'replace' || q.order.kind === 'review');
+    const draws = P.version >= CHAIN.senders || this.#queue.some((q) => q.order.kind === 'propose' || q.order.kind === 'replace' || q.order.kind === 'review');
     const draw = draws ? await this.#signer.sign(drawText(this.#genesisHash, height)) : null;
-    const P = this.#params;
+    const turns = P.version >= TURNS.chain;
+    let made, full, twice = false, b, h, text;
     state.begin();
     try {
-      // version 2: the chain's own work at the start of the block, before its orders
-      const start = P.rules ? blockStart(state, this.#registry, P, height) : null;
-      const ctx = drawContext(height, draw, P, start);
-      // chain version 6: the signers with an order that waits for its group's next budget (their later orders wait with
-      // it), the groups with no more room, and what is known of the orders held
-      const waits = new Set(), full = new Map(), held = new Map(), line = this.#crowded ? this.#inTurns(height) : this.#queue;
-      for (; taken < line.length; taken++) {
-        const q = line[taken], o = q.order;
-        if (waits.has(o.signer)) { if (this.#held.has(q.hash)) held.set(q.hash, this.#held.get(q.hash)); continue; }
-        const last = lastSeq(state, o.signer);
-        if (o.seq !== last + 1) { gone.add(q.hash); dropped.push({ hash: q.hash, why: o.seq <= last ? 'replay' : 'gap' }); continue; }
-        if (isViewCall(this.#registry, o)) { gone.add(q.hash); dropped.push({ hash: q.hash, why: 'view' }); continue; }
-        const uses = ctx.uses, group = start !== null && start.meter && o.kind === 'call' ? this.#laneOf(start.meter, o) : null, tries = full.get(group) || 0;
-        if (group !== null && tries >= GROUPS.tries) { waits.add(o.signer); continue; }
-        const r = runOrder(state, this.#registry, o, ctx);
-        // chain version 6: its group's budget of the block is spent: it waits. The first order of a group that finds too
-        // little waits too, GROUPS.patience blocks for a budget the group's messages and rules did not touch; then it ends
-        const seen = this.#held.get(q.hash) || 0;
-        if (r.late || (r.cut && seen < GROUPS.patience)) {
-          if (r.undo) state.apply(r.undo);
-          waits.add(o.signer); full.set(group, tries + 1); held.set(q.hash, r.late ? seen : seen + 1);
-          continue;
-        }
-        if (fuel + r.receipt.fuel > P.orderFuel) {
-          ctx.uses = uses; // an order not taken drew nothing
-          if (r.undo) state.apply(r.undo); // and made no starting amount
-          // an order that no block could hold is dropped, never left to stop the queue for ever
-          // (none can be made today: chain.js maxOrderFuel, tested)
-          if (orders.length === 0) { gone.add(q.hash); dropped.push({ hash: q.hash, why: 'too much fuel' }); continue; }
-          break; // the next order would pass the block's fuel: it waits
-        }
-        state.apply(r.writes);
-        if (r.take) r.take();
-        orders.push(o); receipts.push(r.receipt); gone.add(q.hash);
-        if (r.group !== undefined) this.#served.set(o.signer, height);
-        events.push(...seatEvents(o, r));
-        if (r.messages) start.mail.outbox.push(...r.messages);
-        fuel += r.receipt.fuel;
+      made = this.#take(height, draw, this.#crowded || (turns && height <= this.#turnsTo));
+      full = made.full;
+      // chain version 8: what waits does not fit and other orders come first in turns: the block is made again, in turns
+      if (turns && full && !made.turns && this.#inTurns(height, null).some((q, i) => i <= made.seen && q !== this.#queue[i])) {
+        state.rollback();
+        state.begin();
+        made = this.#take(height, draw, twice = true);
       }
-      this.#held = held;
-      this.#crowded = waits.size > 0;
-      const { messages: mail, links } = this.#settle(height, start, ctx);
+      const { start, ctx, orders, receipts, fuel } = made, { messages: mail, links } = this.#settle(height, start, ctx);
       b = { author: this.#signer.pub, fuel, height, orders, prev: this.#head.hash, receipts, state: state.digest() };
       if (mail !== undefined) b.messages = mail;
       if (links !== undefined) b.links = links;
@@ -386,10 +369,68 @@ export class Node {
     }
     state.commit();
     this.#took(height, h, b.state, text);
-    this.#count(events);
-    this.#dropFromQueue(gone);
-    this.stats.authored++; this.stats.dropped += dropped.length;
-    return { ok: true, text, height, hash: h, orders: orders.length, left: this.#queue.length, dropped, fuel };
+    this.#held = made.held;
+    this.#crowded = made.crowded;
+    if (full) this.#turnsTo = height + TURNS.blocks;
+    for (const signer of made.served) this.#served.set(signer, height);
+    for (const [signer, at] of this.#served) if (at < height - GROUPS.patience) this.#served.delete(signer);
+    this.#count(made.events);
+    this.#dropFromQueue(made.gone);
+    this.stats.authored++; this.stats.dropped += made.dropped.length;
+    if (twice) this.stats.twice++;
+    return { ok: true, text, height, hash: h, orders: b.orders.length, left: this.#queue.length, dropped: made.dropped, fuel: b.fuel };
+  }
+
+  /**
+   * One attempt at the orders of a block, on the open state: the block's start, then the queue, first in first out or in
+   * turns, until an order finds no room in the block's fuel. It changes the open state alone, so that rolling that back
+   * undoes it whole; what the node is to remember of it comes back with the orders taken. full: an order found no room, the one after `seen` others of the line.
+   */
+  #take(height, draw, turns) {
+    const state = this.#state, P = this.#params, orders = [], receipts = [], gone = new Set(), dropped = [], events = [], served = [];
+    // version 2: the chain's own work at the start of the block, before its orders
+    const start = P.rules ? blockStart(state, this.#registry, P, height) : null;
+    const ctx = drawContext(height, draw, P, start);
+    const line = turns ? this.#inTurns(height, start.meter) : this.#queue;
+    // chain version 6: the signers with an order that waits for its group's next budget (their later orders wait with
+    // it), the groups with no more room, and what is known of the orders held
+    const waits = new Set(), spent = new Map(), held = new Map();
+    let fuel = 0, seen = 0, full = false;
+    for (; seen < line.length; seen++) {
+      const q = line[seen], o = q.order;
+      if (waits.has(o.signer)) { if (this.#held.has(q.hash)) held.set(q.hash, this.#held.get(q.hash)); continue; }
+      const last = lastSeq(state, o.signer);
+      if (o.seq !== last + 1) { gone.add(q.hash); dropped.push({ hash: q.hash, why: o.seq <= last ? 'replay' : 'gap' }); continue; }
+      if (isViewCall(this.#registry, o)) { gone.add(q.hash); dropped.push({ hash: q.hash, why: 'view' }); continue; }
+      const uses = ctx.uses, group = start !== null && start.meter && o.kind === 'call' ? this.#laneOf(start.meter, o) : null, tries = spent.get(group) || 0;
+      if (group !== null && tries >= GROUPS.tries) { waits.add(o.signer); continue; }
+      const r = runOrder(state, this.#registry, o, ctx);
+      // chain version 6: its group's budget of the block is spent: it waits. The first order of a group that finds too
+      // little waits too, GROUPS.patience blocks for a budget the group's messages and rules did not touch; then it ends
+      const waited = this.#held.get(q.hash) || 0;
+      if (r.late || (r.cut && waited < GROUPS.patience)) {
+        if (r.undo) state.apply(r.undo);
+        waits.add(o.signer); spent.set(group, tries + 1); held.set(q.hash, r.late ? waited : waited + 1);
+        continue;
+      }
+      if (fuel + r.receipt.fuel > P.orderFuel) {
+        ctx.uses = uses; // an order not taken drew nothing
+        if (r.undo) state.apply(r.undo); // and made no starting amount
+        // an order that no block could hold is dropped, never left to stop the queue for ever
+        // (none can be made today: chain.js maxOrderFuel, tested)
+        if (orders.length === 0) { gone.add(q.hash); dropped.push({ hash: q.hash, why: 'too much fuel' }); continue; }
+        full = true;
+        break; // the next order would pass the block's fuel: it waits, and the block ends with it (THE TURNS)
+      }
+      state.apply(r.writes);
+      if (r.take) r.take();
+      orders.push(o); receipts.push(r.receipt); gone.add(q.hash);
+      if (r.group !== undefined) served.push(o.signer);
+      events.push(...seatEvents(o, r));
+      if (r.messages) start.mail.outbox.push(...r.messages);
+      fuel += r.receipt.fuel;
+    }
+    return { start, ctx, orders, receipts, fuel, gone, dropped, events, served, held, crowded: waits.size > 0, turns, full, seen };
   }
 
   /**
@@ -404,16 +445,32 @@ export class Node {
   }
 
   /**
-   * Chain version 6: the queue as the author takes it after a block that held an order back for want of its group's budget
-   * (otherwise it is first in, first out, as on every version). The first order of every signer comes before the second of any, and
-   * of the first ones those of who was served longest ago: a partner of a group that sends more than its budget holds
-   * takes the turns that are left, never its mates' first one. Each signer's orders keep their order.
+   * The queue in turns (THE TURNS, at the top): the first order of every signer, then the second of each, and so on, each
+   * round in the order they arrived. After a block that held an order back for want of its group's budget, the first ones
+   * give their places among themselves to who was served longest ago: a partner of a group that sends more than its
+   * budget holds takes the turns that are left, never its mates' first one. On chain versions 6 and 7 all of them do; from
+   * version 8 those that spend from one part of one group's budget, so what is held back in a group moves nobody outside it.
    */
-  #inTurns(height) {
-    const seen = new Map(), at = (q) => { const t = this.#served.get(q.order.signer); return t === undefined ? 0 : t; };
-    for (const [signer, h] of this.#served) if (h < height - GROUPS.patience) this.#served.delete(signer);
-    return this.#queue.map((q, i) => { const n = seen.get(q.order.signer) || 0; seen.set(q.order.signer, n + 1); return [n, n === 0 ? at(q) : 0, i, q]; })
-      .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map((x) => x[3]);
+  #inTurns(height, meter) {
+    const count = new Map(), rounds = [];
+    for (const q of this.#queue) {
+      const n = count.get(q.order.signer) || 0;
+      count.set(q.order.signer, n + 1);
+      if (n === rounds.length) rounds.push([]);
+      rounds[n].push(q);
+    }
+    if (this.#crowded && rounds.length) {
+      const first = rounds[0], lanes = new Map(), at = (i) => { const t = this.#served.get(first[i].order.signer); return t === undefined || t < height - GROUPS.patience ? 0 : t; };
+      for (let i = 0; i < first.length; i++) {
+        const o = first[i].order, lane = this.#params.version < TURNS.chain ? 'all' : o.kind === 'call' ? this.#laneOf(meter, o) : null;
+        if (lane === null) continue;
+        if (!lanes.has(lane)) lanes.set(lane, []);
+        lanes.get(lane).push(i);
+      }
+      rounds[0] = [...first];
+      for (const places of lanes.values()) [...places].sort((i, j) => at(i) - at(j) || i - j).forEach((i, k) => { rounds[0][places[k]] = first[i]; });
+    }
+    return rounds.flat();
   }
   /** The part of a group's budget an order spends from, by name: the author counts what did not fit of each apart. */
   #laneOf(meter, o) { const g = meter.of(o.program); return g.id + '/' + meter.laneOf(g, o.signer); }

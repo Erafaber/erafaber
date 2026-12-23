@@ -62,7 +62,9 @@ section of `docs/DESIGN.md` and the matching sections of `NOTES.md` before writi
   `NOTES.md` or other docs do not change what a test checks: do not rerun test files after them.
 - For `blockchain/` changes run only the touched test files by name
   (`node --test blockchain/test/A.test.js ...`), not `npm test`, `npm run test:chain` or
-  `node --test "blockchain/test/*.test.js"`, which is the same full suite.
+  `node --test "blockchain/test/*.test.js"`, which is the same full suite. The touched ones that
+  measure time or memory (`*price.test.js`, `*memory.test.js`) fail falsely under load: run
+  them after everything else, with `--test-concurrency=1` and nothing beside them.
 - Change files with Edit or Write, not `python3 - <<'EOF'` replace scripts or `sed -i` in Bash,
   even for one line: a Bash replace gives no error when the old text is not found.
 - `blockchain/game/measure.mjs` takes about 8 minutes in full: tune with `--quick`, with `--fuel` (about

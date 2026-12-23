@@ -151,8 +151,9 @@ participant a program `chain.<rule>.<participant>` with keys, links, messages an
 ticks are one run of 119,000 fuel for 10 settlers working, under a quarter of row 9's, asked by its player's order once a block (`game/README.md`, "A land as a program").
 Lands fight and raid by message (row 9d): each computes its own units, wherever they stand, and tells the other what they did (the same file, "Lands that meet").
 **Chain version 8** (row 9d2) lets an inbox say whose messages it takes: the chain refuses the rest before they take a place or fuel of the receiver, so a land hears lands alone and no number of keys takes the places of its inbox.
-Half of a block's fuel for messages goes first to the rules of all and their copies, the other half at least to all other programs (row 9d3), so the messages of programs that keep themselves busy hold no blow back; the orders of one owner that fill whole blocks still do (`BACKLOG.md`, "One participant's waiting orders")
+Half of a block's fuel for messages goes first to the rules of all and their copies, the other half at least to all other programs (row 9d3), so the messages of programs that keep themselves busy hold no blow back
 (`src/declare.js`, `src/messages.js`; `NOTES.md`, "Blockchain: an inbox that says who may write to it" and "Blockchain: a part of the fuel for messages for the rules of all").
+When a block cannot hold all the orders that wait, its author takes the first of every participant before the second of any (row 9d4; `src/node.js`, "THE TURNS"), so the orders of one owner hold nobody else back; those of many keys still can (`CONTRACT.md`, Open, "Delivery 6").
 Gathering on another's ground (row 9e) is not built, and the game does not use any of it yet (row 12). **What row 12 must replace**: `chain.world` is written by the tests' setup,
 whose word is taken; on the World's chain the ground must come from a program and a land from a claim.
 
@@ -279,7 +280,7 @@ npm run chain:demo                                           # see it work: a ch
 ## Tests (`test/`)
 
 ```bash
-npm run test:chain                          # Node: unit tests, vectors (both orders), price test, memory test, the chain's proof, the validator agent (~55 s)
+npm run test:chain                          # Node: unit tests, vectors (both orders), the chain's proof (~95 s); then, one file at a time, those that measure time or memory: names that end in price or memory, and the validator agent (~125 s)
 node blockchain/test/engines.mjs            # every vector, the price test, the chain's 1,000 blocks, the scenarios of proposals and validators, of a rule of all and of $FABER in Node and Chromium (in a worker; --engines firefox only when named: not a node of the World) (~65 s; --no-price: 15 s)
 node blockchain/test/engines.mjs --speed    # also calls a second of the samples and of a trade
 node blockchain/test/engines.mjs --chain-only --chain-speed   # the chain alone, and the blocks a second a node authors and checks
@@ -349,7 +350,10 @@ without a land, allies; and the block's fuel for messages filled by the programs
 The proof of the two parts of a block's fuel for messages (delivery `chain-mail-share`, chain version 8), on the programs of `parts-programs.js`: `mail-parts.test.js` (the smallest `messageFuel` of a genesis;
 lending both ways; 24 lands with full inboxes beside a player's programs; which groups are of which part; three nodes, a replay and late nodes from snapshots taken while both parts are cut, and a block served in
 another order refused), `mail-turns.test.js` (nobody waits past the bound, whatever a seed draws; one program with many long messages; the dearest and longest message in each part; groups apart and whole one digest),
-`mail-price.test.js` (thousands of receivers waiting in one part and a few in the other, at the factor 10) and the last three tests of `lands-inbox.test.js` (the last holds what is open: one owner's orders that fill the blocks).
+`mail-price.test.js` (thousands of receivers waiting in one part and a few in the other, at the factor 10) and the tests of `lands-inbox.test.js` on programs that write to themselves.
+
+The proof of orders in turns (delivery `chain-order-turns`, chain version 8): `order-turns.test.js` (two lands in a fight beside orders that fill the blocks, of one key, of four, every other block, with others held back by a budget; queues drawn from a seed, every block compared with the rule said again, no order lost, doubled or out of
+its signer's order; how often a block is built twice; three nodes, a replay, a late node and a storage that fails) and the last two tests of `lands-inbox.test.js` (192 programs of one owner that write to themselves, on version 8 and, as it was, on version 7).
 
 The proof of improving what exists (delivery `chain-upgrades`) is `test/upgrade.test.js`: the recorded scenario of
 `upgrade-scenario.js` on three nodes of a chain with $FABER and a second seed (`chain.board`), the invariant after every

@@ -23,15 +23,20 @@
 //             block; and (control) with them when the lands' inbox names nobody
 //   filled    (delivery "chain-mail-share", row 9d3) the same fight while 96 programs, of one owner and then of 96, write to themselves messages that use 240,000 fuel each, so that
 //             they fill the block's fuel for messages; without them; and (control) on chain version 7, with and without those of one owner
+//   orders    (delivery "chain-order-turns", row 9d4) the same fight while one owner has more orders waiting than the blocks hold, sent before the lands' own in every block: 192
+//             programs told to write to themselves; and orders that each use 480,000 fuel; without them; a node that replays each chain and one from a snapshot
+//   orders7   (control) `orders` on chain version 7, whose authors take orders as they came
 //   siege     23 lands of 12 settlers on the ground of one of 12 with 600 walls, and of one with 37 stations besides, each block programs that send it
 //             long values and strangers' orders that fill their quarter of its budget; and a land of 12 at work, nobody near, under three such
 //             programs and three such strangers
 //   vote      four lands at war while a vote changes the lands' text; the box beside, its text changed at the same block
 // On every chain, after every block (`watched`): which lands' keys changed, and whether that land had a run of its own in the block (`strange`: those
 // that had none). In every box: the keys a run wrote outside its own copy (`foreign`).
-export const PARTS = ['recorded', 'beside', 'goods', 'still', 'asks', 'forged', 'flood', 'filled', 'siege', 'vote'];
+export const PARTS = ['recorded', 'beside', 'goods', 'still', 'asks', 'forged', 'flood', 'filled', 'orders', 'orders7', 'siege', 'vote'];
 // sinks: programs that write to themselves, all of one owner or each of its own, `refill` at most a block, begun `filling` blocks before the attack; fuel: what each message brings and burns
 export const FILLED = { V: 6, A: 7, sinks: 96, refill: 30, filling: 6, blocks: 12, fuel: 240000 };
+// programs: one owner's, told to write to themselves, `refill` a block, begun `filling` blocks before the attack; each, burn: heavy orders a block, and the fuel each uses
+export const ORDERS = { V: 6, A: 7, programs: 192, refill: 30, filling: 18, blocks: 12, fuel: 240000, each: 40, burn: 480000 };
 export const TURN = 10, TRUCE = 120;
 export const GOODS = { blocks: 60, seed: 5, fate: { refused: 2, lost: 2, late: 2 } };       // of ten messages
 export const STILL = { V: 6, A: 7, last: 3, on: 40, after: 6, back: 5 };
@@ -420,8 +425,9 @@ export async function fightsProbe(m, x, parts = PARTS) {
         for (const kind of kinds) for (const k of list) await B.order(B.p(who[kind](k)), L6(name(kind, k).slice(65), sink(k)));
         const settle = async () => { const b = await B.block(); for (const [i, r] of ends(b).entries()) if (r !== 0) s.wrong.push([b.height, b.block.orders[i].entry || b.block.orders[i].kind, r]); return b; };
         await settle();
-        // only a program with nothing waiting is told to: sending costs it 482,680 of its 500,000 a block, so one that was heard in the same block could not pay, its order would
-        // wait, and such orders pile up until they fill the block's orders, another hole (CONTRACT.md, Open, "Delivery 6"), which would hide this one
+        // only a program with nothing waiting is told to: sending costs it 482,680 of its 500,000 a block, so the order of one that was heard in the same block waits, and such orders
+        // pile up until they fill the blocks. Of one owner that moves nothing on version 8 (`orders`) and shuts the lands out on version 7 (`orders7`); of 96 keys, 33 fill a block and a
+        // land's turn waits, on version 8 too (CONTRACT.md, Open, "Delivery 6"). Here it would hide what is looked for: the fuel for messages
         const fill = async () => { if (whose === null) return; const has = waiting(); for (const k of list.filter((q) => !has.has(name(whose, q))).slice(0, refill)) await B.call(who[whose](k), name(whose, k), 'go', 0); };
         for (let n = 0; n < filling; n++) { await fill(); await settle(); }
         for (let k = 0; k < blocks; k++) {
@@ -445,6 +451,63 @@ export async function fightsProbe(m, x, parts = PARTS) {
       const both = ['one', 'many'], seven = { chain: 7, inbox: P.OPEN_INBOX };
       return { calm: await play(null, both, {}), one: await play('one', both, {}), many: await play('many', both, {}), calm7: await play(null, ['one'], seven), one7: await play('one', ['one'], seven) };
     },
+
+    // the same fight while one owner has more orders waiting than blocks can hold, sent before the lands' own in every block: `self`, its programs told to write to
+    // themselves; `heavy`, orders that only burn. Every chain has the same programs and as many blocks before the fight. on: another version of the chain
+    async orders(on = {}) {
+      const { V, A, programs, refill, filling, blocks, fuel, each, burn } = ORDERS, OWNER = 3, list = Array.from({ length: programs }, (_, k) => k);
+      const input = scene({ n: 3, V, some: [V, A], at: (p, i) => (p === V ? [30000 + i * 12000, 200000] : p === A ? [80000 + i * 9000, 160000] : null), weapon: (p) => (p === A ? 2 : 0) });
+      const program = (k) => ({ source: `// ${k}\nentry fn go(x) { return send(self(), 0, null); }\nentry fn burn(x) { let to = fuel() - x; while fuel() > to { } return 0; }\nentry fn take(x) { while fuel() > 3000 { } return 0; }\nfn main(x) { return 0; }\n`, reach: {}, inbox: { entry: 'take', fuel, queue: 1000, sender: 1000 } });
+      const play = async (form, opts) => {
+        const B = await chainOf('orders', input, 4, null, opts), g = B.reader, name = (k) => `${B.pub(OWNER)}.w${k}`;
+        const s = { form, lands: [], heard: [], waits: [], alive: [], dead: [], taken: [], asked: [], fuel: [], left: [], others: [], wrong: [], refused: 0, late: [] };
+        const settle = async () => { const b = await B.block(); for (const [i, r] of ends(b).entries()) if (r !== 0) s.wrong.push([b.height, b.block.orders[i].entry || b.block.orders[i].kind, r]); return b; };
+        for (const k of list) await B.order(B.p(OWNER), m.links.mine6('w' + k, program(k)));
+        while (B.a.queueLength > 0) await settle();
+        let next = 0, snapshot = null, half = 0;
+        const flood = async (fighting) => {
+          if (form === 'self') for (let k = 0; k < refill; k++) await B.call(OWNER, name(next++ % programs), 'go', 0);
+          if (form === 'heavy' && fighting) for (let k = 0; k < each; k++) await B.call(OWNER, name(k), 'burn', burn);
+        };
+        for (let n = 0; n < filling; n++) { await flood(false); await settle(); }
+        const mine =new Set([V, A].map((p) => B.pub(B.of(p))));
+        s.begun = B.a.head.height;
+        for (let k = 0; k < blocks; k++) {
+          await flood(true);
+          const waited = B.a.queueLength, idle = g.own(A, 'units').filter((u) => u.order.type === 'idle' && !(g.own(A, 'given') || {})[u.id]).map((u) => u.id), alive = ids(g, V);
+          if (idle.length && alive.length) await B.ask(A, 'order', { units: idle, order: attack(alive[0], V) });
+          await B.turns();
+          s.asked.push(B.a.queueLength - waited);
+          const b = await settle(), l = b.block.messages || { refused: [], lost: [], runs: [] };
+          s.lands.push([V, A].map((p) => m.crypto.hash(J(B.pairs(p)))));
+          s.heard.push(l.runs.filter((r) => r.to === B.name(V)));
+          s.waits.push((await B.a.messages(B.name(V))).first.map((w) => [w.from, w.number, w.value]));
+          s.alive.push(ids(g, V).length);
+          for (const d of g.own(V, 'dead') || []) if (!s.dead.some((q) => q[0] === d[1])) s.dead.push([d[1], d[4], k]);
+          s.taken.push(b.block.orders.filter((o) => mine.has(o.signer)).length);
+          s.others.push(b.block.orders.filter((o) => !mine.has(o.signer)).length);
+          s.fuel.push(b.block.fuel);
+          s.left.push(B.a.queueLength);
+          s.refused += l.refused.length + (l.lost || []).length;
+          if (k === (blocks >> 1) - 1) { snapshot = B.a.snapshotText(); half = b.height; }
+        }
+        s.twice = B.a.stats.twice;
+        // others that take these blocks, beside the bench's second node: one that replays the chain, one from a snapshot of the middle of the fight
+        if (form !== null && B.genesis.chain === 8) {
+          const storage = new m.MemoryStorage(), crypto = ed;
+          await storage.put('snapshot', snapshot);
+          for (const [n, from] of [[await m.Node.create({ genesis: B.genesis, crypto }), 0], [await m.Node.load({ genesis: B.genesis, crypto, storage }), half]]) {
+            let why = n.head.height === from ? 'ok' : 'it begins at ' + n.head.height;
+            for (let h = from + 1; h <= B.a.head.height && why === 'ok'; h++) { const got = await n.receive(await B.a.blockText(h)); if (!got.ok) why = `block ${h}: ${got.why}`; }
+            s.late.push([why, J(n.head) === J(B.a.head), n.snapshotText() === B.a.snapshotText()]);
+          }
+        }
+        return { ...s, chain: B.genesis.chain, ...ended(B) };
+      };
+      return { calm: await play(null, on), self: await play('self', on), heavy: await play('heavy', on) };
+    },
+    /** The control: the same on version 7. */
+    async orders7() { return run.orders({ chain: 7, inbox: P.OPEN_INBOX }); },
 
     // twice: with the lands' own inbox, where the chain keeps the forgeries out, and with one that names nobody, where only the lands' text can
     async forged() {

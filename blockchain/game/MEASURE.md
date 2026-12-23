@@ -89,12 +89,24 @@ messages of lands in each after the second, its participant's own turn in every 
 | 600, one owner, 45 | 1, 2, 4, 5, 7, 8, 11, 12 | 0 after block 11, fed 30 orders a block or 17 | 34, 71; 1 after 90 blocks |
 | 1,200, one owner, 60 | 1, 2, 4, 5, 7, 8, 11, 12 | 0 after block 11 | not measured |
 | 300 and 600, as many owners, 25 and 45 | the settler attacked dies in block 1 | | in block 17 with 300 |
-| 96 and 192, one owner; 192, as many owners (`lands-inbox.test.js`, another chain's draws) | 1, 2, 4, 5, 7, 8, as with none | 0 after block 7, as with none | 2, 8, 14 and 12, 23 |
+| 96 and 192, one owner; 192, as many owners, fed by other programs, over 10 blocks (`lands-inbox.test.js`, another chain's draws) | 1, 2, 4, 5, 7, 8, as with none | 0 after block 7, as with none | 2, 8, 14 and 12, 23 |
 | 200 and 400 participants' copies of a rule of all, dear and open to anyone, 20 and 30 | 1, 2, 4, 5, 7, 8, as with none | 0 after block 7, as with none | without turns by rule: 5, 17, 30 and 8, 33 |
 
 The flood is real: in every one of those blocks the others' messages take at least 3,808,048 of the 4,000,000. On chain version 7, which has no parts, 96 let the land hear in blocks 5, 11 and 17, 192 in 12 and 24.
-200 programs of one owner fed 20 blocks from within themselves delay the first blow to block 4: not their messages, their orders. 191 of these waited, and filled three blocks before a land's turn found room.
-192 so fed for 18 blocks (`lands-inbox.test.js`, its last test): the land hears in blocks 1, 2, 7 and 8 of ten, the second settler dies in block 7 and not in block 4, one is alive after block 9 where none is without them; blocks 2 to 4 hold 15,928,440 fuel of orders and more, none of a land. In the table the programs are fed by others of the same owners.
+In the rows of 300, 600 and 1,200 and in that of 200 and 400 copies the programs are fed by others of the same owners. Told by orders to write to themselves, their owner's orders pile up too, and measured again with orders in turns (row 9d4) nothing moves: with 200 so fed for 20 blocks and 600 for 45 the land hears and its settlers die in the blocks they do with none;
+with the 96 and 192 of the table, which the test feeds so, both lands are the same key by key. Before row 9d4 200 delayed the first blow to block 4, and with 192 the second settler died in block 7 and not in block 4: blocks 2 to 4 held 15,928,440 fuel of orders and more, none of a land.
+**Orders of 480,000 fuel sent before the lands' turns** (row 9d4; 14 blocks, one land of 3 attacking another of 3):
+
+| Orders a block, keys | The attacked land hears in blocks | Settlers left after each block | Blocks with no order of the two lands | Blocks built twice |
+|---|---|---|---|---|
+| none | 2, 3, 5, 6, 10, 11 | 33222111111111 | 0 | 0 |
+| 40 of one key | the same | the same | 0 | 1 |
+| 60 of four keys | the same | the same | 0 | 1 |
+| 50 of 200 keys | 2, 7, 9 | 33222221111111 | 3 | 0: each key's one order is its first |
+| 100 of 200 keys, 20 blocks | 4, 13 | 3333, then 2 to the end | 12 | 0 |
+
+First in, first out, 40 of one key gave 33222211111111 and 60 of four 33222222111111. **A block built twice** (`src/node.js` THE TURNS), a full one of 16,000,000, the median of 5 beside 10 built once, Node: plain loops 107 and 214 ms; the dearest case of the price test, a key of 60,000 characters looked for again and again, 465 and 901 ms;
+with 12 to 16 messages of 240,000 applied as well, 93 and 174, 324 and 566 ms (some of the orders are then sends, which pay fuel and take little time). An owner can have it once in nine blocks.
 **The lands' own messages** take at most 96,225 of the rules' 2,000,000 in a block of the recorded war (24 lands, 16 messages applied), the characters of their records apart.
 **A player's own program** that is sent a small message in every block, beside 200 programs of another owner kept busy: heard in blocks 13, 25, 38, 50; when a rule of all fills the rules' half as well, 21 and 46. On chain version 7, as in the first.
 **The source**: `land.era` 65,401 characters and `world.era` 33,169, of the 65,536 a rule holds.

@@ -157,7 +157,8 @@ export async function inboxProbe(m, parts = PARTS) {
     for (let k = 0; k < S.sinks; k++) await B.order(B.p(0), P.mine6('s' + k, worker('s' + k, S.dear)));
     good('ears', await B.block());
     // only a program with nothing waiting is told to write to itself: sending costs it 482,680 of its 500,000 a block, so one that was heard in the same block could not
-    // pay for it, its order would wait, and such orders pile up until they fill the block's orders: another hole (CONTRACT.md, Open, "Delivery 6"), which would hide this one
+    // pay for it, its order would wait, and such orders pile up until they fill the blocks: on version 7 that shuts others out and would hide what is looked for here (on version 8 one owner's
+    // orders no longer do, row 9d4: chain-fights, `orders`)
     const names = Array.from({ length: S.sinks }, (_, k) => sink(k));
     const refill = async () => { if (!flood) return; const full = new Set(pairs(B).filter(([k]) => k.startsWith('~queue/')).map(([k]) => k.slice(7))); for (const s of names.filter((x) => !full.has(x)).slice(0, S.refill)) await B.call(0, s, 'go', { send: [[s, BURN]] }); };
     for (let n = 0; n < S.filling; n++) { await refill(); good('ears filled', await B.block()); }

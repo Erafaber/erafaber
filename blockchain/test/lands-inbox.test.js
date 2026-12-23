@@ -6,7 +6,8 @@
 // land are named, being lands: a few of them hold no blow back, all 22 for some blocks (figures: blockchain/game/README.md).
 // What the list does not close the two parts of the block's fuel for messages do (row 9d3): the messages of programs kept busy, of one owner or of
 // many, or of copies of a rule of all that anyone may write to, fill what they may and move nothing of a fight; on version 7 they hold it back.
-// Still open: one owner's orders that fill whole blocks (the last test).
+// Nor do the orders of one owner, however many wait: an author takes the first of every participant before the second of any when a block cannot
+// hold them all (row 9d4; order-turns.test.js); on version 7 they fill whole blocks and shut the lands out (the last two tests).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ed25519 } from '../src/crypto.js';
@@ -150,9 +151,8 @@ test('the lands allied with one that is attacked: four fill no place that a blow
 /**
  * Land 7 attacks the settlers of land 6 for `blocks` blocks, while `count` programs that are no land's are sent what burns `fuel` a message, 30 a block and
  * `before` blocks ahead. of: "one" owner's programs, "many" owners', or the copies "many" participants have of a rule of all whose inbox is open ("rule"). feed: false: the
- * same programs, silent. They are fed by others of the same owners, since an order of a program whose message was applied in the same block may wait for its budget, and then such
- * orders pile up until they fill a block's orders and the lands' wait too: another hole (blockchain/CONTRACT.md, Open, "Delivery 6"), which the last test holds with self: true, the
- * programs told by their owner to write to themselves. The blocks in which land 6 heard, its settlers and all that both lands hold after each, what was refused of 7's, what the messages of others took,
+ * same programs, silent. self: they are told to write to themselves; an order of a program whose message was applied in the same block may wait for its budget, and
+ * then such orders pile up until they fill a block's orders. Otherwise others of the same owners feed them, and no order waits. The blocks in which land 6 heard, its settlers and all that both lands hold after each, what was refused of 7's, what the messages of others took,
  * and the orders of each block: how many of the two lands' participants, the fuel of all, how many were left waiting.
  */
 async function crowdedOut(count, { of = 'one', feed = true, self = false, before = 0, blocks, fuel = DEAR, on = {} }) {
@@ -165,7 +165,7 @@ async function crowdedOut(count, { of = 'one', feed = true, self = false, before
   while (B.a.queueLength > 0) await B.block();
   await B.block();
   let next = 0;
-  const fill = async () => { if (feed) for (let k = 0; k < Math.min(FEED, count); k++) { const i = next++ % count; if (self) await B.call(who(i), name(i), 'go', 0); else await B.call(who(i), B.pub(who(i)) + '.feed' + (one ? k : i), 'go', { send: [[name(i), BURN, 1]] }); } };
+  const fill = async () => { if (feed) for (let k = 0; k < Math.min(FEED, count); k++) { const i = next++ % count; if (self) await B.call(who(i), name(i), 'go', of === 'rule' ? { send: [[name(i), BURN, 1]] } : 0); else await B.call(who(i), B.pub(who(i)) + '.feed' + (one ? k : i), 'go', { send: [[name(i), BURN, 1]] }); } };
   const aim = () => B.ask(A, 'order', { units: B.reader.own(A, 'units').map((u) => u.id), order: { type: 'attack', target: { kind: 'unit', id: B.reader.own(V, 'units')[0].id, plotId: V } } });
   for (let n = 0; n < before; n++) { await fill(); await B.block(); }
   await aim();
@@ -187,11 +187,12 @@ async function crowdedOut(count, { of = 'one', feed = true, self = false, before
   return { heard, left, lands, refused: refused.length, runs, others, orders };
 }
 
-// Until row 9d3 this test held the opposite: with 96 of these programs the land heard in blocks 2, 8 and 14, with 192 in 12 and 23.
-test('programs kept busy by their owners\' own, of one owner or of many, and copies of a rule of all whose dear inbox is open to anyone fill what they may of the block\'s fuel for messages, and the attacked land hears and its settlers die in the same blocks as without them, key by key the same two lands', { timeout: 60000 }, async () => {
+// Until row 9d3 this test held the opposite: with 96 of these programs the land heard in blocks 2, 8 and 14, with 192 in 12 and 23. Until row 9d4 they were fed by others: told to write to
+// themselves, their owner's orders held the blows back.
+test('programs that write to themselves, of one owner or of many, and copies of a rule of all whose dear inbox is open to anyone fill what they may of the block\'s fuel for messages, and the attacked land hears and its settlers die in the same blocks as without them, key by key the same two lands', { timeout: 60000 }, async () => {
   const F = MESSAGES.fuel;
   for (const [count, of, before] of [[96, 'one', 10], [192, 'one', 18], [192, 'many', 18], [96, 'rule', 10]]) {
-    const what = count + ' programs, ' + of, calm = await crowdedOut(count, { of, feed: false, before, blocks: 10 }), storm = await crowdedOut(count, { of, before, blocks: 10 });
+    const what = count + ' programs, ' + of, calm = await crowdedOut(count, { of, self: true, feed: false, before, blocks: 10 }), storm = await crowdedOut(count, { of, self: true, before, blocks: 10 });
     console.log(what + ': heard in blocks', storm.heard.join(' '), '| settlers left', storm.left.join(''), '| fuel of the others\' messages, at least', Math.min(...storm.others.map(([a, b]) => a + b)));
     assert.ok(calm.heard[0] === 1 && calm.left.at(-1) === 0 && calm.others.every(([a, b]) => a + b === 0), 'without them the blows arrive: ' + calm.left);
     assert.deepEqual([storm.heard, storm.left, storm.refused], [calm.heard, calm.left, 0], what);
@@ -216,16 +217,26 @@ test('on chain version 7, whose fuel for messages has no parts, the same program
   assert.ok(more.heard[0] > some.heard[0] && some.heard[0] > calm.heard[0]);
 });
 
-// A weakness, held here so that the documents and the chain change together (BACKLOG.md, "One participant's waiting orders"). The day it closes,
-// this becomes its opposite, and the programs of the test of the two parts are told to write to themselves, as here.
-test('what is still open: 192 programs of one owner told by orders to write to themselves delay a kill, not by their messages but by their owner\'s orders, which pile up and fill whole blocks in which no turn of a land finds room', { timeout: 60000 }, async () => {
-  const calm = await crowdedOut(0, { blocks: 10 }), storm = await crowdedOut(192, { self: true, before: 18, blocks: 10 });
-  console.log('192 that write to themselves: heard in blocks', storm.heard.join(' '), '| settlers left', storm.left.join(''), 'and without them', calm.left.join(''), '| orders [of the lands, fuel of all, left waiting]', JSON.stringify(storm.orders));
-  const second = (s) => s.left.findIndex((n) => n <= 1), shut = storm.orders.filter(([mine]) => mine === 0);
-  assert.ok(second(calm) >= 0 && (second(storm) < 0 || second(storm) >= second(calm) + 2), 'the second settler dies later: ' + [calm.left, storm.left]);
-  assert.ok(calm.orders.every(([mine, , wait]) => mine >= 2 && wait === 0), JSON.stringify(calm.orders));
-  // no order of the lands in some blocks, each of them as good as full: less than one more order of the flood would need
-  assert.ok(shut.length >= 2 && shut.every(([, fuel, wait]) => fuel > 16000000 - 500000 && wait > 0), JSON.stringify(storm.orders));
-  // and it is not the messages: none of a land's waits for room, since the rules' half is not full
-  assert.ok(storm.runs.every((k) => k >= 15) && storm.refused === 0, storm.runs.join(' '));
+/** The blocks of a crowdedOut in which no order of the two lands was taken, though orders waited: [their number, the least fuel of one]. */
+const shutOut = (r) => { const x = r.orders.filter(([mine, , wait]) => mine === 0 && wait > 0); return [x.length, Math.min(...x.map(([, fuel]) => fuel))]; };
+const SELF = { self: true, before: 18, blocks: 10 }, ONE_MORE = 500000; // what one more order of the flood may need
+
+// Until row 9d4 this test held the opposite, on version 8: three blocks with no turn of a land, and the kill of block 4 in block 7.
+test('192 programs of one owner told by orders to write to themselves change no key of either land: their owner\'s orders pile up and fill whole blocks, and every order of the lands is taken in the block it is taken in without them', { timeout: 60000 }, async () => {
+  const calm = await crowdedOut(192, { ...SELF, feed: false }), storm = await crowdedOut(192, SELF), mine = (r) => r.orders.map(([n]) => n);
+  console.log('192 that write to themselves: heard in blocks', storm.heard.join(' '), '| settlers left', storm.left.join(''), '| orders [of the lands, fuel of all, left waiting]', JSON.stringify(storm.orders));
+  assert.ok(calm.left.at(-1) === 0 && calm.orders.every(([n, , wait]) => n >= 2 && wait === 0), JSON.stringify(calm.orders));
+  assert.deepEqual([storm.heard, storm.left, storm.refused, mine(storm)], [calm.heard, calm.left, 0, mine(calm)]);
+  for (let n = 0; n < SELF.blocks; n++) assert.deepEqual(storm.lands[n], calm.lands[n], 'block ' + n);
+  // the flood is real: orders of its wait after every block, and three blocks at least are as good as full
+  assert.ok(storm.orders.every(([, , wait]) => wait > 0) && storm.orders.filter(([, fuel]) => fuel > 16000000 - ONE_MORE).length >= 3, JSON.stringify(storm.orders));
+  assert.ok(storm.runs.every((k) => k >= 15), storm.runs.join(' '));
+});
+
+test('on chain version 7, whose authors take orders as they came, the same orders fill whole blocks in which no turn of a land finds room', { timeout: 60000 }, async () => {
+  const on = { chain: 7, inbox: OPEN_INBOX }, calm = await crowdedOut(192, { ...SELF, feed: false, on }), storm = await crowdedOut(192, { ...SELF, on }), [shut, least] = shutOut(storm);
+  console.log('version 7: orders [of the lands, fuel of all, left waiting]', JSON.stringify(storm.orders), '| settlers left', storm.left.join(''), 'and without them', calm.left.join(''));
+  assert.deepEqual([shutOut(calm)[0], calm.left.at(-1)], [0, 0]);
+  assert.ok(shut >= 2 && least > 16000000 - ONE_MORE, JSON.stringify(storm.orders));
+  assert.ok(storm.left.at(-1) > 0, 'the settlers live longer: ' + storm.left);
 });

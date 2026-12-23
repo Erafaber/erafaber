@@ -12,11 +12,14 @@
 //   - a fight under a flood of 62 owners' programs is, block by block, the fight without it; when the lands' inbox names nobody it is not (control);
 //   - (delivery "chain-mail-share", row 9d3) nor does it change while 96 programs, of one owner or of 96, that write to themselves fill the block's fuel for
 //     messages in every block; on chain version 7 the same programs hold the blows back (control);
+//   - (delivery "chain-order-turns", row 9d4) nor while one owner has more orders waiting than the blocks hold, sent before the lands' own: 192 programs told to write
+//     to themselves, or 40 orders of 480,000 fuel a block; other nodes, a replay and a late node take those blocks; on chain version 7 the lands are shut out (control);
 //   - the worst attack at once leaves the largest land two ticks a block and its participant's turn, its inbox's places all to lands; one at peace, under few
 //     programs and strangers, 95 % of its ticks, no message of theirs reaching it;
 //   - a vote changes the lands' text with blows and goods on their way;
 //   - no key of a land is written by a run that is not its own copy's;
-//   - row 9's programs and fixtures, every vector file and every recorded head but lands-head.json are those of the commit before the delivery.
+//   - row 9's programs and fixtures, every vector file and every recorded head but lands-head.json are those of the commit before the delivery; and all of them,
+//     that one too, those of the commit before chain-order-turns.
 // Everything but the times is equal in Node and in Chromium. Firefox is no node of the World (chain-money.mjs).
 import fs from 'node:fs';
 import http from 'node:http';
@@ -30,7 +33,7 @@ import { fightsInputs } from '../lib/chain-fights-input.mjs';
 import { fightsChecks } from '../lib/chain-fights-checks.mjs';
 
 export const name = 'chain-fights';
-export const description = 'Lands that fight and raid by message (blockchain, row 9d: chain v8): the recorded war of 24 lands; six fights as in the real game; all goods at every step with messages refused, lost and late; a land that stands still hurt and raided until the truce of the 120th block; an enemy\'s turn; forged messages; a fight under a flood of 62 owners\' programs the same block by block, and under 96 programs that write to themselves and fill the block\'s fuel for messages; the worst attack on the largest land; a vote with blows on their way; no key of a land written but by its own copy; the same in Node and Chromium';
+export const description = 'Lands that fight and raid by message (blockchain, row 9d: chain v8): the recorded war of 24 lands; six fights as in the real game; all goods at every step with messages refused, lost and late; a land that stands still hurt and raided until the truce of the 120th block; an enemy\'s turn; forged messages; a fight under a flood of 62 owners\' programs the same block by block, and under 96 programs that write to themselves and fill the block\'s fuel for messages, and under one owner\'s orders that fill the blocks; the worst attack on the largest land; a vote with blows on their way; no key of a land written but by its own copy; the same in Node and Chromium';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
@@ -42,7 +45,8 @@ const BEFORE = '6057a62';     // the commit before the delivery: what it recorde
 const KEPT = /^blockchain\/(test\/(vectors\/.+|game\/.+|[a-z0-9-]+-head\.json)|game\/(game|move)\.era)$/;
 const MOVED = 'blockchain/test/lands-head.json';   // the one record the delivery may make again: the lands' text is in it
 const MIN_KEPT = 35;          // as chain-lands counts them at the commit before it
-const SHARES = [['recorded', 'flood'], ['beside'], ['siege'], ['still', 'goods', 'asks', 'forged', 'vote'], ['filled']]; // the parts each worker runs
+const TURNS_BEFORE = '41f6163', MIN_TURNS = 38; // the commit before delivery chain-order-turns, which moves no record at all, and how many there are
+const SHARES = [['recorded', 'flood'], ['beside'], ['siege'], ['still', 'goods', 'asks', 'forged', 'vote'], ['filled'], ['orders'], ['orders7']]; // the parts each worker runs
 
 /** Serves blockchain/src, blockchain/test and three modules of blockchain/game read-only, the probe, the worker and an empty page; `refused`: what else was asked for. */
 async function staticServer() {
@@ -117,11 +121,11 @@ async function inChromium(inputs) {
   }
 }
 
-/** The files of BEFORE that KEPT names, but MOVED, and are not byte for byte the same now: {kept, changed}. */
-function recordedBefore() {
+/** The files of a commit that KEPT names, but `moved`, and are not byte for byte the same now: {kept, changed}. */
+function recordedBefore(commit, moved = null) {
   const git = (...a) => execFileSync('git', a, { cwd: ROOT, maxBuffer: 1 << 28 });
-  const list = git('ls-tree', '-r', '--name-only', BEFORE, '--', 'blockchain/test', 'blockchain/game').toString().split('\n').filter((f) => KEPT.test(f) && f !== MOVED);
-  const changed = list.filter((f) => { const p = path.join(ROOT, f); return !fs.existsSync(p) || !fs.readFileSync(p).equals(git('show', `${BEFORE}:${f}`)); });
+  const list = git('ls-tree', '-r', '--name-only', commit, '--', 'blockchain/test', 'blockchain/game').toString().split('\n').filter((f) => KEPT.test(f) && f !== moved);
+  const changed = list.filter((f) => { const p = path.join(ROOT, f); return !fs.existsSync(p) || !fs.readFileSync(p).equals(git('show', `${commit}:${f}`)); });
   return { kept: list.length, changed };
 }
 
@@ -131,10 +135,13 @@ export async function run(ctx) {
   const t0 = performance.now();
   const record = JSON.parse(fs.readFileSync(path.join(BOX, 'test', 'lands-war-head.json'), 'utf8'));
   try {
-    const { kept, changed } = recordedBefore();
+    const { kept, changed } = recordedBefore(BEFORE, MOVED);
     r.atLeast(`row 9's programs and fixtures, vector files and recorded heads (but lands-head.json) of ${BEFORE}, the commit before the delivery`, kept, MIN_KEPT);
     r.equal('those that are no longer byte for byte the same', changed, []);
-  } catch (e) { r.ok(`git gives what ${BEFORE} recorded`, false, String(e?.message || e).split('\n')[0]); }
+    const turns = recordedBefore(TURNS_BEFORE);
+    r.atLeast(`row 9's programs and fixtures, vector files and every recorded head of ${TURNS_BEFORE}, the commit before the author's turns`, turns.kept, MIN_TURNS);
+    r.equal(`those of ${TURNS_BEFORE} that are no longer byte for byte the same`, turns.changed, []);
+  } catch (e) { r.ok(`git gives what ${BEFORE} and ${TURNS_BEFORE} recorded`, false, String(e?.message || e).split('\n')[0]); }
 
   const inputs = fightsInputs();
   // Chromium's workers beside Node's threads: nothing here measures time

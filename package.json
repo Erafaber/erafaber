@@ -10,7 +10,7 @@
     "dev": "node --watch server/index.js",
     "test": "node --test --test-timeout=120000 \"test/*.test.js\"",
     "test:real": "node --test --test-timeout=120000 \"test/real/*.test.js\"",
-    "test:chain": "node --test --test-timeout=120000 \"blockchain/test/*.test.js\"",
+    "test:chain": "node --test --test-timeout=120000 \"blockchain/test/!(*price|*memory|agent).test.js\" && node --test --test-timeout=120000 --test-concurrency=1 \"blockchain/test/@(*price|*memory|agent).test.js\"",
     "chain:agent": "node blockchain/agent/index.js",
     "chain:demo": "node blockchain/agent/demo.js",
     "chain:measure": "node blockchain/game/measure.mjs",

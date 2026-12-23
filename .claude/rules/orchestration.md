@@ -110,7 +110,9 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
       `npm run verify` scenario only to confirm something it saw while playing, and no test file the
       builder reported.
     - Several test files go in one `node --test A B` call and several scenarios in one
-      `--only a,b,c` call: both run in parallel. Other independent commands share one Bash call
+      `--only a,b,c` call: both run in parallel. Not the chain's tests that measure time or memory
+      (`blockchain/test/*price.test.js`, `*memory.test.js`): load beside them makes them
+      fail falsely, so they run last, with `--test-concurrency=1` and nothing beside them. Other independent commands share one Bash call
       (`A > a.log 2>&1 & B > b.log 2>&1; wait`).
     - Commands run in the foreground (one Bash call, `timeout: 600000`) with their output in a
       file that is read again, never in the background with a `sleep`, `until` or `pgrep` poll.
