@@ -1,0 +1,149 @@
+// The checks of chain-grounds.mjs on what lib/chain-grounds-probe.mjs gives, in Node and in Chromium's workers.
+//   groundsChecks(r, E, x, node, inputs)   r: the Report; E: the engine's name; x: the probe's answer; node: Node's answer to compare
+//                                          with (null in Node); inputs: lib/chain-grounds-input.mjs groundsInputs()
+import { stable } from './check.mjs';
+import { PARTS, TURN, TRUCE, WIDE, EXTRA, GOODS, TURNS, BESIEGED, VEIN } from './chain-grounds-probe.mjs';
+
+const VERSION = 8, LANDS = 24, FAILED = 214, NOT_NAMED = 382;   // the reasons, as the contract gives them
+// blockchain/game/README.md, "The ground of nobody, and another's", "How late": each load at most 3 blocks later an ask, and 2 more
+const LATE = (asks) => (3 * asks + 2) * TURN;
+const LIVES = 20;             // blocks: an ask not answered is said again for as many, and then given up (the same section, and NOTES.md)
+const PLACES = 5;             // of a land's inbox, in a block: "they never fill its five places"
+const WILD_BLOCKS = 3;        // blocks in which chain.wild answers the asks of all 24 lands at their dearest
+const WILD_FUEL = 24000;      // what a message to a keeper may use
+// `wide`: settlers sent to each kind of ground, and of these those that bring goods home within its blocks, at least (measured 36, 8, 14 and 8)
+const SENT = { 'another land\'s ground': 40, 'the crater': 8, 'the wild a land keeps': 16, 'the wild nobody\'s keeper has': 8 };
+const HOME = { 'another land\'s ground': 30, 'the crater': 8, 'the wild a land keeps': 10, 'the wild nobody\'s keeper has': 6 };
+const COMPARED = { wilds: 5, crater: 6 };                       // loads of the game compared, at least
+const total = (bag) => Object.values(bag).reduce((a, n) => a + n, 0);
+
+export function groundsChecks(r, E, x, node, inputs) {
+  r.equal(`${E}: every part ran to the end`, x.errors, {});
+  const part = (name, f) => { if (x[name] !== undefined) f(x[name]); };
+  const longest = (o) => Math.max(0, ...o.waits.map((w) => w.at(-1)));
+  const goods = (T, o, steps) => {
+    r.equal(`${T}: steps at which the goods of lands, nodes, heaps and hands and those granted are not those before (what grew added, what the death drop destroys taken off), or a node is below nothing, above its most or grown before its time, or a unit has more than a load`, o.goods.bad, []);
+    r.ok(`${T}: every step was counted, and nodes gave goods`, o.goods.steps === steps && total(o.goods.taken) > 0, [o.goods.steps, steps, o.goods.taken]);
+  };
+  const grants = (T, o) => r.equal(`${T}: grants for no ask, twice for one, from another keeper than was asked, or of more than was dug`, o.grants.wrong, []);
+  const written = (T, o) => {
+    r.equal(`${T}: programs whose keys changed in a block without a run that may write them: a land's without its participant's order or a message, chain.wild's without a message, chain.world's at all`, o.strange, []);
+    r.equal(`${T}: the chain's version; orders of the World's setup refused; blocks the two nodes differ on`, [o.chain, o.made, o.failing], [VERSION, 0, []]);
+  };
+
+  part('wide', (o) => {
+    const T = `${E}: ${LANDS} lands gather on others' ground, in the crater and in the wild`;
+    r.equal(`${T}: settlers sent to each kind of ground; orders and turns refused`, [o.sent, o.refused], [SENT, 0]);
+    for (const [where, least] of Object.entries(HOME)) r.atLeast(`${T}: settlers that brought goods home from ${where}, of ${SENT[where]}`, o.home[where]?.settlers ?? 0, least);
+    r.equal(`${T}: lands whose stock grew by anything else than what their settlers put down`, o.stocks, []);
+    r.equal(`${T}: ticks of every land`, o.ticks, [WIDE.blocks * TURN]);
+    r.ok(`${T}: grants of lands, 50 or more, and of chain.wild, 10 or more`, o.grants.abroad.lands >= 50 && o.grants.abroad.nobody >= 10, o.grants.abroad);
+    r.atMost(`${T}: blocks from an ask to its answer, the longest`, longest(o) / TURN, LIVES);
+    goods(T, o, WIDE.blocks); grants(T, o); written(T, o);
+    r.equal(`${T}: a block signed by its author with a grant of one more, and one with the record of a keeper's run changed: refused, why, nothing of it kept`, o.forged?.rows, [['a grant of one more', false, 'state digest', true], ['the record of the keeper\'s run changed', false, 'messages', true]]);
+    r.equal(`${T}: that state's digest and that signature, with nothing changed, are the true block's, which is taken`, [o.forged?.digest, o.forged?.honest], [true, [true, true]]);
+    r.equal(`${T}: a node that replays every block: refused, and has the same head and state`, o.replay, [null, true]);
+    r.ok(`${T}: a late node, from the snapshot of a block after which 3 or more grants, one of chain.wild's among them, were not taken yet, 20 blocks or more before the end: the same head and state`, o.late.open >= 3 && o.late.wild >= 1 && o.late.from === o.late.at && o.late.after >= 20 && o.late.refused === null && o.late.same, o.late);
+    r.equal(`${T}: of the grants open in it, those taken since`, o.late.taken, o.late.open);
+  });
+
+  part('beside', (all) => {
+    for (const [name, least] of Object.entries(COMPARED)) {
+      const o = all[name], s = inputs.situations[name], T = `${E}: ${name} on two nodes beside the real game`, bad = [];
+      if (!r.ok(`${T}: it ran`, o !== undefined)) continue;
+      let compared = 0, most = 0;
+      for (const [id, game, here] of o.loads) {
+        for (const [i, [bag, t]] of game.entries()) {
+          const asks = (o.asks[id] || []).filter((a) => a <= (here[i] ? here[i][1] : Infinity)).length;
+          if (!here[i]) { if (t + LATE(asks) <= s.ticks + EXTRA * TURN) bad.push([id, 'never brings', bag, t]); continue; }
+          compared++;
+          const late = here[i][1] - t;
+          most = Math.max(most, late);
+          if (stable(here[i][0]) !== stable(bag)) bad.push([id, 'brings', here[i][0], 'for', bag]);
+          if (late < 0 || late > LATE(asks)) bad.push([id, 'late by', late, 'after', asks, 'asks']);
+        }
+        for (const [, t] of here.slice(game.length)) if (t <= s.ticks) bad.push([id, 'brings one more', t]);
+      }
+      r.equal(`${T}: loads that are not the game's, in their order, or come sooner, or later than 3 blocks an ask and 2 more`, bad, []);
+      r.ok(`${T}: ${least} loads or more compared, some later than in the game`, compared >= least && most > 0, [compared, most]);
+      r.equal(`${T}: orders refused; turns of fewer than ${TURN} ticks`, [o.refused, o.late], [[], 0]);
+      const keepers = new Set(o.rows.map(([p]) => p));
+      if (name === 'wilds') r.ok(`${T}: both the other land and chain.wild gave`, keepers.has(7) && [...keepers].some((p) => p !== 7 && p !== 8), [...keepers]);
+      else r.equal(`${T}: chain.wild alone gave: gold, crystal and iron ore of the crater`, [[...keepers], Object.keys(o.goods.taken).sort()], [[inputs.crowd.num.world.crater], ['crystal', 'gold', 'iron_ore']]);
+      goods(T, o, s.ticks / TURN + EXTRA); grants(T, o); written(T, o);
+    }
+  });
+
+  part('last', (o) => {
+    const T = `${E}: two lands at the last five items of a vein of the crater, and two at those of another land's tree`, s = inputs.situations.last;
+    r.equal(`${T}: left in the two`, o.left, [0, 0]);
+    for (const [node, good] of [[o.at[0], 'gold'], [o.at[1], 'wood']]) {
+      const both = o.sent.filter(([, n]) => n === node).map(([u]) => u), rows = o.rows.filter(([p, , u, bag]) => p === o.plotOf[node] && both.includes(u) && bag[good]);
+      r.equal(`${T}: the ${good}: grants, and items in them`, [rows.length, rows.reduce((a, [, , , bag]) => a + bag[good], 0)], [1, 5]);
+      r.ok(`${T}: the ${good}: the one that got it brought it home, the other nothing of it`, rows.length === 1 && both.every((u) => (o.brought[u] || []).reduce((a, [bag]) => a + (bag[good] || 0), 0) === (u === rows[0][2] ? 5 : 0)), [both, o.brought]);
+      r.equal(`${T}: the ${good}: settlers that still wait, or have something dug and not granted, at the end`, both.filter((u) => o.units[u].ask || o.units[u].dug > 0 || o.units[u].state === 'waiting'), []);
+    }
+    const loser = o.sent.filter(([, n]) => n === o.at[0]).map(([u]) => u).find((u) => !o.brought[u]);
+    r.ok(`${T}: the one without gold had dug some and asked for it (so two asks met at the vein)`, (o.asks[loser] || []).length >= 1, [loser, o.asks]);
+    r.equal(`${T}: the gold of the game's two lands together is as much`, s.lands.reduce((a, p) => a + (s.stock[p].gold || 0), 0), s.lands.reduce((a, p) => a + (o.stock[p].gold || 0), 0));
+    r.equal(`${T}: orders refused; turns of fewer than ${TURN} ticks; asks without an answer`, [o.refused, o.late, o.open], [[], 0, []]);
+    goods(T, o, s.ticks / TURN + EXTRA); grants(T, o); written(T, o);
+  });
+
+  part('truce', (o) => {
+    const T = `${E}: a land stands still while one of another land digs on its ground and one in the wild it keeps`, inIt = o.rows.filter(([, gone]) => gone >= TRUCE), before = o.rows.filter(([, gone]) => gone < TRUCE);
+    r.ok(`${T}: both had dug when the truce began, and neither had been granted anything`, before.at(-1)[4] > 0 && before.at(-1)[5] > 0 && before.every((q) => q[3] === o.rows[0][3]), before.at(-1));
+    r.equal(`${T}: amounts of the tree on its own ground, before and in the truce: always the same`, [...new Set(o.rows.map((q) => q[2]))], [o.rows[0][2]]);
+    r.equal(`${T}: what was dug there is given up, and nothing of it comes home`, [inIt.at(-1)[4], o.ownHome], [0, []]);
+    r.ok(`${T}: the tree of the wild gives in the truce all that was in it`, inIt[0][3] > 0 && inIt.at(-1)[3] === 0, [inIt[0][3], inIt.at(-1)[3]]);
+    const wild = Object.values(o.game).find((l) => l.length === o.home.length && l.length > 0);
+    r.equal(`${T}: the loads from the wild are the game's`, o.home.map(([bag]) => bag), (wild || []).map(([bag]) => bag));
+    r.equal(`${T}: a settler told in the truce to gather there, by where the node is`, o.orders, { 'its own ground': [FAILED], 'the wild it keeps': [0] });
+    goods(T, o, inputs.situations.truce.ticks / TURN + EXTRA); grants(T, o); written(T, o);
+  });
+
+  part('goods', (all) => {
+    for (const { seed, fate, some } of GOODS.runs) {
+      const o = all[seed], held = some === null ? LANDS : some.length, T = `${E}: ${GOODS.blocks} blocks of ${held} lands that gather everywhere, raid and strike, messages refused, lost${fate.late ? ' and late' : ''} on purpose (seed ${seed})`;
+      r.ok(`${T}: 30 or more refused, 30 or more lost${fate.late ? ', 50 or more late' : ''}, 40 or more applied, 50 or more turns not asked, 40 or more orders`, o.seen.refused >= 30 && o.seen.lost >= 30 && (fate.late === 0 || o.seen.late >= 50) && o.seen.applied >= 40 && o.seen.slept >= 50 && o.seen.orders >= 40, o.seen);
+      r.ok(`${T}: ${some === null ? '50 or more grants, of land' : '15 or more grants, 10 or more of chain.wild'}; 5 or more nodes grew again; somebody died`, o.grants.granted >= (some === null ? 50 : 15) && (some === null || o.grants.abroad.nobody >= 10) && o.goods.grown >= 5 && o.goods.dead >= 1, [o.grants, o.goods.grown, o.goods.dead]);
+      goods(T, o, 2 * GOODS.blocks); grants(T, o);
+    }
+  });
+
+  part('turns', (o) => {
+    const T = `${E}: ${LANDS} lands gathering on others' ground, the World begun at ${TURNS.heights.length} heights`;
+    r.atLeast(`${T}: asks answered`, o.rows.reduce((a, q) => a + q.asks, 0), 100 * TURNS.heights.length);
+    r.equal(`${T}: asks given up after ${LIVES} blocks without having been said once, because the land's turn to ask there never came: the work is lost`, o.rows.flatMap((q) => q.unsaid.map((u) => ({ begunAt: q.at, ...u }))), []);
+  });
+
+  part('besieged', ({ calm, storm, jobs }) => {
+    const T = `${E}: a land attacked by another while the ${jobs} settlers of the 22 others gather on its ground, and programs of ${BESIEGED.strangers} strangers send it asks`, B = BESIEGED.blocks;
+    const differ = ['blows', 'hp'].flatMap((k) => calm[k].map((v, i) => [k, i + 1, stable(v) === stable(storm[k][i])])).filter(([, , same]) => !same).map(([k, i]) => `${k} ${i}`);
+    r.equal(`${T}: blocks after which the blows on their way to it, the health of its units or of its wall are not what they are while these stand idle`, differ, []);
+    r.equal(`${T}: who dies, when: as while these stand idle`, storm.dead, calm.dead);
+    r.ok(`${T}: the attack is one: all three die, the first within 4 blocks, and the wall is hurt in 10 blocks or more`, calm.dead.length === 3 && calm.dead[0][2] <= 4 && new Set(calm.hp.map(([w]) => w)).size > 10, [calm.dead, calm.hp.map(([w]) => w)]);
+    r.equal(`${T}: ticks a block of the two`, [...new Set([...calm.ticks, ...storm.ticks])], [TURN]);
+    r.ok(`${T}: 15 or more messages of asks; a place of the five of its inbox free after every block, and no land's message refused`, storm.asks >= 15 && Math.max(...storm.places) < PLACES && storm.refused === 0, [storm.asks, storm.places, storm.refused]);
+    r.equal(`${T}: lands that had an answer`, storm.lands, 22);
+    r.atMost(`${T}: blocks from an ask to its answer, the longest`, longest(storm), LIVES);
+    r.equal(`${T}: the strangers' calls that ended well; their messages refused, by reason`, [storm.calls, storm.turned], [BESIEGED.strangers * B, { [NOT_NAMED]: BESIEGED.strangers * BESIEGED.each * B }]);
+    for (const [how, s] of [['idle', calm], ['gathering', storm]]) { r.equal(`${T} (${how}): orders and turns refused`, s.wrong, []); r.equal(`${T} (${how}): steps at which goods were made or lost`, [s.goods.bad, s.goods.steps], [[], B]); written(`${T} (${how})`, s); }
+  });
+
+  part('vein', ({ quiet, loud }) => {
+    const T = `${E}: the settlers of ${LANDS} lands ask for the last items of one vein of the crater at once`, waves = quiet.said.filter((n) => n > 0);
+    r.ok(`${T}: the message of every one of the ${LANDS} in one block, 2 times or more`, waves.length >= 2 && waves.every((n) => n === LANDS), quiet.said);
+    r.equal(`${T}: messages heard in each block: all that were sent in the one before`, quiet.heard.slice(1), quiet.said.slice(0, -1));
+    r.atMost(`${T}: blocks a message waits (a settler has its answer one later)`, longest(quiet) - 1, WILD_BLOCKS);
+    r.equal(`${T}: gold had by all: the ${quiet.first} items of a vein a time, nothing more; settlers without an answer at the end`, [quiet.gold, quiet.open], [quiet.first * quiet.heard.filter((n) => n > 0).length, 0]);
+    const S = `${T}, while ${VEIN.strangers} strangers write to chain.wild by dear orders and by programs`;
+    r.equal(`${S}: blocks after which a key of a land or of chain.wild is not what it is without them`, loud.state.map((h, i) => [i + 1, h === quiet.state[i]]).filter(([, same]) => !same).map(([i]) => i), []);
+    r.equal(`${S}: what is sent, heard, how long it waits and what is had: the same`, [loud.said, loud.heard, loud.waits, loud.gold], [quiet.said, quiet.heard, quiet.waits, quiet.gold]);
+    r.ok(`${S}: 160 or more orders of theirs in the blocks, none ended well; 300 or more messages of theirs refused`, loud.theirs >= 160 && loud.wrong === 0 && quiet.wrong === 0 && loud.refused >= 300, [loud.theirs, loud.wrong, loud.refused]);
+    r.atMost(`${T}: fuel of a message at chain.wild`, Math.max(quiet.fuel, loud.fuel), WILD_FUEL);
+    for (const [how, s] of [['alone', quiet], ['with strangers', loud]]) { goods(`${T} (${how})`, s, VEIN.blocks); written(`${T} (${how})`, s); }
+  });
+
+  if (node !== null) for (const p of PARTS) r.ok(`${E}: ${p}: everything equals Node's, digests included`, x[p] !== undefined && stable(x[p]) === stable(node[p]), `${E} ${stable(x[p])?.slice(0, 200)}; Node ${stable(node[p])?.slice(0, 200)}`);
+}

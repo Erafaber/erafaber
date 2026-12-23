@@ -18,8 +18,8 @@
 //     programs and strangers, 95 % of its ticks, no message of theirs reaching it;
 //   - a vote changes the lands' text with blows and goods on their way;
 //   - no key of a land is written by a run that is not its own copy's;
-//   - row 9's programs and fixtures, every vector file and every recorded head but lands-head.json are those of the commit before the delivery; and all of them,
-//     that one too, those of the commit before chain-order-turns.
+//   - row 9's programs and fixtures, every vector file and every recorded head but lands-head.json are those of the commit before the delivery; and those
+//     of the commit before chain-order-turns but the lands' two heads, which chain-grounds recorded again (chain-grounds.mjs compares what they end on).
 // Everything but the times is equal in Node and in Chromium. Firefox is no node of the World (chain-money.mjs).
 import fs from 'node:fs';
 import http from 'node:http';
@@ -45,7 +45,8 @@ const BEFORE = '6057a62';     // the commit before the delivery: what it recorde
 const KEPT = /^blockchain\/(test\/(vectors\/.+|game\/.+|[a-z0-9-]+-head\.json)|game\/(game|move)\.era)$/;
 const MOVED = 'blockchain/test/lands-head.json';   // the one record the delivery may make again: the lands' text is in it
 const MIN_KEPT = 35;          // as chain-lands counts them at the commit before it
-const TURNS_BEFORE = '41f6163', MIN_TURNS = 38; // the commit before delivery chain-order-turns, which moves no record at all, and how many there are
+const AGAIN = [MOVED, 'blockchain/test/lands-war-head.json'];   // recorded again by delivery chain-grounds, whose scenario compares the ends
+const TURNS_BEFORE = '41f6163', MIN_TURNS = 36; // the commit before delivery chain-order-turns, which moved no record at all, and how many there are but those of AGAIN
 const SHARES = [['recorded', 'flood'], ['beside'], ['siege'], ['still', 'goods', 'asks', 'forged', 'vote'], ['filled'], ['orders'], ['orders7']]; // the parts each worker runs
 
 /** Serves blockchain/src, blockchain/test and three modules of blockchain/game read-only, the probe, the worker and an empty page; `refused`: what else was asked for. */
@@ -121,10 +122,10 @@ async function inChromium(inputs) {
   }
 }
 
-/** The files of a commit that KEPT names, but `moved`, and are not byte for byte the same now: {kept, changed}. */
-function recordedBefore(commit, moved = null) {
+/** The files of a commit that KEPT names, but those of `moved`, and those that are not byte for byte the same now: {kept, changed}. */
+function recordedBefore(commit, moved) {
   const git = (...a) => execFileSync('git', a, { cwd: ROOT, maxBuffer: 1 << 28 });
-  const list = git('ls-tree', '-r', '--name-only', commit, '--', 'blockchain/test', 'blockchain/game').toString().split('\n').filter((f) => KEPT.test(f) && f !== moved);
+  const list = git('ls-tree', '-r', '--name-only', commit, '--', 'blockchain/test', 'blockchain/game').toString().split('\n').filter((f) => KEPT.test(f) && !moved.includes(f));
   const changed = list.filter((f) => { const p = path.join(ROOT, f); return !fs.existsSync(p) || !fs.readFileSync(p).equals(git('show', `${commit}:${f}`)); });
   return { kept: list.length, changed };
 }
@@ -135,11 +136,11 @@ export async function run(ctx) {
   const t0 = performance.now();
   const record = JSON.parse(fs.readFileSync(path.join(BOX, 'test', 'lands-war-head.json'), 'utf8'));
   try {
-    const { kept, changed } = recordedBefore(BEFORE, MOVED);
+    const { kept, changed } = recordedBefore(BEFORE, [MOVED]);
     r.atLeast(`row 9's programs and fixtures, vector files and recorded heads (but lands-head.json) of ${BEFORE}, the commit before the delivery`, kept, MIN_KEPT);
     r.equal('those that are no longer byte for byte the same', changed, []);
-    const turns = recordedBefore(TURNS_BEFORE);
-    r.atLeast(`row 9's programs and fixtures, vector files and every recorded head of ${TURNS_BEFORE}, the commit before the author's turns`, turns.kept, MIN_TURNS);
+    const turns = recordedBefore(TURNS_BEFORE, AGAIN);
+    r.atLeast(`row 9's programs and fixtures, vector files and recorded heads (but the lands' two) of ${TURNS_BEFORE}, the commit before the author's turns`, turns.kept, MIN_TURNS);
     r.equal(`those of ${TURNS_BEFORE} that are no longer byte for byte the same`, turns.changed, []);
   } catch (e) { r.ok(`git gives what ${BEFORE} and ${TURNS_BEFORE} recorded`, false, String(e?.message || e).split('\n')[0]); }
 

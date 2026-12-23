@@ -20,7 +20,33 @@ a unit of fuel. The numbers are of 2026-12-22, on today's programs (the game's s
   20 and 22 ms. Full lands (10 to 12 settlers) fighting do 1 to 5 of their ten ticks a block: their fight is slower, not cut ("Lands at war").
 - **Not measured yet:** building and the market, recruits, wanderers, Firefox (no node of the World on the chain).
 
+## Lands that gather on each other's ground (delivery chain-grounds, 2026-12-23)
+
+The text of row 9e: 24 lands whose every settler works at a node that another land or `chain.wild` keeps, for 45 blocks of ten ticks (`npm run chain:measure-lands`), beside the cases of row 9d on the same text. Fuel, ticks and bytes are the same in Node and Chromium, turn by turn, and so are both recorded heads.
+Measured again after the delivery's fixes (turns to ask in rounds of 1 to 12 blocks, messages of their own for asks).
+
+| 24 lands, a turn of 10 ticks | 3 settlers, all abroad | 12, all abroad | 3, at home | 10, at home | 12, at home | `busy`: all at war |
+|---|---|---|---|---|---|---|
+| fuel of a turn, median / worst | 63,683 / 200,781 | **156,742 / 322,334** | 45,638 / 69,664 | 119,298 / 190,181 | 138,386 / 224,249 | 57,647 / 157,656 |
+| fuel of the block of 24 | 1,540,358 / 3,332,193 | 3,775,426 / 5,989,937 | 1,083,611 / 1,585,229 | 2,894,120 / 4,358,142 | 3,312,999 / 5,134,623 | 1,583,899 / 2,411,822 |
+| turns of fewer than 10 ticks | 0 of 1,080 | 13 of 1,080, the fewest 2 | 0 of 480 | 0 of 480 | 0 of 480 | 0 of 720 |
+| ms of the block in Chromium | 22.4 / 41.2 | 47.0 / 66.3 | 22.6 / 34.6 | 40.1 / 50.9 | 46.1 / 72.0 | 31.7 / 63.3 |
+| ms of the block in Node | 24.8 / 60.5 | 51.5 / 69.2 | 19.1 / 32.9 | 39.9 / 52.0 | 45.6 / 50.8 | 27.2 / 54.1 |
+
+**Beside row 9d's text**, at work and at war ("Lands at war" below): the median turn uses 0.2 to 1.1 % more. The worst turn of a land at work uses more: 6 % with 3 settlers, 9 % with 10 (174,794 before), 9 % with 12: in a land's first block all its settlers look at their needs at once, and what each does for one is now decided in `chain.world`, some 1,400 a call.
+
+| A message that asks for what was dug (it may use 24,000) | to a land | to `chain.wild` |
+|---|---|---|
+| of one unit | 10,629 | 7,534 |
+| of four units, at four nodes | 13,589 | 10,289 |
+| the dearest the tests find, 61 nodes and everything owed there may be: one, four (`lands-grounds-budget.test.js`) | 19,438, 22,670 | 15,722, 18,493 |
+| the same with eight asks of other lands waiting there already: any message | 23,919 | none wait there |
+
+**A turn attacked by all at once** (`lands-war.test.js`), with 24 draws of the inboxes' places (each another comment at the end of `world.era`): with the inbox lands have, the owner's turn is in every block of all 24, and every block has a whole tick in 23 (in 11 with row 9d4's text); 76 ticks of 160 at the least. With `from` taken out of it, which no land has, the owner's turn is missing in one or two blocks of 16 in 11 of the 24 (12 with row 9d4's text), never in two in a row; 59 ticks at the least.
+
 ## Lands at war (delivery chain-fights, 2026-12-23)
+
+The figures of row 9d's text; today's are above, and `npm run chain:measure-lands` prints them all.
 
 Rows 9c and 9d together: lands that see each other, fight and raid by message (README.md, "Lands that meet"). `npm run chain:measure-lands`, Node v26.13.1 and Chromium 159, one machine.
 Fuel, ticks and bytes are the same in both engines, turn by turn; the two recorded scenarios of 24 participants on a chain (work, and war) give one head each in both.
@@ -109,7 +135,7 @@ First in, first out, 40 of one key gave 33222211111111 and 60 of four 3322222211
 with 12 to 16 messages of 240,000 applied as well, 93 and 174, 324 and 566 ms (some of the orders are then sends, which pay fuel and take little time). An owner can have it once in nine blocks.
 **The lands' own messages** take at most 96,225 of the rules' 2,000,000 in a block of the recorded war (24 lands, 16 messages applied), the characters of their records apart.
 **A player's own program** that is sent a small message in every block, beside 200 programs of another owner kept busy: heard in blocks 13, 25, 38, 50; when a rule of all fills the rules' half as well, 21 and 46. On chain version 7, as in the first.
-**The source**: `land.era` 65,401 characters and `world.era` 33,169, of the 65,536 a rule holds.
+**The source** then: `land.era` 65,401 characters and `world.era` 33,169, of the 65,536 a rule holds. Since row 9e 62,532 and 47,307, and `wild.era` 4,025.
 
 ## A land as a program (delivery chain-lands, 2026-12-23)
 

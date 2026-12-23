@@ -62,7 +62,7 @@ export function landsChecks(r, E, x, node, record) {
     r.equal(`${T}: a stranger's program of the same text, and the rule under its own name: turn, order, craft, equip refused`, [o.text, o.rule], [all(4), all(4)]);
     r.equal(`${T}: a participant without a land: its turn ends well (it says so), the rest is refused`, o.landless, [false, true, true, true]);
     r.equal(`${T}: chain.world once sealed: setup, land, build and seal refused, for its maker and for another`, o.world, all(8));
-    r.equal(`${T}: its own participant with another's unit, a craft without the goods or the station, a weapon it has not, a raid on its own land, a raid on a plot nobody holds, a node of another's ground: refused`, o.own, all(7));
+    r.equal(`${T}: its own participant with another's unit, a craft without the goods or the station, a weapon it has not, a raid on its own land, a raid on a plot nobody holds, a node of another's ground without the plot it is on: refused`, o.own, all(7));
     r.equal(`${T}: the two lands after all of it are as before; no other name of the rule holds a key`, [o.same, o.holders], [[true, true], ['land 0', 'land 13']]);
     written(T, o);
   });

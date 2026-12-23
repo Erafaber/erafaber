@@ -219,7 +219,7 @@ export async function landsProbe(m, x, parts = PARTS) {
       o.landless = (await reasons(entries.map(([e, y]) => () => B.call(3, PREFIX + B.pub(3), e, y)))).map((r) => r !== 0);
       o.world = (await reasons([['setup', { num: sealed, t: 0, ticks: 1000 }], ['land', { plot: 1, owner: B.pub(3) }], ['build', { plot: 0, own: true, parts: [], stations: [] }], ['seal', {}]].flatMap(([e, y]) => [2, 3].map((i) => () => B.call(i, m.lands.WORLD, e, y))))).map((r) => r !== 0);
       // its participant: another's units, goods it does not have, another's name; since row 9d a raid on another's land is taken (chain-fights), but none on
-      // its own or on a plot nobody holds, and no node of another's ground is gathered (row 9e)
+      // its own or on a plot nobody holds, and since row 9e a node of another's ground is gathered (chain-grounds), but only when its plot is named
       const node = Object.keys(B.reader.own(13, 'nodes')).find((id) => B.reader.own(13, 'nodes')[id].own);
       o.own = (await reasons([['order', { units: [units[0], theirs[0]], order: { type: 'home' } }], ['craft', { recipe: 'coin', times: 1 }], ['craft', { recipe: 'iron_tools', times: 1 }], ['equip', { unit: units[0], weapon: 'crossbow' }],
         ...[{ type: 'raid', plotId: 0 }, { type: 'raid', plotId: 1 }, { type: 'gather', nodeId: node }].map((order) => ['order', { units, order }])].map(([e, y]) => () => B.ask(0, e, y)))).map((r) => r !== 0);

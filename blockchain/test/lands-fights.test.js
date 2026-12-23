@@ -34,6 +34,6 @@ test('the comparison sees a fault: a blow applied twice, a blow dropped, a messa
   assert.ok(twice.some((x) => /for another health/.test(x)), twice.join('; '));
   const dropped = run(withFault('  while i < len(w.due) {\n    let d = w.due[i];', '  while i < len(w.due) {\n    let d = w.due[i];\n    if d[1][0] == 0 and d[1][5] % 3 == 0 { i = i + 1; continue; }'));
   assert.ok(dropped.some((x) => /for another health/.test(x)), dropped.join('; '));
-  const again = run(withFault('if is == "refused" or is == "lost" { push(again, o); }', 'if is == "refused" or is == "lost" or (is == "applied" and height() - o[5] < 5) { push(again, o); }'));
+  const again = run(withFault('      let is = sent(g[0]).state;\n', '      let is = sent(g[0]).state;\n      if is == "applied" and height() - g[1][0][5] < 5 { is = "refused"; }\n'));
   assert.ok(again.some((x) => /more often than it struck/.test(x)), again.join('; '));
 });

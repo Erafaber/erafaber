@@ -1,7 +1,8 @@
 // What a land under attack and one that attacks use, and a message by what it does: for measure-lands.mjs (MEASURE.md, "Lands at war"). In the box, fuel
 // alone. Node only: the Worlds are those of the tests (test/lands-war.js besieged, which reads the game).
 import { TEXTS, besieged, sent, tell, walls } from '../test/lands-war.js';
-import { LAND_INBOX } from './lands.js';
+import { canon } from '../src/canon.js';
+import { LAND_INBOX, WILD, WILD_INBOX } from './lands.js';
 import { toD } from './numbers.mjs';
 
 const ids = (g, p) => g.own(p, 'units').map((u) => u.id);
@@ -63,5 +64,14 @@ export function messageCases() {
   say('a blow', [blow(us[0])]); say('12 blows, each at another settler', us.map((id) => blow(id))); say('a settler killed, 24 heaps there', [blow(us[0], 9)], { full: true });
   say('a wall hit', [part(1, 1)]); say('a wall broken', [part(1, 90000)], { more: 20 }); say('a station hit', [[2, 's90030', by, 2, 1, h, 0]]); say('a bed broken', [[2, 's90000', by, 4, 900, h, 0]], { more: 20 });
   say('a seizure', [[3, '', by, 10, 1, h, 0]]); say('4 seizures, all kinds of goods in stock', [0, 1, 2, 3].map((i) => [3, '', 'u' + (i + 1), 10, 1, h, 0]), { full: true }); say('goods of a heap, 24 there', [[4, 'u200020', by, 10, 1, h, 0]], { full: true });
+  const trees = Object.entries(g.own(V, 'nodes')).filter(([, n]) => n.kind === 'tree').map(([id]) => id), units = ids(g, 7);
+  say('what a unit dug at a tree', [[7, trees[0], by, 8, 1, h, V]]); say('what four units dug at four trees', [0, 1, 2, 3].map((i) => [7, trees[i], units[i], 8, 1, h, V]));
+  const vein = Object.entries(g.kept(12)).filter(([, n]) => n.own && n.kind !== 'pond').map(([id]) => id);
+  for (const n of [1, 4]) {
+    g.height++;
+    const r = g.call(WILD, WILD_INBOX.entry, null, null, WILD_INBOX.fuel, { block: g.height, carry: [], from: g.name(7), fuel: WILD_INBOX.fuel, number: number++, payer: g.owners.get(7), value: canon(vein.slice(0, n).map((id, i) => [7, id, units[i], 6, 1, g.height, 12])) });
+    if (r.ending !== 0) throw new Error(r.text);
+    out.push([`to chain.wild: what ${n === 1 ? 'a unit' : 'four units'} dug in the crater`, [r.fuel]]);
+  }
   return { bound: LAND_INBOX.fuel, list: out };
 }

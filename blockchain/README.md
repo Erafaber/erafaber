@@ -154,7 +154,7 @@ Lands fight and raid by message (row 9d): each computes its own units, wherever 
 Half of a block's fuel for messages goes first to the rules of all and their copies, the other half at least to all other programs (row 9d3), so the messages of programs that keep themselves busy hold no blow back
 (`src/declare.js`, `src/messages.js`; `NOTES.md`, "Blockchain: an inbox that says who may write to it" and "Blockchain: a part of the fuel for messages for the rules of all").
 When a block cannot hold all the orders that wait, its author takes the first of every participant before the second of any (row 9d4; `src/node.js`, "THE TURNS"), so the orders of one owner hold nobody else back; those of many keys still can (`CONTRACT.md`, Open, "Delivery 6").
-Gathering on another's ground (row 9e) is not built, and the game does not use any of it yet (row 12). **What row 12 must replace**: `chain.world` is written by the tests' setup,
+Units gather from another land's nodes and on the ground of nobody too (row 9e): a node has one keeper, its land or the rule `chain.wild`, and what was dug is asked for by message (`game/README.md`, "The ground of nobody, and another's"). The game does not use any of it yet (row 12). **What row 12 must replace**: `chain.world` is written by the tests' setup,
 whose word is taken; on the World's chain the ground must come from a program and a land from a claim.
 
 ## The box (`src/`)

@@ -36,7 +36,10 @@ You get a list of problems with severities and evidence. You may edit any projec
      at the same time. A recorded head (`blockchain/test/*-record.mjs`) that a fix moves is a fault
      unless its script's header allows recording it again; then do the comparison it asks for and record once, after the last fix. A full measurement
      that reaches that limit is a result to report, not to rerun.
-   The final checks are independent: run them in one Bash call, in exactly this form
+   The final checks go in one Bash call: for `blockchain/` one after the other
+   (`A > a.log 2>&1; B > b.log 2>&1`: its test files, scenarios and measurements each fill the
+   cores with threads, so side by side they save no time and reach their time bounds, a false
+   failure that repeats both), elsewhere side by side
    (`A > a.log 2>&1 & B > b.log 2>&1 & C > c.log 2>&1; wait`), with no `( ... & )` subshell, no
    `pgrep -f` loop (it matches its own command line and never ends) and no `sleep` check
    afterwards. Read a log again instead of rerunning the command to see more of its output. Do not

@@ -12,9 +12,9 @@
 //   - (delivery "chain-mail-share", row 9d3) programs that write to themselves fill the block's fuel for messages and the copies of a rule are heard, block by
 //     block, as without them, which on version 7 they are not (control); a rule with full inboxes leaves players' programs their half; no group waits
 //     past the bound; late nodes, a replay, and a block with the groups served in another order.
-// In Node alone, what existed before stays: every vector file, fixture, program of the game and recorded head of the commit before the
-// delivery byte for byte, but the lands' two heads, recorded again on version 8; those two are reached again on version 7; and all of them, the
-// lands' too, as the commit before chain-mail-share recorded them.
+// In Node alone, what existed before stays: every vector file, fixture, program of row 9 and recorded head of the commit before the
+// delivery, and of the commit before chain-mail-share, byte for byte, but the lands' two heads, recorded again on version 8 and by delivery
+// chain-grounds; today's chain reaches the two of version 7 again with the lands as that commit had them (lib/chain-lands-old.mjs).
 // The parts are shared between two threads of Node and two workers of Chromium. Everything but the times is equal in Node and in Chromium. Firefox is no node of the World (chain-money.mjs).
 import fs from 'node:fs';
 import http from 'node:http';
@@ -37,10 +37,10 @@ const LIB = path.join(HERE, '..', 'lib');
 const SERVED = ['chain-inbox-probe.mjs', 'chain-inbox-worker.mjs'];
 const WORKER_MS = 60000;      // the browser's worker, and each of Node's threads, at most
 const BEFORE = '30a62ca';     // the commit before the delivery
-const KEPT = /^blockchain\/(test\/(vectors\/.+|game\/.+|[a-z0-9-]+-head\.json)|game\/(game|move|land|world)\.era)$/;
-const LANDS = { work: 'blockchain/test/lands-head.json', war: 'blockchain/test/lands-war-head.json' };   // recorded again, on version 8
-const MIN_KEPT = 37;          // the files of BEFORE that KEPT names, but the two of LANDS
-const SHARED = 'f9baa08', MIN_SHARED = 40;   // the commit before chain-mail-share, which recorded nothing again; its files that KEPT names, all of them
+const KEPT = /^blockchain\/(test\/(vectors\/.+|game\/.+|[a-z0-9-]+-head\.json)|game\/(game|move)\.era)$/;   // the lands' texts move with every delivery of theirs: chain-grounds.mjs compares what they give
+const LANDS = { work: 'blockchain/test/lands-head.json', war: 'blockchain/test/lands-war-head.json' };   // recorded again, on version 8 and by chain-grounds
+const MIN_KEPT = 35;          // the files of BEFORE that KEPT names, but the two of LANDS
+const SHARED = 'f9baa08', MIN_SHARED = 36;   // the commit before chain-mail-share, and its files that KEPT names, but the two of LANDS
 const SHARES = [PARTS.filter((p) => p !== 'share'), ['share']];   // the parts each thread and each worker runs
 
 /** Serves blockchain/src and blockchain/test read-only, the probe, the worker and an empty page, on a port the system picks. */
@@ -115,8 +115,8 @@ function inThread(data) {
     w.once('exit', (code) => done({ ok: false, error: `the thread ended (${code}) without an answer` }));
   });
 }
-/** A recorded scenario of the lands on chain version 7: its summary or {error}. */
-const landsOnSeven = async (which) => { const x = await inThread({ which }); return x.ok ? x.summary : { error: String(x.error).split('\n').slice(0, 3).join(' | ') }; };
+/** A recorded scenario of the lands of BEFORE on chain version 7: its summary or {error}. */
+const landsOnSeven = async (which) => { const x = await inThread({ which, commit: BEFORE }); return x.ok ? x.summary : { error: String(x.error).split('\n').slice(0, 3).join(' | ') }; };
 
 const git = (...a) => execFileSync('git', a, { cwd: ROOT, maxBuffer: 1 << 28 });
 /** The files of a commit that KEPT names, but `except`, and those that are not byte for byte the same now: {kept, changed}. */
@@ -137,10 +137,10 @@ export async function run(ctx) {
   const other = chromium === null ? inChromium() : null, seven = Object.keys(LANDS).map((which) => [which, landsOnSeven(which)]);
   try {
     const { kept, changed } = recordedBefore(BEFORE, Object.values(LANDS));
-    r.atLeast(`programs of the game, fixtures, vector files and recorded heads (but the lands' two) of ${BEFORE}, the commit before the delivery`, kept, MIN_KEPT);
+    r.atLeast(`programs of row 9, fixtures, vector files and recorded heads (but the lands' two) of ${BEFORE}, the commit before the delivery`, kept, MIN_KEPT);
     r.equal('those that are no longer byte for byte the same', changed, []);
-    const all = recordedBefore(SHARED, []);
-    r.atLeast(`the same of ${SHARED}, the commit before chain-mail-share, the lands' two heads with them`, all.kept, MIN_SHARED);
+    const all = recordedBefore(SHARED, Object.values(LANDS));
+    r.atLeast(`the same of ${SHARED}, the commit before chain-mail-share`, all.kept, MIN_SHARED);
     r.equal(`those of ${SHARED} that are no longer byte for byte the same`, all.changed, []);
   } catch (e) { r.ok(`git gives what ${BEFORE} and ${SHARED} recorded`, false, String(e?.message || e).split('\n')[0]); }
   const { inbox: node, error } = joined(await Promise.all(SHARES.map((parts) => inThread({ parts }))));
@@ -152,10 +152,10 @@ export async function run(ctx) {
   }
 
   for (const [which, answer] of seven) {
-    const s = await answer, T = `the recorded scenario of the lands' ${which} on chain version 7, their inbox without a list`;
+    const s = await answer, T = `the recorded scenario of the lands' ${which} with the lands of ${BEFORE}, on chain version 7, their inbox without a list`;
     try {
       const was = JSON.parse(git('show', `${BEFORE}:${LANDS[which]}`).toString());
-      r.equal(`${T}: the head ${BEFORE} recorded (height, hash, state digest, every block's head); its checks that failed`, s.error || [s.height, s.hash, s.state, s.heads, s.failed], [was.height, was.hash, was.state, was.heads, []]);
+      r.equal(`${T}: the head ${BEFORE} recorded (height, hash, state digest, every block's head); its checks that failed; the chain's version`, s.error || [s.height, s.hash, s.state, s.heads, s.failed, s.chain], [was.height, was.hash, was.state, was.heads, [], 7]);
     } catch (e) { r.ok(`${T}: git gives the head of ${BEFORE}`, false, String(e?.message || e).split('\n')[0]); }
   }
 

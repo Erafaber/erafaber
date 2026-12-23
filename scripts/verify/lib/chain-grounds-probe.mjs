@@ -1,0 +1,434 @@
+// Units that gather on another's ground and on the ground of nobody (delivery "chain-grounds", blockchain/CONTRACT.md row 9e: chain.land,
+// chain.world and chain.wild on chain version 8), run the same way in Node and in a browser's worker (chain-grounds.mjs). This module imports
+// nothing: the caller hands it the chain's modules and the inputs. It judges nothing: it returns what lib/chain-grounds-checks.mjs checks, and
+// everything it returns but `ms` must be equal in every engine. The count of goods, of grants and of waits is its own, not that of blockchain/test.
+//
+//   await groundsProbe(m, x, parts = PARTS) -> {ms: {part: ms}, <part>: ..., errors: {part: text}}
+// m: {chain, crypto, Node, MemoryStorage, StateStore, lands (game/lands.js), programs (test/lands-programs.js), links (test/link-programs.js)};
+// x: lib/chain-grounds-input.mjs groundsInputs()
+//
+//   wide      24 lands of 3 on two nodes, each settler beside a node somebody else keeps: another land's, the crater's, the wild's of either keeper. After every
+//             block all goods, nodes among them; what each settler brought home. A block with grants changed by its author; a replay; a late node from a
+//             snapshot taken between a grant and its taking
+//   beside    the made situations `wilds` and `crater` on two nodes, ten ticks a block, against the real game: each load, and when it came home
+//   last      two lands at the last five items of a vein of the crater, and two at those of a tree of a third land's
+//   truce     a land stands still while another's settlers work on its ground and in the wild it keeps; orders on each side of the truce
+//   goods     24 lands in the box that gather everywhere, raid and strike, orders drawn by a seeded generator, messages refused, lost and late on
+//             purpose, lands that stand still: all goods, every node and every grant, after each block's messages and after its turns
+//   turns     the World of `wide` in the box, begun at different heights: how long each ask waits, and whether each is said before it is given up
+//   besieged  a land attacked by another while the settlers of the 22 others stand on its ground: idle, and all gathering there while programs of
+//             strangers send it asks too
+//   vein      the settlers of 24 lands ask for the last items of one vein of the crater in one block; alone, and with strangers who write to
+//             chain.wild by dear orders and by programs
+// On every chain, after every block (`written`): which keys of lands, chain.world and chain.wild changed, and whether that program had a run that may.
+export const PARTS = ['wide', 'beside', 'last', 'truce', 'goods', 'turns', 'besieged', 'vein'];
+export const TURN = 10, TRUCE = 3;                                    // TRUCE: blocks, in the situations, in the game and here
+export const WIDE = { blocks: 42, forgeFrom: 8 };
+export const EXTRA = 12;                                              // blocks played past the last tick of a situation, for what is on its way
+export const GOODS = { runs: [{ seed: 11, fate: { refused: 2, lost: 2, late: 3 }, some: null }, { seed: 12, fate: { refused: 3, lost: 3, late: 0 }, some: [1, 6, 7, 8, 13, 17] }], blocks: 60 };
+// heights: of the World's beginning (at 48 and 82 an ask was never said, when this was written); round: the blocks in which 23 other lands have had a turn, two a block, and the answer two later
+export const TURNS = { heights: [48, 82, 10, 14, 30, 60, 90, 110], blocks: 60, round: 14 };
+export const BESIEGED = { V: 6, A: 7, blocks: 30, strangers: 8, each: 3 };
+export const VEIN = { blocks: 16, strangers: 10, long: 8000 };
+
+const J = JSON.stringify, PREFIX = 'chain.land.';
+const FULL = [7036874417766400, 46];     // 100 as the lands keep it
+
+export async function groundsProbe(m, x, parts = PARTS) {
+  const ed = m.crypto.ed25519, P = m.programs, L = m.lands, out = { ms: {}, errors: {} }, texts = x.texts, WILD = L.WILD;
+  const good = (what, r) => { if (r.ending !== 0) throw new Error(`${what}: ended ${r.ending} ${r.text} (line ${r.line})`); return r; };
+  const plus = (to, bag, times = 1) => { for (const k of Object.keys(bag)) to[k] = (to[k] || 0) + bag[k] * times; return to; };
+  const sum = (bag) => Object.values(bag).reduce((a, n) => a + n, 0);
+  const plotsOf = (g) => Array.from({ length: g.num.world.plots }, (_, p) => p);
+  const owedBy = (g, p, q) => (g.owners.has(p) ? g.own(p, 'owed/' + q) : g.read(`${WILD}/${p}/owed/${q}`)) || [];
+  const gotOf = (g, q, p) => (g.own(q, 'got') || {})[p] || 0;
+  /** What was granted and not taken: [keeper's plot, taker's plot, [height, unit, goods, x, z]]. */
+  const untaken = (g) => plotsOf(g).flatMap((p) => [...g.owners.keys()].flatMap((q) => owedBy(g, p, q).filter((o) => o[0] > gotOf(g, q, p)).map((o) => [p, q, o])));
+
+  // ---- goods: stocks, loads, weapons held, heaps, what is granted and not taken yet, and what is left in every node, each once
+
+  const unitsOf = (g) => new Map([...g.owners.keys()].flatMap((p) => g.own(p, 'units').map((u) => [u.id, { ...u, plot: p, bag: plus(u.weapon > 0 ? { [g.num.wpn[u.weapon]]: 1 } : {}, u.carry) }])));
+  function nodesOf(g) {
+    const all = new Map();
+    for (const p of plotsOf(g)) for (const [id, n] of Object.entries(g.kept(p) || {})) { if (all.has(id)) throw new Error('two keepers of ' + id); all.set(id, { ...n, plot: p }); }
+    return all;
+  }
+  /**
+   * step(where): compares all goods with those at the step before, less what the game's death drop destroys, plus what grew. A node grows only from nothing, whole and not
+   * before its time: `least` blocks after it was seen empty. taken: what nodes gave, by good
+   */
+  function counter(g) {
+    const goodOf = (n) => g.num.nt[n.kind].g;
+    const look = () => { const all = {}, nodes = nodesOf(g), units = unitsOf(g); for (const p of g.owners.keys()) { plus(all, g.own(p, 'stock').goods); for (const h of g.own(p, 'loot') || []) plus(all, h.goods); } for (const u of units.values()) plus(all, u.bag); for (const [, , o] of untaken(g)) plus(all, o[2]); for (const n of nodes.values()) if (goodOf(n)) plus(all, { [goodOf(n)]: n.amount }); return { all, nodes, units }; };
+    let was = look();
+    const empty = new Map(), c = { bad: [], steps: 0, dead: 0, grown: 0, begun: sum(was.all), taken: {}, nodes: was.nodes.size };
+    const say = (...what) => { if (c.bad.length < 8) c.bad.push(what); };
+    c.step = (where) => {
+      const now = look(), want = { ...was.all };
+      if (now.nodes.size !== c.nodes) say(where, 'nodes', now.nodes.size);
+      for (const [id, u] of was.units) if (!now.units.has(id)) { c.dead++; for (const [k, v] of Object.entries(u.bag)) want[k] -= v - Math.floor((v * g.num.loot.drop) / 1000); }
+      for (const [id, n] of now.nodes) {
+        const o = was.nodes.get(id), k = goodOf(n);
+        if (!Number.isInteger(n.amount) || n.amount < 0 || n.amount > n.max) say(where, id, 'holds', n.amount, 'of', n.max);
+        let had = o.amount;
+        if (n.amount > o.amount || (n.amount === 0 && o.amount === 0 && (n.regrow !== o.regrow || n.by !== o.by))) {
+          const since = empty.get(id), least = Math.floor((g.num.nt[n.kind].rg - 1) / TURN);
+          if (o.amount > 0) say(where, id, 'grew with', o.amount, 'left');
+          if (since !== undefined && g.height - since < least) say(where, id, 'grew after', g.height - since, 'blocks of', least);
+          had = n.max; c.grown++;
+          if (k) plus(want, { [k]: n.max });
+        }
+        if (n.amount === 0 && had > 0) empty.set(id, g.height);
+        if (k && had > n.amount) plus(c.taken, { [k]: had - n.amount });
+      }
+      for (const u of now.units.values()) { const load = sum(u.carry) + (u.dug.length ? u.dug[2] : 0); if (load > g.num.units[u.kind].carry) say(where, u.id, 'holds and dug', load); }
+      const off = [...new Set([...Object.keys(want), ...Object.keys(now.all)])].filter((k) => (want[k] || 0) !== (now.all[k] || 0));
+      if (off.length) say(where, Object.fromEntries(off.map((k) => [k, (now.all[k] || 0) - (want[k] || 0)])));
+      was = now; c.steps++;
+    };
+    c.result = () => ({ bad: c.bad, steps: c.steps, dead: c.dead, grown: c.grown, begun: c.begun, taken: c.taken });
+    return c;
+  }
+  /** Every grant against the asks said: said(entries) after a block's turns, look() before it. A unit has one ask out: what is granted it for a node is once, for that ask, from the keeper asked, no more than it says it dug. */
+  function granted(g) {
+    const asks = new Map(), seen = new Set(), c = { granted: 0, abroad: {}, wrong: [] };
+    c.look = () => {
+      for (const p of plotsOf(g)) for (const q of g.owners.keys()) for (const o of owedBy(g, p, q)) {
+        const k = [p, q, o[0], o[1]].join(' '), ask = asks.get(o[1]);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        if (ask && ask.e[0] !== 7) continue;       // a raid's, or a heap's
+        c.granted++;
+        const who = g.owners.has(p) ? 'lands' : 'nobody';
+        c.abroad[who] = (c.abroad[who] || 0) + 1;
+        if ((!ask || ask.paid || ask.e[6] !== p || sum(o[2]) > ask.e[3]) && c.wrong.length < 8) c.wrong.push([k, o[2], ask ? ask.e : null]);
+        if (ask) ask.paid = true;
+      }
+    };
+    c.said = (entries) => { for (const e of entries) if (e[0] === 3 || e[0] === 4 || e[0] === 7) { const o = asks.get(e[2]); if (!o || o.e[0] !== e[0] || o.e[5] !== e[5]) asks.set(e[2], { e, paid: false }); } };
+    c.result = () => ({ granted: c.granted, abroad: c.abroad, wrong: c.wrong });
+    return c;
+  }
+  /** What each settler brings home: a load that was in its hands and is no longer, while it lives. asks: the blocks at which it began to wait for a keeper's answer; waits: how many blocks each lasted. */
+  function loads(g) {
+    const held = new Map(), c = { brought: {}, asks: {}, waits: [] }, out = new Map();
+    c.look = (at) => {
+      for (const p of g.owners.keys()) for (const u of g.own(p, 'units')) {
+        const was = held.get(u.id) || {}, asking = u.ask && u.dug.length > 0;
+        if (sum(was) > 0 && sum(u.carry) === 0) (c.brought[u.id] ||= []).push([was, at]);
+        held.set(u.id, u.carry);
+        if (asking && !out.has(u.id)) { out.set(u.id, g.height ?? at); (c.asks[u.id] ||= []).push(at); }
+        if (!asking && out.has(u.id)) { c.waits.push([p, u.id, at, at - c.asks[u.id].at(-1)]); out.delete(u.id); }
+      }
+    };
+    c.open = () => [...out.keys()];
+    return c;
+  }
+
+  // ---- chains
+
+  const failing = (B) => B.checks.filter((c) => !c.ok).map((c) => c.what + ': ' + J(c.got));
+  const ends = (b) => b.block.receipts.map((r) => (r.ending === 0 ? 0 : r.reason || 'ended ' + r.ending));
+  const mailOf = (b) => b.block.messages || { lost: [], refused: [], runs: [] };
+  /** Names of the programs of the World whose keys a block changed though none had a run that may: a land, an order of its participant or a message; chain.wild, a message; chain.world, never. */
+  function watcher(B) {
+    const keys = () => new Map(JSON.parse(B.a.snapshotText()).pairs.filter(([k]) => k.startsWith(PREFIX) || k.startsWith('chain.world/') || k.startsWith(WILD + '/')));
+    let before = keys();
+    const w = { strange: [], byMessage: 0, wild: 0 };
+    w.look = (b) => {
+      const now = keys(), may = new Set(mailOf(b).runs.filter((r) => r.ending === 0).map((r) => r.to)), own = new Set();
+      b.block.orders.forEach((o, i) => { if (b.block.receipts[i].ending === 0 && o.program === PREFIX + o.signer) own.add(o.program); });
+      const names = new Set();
+      for (const k of new Set([...before.keys(), ...now.keys()])) if (before.get(k) !== now.get(k)) names.add(k.slice(0, k.indexOf('/')));
+      for (const n of names) { if (own.has(n)) continue; if (n !== 'chain.world' && may.has(n)) { if (n === WILD) w.wild++; else w.byMessage++; } else if (w.strange.length < 8) w.strange.push([b.height, n]); }
+      before = now;
+    };
+    return w;
+  }
+  /** A chain of two nodes with the default budgets, the World made, chain.world and chain.wild sealed, every land begun; watched from here on. lands: numbers of the lands changed (a shorter truce). */
+  async function chainOf(name, input, { people = 0, lands = {}, before = null } = {}) {
+    const held = input.owners.filter((o) => o !== '').length, B = await P.landsBench(ed, { texts, input, count: 2, people: held + 1 + people, name: 'verify grounds ' + name });
+    for (const [entry, y] of L.worldSteps(input, { owner: (p) => B.pub(B.of(p)), ticks: TURN, lands })) await B.call(held, L.WORLD, entry, y);
+    for (const [entry, y] of L.wildSteps(input, { ticks: TURN })) await B.call(held, WILD, entry, y);
+    B.made = 0;
+    while (B.a.queueLength > 0) B.made += ends(await B.block()).filter((r) => r !== 0).length;
+    await B.turns();
+    B.made += ends(await B.block()).filter((r) => r !== 0).length;
+    if (before) await before(B, held + 1);
+    B.watched = watcher(B);
+    B.texts = [];
+    const block = B.block.bind(B);
+    B.block = async (whole = block) => { const b = await whole(); B.watched.look(b); return b; };
+    return B;
+  }
+  const ended = (B) => ({ chain: B.genesis.chain, made: B.made, failing: failing(B), strange: B.watched.strange, byMessage: B.watched.byMessage, wild: B.watched.wild, head: B.a.head });
+  /** The messages that wait for a program after a block: what was said to it in this one, and is applied at the start of the next. */
+  const waiting = async (B, name) => (await B.a.messages(name)).first.map((q) => [q.from, typeof q.value === 'string' ? JSON.parse(q.value) : q.value]);
+  const askEntries = async (B) => { const list = []; for (const n of [WILD, ...B.plots.map((p) => B.name(p))]) for (const [, v] of await waiting(B, n)) if (Array.isArray(v)) list.push(...v); return list; };
+  /** Another node given the blocks after its own: null, or [height, why]. */
+  const follow = async (B, node) => { for (let h = node.head.height + 1; h <= B.a.head.height; h++) { const r = await node.receive(await B.a.blockText(h)); if (!r.ok) return [h, r.why]; } return null; };
+  const alike = (B, node) => J(node.head) === J(B.a.head) && node.snapshotText() === B.a.snapshotText();
+
+  /** A made situation on a chain, its lands alone held, for its ticks and some blocks more; quiet(n): the plot whose participant sends nothing in block n; each(n, B): after it. */
+  async function play(name, { quiet = () => -1, each = null, opts = {} } = {}) {
+    const s = x.situations[name], B = await chainOf(name, s.setup, opts), g = B.reader, c = counter(g), l = loads(g), k = granted(g), o = { late: 0, refused: [], rows: [] }, blocks = s.ticks / TURN + EXTRA, seen = new Set();
+    l.look(0);
+    for (let n = 0; n < blocks; n++) {
+      for (const q of s.orders[n * TURN] || []) await B.ask(q.plot, 'order', { units: q.units, order: q.order });
+      const awake = B.plots.filter((p) => p !== quiet(n)), was = awake.map((p) => B.tick(p));
+      await B.turns(awake);
+      const b = await B.block();
+      for (const r of ends(b)) if (r !== 0) o.refused.push([n, r]);
+      awake.forEach((p, i) => { if (B.tick(p) !== was[i] + TURN) o.late++; });
+      c.step(n + 1); l.look((n + 1) * TURN); k.look(); k.said(await askEntries(B));
+      for (const [p, q, r] of untaken(g)) { const id = J([p, q, r[0], r[1]]); if (!seen.has(id)) { seen.add(id); o.rows.push([p, q, r[1], r[2], n + 1]); } }
+      if (each) await each(n, B);
+    }
+    const units = Object.fromEntries(B.plots.flatMap((p) => g.own(p, 'units').map((u) => [u.id, { plot: p, ask: u.ask, dug: u.dug.length, carry: u.carry, order: u.order.type, state: u.state }])));
+    return { ...o, B, brought: l.brought, asks: l.asks, waits: l.waits, open: l.open(), goods: c.result(), grants: k.result(), units, stock: Object.fromEntries(B.plots.map((p) => [p, g.own(p, 'stock').goods])), nodes: Object.fromEntries([...nodesOf(g)].map(([id, n]) => [id, n.amount])) };
+  }
+  const shown = ({ B, nodes, ...o }) => ({ ...o, nodes: m.crypto.hash(J(nodes)), ...ended(B) });
+
+  const run = {
+    async wide() {
+      const { setup, orders } = x.wide, B = await chainOf('wide', setup), g = B.reader, all = nodesOf(g), kindOf = {}, o = { refused: 0, forged: null, late: null, sent: {}, home: {}, ticks: 0 };
+      for (const q of orders) {
+        const n = all.get(q.order.nodeId), held = g.owners.has(n.plot);
+        kindOf[q.units[0]] = n.own ? (held ? 'another land\'s ground' : 'the crater') : held ? 'the wild a land keeps' : 'the wild nobody\'s keeper has';
+        o.sent[kindOf[q.units[0]]] = (o.sent[kindOf[q.units[0]]] || 0) + 1;
+        await B.ask(q.plot, 'order', { units: q.units, order: q.order });
+      }
+      const c = counter(g), l = loads(g), k = granted(g), begun = Object.fromEntries(B.plots.map((p) => [p, sum(g.own(p, 'stock').goods)])), first = {}, open = [];
+      let snapshot = null;
+      l.look(0);
+      /** A block whose author first signs another: as its own, but for a grant of it, one more than the node gave. Then the true one. */
+      const lying = async () => {
+        const before = J(B.nodes[1].head), text = (await B.a.author()).text, h = B.a.head.height, fresh = untaken(g).filter(([, , r]) => r[0] === h), other = B.nodes[1], b = JSON.parse(text);
+        if (fresh.length > 0 && o.forged === null) {
+          const [p, q, r] = fresh[0], key = g.owners.has(p) ? `${B.name(p)}/owed/${q}` : `${WILD}/${p}/owed/${q}`, pairs = JSON.parse(B.a.snapshotText()).pairs;
+          const digest = (list) => m.StateStore.fromPairs(list).digest(), sign = async (y) => { const z = { ...y }; delete z.sig; z.sig = await B.keys.author.sign(m.chain.blockSigText(m.chain.blockHash(z))); return m.chain.blockText(z); };
+          const more = JSON.parse(pairs.find(([w]) => w === key)[1]).map((z) => (z[0] === r[0] && z[1] === r[1] ? [z[0], z[1], Object.fromEntries(Object.entries(z[2]).map(([w, v]) => [w, v + 1])), z[3], z[4]] : z));
+          o.forged = { digest: digest(pairs) === b.state, rows: [] };
+          const runs = b.messages.runs.map((z, i) => (i === 0 ? { ...z, digest: m.crypto.hash('another grant') } : z));
+          for (const [what, y] of [['a grant of one more', { ...b, state: digest(pairs.map(([w, v]) => (w === key ? [w, J(more)] : [w, v]))) }], ['the record of the keeper\'s run changed', { ...b, messages: { ...b.messages, runs } }]]) {
+            const got = await other.receive(await sign(y));
+            o.forged.rows.push([what, got.ok, got.why || '', J(other.head) === before]);
+          }
+        }
+        const got = await other.receive(text);
+        if (o.forged !== null && o.forged.honest === undefined) o.forged.honest = [await signed(b), got.ok && J(other.head) === J(B.a.head)];
+        if (!got.ok) throw new Error('the other node refused a block: ' + got.why);
+        return { height: h, reasons: b.receipts.map((z) => z.reason), block: b };
+      };
+      /** Signed again as the forged ones are, the true block is the author's to the letter. */
+      const signed = async (b) => { const z = { ...b }; delete z.sig; return (await B.keys.author.sign(m.chain.blockSigText(m.chain.blockHash(z)))) === b.sig; };
+      for (let n = 1; n <= WIDE.blocks; n++) {
+        await B.turns();
+        const b = n >= WIDE.forgeFrom && o.forged === null ? await B.block(lying) : await B.block();
+        o.refused += ends(b).filter((r) => r !== 0).length;
+        c.step(n); l.look(n * TURN); k.look(); k.said(await askEntries(B));
+        const now = untaken(g);
+        if (snapshot === null && now.length >= 3 && now.some(([p]) => !g.owners.has(p)) && now.some(([p]) => g.owners.has(p))) { snapshot = { text: B.a.snapshotText(), height: b.height, digest: m.crypto.hash(J(now)) }; open.push(...now); }
+      }
+      o.ticks = [...new Set(B.plots.map((p) => B.tick(p) - setup.tick))].sort((a, b) => a - b);
+      for (const [id, list] of Object.entries(l.brought)) { const w = kindOf[id]; if (w) { first[id] = list; const h = (o.home[w] ||= { settlers: 0, goods: 0 }); h.settlers++; h.goods += list.reduce((a, [bag]) => a + sum(bag), 0); } }
+      // what a stock has more is what its settlers put down
+      o.stocks = B.plots.map((p) => [p, sum(g.own(p, 'stock').goods) - begun[p], g.own(p, 'units').reduce((a, u) => a + (l.brought[u.id] || []).reduce((d, [bag]) => d + sum(bag), 0), 0)]).filter(([, a, b]) => a !== b);
+      const storage = new m.MemoryStorage(); await storage.put('snapshot', snapshot.text);
+      const fresh = await m.Node.create({ genesis: B.genesis, crypto: ed }), late = await m.Node.load({ genesis: B.genesis, crypto: ed, storage });
+      const from = late.head.height;
+      o.replay = [await follow(B, fresh), alike(B, fresh)];
+      o.late = { from, at: snapshot.height, open: open.length, wild: open.filter(([p]) => !g.owners.has(p)).length, after: B.a.head.height - from, refused: await follow(B, late), same: alike(B, late), taken: open.filter(([p, q, r]) => gotOf(g, q, p) >= r[0]).length };
+      return { ...o, waits: l.waits, goods: c.result(), grants: k.result(), loads: m.crypto.hash(J(first)), ...ended(B) };
+    },
+
+    async beside() {
+      const o = {};
+      for (const name of ['wilds', 'crater']) {
+        const r = await play(name), s = x.situations[name];
+        o[name] = { ...shown(r), loads: s.lands.flatMap((p) => Object.entries(r.units).filter(([, u]) => u.plot === p).map(([id]) => id)).map((id) => [id, s.brought[id] || [], r.brought[id] || []]), game: s.stock };
+      }
+      return o;
+    },
+
+    async last() {
+      const s = x.situations.last, at = [...new Set(s.orders[0].map((q) => q.order.nodeId))], r = await play('last');
+      const plotOf = Object.fromEntries(s.orders[0].map((q) => [q.order.nodeId, q.order.plotId]));
+      return { ...shown(r), sent: s.orders[0].map((q) => [q.units[0], q.order.nodeId]), left: at.map((id) => r.nodes[id]), at, plotOf, game: Object.fromEntries(Object.entries(s.brought)) };
+    },
+
+    async truce() {
+      const s = x.situations.truce, V = s.truce.plot, from = s.truce.from / TURN, o = { V, from, rows: [], orders: {} }, own = s.orders[0][0], wild = s.orders[0][1], A = own.plot;
+      const r = await play('truce', { opts: { lands: { truce: TRUCE } }, quiet: (n) => (n >= from ? V : -1), each: async (n, B) => {
+        const g = B.reader, us = g.own(A, 'units'), dug = (id) => { const u = us.find((z) => z.id === id); return u.dug.length ? u.dug[2] : 0; }, kept = g.kept(V);
+        o.rows.push([n, B.a.head.height - g.own(V, 'pace').awake, kept[own.order.nodeId].amount, kept[wild.order.nodeId].amount, dug(own.units[0]), dug(wild.units[0])]);
+      } });
+      // the third settler of A, told to go to each when the land has long been in truce
+      const { B } = r, third = B.reader.own(A, 'units').map((u) => u.id).find((id) => id !== own.units[0] && id !== wild.units[0]);
+      for (const [what, q] of [['its own ground', own], ['the wild it keeps', wild]]) { await B.ask(A, 'order', { units: [third], order: q.order }); o.orders[what] = ends(await B.block()); }
+      return { ...shown(r), ...o, home: r.brought[wild.units[0]] || [], ownHome: r.brought[own.units[0]] || [], game: s.brought };
+    },
+
+    async goods() {
+      const o = {};
+      for (const { seed, fate: F, some } of GOODS.runs) {
+        const roll = dice(seed), g = new L.Lands(texts), input = some === null ? x.busy : { ...x.busy, owners: x.busy.owners.map((w, p) => (some.includes(p) ? w : '')), units: x.busy.units.filter((u) => some.includes(u[3])) };
+        const seen = { applied: 0, refused: 0, lost: 0, late: 0, slept: 0, orders: 0, no: 0 };
+        good('the World', g.setup(input, { ticks: TURN }));
+        const plots = [...g.owners.keys()], every = plotsOf(g), asleep = new Map(), few = (nodes) => Object.fromEntries(Object.entries(nodes).map(([id, n]) => [id, n.amount > 0 ? { ...n, amount: Math.min(n.max, 1 + roll(6)) } : n]));
+        for (const p of plots) {
+          g.put(p, 'stock', { goods: { iron_tools: 1 }, room: 5000 });
+          g.put(p, 'units', g.own(p, 'units').map((u) => ({ ...u, needs: u.needs.map(() => FULL), weapon: roll(3) ? 0 : 1, carry: {} })));
+        }
+        for (const p of every) { if (g.owners.has(p)) g.put(p, 'nodes', few(g.own(p, 'nodes'))); else if (g.kept(p)) g.state.apply([[`${WILD}/${p}/nodes`, J(sorted(few(g.kept(p))))]]); }
+        g.block();
+        g.fate = () => { const n = roll(10), what = n < F.refused ? 'refused' : n < F.refused + F.lost ? 'lost' : n < F.refused + F.lost + F.late ? 'late' : 'applied'; seen[what]++; return what; };
+        const c = counter(g), k = granted(g);
+        const near = (p) => { const list = every.filter((q) => Math.abs((q % 5) - (p % 5)) + Math.abs(Math.floor(q / 5) - Math.floor(p / 5)) <= 1); return list[roll(list.length)]; };
+        for (let n = 0; n < GOODS.blocks; n++) {
+          for (const p of plots) {
+            if (roll(45) === 0) asleep.set(p, n + 3 + roll(20));
+            for (const u of g.own(p, 'units')) if ((u.order.type === 'idle' && roll(2)) || roll(35) === 0) {
+              const q = near(p), foes = q !== p && g.owners.has(q) ? g.own(q, 'units') : [], list = Object.entries(g.kept(q) || {}).filter(([, z]) => g.num.nt[z.kind].g), w = roll(12);
+              const order = w === 0 && foes.length ? { type: 'raid', plotId: q } : w === 1 && foes.length ? { type: 'attack', target: { id: foes[roll(foes.length)].id, kind: 'unit', plotId: q } } : w === 2 || !list.length ? { type: 'home' } : { type: 'gather', nodeId: list[roll(list.length)][0], plotId: q };
+              // one is refused when a raid took the land's tools, or in a truce
+              seen[g.call(g.name(p), 'order', { units: [u.id], order }, g.owners.get(p)).ending === 0 ? 'orders' : 'no']++;
+            }
+          }
+          g.block();
+          c.step([g.height, 'messages']); k.look();
+          for (const p of plots) { if ((asleep.get(p) || 0) > n) { seen.slept++; continue; } good('a turn', g.turn(p)); }
+          c.step([g.height, 'turns']);
+          k.said(g.waiting.filter((q) => q.block === g.height).flatMap((q) => JSON.parse(q.value)));
+        }
+        o[seed] = { seen, goods: c.result(), grants: k.result(), state: g.state.digest() };
+      }
+      return o;
+    },
+
+    // whose turn it is to ask at a land goes by the height and by who is near: the World of `wide` in the box, begun at different heights
+    async turns() {
+      const rows = [];
+      for (const at of TURNS.heights) {
+        const g = new L.Lands(texts), row = { at, asks: 0, longest: 0, over: 0, unsaid: [] }, open = new Map(), said = new Set();
+        good('the World', g.setup(x.wide.setup, { ticks: TURN }));
+        g.begunAt(at);
+        for (const q of x.wide.orders) good('an order', g.order(q.plot, q.units, q.order));
+        for (let n = 1; n <= TURNS.blocks; n++) {
+          g.block();
+          for (const p of g.owners.keys()) good('a turn', g.turn(p));
+          for (const q of g.waiting) if (q.block === g.height) for (const e of JSON.parse(q.value)) if (e[0] === 7) said.add(e[2] + ' ' + e[5]);
+          for (const p of g.owners.keys()) for (const u of g.own(p, 'units')) {
+            const asking = u.ask && u.dug.length > 0;
+            if (asking && !open.has(u.id)) open.set(u.id, [g.height, u.dug[0], u.dug[1], u.dug[2]]);
+            if (asking || !open.has(u.id)) continue;
+            const [h, q, node, dug] = open.get(u.id);
+            open.delete(u.id);
+            row.asks++; row.longest = Math.max(row.longest, g.height - h);
+            if (g.height - h > TURNS.round) row.over++;
+            if (!said.has(u.id + ' ' + h)) row.unsaid.push({ unit: u.id, land: p, keeper: q, node, dug, asked: h, dropped: g.height, left: g.kept(q)[node].amount });
+          }
+        }
+        rows.push(row);
+      }
+      return { rows };
+    },
+
+    // V's three stand on their ground, with a thick wall; A's three, armed, strike them and then the wall. The settlers of all 22 others stand by nodes that V keeps
+    async besieged() {
+      const { V, A, blocks, strangers, each } = BESIEGED, base = x.crowd, W = base.num.world, corner = [(V % 5) * W.step + W.wild, Math.floor(V / 5) * W.step + W.wild], inV = (r) => Math.floor(r[3] / W.step) === V % 5 && Math.floor(r[4] / W.step) === Math.floor(V / 5);
+      const onIt = (r) => r[3] >= corner[0] && r[4] >= corner[1] && r[3] < corner[0] + W.plot && r[4] < corner[1] + W.plot;
+      const nodes = base.rs.filter((r) => inV(r) && onIt(r) && r[5] > 0 && base.num.nt[r[2]].g), count = new Map(), jobs = [];
+      const units = base.units.map((u) => {
+        const v = [...u], p = u[3], i = count.get(p) || 0;
+        count.set(p, i + 1);
+        v[7] = p === A ? 2 : 0;
+        const to = p === V ? [30000 + i * 12000, 200000] : p === A ? [80000 + i * 9000, 160000] : null;
+        if (to) { v[4] = corner[0] + to[0]; v[5] = corner[1] + to[1]; } else { const r = nodes[(p * 5 + i) % nodes.length]; v[4] = r[3] + 13000; v[5] = r[4]; jobs.push([p, u[0], r[0]]); }
+        return v;
+      });
+      const wall = ['p1', corner[0] + 300000 - W.wild, corner[1] + 180000 - W.wild, 30000, 6000, 0, 20000, 0, 400000000, 400000000, false];
+      const setup = { ...base, units, plots: base.plots.filter((q) => q.p !== V).concat({ p: V, pa: [wall], st: [] }).sort((a, b) => a.p - b.p) };
+      const attack = (id, kind) => ({ type: 'attack', target: { id, kind, plotId: V } });
+      const SPAM = { source: 'entry fn go(x) { let out = []; for i in range(0, x.n) { push(out, send(x.to, x.v, null)); } return out; }\nfn main(x) { return 0; }\n', reach: {} };
+      const scene = async (flood) => {
+        let first = 0;
+        const B = await chainOf('besieged', setup, { people: strangers, before: async (C, i0) => { first = i0; for (let i = i0; i < i0 + strangers; i++) await C.order(C.p(i), m.links.mine6('spam', SPAM)); C.made += ends(await C.block()).filter((r) => r !== 0).length; } });
+        const g = B.reader, name = B.name(V), l = loads(g), c = counter(g), s = { hp: [], dead: [], blows: [], ticks: [], places: [], asks: 0, refused: 0, turned: {}, wrong: [], calls: 0 };
+        if (flood) for (const [p, u, nodeId] of jobs) await B.ask(p, 'order', { units: [u], order: { type: 'gather', nodeId, plotId: V } });
+        l.look(0);
+        for (let n = 1; n <= blocks; n++) {
+          if (flood) for (let i = first; i < first + strangers; i++) await B.call(i, B.pub(i) + '.spam', 'go', { n: each, to: name, v: [[7, jobs[0][2], jobs[0][1], 9, 1, B.a.head.height, V]] });
+          const alive = g.own(V, 'units').map((u) => u.id), idle = g.own(A, 'units').filter((u) => u.order.type === 'idle' && !(g.own(A, 'given') || {})[u.id]).map((u) => u.id);
+          if (idle.length) await B.ask(A, 'order', { units: idle, order: alive.length ? attack(alive[0], 'unit') : attack('p1', 'part') });
+          const was = [V, A].map((p) => B.tick(p));
+          await B.turns();
+          const b = await B.block(), mail = mailOf(b);
+          for (const [i, r] of ends(b).entries()) if (r !== 0) s.wrong.push([n, b.block.orders[i].entry, r]);
+          s.calls += b.block.orders.filter((q, i) => q.program.endsWith('.spam') && b.block.receipts[i].ending === 0).length;
+          c.step(n); l.look(n);
+          s.ticks.push(...[V, A].map((p, i) => B.tick(p) - was[i]));
+          s.hp.push([g.own(V, 'parts')[0][7], g.own(V, 'units').map((u) => u.hp)]);
+          for (const d of g.own(V, 'dead') || []) if (!s.dead.some((q) => q[0] === d[1])) s.dead.push([d[1], d[4], n]);
+          const wait = await waiting(B, name);
+          s.blows.push(wait.filter(([f]) => f === B.name(A)).flatMap(([, v]) => v).filter((e) => e[0] < 3).map((e) => [e[0], e[1], e[2], e[3], e[4]]));
+          s.asks += wait.filter(([f, v]) => f.startsWith(PREFIX) && v.some((e) => e[0] === 7)).length;
+          s.places.push(wait.length);
+          s.refused += mail.refused.filter((q) => q.to === name && q.from.startsWith(PREFIX)).length;
+          for (const q of mail.refused) if (!q.from.startsWith(PREFIX)) s.turned[q.reason] = (s.turned[q.reason] || 0) + 1;
+        }
+        return { ...s, waits: l.waits.map(([p, , , k]) => [p, k]), open: l.open().length, lands: new Set(l.waits.map(([p]) => p)).size, goods: c.result(), ...ended(B) };
+      };
+      return { calm: await scene(false), storm: await scene(true), jobs: jobs.length };
+    },
+
+    async vein() {
+      const { blocks, strangers, long } = VEIN, { setup, orders } = x.vein, junk = Array(long).fill(1);
+      const SPAM = { source: 'entry fn go(x) { for i in range(0, 4) { send(x.to, x.v, null); } return 0; }\nfn main(x) { return 0; }\n', reach: {} };
+      const scene = async (loud) => {
+        let first = 0;
+        const B = await chainOf('vein', setup, { people: strangers, before: async (C, i0) => { first = i0; for (let i = i0; i < i0 + strangers; i++) await C.order(C.p(i), m.links.mine6('spam', SPAM)); C.made += ends(await C.block()).filter((r) => r !== 0).length; } });
+        const g = B.reader, l = loads(g), c = counter(g), s = { state: [], said: [], heard: [], refused: 0, theirs: 0, fuel: 0, wrong: 0 }, node = orders[0].order.nodeId, max = g.kept(12)[node];
+        for (const q of orders) await B.ask(q.plot, 'order', { units: q.units, order: q.order });
+        l.look(0);
+        for (let n = 1; n <= blocks; n++) {
+          if (loud) for (let i = first; i < first + strangers; i++) {
+            await B.call(i, B.pub(i) + '.spam', 'go', { to: WILD, v: [[7, node, orders[0].units[0], 9, 1, B.a.head.height, 12]] });
+            for (const [entry, y] of [['seal', junk], ['ground', { nodes: junk, plot: 12, t: 0, ticks: TURN }], ['asks', [[7, node, orders[0].units[0], 9, 1, 1, 12]]]]) await B.call(i, WILD, entry, y);
+          }
+          await B.turns();
+          const b = await B.block(), mail = mailOf(b), runs = mail.runs.filter((q) => q.to === WILD);
+          c.step(n); l.look(n);
+          s.heard.push(runs.reduce((a, q) => a + q.count, 0));
+          s.said.push((await B.a.messages(WILD)).count);
+          s.fuel = Math.max(s.fuel, ...runs.map((q) => q.fuel));
+          s.refused += mail.refused.filter((q) => q.to === WILD && !q.from.startsWith(PREFIX)).length;
+          b.block.orders.forEach((q, i) => { if (q.program === WILD) { s.theirs++; if (b.block.receipts[i].ending === 0) s.wrong++; } else if (q.program.startsWith(PREFIX) && b.block.receipts[i].ending !== 0) s.wrong++; });
+          s.state.push(m.crypto.hash(J(JSON.parse(B.a.snapshotText()).pairs.filter(([k]) => k.startsWith(PREFIX) || k.startsWith(WILD + '/')))));
+        }
+        const gold = B.plots.reduce((a, p) => a + (g.own(p, 'stock').goods.gold || 0) + g.own(p, 'units').reduce((d, u) => d + (u.carry.gold || 0), 0), 0) + untaken(g).reduce((a, [, , r]) => a + (r[2].gold || 0), 0);
+        return { ...s, first: max.amount, gold, waits: l.waits.map(([p, , , k]) => [p, k]), open: l.open().length, goods: c.result(), ...ended(B) };
+      };
+      return { quiet: await scene(false), loud: await scene(true) };
+    },
+  };
+
+  for (const p of parts) {
+    const t0 = performance.now();
+    try { out[p] = await run[p](); } catch (e) { out.errors[p] = String((e && e.stack) || e).split('\n').slice(0, 4).join(' | '); }
+    out.ms[p] = Math.round(performance.now() - t0);
+  }
+  return out;
+}
+
+/** Numbers from 0 below n, the same for the same seed (mulberry32). */
+function dice(seed) {
+  let a = seed >>> 0;
+  return (n) => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n; };
+}
+/** The same value with the names of every record in order, as the box writes it. */
+function sorted(v) {
+  if (Array.isArray(v)) return v.map(sorted);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])]));
+  return v;
+}

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { ed25519, hash } from '../src/crypto.js';
 import { Lands, LAND_INBOX } from '../game/lands.js';
+import { doubleOf } from '../game/load.js';
 import { landsBench, landsSummary, newLand, settled, warScenario, OPEN_INBOX } from './lands-programs.js';
 import { warInput, WAR_HEAD } from './lands-record.mjs';
 import { CHAIN_REASON as R } from '../src/chain.js';
@@ -94,15 +95,22 @@ for (const [how, inbox] of INBOXES) test(`an inbox ${how}: a land of 12 at peace
   assert.deepEqual(B.checks, []);
 });
 
-for (const [how, inbox] of INBOXES) test(`an inbox ${how}: the worst that can be done to a land at once: 23 lands of 12 settlers on its ground, a queue filled with long messages of programs, strangers\' orders that fill their quarter: it goes on doing ticks, and what is said to it arrives`, { timeout: 100000 }, async () => {
-  const V = 6, walled = walls(6000, 6000, (k) => (k * 37000) % 360000, 9300), B = await landsBench(ed25519, { texts: WAR.texts, input: siegeInput(12, V, null, walled), people: 40, count: 1, name: 'erafaber-lands-siege', inbox }), name = B.name(V);
+/**
+ * The worst that can be done to a land at once, for 16 blocks: 23 lands of 12 settlers on its ground, its queue filled with long messages of programs, strangers' orders that
+ * fill their quarter. draw: a line more in chain.world's text, so that the places of an inbox open to all are drawn otherwise. -> what was seen, by block:
+ * own: its participant's turns that ended well, did: ticks, mail: messages heard, burnt: those that ended before they were heard; and left: its settlers at the end,
+ * lost: the health they lost, the dead all of theirs, full: that of one.
+ */
+async function worst(inbox, draw = '') {
+  const V = 6, walled = walls(6000, 6000, (k) => (k * 37000) % 360000, 9300), texts = draw === '' ? WAR.texts : { ...WAR.texts, world: WAR.texts.world + `\n// ${draw}\n` };
+  const B = await landsBench(ed25519, { texts, input: siegeInput(12, V, null, walled), people: 40, count: 1, name: 'erafaber-lands-siege', inbox }), name = B.name(V);
   await B.make(24);
   // sixteen programs of as many owners, one of them the besieged land's own participant, who would keep the blows out
   const spam = [B.of(V), ...Array.from({ length: 15 }, (_, i) => 25 + i)].map((i) => [i, 'spam']);
   for (const [i, n] of spam) await B.order(B.p(i), mine6(n, SPAM));
   const set = await B.block();
   assert.ok(set.reasons.every((r) => r === 0), String(set.reasons));
-  const theirs = B.reader.own(V, 'units').map((u) => u.id);
+  const theirs = B.reader.own(V, 'units').map((u) => u.id), health = () => B.reader.own(V, 'units').reduce((a, u) => a + doubleOf(u.hp), 0), then = health();
   // a third of the lands at its settlers, the rest at its walls: it is hit for as long as it can be
   for (const p of B.plots) if (p !== V) await B.ask(p, 'order', { units: B.reader.own(p, 'units').map((u) => u.id), order: { type: 'attack', target: p % 3 ? { kind: 'part', id: walled[(p * 41) % 600][0], plotId: V } : { kind: 'unit', id: theirs[p % 12], plotId: V } } });
   const did = [], mail = [], own = [];
@@ -115,15 +123,39 @@ for (const [how, inbox] of INBOXES) test(`an inbox ${how}: the worst that can be
     assert.ok(answers(b, 'go').length > 0 && answers(b, 'go').every(([e, r]) => e === 0 && r === 0), 'the programs send: ' + JSON.stringify(answers(b, 'go')));
     did.push(B.tick(V) - t); mail.push(heard(b, name)); own.push(answers(b, 'turn').filter(([e, , who]) => who === B.pub(B.of(V)) && e === 0).length);
   }
-  const burnt = mail.map((l) => l.filter((f) => f === BURNT).length);
-  console.log(`the land besieged: ticks ${did.join(' ')}; messages a block ${mail.map((l) => l.length).join(' ')}, burnt before they are heard ${burnt.join(' ')}; settlers left ${B.reader.own(V, 'units').length} of 12`);
-  // the attack is what it says: every place of the inbox taken in every block, by lands alone or, without the list, more than one in five by what burns all it brought
-  assert.ok(mail.slice(inbox.from ? 2 : 1).every((l) => l.length === LAND_INBOX.queue), 'messages: ' + mail.map((l) => l.length)); // the lands' first blows are heard in the third
-  if (inbox.from) assert.deepEqual(burnt, burnt.map(() => 0)); else assert.ok(burnt.reduce((a, k) => a + k, 0) > burnt.length, 'burnt: ' + burnt);
-  assert.deepEqual(own, own.map(() => 1), 'its participant\'s turn is in every block');
-  assert.ok(did.every((k) => k >= 1) && did.reduce((a, k) => a + k, 0) >= 48, 'ticks: ' + did);
-  assert.ok(B.reader.own(V, 'units').length < 12, 'the blows arrive');
+  const burnt = mail.map((l) => l.filter((f) => f === BURNT).length), left = B.reader.own(V, 'units').length, full = then / theirs.length, lost = then - health();
+  console.log(`the land besieged${draw && ', ' + draw}: ticks ${did.join(' ')}; its participant's turns ${own.join(' ')}; messages a block ${mail.map((l) => l.length).join(' ')}, burnt before they are heard ${burnt.join(' ')}; settlers left ${left} of 12, health lost ${lost.toFixed(1)}`);
+  assert.ok(did.reduce((a, k) => a + k, 0) >= 48, 'ticks: ' + did);
   assert.deepEqual(B.checks, []);
+  return { burnt, did, full, left, lost, mail, own };
+}
+
+test('the worst that can be done to a land at once, its inbox as the lands declare it: its participant\'s turn and a tick in every block, and what is said to it arrives', { timeout: 100000 }, async () => {
+  const { burnt, did, left, mail, own } = await worst(LAND_INBOX);
+  // the attack is what it says: every place of the inbox taken in every block, by lands alone
+  assert.ok(mail.slice(2).every((l) => l.length === LAND_INBOX.queue), 'messages: ' + mail.map((l) => l.length)); // the lands' first blows are heard in the third
+  assert.deepEqual(burnt, burnt.map(() => 0));
+  assert.deepEqual(own, own.map(() => 1), 'its participant\'s turn is in every block');
+  assert.ok(did.every((k) => k >= 1), 'ticks: ' + did);
+  assert.ok(left < 12, 'the blows arrive');
+});
+
+// An inbox no land has: the chain keeps such messages out since row 9d2. Messages burnt before they are heard are in no count of the land's, so one turn may end out of fuel; the
+// next is careful. Whether it happens in 16 blocks hangs on who draws the places of the inbox, so it is played with several draws, and what is asked is what the land promises in each.
+test('the worst that can be done to a land at once, its inbox open to all (`from` taken out): in none of four draws two blocks in a row without its participant\'s turn or without a tick, and what is said to it arrives', { timeout: 100000 }, async () => {
+  const seen = [], pair = (l) => l.some((k, i) => i > 0 && k === 0 && l[i - 1] === 0);
+  for (const draw of ['', 'another draw', 'a third draw', 'a fourth draw']) {
+    const r = await worst(OPEN_INBOX, draw);
+    seen.push(r);
+    // every place taken, more than one in five by what burns all it brought
+    assert.ok(r.mail.slice(1).every((l) => l.length === LAND_INBOX.queue), 'messages: ' + r.mail.map((l) => l.length));
+    assert.ok(r.burnt.reduce((a, k) => a + k, 0) > r.burnt.length, 'burnt: ' + r.burnt);
+    assert.ok(!pair(r.own), 'its participant\'s turns: ' + r.own);
+    assert.ok(!pair(r.did), 'ticks: ' + r.did);
+    assert.ok(r.lost >= r.full, 'the blows arrive: ' + r.lost);
+  }
+  assert.equal(new Set(seen.map((r) => JSON.stringify(r.burnt))).size, 4, 'four draws');
+  assert.ok(seen[0].left < 12, 'and kill: ' + seen[0].left); // the draw of the texts as they are; in others the same blows may fall on more settlers and kill none
 });
 
 test('a vote changes the lands\' text with blows and grants on their way: none is lost or doubled, and the lands fight on under the new one', { timeout: 60000 }, async () => {

@@ -13,6 +13,7 @@ import { NODES } from '../../sim/rules.js';
 import { createHash } from 'node:crypto';
 import { GAME_FUEL } from './chain-game.js';
 import { toD, countDown } from './numbers.mjs';
+import { regionOf } from './load.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -101,8 +102,11 @@ export function unreachableOrders(setup, lands, ticks = 200, every = 30) {
   return out;
 }
 
-/** An order of the game as the Era order entry takes it: world coordinates in the scale. */
-export function eraOrder(o) {
+/** The plot whose land, or chain.wild when nobody holds it, keeps a node: that of its ground, or in the wild the nearest. */
+export const keeperOf = (node) => regionOf(NUM, fx(node.x), fx(node.z));
+/** An order of the game as the Era order entry takes it: world coordinates in the scale. With the game's `world` an order to gather names the plot that keeps the node, as an AI must when it is not its own. */
+export function eraOrder(o, world = null) {
+  if (o.type === 'gather' && world && world.nodes.has(o.nodeId)) return { type: o.type, nodeId: o.nodeId, plotId: keeperOf(world.nodes.get(o.nodeId)) };
   if (o.type === 'move' || o.type === 'guard') return { type: o.type, x: fx(o.x), z: fx(o.z) };
   if (o.type === 'raid') return { type: o.type, plotId: o.plotId };
   if (o.type === 'attack') return { type: o.type, target: { ...o.target } };
@@ -434,6 +438,73 @@ const WORK = {
   },
 };
 export const WORK_SITUATIONS = Object.keys(WORK);
+
+// ---------------------------------------------------------------- row 9e: gathering abroad and on the ground of nobody
+/** The nodes of `type` with goods left that `fits` lets by, nearest (x, z) of plot's frame first. */
+function nodesBy(world, plot, x, z, type, fits) {
+  const at = local(plot, x, z), far = (n) => Math.hypot(n.x - at.x, n.z - at.z);
+  const list = [...world.nodes.values()].filter((n) => n.type === type && n.amount > 0 && fits(n)).sort((a, b) => far(a) - far(b) || Number(a.id.slice(1)) - Number(b.id.slice(1)));
+  if (!list.length) throw new Error('no such node: ' + type);
+  return list;
+}
+/** Leaves `amount` items in node n and none in the others of its kind on the same ground, for longer than a situation. */
+function lone(world, n, amount) {
+  for (const m of world.nodes.values()) if (m.type === n.type && m.plotId === n.plotId && m.id !== n.id) { m.amount = 0; world.regrow.set(m.id, 5000); }
+  n.amount = amount;
+  return n;
+}
+/** Few lands of the 24 held, so that most ground is nobody's: `lands` are those the Era programs are given an owner for; in the game the others only stand still. */
+const GROUND = {
+  // two settlers at another land's trees, a third at a rock of its own
+  abroad() {
+    const { world, owners } = world24(31, { online: true }), A = 8, B = 7, [a, b, c] = unitsOf(world, A);
+    const [n1, n2] = nodesBy(world, B, 24, 12, 'tree', (n) => n.plotId === B);
+    return { world, owners, lands: [A, B], ticks: 700, orders: (w, t) => (t === 0 ? [gatherAt(t, A, a, n1), gatherAt(t, A, b, n2), gatherAt(t, A, c, nearestOf(w, A, 'rock'))] : []) };
+  },
+  // in the crater, at gold and crystal, with iron tools; another land's settler at iron there with stone tools
+  crater() {
+    const { world, players, owners } = world24(32, { online: true }), A = 7, B = 13, [a, b] = unitsOf(world, A), [c] = unitsOf(world, B);
+    give(world, players, A, { iron_tools: 1 }); give(world, players, B, { stone_tools: 1 });
+    const inIt = (n) => n.plotId === CRATER_PLOT;
+    const gold = nodesBy(world, A, 12, 24, 'gold_vein', inIt)[0], gem = nodesBy(world, A, 12, 24, 'crystal_node', inIt)[0], ore = nodesBy(world, B, 0, 12, 'iron_vein', inIt)[0];
+    return { world, owners, lands: [A, B], ticks: 1100, orders: (w, t) => (t === 0 ? [gatherAt(t, A, a, gold), gatherAt(t, A, b, gem), gatherAt(t, B, c, ore)] : []) };
+  },
+  // in the wild between two lands, kept by the other; in the wild beside a plot nobody holds; and in the wild a land keeps itself
+  wilds() {
+    const { world, owners } = world24(33, { online: true }), A = 8, B = 7, NOBODY = 3, [a, b, c] = unitsOf(world, A);
+    const wild = (keeper) => (n) => n.plotId === null && keeperOf(n) === keeper;
+    const n1 = nodesBy(world, A, 0, 12, 'tree', wild(B))[0], n2 = nodesBy(world, A, 12, 0, 'tree', wild(NOBODY))[0], n3 = nodesBy(world, A, 12, 12, 'tree', wild(A))[0];
+    return { world, owners, lands: [A, B], ticks: 700, orders: (w, t) => (t === 0 ? [gatherAt(t, A, a, n1), gatherAt(t, A, b, n2), gatherAt(t, A, c, n3)] : []) };
+  },
+  // two lands at the last five items of one node of the crater, and two at those of a tree of a third land's; no other of the kind has any left there
+  last() {
+    const { world, owners } = world24(34, { online: true }), A = 7, B = 13, C = 8;
+    const n1 = lone(world, nodesBy(world, 12, 12, 6, 'gold_vein', (n) => n.plotId === CRATER_PLOT)[0], 5), n2 = lone(world, nodesBy(world, C, 12, 24, 'tree', (n) => n.plotId === C)[0], 5);
+    for (const p of [A, B]) world.players.get(world.plots[p].ownerId).stock.iron_tools = 1;
+    return { world, owners, lands: [A, B, C], ticks: 600, orders: (w, t) => (t === 0 ? [A, B].flatMap((p) => [gatherAt(t, p, unitsOf(w, p)[0], n1), gatherAt(t, p, unitsOf(w, p)[1], n2)]) : []) };
+  },
+  // the only bush with food left on a plot nobody holds: its gatherer brings home what there is, comes back, and waits by it until it grows again
+  bush() {
+    const { world, owners } = world24(35, { online: true }), A = 7, [a] = unitsOf(world, A);
+    const n = lone(world, nodesBy(world, A, 0, 12, 'bush', (x) => x.plotId === 6)[0], 6);
+    return { world, owners, lands: [A], ticks: 1500, orders: (w, t) => (t === 0 ? [gatherAt(t, A, a, n)] : []) };
+  },
+  // two gatherers on another's ground: an armed settler of that land strikes one, which has dug and holds its load, until it dies
+  struck() {
+    const { world, players, owners } = world24(36, { online: true }), A = 8, B = 7, [a, b] = unitsOf(world, A), [h] = unitsOf(world, B);
+    equip(world, players, B, h, 'crossbow');
+    const [n1, n2] = nodesBy(world, B, 24, 12, 'tree', (n) => n.plotId === B);
+    return { world, owners, lands: [A, B], ticks: 700, orders: (w, t) => (t === 0 ? [gatherAt(t, A, a, n1), gatherAt(t, A, b, n2), gatherAt(t, B, h, nearestOf(w, B, 'rock'))] : t === 170 ? [{ tick: t, plot: B, units: [h], order: { type: 'attack', target: { kind: 'unit', id: a, plotId: A } } }] : []) };
+  },
+  // a truce begins on the ground where one settler digs, while another digs in the wild that land keeps
+  truce() {
+    const { world, owners } = world24(37, { online: true }), A = 8, B = 7, [a, b] = unitsOf(world, A);
+    const n1 = nodesBy(world, B, 24, 12, 'tree', (n) => n.plotId === B)[0], n2 = nodesBy(world, A, 0, 12, 'tree', (n) => n.plotId === null && keeperOf(n) === B)[0];
+    return { world, owners, lands: [A, B], ticks: 700, truce: { plot: B, from: 150 }, orders: (w, t) => (t === 0 ? [gatherAt(t, A, a, n1), gatherAt(t, A, b, n2)] : []) };
+  },
+};
+export const GROUND_SITUATIONS = Object.keys(GROUND);
+export const groundSituation = (name) => GROUND[name]();
 
 /**
  * The measurement's crowds (MEASURE.md): the world of `start` with `perLand` settlers on every land, the starting

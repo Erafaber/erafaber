@@ -1,0 +1,72 @@
+// chain.wild: the nodes (trees, rocks, bushes) of the plots nobody holds, the crater's among them, and of the wild nearest those plots
+// (blockchain/game/README.md, "The ground of nobody"). One rule, no copies. A land keeps the nodes of its own ground and of the wild nearest it; each node has
+// ONE KEEPER, who alone writes it. Units work at a node in their own land's ticks, by what the keeper's last block shows, and their land asks
+// here once, by message, for what they dug. It has no turn: its time is counted in blocks. It is written by its maker, as chain.world is, and then
+// only by the messages of the World's lands.
+//
+// KEYS, p a plot nobody holds, in the frame of that plot: <p>/nodes {id: {amount, by: the block it has grown by, kind, max, n, own: on the plot's own
+// ground?, regrow, x, z}} as they began; <p>/taken {id: [amount], or empty [0, regrow, by]} those that changed since, as a land says what messages took of its own; <p>/owed/
+// <plot of the taker> what was granted, as a land grants goods (chain.world, `grant`); by, sealed
+
+fn key(k) { return join([self(), "/", k], ""); }
+fn maker() {
+  if exists(key("sealed")) { fail("the ground of nobody is sealed"); }
+  if not exists(key("by")) { write(key("by"), caller()); }
+  if caller() != read(key("by")) { fail("the ground of nobody is made by who began it"); }
+}
+
+// the nodes of a plot nobody holds: x {plot, nodes: [[id, number, kind, x, z, amount, most, its own ground?, tick it grows again]], t: the World's
+// tick, ticks: the most of a turn}. Those that begin empty have grown after as many blocks as a land would take, and one more
+entry fn ground(x) {
+  maker();
+  let k = key(join([x.plot, "/nodes"], ""));
+  if x.plot < 0 or x.ticks < 1 or exists(k) { fail("no such plot, or made already"); }
+  let nodes = {};
+  for n in x.nodes {
+    let by = 0;
+    if n[5] == 0 and n[8] > 0 { by = height() + (max(0, n[8] - x.t) + x.ticks - 1) / x.ticks + 1; }
+    nodes[n[0]] = {amount: n[5], by: by, kind: n[2], max: n[6], n: n[1], own: n[7], regrow: by, x: n[3], z: n[4]};
+  }
+  write(k, nodes);
+  return 0;
+}
+// from here only messages change it
+entry fn seal(x) { maker(); write(key("sealed"), true); return 0; }
+
+// THE INBOX (lands.js WILD_INBOX), of copies of chain.land alone: what units of the sender dug at nodes of ONE plot, [[7, the node, the unit, how many, 1, the
+// block it was first asked in, the plot], ...]. Granted as far as the node still has it (chain.world, `grant`); the sender's turn takes it. What it does not
+// find here is nobody's: an ask too old, of a node that is not there, or beyond what is left, gets nothing and changes nothing
+entry fn asks(effects) {
+  let from = stamp().from;
+  if from == null { fail("only a message asks for what was dug"); }
+  if len(from) != 75 or slice(from, 0, 11) != "chain.land." { return 0; }
+  let of = join(["chain.world/of/", slice(from, 11, 75)], "");
+  if not exists(of) or len(effects) == 0 { return 0; }
+  let plot = effects[0][6];
+  let k = key(join([plot, "/nodes"], ""));
+  if not exists(k) { return 0; }
+  let all = [];
+  for e in effects { if e[0] == 7 and e[6] == plot and height() - e[5] <= 20 { push(all, e); } }
+  let nodes = read(k);
+  let its = key(join([plot, "/taken"], ""));
+  let taken = {};
+  if exists(its) { taken = read(its); }
+  let ours = key(join([plot, "/owed/", read(of)], ""));
+  let owed = [];
+  if exists(ours) { owed = read(ours); }
+  let x = {asks: all, nodes: {}, owed: owed, plot: plot, t: -1000000000, to: from, truce: false};
+  for a in all {
+    if has(nodes, a[1]) {
+      let n = nodes[a[1]];
+      if has(taken, a[1]) { let l = taken[a[1]]; n.amount = l[0]; n.regrow = 0; n.by = 0; if len(l) > 1 { n.regrow = l[1]; n.by = l[2]; } }
+      x.nodes[a[1]] = n;
+    }
+  }
+  let r = call("chain.world:grant", x);
+  if not r.some { return 0; }
+  for id, now in r.taken { taken[id] = now; }
+  write(its, taken);
+  write(ours, r.owed);
+  return 0;
+}
+fn main(x) { fail("call an entry: ground or seal; the lands of the World ask by message"); }

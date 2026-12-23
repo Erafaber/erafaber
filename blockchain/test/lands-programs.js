@@ -3,17 +3,19 @@
 
 import { seed } from '../src/registry.js';
 import { hash } from '../src/crypto.js';
-import { Lands, LandsReader, worldSteps, ERA, WORLD, WORLD_NAME, LANDS_NAME, WORLD_REACH, LAND_REACH, LAND_INBOX } from '../game/lands.js';
+import { Lands, LandsReader, worldSteps, wildSteps, ERA, WORLD, WORLD_NAME, LANDS_NAME, WILD, WILD_NAME, WORLD_REACH, LAND_REACH, WILD_REACH, LAND_INBOX, WILD_INBOX } from '../game/lands.js';
 import { linkBench, LinkBench, rule6 } from './link-programs.js';
 
-/** A land's keys and values as one text, but what names a block (its last turn's, its orders kept, what it spent, how its turns are paced): equal texts, one state. */
+/** A land's keys and values as one text, but what names a block (its last turn's, its orders kept, what it spent, how its turns are paced, by when a node has grown): equal texts, one state. */
 export function settled(pairs) {
-  return pairs.filter(([k]) => k !== 'spent' && k !== 'pace').map(([k, v]) => k + ' ' + (k === 'turn' || k === 'given' ? v.replace(/"block":\d+/g, '"block":0') : v)).join('\n');
+  return pairs.filter(([k]) => k !== 'spent' && k !== 'pace').map(([k, v]) => k + ' ' + (k === 'turn' || k === 'given' ? v.replace(/"block":\d+/g, '"block":0') : k === 'nodes' ? v.replace(/"by":[1-9]\d*/g, '"by":1') : v)).join('\n');
 }
-/** The two programs as a genesis lists them. inbox: another than the lands' own, for a test. */
-export const landSeeds = ({ land, world }, inbox = LAND_INBOX) => [seed(LANDS_NAME, land, LAND_REACH, ERA, { copies: true, inbox }), seed(WORLD_NAME, world, WORLD_REACH, ERA)];
+/** The programs as a genesis lists them; without `wild` nobody keeps the nodes of nobody's ground. inbox: another than the lands' own, for a test. */
+export const landSeeds = ({ land, world, wild = null }, inbox = LAND_INBOX) => [seed(LANDS_NAME, land, LAND_REACH, ERA, { copies: true, inbox }), seed(WORLD_NAME, world, WORLD_REACH, ERA),
+  ...(wild === null ? [] : [seed(WILD_NAME, wild, WILD_REACH, ERA, { inbox: inbox.from ? WILD_INBOX : OPEN_WILD })])];
 /** The lands' inbox as chain version 7 can say it: whoever sends has a place in it. */
 export const OPEN_INBOX = (({ from, ...rest }) => Object.freeze(rest))(LAND_INBOX);
+const OPEN_WILD = (({ from, ...rest }) => Object.freeze(rest))(WILD_INBOX);
 /** A vote's proposal of another text for every land. */
 export const newLand = (source) => rule6({ name: LANDS_NAME, source, reach: LAND_REACH, copies: true, inbox: LAND_INBOX });
 
@@ -33,6 +35,7 @@ export class LandsBench extends LinkBench {
   /** The World made by p_maker's orders, as many blocks as its calls take, and every land begun in the block after. */
   async make(maker, ticks = 10) {
     for (const [entry, x] of worldSteps(this.input, { owner: (p) => this.pub(this.of(p)), ticks })) await this.call(maker, WORLD, entry, x);
+    if (this.wild) for (const [entry, x] of wildSteps(this.input, { ticks })) await this.call(maker, WILD, entry, x);
     const out = [];
     while (this.a.queueLength > 0) out.push(await this.block());
     await this.turns();
@@ -47,6 +50,7 @@ export class LandsBench extends LinkBench {
 export async function landsBench(crypto, { texts, input, name = 'erafaber-lands-test', people = 25, seeds = [], inbox = LAND_INBOX, ...opts }) {
   const B = await linkBench(crypto, { name, people, seeds: [...landSeeds(texts, inbox), ...seeds], chain: 8, bench: LandsBench, ...opts });
   B.setInput(input);
+  B.wild = texts.wild !== undefined;
   return B;
 }
 
@@ -87,7 +91,7 @@ export async function landsScenario(crypto, { texts, given, blocks = 30, on = {}
   return { head: a.head, checks: B.checks, heads: B.heads, bench: B };
 }
 /** A node that replays every block of a bench, and one from its snapshot of block `half`, reach the bench's head. */
-async function lateNodes(crypto, B, snapshot, half) {
+export async function lateNodes(crypto, B, snapshot, half) {
   const { Node, MemoryStorage } = await import('../src/node.js'), a = B.a;
   const texts2 = []; for (let h = 1; h <= a.head.height; h++) texts2.push(await a.blockText(h));
   const storage = new MemoryStorage(); await storage.put('snapshot', snapshot);
@@ -107,7 +111,8 @@ async function lateNodes(crypto, B, snapshot, half) {
  */
 export async function warScenario(crypto, { texts, given, blocks = 30, turned = 0, count = 3, each = null, late = true, on = {} }) {
   const B = await landsBench(crypto, { texts, input: given.setup, name: 'erafaber-lands-war', count, ...on }), a = B.a, box = new Lands(texts), SILENT = { from: 9, to: 15, lands: [1, 7, 18] };
-  B.check('the box makes the same World', box.setup(given.setup, { ticks: 10 }).ending, 0);
+  // of the same participants: of two asks said in one block for the same goods, the one of the lower name is applied first
+  B.check('the box makes the same World', box.setup(given.setup, { ticks: 10, owner: (p) => B.pub(B.of(p)) }).ending, 0);
   const made = await B.make(24);
   B.check('the World is made and every land begun', made.flatMap((b) => b.reasons).filter((r) => r !== 0), []);
   box.begunAt(a.head.height);

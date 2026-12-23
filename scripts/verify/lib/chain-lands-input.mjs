@@ -2,7 +2,7 @@
 // real game (sim/, through blockchain/game/situations.mjs) and the programs' texts. No code of the game goes to a browser.
 //
 //   landsInputs() -> {texts, recorded, day, crowd}
-//   texts      {land, world}: land.era and world.era
+//   texts      {land, world, wild}: land.era, world.era and wild.era
 //   recorded   the input of the recorded scenario (blockchain/test/lands-record.mjs landsInput)
 //   day        {setup, base, orders, ref}: a working day of 24 lands. orders[tick]: [{plot, units?, order?, craft?, equip?, ok}],
 //              each after that tick, ok: whether the game took it. ref[tick / 10][plot]: what the game holds after the tick and its
@@ -88,5 +88,5 @@ function day() {
 
 export function landsInputs() {
   const { given } = landsInput(), c = crowd(10, { work: true });
-  return { texts: { land: text('land'), world: text('world') }, recorded: given, day: day(), crowd: setupOf(c.world, c.owners, 1, undefined, { work: true }) };
+  return { texts: { land: text('land'), world: text('world'), wild: text('wild') }, recorded: given, day: day(), crowd: setupOf(c.world, c.owners, 1, undefined, { work: true }) };
 }

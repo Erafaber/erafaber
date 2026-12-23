@@ -85,7 +85,7 @@ test('inputs of every shape are refused, or do what they say and no more; every 
   bad('order', order({ type: 'raid', plotId: 8 }), /nobody holds that plot/); bad('order', order({ type: 'attack', target: { kind: 'unit', id: 'u1', plotId: 8 } }), /nobody holds that plot/);
   bad('order', order({ type: 'raid', plotId: p }), /your own land/); bad('order', order({ type: 'attack', target: { kind: 'unit', id: own[0], plotId: p } }), /your own land/);
   const another = g.nodesGiven(given.setup).find((id) => !(id in g.own(p, 'nodes')));
-  bad('order', order({ type: 'gather', nodeId: another }), /row 9e/);
+  bad('order', order({ type: 'gather', nodeId: another }), /no such node there: name the plot/);
   if (pond) bad('order', order({ type: 'gather', nodeId: pond[0] }), /water/);
   for (const u of [[], null, 5, 'u1', {}, ['__proto__'], [null], [5], [['u1']], own.concat('u999999'), Array.from({ length: 101 }, () => own[0])]) bad('order', order({ type: 'home' }, u));
   for (const v of [null, 5, [], {}, { recipe: '__proto__', times: 1 }, { recipe: 'constructor', times: 1 }, { recipe: 'plank' }, { recipe: 'plank', times: 0 }, { recipe: 'plank', times: -5 }, { recipe: 'plank', times: 1e15 }, { recipe: 'plank', times: '1' }, { recipe: 5, times: 1 }, { recipe: ['plank'], times: 1 }]) bad('craft', v);

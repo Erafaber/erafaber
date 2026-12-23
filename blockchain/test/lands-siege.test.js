@@ -31,7 +31,7 @@ test('23 lands of 12 settlers on the ground of one: it sees units of each of the
     const seen = new Set();
     if (!parts.length) for (let i = 0; i < 13; i++) {
       g.height++;
-      const r = g.call(WORLD, 'look', { places: [], plot: V }, 'anyone');
+      const r = g.call(WORLD, 'look', { plot: V, posts: [] }, 'anyone');
       assert.equal(r.ending, 0, r.text);
       assert.ok(r.result.foes.length <= 24 && r.result.foes.length >= 12 && r.result.calm === false);
       for (const f of r.result.foes) seen.add(f.plot);

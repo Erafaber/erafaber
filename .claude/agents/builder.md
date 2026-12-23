@@ -52,10 +52,14 @@ section of `docs/DESIGN.md` and the matching sections of `NOTES.md` before writi
   read your own diff against the brief and make every edit it asks for: an edit to the measured or
   recorded code after them repeats them all. A recorded head (`blockchain/test/*-record.mjs`) that
   its script's header allows to be recorded again is compared and recorded then, not earlier. The final checks after your
-  last code change are independent: start the full measurements that are due, then the touched test
-  files, one after the other, beside the scenario set in the same Bash call, in exactly this form
-  (`{ node blockchain/test/engines.mjs ... > A.log 2>&1; node --test ... > T.log 2>&1; } & npm run verify -- --only ... > B.log 2>&1; wait`),
-  then read the logs: `&` straight after the group and a bare `wait` at the end; no
+  last code change go in one Bash call. For `blockchain/`, one after the other: the full measurements
+  that are due, the touched test files, the scenario set
+  (`node blockchain/test/engines.mjs ... > A.log 2>&1; node --test ... > T.log 2>&1; npm run verify -- --only ... > B.log 2>&1`;
+  two calls if together they may pass 10 minutes): each already fills the cores with its own
+  threads, so side by side they save no time and reach their time bounds, a false failure that repeats
+  both. Elsewhere the test files run beside the scenario set
+  (`node --test ... > T.log 2>&1 & npm run verify -- --only ... > B.log 2>&1; wait`).
+  Then read the logs. With `&`, a bare `wait` at the end; no
   `( ... & )` subshell (`wait` cannot see it), no `pgrep -f` or `until`/`while` loop to wait for it
   (`pgrep -f PATTERN` matches the Bash call's own command line, so the loop never ends), and no
   `sleep` call afterwards to check on it. Never run two measurements at the same time. Edits to
@@ -75,8 +79,9 @@ section of `docs/DESIGN.md` and the matching sections of `NOTES.md` before writi
   time when that is known. A run that reaches the bound is a hang or a case too big for a check:
   find it in the log (the last test started) and fix it or shrink the case. Never raise the bound,
   and never rerun it in the background and poll the log. Once it passes alone it joins the other
-  touched files in one `node --test A B` call; after a one-test fix, rerun that test with
-  `--test-name-pattern`, not the whole file.
+  touched files in one `node --test A B` call. When a test of that call fails, new or old, fix it
+  against that test alone (`--test-name-pattern`) until it passes, and only then run the call
+  again: a call repeated with a failure still open has to be repeated anyway.
 - Send a test run's output to a file (`node --test ... > $S/t.log 2>&1; tail -20 $S/t.log`)
   and read it again with `grep` or `tail` as needed; do not rerun an unchanged command only to
   see other lines of its output.

@@ -15,13 +15,13 @@ export function withPieces(source, how) {
   const more = (k, v) => `w.m.${k} = ${how === 'max' ? `max(w.m.${k}, ${v})` : `w.m.${k} + ${v}`};`;
   put('      tickUnit(w, u);\n', `      let f0 = fuel(); tickUnit(w, u); if all { ${more('unit', 'f0 - fuel()')} } else { ${more('war', 'f0 - fuel()')} }\n`);
   put('if fly(w, s) { push(left, s); }', `let f4 = fuel(); if fly(w, s) { push(left, s); } ${more('shot', 'f4 - fuel()')}`);
-  put('w.credit = w.credit - search(w, u, most);', `let f1 = fuel(); w.credit = w.credit - search(w, u, most); ${more('search', 'f1 - fuel()')}`);
+  put('let cells = search(w, u, most);', `let f1 = fuel(); let cells = search(w, u, most); ${more('search', 'f1 - fuel()')}`);
   put('      takeOrders(w);', '      let f2 = fuel(); takeOrders(w); w.m.orders = f2 - fuel();');
   put('  w.stop = f - most;', '  w.said = 0; w.m = {bear: 0, end: 0, load: 0, orders: 0, post: 0, search: 0, shot: 0, unit: 0, war: 0}; w.stop = f - most;');
   put('  let done = 0;', '  w.m.load = f - fuel() - w.m.bear - w.said;\n  let done = 0;');
   put('  if had > 0 { suffer(w); }', '  let f5 = fuel(); if had > 0 { suffer(w); } w.m.bear = f5 - fuel();');
-  put('      let r = call("chain.world:fitting", m.e);\n', '      let f6 = fuel(); let r = call("chain.world:fitting", m.e);\n');
-  put('      m.e = r.later;\n', `      m.e = r.later; w.said = w.said + f6 - fuel(); ${more('post', 'f6 - fuel()')}\n`);
+  put('  for a in call("chain.world:letters", {', '  let f6 = fuel();\n  for a in call("chain.world:letters", {');
+  put('    to.e = a[3];\n', `    to.e = a[3]; w.said = w.said + f6 - fuel(); ${more('post', 'f6 - fuel()')} f6 = fuel();\n`);
   put('  pace.did = pace.did + done;', '  let f3 = fuel(); pace.did = pace.did + done;');
   put('return {dead: w.dead, hits: w.hits, t: last.t + done, ticks: done};', 'w.m.end = f3 - fuel(); return {dead: w.dead, hits: w.hits, m: w.m, t: last.t + done, ticks: done};');
   return text;
@@ -35,7 +35,7 @@ const size = (pairs) => pairs.reduce((n, [k, v]) => n + k.length + (v === null ?
  *    begin: a land's first turn, refused: orders, late: turns of fewer ticks, state: land 0's {keys, chars, names, gridKeys, gridChars, units}}
  */
 export function landsCase(c) {
-  const g = new Lands({ land: c.land, world: c.world });
+  const g = new Lands({ land: c.land, world: c.world, wild: c.wild });
   const su = g.setup(c.setup, { ticks: c.ticks });
   if (su.ending !== 0) throw new Error(`${c.name}: the setup ended ${su.ending}: ${su.text}`);
   const out = { name: c.name, turns: [], blocks: [], begin: su.fuel, orders: { count: 0, fuel: 0, worst: 0 }, crafts: { count: 0, fuel: 0 }, refused: 0, late: 0 };

@@ -4,7 +4,8 @@
 // state, and with a whole run the time of a turn and of the block of 24 lands, in Node and in the cached Chromium, each in a worker and one
 // after the other; then the two recorded scenarios on the chain (test/lands-head.json, test/lands-war-head.json) in both. --quick: fuel alone, on threads, in
 // seconds. And of delivery chain-fights ("Lands at war"): the situation `busy` beside them, a land attacked by 1, 3 and 8 others and those that attack it,
-// a message by what it does (lands-war-cases.mjs), and the characters of the two programs.
+// a message by what it does (lands-war-cases.mjs), and the characters of the programs. And of delivery chain-grounds: 24 lands of 3 and 12 settlers, each at a
+// node another land or chain.wild keeps, for 45 blocks (test/lands-grounds.js abroadInput).
 // Serves blockchain/ read-only on a port the system picks (never 3000).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { runJobs } from '../test/job-pool.mjs';
 import { RECORDS, landsInput, warInput } from '../test/lands-record.mjs';
 import { landsSummary, warScenario } from '../test/lands-programs.js';
+import { abroadInput, aroundOf } from '../test/lands-grounds.js';
 import { ed25519 } from '../src/crypto.js';
 import { landsCase, withPieces } from './lands-core.js';
 import { setupOf, crowd } from './situations.mjs';
@@ -25,6 +27,8 @@ const { texts } = landsInput();
 const cases = [3, 10, 12].map((n) => { const s = crowd(n, { work: true }); return { name: `24 lands of ${n}`, ...texts, setup: setupOf(s.world, s.owners, 1, undefined, { work: true }), ticks: 10, blocks: 20 }; });
 const war = warInput();
 cases.push({ name: '24 lands at war (`busy`)', ...texts, setup: war.given.setup, orders: war.given.orders, ticks: 10, blocks: 30 });
+// row 9e: every settler at a node that a neighbour keeps, or chain.wild
+for (const n of [3, 12]) { const x = abroadInput(n, { at: aroundOf }); cases.push({ name: `24 lands of ${n}, all gathering abroad`, ...texts, setup: x.setup, orders: x.orders.map((o) => ({ ...o, tick: 0 })), ticks: 10, blocks: 45 }); }
 
 const f0 = (x) => Math.round(x).toLocaleString('en-US'), f2 = (x) => (x < 10 ? x.toFixed(2) : x.toFixed(1));
 const median = (l) => l.slice().sort((a, b) => a - b)[l.length >> 1], both = (l, f = f0) => `${f(median(l))} / ${f(Math.max(...l))}`;
@@ -45,7 +49,7 @@ function printWar(sieges, results, messages) {
   sieges.forEach((c, i) => { const r = results[i]; console.log(`| ${c.foes} of ${c.n}${c.walled ? ', 600 walls' : ''} | ${both(r.attacked.fuel)} | ${least(r.attacked.ticks)} | ${both(r.mail.count)} | ${both(r.mail.fuel)} | ${both(r.attacker.fuel)} | ${least(r.attacker.ticks)} |`); });
   console.log(`\n| a message (at most ${f0(messages.bound)}) | fuel |\n|---|---|`);
   for (const [what, fuel] of messages.list) console.log(`| ${what} | ${f0(fuel[0])}${fuel.length > 1 ? `, and ${fuel.length - 1} more of up to ${f0(Math.max(...fuel.slice(1)))}` : ''} |`);
-  console.log(`\ncharacters: land.era ${f0(texts.land.length)}, world.era ${f0(texts.world.length)} (a rule holds 65,536)`);
+  console.log(`\ncharacters: land.era ${f0(texts.land.length)}, world.era ${f0(texts.world.length)}, wild.era ${f0(texts.wild.length)} (a rule holds 65,536)`);
 }
 function printTimes(engine, results) {
   console.log(`\n== ${engine}\n| case | ms of a turn: median / worst | ms of the block of 24 lands on one computer: median / worst |\n|---|---|---|`);

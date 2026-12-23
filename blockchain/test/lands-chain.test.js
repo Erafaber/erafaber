@@ -27,12 +27,12 @@ test('why an order is refused: the block says that it was, and the same call on 
     [order({ type: 'raid', plotId: 7 }), 'nobody holds that plot, or its land has not begun'],
     [order({ type: 'attack', target: { kind: 'part', id: 'none', plotId: 8 } }), 'no such target on that land'],
     [order({ type: 'idle' }, ['nobody']), 'not one of your units'],
-    [order({ type: 'gather', nodeId: 'none' }), 'no node of this land\'s ground: another\'s is row 9e'],
+    [order({ type: 'gather', nodeId: 'none' }), 'no such node there: name the plot whose ground it is on, or in the wild the nearest, as plotId'],
     [['equip', { unit: us[0], weapon: 'crossbow' }], 'no such weapon in stock'],
     [order({ type: 'raid', plotId: 8 }), null],
   ];
   // blockchain/game/README.md, "Why an order was refused", as it is written there
-  const text = async (name) => (await B.a.versions(name)).find((v) => v.state === 'in force').source, force = { land: await text('chain.land'), world: await text('chain.world') };
+  const text = async (name) => (await B.a.versions(name)).find((v) => v.state === 'in force').source, force = { land: await text('chain.land'), world: await text('chain.world'), wild: await text('chain.wild') };
   assert.deepEqual(force, texts);
   const why = (entry, input, who = B.pub(0)) => {
     const box = new Lands(force);

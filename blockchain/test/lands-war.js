@@ -4,18 +4,18 @@ import fs from 'node:fs';
 import { crowd, situation, setupOf, eraOrder } from '../game/situations.mjs';
 import { toD } from '../game/numbers.mjs';
 import { canon } from '../src/canon.js';
-import { Lands, LAND_INBOX, WORLD, buildCalls, worldSteps } from '../game/lands.js';
+import { Lands, LAND_INBOX, WORLD, WILD, buildCalls, worldSteps, wildSteps } from '../game/lands.js';
 import { doubleOf, frameOf } from '../game/load.js';
 import { plotOrigin } from '../../sim/config.js';
 
 export const text = (name) => fs.readFileSync(new URL(`../game/${name}.era`, import.meta.url), 'utf8');
-export const TEXTS = { land: text('land'), world: text('world') };
-/** land.era with one line changed, for a fault put there on purpose. */
-export const withFault = (a, b) => { if (TEXTS.land.split(a).length !== 2) throw new Error('land.era has changed: ' + a); return { ...TEXTS, land: TEXTS.land.replace(a, () => b) }; };
+export const TEXTS = { land: text('land'), world: text('world'), wild: text('wild') };
+/** land.era, or another of the programs, with one line changed, for a fault put there on purpose. */
+export const withFault = (a, b, of = 'land') => { if (TEXTS[of].split(a).length !== 2) throw new Error(of + '.era has changed: ' + a); return { ...TEXTS, [of]: TEXTS[of].replace(a, () => b) }; };
 /** Numbers from 0 below n, the same for the same seed. */
 export function dice(seed) { let a = seed >>> 0; return (n) => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n; }; }
 
-const plus = (to, bag, times = 1) => { for (const [k, v] of Object.entries(bag)) to[k] = (to[k] || 0) + v * times; return to; };
+export const plus = (to, bag, times = 1) => { for (const [k, v] of Object.entries(bag)) to[k] = (to[k] || 0) + v * times; return to; };
 /** What a unit has on it: its load and its weapon. */
 export const bagOf = (g, u) => plus({ ...u.carry }, u.weapon > 0 ? { [g.num.wpn[u.weapon]]: 1 } : {});
 /** All goods of all lands: stocks, loads, weapons held, heaps, and what is granted and not taken yet, each once. */
@@ -25,8 +25,9 @@ export function goodsOf(g) {
     plus(all, g.own(p, 'stock').goods);
     for (const u of g.own(p, 'units')) plus(all, bagOf(g, u));
     for (const h of g.own(p, 'loot') || []) plus(all, h.goods);
-    for (const q of g.owners.keys()) for (const o of g.own(p, 'owed/' + q) || []) if (o[0] > ((g.own(q, 'got') || {})[p] || 0)) plus(all, o[2]);
   }
+  // what a keeper granted and the taker has not taken: a land, or chain.wild for the nodes of a plot nobody holds
+  for (let p = 0; p < g.num.world.plots; p++) for (const q of g.owners.keys()) for (const o of (g.owners.has(p) ? g.own(p, 'owed/' + q) : g.read(`${WILD}/${p}/owed/${q}`)) || []) if (o[0] > ((g.own(q, 'got') || {})[p] || 0)) plus(all, o[2]);
   return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== 0).sort());
 }
 /** What the game's death drop destroys of what these units had. */
@@ -219,6 +220,7 @@ export function besieged({ n = 3, V = 6, some = null, parts = [], stations = [],
     if (entry === 'land') g.owners.set(y.plot, y.owner);
     ok(g.call(WORLD, entry, y, 'maker'));
   }
+  if (g.wild) for (const [entry, y] of wildSteps(x, { ticks })) ok(g.call(WILD, entry, y, 'maker'));
   g.block();
   for (const p of g.owners.keys()) ok(g.turn(p));
   const f = frameOf(g.num, V), plots = [...g.owners.keys()].filter((p) => p !== V);
