@@ -149,7 +149,8 @@ place of 400, and the names of what it carries). A
 chain names in its genesis the versions its programs may be written in: chain versions 1 and 2 run Era version 2 only,
 chain version 3 (version 2 with Era version 3) Era versions 2 and 3, chain version 4 (version 2 with Era version 4) Era
 versions 2, 3 and 4, chain version 5 (version 4 with messages) Era version 5 only, seeds included, chain version 6
-(version 5 with links, groups and slots) Era version 6 only: from version 5 on a new program is written in the newest version only. A chain made before a version keeps its heads. A program runs at its own
+(version 5 with links, groups and slots) and chain version 7 (version 6 with rules that have copies; nothing new in the language,
+every price and limit of version 6) Era version 6 only: from version 5 on a new program is written in the newest version only. A chain made before a version keeps its heads. A program runs at its own
 version's prices, whoever calls it.
 
 ## The chain
@@ -249,6 +250,16 @@ groups and slots): a chain of versions 1 to 4 and its programs stay as they are.
   message never carries goods (in the checker's toy of the rules, 1 sword became 2).
 - **A program meant for many takes its writes by message, or by a slot for each caller.** The charter tells
   the validators to refuse one that does not; the ceiling is the net.
+- **One rule, a copy for each player** (decided by the maintainer on 2026-12-22, after row 9b; built, row 9b2: chain version 7). What a land
+  is made of is the same text for every land: a rule of all, of which each player has a copy with keys, links, messages and a
+  budget of its own. Only a vote of all changes the text, and it changes in every copy at the same block. The player is the owner of the
+  copy for what the chain asks an owner for (the lanes of the budget, the places of a queue, the order `unlink`), never of its text.
+  Why chain version 6 does not do (measured, `NOTES.md`): two of the chain's own programs cannot have one text (one id), and they
+  have no owner, so five strangers whose orders it refused took 4 turns of 12 from a land; a program of its player's keeps all 12, but its
+  owner replaces its rules with one order, with no vote and no jury.
+- **A land's turn is asked by its player's node** (decided on the same day): one signed order a block. With nobody awake the land
+  stands still: nobody works in it and nobody starves. In a fight the other side may ask for that turn too, so nobody freezes a
+  land to escape. The chain gives turns by itself only to the few rules of all that run at every block.
 - **What it gives and what it costs**, measured on synthetic programs, on one machine, with no network and no
   jury: on the mix that stands for today's game, 10,000 programs with a ceiling of 16 leave the busiest node
   at 17 % of its second at the factor 10, where one group of everything takes 3,108 %. A player who owns
@@ -278,9 +289,17 @@ version of row 9a keeps the prices of version 4 for what version 4 can do (F7).
 **To settle inside the delivery named**:
 - Row 9a: settled ("Open, to settle inside the delivery named", its entry "Row 9a").
 - Row 9b: settled (the same section, its entry "Row 9b").
+- Row 9b2: settled (the same section, its entry "Row 9b2").
 - Row 9c: what row 9b leaves it about a fight: nothing forces a link, so the programs of a land carry a rule that accepts the
-  attacker's (within the room its mates need), or the attack arrives by message a block later, with its own conditions; which programs a land is, and how programs of one text, the same for every land, each own their keys
-  (the programs of row 9 are one for the whole World, their keys split by region).
+  attacker's (within the room its mates need), or the attack arrives by message a block later, with its own conditions; which programs a land is
+  (each a rule with a copy for each player, row 9b2; the programs of row 9 are one for the whole World, their keys split by region); what a land that stood
+  still does about the blocks it missed. The numbers of the
+  World stand in the rule's text, or in a rule without copies: the rule under its own name is one program more, with no owner.
+  **Who is let in spends the budget**: the owner of a linked land is of the house. Measured (`NOTES.md`): with one order a block a land let in
+  took 6 turns of 12 from another, and four linked lands of 382,215 a turn stood still for good while each turn gave all the others'. The sample land
+  lets in only whom its owner named, and gives a mate's turn only while 500,000 more fit. So a fight by link, whose rule must accept an
+  attacker nobody named, gives it that power over the attacked land, and over its mates: settle it (by message, or with a bound on it) before
+  any such rule. A land that stood still 8 blocks finds its links closed (379), also those between the lands' rules of one player: its turn asks again.
 - Row 14: how the two minutes for objections apply to a message, which its receiver applies in the next block.
 - Row 18: nothing yet bounds how old the values of a program whose node is away may be.
 
@@ -362,7 +381,8 @@ delivery chain-era-v4), and is usable alone.
 | 9 | **The game's state by region** (built: delivery chain-game-regions; row 9c cuts it again by program): positions local to a region, one key a thing, a digest a region, the walk grid a region's own; one node still runs all 24 lands | The recorded situations against `sim/`, as today; the fuel and share of a region of one land, the bytes of its state |
 | 9a | **Programs that meet by reading and by message** (built: delivery chain-messages): a new version of Era and of the chain. One program writes each key; a read and a reading entry of another program on the last block's data; messages stamped by the chain, applied in the next block in runs of bounded size with retry; the queue's size and the limit a sender; the sender pays. With them the gaps of Era the study found: a test for a key that is not there, a program's own name, a reach for each entry | The study's populations give one World with the programs run in any order, in Node and Chromium; the checker's attacks as tests: a bad message a block loses only itself, a flood costs its receiver only the few messages that the limit a sender admits, whatever its size, a message past the input's limit of a run is not lost |
 | 9b | **Live links and groups** (built: delivery chain-links; every node still runs every group): a link asked, accepted, closed by either side or by disuse, kept as chain state with its age; the group's ceiling, oldest links first; the refusal the caller sees; the group's budget; a slot for each caller | Groups run apart and everything in one run give one World; no group passes the ceiling; a stranger's newer links change nobody (the checker's case: 0 of 105) |
-| 9c | **The game's state by program** (not built): the state of row 9 cut again by program, a fight as a live link that the attacked land's rule accepts, or a message | The recorded situations against `sim/`, equal inside a group; what crosses between groups is later by the blocks the model says, each case stated by its test; the fuel of a block of 24 lands beside row 9's |
+| 9b2 | **One rule, a copy for each player** (built: delivery chain-copies): chain version 7. A rule of all that declares it has a copy for each participant, each with its own keys, links, queue and budget; its text changed by a vote of all alone, in every copy at one block; the participant its owner for budgets, queues and `unlink`; a turn asked by an order, by its owner or by a partner | Two copies of one text never write each other's keys; strangers' refused orders take no turn from a copy's owner (chain version 6: 4 of 12); its owner cannot change its text; a vote changes every copy at the same block on every node, links standing; the groups run apart and in one run give one World with copies among them |
+| 9c | **The game's state by program** (not built): the state of row 9 cut again by program, as rules with a copy for each player (row 9b2), a fight as a live link that the attacked land's rule accepts, or a message | The recorded situations against `sim/`, equal inside a group; what crosses between groups is later by the blocks the model says, each case stated by its test; the fuel of a block of 24 lands beside row 9's |
 | 10 | **Needs and timers computed when read** (not built); a walker's track in its record | Needs equal to the game's at every tick checked, in Node and Chromium; the track within 0.0045 of a unit |
 | 11 | **Building, the keeper of goods and the market as programs** (not built; the third part of row 7), the market and the keeper written to by message (until 2026-12-22: the market on the common chain) | Their recorded games against `sim/`, a trade later by the blocks the model says; no good made or lost (the checker's toy as a test) |
 | 12 | **The game moves onto the chain** (not built). `sim/chain.js` and the rules are replaced; the test World of 24 lands, every node running every program; a new World starts | The verification suite of the game passes on the new chain, in Chromium |
@@ -388,6 +408,10 @@ before the game moves, on the same day. The reason: what a program sees when it 
 programs change each other, is part of the meaning of every program. Settled after row 12, it would change
 under programs that players' AIs had already written. The cost: the game reaches the chain three deliveries
 later. (The order not taken: rows 10, 11 and 12 on the programs of row 9, and 9a to 9c after them.)
+
+Row 9b2 was added the same day, when row 9c was about to start and chain version 6 was found to have no safe way to give
+every land one text (the two bullets of "The World in groups of programs"). (The orders not taken: row 9c on chain version 6 with one of the
+chain's programs a land, the copies before row 12; a land as programs its player installs and may change.)
 
 ## Open, to settle inside the delivery named
 
@@ -606,6 +630,34 @@ later. (The order not taken: rows 10, 11 and 12 on the programs of row 9, and 9a
   **Mended from version 5, on version 6 only**: a turn of one message within the factor 10; the names of what is carried paid; the
   fates past the last 4,096 forgotten however many a block sent; an entry named `__proto__` refused (360); the first place in a
   full queue counted by owner.
+- Row 9b2 (delivery chain-copies: one rule of all, a copy for each participant), settled (`NOTES.md`, "Blockchain: a rule with a copy
+  for each participant"; `blockchain/LANGUAGE.md`, "COPIES"; `src/registry.js`), on **chain version 7** only: chains of versions 1 to 6,
+  their recorded heads and every vector are unchanged, and so are the language, its prices and its limits.
+  **Declared**: `copies: true`, beside reach, entries, inbox and links, in a rule's proposal or a seed; part of the id, shown to every voter
+  and judge. Never with `every`: no work of a block may grow with the participants. An install and a new thing have none.
+  **The name** of a copy is `chain.<rule>.<participant, 64 hex digits>`. No other program can have it: a rule's name has no dot, a program of
+  mine begins with a key, a thing with `thing.`, a thing home only with `home.`. So a program that sees such a name in `caller()`,
+  `stamp().from` or an ask's `from` knows a true copy, and a copy reads its owner from the end of `self()`. Any program may.
+  **A copy begins** with the rule, for everyone, and costs nothing until someone makes it act: the chain writes nothing for it. Then it
+  pays, and is paid for, as any program: whoever orders, calls, sends or asks pays. Nobody removes one; a participant who leaves
+  leaves its copy standing still.
+  **The text is the rule's.** One record, whatever the number of copies; a vote of all replaces it in every copy at one block, and the
+  work of that block is the same with 10 copies and with 1,000. State, links, queue and numbering stay. No order installs, proposes,
+  retires or fixes a version for one copy. A new version declares `copies` as the one in force does (381; 353 for a version marked
+  `change`): dropped, every copy's state would be out of anyone's reach; added, one program's state would stand under a name no participant has.
+  **What a new version does to what waits**, in each copy as in any program: messages are applied by the new version, or lost (369) if
+  it has no inbox; asks are decided by the new rule for links, or refused (370) if there is none; links that stand, stand; its slots are
+  where the new version has them. **One text in a block**: a rule of all comes into force before anything of its block runs, so on this version
+  of the chain orders, messages, asks and calls between programs, along links too, all run the new text from that block on, and the one before
+  is gone (217). (On versions 5 and 6 a call in that block still runs the one before, as for a program its owner replaces; in play two linked
+  copies lost 45 tenths of wood to it, so it was changed before version 7 was closed.)
+  **The participant is the owner** for the lanes of the budget, the places in a full queue of messages or of asks, the order `unlink`
+  (its `name` is `chain.<rule>`, always the signer's own copy) and the placeholder `{owner}`; for nothing that touches the text.
+  **The rule under its own name** is one program more, with no owner: anyone's order there is of the house, so nothing a player needs
+  each block may stand in it.
+  **A turn** is an order's: LANGUAGE.md, "A TURN BY AN ORDER". The chain checks none of it; the rule's text does, and voters read it: who may
+  link (only whom the owner named) and how many mates' turns one run gives (while a whole one fits) are the text's too.
+  **A case** of a same-behaviour version may name the participant whose copy it runs as (`copy`).
 - Delivery chain-upgrades (improving what exists: "A new version" above; `docs/DESIGN.md`, "Improving what exists"), settled
   (`NOTES.md`, "Blockchain: improving what exists"; `blockchain/CHAIN.md`, "IMPROVING WHAT EXISTS"; `src/upgrade.js`), on a chain with
   $FABER only (every other chain, and the recorded heads of deliveries 3 to 5 and the vectors, unchanged). **What the World has

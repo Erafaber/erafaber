@@ -23,6 +23,10 @@
 //   links    {entry, fuel}, optional: the program takes live links (links.js; absent: every ask is refused, 370). entry:
 //            the writing entry that decides an ask; fuel: what deciding one may use at most, the call included, which the
 //            asker pays (376)
+//
+// Chain version 7 (row 9b2), a rule of all or a seed only:
+//   copies   true, or absent: each participant has a copy of the rule, "chain.<rule>.<participant>" (registry.js). It is
+//            part of the id, as the rest here is: what the vote approves, and what a judge is shown
 
 import { declareReach, REASON_V2 } from './box.js';
 import { isRecord, hasFields, sortStrings } from './canon.js';
@@ -35,14 +39,15 @@ const isList = (l) => l === undefined || (Array.isArray(l) && l.every((x) => typ
 const isReach = (r) => isRecord(r) && hasFields(r, [], ['read', 'write']) && isList(r.read) && isList(r.write);
 const whole = (x, lo, hi) => typeof x === 'number' && x % 1 === 0 && x >= lo && x <= hi;
 
-/** The names of what a program declares beside its reach on a chain of `version` (5 or later). */
+/** The names of what any program may declare beside its reach on a chain of `version` (5 or later); `copies` is a rule's and a seed's alone. */
 export const besideFields = (version) => (version >= 6 ? ['entries', 'inbox', 'links'] : ['entries', 'inbox']);
 
-/** The shape of the fields `entries`, `inbox` and `links` of an order or a seed: '' or why not (their meaning: entriesAndInbox). */
+/** The shape of the fields `entries`, `inbox`, `links` and `copies` of an order or a seed: '' or why not (their meaning: entriesAndInbox). */
 export function declareShape(o) {
   if (o.entries !== undefined && (!isRecord(o.entries) || Object.keys(o.entries).length === 0 || !Object.keys(o.entries).every((k) => isReach(o.entries[k])))) return 'entries is a record {entry: {read: [...], write: [...]}} of one entry or more, or absent';
   if (o.inbox !== undefined && (!hasFields(o.inbox, ['entry', 'fuel', 'queue', 'sender']) || typeof o.inbox.entry !== 'string' || ![o.inbox.fuel, o.inbox.queue, o.inbox.sender].every((n) => typeof n === 'number'))) return 'inbox is {entry, fuel, queue, sender}: the name of an entry and three whole numbers';
   if (o.links !== undefined && (!hasFields(o.links, ['entry', 'fuel']) || typeof o.links.entry !== 'string' || typeof o.links.fuel !== 'number')) return 'links is {entry, fuel}: the name of the entry that decides an ask, and a whole number';
+  if (o.copies !== undefined && o.copies !== true) return 'copies is true, or absent (the rule is one program)';
   return '';
 }
 
@@ -51,7 +56,7 @@ export const writesOwn = (reach) => reach.write.every((p) => p.startsWith(SELF))
 
 /**
  * The entries' reach, the inbox and the rule for links of a declaration, canonical: {entries: {entry: Reach} | null,
- * inbox | null, links | null}, or {reason, text}. o: the order or the seed; reach: the program's own, checked; program:
+ * inbox | null, links | null, copies: true | null}, or {reason, text}. o: the order or the seed; reach: the program's own, checked; program:
  * compiled. codes: {entries, inbox, links, slots}, the chain's reasons for each.
  */
 export function entriesAndInbox(o, reach, program, codes) {
@@ -89,14 +94,15 @@ export function entriesAndInbox(o, reach, program, codes) {
     if (!whole(fuel, 1, LINKS.most)) return bad(codes.links, 'deciding an ask for a link takes 1 to ' + LINKS.most + ' fuel');
     links = Object.freeze({ entry, fuel });
   }
-  return { entries, inbox, links };
+  return { entries, inbox, links, copies: o.copies === true ? true : null };
 }
 
-/** What a declaration holds beside the reach, as the registry's record and a reader hold it: {entries?, inbox?, links?} (absent when none). */
-export function declaredData({ entries = null, inbox = null, links = null } = {}) {
+/** What a declaration holds beside the reach, as the registry's record and a reader hold it: {entries?, inbox?, links?, copies?} (absent when none). */
+export function declaredData({ entries = null, inbox = null, links = null, copies = null } = {}) {
   const out = {};
   if (entries) { out.entries = {}; for (const k of Object.keys(entries)) out.entries[k] = { read: [...entries[k].read], write: [...entries[k].write] }; }
   if (inbox) out.inbox = { entry: inbox.entry, fuel: inbox.fuel, queue: inbox.queue, sender: inbox.sender };
   if (links) out.links = { entry: links.entry, fuel: links.fuel };
+  if (copies === true) out.copies = true;
   return out;
 }

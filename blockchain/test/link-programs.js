@@ -127,7 +127,7 @@ fn main(x) { return 0; }
 export function declared6(p) {
   const f = { era: 6, source: p.source };
   if (p.reach && Object.keys(p.reach).length) f.reach = p.reach;
-  for (const k of ['entries', 'inbox', 'links']) if (p[k]) f[k] = p[k];
+  for (const k of ['entries', 'inbox', 'links', 'copies']) if (p[k]) f[k] = p[k];
   return f;
 }
 export const mine6 = (name, p) => ({ kind: 'install', name, size: 'mine', ...declared6(p) });
@@ -149,11 +149,11 @@ export class LinkBench extends FaberBench {
   empty() { return { answers: [], closed: [], refused: [], stand: [], wait: [] }; }
   linksOf(b) { return b.block.links === undefined ? this.empty() : b.block.links; }
 }
-/** `count` nodes on a chain of version 6 with $FABER, in memory; opts: the genesis's parameters besides. */
-export async function linkBench(crypto, { name = 'erafaber-links-test', people = 10, count = 3, day = 2, seeds = [], ...opts } = {}) {
+/** `count` nodes on a chain of version 6 (chain: a newer one) with $FABER, in memory; opts: the genesis's parameters besides; bench: its class. */
+export async function linkBench(crypto, { name = 'erafaber-links-test', people = 10, count = 3, day = 2, seeds = [], chain = 6, bench = LinkBench, ...opts } = {}) {
   const keys = await judgeKeys(crypto, people, name + ':author');
-  const genesis = makeGenesis(name, keys.author.pub, [faberSeed(6), ...seeds], { chain: 6, day, charter: LINK_CHARTER, ...opts });
+  const genesis = makeGenesis(name, keys.author.pub, [faberSeed(chain), ...seeds], { chain, day, charter: LINK_CHARTER, ...opts });
   const storage = new MemoryStorage(), link = new MemoryLink(), nodes = [];
   for (let i = 0; i < count; i++) { const n = await Node.create(i === 0 ? { genesis, signer: keys.author, crypto, storage } : { genesis, crypto }); nodes.push(n); link.join(n); }
-  return new LinkBench(crypto, keys, nodes, link, genesis, storage);
+  return new bench(crypto, keys, nodes, link, genesis, storage);
 }

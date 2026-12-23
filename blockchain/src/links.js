@@ -154,10 +154,9 @@ export function settleLinks(state, registry, h, { accepted, closes, asks, used }
     if (!found && x.number > 0) refuse(x, R.nothingToClose);
   }
   // the oldest first, at most LINKS.looks a block: links left to close together (their opening paid for it, over many
-  // blocks) are closed over some blocks, and one that is due stands until its turn
-  for (const key of state.scan(LKEY.idles, null, LINKS.looks)) {
+  // blocks) are closed over some blocks, and one that is due stands until its turn; those not due are not even listed
+  for (const key of state.scan(LKEY.idles, null, LINKS.looks, LKEY.idles + pad(h + 1, 12))) {
     const [block, a, b] = key.slice(LKEY.idles.length).split('/'), look = Number(block);
-    if (look > h) break;
     set(key, null);
     const r = recOf(a, b);
     if (r === null || r.look !== look) continue; // closed meanwhile (and perhaps opened again, with a look of its own)

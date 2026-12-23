@@ -190,6 +190,10 @@ export function proposeAll(state, registry, o, ctx) {
     if (!c.ok) return refused(c.reason);
     beside = registry.beside(o, d.reach, c.program);
     if (beside.reason !== undefined) return refused(beside.reason);
+    // chain version 7: a name has copies for ever or never (its next version, and the version in force when this one comes
+    // into force is the one of now or one that said the same: one vote a name). A change says it with the reach (353)
+    const has = registry.copies ? registry.hasCopies(o.name) : null;
+    if (o.change === undefined && has !== null && has !== (beside.copies === true)) return refused(R.copiesDiffer);
     id = programId(o.era, d.reach, o.source, beside);
     // a change (same behaviour) is of a program new to the registry
     const why = o.change !== undefined ? (registry.stateOf(SEED_OWNER, id) !== null ? R.alreadyInstalled : 0) : registry.ruleCheck(id, o.name);
@@ -300,6 +304,7 @@ export function ballot(state, registry, o, ctx) {
  */
 export function blockStart(state, registry, params, h) {
   const W = params.window;
+  if (registry.copies) registry.risen.clear(); // the rules this block's start puts in force (registry.js)
   // the block that leaves the window
   const gone = h - W - 1;
   if (gone >= 1) {
@@ -335,6 +340,7 @@ export function blockStart(state, registry, params, h) {
           rec.state = VOID;
         } else {
           writes.push(...registry.placeRule(rec.id, rec.name, rec.every === true, params.faber ? rec.author : null));
+          if (registry.copies) registry.risen.add(rec.name);
           const ev = everyOf(state).filter((x) => x !== rec.name);
           if (rec.every === true) ev.push(rec.name);
           ev.sort(byName);

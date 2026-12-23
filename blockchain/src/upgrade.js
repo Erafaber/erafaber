@@ -29,6 +29,10 @@
 // or "stands"}, the program's links; what each version asks, closes and calls along a link is compared as what it sends is
 // (362); and the rule for links is part of the declared reach that must be the same.
 //
+// On chain version 7 a case of a rule with copies may say `copy`, a participant: it runs as that participant's copy
+// ("chain.<rule>.<participant>", its keys those of that name); without it, under the rule's own name. That the rule has
+// copies is part of what must be the same (353).
+//
 // A CHANGE OF THE VIEW ALONE (change "view"): the new version changes only how the program is drawn. The chain
 // compares the two compiled programs: the writing entries (main unless it is a view, every `entry fn`) and
 // every function they reach, by calls, directly or through others, must be the same functions (name, kind,
@@ -53,8 +57,9 @@ import { run, ENDING, LIMITS_V2, MemoryStore, Program } from './box.js';
 import { canon, parseCanon, isRecord, hasFields, sortStrings } from './canon.js';
 import { OP, WIDTH } from './opcodes.js';
 import { UPGRADE, LINKS } from './limits.js';
-import { CHAIN_REASON as R, KEY, HIDDEN, SEED_OWNER, THING_OWNER, IN_FORCE, REPLACED, RETIRED, fullName, besideOf } from './registry.js';
+import { CHAIN_REASON as R, KEY, HIDDEN, SEED_OWNER, THING_OWNER, IN_FORCE, REPLACED, RETIRED, fullName, copyName, besideOf } from './registry.js';
 import { declaredData } from './declare.js';
+import { isParticipant } from './crypto.js';
 
 export const SAME = 'same', VIEW = 'view';
 /** The names of the chain's own votes and of the currency: no proposal of any kind takes them (334). */
@@ -80,13 +85,14 @@ function nestsOver(x, left) {
  * '' when the cases are {entry, input, signer, caller, state} records of strings and a state record without null,
  * each value nesting at most LIMITS_V2.nesting lists and records (a box value's bound), else why not. The other
  * bounds are the check's (352); this one is the order's shape, so that a case nested deeper is in no block. version (of
- * the chain): from 5 on a case may carry `message`, from 6 on `height` and `links` (the top).
+ * the chain): from 5 on a case may carry `message`, from 6 on `height` and `links`, from 7 on `copy` (the top).
  */
 export function casesShape(cases, version = 1) {
   if (!Array.isArray(cases) || cases.length < 1) return 'cases is a list of 1 or more {entry, input, signer, caller, state}';
-  const whole = (n) => typeof n === 'number' && n >= 0 && n % 1 === 0 && n <= 9007199254740991, more = version >= 6 ? ['message', 'height', 'links'] : version >= 5 ? ['message'] : [];
+  const whole = (n) => typeof n === 'number' && n >= 0 && n % 1 === 0 && n <= 9007199254740991, more = version >= 7 ? ['message', 'height', 'links', 'copy'] : version >= 6 ? ['message', 'height', 'links'] : version >= 5 ? ['message'] : [];
   for (const c of cases) {
     if (!hasFields(c, ['caller', 'entry', 'input', 'signer', 'state'], more)) return 'a case is {entry, input, signer, caller, state}' + (more.length ? ' and perhaps ' + more.join(', ') : '');
+    if (c.copy !== undefined && !isParticipant(c.copy)) return 'a case\'s copy is a participant: the case runs as its copy of the rule';
     if (c.height !== undefined && !whole(c.height)) return 'a case\'s height is a whole number: the block it runs in';
     if (c.links !== undefined && (!isRecord(c.links) || Object.keys(c.links).length > LINKS.per || !Object.keys(c.links).every((k) => k.length <= LIMITS_V2.target && ['asked', 'waits', 'stands'].includes(c.links[k])))) return 'a case\'s links are {program: "asked", "waits" or "stands"}, at most ' + LINKS.per;
     if (c.message !== undefined) {
@@ -196,6 +202,9 @@ export function inReach(reach, owner, inputText, key, self = null) {
   return false;
 }
 
+/** What a case runs as: the program in force `v`, or, when the case says so, a participant's copy of it (chain version 7). */
+const asCase = (v, c) => (c.copy === undefined ? v : { ...v, as: copyName(v.name, c.copy), owner: c.copy });
+
 /** One case on one version: a run in a closed store of the case's own keys. */
 function runCase(registry, program, v, c) {
   const store = new MemoryStore();
@@ -241,10 +250,12 @@ export function sameCheck(registry, v, newProgram, cases, oldSource) {
     if (c.input.length > UPGRADE.input) return bound('the input of case ' + i + ' is longer than ' + UPGRADE.input, canon({ case: i }));
     if (keys.length > UPGRADE.keys) return bound('case ' + i + ' starts from more than ' + UPGRADE.keys + ' keys', canon({ case: i }));
     if (c.message !== undefined && (v.inbox === null || v.inbox.entry !== c.entry)) return bound('case ' + i + ' is a message to an entry that is not the program\'s inbox', canon({ case: i }));
+    if (c.copy !== undefined && v.copies !== true) return bound('case ' + i + ' runs as a copy, and the program has none', canon({ case: i }));
+    const as = asCase(v, c);
     for (const s of [c.signer, c.caller]) if (s.length < 1 || s.length > LIMITS_V2.target) return bound('the signer and the caller of case ' + i + ' are 1 to ' + LIMITS_V2.target + ' characters', canon({ case: i }));
     for (const k of keys) {
       if (canon(c.state[k]).length > UPGRADE.value) return bound('a value of case ' + i + ' is longer than ' + UPGRADE.value, canon({ case: i, key: k }));
-      if (k.length > LIMITS_V2.key || k.startsWith(HIDDEN) || !inReach(v.reach, v.owner, c.input, k, v.as)) {
+      if (k.length > LIMITS_V2.key || k.startsWith(HIDDEN) || !inReach(v.reach, as.owner, c.input, k, as.as)) {
         return refusal(R.caseOutside, fuel, canon({ case: i, key: k }), 'case ' + i + ' starts from a key outside the program\'s declared reach: ' + k.slice(0, 80));
       }
     }
@@ -252,7 +263,7 @@ export function sameCheck(registry, v, newProgram, cases, oldSource) {
   const checked = [], results = [];
   let oldTotal = 0, newTotal = 0;
   for (let i = 0; i < cases.length; i++) {
-    const c = cases[i], ro = runCase(registry, v.program, v, c), rn = runCase(registry, newProgram, v, c);
+    const c = cases[i], as = asCase(v, c), ro = runCase(registry, v.program, as, c), rn = runCase(registry, newProgram, as, c);
     fuel += 2 * UPGRADE.caseFuel + ro.fuel + rn.fuel;
     if (ro.ending === ENDING.outOfFuel || rn.ending === ENDING.outOfFuel) return bound('case ' + i + ' needs more than ' + UPGRADE.fuel + ' fuel on a version', canon({ case: i, differs: 'fuel' }));
     const wo = writesOf(ro), wn = writesOf(rn), so = sentOf(ro), sn = sentOf(rn);

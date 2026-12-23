@@ -56,8 +56,8 @@ the World as it is:
   the WebAssembly engine, a certain step. On 2026-12-22 the maintainer decided that the World is
   computed by programs and their groups, not by regions of one land (`docs/DESIGN.md`, "The World in
   groups of programs"). It adds rows 9a to 9c: programs that meet by reading and by message (done), live
-  links and groups, the game's state by program, in this order and before the needs. The game has not
-  moved.
+  links and groups (done), a copy of a rule for each player (row 9b2, done), the game's
+  state by program, in this order and before the needs. The game has not moved.
 - **3h. Knowledge and the interface.** The right to make a thing: teaching, studying a specimen,
   reinventing. Interface programs, apart from the player's key.
 

@@ -143,8 +143,10 @@ and groups (row 9b) are built too: **chain version 6** runs programs of **Era ve
 link, asked by one and accepted by a rule of the other, call each other's writing entries in one run; the programs that links
 join are a group, of 16 programs at most, with a budget of fuel of its own a block: when its work does not fit, only that group is
 slower. A program meant for many offers a slot for each caller, called live without a link (`src/links.js`, `src/groups.js`;
-`NOTES.md`, "Blockchain: live links, groups and slots"). Every node still runs every group. The game's programs on it (row 9c)
-are not built.
+`NOTES.md`, "Blockchain: live links, groups and slots"). Every node still runs every group. **Chain version 7** (row 9b2)
+adds a rule of all with a copy for each participant: one text, changed by a vote of all in every copy at once, and for each
+participant a program `chain.<rule>.<participant>` with keys, links, messages and a budget of its own (`src/registry.js`;
+`NOTES.md`, "Blockchain: a rule with a copy for each participant"). The game's programs on it (row 9c) are not built.
 
 ## The box (`src/`)
 
@@ -176,7 +178,7 @@ are not built.
 | `rules.js` | a rule of all (chain version 2): who is active and the electorate of a vote, proposals of a rule or of the charter, ballots and their count, the start of every block (the active window, votes that end, rules that come into force, the rules that run by themselves), and the reads `ballots`, `active`, `charter` |
 | `validator.js` | `runValidator(node, signer, judge)`: the vote `judge(proposal)` returns, sent once for each proposal waiting for this validator (the only place an AI is plugged in); a judge that fails stops nothing; `voteFields`, `ballotFields`: a judge's vote or ballot checked before it is signed |
 | `chain.js` | the chain's constants (`CHAIN`: the block's fuel, an order's price, its allowances, its versions), the genesis and its seed programs (version 2: its day, its charter and, when it names them, the fuel of a block, of its rules and of a rule's share; `chainParams`: the lengths of time in blocks and the fuel), orders and their signatures, running an order into its receipt, blocks and their hash |
-| `registry.js` | the registry of programs in the state: ids, names, installs, things (`thing.<name>`: in force, home only, retired), versions kept or retired (a replaced version is retired unless the install keeps it; a retire order retires a kept one), what a program of mine may reach (its owner's keys only; the chain's own keys under `~` no program reaches), the seed programs of the genesis (owned by `chain`), the chain's reason codes |
+| `registry.js` | the registry of programs in the state: ids, names, installs, things (`thing.<name>`: in force, home only, retired), versions kept or retired (a replaced version is retired unless the install keeps it; a retire order retires a kept one), what a program of mine may reach (its owner's keys only; the chain's own keys under `~` no program reaches), the seed programs of the genesis (owned by `chain`), a rule's copies (chain version 7: `copyName`), the chain's reason codes |
 | `messages.js` | messages between programs (chain version 5): admitted at a block's end, waiting in the state, applied at the next block's start in runs of bounded size, their fates (`sent(n)`), the bounds (its header says all of it) |
 | `links.js` | live links between programs (chain version 6): asked, decided, standing, waiting for room, closed by a side or by disuse, and the groups they make, kept in the state |
 | `groups.js` | a group's budget of fuel in a block, what is charged to it and its shares for messages, asks and strangers' orders (`Meter`) |
@@ -282,6 +284,7 @@ node blockchain/test/review-record.mjs      # records the head of the scenario o
 node blockchain/test/upgrade-record.mjs     # records the head of the scenario of improving what exists (upgrade-head.json), the same way
 node blockchain/test/messages-record.mjs    # records the head of the scenario of messages (messages-head.json), the same way
 node blockchain/test/links-record.mjs       # records the head of the scenario of live links (links-head.json), the same way
+node blockchain/test/copies-record.mjs      # records the head of the scenario of a rule with copies (copies-head.json), the same way
 node blockchain/game/record.mjs             # records the game's situations into test/game/ (a fixture there is never rewritten; --check)
 node blockchain/game/numbers.mjs --check    # game/numbers.json is what the game (sim/) gives now
 npm run chain:measure                       # the game's tick in Node and Chromium: the tables of game/MEASURE.md (~8 min; --fuel: fuel alone, no times, ~2 min; --quick: Node only)
@@ -320,6 +323,14 @@ stranger or a partner can take), `links-attacks.test.js`, `links-price.test.js` 
 message, at the factor 10), `era6.test.js` (the language, the slots, the fuel of each new thing; vectors in `vectors/era6.json`),
 `chain6.test.js` (messages, review, improving what exists and the agent on chain version 6; the faults of version 5 mended) and
 `guide.test.js` (what `LANGUAGE.md` and `CHAIN.md` show runs as written).
+
+The proof of a rule with a copy for each participant (delivery `chain-copies`, chain version 7) is on the small land of
+`copy-programs.js`: `copies.test.js` (the recorded scenario of `copies-scenario.js`, its head in `copies-head.json`; a new version that
+drops the inbox and the rule for links; the fuel beside a participant's own program), `copies-attacks.test.js` (names taken or
+imitated, what an owner may not do, five strangers against one owner's turn, a land that asks for a link uninvited, linked lands whose turns do
+not all fit in their budget, the keys a block reads with 10 copies and with 1,000), `copies-population.test.js` (60 copies among 100 programs, seeds 1 to 3, by `population.js`: groups apart and whole give one
+digest while a new version comes into force) and `chain7.test.js` (links, messages, review, improving what exists, $FABER and the
+agent on chain version 7).
 
 The proof of improving what exists (delivery `chain-upgrades`) is `test/upgrade.test.js`: the recorded scenario of
 `upgrade-scenario.js` on three nodes of a chain with $FABER and a second seed (`chain.board`), the invariant after every

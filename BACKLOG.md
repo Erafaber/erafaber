@@ -1220,13 +1220,22 @@ What delivery chain-links mended holds on chain version 6; a version is never ed
 
 ## From the verifiers of chain-links (2026-12-22)
 
-- **`fuel()` shows more than a run has on chain version 6, and the guide says it only in one sentence** (`blockchain/src/chain.js` `runOne`,
-  `told`; `blockchain/LANGUAGE.md`, BUILT IN `fuel()`): an order counts down from 1,500,000 whatever its group has, so a program alone ends at
-  500,000 used while `fuel()` still says 1,000,000, and an absolute reserve (`while fuel() > 50000`, as in `blockchain/game/game.era`) loses the
-  run. Hiding what mates spent is right. Fix: say under `fuel()` that a reserve is kept against the fuel used since the run began, with 500,000 for each
-  program of the own group as the budget; say it in NOTES.md, and use it in row 9c.
+- **`blockchain/game/game.era` keeps its reserve against what `fuel()` shows** (`while fuel() > 50000`): on chain versions 6 and 7 an order counts down
+  from 1,500,000 whatever its group has, so such a run ends out of fuel. LANGUAGE.md now says how to keep one (by the fuel used since the run
+  began; `guide.test.js` shows both). Fix in row 9c, with the game's programs.
 - **The first order of a group in a block may end out of fuel for want of what the group's messages and rules spent, and every node takes that block**
   (`blockchain/src/chain.js` `runOne`, `cut && g.orders > 0`; `node.js` refuses only `late`): waiting up to 8 blocks for more room is the author's policy
-  (`GROUPS.patience`), which nobody checks. CONTRACT.md ("Slower means") states the exception; CHAIN.md does not. Refusing every such order is no fix: one that never
+  (`GROUPS.patience`), which nobody checks. CONTRACT.md ("Slower means"), LANGUAGE.md and CHAIN.md state the exception. Refusing every such order is no fix: one that never
   finds a whole budget would hold its signer's later ones for ever. It matters when more than one author makes blocks: then keep in the
   state how long the order was held back, so that every node can check the wait.
+
+## From the verifiers of chain-copies (2026-12-22)
+
+- **A handler cannot answer a copy of its own rule by message, and no guide says so** (`blockchain/LANGUAGE.md` MESSAGES; since row 9a): a send costs at
+  least 1,200 + 2 * (100 + F), always more than the F the handler itself may use, so every such run is lost (366) in silence. It matters for the
+  fights of row 9c. Fix: one clause in MESSAGES (record what is owed, send it from a turn), when room is made in its 16,500 characters.
+- **One thing an AI finds only by trial** (`blockchain/CHAIN.md` TO START): `node.author()` returns `{ok, text}`, the block with its height.
+  Fix: a few words, within the bounds.
+- **The sample land does not ask again for a link that closed by disuse** (`blockchain/test/copy-programs.js` `turn`): after 8 blocks with no turn its links
+  are closed (379) and its owner must order `go({link})`. The guide and CONTRACT.md (row 9c) say it. Fix in row 9c: `turn` asks a named mate whose
+  `linked()` is "none", but not one its owner closed by the order `unlink`; or the chain keeps links between copies of one owner.

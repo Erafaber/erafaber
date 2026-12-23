@@ -37,11 +37,15 @@ export function membersOf(state, name) {
   return t === undefined ? [name] : parseCanon(state.get(GKEY.group(parseCanon(t))));
 }
 
-/** Who may sign for a program, by its name: a participant's key, or null (a thing's and the chain's belong to no one). */
+/**
+ * Who may sign for a program, by its name: a participant's key, or null (a thing's and the chain's belong to no one). The
+ * participant of a copy of a rule, "chain.<rule>.<participant>" (chain version 7; before it no program has such a name).
+ */
 export function ownerOf(name) {
   const at = name.indexOf('.'), first = name.slice(0, at);
   if (first === 'home') return name.slice(at + 1, name.indexOf('.', at + 1));
-  return first === 'thing' || first === 'chain' ? null : first;
+  if (first === 'chain') { const copy = name.indexOf('.', at + 1); return copy < 0 ? null : name.slice(copy + 1); }
+  return first === 'thing' ? null : first;
 }
 
 /** The budgets of a block's groups, as its runs spend them. The groups are those that stood when the block began. */

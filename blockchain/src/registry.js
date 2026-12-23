@@ -39,6 +39,12 @@
 // (declare.js). A participant names their programs with their own names ([A-Za-z0-9_-],
 // 1 to 64 characters); on the chain, and in a call between programs, a program is
 // "<owner>.<name>": the owner's public key, a dot, the name (the box's names of calls have no `/`).
+//
+// A RULE WITH COPIES (chain version 7, CONTRACT.md row 9b2). A rule or a seed that declares copies: true is one record here,
+// as any rule, and a program for each participant besides: "chain.<rule>.<participant>" (copyName). Nothing is written for
+// a copy: find() answers for the name with the rule's version and the participant as its owner, so a copy is there from the
+// start, for as long as the rule is, and a new version by vote is every copy's at once whatever their number. Its keys, its
+// queue, its links and its numbers are kept under its own name, as any program's, by whoever first makes it act and pays.
 
 import { compile, declareReach, ENDING, LIMITS_V2, REASON_V2 } from './box.js';
 import { canon, parseCanon } from './canon.js';
@@ -159,6 +165,8 @@ export const CHAIN_REASON = Object.freeze({
   closedBySide: 378, // a link closed by one of its two programs, or by the owner of one
   closedByDisuse: 379, // a link closed after LINKS.idle blocks without a writing call along it
   nothingToClose: 380, // an unlink of a program neither linked nor asked
+  // rules of which each participant has a copy (chain version 7)
+  copiesDiffer: 381, // a new version of a rule that would give it copies, or take them away
 });
 /** The prefix of the chain's own keys (the registry, the sequence numbers): no program reaches them. */
 export const HIDDEN = '~';
@@ -243,6 +251,7 @@ export const CHAIN_REASON_TEXT = Object.freeze({
   378: 'the link was closed by one of its two sides',
   379: 'the link was closed: no writing call along it for too many blocks',
   380: 'there is no link and no ask with that program to close',
+  381: 'a new version of a rule has copies exactly when the version in force does: a rule with copies is a new name',
 });
 
 export const KEY = Object.freeze({
@@ -267,10 +276,25 @@ export const SEED_OWNER = 'chain';
 export const THING_OWNER = 'thing';
 /** The name of a program on the chain: "<owner>.<name>" (a participant's key, "chain" for a seed program, "thing" for a new thing). */
 export const fullName = (owner, name) => owner + '.' + name;
-/** {owner, name} of "<owner>.<name>", or null. */
-export function parseName(full) {
+/**
+ * The name of a participant's copy of the rule "chain.<rule>" (chain version 7): "chain.<rule>.<participant>". No other
+ * program can have it: a rule's name holds no dot, a program of mine begins with its owner's key, and "thing." and
+ * "home." begin otherwise; and since a program's keys begin with its name and a "/", no pattern of one's own keys
+ * reaches another's.
+ */
+export const copyName = (rule, participant) => SEED_OWNER + '.' + rule + '.' + participant;
+/**
+ * {owner, name} of "<owner>.<name>", or null. copies (a chain of version 7 on): the name of a copy too, {owner: "chain",
+ * name: the rule's, copy: the participant}; whether that rule has copies is the registry's to say (find).
+ */
+export function parseName(full, copies = false) {
   if (typeof full !== 'string') return null;
-  if (full.startsWith(SEED_OWNER + '.')) { const name = full.slice(SEED_OWNER.length + 1); return isLocalName(name) ? { owner: SEED_OWNER, name } : null; }
+  if (full.startsWith(SEED_OWNER + '.')) {
+    const name = full.slice(SEED_OWNER.length + 1), at = copies ? name.indexOf('.') : -1;
+    if (at < 0) return isLocalName(name) ? { owner: SEED_OWNER, name } : null;
+    const rule = name.slice(0, at), copy = name.slice(at + 1);
+    return isLocalName(rule) && isParticipant(copy) ? { owner: SEED_OWNER, name: rule, copy } : null;
+  }
   if (full.startsWith(THING_OWNER + '.')) { const name = full.slice(THING_OWNER.length + 1); return isLocalName(name) ? { owner: THING_OWNER, name } : null; }
   if (full.length < 66 || full.charCodeAt(64) !== 46) return null;
   const owner = full.slice(0, 64), name = full.slice(65);
@@ -279,7 +303,8 @@ export function parseName(full) {
 
 /**
  * The id of a program: SHA-256 of the canonical text of its language version, its declared reach and its source; and,
- * when it has them, the reach of its entries, its inbox and its rule for links (declare.js: {entries, inbox, links}).
+ * when it has them, the reach of its entries, its inbox, its rule for links and that it has copies (declare.js: {entries,
+ * inbox, links, copies}).
  */
 export const programId = (era, reach, source, beside = {}) => hash('erafaber-program:v1\n' + canon({ era, reach: { read: reach.read, write: reach.write }, source, ...declaredData(beside) }));
 
@@ -312,10 +337,13 @@ export function namesHidden(reach) {
  * of one id (the same source and reach under two names would write one record). '' when they are,
  * else why not.
  */
-/** (Era version 5: and `entries` and `inbox`, version 6 `links` too, declare.js; each writes only its own keys.) */
-export function seedsShape(seeds, eras = ERAS) {
+/**
+ * (Era version 5: and `entries` and `inbox`, version 6 `links` too, declare.js; each writes only its own keys. copies: a
+ * chain of version 7 on, where a seed may say copies: true.)
+ */
+export function seedsShape(seeds, eras = ERAS, copies = false) {
   if (!Array.isArray(seeds)) return 'the seed programs are a list';
-  const names = new Set(), ids = new Set(), beside = besideFields(eras[eras.length - 1]);
+  const names = new Set(), ids = new Set(), beside = [...besideFields(eras[eras.length - 1]), ...(copies ? ['copies'] : [])];
   for (const s of seeds) {
     const v5 = s !== null && typeof s === 'object' && meets(eras);
     if (s === null || typeof s !== 'object' || Object.keys(s).filter((k) => !v5 || !beside.includes(k)).sort().join(',') !== 'era,name,reach,source') return 'a seed program is {era, name, reach, source}' + (v5 ? ' and perhaps ' + beside.join(' and ') : '');
@@ -344,12 +372,12 @@ export function seedsShape(seeds, eras = ERAS) {
   return '';
 }
 
-/** A seed program as the genesis holds it: its reach canonical (more: {entries, inbox, links}, Era versions 5 and 6: declare.js). */
+/** A seed program as the genesis holds it: its reach canonical (more: {entries, inbox, links}, Era versions 5 and 6: declare.js; {copies: true}, chain version 7). */
 export function seed(name, source, reach, era = 2, more = {}) {
   const d = declareReach(reach, era);
   if (!d.ok) throw new Error('the reach of the seed program ' + name + ': ' + d.text);
   const s = { era, name, reach: Object.freeze({ read: d.reach.read, write: d.reach.write }), source };
-  if (more.entries || more.inbox || more.links) {
+  if (more.entries || more.inbox || more.links || more.copies) {
     const why = declareShape(more), c = compile(source, era);
     const x = why ? { text: why } : c.ok ? entriesAndInbox(more, d.reach, c.program, DECLARE_CODES) : { text: c.text };
     if (x.text !== undefined) throw new Error('the seed program ' + name + ': ' + x.text);
@@ -360,8 +388,8 @@ export function seed(name, source, reach, era = 2, more = {}) {
 /** The chain's reasons for the declarations beside the reach (declare.js entriesAndInbox). */
 export const DECLARE_CODES = Object.freeze({ entries: CHAIN_REASON.entryReach, inbox: CHAIN_REASON.badInbox, links: CHAIN_REASON.badLinks, slots: CHAIN_REASON.badSlots });
 
-/** What a program declares beside its reach, as a reader sees it: {entries?, inbox?, links?} of a record of the registry or of a seed. */
-export const besideOf = (rec) => { const x = {}; for (const k of ['entries', 'inbox', 'links']) if (rec[k] !== undefined) x[k] = rec[k]; return x; };
+/** What a program declares beside its reach, as a reader sees it: {entries?, inbox?, links?, copies?} of a record of the registry or of a seed. */
+export const besideOf = (rec) => { const x = {}; for (const k of ['entries', 'inbox', 'links', 'copies']) if (rec[k] !== undefined) x[k] = rec[k]; return x; };
 /** The id of a seed program (seedsShape or seed() made it canonical). */
 export const seedId = (s) => programId(s.era, s.reach, s.source, besideOf(s));
 
@@ -382,18 +410,34 @@ const refusedInstall = (reason) => ({ ending: ENDING.refused, reason, result: ''
 export class Registry {
   /**
    * state: the chain's store (get and scan); eras: the language versions the chain runs (erasOf its version). faber: does
-   * the chain have $FABER (chain version 5: chain.faber's own keys are faber/).
+   * the chain have $FABER (chain version 5: chain.faber's own keys are faber/). copies: does it run rules of which each
+   * participant has a copy (chain version 7 on)?
    */
-  constructor(state, eras = ERAS, { faber = false, compiled = new Map() } = {}) {
+  constructor(state, eras = ERAS, { faber = false, copies = false, compiled = new Map() } = {}) {
     this.state = state;
     this.eras = eras;
-    this.compiled = compiled; // id -> {program, reach, entries, inbox, links, slots}
+    this.compiled = compiled; // id -> {program, reach, entries, inbox, links, slots, copies}: one for a rule and all its copies
     this.meet = meets(eras); // chain version 5 on: programs that meet by reading and by message
     this.linked = eras.includes(6); // chain version 6 on: and by live links, in groups
     this.faber = faber;
+    this.copies = copies;
     // chain version 5: the registry as the last block left it, which a run finds every other program in (state-store.js previous)
-    this.last = this.meet && state.previous !== undefined ? new Registry(state.previous, eras, { faber, compiled }) : this;
+    this.last = this.meet && state.previous !== undefined ? new Registry(state.previous, eras, { faber, copies, compiled }) : this;
+    // chain version 7: the rules put in force at the start of the block being made (rules.js blockStart). A rule comes into
+    // force before anything runs, so its new version is the one answer for the whole block: `last` asks this registry for
+    // it, and no run of the block meets the text before, in an order, a message, an ask or a call between programs
+    this.risen = new Set();
+    this.now = null;
+    if (copies && this.last !== this) this.last.now = this;
   }
+
+  /** parseName for this chain; the name of a copy only when the rule it names has copies (chain version 7). */
+  #parse(full) {
+    const n = parseName(full, this.copies);
+    return n === null || n.copy === undefined || this.hasCopies(n.name) ? n : null;
+  }
+  /** Has every participant a copy of the rule "chain.<name>"? null when there is no such rule. Every version of a name says the same (381). */
+  hasCopies(name) { const rec = this.name(SEED_OWNER, name); return rec === null ? null : this.ready(SEED_OWNER, rec.id).copies === true; }
 
   /**
    * Chain version 5: the checks of a declaration (an install's, a proposal's) before its source is read, 0 or the
@@ -434,7 +478,7 @@ export class Registry {
       let reach = rec.reach;
       // chain version 5: a thing home only writes its own keys, "home.<author>.<name>/...", as any program does
       if (home !== null && !this.meet) reach = { read: reach.read.filter((x) => isMinePattern(x, home)), write: reach.write.filter((x) => isMinePattern(x, home)) };
-      c = { program: p.program, reach: declareReach(reach, rec.era).reach, entries: null, inbox: rec.inbox === undefined ? null : rec.inbox, links: rec.links === undefined ? null : rec.links, slots: null };
+      c = { program: p.program, reach: declareReach(reach, rec.era).reach, entries: null, inbox: rec.inbox === undefined ? null : rec.inbox, links: rec.links === undefined ? null : rec.links, slots: null, copies: rec.copies === true };
       if (rec.entries !== undefined) { c.entries = {}; for (const k of Object.keys(rec.entries)) c.entries[k] = declareReach(rec.entries[k], rec.era, true).reach; }
       if (rec.era >= 6) c.slots = slotsOf(c.entries, LIMITS_V6.slots);
       this.compiled.set(key, c);
@@ -455,9 +499,16 @@ export class Registry {
    * `base`, the last version that did not come in so (its writing code is the same; its views are
    * those judged with what it does). A view change changes what is drawn (a node's read of a view,
    * acting false), never what any order writes, though another program's entry may call that view.
+   * A copy of a rule (chain version 7) is found as its rule is, the same version and the same compiled program, and runs
+   * as itself: `as` is its full name, its owner the participant. Asked of the registry of the last block (`last`), a rule
+   * that came into force at this block's start is this block's (chain version 7: `risen`).
    */
   find(full, id, version, signer = null, acting = false) {
-    const n = parseName(full);
+    if (this.now !== null && this.now.risen.size > 0) {
+      const r = parseName(full, true);
+      if (r !== null && r.owner === SEED_OWNER && this.now.risen.has(r.name)) return this.now.find(full, id, version, signer, acting);
+    }
+    const n = this.#parse(full);
     if (n === null) return { reason: CHAIN_REASON.noName };
     const rec = this.name(n.owner, n.name);
     if (rec === null) return { reason: CHAIN_REASON.noName };
@@ -478,7 +529,7 @@ export class Registry {
     if (n.owner !== THING_OWNER) {
       const s = acting ? this.stateOf(n.owner, at) : null;
       const c = this.ready(n.owner, s !== null && s.base !== undefined ? s.base : at);
-      const f = { owner: n.owner, name: n.name, as: full2, id: at, program: c.program, reach: c.reach, entries: c.entries, inbox: c.inbox, links: c.links, slots: c.slots };
+      const f = { owner: n.copy === undefined ? n.owner : n.copy, name: n.name, as: n.copy === undefined ? full2 : full, id: at, program: c.program, reach: c.reach, entries: c.entries, inbox: c.inbox, links: c.links, slots: c.slots, copies: c.copies === true };
       // the one exception to "a key begins with its writer's name" (declare.js): the currency's keys, faber/..., which
       // the chain's own code (faber.js Purse) writes too
       if (this.meet && this.faber && n.owner === SEED_OWNER && n.name === 'faber') f.own = 'faber/';
@@ -520,10 +571,10 @@ export class Registry {
 
   /**
    * Every version of a name, for a reader: [{version, id, state, source}] (a thing's also with
-   * its author and its numbers), version 1 first; null when the name is not there.
+   * its author and its numbers), version 1 first; null when the name is not there. A copy's are its rule's.
    */
   versions(full) {
-    const n = parseName(full);
+    const n = this.#parse(full);
     if (n === null) return null;
     const ids = this.ids(n.owner, n.name);
     if (ids === null) return null;
@@ -540,10 +591,10 @@ export class Registry {
   /**
    * The inventor of a name: the participant whose proposal first put it in force ("chain" for a seed), kept on a
    * chain with $FABER and never changed by a later version; null when none is kept (no version was ever in force
-   * for everyone, or a chain without $FABER, which keeps none).
+   * for everyone, or a chain without $FABER, which keeps none). A copy's is its rule's.
    */
   inventor(full) {
-    const n = parseName(full);
+    const n = this.#parse(full);
     return n === null ? null : this.#get(KEY.inventor(n.owner, n.name));
   }
 

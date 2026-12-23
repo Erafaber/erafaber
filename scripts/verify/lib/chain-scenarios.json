@@ -3,6 +3,7 @@
   "chain-money": { "expectedS": 6 },
   "chain-messages": { "timeoutS": 120, "expectedS": 11 },
   "chain-links": { "timeoutS": 180, "expectedS": 30 },
+  "chain-copies": { "timeoutS": 120, "expectedS": 9 },
   "chain-game": { "timeoutS": 240, "expectedS": 64 },
   "chain-agent": { "timeoutS": 120, "expectedS": 12 }
 }

@@ -47,8 +47,8 @@ section of `docs/DESIGN.md` and the matching sections of `NOTES.md` before writi
   open design questions from the contract and `docs/DESIGN.md` and write each answer in `NOTES.md`
   once; a question they do not settle goes into your report as a deviation.
   A tuning run in two engines is the final run's job, not the loop's. The final checks after your
-  last code change are independent: start the full measurement and the scenario set in the same
-  Bash call, in exactly this form
+  last code change are independent: start the full measurement (or, when none is due, the touched
+  test files) and the scenario set in the same Bash call, in exactly this form
   (`node blockchain/test/engines.mjs ... > A.log 2>&1 & npm run verify -- --only ... > B.log 2>&1; wait`),
   then read both logs: `&` straight after the first command and a bare `wait` at the end; no
   `( ... & )` subshell (`wait` cannot see it), no `pgrep -f` or `until`/`while` loop to wait for it

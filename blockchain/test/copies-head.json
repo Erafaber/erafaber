@@ -1,0 +1,7 @@
+{
+ "height": 13,
+ "hash": "ba3e6cfb69bcff815982f63dee08e9fc733759ca260fd8ff5dbb8639130f725a",
+ "state": "13901e602b59a0dc837364fe9787879ccd9af34662e9865b01c92fc27071b07a",
+ "heads": "bd78457c13d744bbf8fcda9d937400fd900e856a0f2c618fe56f3a12ea0b3fdc",
+ "note": "the head of copies-scenario.js, and the hash of the heads of the blocks the three nodes ran: the same in Node and Chromium"
+}

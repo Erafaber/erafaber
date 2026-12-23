@@ -15,7 +15,9 @@
 //                                       that has its own) and `inbox` (the entry that takes other programs'
 //                                       messages and its limits); a case, the message it is and those it sent.
 //                                       Version 6: `links` too (the entry that decides who may link), and a line
-//                                       before the data for it and for the entries that write the caller's slot
+//                                       before the data for it and for the entries that write the caller's slot.
+//                                       Version 7: `copies` (each participant has a copy of the rule), with a line
+//                                       of its own before the data, and the copy a case ran as
 //   VOTE_SCHEMA                      -> the fixed answer shape (JSON Schema, every field required:
 //                                       numbers [] and missing "" when they do not apply)
 //   answerOf(text)                   -> the answer object in what an AI program printed: Claude Code's
@@ -105,13 +107,14 @@ function besideData(p) {
   if (p.entries) { d.entries = {}; for (const k of Object.keys(p.entries)) d.entries[k] = reachOf(p.entries[k]); }
   if (p.inbox) d.inbox = { entry: p.inbox.entry, fuel: p.inbox.fuel, queue: p.inbox.queue, sender: p.inbox.sender };
   if (p.links) d.links = { entry: p.links.entry, fuel: p.links.fuel };
+  if (p.copies === true) d.copies = true;
   return d;
 }
 
 /** The kind of a new version marked change (upgrade.js), as the AI reads it. */
 const KIND = Object.freeze({ same: 'same behaviour', view: 'view only' });
 /** A same-behaviour proposal's cases as the AI reads them: what each ran as, from what, and what both versions gave. */
-const casesData = (cases) => (cases || []).map((c) => ({ entry: c.entry, input: c.input, signer: c.signer, caller: c.caller, state: c.state, ending: c.ending, reason: c.reason, result: c.result, writes: c.writes, ...(c.message === undefined ? {} : { message: c.message }), ...(c.messages === undefined ? {} : { messages: c.messages }), ...(c.height === undefined ? {} : { height: c.height }), ...(c.links === undefined ? {} : { links: c.links }), ...(c.used === undefined ? {} : { used: c.used }), fuel: c.fuel }));
+const casesData = (cases) => (cases || []).map((c) => ({ entry: c.entry, input: c.input, signer: c.signer, caller: c.caller, state: c.state, ending: c.ending, reason: c.reason, result: c.result, writes: c.writes, ...(c.message === undefined ? {} : { message: c.message }), ...(c.messages === undefined ? {} : { messages: c.messages }), ...(c.height === undefined ? {} : { height: c.height }), ...(c.links === undefined ? {} : { links: c.links }), ...(c.used === undefined ? {} : { used: c.used }), ...(c.copy === undefined ? {} : { copy: c.copy }), fuel: c.fuel }));
 
 export function judgedData(p) {
   const d = {
@@ -143,6 +146,7 @@ function kindLines(p) {
  * They name nothing the author chose, not even an entry: those names stand in the untrusted data only. */
 function meetLines(p) {
   const out = [];
+  if (p.copies === true) out.push('This rule has copies: each participant has one, a program with this text and with keys, links and a queue of its own, which that participant owns. The owner calls it and closes its links, but never changes its text: a new version, voted by all, is every copy\'s at once. Judge it as what each participant will hold: what it lets an owner, a linked copy and a stranger do to it.');
   if (p.links) out.push('This program accepts live links: the entry its data names under "links" decides who joins its group, and returns the most programs that group may hold. Once linked, the other calls its writing entries live, on its own keys, and the two share one budget of work. Judge whom it lets in, and whether it leaves room for those it needs.');
   if (keepsSlots(p)) out.push('Its entries whose "write" patterns name {slot} (in "entries") may be called live by any program without a link, each writing only the calling program\'s own slot.');
   return out;

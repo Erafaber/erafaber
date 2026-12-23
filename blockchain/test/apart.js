@@ -26,7 +26,7 @@ export class Apart {
   #open(pairs) {
     const state = StateStore.fromPairs(pairs);
     state.keepPrevious();
-    const registry = new Registry(state, this.params.eras, { faber: this.params.faber });
+    const registry = new Registry(state, this.params.eras, { faber: this.params.faber, copies: this.params.copies });
     state.begin();
     return { state, registry };
   }

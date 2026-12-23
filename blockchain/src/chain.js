@@ -122,11 +122,19 @@
 //            startMeeting), then the rules, then the orders; at its end the messages enter their queues and the links
 //            change (links.js). `links`, present when there is something to say: {answers, closed, refused, stand, wait},
 //            which every node checks. A block that holds an order past its group's budget is refused
+//
+// A RULE WITH COPIES: chain version 7 (row 9b2). It is version 6 (Era version 6 alone, every price and limit) with:
+//   the genesis {..., chain: 7, era: 6, ...}, the fields of version 6; a seed may say copies: true
+//   propose  of size "rule" may say copies: true (never with every): each participant has a copy of the rule, a program in
+//            its own right, "chain.<rule>.<participant>" (registry.js copyName), whose text is the rule's and whose owner
+//            is the participant. A new version of a rule says copies as the one in force does (381)
+//   call, allow, unlink's with   may name a copy; a case of change "same" may run as one (upgrade.js: copy)
+//   unlink   its name may be "chain.<rule>": the signer's own copy of the rule, so no order names another's
 
 import { run, digestOf2, LIMITS_V2, ENDING, REASON_TEXT_V2 } from './box.js';
 import { canon, parseCanon, hasFields, isRecord } from './canon.js';
 import { hash, isParticipant, isHash, isSignature } from './crypto.js';
-import { Registry, KEY, CHAIN_REASON, CHAIN_REASON_TEXT, HIDDEN, installFuel, parseName, seedsShape, isLocalName, erasOf } from './registry.js';
+import { Registry, KEY, CHAIN_REASON, CHAIN_REASON_TEXT, HIDDEN, SEED_OWNER, installFuel, parseName, copyName, seedsShape, isLocalName, erasOf } from './registry.js';
 import { JUDGE, RULES, REVIEW, UPGRADE, MESSAGES, GROUPS } from './limits.js';
 import { declareShape, besideFields } from './declare.js';
 import { hostOf, collect, costOf, costOf6, isMessagesRecord } from './messages.js';
@@ -141,13 +149,14 @@ import { review, cancel, voteAny } from './review.js';
 
 /** The fixed constants of the chain. A change of any of them is a new version of the chain. */
 export const CHAIN = Object.freeze({
-  version: 6, // the newest version; a genesis names the one its chain runs (versions)
-  versions: Object.freeze([1, 2, 3, 4, 5, 6]),
+  version: 7, // the newest version; a genesis names the one its chain runs (versions)
+  versions: Object.freeze([1, 2, 3, 4, 5, 6, 7]),
+  copies: 7, // the version from which a rule may have a copy for each participant
   era: 2, // the language version a genesis of chain version 1 or 2 names
   era3: 3, // and one of version 3 (version 2 with Era version 3: the path search built into the box; registry.js erasOf)
   era4: 4, // and one of version 4 (version 2 with Era versions 3 and 4: fuel(), the decimals, the long-key price)
   era5: 5, // and one of version 5 (version 4 with Era version 5 alone: programs that meet by reading and by message)
-  era6: 6, // and one of version 6 (version 5 with Era version 6 alone: live links, groups with a budget, slots)
+  era6: 6, // and one of version 6 (version 5 with Era version 6 alone: live links, groups with a budget, slots) or 7
   blockFuel: 20000000, // the fuel of one block: two calls at the call's limit, about 0.3 to 0.6 s of ordinary work
   orderFuel: 1000, // every order: its signature, its sequence, its receipt
   orderShift: 2, // and its canonical text, a unit for 4 characters (read, hashed, checked, kept): so a block's size is bounded by its fuel
@@ -192,7 +201,7 @@ export const reasonText = (r) => CHAIN_REASON_TEXT[r] || REASON_TEXT_V2[r] || ''
  * too, the fuel of a block for messages (MESSAGES.fuel by default), and by default a blockFuel that holds it besides.
  */
 export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.day, charter = null, grants = null, messageFuel = MESSAGES.fuel, ruleFuel = RULES.fuel, blockFuel = chain >= 5 ? CHAIN.blockFuel - RULES.fuel + ruleFuel + messageFuel : CHAIN.blockFuel, ruleShare = RULES.share, programFuel = GROUPS.own, groupFuel = GROUPS.fuel } = {}) {
-  const why = seedsShape(seeds, erasOf(chain));
+  const why = seedsShape(seeds, erasOf(chain), chain >= CHAIN.copies);
   if (why) throw new Error('the genesis: ' + why);
   if (grants !== null) throw new Error('the genesis: a genesis grants nothing: proposals are free while the World is young');
   const fuelGiven = blockFuel !== CHAIN.blockFuel || ruleFuel !== RULES.fuel || ruleShare !== RULES.share;
@@ -217,7 +226,7 @@ export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.d
 const eraOf = (version) => (version >= 6 ? CHAIN.era6 : version >= 5 ? CHAIN.era5 : version >= 4 ? CHAIN.era4 : version >= 3 ? CHAIN.era3 : CHAIN.era);
 /** Is g a genesis this version of the chain runs? '' when it is, else why not. */
 export function genesisShape(g) {
-  const v6 = isRecord(g) && g.chain === 6, v5 = v6 || (isRecord(g) && g.chain === 5), v2 = isRecord(g) && (g.chain === 2 || g.chain === 3 || g.chain === 4 || v5);
+  const v6 = isRecord(g) && (g.chain === 6 || g.chain === 7), v5 = v6 || (isRecord(g) && g.chain === 5), v2 = isRecord(g) && (g.chain === 2 || g.chain === 3 || g.chain === 4 || v5);
   const fields = v2 ? ['author', 'blockFuel', 'chain', 'charter', 'day', 'era', 'name', 'seeds'] : ['author', 'blockFuel', 'chain', 'era', 'name', 'seeds'];
   if (v5) fields.push('messageFuel', 'ruleFuel', 'ruleShare');
   if (v6) fields.push('groupFuel', 'programFuel');
@@ -229,7 +238,7 @@ export function genesisShape(g) {
     const why = fuelShape(g);
     if (why) return why;
   }
-  return seedsShape(g.seeds, erasOf(g.chain)) || faberShape(g);
+  return seedsShape(g.seeds, erasOf(g.chain), g.chain >= CHAIN.copies) || faberShape(g);
 }
 /** The largest fuel of a block a genesis may name (CHAIN.blockFuel is the smallest). */
 export const MAX_BLOCK_FUEL = 2147483647;
@@ -277,6 +286,7 @@ export function chainParams(g) {
   const v2 = g.chain >= 2, day = v2 ? g.day : JUDGE.day;
   const more = g.chain >= 5 ? { messageFuel: g.messageFuel } : {}; // of a block, for applying messages
   if (g.chain >= 6) { more.programFuel = g.programFuel; more.groupFuel = g.groupFuel; } // what a program brings to its group's budget; the ceiling of that
+  if (g.chain >= CHAIN.copies) more.copies = true; // a rule may have a copy for each participant
   return Object.freeze({
     ...more,
     version: g.chain, rules: v2, day, window: RULES.activeDays * day, vote: RULES.voteDays * day, delay: RULES.delayDays * day,
@@ -316,14 +326,15 @@ const isStringList = (l) => Array.isArray(l) && l.every(isText);
 
 /**
  * Are these the allowances of a call: a list of 1 to CHAIN.allowances {amount, program, thing}? '' when they are, else why
- * not. money: the chain has $FABER and is of version 5 or later, where an order allows $FABER to chain.faber only.
+ * not. money: the chain has $FABER and is of version 5 or later, where an order allows $FABER to chain.faber only. copies:
+ * the chain is of version 7 or later, where a program may be a participant's copy of a rule.
  */
-export function allowShape(allow, money = false) {
+export function allowShape(allow, money = false, copies = false) {
   if (!Array.isArray(allow) || allow.length < 1 || allow.length > CHAIN.allowances) return 'allow is a list of 1 to ' + CHAIN.allowances + ' allowances';
   const seen = new Set();
   for (const a of allow) {
     if (!isRecord(a) || !hasFields(a, ['amount', 'program', 'thing'])) return 'an allowance is {program, thing, amount}';
-    if (parseName(a.program) === null) return 'an allowance names a program: "<owner>.<name>"';
+    if (parseName(a.program, copies) === null) return 'an allowance names a program: "<owner>.<name>"';
     if (!isText(a.thing) || a.thing.length < 1 || a.thing.length > CHAIN.thing) return 'an allowance\'s thing is 1 to ' + CHAIN.thing + ' characters';
     if (!isSeq(a.amount) && a.amount !== 0) return 'an allowance\'s amount is a whole number from 0';
     if (money && a.thing === FABER_THING && a.program !== FABER_NAME) return 'only chain.faber moves $FABER: an order allows it to no other program';
@@ -385,10 +396,14 @@ function allShape(o, faber, version) {
   }
   if (o.size === 'rule') {
     // with $FABER, a new version marked change: same (with cases) or view (upgrade.js)
-    if (!hasFields(o, ['kind', 'signer', 'seq', 'size', 'name', 'era', 'source', 'sig'], faber ? ['reach', 'every', 'depends', 'change', 'cases'] : ['reach', 'every', 'depends'])) return 'a proposal of a rule has kind, signer, seq, size, name, era, source, sig and perhaps reach, every and depends' + (faber ? ', or change and cases' : '');
+    const more = version >= CHAIN.copies ? ['copies'] : [];
+    if (!hasFields(o, ['kind', 'signer', 'seq', 'size', 'name', 'era', 'source', 'sig'], faber ? ['reach', 'every', 'depends', 'change', 'cases', ...more] : ['reach', 'every', 'depends', ...more])) return 'a proposal of a rule has kind, signer, seq, size, name, era, source, sig and perhaps reach, every and depends' + (faber ? ', or change and cases' : '');
     if (!isText(o.name) || typeof o.era !== 'number' || !isText(o.source)) return 'a proposal\'s name and source are strings, its era an integer';
     if (o.reach !== undefined && !isReach(o.reach)) return 'a reach is {read: [...], write: [...]} of strings';
     if (o.every !== undefined && o.every !== true) return 'every is true, or absent (the rule runs when it is called)';
+    if (o.copies !== undefined && o.copies !== true) return 'copies is true, or absent (the rule is one program)';
+    // no work of a block may grow with the number of participants: a copy's turn is given by an order
+    if (o.copies === true && o.every === true) return 'a rule with copies does not run at every block: a copy\'s turn is given by whoever calls it';
     const why = changeShape(o, version);
     if (why) return why;
     return o.depends === undefined ? '' : dependsShape(o.depends);
@@ -437,7 +452,7 @@ export function orderShape(o, version = 1, faber = false) {
     return signed();
   }
   if (version >= 6 && o.kind === 'unlink') {
-    if (!hasFields(o, ['kind', 'signer', 'seq', 'name', 'with', 'sig']) || !isText(o.name) || parseName(o.with) === null) return 'an unlink order has kind, signer, seq, name (the signer\'s own program), with ("<owner>.<name>") and sig';
+    if (!hasFields(o, ['kind', 'signer', 'seq', 'name', 'with', 'sig']) || !isText(o.name) || parseName(o.with, version >= CHAIN.copies) === null) return 'an unlink order has kind, signer, seq, name (the signer\'s own program), with ("<owner>.<name>") and sig';
     return signed();
   }
   if (o.kind === 'install') {
@@ -448,7 +463,7 @@ export function orderShape(o, version = 1, faber = false) {
   } else if (o.kind === 'call') {
     if (!hasFields(o, ['kind', 'signer', 'seq', 'program', 'input', 'sig'], ['id', 'entry', 'allow'])) return 'a call has kind, signer, seq, program, input, sig and perhaps id, entry and allow';
     if (!isText(o.program) || !isText(o.input) || (o.entry !== undefined && !isText(o.entry)) || (o.id !== undefined && !isHash(o.id))) return 'a call\'s program, entry and input are strings, its id a hash';
-    if (o.allow !== undefined) { const why = allowShape(o.allow, faber && version >= 5); if (why) return why; }
+    if (o.allow !== undefined) { const why = allowShape(o.allow, faber && version >= 5, version >= CHAIN.copies); if (why) return why; }
   } else if (o.kind === 'retire') {
     if (!hasFields(o, ['kind', 'signer', 'seq', 'name', 'version', 'sig'])) return 'a retire order has kind, signer, seq, name, version and sig';
     if (!isText(o.name) || !isSeq(o.version)) return 'a retire order\'s name is a string, its version a whole number from 1';
@@ -633,11 +648,13 @@ function runOne(state, registry, o, ctx) {
 /**
  * The order unlink (chain version 6): the owner of a program closes its link with another, or takes back its ask, from the
  * next block on. It runs no program and takes nothing of a group's budget: a partner that spends all of it does not
- * keep its group.
+ * keep its group. On chain version 7 the name "chain.<rule>" is the signer's own copy of that rule.
  */
 function unlinkOrder(state, registry, o, base, seqWrite) {
-  const full = o.signer + '.' + o.name, was = registry.last.state;
-  const reason = !isLocalName(o.name) ? CHAIN_REASON.badName : registry.name(o.signer, o.name) === null ? CHAIN_REASON.noName : linkState(was, full, o.with) === 'none' ? CHAIN_REASON.nothingToClose : 0;
+  const rule = registry.copies && o.name.startsWith(SEED_OWNER + '.') ? o.name.slice(SEED_OWNER.length + 1) : null;
+  const full = rule === null ? o.signer + '.' + o.name : copyName(rule, o.signer), was = registry.last.state;
+  const there = () => (rule === null ? registry.name(o.signer, o.name) !== null : registry.hasCopies(rule) === true);
+  const reason = !isLocalName(rule === null ? o.name : rule) ? CHAIN_REASON.badName : !there() ? CHAIN_REASON.noName : linkState(was, full, o.with) === 'none' ? CHAIN_REASON.nothingToClose : 0;
   const ending = reason === 0 ? ENDING.ok : ENDING.refused, result = reason === 0 ? canon({ name: full, with: o.with }) : '', fuel = PRICES_V6.unlink;
   const out = { receipt: { digest: digestOf2(ending, reason, fuel, result, []), ending, fuel: base + fuel, reason }, writes: [seqWrite], result, text: reasonText(reason) };
   if (reason === 0) out.messages = [{ from: full, kind: 'close', number: 0, to: o.with }];

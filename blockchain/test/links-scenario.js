@@ -33,8 +33,9 @@ export async function linksSummary(crypto) {
   return { height: r.head.height, hash: r.head.hash, state: r.head.state, heads: hash(r.heads.join('\n')), checks: r.checks.length, failed: r.checks.filter((c) => !c.ok).map((c) => c.what) };
 }
 
-export async function linksScenario(crypto) {
-  const B = await linkBench(crypto);
+/** opts: linkBench's; { chain: 7 } plays it on a chain of version 7. */
+export async function linksScenario(crypto, opts = {}) {
+  const B = await linkBench(crypto, opts);
   const P = (i) => B.p(i), a = B.a, m = (i) => B.name(i), post = B.name(8, 'post'), hand = B.name(9, 'hand');
   const add = (i, x) => B.call(i, m(i), 'add', x), rule = (i, x) => B.call(i, m(i), 'rule', x);
   const pair = (i, j) => [m(i), m(j)].sort(), pairs = (list) => list.map((x) => pair(...x)).sort((x, y) => (x[0] + x[1] < y[0] + y[1] ? -1 : 1));

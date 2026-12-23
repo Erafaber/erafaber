@@ -40,7 +40,7 @@ const ODD = {
   inbox: { entry: 'take', fuel: 200, queue: 3, sender: 2 },
 };
 
-/** opts: messageBench's; { chain: 6 } plays it on a chain of version 6. */
+/** opts: messageBench's; { chain: 6 } or { chain: 7 } plays it on a chain of that version. */
 export async function messagesScenario(crypto, opts = {}) {
   const B = await messageBench(crypto, opts);
   const P = (i) => B.p(i), pub = (i) => B.pub(i), a = B.a;

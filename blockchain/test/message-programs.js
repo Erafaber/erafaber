@@ -139,13 +139,13 @@ export const proposeThing5 = (p, extra = {}) => ({ kind: 'propose', name: p.name
 export const proposeRule5 = (p, every = false) => ({ kind: 'propose', size: 'rule', name: p.name, ...declared(p), ...(every ? { every: true } : {}) });
 
 export const MESSAGE_CHARTER = 'The charter of the message test chain: approve what is possible in reality.\n';
-/** `count` nodes on a chain of version 5 with $FABER, in memory; opts: the genesis's parameters besides. chain: 6 plays the same orders on a chain of version 6, each program declared of Era version 6. */
+/** `count` nodes on a chain of version 5 with $FABER, in memory; opts: the genesis's parameters besides. chain: 6 or 7 plays the same orders on a chain of that version, each program declared of Era version 6. */
 export async function messageBench(crypto, { name = 'erafaber-messages-test', people = 10, count = 3, day = 2, seeds = [], chain = 5, ...opts } = {}) {
-  const keys = await judgeKeys(crypto, people, name + ':author');
-  const genesis = makeGenesis(name, keys.author.pub, [faberSeed(chain), ...seeds.map((s) => (chain === 5 ? s : seed(s.name, s.source, s.reach, chain, { entries: s.entries, inbox: s.inbox })))], { chain, day, charter: MESSAGE_CHARTER, ...opts });
+  const keys = await judgeKeys(crypto, people, name + ':author'), era = Math.min(chain, 6);
+  const genesis = makeGenesis(name, keys.author.pub, [faberSeed(chain), ...seeds.map((s) => (chain === 5 ? s : seed(s.name, s.source, s.reach, era, { entries: s.entries, inbox: s.inbox })))], { chain, day, charter: MESSAGE_CHARTER, ...opts });
   const storage = new MemoryStorage(), link = new MemoryLink(), nodes = [];
   for (let i = 0; i < count; i++) { const n = await Node.create(i === 0 ? { genesis, signer: keys.author, crypto, storage } : { genesis, crypto }); nodes.push(n); link.join(n); }
   const B = new FaberBench(crypto, keys, nodes, link, genesis, storage);
-  if (chain !== 5) B.adapt = (f) => (f.era === undefined ? f : { ...f, era: chain });
+  if (chain !== 5) B.adapt = (f) => (f.era === undefined ? f : { ...f, era });
   return B;
 }

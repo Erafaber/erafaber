@@ -152,7 +152,7 @@ the site.
 **Not designed yet.** The network between tabs at this scale, the detail of the order
 blocks, phones, rule upgrades, and measurements in real browsers.
 
-## The World in groups of programs (decided; reading and messages built, live links and groups not yet)
+## The World in groups of programs (decided; reading, messages, live links and groups built; the game not on them yet)
 
 Decided by the maintainer on 2026-12-22, on the study of a World organized by programs
 (`blockchain/study/programs/REPORT.md`; the answers are its `DECISIONS.md`). It says what the World
@@ -176,6 +176,11 @@ section of the same name, the table of deliveries).
   itself.
 - **Goods that change hands are kept by one program, the same for everyone.** A trade is a request to it.
   Goods never travel inside a message: whoever sends the same sword to two buyers would make two.
+- **Every land follows the same rules.** They are rules of all, and each player has a copy of them with its own
+  data and its own share of work. Only a vote of all changes them, for every land at the same moment. A player links,
+  adds and combines programs of their own beside them, but never edits the rules of their own land.
+- **A land moves while its player's computer asks it to**, once a second. With nobody awake it stands still: no one
+  works in it and no one starves. In a fight the other side may ask too, so no one freezes a land to escape.
 - **A program made for many** (a market) takes requests as messages. The validators refuse one that would
   tie everyone who uses it to one computer.
 - **Why.** In the simulation, 10,000 programs like those of today's game leave the busiest computer with

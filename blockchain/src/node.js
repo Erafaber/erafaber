@@ -94,6 +94,7 @@
 // it, for the next block. Reads, on the state at the head:
 //   await node.link(a, b)        the link of two programs: {state: none | asked | waits | stands, at?, from?, most?, used?}
 //   await node.links(name)       {asks: [{block, from, fuel, number}] waiting for it, group: [names], stands, waits: [names]}
+// A copy of a rule (chain version 7, registry.js copyName) is a name like any other in all of these, in view and in versions.
 //
 // One thing at a time: submit, author, receive, view and saveSnapshot wait for one another (a
 // queue of the node), so none starts while another is between its awaits. A block goes into the
@@ -186,7 +187,7 @@ export class Node {
   /** The registry over the node's state; on chain version 5 the state also keeps the store as the last block left it. */
   #newRegistry() {
     if (this.#params.version >= 5) this.#state.keepPrevious();
-    return new Registry(this.#state, this.#params.eras, { faber: this.#params.faber });
+    return new Registry(this.#state, this.#params.eras, { faber: this.#params.faber, copies: this.#params.copies });
   }
 
   static async create(o) { return new Node(SECRET, o); }

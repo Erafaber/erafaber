@@ -4669,3 +4669,79 @@ Row 9b of `blockchain/CONTRACT.md`: Era version 6 and chain version 6. No game (
   author's turns by signer, which rules and messages do not have (not measured for them). Every program outside: 100 %.
 - **A flood of 80 asks**: 64 waited and were decided over 13 blocks; deciding used 365,439 units of the 1,245,456 paid.
 - `guide.test.js` runs the example of CHAIN.md and programs built from the lines of LANGUAGE.md: an example that no longer runs fails.
+
+## Blockchain: a rule with a copy for each participant (`blockchain/src/registry.js`, `declare.js`, `groups.js`, `chain.js`, `rules.js`, `upgrade.js`, `node.js`, `links.js`, `blockchain/agent/prompt.js`, `blockchain/LANGUAGE.md`, `blockchain/CHAIN.md`; delivery `chain-copies`, 2026-12-22)
+
+Row 9b2 of `blockchain/CONTRACT.md`: chain version 7, which is version 6 plus copies. Era stays at version 6: a copy needs nothing the
+language lacks (`self()` tells it its owner, `caller()` tells it another copy). No game program (row 9c).
+
+- **Why, measured on chain version 6** before anything was built. Two seeds of one text are refused (one id). A land that is one of the chain's
+  programs has no owner, so no lane is kept for its player: with nobody else its player had 12 turns of 12, with five strangers sending
+  orders it refuses, each with an input of 20,000 values, 8 of 12 (4 lost). A land that is a program of its player's: 12 of 12 both ways,
+  but one order of its owner replaces its text, with no vote and no jury. On version 7 the same attack on a copy: 12 of 12
+  (`copies-attacks.test.js`, which also runs the one program of the chain, still 8 of 12, so that the attack is known to be real).
+- **The word is `copies: true`**, only ever `true` or absent, in a rule's proposal and a seed. In the id: a text with copies and without is two
+  rules, and voters vote on which. Refused by the order's shape with `every` (a block's work would grow with the participants) and in an
+  install or a new thing (a thing for each participant was not asked for; a jury of three would then bind everybody's copy).
+- **The name is `chain.<rule>.<participant>`**, not `<participant>.<rule>` (an install could take it, and `caller()` would prove nothing) and not a
+  new first word (the owner of the text is the chain; one more word would be one more form to check everywhere). At most 135 characters. No name
+  is the beginning of another with its `/`, so no pattern of one program covers another's keys (tested on 40 like names).
+- **Nothing is written for a copy.** `Registry.find` answers for the name with the rule's version, `owner` the participant, `as` the full name. So a
+  copy is there from the start, a vote's change is one record, and joining and leaving are not events. A name of that form whose participant never
+  sent an order is a program like any: it can be messaged and linked at the sender's cost. Asking who is a participant would have cost a read
+  and given nothing, since a key is free.
+- **The name is a program only when the rule has copies.** Otherwise, and for 63 digits, an upper case digit or a rule that does not exist: 304 for an
+  order, 211 for a call, 363 for a message, 370 for an ask. Orders whose shape holds a name (allowances, `unlink`'s `with`) take the
+  form from version 7 on and refuse it before.
+- **Who the chain takes for the owner**, each place: the lanes of the budget (`groups.js` `Meter.laneOf`, in `chain.js` `runOne` and the author's
+  queue in `node.js`), the places in a full queue of messages (`messages.js` `admit`) and of asks (`links.js` `settleLinks`), the order `unlink`
+  (`chain.js` `unlinkOrder`), `{owner}` in a reach (`registry.find`). Never: install, retire, a pinned version kept, propose, depends,
+  review, inventor (the rule's), home only (a copy never is), who pays with $FABER (who signed).
+- **`unlink` names the rule**: `{name: "chain.land", with}` closes a link of the signer's own copy. The full name of a copy as `name` is refused
+  (302), so no order can even name another's.
+- **A new version keeps `copies` as it was: 381** (353 when marked `change`, which compares all that is declared). Not settled at the activation too:
+  one vote a name is open at a time, and a change or a review keeps the declaration.
+- **One text of a rule in a block** (`registry.js` `risen`, `now`; `rules.js` `blockStart`). A call between programs runs the version the last block
+  left, or groups would depend on the order of runs: an owner may replace its program in the middle of a block. A rule of all cannot change there: a vote's
+  version is placed at the start of the block, before any run. So on chain version 7 the registry of the last block asks the present one for
+  the rules placed at this block's start, by name, number and place of slots. As first built it did not: orders and messages ran the new text and
+  a call along a link the one before, and a verifier who voted a version that counts wood in tenths lost 45 tenths between two linked lands in that block.
+  The first answer was a warning in the guides (two votes for a change of meaning); every AI that writes a rule would have had to know it, and a version of the
+  chain is never edited, so it was mended before version 7 was closed. Tests: `copies.test.js` (the four ways to call, chain version 6 beside it as it was),
+  `guide.test.js` (nothing lost between two linked copies, in one vote), `copies-population.test.js` (one digest, groups apart, in the block of the change). A thing's
+  new version, decided by a jury in the middle of a block, is still met by calls from the next one. A view's change of a rule, decided so too, changes
+  nothing a run does, since a run takes the code of the version it stands on. One case is left, and harmless: a view's change proposed, drawn and decided whole
+  in the very block its rule changed is found by a call to `name@N` later in that block, so there the order of the orders tells; every node runs them in one order.
+- **What waits in a copy when the new version has no inbox or no rule for links**: 369 and 370, links stand, slots move with it. The same
+  code as for any program; a test holds it for copies.
+- **The rule under its own name runs too.** To forbid it would be a special case in every place that calls. It has no owner, so any stranger
+  can fill its budget: LAND in the tests refuses to be a land there. The World's numbers belong in the rule's text (a function), written once
+  under `chain.<rule>/numbers` only for the programs of others to read.
+- **A turn** is a pattern in the program, not a thing of the chain: the entry keeps the `height()` of its last turn. Whose call can only help: the
+  owner, a partner along a standing link, a partner's owner. Tested: one of two owners sends and both lands have their turn; two turns asked in a
+  block are one; a stranger's order with too little budget ends out of fuel and leaves nothing, and the owner's in the same block goes on, also
+  with the guard taken out.
+- **Whom a land lets in, and how many turns one run gives** (found by a verifier in the first sample). All copies have one text, so a rule for links that lets
+  in any land lets in anyone, and the owner of a linked land is of the house in the shared budget: one big order a block took 6 turns of 12
+  from the other land; a stranger woke sleeping lands; and four linked lands of 382,215 a turn never moved again, each turn giving all the others'
+  past the 1,500,000. No fault of `src/`: the pattern was wrong. LAND now lets in only lands its owner named (`mates`, 16 at most, each once; `let_in`
+  writes nothing, since any order may call it), `go({unlink})` drops the name too, and a turn gives a mate's only while 500,000 more, the most a land
+  alone may use, fit in what the run may use (500,000 for itself and each mate it sees linked, less 10,000; a land woken by another is told what is
+  left, because `fuel()` does not say what the first one used). Tested (`copies-attacks.test.js`): uninvited, the burner is refused (374) and the other has 12 of 12, with
+  a rule that lets anyone in 8; the four heavy lands have 8, 8, 8 and 4 turns in 12 blocks and no order ends out of fuel. A mate the owner did name still
+  has that power until dropped, and a fight by link would give it to an enemy: left to row 9c in CONTRACT.md.
+- **A case may name a copy** (`copy: <participant>`): without it a same-behaviour version of a land would run as the rule itself, which is no land, and
+  every case would end in the same refusal, never cheaper in what matters. 352 when the program has no copies.
+- **The agent** tells voters and judges, before the untrusted data and in its own words, that the rule has copies and what that means.
+- **Closing links by disuse listed links that were not due** (`links.js`): the scan took the first 500 looks and stopped at the first that is not due, so
+  a block read up to 500 keys more as links grew. It is now bounded by the block. Same closings in the same order, recorded heads unchanged.
+- **A block does not grow with the copies** (`copies-attacks.test.js`), in keys read, with 10 copies and with 1,000, all linked two by two: 39 at the start of the
+  block in which a new version comes into force, 71 with one turn of two linked copies, 73 with the block's end; both the same.
+- **Fuel**, the same small text as a copy and as a participant's program on version 6 (`copies.test.js`; without the order's fixed part): a call 571 and
+  548; a call that calls along a link 1,055 and 1,018; a message sent 4,666 and 4,656, applied 452 and 433; an ask 9,059 and 9,049, decided 280 and
+  271. The difference is the name, 6 characters longer with this rule, which every key carries.
+- **Groups apart and all in one run** (`copies-population.test.js`): 60 copies and 40 programs, seeds 1 to 3, 7 blocks, a new version coming into force in one: no key
+  written by two groups, one digest. The loop is `population.js`, taken out of `links-population.test.js` unchanged.
+- **The guides** stayed inside their bounds by condensing (LANGUAGE.md 16,487 characters, CHAIN.md 17,998). LANGUAGE.md now says that a reserve is kept by the
+  fuel used, not by what `fuel()` shows, and that a group's first order may end out of fuel; the owner's expression faults in the rule itself, so it says
+  to ask `isLand(self())` first (found by writing a program from the guide). CHARTER.md is unchanged: a judge needs no new question.
