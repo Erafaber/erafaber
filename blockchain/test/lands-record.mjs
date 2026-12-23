@@ -1,11 +1,11 @@
 // node blockchain/test/lands-record.mjs [--check]
-// Runs the two recorded scenarios of the lands (lands-programs.js, 24 lands of 24 participants on a chain of version 7) in Node: that of row 9c, work and
+// Runs the two recorded scenarios of the lands (lands-programs.js, 24 lands of 24 participants on a chain of version 8) in Node: that of row 9c, work and
 // needs (landsScenario: lands-head.json), and that of row 9d, war (warScenario: lands-war-head.json). Each head is written only when its file is not there.
 //
 // WHEN A HEAD MAY BE RECORDED AGAIN. The lands' rule is in no World yet, so its text may change, and with it the state digest of every block: that alone is
 // a reason to delete the file and record again, and only after the end of the scenario was compared with that of the text before (units, stocks, nodes, stations,
 // parts, walk grids of every land) and what differs, or that nothing does, is written in NOTES.md. A head that moves while neither land.era, world.era,
-// lands-numbers.js nor numbers.json changed is a fault of the chain and is not recorded. Once the lands run in a World others hold, a change of their text is a vote
+// lands-numbers.js, numbers.json, what lands.js declares (LAND_REACH, LAND_INBOX) nor the version of the chain changed is a fault of the chain and is not recorded. Once the lands run in a World others hold, a change of their text is a vote
 // and a new record beside the old one. --check writes nothing and fails if a head differs.
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';

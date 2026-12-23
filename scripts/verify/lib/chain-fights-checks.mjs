@@ -2,11 +2,11 @@
 //   fightsChecks(r, E, x, node, record)   r: the Report; E: the engine's name; x: the probe's answer; node: Node's answer to
 //                                         compare with (null in Node); record: blockchain/test/lands-war-head.json
 import { stable } from './check.mjs';
-import { PARTS, TURN, TRUCE, GOODS, STILL, ASKS, SIEGE, PEACE, VOTE } from './chain-fights-probe.mjs';
+import { PARTS, TURN, TRUCE, GOODS, STILL, ASKS, FLOOD, SIEGE, PEACE, VOTE } from './chain-fights-probe.mjs';
 
-const VERSION = 7, BUDGETS = [500000, 1500000, 24000000];   // a program's, a group's, a block's: the chain's defaults, written here so that a change is seen
+const VERSION = 8, BUDGETS = [500000, 1500000, 24000000];   // a program's, a group's, a block's: the chain's defaults, written here so that a change is seen
 const MIN_CHECKS = 106;                                      // the recorded scenario's own checks: it must not silently lose some
-const FAILED = 214, WRITES_OTHERS = 359;                     // the reasons, as the contract gives them
+const FAILED = 214, WRITES_OTHERS = 359, NOT_NAMED = 382;    // the reasons, as the contract gives them
 // blockchain/game/README.md, "Beside the game", the column "At ten": ticks between a death, a destruction or a seizure here and in the game, at most
 const DELAY = { gate: 0, dying: 20, ballista: 87, ruin: 16, 'guard-raid': 52, 'raid-work': 17 };
 // what each situation must hold, so that none passes empty: deaths, things destroyed, seizures (the game's own)
@@ -95,14 +95,29 @@ export function fightsChecks(r, E, x, node, record) {
     r.equal(`${E}: the land of 3 does ${TURN} ticks in every one of these blocks`, o[3].ticks, Array(ASKS.blocks).fill(TURN));
   });
 
-  part('forged', (o) => {
-    const T = `${E}: blows, seizures, grants and nonsense sent to a land by programs of its attacker, of a stranger and of its own participant`;
-    r.equal(`${T}: five programs are installed; one whose reach names a land's keys, its own participant's, is not`, o.installs, [0, 0, 0, 0, 0, WRITES_OTHERS]);
-    r.ok(`${T}: every message was sent and applied, none refused or lost: they were heard`, o.reasons.calls.every((q) => q === 0) && o.messages.sent >= 50 && o.messages.applied === o.messages.sent && o.messages.lost + o.messages.refused === 0 && stable([...new Set(o.fates.flat())]) === stable(['applied']), [o.messages, o.fates]);
-    r.equal(`${T}: orders to its inbox and to functions that are no entry, by each of the three: refused`, o.reasons.direct, Array(15).fill(true));
-    r.equal(`${T}: the land and the attacker's are key by key as before`, o.same, [true, true]);
-    r.ok(`${T}: the control: a blow of the attacker's land itself is felt, without a turn of the land`, o.control === true, o.control);
-    written(T, o);
+  part('forged', (both) => {
+    for (const [inbox, o] of [['named', both.named], ['open', both.open]]) {
+      const T = `${E}: blows, seizures, grants and nonsense sent to a land by programs of its attacker, of a stranger and of its own participant${inbox === 'open' ? ', its inbox taking anyone\'s' : ''}`, m = o.messages, fates = stable([...new Set(o.fates.flat())]);
+      r.equal(`${T}: five programs are installed; one whose reach names a land's keys, its own participant's, is not`, o.installs, [0, 0, 0, 0, 0, WRITES_OTHERS]);
+      if (inbox === 'named') r.ok(`${T}: every message was sent and refused by the chain (${NOT_NAMED}), none applied or lost: none was heard`, o.reasons.calls.every((q) => q === 0) && m.sent >= 50 && m.refused === m.sent && m.lost + m.applied === 0 && stable(o.reasons.refused) === stable([NOT_NAMED]) && fates === stable(['refused']), [m, o.fates, o.reasons.refused]);
+      else r.ok(`${T}: every message was sent and applied, none refused or lost: they were heard`, o.reasons.calls.every((q) => q === 0) && m.sent >= 50 && m.applied === m.sent && m.lost + m.refused === 0 && fates === stable(['applied']), [m, o.fates]);
+      r.equal(`${T}: orders to its inbox and to functions that are no entry, by each of the three: refused`, o.reasons.direct, Array(15).fill(true));
+      r.equal(`${T}: the land and the attacker's are key by key as before`, o.same, [true, true]);
+      r.ok(`${T}: the control: a blow of the attacker's land itself is felt, without a turn of the land`, o.control === true, o.control);
+      written(T, o);
+    }
+  });
+
+  part('flood', ({ calm, storm, open }) => {
+    const sent = FLOOD.owners + 2 * FLOOD.own, T = `${E}: a land of 3 attacked by another, while programs of ${FLOOD.owners} other owners and of both participants send it ${sent} values in every block`;
+    const differ = (a, b) => ['lands', 'heard', 'waits', 'alive'].flatMap((k) => a[k].map((v, i) => [k, i, stable(v) === stable(b[k][i])])).filter(([, , same]) => !same).map(([k, i]) => `${k} ${i}`);
+    r.equal(`${T}: blocks after which either land, key by key, what the attacked one heard, what waits for it or who of it lives is not what it is without the flood`, differ(storm, calm), []);
+    r.equal(`${T}: who dies, of which land, in which block: as without the flood`, storm.dead, calm.dead);
+    r.ok(`${T}: all three die, the first within 3 blocks`, calm.dead.length === 3 && calm.dead[0][2] <= 3 && calm.alive.at(-1) === 0, calm.dead);
+    r.equal(`${T}: blocks played; the programs' calls that ended well in each`, [calm.lands.length, storm.calls], [FLOOD.blocks, Array(FLOOD.blocks).fill(FLOOD.owners + 2)]);
+    r.equal(`${T}: in every block their messages refused, by reason, lost, and waiting`, [...new Set(storm.strangers.map(stable))], [stable([{ [NOT_NAMED]: sent }, 0, 0])]);
+    r.ok(`${E}: control: when the lands' inbox names nobody the same flood changes the fight: the lands differ in 5 blocks or more, and the first death comes later`, open.lands.filter((v, i) => stable(v) !== stable(calm.lands[i])).length >= 5 && (open.dead.length === 0 || open.dead[0][2] > calm.dead[0][2]), [calm.dead, open.dead]);
+    for (const [how, s] of [['no flood', calm], ['the flood', storm], ['the control', open]]) { r.equal(`${T} (${how}): turns and orders refused`, s.wrong, []); written(`${T} (${how})`, s); }
   });
 
   part('siege', (o) => {
@@ -111,20 +126,21 @@ export function fightsChecks(r, E, x, node, record) {
       r.ok(`${T}: the land's sizes`, Object.entries(sizes).every(([k, v]) => s.sizes[k] === v), s.sizes);
       // a call that ends for want of fuel has reason 0 and sends nothing: the attack is only one when each of them ended well
       r.equal(`${T}: the programs' calls, by how they ended`, s.calls, { 0: SIEGE.programs * SIEGE.blocks });
-      // the inbox has PLACES places a block, whoever sends (lands.js LAND_INBOX): that is what makes the turn below fit in every block
-      r.equal(`${T}: the places of its inbox, messages it was brought in every block after the first`, [s.places, [...new Set(s.mail.slice(1))]], [PLACES, [PLACES]]);
-      r.ok(`${T}: the attack is real: one or more of the programs' messages burnt for each block, the queue past full (ten or more refused for each block), a stranger's order in every block`, s.lost >= SIEGE.blocks && s.refused >= 10 * SIEGE.blocks && s.strangers >= SIEGE.blocks, [s.mail, s.lost, s.refused, s.strangers]);
+      // the inbox has PLACES places a block, all of them for lands (lands.js LAND_INBOX): that is what makes the turn below fit in every block
+      r.equal(`${T}: the places of its inbox; messages of lands and of others that wait after every block from the second on, when the lands strike; messages it was brought from the third on`, [s.places, [...new Set(s.waits.slice(1).map(stable))], [...new Set(s.mail.slice(2))]], [PLACES, [stable([PLACES, 0])], [PLACES]]);
+      r.equal(`${T}: the programs' messages: all refused before they take a place, by reason; lost, having burnt its fuel; waiting in the first block`, [s.turned, s.lost, s.waits[0][1]], [{ [NOT_NAMED]: SIEGE.programs * SIEGE.each * SIEGE.blocks }, 0, 0]);
+      r.ok(`${T}: the attack is real: the lands' own messages past the places (five or more of theirs refused for each block), a stranger's order in every block`, s.refused >= 5 * SIEGE.blocks && s.strangers >= SIEGE.blocks, [s.mail, s.refused, s.strangers]);
       // blockchain/game/README.md, "What a turn may use": a turn that did not fit comes a block later and leaves more room, for twice as many blocks each time. Asked
-      // here: at most two such in the blocks of the case, never two blocks in a row without a turn, never three without a tick, and twice as many ticks as blocks
-      r.ok(`${T}: its participant's own turn ends well in every block but two at most, never two of them in a row`, s.own.length >= SIEGE.blocks - 2 && s.own.every((k, i) => k - (i ? s.own[i - 1] : -1) <= 2), s.own);
-      r.ok(`${T}: never three blocks in a row without a tick (block by block ${s.ticks.join(' ')})`, !/0 0 0/.test(s.ticks.map((k) => (k ? 1 : 0)).join(' ')), s.ticks);
+      // here: at most one such in the blocks of the case, never two blocks in a row without a tick, and twice as many ticks as blocks
+      r.ok(`${T}: its participant's own turn ends well in every block but one at most`, s.own.length >= SIEGE.blocks - 1, s.own);
+      r.ok(`${T}: never two blocks in a row without a tick (block by block ${s.ticks.join(' ')})`, !/0 0/.test(s.ticks.map((k) => (k ? 1 : 0)).join(' ')), s.ticks);
       r.atLeast(`${T}: ticks of the land in the ${under.length} blocks after the first blows (two a block)`, sum, 2 * under.length);
       goods(T, s.goods, 0); written(T, s);
     }
     const s = o.peace, T = `${E}: a land of 12 at work, nobody near it, under ${PEACE.programs} programs and ${PEACE.strangers} strangers`, sum = s.ticks.reduce((a, b) => a + b, 0);
-    r.equal(`${T}: the programs' calls, by how they ended; messages burnt in every block after the first`, [s.calls, [...new Set(s.burnt.slice(1))]], [{ 0: PEACE.programs * PEACE.blocks }, [PLACES]]);
+    r.equal(`${T}: the programs' calls, by how they ended; their messages, all refused, by reason; messages lost, applied or waiting, in any block`, [s.calls, s.turned, [...new Set(s.burnt)]], [{ 0: PEACE.programs * PEACE.blocks }, { [NOT_NAMED]: PEACE.programs * SIEGE.each * PEACE.blocks }, [0]]);
     r.ok(`${T}: a stranger's order in every block, and its participant's own turn`, s.strangers >= PEACE.blocks && s.own === PEACE.blocks, [s.strangers, s.own]);
-    r.atLeast(`${T}: ticks in ${PEACE.blocks} blocks, of ${PEACE.blocks * TURN} (block by block ${s.ticks.join(' ')})`, sum, PEACE.blocks * TURN * 0.93);
+    r.atLeast(`${T}: ticks in ${PEACE.blocks} blocks, of ${PEACE.blocks * TURN} (block by block ${s.ticks.join(' ')})`, sum, PEACE.blocks * TURN * 0.95);
     written(T, s);
   });
 

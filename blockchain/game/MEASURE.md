@@ -24,6 +24,7 @@ a unit of fuel. The numbers are of 2026-12-22, on today's programs (the game's s
 
 Rows 9c and 9d together: lands that see each other, fight and raid by message (README.md, "Lands that meet"). `npm run chain:measure-lands`, Node v26.13.1 and Chromium 159, one machine.
 Fuel, ticks and bytes are the same in both engines, turn by turn; the two recorded scenarios of 24 participants on a chain (work, and war) give one head each in both.
+Measured again the same day on chain version 8 (row 9d2: a land hears lands alone): every figure of fuel, ticks, keys and characters below is the same, since neither text changed. The times are those of the first run; the second shared the machine with other work.
 
 | 24 lands, a turn of 10 ticks | 3 settlers, working | 10 | 12 | `busy`: all at war, 3 each | row 9, 10 working |
 |---|---|---|---|---|---|
@@ -60,7 +61,7 @@ did part of a tick.
 
 | A message to a land of 12 with 600 walls and 37 stations (it may use 24,000) | Fuel |
 |---|---|
-| of a program that is no land | 502 |
+| of a copy that has no land (a program of another name is refused by the chain: nothing) | 502 |
 | that asks for nothing | 2,756 |
 | a blow | 6,194 |
 | 12 blows, each at another settler | 9,985 |
@@ -76,8 +77,23 @@ did part of a tick.
 | the largest solid part (12 by 12 units) broken | 14,158 at most a message, and 28 to 34 messages to clear its ground |
 
 **An enemy's turn** (105,000 at most, in the strangers' 125,000): of a land of 3, 1 to 10 ticks for 60,547 at the most; of 10 and of 12, none, for 85,168 and 90,418 (`lands-siege.test.js`).
-**The worst on a chain** (`lands-war.test.js`): 23 lands of 12 on one with 600 walls, its inbox filled with long values (8,000, all sent) by sixteen programs, strangers' long orders: 1 10 10 10 1 1 4 6 1 10 1 9 1 1 9 1 ticks in 16 blocks, five
-messages in each after the first, its participant's own turn in every one. **A land of 12 at peace** under three such programs and three such strangers: 291 of the 300 ticks of 30 blocks (63 with a queue of 64, when each block burnt ten messages of 24,100).
+**The worst on a chain** (`lands-war.test.js`): 23 lands of 12 on one with 600 walls, sixteen programs sending it long values (8,000, all sent, all refused), strangers' long orders: 1 10 10 10 1 1 4 6 1 9 1 1 10 1 8 2 ticks in 16 blocks, 76, five
+messages of lands in each after the second, its participant's own turn in every one, 3 of its 12 settlers dead (1 when its inbox took anyone's). **A land of 12 at peace** under three such programs and three such strangers: 291 of the 300 ticks of 30 blocks, no fuel spent on messages.
+**Who cannot delay a blow, and who can**: one land of 3 kills a settler in block 1 whatever 20, 80, 200 or 300 programs of as many owners send it. Lands of 12 that strike the attacked land's walls with bare hands so as to fill its inbox: the kill, in block 8 with none, comes in block 8 with 3 and with 4 of them, in 8 to 13 with 8 (six fights), in
+8 to 22 with all 22, 14 in the mean (18 fights, each with another chain's draws).
+**Programs that write to themselves** (an inbox of 240,000: 16 such messages fill a block's 4,000,000 for messages) delay every land's messages, by about a block for each 16 of them that have some waiting. One land of 3 attacks the settlers of another of 3; the blocks in which it hears:
+
+| Programs, owners, blocks fed before the fight | Heard in blocks | Settlers left |
+|---|---|---|
+| none | 1, 2, 4, 5, 7, 8, 11, 12 | 0 after block 11 |
+| 96, one owner, 10 (`lands-inbox.test.js`) | 2, 8, 14 | 0 after block 14 |
+| 192, one owner, 18 (the same) | 12, 23 | 1 after 30 blocks |
+| 600, one owner, 45 | 34, 71 | 1 after 90 blocks (2 when fed 17 orders a block in the fight, not 30) |
+| 600, 600 owners, 45 | 1, 39, 76 | 1 after 90 blocks |
+| 200, one owner, 20, on chain version 7 and on 8 | 11, 23, 35 | 1 after 40 blocks |
+| 96, one owner, 10, messages of 24,000 | as with none | as with none |
+
+With 1,200 programs fed 16 orders a block from the start nothing piles up and no blow is late: it is what waits that delays, and that takes more than 16 orders a block for a time.
 **The source**: `land.era` 65,401 characters and `world.era` 33,169, of the 65,536 a rule holds.
 
 ## A land as a program (delivery chain-lands, 2026-12-23)

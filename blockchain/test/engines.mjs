@@ -14,9 +14,9 @@
 // validators (judge-scenario.js, three nodes, a day in blocks) and the scenario of a rule of all
 // (rules-scenario.js, chain version 2, a short day) and the scenarios of $FABER (faber-scenario.js) and of
 // review (review-scenario.js), of improving what exists (upgrade-scenario.js) of messages between programs
-// (messages-scenario.js, chain version 5), of live links (links-scenario.js, chain version 6) and of a rule with copies
-// (copies-scenario.js, chain version 7) and fails unless each head is the one recorded in chain-head.json, judge-head.json,
-// rules-head.json, faber-head.json, review-head.json, upgrade-head.json, messages-head.json, links-head.json and copies-head.json (--no-chain: not; --chain-only: only that; --chain-speed: also
+// (messages-scenario.js, chain version 5), of live links (links-scenario.js, chain version 6), of a rule with copies
+// (copies-scenario.js, chain version 7) and of an inbox that names its senders (inbox-scenario.js, chain version 8) and fails unless each head is the one recorded in chain-head.json, judge-head.json,
+// rules-head.json, faber-head.json, review-head.json, upgrade-head.json, messages-head.json, links-head.json, copies-head.json and inbox-head.json (--no-chain: not; --chain-only: only that; --chain-speed: also
 // the blocks a second a node authors and checks with 24 and 1,000 calls a block, chain-speed.js).
 // In three steps. First what is the same under any load, every engine together: the vectors, the signature cases and
 // the recorded scenarios (Node: threads, engines-jobs.mjs; a browser: workers). Then what is a speed (--speed,
@@ -56,6 +56,7 @@ const UPGRADE_RECORD = JSON.parse(fs.readFileSync(path.join(here, 'upgrade-head.
 const MESSAGES_RECORD = JSON.parse(fs.readFileSync(path.join(here, 'messages-head.json'), 'utf8')); // row 9a
 const LINKS_RECORD = JSON.parse(fs.readFileSync(path.join(here, 'links-head.json'), 'utf8')); // row 9b
 const COPIES_RECORD = JSON.parse(fs.readFileSync(path.join(here, 'copies-head.json'), 'utf8')); // row 9b2
+const INBOX_RECORD = JSON.parse(fs.readFileSync(path.join(here, 'inbox-head.json'), 'utf8')); // row 9d2
 /** The cases of --chain-speed: [calls a block, blocks measured]. */
 const SPEED_CASES = [[24, 40], [1000, 4]];
 
@@ -76,7 +77,7 @@ const server = http.createServer((req, res) => {
 });
 
 /** The recorded scenarios of the chain, the longest first, and how many run at once in an engine. */
-const SCENARIOS = ['judge', 'head', 'rules', 'review', 'faber', 'upgrade', 'messages', 'links', 'copies'];
+const SCENARIOS = ['judge', 'head', 'rules', 'review', 'faber', 'upgrade', 'messages', 'links', 'copies', 'inbox'];
 const AT_ONCE = 3;
 
 /** What the page does for the chain: every scenario in a chain-worker.js of its own, `atOnce` at a time. */
@@ -210,6 +211,12 @@ const chainReport = (engine, r) => {
     const j = r.copies.value, same8 = ['height', 'hash', 'state', 'heads'].every((k) => j[k] === COPIES_RECORD[k]) && j.failed.length === 0;
     console.log(`${engine}: copies, ${j.height} blocks on three nodes, ${j.checks} checks${j.failed.length ? ', FAILED: ' + j.failed.join('; ') : ''}, head ${j.hash.slice(0, 16)}: ${same8 ? 'the recorded head' : 'DIFFERENT from the record ' + COPIES_RECORD.hash.slice(0, 16)} (${(r.copies.ms / 1000).toFixed(1)} s)`);
     if (!same8) failed = true;
+  }
+  // row 9d2: the recorded scenario of an inbox that names the programs whose messages it takes (inbox-scenario.js, chain version 8)
+  if (!r.inbox.ok) { console.log(`${engine}: inbox FAILED ${r.inbox.error.split('\n')[0]}`); failed = true; } else {
+    const j = r.inbox.value, same9 = ['height', 'hash', 'state', 'heads'].every((k) => j[k] === INBOX_RECORD[k]) && j.failed.length === 0;
+    console.log(`${engine}: inbox, ${j.height} blocks on three nodes, ${j.checks} checks${j.failed.length ? ', FAILED: ' + j.failed.join('; ') : ''}, head ${j.hash.slice(0, 16)}: ${same9 ? 'the recorded head' : 'DIFFERENT from the record ' + INBOX_RECORD.hash.slice(0, 16)} (${(r.inbox.ms / 1000).toFixed(1)} s)`);
+    if (!same9) failed = true;
   }
   for (const s of r.speed) {
     if (!s.ok) { console.log(`  chain speed FAILED ${s.error.split('\n')[0]}`); failed = true; continue; }

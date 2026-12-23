@@ -7,7 +7,7 @@
 // (review-scenario.js), reviewSummary(); {op: 'upgrade'} the recorded scenario of improving what exists
 // (upgrade-scenario.js), upgradeSummary(); {op: 'messages'} the recorded scenario of programs that meet by reading and
 // by message (messages-scenario.js), messagesSummary(); {op: 'links'} that of live links,
-// groups and slots (links-scenario.js), linksSummary(); {op: 'copies'} that of a rule with copies (copies-scenario.js), copiesSummary(). Answers {ok: true, value} or {ok: false, error}.
+// groups and slots (links-scenario.js), linksSummary(); {op: 'copies'} that of a rule with copies (copies-scenario.js), copiesSummary(); {op: 'inbox'} that of an inbox that names its senders (inbox-scenario.js), inboxSummary(). Answers {ok: true, value} or {ok: false, error}.
 import { Node } from '../src/node.js';
 import { ed25519 } from '../src/crypto.js';
 import { chainHead } from './chain-scenario.js';
@@ -20,8 +20,9 @@ import { upgradeSummary } from './upgrade-scenario.js';
 import { messagesSummary } from './messages-scenario.js';
 import { linksSummary } from './links-scenario.js';
 import { copiesSummary } from './copies-scenario.js';
+import { inboxSummary } from './inbox-scenario.js';
 
-const OPS = { judge: judgeSummary, rules: rulesSummary, faber: faberSummary, review: reviewSummary, upgrade: upgradeSummary, messages: messagesSummary, links: linksSummary, copies: copiesSummary };
+const OPS = { judge: judgeSummary, rules: rulesSummary, faber: faberSummary, review: reviewSummary, upgrade: upgradeSummary, messages: messagesSummary, links: linksSummary, copies: copiesSummary, inbox: inboxSummary };
 
 self.onmessage = async (e) => {
   const m = e.data;

@@ -17,7 +17,8 @@
 //                                       Version 6: `links` too (the entry that decides who may link), and a line
 //                                       before the data for it and for the entries that write the caller's slot.
 //                                       Version 7: `copies` (each participant has a copy of the rule), with a line
-//                                       of its own before the data, and the copy a case ran as
+//                                       of its own before the data, and the copy a case ran as. Version 8: the `from` of
+//                                       an inbox (the programs whose messages it takes), with a line of its own too
 //   VOTE_SCHEMA                      -> the fixed answer shape (JSON Schema, every field required:
 //                                       numbers [] and missing "" when they do not apply)
 //   answerOf(text)                   -> the answer object in what an AI program printed: Claude Code's
@@ -105,7 +106,7 @@ const keepsSlots = (p) => p.era >= 6 && !!p.entries && Object.keys(p.entries).so
 function besideData(p) {
   const d = {};
   if (p.entries) { d.entries = {}; for (const k of Object.keys(p.entries)) d.entries[k] = reachOf(p.entries[k]); }
-  if (p.inbox) d.inbox = { entry: p.inbox.entry, fuel: p.inbox.fuel, queue: p.inbox.queue, sender: p.inbox.sender };
+  if (p.inbox) d.inbox = { entry: p.inbox.entry, ...(p.inbox.from === undefined ? {} : { from: p.inbox.from.slice() }), fuel: p.inbox.fuel, queue: p.inbox.queue, sender: p.inbox.sender };
   if (p.links) d.links = { entry: p.links.entry, fuel: p.links.fuel };
   if (p.copies === true) d.copies = true;
   return d;
@@ -147,6 +148,7 @@ function kindLines(p) {
 function meetLines(p) {
   const out = [];
   if (p.copies === true) out.push('This rule has copies: each participant has one, a program with this text and with keys, links and a queue of its own, which that participant owns. The owner calls it and closes its links, but never changes its text: a new version, voted by all, is every copy\'s at once. Judge it as what each participant will hold: what it lets an owner, a linked copy and a stranger do to it.');
+  if (p.inbox && p.inbox.from !== undefined) out.push('This program takes messages only from the programs its data names under "from" in "inbox": the chain refuses all others before they take a place in its queue or any of its work. A name that ends in .* is every program whose name begins so. {self} is the program itself; {owner} is the participant who owns it. chain.<rule>.* is every participant\'s copy of that rule: making one more participant costs nothing, so such a name keeps out only what the text of that rule never sends, and thing.* or chain.* lets in what anyone may yet propose. Judge whether it names all whom it needs to hear, and nobody it should not trust.');
   if (p.links) out.push('This program accepts live links: the entry its data names under "links" decides who joins its group, and returns the most programs that group may hold. Once linked, the other calls its writing entries live, on its own keys, and the two share one budget of work. Judge whom it lets in, and whether it leaves room for those it needs.');
   if (keepsSlots(p)) out.push('Its entries whose "write" patterns name {slot} (in "entries") may be called live by any program without a link, each writing only the calling program\'s own slot.');
   return out;

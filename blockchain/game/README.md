@@ -265,8 +265,8 @@ be, are in [MEASURE.md](MEASURE.md).
 
 ## A land as a program
 
-Rows 9c and 9d of `blockchain/CONTRACT.md` (deliveries chain-lands and chain-fights): a land as a program with a copy for each player, and lands that
-fight and raid by message, on chain version 7 and Era version 6. The programs of row 9 above stay as the reference until row 12 replaces the game's
+Rows 9c, 9d and 9d2 of `blockchain/CONTRACT.md` (deliveries chain-lands, chain-fights and chain-inbox): a land as a program with a copy for each player, and lands that
+fight and raid by message, on chain version 8 and Era version 6. The programs of row 9 above stay as the reference until row 12 replaces the game's
 rules. The game does not use it yet.
 
 | File | What it is |
@@ -283,6 +283,7 @@ node --test blockchain/test/lands.test.js   # beside the game; ten ticks in one 
 node --test blockchain/test/lands-fights.test.js blockchain/test/lands-raids.test.js   # the seven situations with fights beside the game
 node --test blockchain/test/lands-goods.test.js   # all goods of all lands, block by block, with messages refused, lost and late
 node --test blockchain/test/lands-siege.test.js blockchain/test/lands-war.test.js      # attacks, in the box and on a chain
+node --test blockchain/test/lands-inbox.test.js                 # floods of programs that are no lands, copies without a land, allies
 node --test blockchain/test/lands-budget.test.js blockchain/test/lands-defence.test.js blockchain/test/lands-attacks.test.js blockchain/test/lands-chain.test.js
 node blockchain/test/lands-record.mjs --check   # the two recorded heads of 24 participants' lands on a chain (when they may be recorded again: its top)
 ```
@@ -371,7 +372,7 @@ unit; a unit abroad has places outside it. A decimal is [m, k]: m / 2^k, a doubl
   block's turn it came; of two orders of one block to one unit, the last.
 - **`craft`**, **`equip`**: at once, on the land as it stands between two ticks, as in the game. So when an enemy asks for the turn in the same block, the block's author
   chooses which comes first: the weapon counts from this block's ticks or from the owner's own.
-- **`hits`**: the inbox. Nobody can call it; only a message runs it, and only one of a true copy of `chain.land` does anything.
+- **`hits`**: the inbox. Nobody can call it; only a message runs it, the chain lets in those of copies of `chain.land` alone ("What a turn may use"), and only one of a copy with a land does anything.
 
 Who may call is decided in one function, `may(who, what)`: the land's participant, for all of it, and an enemy for its turn (below). A program its participant wrote is
 another caller, and is refused.
@@ -434,17 +435,21 @@ If strangers' refused orders took the quarter first, the enemy has no turn.
 nobody sees its units there. Its units abroad can be hurt, and its heaps abroad picked from. It ends with its participant's next turn, when its units abroad go home. A turn an enemy asked for does not count. **Who can be fooled**: only the attacker. A blow or a seizure on its way
 when the truce begins does nothing, and its raider goes home with empty hands; what was granted before stays granted.
 
-**What an owner gains by standing still**: nothing for its units and goods, which blows reach by message alone. It may delay blows by filling the five places of its own land's inbox with messages of its
-programs; the chain gives the places of a full queue by owner, in an order drawn anew each block, so its own take one place a round, and the blows are said again for 10 blocks. It pays 50,000 fuel a message for that.
-**Not closed: many keys are a shield.** A key costs nothing, and each is an owner in that draw. Measured on a chain, one land of 3 attacking a settler: no flood, it dies in block 1; 20 such senders, in blocks 3 to 15; 80, in 1 to 26; 200, in 9 to 47; 300 (15,460,000 fuel a block),
-never in 118 blocks, all its attacker's messages refused (365). The chain has to refuse who may not write to a land before it takes a place (BACKLOG.md, "From the launching session's check of chain-fights").
+**What an owner gains by standing still**: nothing for its units and goods, which blows reach by message alone. Nor can programs that are no lands take a place in its inbox, its own or those of any number of keys (they can delay the blows another way, below): it names
+copies of `chain.land` alone, and the chain refuses the rest (382) before it gives places. Measured on a chain, one land of 3 attacking a settler: it dies in block 1 with no flood and with 20, 80, 200 and 300 other owners' programs sending a value a block, long ones too (row 9d, whose inbox
+took anyone's: with 300 it was not hurt once in 118 blocks). Everybody has a copy of `chain.land`, for nothing: what keeps those copies out is the text, which sends in one place, inside a turn, and a copy without a land has no turn (`lands-inbox.test.js` calls every entry of one).
+**What programs can still do: hold back every message of the World, blows with them.** A block has 4,000,000 fuel for messages, and the groups with some waiting take turns at it. A program that writes to itself, its inbox asking 240,000, uses a sixteenth, so with N such programs always waiting a land's messages
+are applied once in about N / 16 blocks; the attacker's are not refused, they wait. **One key is enough**, with many programs and about 30 orders a block to feed them (14,400,000 of the 16,000,000 a block's orders have) until they all have some waiting, 17 a block after that. Measured, a land of 3 attacked by one of 3: with 96 programs
+of one owner it hears every 6 blocks, with 192 every 11 or 12 (`lands-inbox.test.js`), with 600 every 37: its first settler dies in block 34 and not in block 1, and 1 of 3 is alive after 90 blocks (without them all are dead in block 11). It ends when the programs are no longer fed. Not closed: `BACKLOG.md`, "A block's fuel for messages".
+**What its allies can do**: lands are heard, so other lands can strike its walls with bare hands to fill the five places. The chain gives each owner one place before any has two: up to four allies take none that an attacker's message needs, and a kill comes in the same block. With more it waits for
+its turn in the draw. Measured, lands of 12, one of them killing a settler in block 8: with 8 allies in blocks 8 to 13; with all 22 other lands in 8 to 22, 14 in the mean of 18 fights. It costs the besieged its walls, and no key but a land's own counts.
 
 ### What a turn may use
 
 A program alone has 500,000 fuel a block; messages may take half of it, strangers' orders a quarter. `fuel()` does not tell what of it is left, so a turn counts what it used since it began and keeps to
 **365,000** less what the land's other runs of the block used (`spent`); when less than 240,000 would be left it drops the strangers' part and uses 240,000, or what there is.
-**`spent` leaves out**: the price of an order's input, an order refused after it began, an `equip` of the weapon already held, and messages that ended before the land's text ran (a stranger's long value burns what the message
-brought, 24,000, before the first line). When these take much, the turn ends out of fuel and nothing of it is kept. **A block without a turn of its own makes a land careful**: the next asks for 244,000 less its owner's other orders,
+**`spent` leaves out**: the price of an order's input, an order refused after it began, an `equip` of the weapon already held. (A message that ended before the land's text ran would be left out too, but a stranger's long value, which did
+that, no longer comes in, and what lands send is short.) When these take much, the turn ends out of fuel and nothing of it is kept. **A block without a turn of its own makes a land careful**: the next asks for 244,000 less its owner's other orders,
 which is there whatever the block brought (five messages of 24,100 at most, and strangers' 125,000: 254,500 are left), for 2 blocks, then 4, 8, 16 while it goes on happening. That is above the land's `floor`, so its searches stay whole. Only with less, because its owner's own
 orders used it or `fuel` says so, does it make them short (a path not found in what is left is asked again).
 
@@ -463,11 +468,11 @@ A piece begins only when there is room for the most it may cost and for writing 
 What does not fit waits: the turn ends ok after what it did, and the next goes on. A tick may stop between two searches, two units or two shots, and goes on from there, so **the states a land goes through are the same on any fuel**, but for what others did
 meanwhile. `chain.world` makes no land whose `floor` is above 240,000 or whose `bare` (searches cut short) is above 119,000.
 
-**The land's inbox** asks for 24,000 fuel a message, five places a block for all who send, and 4 a sender. The dearest message, by its effects, is in MEASURE.md; one of a program that is no land costs 502.
-**Why five**: whoever sends them, five messages and the strangers' quarter leave the land 254,500 of its 500,000, more than any land's `floor`. So messages and orders can make one turn of a land end out of fuel, never the careful one after it. With the 64 places of before, ten long values of strangers' programs burnt half of the budget
-and the turn ended out of fuel block after block: a peaceful land of 12 did 63 ticks of 300, and now does 291. **The price**: when more than five lands and programs send to one land in a block, the rest of the blows are refused and said again, for 10 blocks, so a great siege lands later, and
-strangers' programs can delay it, or with some hundreds of keys stop it ("What an owner gains by standing still"); the places are given by owner in an order drawn each block.
-**The worst found on a chain**: 23 lands of 12 on one land with 600 walls, sixteen programs filling its queue with long values, five strangers with long orders, every block (`lands-war.test.js`): 1 to 10 ticks in each of 16 blocks, 76 in all. In the like of it in `chain-fights`
+**The land's inbox** asks for 24,000 fuel a message, five places a block and 4 a sender, and takes them from copies of `chain.land` alone (`from`, chain version 8). The dearest message, by its effects, is in MEASURE.md; one of a copy without a land would cost 502, and it sends none.
+**Why five**, with strangers kept out: five messages and the strangers' quarter leave the land 254,500 of its 500,000, more than any land's `floor`. So messages and orders can make one turn of a land end out of fuel, never the careful one after it. Six would leave
+230,400, under the 240,000 a `floor` may reach: 23 lands can bring that. **The price**: when more than five lands send to one land in a block, the rest of the blows are refused and said again, for 10 blocks, so a great siege lands later; the places are given by owner in an order drawn each block.
+**The worst found on a chain**: 23 lands of 12 on one land with 600 walls, sixteen programs sending it long values, which are refused, five strangers with long orders, every block (`lands-war.test.js`): 1 to 10 ticks in each of 16 blocks, 76 in all, five messages of lands in each block once they strike.
+A land of 12 at peace under three such programs and three such strangers does 291 ticks of 300, and none of its fuel goes to messages. In the like of it in `chain-fights`
 a turn at times does not fit, or does part of a tick: 0 to 10 ticks, never three blocks in a row without one.
 
 ### `chain.world` and how a land begins

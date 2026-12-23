@@ -41,7 +41,8 @@
 //              null, stamp() the message's, allowance() what it carries; each spends at most its own `fuel`. The input
 //              and `fuel` are not used. The first that does not end ok ends the run so, nothing kept, and its place is
 //              in `at`; all ok: the result is their count
-// A table's entry of version 5 may say `inbox`: {fuel: what a message to it must bring}. The result has `messages`, what
+// A table's entry of version 5 may say `inbox`: {fuel: what a message to it must bring, from?: the names it takes messages
+// of (declare.js, chain version 8): a message of another pays nothing for its applying, and brings 0}. The result has `messages`, what
 // the run sent: [{carry, fuel, number, payer, to, value}] ([] unless it ended ok), and the digest covers them. A
 // program of version 5 and one of an older version never call each other (211).
 //
@@ -66,7 +67,7 @@
 // never the reader's text or the line, which travel beside it. In version 2 the writes reach the
 // store only when the run ends ok; otherwise the store is left as it was.
 
-import { LIMITS, LIMITS_V2, LIMITS_V3, LIMITS_V4, LIMITS_V5, LIMITS_V6 } from './limits.js';
+import { LIMITS, LIMITS_V2, LIMITS_V3, LIMITS_V4, LIMITS_V5, LIMITS_V6, SENDERS } from './limits.js';
 import { ENDING, ENDING_NAMES, REASON, REASON_TEXT, REASON_V2, REASON_TEXT_V2 } from './codes.js';
 import { PRICES, PRICES_V2, PRICES_V3, PRICES_V4, PRICES_V5, PRICES_V6, PRICE_FACTOR } from './prices.js';
 import { compileSource, CompileError } from './compile.js';
@@ -313,6 +314,11 @@ function readyEntry(e, fromHost) {
   const own = parts.version < 5 || e.own === undefined || e.own === null ? null : e.own, inbox = parts.version < 5 || e.inbox === undefined || e.inbox === null ? 0 : e.inbox.fuel;
   if (own !== null && !isLabel(own, LIMITS_V2.target + 1)) return { bad: 'the prefix of its own keys (own) is a string of at most ' + (LIMITS_V2.target + 1) + ' characters' };
   if (!isBudget(inbox, LIMITS.fuel)) return { bad: 'what its inbox asks for a message is a whole number of fuel' };
+  const senders = parts.version < 6 || inbox === 0 || e.inbox.from === undefined ? null : e.inbox.from;
+  if (senders !== null) {
+    if (!isArray(senders) || senders.length > SENDERS.from) return { bad: 'the names its inbox takes messages of are a list of at most ' + SENDERS.from };
+    for (let i = 0; i < senders.length; i++) if (!isLabel(senders[i], SENDERS.name)) return { bad: 'a name its inbox takes messages of is a string of at most ' + SENDERS.name + ' characters' };
+  }
   const links = parts.version < 6 || e.links === undefined || e.links === null ? 0 : e.links.fuel, slots = parts.version < 6 ? null : fromHost && e.slots !== undefined ? e.slots : slotsOf(entries, LIMITS_V6.slots);
   if (!isBudget(links, LIMITS.fuel)) return { bad: 'what deciding an ask for a link may use is a whole number of fuel' };
   if (typeof slots === 'string') return { bad: slots };
@@ -324,7 +330,7 @@ function readyEntry(e, fromHost) {
   // name it was called by: a host gives it for a program that must not act under that name
   const as = e.as === undefined || e.as === null ? null : e.as;
   if (as !== null && (typeof as !== 'string' || as.length === 0 || tooLong(as))) return { bad: 'the name it is known by (as) is a string of at most ' + LIMITS_V2.target + ' characters' };
-  return { parts, reach: d.reach, owner, numbers, as, entries, own, inbox, links, slots, places };
+  return { parts, reach: d.reach, owner, numbers, as, entries, own, inbox, senders, links, slots, places };
 }
 
 /** Era version 6: where a program keeps slots, what the host says (a list of at most LIMITS_V6.slots places) or what its entries declare; or null. */

@@ -1,13 +1,15 @@
-// Lands at war on a chain of version 7 with the budgets of the chain (blockchain/CONTRACT.md row 9d): the recorded scenario of 24 lands (lands-programs.js
+// Lands at war on a chain of version 8 with the budgets of the chain (blockchain/CONTRACT.md row 9d): the recorded scenario of 24 lands (lands-programs.js
 // warScenario), the same with the orders of each block in another order, a land under the worst that others can do at once, and a vote that changes
-// the lands' text with blows and grants on their way. The same attacks one by one, in the box: lands-siege.test.js.
+// the lands' text with blows and grants on their way. The two lands that strangers' programs write to are played twice: as the lands declare their inbox, where
+// no such message has a place (row 9d2), and with `from` taken out of it, where they burn all it may take, the worst that its five places can ever cost. The same attacks one by one, in the box: lands-siege.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { ed25519, hash } from '../src/crypto.js';
 import { Lands, LAND_INBOX } from '../game/lands.js';
-import { landsBench, landsSummary, newLand, settled, warScenario } from './lands-programs.js';
+import { landsBench, landsSummary, newLand, settled, warScenario, OPEN_INBOX } from './lands-programs.js';
 import { warInput, WAR_HEAD } from './lands-record.mjs';
+import { CHAIN_REASON as R } from '../src/chain.js';
 import { yes } from './rules-scenario.js';
 import { mine6 } from './link-programs.js';
 import { Ledger, crowdInput, destroyed, goodsOf, bagOf, less, walls } from './lands-war.js';
@@ -62,8 +64,13 @@ const junk = Array.from({ length: 20000 }, () => 1), long = Array.from({ length:
 const answers = (b, entry) => b.block.orders.flatMap((o, i) => (o.entry === entry ? [[b.block.receipts[i].ending, b.block.receipts[i].reason, o.signer]] : []));
 const heard = (b, name) => (b.block.messages ? b.block.messages.runs : []).filter((r) => r.to === name).map((r) => { assert.equal(r.count, 1); return r.fuel; });
 
-test('a land of 12 at peace that three strangers\' programs fill with messages and three strangers with orders does its ticks: all that its inbox can take is burnt in every block and its participant\'s turn is in every block', { timeout: 60000 }, async () => {
-  const V = 6, B = await landsBench(ed25519, { texts: WAR.texts, input: crowdInput(12, [V]), people: 9, count: 1, name: 'erafaber-lands-peace' }), name = B.name(V), spam = [2, 3, 4];
+/** How a test names its land's inbox, and the list a run is made with. */
+const INBOXES = [['as the lands declare it', LAND_INBOX], ['without `from`', OPEN_INBOX]];
+/** The messages of a block to a land refused because their sender is not named. */
+const unnamed = (b, name) => (b.block.messages ? b.block.messages.refused : []).filter((r) => r.to === name && r.reason === R.notNamed).length;
+
+for (const [how, inbox] of INBOXES) test(`an inbox ${how}: a land of 12 at peace that three strangers\' programs fill with messages and three strangers with orders does its ticks, its participant's turn in every block; what its inbox takes of them is ${inbox.from ? 'nothing' : 'all it can, burnt in every block'}`, { timeout: 60000 }, async () => {
+  const V = 6, B = await landsBench(ed25519, { texts: WAR.texts, input: crowdInput(12, [V]), people: 9, count: 1, name: 'erafaber-lands-peace', inbox }), name = B.name(V), spam = [2, 3, 4];
   await B.make(1);
   for (const i of spam) await B.order(B.p(i), mine6('spam', SPAM));
   assert.ok((await B.block()).reasons.every((r) => r === 0));
@@ -79,15 +86,16 @@ test('a land of 12 at peace that three strangers\' programs fill with messages a
     assert.deepEqual(answers(b, 'go').map(([e, r]) => [e, r]), [[0, 0], [0, 0], [0, 0]], 'the programs send');
     assert.deepEqual(answers(b, 'turn').filter(([, , who]) => who === B.pub(0)).map(([e, r]) => [e, r]), [[0, 0]], `block ${n}: its participant's turn`);
     did.push(B.tick(V) - t); burnt.push(heard(b, name));
+    assert.equal(unnamed(b, name), inbox.from ? 12 : 0);
   }
   console.log(`at peace under strangers' messages and orders: ticks ${did.join(' ')}`);
-  for (const [n, l] of burnt.entries()) if (n > 0) assert.deepEqual(l, Array(LAND_INBOX.queue).fill(BURNT), 'block ' + n);
+  for (const [n, l] of burnt.entries()) if (n > 0) assert.deepEqual(l, Array(LAND_INBOX.queue).fill(BURNT).slice(0, inbox.from ? 0 : undefined), 'block ' + n);
   assert.ok(did.reduce((a, k) => a + k, 0) >= 280, 'of 300 ticks: ' + did);
   assert.deepEqual(B.checks, []);
 });
 
-test('the worst that can be done to a land at once: 23 lands of 12 settlers on its ground, a queue filled with long messages of programs, strangers\' orders that fill their quarter: it goes on doing ticks, and what is said to it arrives', { timeout: 100000 }, async () => {
-  const V = 6, walled = walls(6000, 6000, (k) => (k * 37000) % 360000, 9300), B = await landsBench(ed25519, { texts: WAR.texts, input: siegeInput(12, V, null, walled), people: 40, count: 1, name: 'erafaber-lands-siege' }), name = B.name(V);
+for (const [how, inbox] of INBOXES) test(`an inbox ${how}: the worst that can be done to a land at once: 23 lands of 12 settlers on its ground, a queue filled with long messages of programs, strangers\' orders that fill their quarter: it goes on doing ticks, and what is said to it arrives`, { timeout: 100000 }, async () => {
+  const V = 6, walled = walls(6000, 6000, (k) => (k * 37000) % 360000, 9300), B = await landsBench(ed25519, { texts: WAR.texts, input: siegeInput(12, V, null, walled), people: 40, count: 1, name: 'erafaber-lands-siege', inbox }), name = B.name(V);
   await B.make(24);
   // sixteen programs of as many owners, one of them the besieged land's own participant, who would keep the blows out
   const spam = [B.of(V), ...Array.from({ length: 15 }, (_, i) => 25 + i)].map((i) => [i, 'spam']);
@@ -109,9 +117,9 @@ test('the worst that can be done to a land at once: 23 lands of 12 settlers on i
   }
   const burnt = mail.map((l) => l.filter((f) => f === BURNT).length);
   console.log(`the land besieged: ticks ${did.join(' ')}; messages a block ${mail.map((l) => l.length).join(' ')}, burnt before they are heard ${burnt.join(' ')}; settlers left ${B.reader.own(V, 'units').length} of 12`);
-  // the attack is what it says: every place of the inbox taken in every block, more than one in five by what burns all it brought
-  assert.ok(mail.slice(1).every((l) => l.length === LAND_INBOX.queue), 'messages: ' + mail.map((l) => l.length));
-  assert.ok(burnt.reduce((a, k) => a + k, 0) > burnt.length, 'burnt: ' + burnt);
+  // the attack is what it says: every place of the inbox taken in every block, by lands alone or, without the list, more than one in five by what burns all it brought
+  assert.ok(mail.slice(inbox.from ? 2 : 1).every((l) => l.length === LAND_INBOX.queue), 'messages: ' + mail.map((l) => l.length)); // the lands' first blows are heard in the third
+  if (inbox.from) assert.deepEqual(burnt, burnt.map(() => 0)); else assert.ok(burnt.reduce((a, k) => a + k, 0) > burnt.length, 'burnt: ' + burnt);
   assert.deepEqual(own, own.map(() => 1), 'its participant\'s turn is in every block');
   assert.ok(did.every((k) => k >= 1) && did.reduce((a, k) => a + k, 0) >= 48, 'ticks: ' + did);
   assert.ok(B.reader.own(V, 'units').length < 12, 'the blows arrive');

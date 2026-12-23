@@ -1,5 +1,5 @@
 // (chain-lands) A land as a program, one rule with a copy for each player (delivery "chain-lands", blockchain/CONTRACT.md row 9c:
-// blockchain/game/land.era and world.era on chain version 7). What is run is in lib/chain-lands-probe.mjs (its header lists the
+// blockchain/game/land.era and world.era; on chain version 8 since row 9d2). What is run is in lib/chain-lands-probe.mjs (its header lists the
 // parts), the same code in Node and in three workers of Chromium, which share the parts; its inputs are built in Node from the real
 // game (lib/chain-lands-input.mjs) and no code of the game goes to the browser; what is asked, with its thresholds, is in
 // lib/chain-lands-checks.mjs:
@@ -32,7 +32,7 @@ import { landsProbe } from '../lib/chain-lands-probe.mjs';
 import { landsChecks } from '../lib/chain-lands-checks.mjs';
 
 export const name = 'chain-lands';
-export const description = 'A land as a program, a copy for each player (blockchain, row 9c: chain v7): the recorded head; 24 lands played by their participants\' orders on two nodes equal to the real game after every block, three silent for ten blocks standing still and going on, a replay and a late node; strangers first in every block taking no turn, one turn a block; no key of a land written but by its own copy; the fuel of a turn and turns on little fuel; a vote changing every land\'s text in one block; the same in Node and Chromium';
+export const description = 'A land as a program, a copy for each player (blockchain, row 9c: chain v8): the recorded head; 24 lands played by their participants\' orders on two nodes equal to the real game after every block, three silent for ten blocks standing still and going on, a replay and a late node; strangers first in every block taking no turn, one turn a block; no key of a land written but by its own copy; the fuel of a turn and turns on little fuel; a vote changing every land\'s text in one block; the same in Node and Chromium';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');

@@ -1,5 +1,5 @@
 // A land as a program (delivery "chain-lands", blockchain/CONTRACT.md row 9c: chain.land, a copy for each participant, and
-// chain.world, on chain version 7), run the same way in Node and in a browser's worker (chain-lands.mjs). This module imports
+// chain.world, on chain version 8), run the same way in Node and in a browser's worker (chain-lands.mjs). This module imports
 // nothing: the caller hands it the chain's modules and the inputs. It judges nothing: it returns what lib/chain-lands-checks.mjs
 // checks, and everything it returns but `ms` must be equal in every engine.
 //

@@ -183,6 +183,16 @@ export const MESSAGES_V6 = Object.freeze({
 });
 
 /**
+ * Chain version 8 (row 9d2): the list `from` of an inbox, the programs whose messages it takes (declare.js). Both bound what
+ * looking for one sender in it takes, at most three times a message (state.js send; messages.js admit, and startMeeting when it
+ * is applied, which its receiver's queue bounds): `from` * `name` characters compared each time, within what a send pays for the chain's own work (prices.js PRICES_V6 send).
+ */
+export const SENDERS = Object.freeze({
+  from: 16, // items of the list, at most
+  name: 135, // characters of an item, at most: the longest name a program has, "chain.<64>.<64>"
+});
+
+/**
  * The chain's numbers for live links, groups and their budgets (links.js, groups.js; chain version 6,
  * blockchain/CONTRACT.md row 9b). A change of any of them is a new version of the chain.
  */

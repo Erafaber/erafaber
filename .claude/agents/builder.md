@@ -43,17 +43,19 @@ section of `docs/DESIGN.md` and the matching sections of `NOTES.md` before writi
   without `--speed` when that is not what you changed; the price test is most of a Node-only
   `--no-chain` run); run the full multi-engine measurement once, after your last change, and do
   not rerun an identical command to average out noise
-  (one run decides). For a tuning loop, set the cases, the bound and when to stop first. Settle
+  (one run decides). For a tuning loop or a search probe, set the cases, the bound and when to stop first: run one case
+  alone, then loop, with the loop's own bound under the Bash call's `timeout` (120 s when not given)
+  and its output in a log, or the call is killed with nothing to show. Settle
   open design questions from the contract and `docs/DESIGN.md` and write each answer in `NOTES.md`
   once; a question they do not settle goes into your report as a deviation.
   A tuning run in two engines is the final run's job, not the loop's. Before the final checks,
   read your own diff against the brief and make every edit it asks for: an edit to the measured or
   recorded code after them repeats them all. A recorded head (`blockchain/test/*-record.mjs`) that
   its script's header allows to be recorded again is compared and recorded then, not earlier. The final checks after your
-  last code change are independent: start the full measurement (or, when none is due, the touched
-  test files) and the scenario set in the same Bash call, in exactly this form
-  (`node blockchain/test/engines.mjs ... > A.log 2>&1 & npm run verify -- --only ... > B.log 2>&1; wait`),
-  then read both logs: `&` straight after the first command and a bare `wait` at the end; no
+  last code change are independent: start the full measurements that are due, then the touched test
+  files, one after the other, beside the scenario set in the same Bash call, in exactly this form
+  (`{ node blockchain/test/engines.mjs ... > A.log 2>&1; node --test ... > T.log 2>&1; } & npm run verify -- --only ... > B.log 2>&1; wait`),
+  then read the logs: `&` straight after the group and a bare `wait` at the end; no
   `( ... & )` subshell (`wait` cannot see it), no `pgrep -f` or `until`/`while` loop to wait for it
   (`pgrep -f PATTERN` matches the Bash call's own command line, so the loop never ends), and no
   `sleep` call afterwards to check on it. Never run two measurements at the same time. Edits to

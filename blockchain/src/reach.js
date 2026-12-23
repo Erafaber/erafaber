@@ -202,6 +202,42 @@ export function slotsOf(entries, most) {
   return freeze({ entries: freeze(out), places: freeze(sorted) });
 }
 
+// ---------------------------------------------------------------- who may write to an inbox (chain version 8)
+
+/** Where in a program's full name its owner's key begins, -1 when it has no owner: "<key>.<name>", "chain.<rule>.<key>". */
+function ownerAt(name) {
+  if (startsWith(name, 'thing.') || startsWith(name, 'home.')) return -1;
+  if (!startsWith(name, 'chain.')) return 0;
+  const at = name.length - 64;
+  return at > 6 && charCodeAt(name, at - 1) === 46 ? at : -1;
+}
+/** Does text[at..] begin with s[from..to)? */
+function hasAt(text, at, s, from, to) {
+  if (text.length - at < to - from) return false;
+  for (let i = from; i < to; i++) if (charCodeAt(text, at + i - from) !== charCodeAt(s, i)) return false;
+  return true;
+}
+/**
+ * Does the inbox of the program `to` take what the program `from` sends? list: the names it declares (declare.js `from`,
+ * checked there): a full name, or a name's beginning, up to a dot, and *. {self} is `to`; {owner}, the key of its owner: when
+ * it has none (a rule under its own name) the item names nobody. Both names are the chain's words, no field of a value.
+ */
+export function takes(list, to, from) {
+  for (let k = 0; k < list.length; k++) {
+    const p = list[k], star = charCodeAt(p, p.length - 1) === 42, end = star ? p.length - 1 : p.length;
+    let i = 0, j = 0, fits = true;
+    while (fits && i < end) {
+      const c = charCodeAt(p, i);
+      if (c !== 123) { fits = j < from.length && charCodeAt(from, j) === c; i++; j++; continue; }
+      if (charCodeAt(p, i + 1) === 115) { fits = hasAt(from, j, to, 0, to.length); i += 6; j += to.length; continue; } // {self}
+      const at = ownerAt(to); // {owner}
+      fits = at >= 0 && hasAt(from, j, to, at, at + 64); i += 7; j += 64;
+    }
+    if (fits && (star ? j < from.length : j === from.length)) return true;
+  }
+  return false;
+}
+
 // ---------------------------------------------------------------- reach in force
 //
 // A set of keys: patterns resolved (no placeholder left), sorted by text, none inside another.

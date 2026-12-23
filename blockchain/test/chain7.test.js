@@ -39,7 +39,7 @@ test('the recorded scenario of review, planted judgements, the cut and cancelled
 
 test('chain version 7 is version 6 with copies: the same language, prices and limits; a genesis of version 6 is as it was', () => {
   const of = (chain) => makeGenesis('x', 'd'.repeat(64), [faberSeed(6)], { chain, day: 2, charter: 'c' }), six = of(6), seven = of(7);
-  assert.deepEqual([CHAIN.version, CHAIN.versions.at(-1)], [7, 7]);
+  assert.deepEqual([CHAIN.copies, CHAIN.versions.includes(7)], [7, true]);
   assert.deepEqual({ ...six, chain: 7 }, seven);
   const { version, copies, ...rest } = chainParams(seven), { version: v6, ...was } = chainParams(six);
   assert.deepEqual([version, copies, v6, rest], [7, true, 6, was]);

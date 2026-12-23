@@ -53,9 +53,10 @@
 //   await node.submit(await signOrder(alice, node.genesisHash, await node.nextSeq(alice.pub), fields))
 //   const b = await node.author(); await other.receive(b.text)       // a block, checked by the other
 // A block that draws (a proposal or a replacement that chooses among more eligible validators than
-// seats) carries `draw`: its author's signature of drawText(genesis hash, height) (chain.js), which
-// a node checks before running the block; a block with a draw no order made, or an order that
-// draws in a block without one, is refused ('draw').
+// seats; on chain version 8 also the places in the queue of an inbox that names its senders, when more ask than fit:
+// messages.js admit) carries `draw`: its author's signature of drawText(genesis hash, height) (chain.js), which
+// a node checks before running the block; a block with a draw that nothing in it made, or one that
+// draws and carries none, is refused ('draw').
 //
 // A rule of all (delivery 5, rules.js), on a chain of version 2 (makeGenesis(name, author, seeds,
 // {chain: 2, day, charter})): every block starts with the chain's own work (who stops being active,
@@ -323,7 +324,7 @@ export class Node {
     let fuel = 0, taken = 0, b, h, text;
     // the block's draw, signed before any order runs (it holds nothing an order chooses); kept in
     // the block only when an order taken drew
-    const draws = this.#queue.some((q) => q.order.kind === 'propose' || q.order.kind === 'replace' || q.order.kind === 'review');
+    const draws = this.#params.version >= CHAIN.senders || this.#queue.some((q) => q.order.kind === 'propose' || q.order.kind === 'replace' || q.order.kind === 'review');
     const draw = draws ? await this.#signer.sign(drawText(this.#genesisHash, height)) : null;
     const P = this.#params;
     state.begin();
@@ -369,7 +370,7 @@ export class Node {
       }
       this.#held = held;
       this.#crowded = waits.size > 0;
-      const { messages: mail, links } = this.#settle(height, start);
+      const { messages: mail, links } = this.#settle(height, start, ctx);
       b = { author: this.#signer.pub, fuel, height, orders, prev: this.#head.hash, receipts, state: state.digest() };
       if (mail !== undefined) b.messages = mail;
       if (links !== undefined) b.links = links;
@@ -393,11 +394,12 @@ export class Node {
 
   /**
    * The end of a block, after its orders: version 5, the messages sent enter their receivers' queues or are refused;
-   * version 6, the links change too. The block's records of both, {messages, links} (undefined: nothing to say).
+   * version 6, the links change too; version 8, a full inbox that names its senders gives its places by the block's draw
+   * (ctx.seed). The block's records of both, {messages, links} (undefined: nothing to say).
    */
-  #settle(height, start) {
+  #settle(height, start, ctx) {
     const V = this.#params.version;
-    if (V >= 6) return settle(this.#state, this.#registry, height, start.mail);
+    if (V >= 6) return settle(this.#state, this.#registry, height, start.mail, V >= CHAIN.senders ? () => ctx.seed() : null);
     return V >= 5 ? { messages: messagesRecord(start.mail, admit(this.#state, this.#registry, height, start.mail.outbox)) } : {};
   }
 
@@ -485,14 +487,18 @@ export class Node {
         fuel += r.receipt.fuel;
       }
       if (refused === null && P.version >= 5) {
-        const ends = this.#settle(height, start);
-        for (const what of ['messages', 'links']) {
+        let ends = null;
+        try { ends = this.#settle(height, start, ctx); } catch (e) {
+          if (!(e instanceof NoDraw)) throw e;
+          refused = refuse('draw', { text: 'the places of an inbox are drawn and the block carries no draw' });
+        }
+        for (const what of ends === null ? [] : ['messages', 'links']) {
           const got = canon(ends[what] === undefined ? null : ends[what]), want = canon(b[what] === undefined ? null : b[what]);
           if (got !== want && refused === null) refused = refuse(what, { text: 'the record of the block\'s ' + what + ' differs', expected: want, got });
         }
       }
       if (refused === null && fuel !== b.fuel) refused = refuse('fuel', { expected: b.fuel, got: fuel, text: 'the block\'s fuel is not the sum of its receipts' });
-      if (refused === null && b.draw !== undefined && ctx.uses === 0) refused = refuse('draw', { text: 'the block carries a draw that no order made' });
+      if (refused === null && b.draw !== undefined && ctx.uses === 0) refused = refuse('draw', { text: 'the block carries a draw that nothing in it made' });
       if (refused === null) { digest = state.digest(); if (digest !== b.state) refused = refuse('state digest', { expected: b.state, got: digest }); }
       if (refused !== null) { state.rollback(); return refused; }
       await this.#store(height, text);

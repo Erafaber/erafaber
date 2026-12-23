@@ -1,5 +1,5 @@
 // Lands that fight and raid by message (delivery "chain-fights", blockchain/CONTRACT.md row 9d: chain.land and chain.world on chain
-// version 7), run the same way in Node and in a browser's worker (chain-fights.mjs). This module imports nothing: the caller hands it
+// version 8, where a land hears lands alone: row 9d2), run the same way in Node and in a browser's worker (chain-fights.mjs). This module imports nothing: the caller hands it
 // the chain's modules and the inputs. It judges nothing: it returns what lib/chain-fights-checks.mjs checks, and everything it
 // returns but `ms` must be equal in every engine. The counts of goods and of blows are its own, not those of blockchain/test.
 //
@@ -17,19 +17,24 @@
 //             120th block; an order, a raid, an enemy's turn on each side of it; the participant comes back
 //   asks      an enemy on V's ground, a land that is not there and a stranger ask for V's turn before its participant in every block, with lands of
 //             3 and of 10; V beside the same V in the box whose turn nobody else asks for
-//   forged    programs of an attacker, of a stranger and of V's own participant that send V blows, seizures, grants and nonsense; orders to its inbox
-//   siege     23 lands of 12 settlers on the ground of one of 12 with 600 walls, and of one with 37 stations besides, each block programs that fill its queue
-//             with long values and strangers' orders that fill their quarter of its budget; and a land of 12 at work, nobody near, under three such
+//   forged    programs of an attacker, of a stranger and of V's own participant that send V blows, seizures, grants and nonsense; orders to its inbox; and the
+//             same where the lands' inbox names nobody, so that the lands' text hears them
+//   flood     a land of 3 attacked by another, block by block, without and with programs of 60 other owners and of both participants that send it values in every
+//             block; and (control) with them when the lands' inbox names nobody
+//   siege     23 lands of 12 settlers on the ground of one of 12 with 600 walls, and of one with 37 stations besides, each block programs that send it
+//             long values and strangers' orders that fill their quarter of its budget; and a land of 12 at work, nobody near, under three such
 //             programs and three such strangers
 //   vote      four lands at war while a vote changes the lands' text; the box beside, its text changed at the same block
 // On every chain, after every block (`watched`): which lands' keys changed, and whether that land had a run of its own in the block (`strange`: those
 // that had none). In every box: the keys a run wrote outside its own copy (`foreign`).
-export const PARTS = ['recorded', 'beside', 'goods', 'still', 'asks', 'forged', 'siege', 'vote'];
+export const PARTS = ['recorded', 'beside', 'goods', 'still', 'asks', 'forged', 'flood', 'siege', 'vote'];
 export const TURN = 10, TRUCE = 120;
 export const GOODS = { blocks: 60, seed: 5, fate: { refused: 2, lost: 2, late: 2 } };       // of ten messages
 export const STILL = { V: 6, A: 7, last: 3, on: 40, after: 6, back: 5 };
 export const ASKS = { V: 6, A: 7, C: 8, blocks: 12, sizes: [3, 10] };
 export const FORGED = { V: 6, A: 7 };
+// owners: other participants' programs that send V one value a block; own: values a block of a program of V's participant, and of one of A's
+export const FLOOD = { V: 6, A: 7, owners: 60, own: 5, blocks: 14 };
 // each: messages a program sends a block. A program has 500,000 fuel a block: four of 12,000 values end it for want of fuel and none is sent (measured), four of 8,000 cost it 435,000.
 // each uses all that a message brings, only to be read. Begun: blocks before the first blows are felt
 export const SIEGE = { V: 6, blocks: 16, begun: 4, programs: 6, each: 4, strangers: 5, junk: 20000, long: 8000 };
@@ -133,9 +138,9 @@ export async function fightsProbe(m, x, parts = PARTS) {
     w.result = () => ({ strange: w.strange.slice(0, 8), changed: w.changed, byMessage: w.byMessage, byEnemy: w.byEnemy });
     return w;
   }
-  /** A chain of two nodes with the default budgets, the World made and every land begun; its watcher looks at every block from here on. */
-  async function chainOf(name, input, people, before = null) {
-    const B = await P.landsBench(ed, { texts, input, count: 2, people, name: 'verify fights ' + name });
+  /** A chain of two nodes with the default budgets, the World made and every land begun; its watcher looks at every block from here on. opts: landsBench's (inbox: another than the lands' own). */
+  async function chainOf(name, input, people, before = null, opts = {}) {
+    const B = await P.landsBench(ed, { texts, input, count: 2, people, name: 'verify fights ' + name, ...opts });
     B.made = (await B.make(B.plots.length, TURN)).flatMap(ends).filter((r) => r !== 0).length;
     if (before) await before(B);
     const w = B.watched = watcher(B), block = B.block.bind(B);
@@ -365,11 +370,44 @@ export async function fightsProbe(m, x, parts = PARTS) {
       return o;
     },
 
+    // one land of 3 attacks another, settler after settler, block by block: without a flood; with one value a block of each of many owners' programs and
+    // several of a program of each of the two lands' own participants; and (control) the same flood when the lands' inbox names nobody
+    async flood() {
+      const { V, A, owners, blocks, own } = FLOOD, SPAM = { source: 'entry fn go(x) { let out = []; for i in range(0, x.n) { push(out, send(x.to, 1, null)); } return out; }\nfn main(x) { return 0; }\n', reach: {} };
+      const input = scene({ n: 3, V, some: [V, A], at: (p, i) => (p === V ? [30000 + i * 12000, 200000] : p === A ? [80000 + i * 9000, 160000] : null), weapon: (p) => (p === A ? 2 : 0) });
+      const crowd = Array.from({ length: owners }, (_, i) => 3 + i), play = async (flood, opts) => {
+        const B = await chainOf('flood', input, 3 + owners, async (C) => {
+          for (const i of [0, 1, ...crowd]) await C.order(C.p(i), m.links.mine6('spam', SPAM));
+          if (ends(await C.block()).some((r) => r !== 0)) throw new Error('a program was not installed');
+        }, opts), g = B.reader, name = B.name(V), s = { lands: [], heard: [], waits: [], alive: [], dead: [], calls: [], strangers: [], wrong: [] };
+        for (let k = 0; k < blocks; k++) {
+          if (flood) for (const i of [0, 1, ...crowd]) await B.call(i, B.pub(i) + '.spam', 'go', { n: i < 2 ? own : 1, to: name });
+          const idle = g.own(A, 'units').filter((u) => u.order.type === 'idle' && !(g.own(A, 'given') || {})[u.id]).map((u) => u.id), alive = ids(g, V);
+          if (idle.length && alive.length) await B.ask(A, 'order', { units: idle, order: attack(alive[0], V) });
+          await B.turns();
+          const b = await B.block(), l = b.block.messages || { lost: [], refused: [], runs: [] }, wait = (await B.a.messages(name)).first;
+          const programs = b.block.orders.map((q, i) => [q, how(b.block.receipts[i])]).filter(([q]) => q.program.endsWith('.spam')), rest = b.block.orders.map((q, i) => [q, how(b.block.receipts[i])]).filter(([q]) => !q.program.endsWith('.spam'));
+          s.lands.push([V, A].map((p) => m.crypto.hash(J(B.pairs(p)))));
+          s.heard.push(l.runs.filter((r) => r.to === name));
+          s.waits.push(wait.map((w) => [w.from, w.number, w.value]));
+          s.alive.push(ids(g, V).length);
+          for (const d of g.own(V, 'dead') || []) if (!s.dead.some((q) => q[0] === d[1])) s.dead.push([d[1], d[4], k]);
+          s.calls.push(programs.filter(([, r]) => r === 0).length);
+          s.strangers.push([l.refused.filter((r) => !r.from.startsWith(PREFIX)).map((r) => r.reason), l.lost.filter((r) => !r.from.startsWith(PREFIX)).length, wait.filter((w) => !w.from.startsWith(PREFIX)).length].map((q) => (Array.isArray(q) ? q.reduce((o, r) => ({ ...o, [r]: (o[r] || 0) + 1 }), {}) : q)));
+          for (const [q, r] of rest) if (r !== 0) s.wrong.push([b.height, q.entry, r]);
+        }
+        return { ...s, ...ended(B) };
+      };
+      return { calm: await play(false, {}), storm: await play(true, {}), open: await play(true, { inbox: P.OPEN_INBOX }) };
+    },
+
+    // twice: with the lands' own inbox, where the chain keeps the forgeries out, and with one that names nobody, where only the lands' text can
     async forged() {
+     const forgeries = async (opts) => {
       const { V, A } = FORGED, some = [V, A], SEND = { source: 'entry fn go(x) { let out = []; for v in x { push(out, send(' + "\"@\"" + ', v, null)); } write(join([self(), "/n"], ""), out); return out; }\nentry fn fate(x) { let out = []; for n in read(join([self(), "/n"], "")) { push(out, sent(n).state); } write(join([self(), "/said"], ""), out); return 0; }\nfn main(x) { return 0; }\n', reach: { write: ['{self}/*'] } };
       const input = scene({ n: 3, V, some, at: (p, i) => (p === A ? [100000 + i * 9000, 120000] : null), weapon: (p) => (p === A ? 2 : 0), stations: [['s90000', 'crate', 200000, 200000, 0, 60000]], parts: [['p1', 300000, 180000, 30000, 6000, 0, 20000, 0, 40000, 40000, false]] });
       // p0, p1: the participants of V and A; p2 made the World; p3 a stranger
-      const B = await chainOf('forged', input, 4), g = B.reader, us = ids(g, V), by = ids(g, A)[0], h = B.a.head.height, name = B.name(V), o = {}, L6 = m.links.mine6;
+      const B = await chainOf('forged', input, 4, null, opts), g = B.reader, us = ids(g, V), by = ids(g, A)[0], h = B.a.head.height, name = B.name(V), o = {}, L6 = m.links.mine6;
       const send = { ...SEND, source: SEND.source.replace('@', () => name) }, inner = SEND.source.replace('@', () => B.name(A));
       const senders = [[1, 'land'], [1, 'x'], [3, 'land'], [0, 'own']];
       // one thing a block for each participant; the last names a land's keys in its reach, its own participant's
@@ -378,7 +416,7 @@ export async function fightsProbe(m, x, parts = PARTS) {
       const was = some.map((p) => J(B.pairs(p)));
       const values = [us.map((id) => [0, id, by, 2, 90, h, 0]), [[1, 'p1', by, 2, 90000, h, 0], [2, 's90000', by, 2, 90000, h, 0]], [[3, '', by, 10, 1, h, 0]], [[4, us[0], by, 10, 1, h, 0]], [[5, ['', 240000, 240000, 100000, 100000, 100000000, 0], 1, -1, false]], [], 0, 'x', [[0]], { a: 1 }];
       const direct = [['hits', values[0]], ['hits', values[2]], ['main', values[0]], ['collect', { plot: A }], ['grant', values[2]]];
-      const reasons = { calls: [], direct: [] }, fates = [];
+      const reasons = { calls: [], direct: [], refused: [] }, fates = [];
       let lost = 0, applied = 0, refused = 0;
       // one of each sender a block: V's inbox has five places, and all are to be heard
       for (const value of values) {
@@ -387,9 +425,12 @@ export async function fightsProbe(m, x, parts = PARTS) {
         await B.call(3, B.pub(3) + '.back', 'go', part);
         let b = await B.block();
         reasons.calls.push(...ends(b));
-        b = await B.block();
-        const l = b.block.messages || { lost: [], refused: [], runs: [] };
-        applied += l.runs.filter((r) => r.ending === 0).reduce((n, r) => n + r.count, 0); lost += l.lost.length; refused += l.refused.length;
+        // refused at the end of the block that sends them, applied or lost in the next
+        for (const w of [b, b = await B.block()]) {
+          const l = w.block.messages || { lost: [], refused: [], runs: [] };
+          applied += l.runs.filter((r) => r.ending === 0).reduce((n, r) => n + r.count, 0); lost += l.lost.length; refused += l.refused.length;
+          for (const q of l.refused) if (!reasons.refused.includes(q.reason)) reasons.refused.push(q.reason);
+        }
         for (const [i, n] of senders) await B.call(i, B.pub(i) + '.' + n, 'fate', 0);
         await B.block();
         for (const [i, n] of senders) fates.push(...B.json(B.pub(i) + '.' + n + '/said'));
@@ -405,6 +446,8 @@ export async function fightsProbe(m, x, parts = PARTS) {
       await B.block();
       o.control = J(B.pairs(V)) !== was[0] && B.tick(V) === input.tick;
       return { ...o, ...ended(B) };
+     };
+     return { named: await forgeries({}), open: await forgeries({ inbox: P.OPEN_INBOX }) };
     },
 
     async siege() {
@@ -422,7 +465,9 @@ export async function fightsProbe(m, x, parts = PARTS) {
         }), g = B.reader, at = B.name(V), theirs = ids(g, V), land = g.own(V, 'land'), c = counter(g);
         // calls: how the programs' calls ended (0: the messages were sent); mail: messages to V applied or lost, block by block; own: blocks in which a turn
         // of V's participant ended well; strangers: their orders to V in the blocks
-        const s = { ticks: [], calls: {}, mail: [], refused: 0, lost: 0, own: [], strangers: 0, sizes: { nodes: land.nodes, parts: land.parts, stations: land.stations, units: theirs.length, water: land.water.length } };
+        // waits: of the messages to V that wait after each block, [those of lands, those of anybody else]; turned: the programs' messages refused, by reason;
+        // refused: those of lands
+        const s = { ticks: [], calls: {}, mail: [], waits: [], turned: {}, refused: 0, lost: 0, own: [], strangers: 0, sizes: { nodes: land.nodes, parts: land.parts, stations: land.stations, units: theirs.length, water: land.water.length } };
         const hp = () => g.own(V, 'units').reduce((k, u) => k + dbl(u.hp), 0), health = hp();
         for (const p of B.plots) if (p !== V) await B.ask(p, 'order', { units: ids(g, p), order: p % 6 === 1 ? { type: 'raid', plotId: V } : p % 3 ? attack(parts[(p * 41) % 600][0], V, 'part') : attack(theirs[p % n], V) });
         for (let k = 0; k < SIEGE.blocks; k++) {
@@ -435,7 +480,10 @@ export async function fightsProbe(m, x, parts = PARTS) {
           s.ticks.push(B.tick(V) - t);
           for (const i of spam) for (const [, r] of answers(b, B.pub(i), B.pub(i) + '.spam')) s.calls[r] = (s.calls[r] || 0) + 1;
           s.mail.push(l.runs.filter((r) => r.to === at).reduce((q, r) => q + r.count, 0));
-          s.refused += l.refused.filter((r) => r.to === at).length; s.lost += l.lost.filter((r) => r.to === at && !r.from.startsWith(PREFIX)).length;
+          const wait = (await B.a.messages(at)).first, ours = wait.filter((q) => q.from.startsWith(PREFIX)).length;
+          s.waits.push([ours, wait.length - ours]);
+          for (const q of l.refused) if (q.to === at) { if (q.from.startsWith(PREFIX)) s.refused++; else s.turned[q.reason] = (s.turned[q.reason] || 0) + 1; }
+          s.lost += l.lost.filter((r) => r.to === at && !r.from.startsWith(PREFIX)).length;
           if (answers(b, B.pub(B.of(V)), at).some(([e, r]) => e === 'turn' && r === 0)) s.own.push(k);
           for (const i of strangers) s.strangers += answers(b, B.pub(i), at).length;
         }
@@ -443,7 +491,7 @@ export async function fightsProbe(m, x, parts = PARTS) {
       }
       const few = PEACE.programs + PEACE.strangers, spammers = Array.from({ length: PEACE.programs }, (_, i) => 2 + i), askers = Array.from({ length: PEACE.strangers }, (_, i) => 2 + PEACE.programs + i);
       const B = await chainOf('siege peace', scene({ n, V: PEACE.V, some: [PEACE.V], at: () => null, weapon: () => 0 }), 2 + few, async (C) => { for (const i of spammers) await C.order(C.p(i), m.links.mine6('spam', SPAM)); if (ends(await C.block()).some((r) => r !== 0)) throw new Error('a program was not installed'); });
-      const g = B.reader, at = B.name(PEACE.V), nodes = Object.entries(g.own(PEACE.V, 'nodes')).filter(([, k]) => k.own && ['tree', 'rock', 'bush', 'reeds'].includes(k.kind)).map(([id]) => id), s = { ticks: [], calls: {}, burnt: [], own: 0, strangers: 0 };
+      const g = B.reader, at = B.name(PEACE.V), nodes = Object.entries(g.own(PEACE.V, 'nodes')).filter(([, k]) => k.own && ['tree', 'rock', 'bush', 'reeds'].includes(k.kind)).map(([id]) => id), s = { ticks: [], calls: {}, burnt: [], turned: {}, own: 0, strangers: 0 };
       for (let k = 0; k < PEACE.blocks; k++) {
         const t = B.tick(PEACE.V), idle = g.own(PEACE.V, 'units').filter((u) => u.order.type === 'idle').map((u) => u.id);
         for (const i of askers) await B.ask(PEACE.V, 'turn', junk, i);
@@ -453,7 +501,10 @@ export async function fightsProbe(m, x, parts = PARTS) {
         const b = await B.block();
         s.ticks.push(B.tick(PEACE.V) - t);
         for (const i of spammers) for (const [, r] of answers(b, B.pub(i), B.pub(i) + '.spam')) s.calls[r] = (s.calls[r] || 0) + 1;
-        s.burnt.push((b.block.messages || { lost: [] }).lost.filter((r) => r.to === at).length);
+        // burnt: messages to the land lost, applied or waiting after the block, of anybody
+        const l = b.block.messages || { lost: [], refused: [], runs: [] };
+        s.burnt.push(l.lost.filter((r) => r.to === at).length + l.runs.filter((r) => r.to === at).reduce((q, r) => q + r.count, 0) + (await B.a.messages(at)).count);
+        for (const q of l.refused) if (q.to === at) s.turned[q.reason] = (s.turned[q.reason] || 0) + 1;
         if (answers(b, B.pub(B.of(PEACE.V)), at).some(([e, r]) => e === 'turn' && r === 0)) s.own++;
         for (const i of askers) s.strangers += answers(b, B.pub(i), at).length;
       }

@@ -300,6 +300,7 @@ version of row 9a keeps the prices of version 4 for what version 4 can do (F7).
 - Row 9b2: settled (the same section, its entry "Row 9b2").
 - Row 9c: settled (the same section, its entry "Row 9c").
 - Row 9d: settled (the same section, its entry "Row 9d").
+- Row 9d2: settled (the same section, its entry "Row 9d2").
 - Row 9e (another's ground): an item taken from another land's node, and that no message lost or late makes or loses it; the ground of nobody (the crater, lands not
   claimed, the wild between lands) and who keeps its nodes: a rule under its own name has no owner, so a player's turn may not need its answer in the same block.
   A node of `amount` 0 whose `regrow` is not after the land's `t` is full.
@@ -391,6 +392,7 @@ delivery chain-era-v4), and is usable alone.
 | 9b2 | **One rule, a copy for each player** (built: delivery chain-copies): chain version 7. A rule of all that declares it has a copy for each participant, each with its own keys, links, queue and budget; its text changed by a vote of all alone, in every copy at one block; the participant its owner for budgets, queues and `unlink`; a turn asked by an order, by its owner or by a partner | Two copies of one text never write each other's keys; strangers' refused orders take no turn from a copy's owner (chain version 6: 4 of 12); its owner cannot change its text; a vote changes every copy at the same block on every node, links standing; the groups run apart and in one run give one World with copies among them |
 | 9c | **A land as a program** (built: delivery chain-lands): the state and rules of row 9 cut again by program, for what happens inside one land: a rule with a copy for each player (row 9b2) that holds its units, ground, buildings and goods; its ten ticks a block in one run, asked by its player's order; orders, crafts and weapons | The recorded situations in which no land touches another (`start`, `gather`, `craft`, `hunger`, 24 lands each, and the lands of `long`), equal to `sim/`; the fuel of a turn of a full land inside a program's budget, beside row 9's; a stranger's order changes nothing and takes no turn |
 | 9d | **Lands that meet: fights and raids** (built: delivery chain-fights), by message (decided, "A fight between two lands goes by message"): units on another's ground, blows and shots at units and buildings, retaliation, traps, what is seized and what the dead drop, the truce, an enemy who asks for the turn | The seven recorded situations in which lands fight, against `sim/`, later by the blocks the model says and each difference stated by its test; no good made or lost whatever message is refused, late or lost; an attack that gives an enemy nothing of the land's budget and no way out by standing still; the fuel of a block of 24 lands beside row 9's |
+| 9d2 | **An inbox that says who may write to it** (built: delivery chain-inbox): chain version 8, the language as it is. A program names the programs whose messages it takes; the chain refuses the rest before they take a place or fuel of its. A land takes those of lands alone | A flood of many owners' messages to a land changes no block of a fight, and strangers' long values none of a land at peace; a copy of a participant without a land can send nothing; the recorded heads of chain versions 1 to 7 and every vector as they were; then `chain-fights` passes |
 | 9e | **Another's ground** (not built): what is gathered from another land's nodes and on the ground of nobody (the crater, lands not claimed, the wild), by message | Made situations beside `sim/` (no recorded one has it), later by the blocks the model says; no good made or lost whatever message is refused, late or lost; two lands at the last item of a node: one gets it |
 | 10 | **Needs and timers computed when read** (not built); a walker's track in its record | Needs equal to the game's at every tick checked, in Node and Chromium; the track within 0.0045 of a unit |
 | 11 | **Building, the keeper of goods and the market as programs** (not built; the third part of row 7), the market and the keeper written to by message (until 2026-12-22: the market on the common chain) | Their recorded games against `sim/`, a trade later by the blocks the model says; no good made or lost (the checker's toy as a test) |
@@ -429,6 +431,9 @@ in `long` those of 3 do, and touch nothing of another; the other seven have figh
 Row 9d was cut in two, 9d and 9e, on 2026-12-23, before it was started, for the same two reasons: in the seven situations with fights no unit
 takes anything from a node of another's ground (measured), so fights have the game's recordings to be compared with and another's ground needs
 situations of its own; and both rest on one way of handing goods from one land to another, which 9d builds first, for what is seized.
+
+Row 9d2 was added the same day by the maintainer, when row 9d was built and one hole in it was found to close only in the chain: whoever makes many keys fills
+a land's inbox and shields it from every blow (the entry "Row 9d" below). It comes before row 9e, which uses the same messages.
 
 ## Open, to settle inside the delivery named
 
@@ -492,6 +497,10 @@ situations of its own; and both rest on one way of handing goods from one land t
   three players who know each other); to settle before the World opens to strangers. **Urgent**
   since the World in regions (2026-12-17): with juries of runs, many keys also buy seats on one's
   own jury; it must be settled before row 14.
+  Many keys fill the blocks too (measured on 2026-12-23): of 401 orders a block from as many keys, 400 of them a call that sends one message (50,000 fuel), 313 fit in the 16,000,000 of a block's
+  orders and 262 waited after three blocks, first in, first out, everybody's among them. Row 9d2 does not touch this.
+  Nor what the block sets aside for messages (measured the same day): N programs that write to themselves, 240,000 fuel a message, hold every land's messages back to once in about N / 16 blocks, as long as they have some waiting. With 600 a land hears every 37 blocks, and a settler
+  that dies in block 1 dies in block 34. **One key is enough**, with many programs, so a price for a key alone does not close it (`BACKLOG.md`, "A block's fuel for messages"; `game/README.md`, "What programs can still do"). Chain versions 5 to 7 have it too.
 - Delivery 6, first half ($FABER), settled (`NOTES.md`, "Blockchain: $FABER"; `blockchain/LANGUAGE.md`, "$FABER";
   `src/faber.js`): **which chains**: one of version 2 whose genesis lists the seed `FABER` (`chain.faber`, in `src/`);
   any other runs exactly as before (no recorded head and no vector changed). The genesis granted free $FABER in
@@ -696,14 +705,25 @@ situations of its own; and both rest on one way of handing goods from one land t
   **Goods**: the giver writes what it granted under the height of the block, the taker takes each height once; one way for what is seized, for heaps, and for row 9e.
   **A land that stands still** is hurt, broken and robbed by the messages alone. **An enemy's turn**: one a block, 105,000 fuel, only where the last block shows a fight; the owner's own of that block comes on top.
   **The truce**: 120 blocks without a turn of its participant (`lands-numbers.js`, made from `sim/`). Only an attacker is fooled by one that begins while its blow is on its way; no goods are.
-  **The budget under attack**: 24,000 fuel a message and five places a block in a land's inbox, for all who send: with strangers' 125,000 of orders, 254,500 are always left, more than any land needs to go on. A turn that ended for want of fuel makes the next of its owner's
-  ask for 244,000. What finds no place is refused and said again for 10 blocks, so a siege by more than five lands lands later, and strangers' programs can delay it.
-  **Not met yet: "no way out by standing still"**, against someone who makes many keys. The places are drawn by owner and a key costs nothing: with 300 other owners' programs sending one value a block, a settler that dies in the block after the first blow was not hurt once in 118 blocks, all but the truce (`game/README.md`,
-  "What an owner gains by standing still"; BACKLOG.md). With 64 places it died by block 5, but then long values of strangers nearly stop the land. Both close only in the chain: an inbox that says who may write to it. On a chain, 23 lands of 12 on one, its inbox filled by programs' long values and strangers' orders with it: 76 ticks
-  in 16 blocks, no block without one; a land of 12 at peace under three such programs and three such strangers: 291 ticks of 300.
+  **The budget under attack**: 24,000 fuel a message and five places a block in a land's inbox: with strangers' 125,000 of orders, 254,500 are always left, more than any land needs to go on. A turn that ended for want of fuel makes the next of its owner's
+  ask for 244,000. What finds no place is refused and said again for 10 blocks, so a siege by more than five lands lands later.
+  **"No way out by standing still", against someone who floods the land's inbox**: met by row 9d2 (its entry below), on chain version 8. **Not met against someone who fills the block's fuel for messages**, for which one key with many programs is enough: every blow waits, up to 37 blocks measured (Open, "Delivery 6"). As built the inbox took anyone's messages: the places are drawn by owner and a key costs nothing, so with 300 other owners' programs sending one value a block a settler that dies in the block
+  after the first blow was not hurt once in 118. On a chain, 23 lands of 12 on one, programs' long values and strangers' orders with it: 76 ticks in 16 blocks, no block without one; a land of 12 at peace under three such programs and three such strangers: 291 ticks of 300.
   **What it costs**: 24 lands of 3 all at war, 1,538,476 fuel a block (worst 2,357,603) beside row 9's 4,802,017 (9,192,824). At work, 24 lands of 10: 2,842,897, 2 % more than row 9c. Two full lands fighting do 3 to 5 of their ten ticks a block.
   **What differs from the game**: a blow lands a block later and two units may kill each other; ways of several legs; who strikes first where many meet (in three of the seven situations a unit dies in another's place, or lives). Each is stated by its test.
   **Refused here, for row 9e**: a node of another's ground.
+- Row 9d2 (delivery chain-inbox: an inbox that says who may write to it), settled (`NOTES.md`, "Blockchain: an inbox that says who may write to it"; `CHAIN.md`, "inbox"; `src/declare.js`, `src/messages.js`): **chain version 8**, Era version 6 with its prices and limits; versions 1 to 7,
+  every recorded head and every vector as they were.
+  **What it says**: `from`, 1 to 16 items, absent for anyone's; an item is a program's full name, or a name's beginning up to a dot and `*`. `{self}` is the program itself; `{owner}` stands for a key, in a program of mine or a rule with copies. Anything else, an empty list and an item said twice: 361. Kept in the order of code
+  units; part of the id; a version said to behave the same has the same list (353). A judge and a voter see it, and a line of the chain's own words says what such a name lets in.
+  **When it is checked**: at the end of the block, by the list then in force and the name the chain stamps, before places are given: who is not named is refused (**382**), takes no place, no turn among its owner's programs and no part in the draw, and costs the receiver nothing. A full inbox that names its
+  senders draws its places from the block's `draw`, not from the state's digest, which a stranger's order moves: so nothing a stranger sends it changes who finds a place.
+  **What the sender pays**: the send alone (1,200, its name and its value), when the list the last block left does not name it; also when the list changes in that very block. Enough, at the factor 10: 2.7 times the ordinary time a unit with lists as long as they may be.
+  **What waits when a new version's list no longer names its sender** is lost (382) at its turn, with no run: an inbox never hands its entry what it does not name.
+  **What `chain.<rule>.*` lets in**: every participant has a copy of every rule with copies, for nothing, so as many senders as keys. What protects a land is the text of `chain.land`, which sends nothing from a copy whose participant has no land (tested, every entry).
+  **The lands**: `LAND_INBOX` takes `chain.land.*`; five places stay, since six could leave a land less than its floor. A flood of 300 owners' messages to it, or strangers' long values, changes no key of a land in a fight or at peace; what programs send to themselves can still delay it (Open, "Delivery 6"). Allies that have a land are heard: four delay nothing; all 22, a kill of block 8 to
+  blocks 8 to 22.
+  **A rule for links** has the same hole when it is dear to decide, and no list: measured and filed, not built (BACKLOG.md).
 - Delivery chain-upgrades (improving what exists: "A new version" above; `docs/DESIGN.md`, "Improving what exists"), settled
   (`NOTES.md`, "Blockchain: improving what exists"; `blockchain/CHAIN.md`, "IMPROVING WHAT EXISTS"; `src/upgrade.js`), on a chain with
   $FABER only (every other chain, and the recorded heads of deliveries 3 to 5 and the vectors, unchanged). **What the World has

@@ -4,7 +4,7 @@
 import { stable } from './check.mjs';
 import { PARTS, TURN, DAY_BLOCKS, SILENT, ATTACK, FUEL, VOTE } from './chain-lands-probe.mjs';
 
-const VERSION = 7, LANDS = 24, SETTLERS = 3;
+const VERSION = 8, LANDS = 24, SETTLERS = 3;
 const BUDGETS = [500000, 1500000, 24000000];  // a program's, a group's, a block's (20,000,000 and the messages'): the chain's defaults, written here so that a change is seen
 const MIN_CHECKS = 89;                        // the recorded scenario's own checks: it must not silently lose some
 const FAILED = 214, WRITES_OTHERS = 359;      // the reasons, as the contract gives them

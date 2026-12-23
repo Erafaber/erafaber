@@ -32,8 +32,9 @@ export async function copiesSummary(crypto) {
   return { height: r.head.height, hash: r.head.hash, state: r.head.state, heads: hash(r.heads.join('\n')), checks: r.checks.length, failed: r.checks.filter((c) => !c.ok).map((c) => c.what) };
 }
 
-export async function copiesScenario(crypto) {
-  const B = await copyBench(crypto, { people: 6 });
+/** opts: copyBench's; { chain: 8 } plays it on a chain of version 8. */
+export async function copiesScenario(crypto, opts = {}) {
+  const B = await copyBench(crypto, { people: 6, ...opts });
   const a = B.a, l = (i) => B.land(i), post = B.name(4, 'post'), snapshots = [a.snapshotText()];
   const next = async () => { const b = await B.block(); snapshots.push(a.snapshotText()); return b; };
   const some = (i) => { const x = B.at(i); return x === null ? null : [x.at, x.turns, x.wood]; };

@@ -57,7 +57,8 @@ the World as it is:
   computed by programs and their groups, not by regions of one land (`docs/DESIGN.md`, "The World in
   groups of programs"). It adds rows 9a to 9e: programs that meet by reading and by message (done), live
   links and groups (done), a copy of a rule for each player (row 9b2, done), a land as a program (done),
-  lands that fight and raid by message, another's ground and the ground of nobody, in this order and before the needs. The game has not moved.
+  lands that fight and raid by message (built; what is open: `BACKLOG.md`), an inbox that says who
+  may write to it (row 9d2, done), another's ground and the ground of nobody, in this order and before the needs. The game has not moved.
 - **3h. Knowledge and the interface.** The right to make a thing: teaching, studying a specimen,
   reinventing. Interface programs, apart from the player's key.
 

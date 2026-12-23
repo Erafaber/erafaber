@@ -144,7 +144,7 @@ export const CHAIN_REASON = Object.freeze({
   // programs that meet by reading and by message (declare.js, messages.js; chain version 5)
   writesOthers: 359, // a declared write reach that is not under the program's own name ({self}/)
   entryReach: 360, // the reach of an entry: no such entry, or not inside the program's
-  badInbox: 361, // an inbox: no such entry, one that only reads, or a number outside the chain's bounds
+  badInbox: 361, // an inbox: no such entry, one that only reads, a number outside the chain's bounds, or a list of senders that is not valid
   differsMessages: 362, // a case of a same-behaviour proposal sends other messages
   noInbox: 363, // a message to a program that takes none, or that is not there
   pastSender: 364, // a message past what its receiver takes from one sender a block
@@ -167,6 +167,8 @@ export const CHAIN_REASON = Object.freeze({
   nothingToClose: 380, // an unlink of a program neither linked nor asked
   // rules of which each participant has a copy (chain version 7)
   copiesDiffer: 381, // a new version of a rule that would give it copies, or take them away
+  // an inbox that says who may write to it (chain version 8)
+  notNamed: 382, // a message of a program its receiver's inbox does not name (refused; or lost, when a new version's does not)
 });
 /** The prefix of the chain's own keys (the registry, the sequence numbers): no program reaches them. */
 export const HIDDEN = '~';
@@ -231,7 +233,7 @@ export const CHAIN_REASON_TEXT = Object.freeze({
   358: 'fewer than two eligible validators besides the author: a new version marked same or view needs a jury',
   359: 'a program writes only its own keys: every pattern of its write reach begins with {self}/',
   360: 'the reach of an entry names an entry of the program and lies inside the program\'s',
-  361: 'an inbox is an entry that may write, and its fuel, queue and sender within the chain\'s bounds',
+  361: 'an inbox is an entry that may write, its fuel, queue and sender within the chain\'s bounds, and its from, if any, names of programs, each once',
   362: 'same behaviour: a case sends other messages on the new version',
   363: 'the program a message was sent to takes no messages, or is not there',
   364: 'the message is past what its receiver takes from one sender a block',
@@ -252,6 +254,7 @@ export const CHAIN_REASON_TEXT = Object.freeze({
   379: 'the link was closed: no writing call along it for too many blocks',
   380: 'there is no link and no ask with that program to close',
   381: 'a new version of a rule has copies exactly when the version in force does: a rule with copies is a new name',
+  382: 'the program the message was sent to takes none from its sender: its inbox does not name it',
 });
 
 export const KEY = Object.freeze({
@@ -302,6 +305,21 @@ export function parseName(full, copies = false) {
 }
 
 /**
+ * Is `item` what the `from` of an inbox may hold (declare.js; chain version 8): the full name a program sends under, or the
+ * beginning of such names, up to a dot, and *? owned: the program that declares it has a participant for owner, so {owner} may
+ * stand where a key does. Whether the program named is there is not asked: it may come later.
+ */
+export function sendersNamed(item, owned) {
+  if (item === '{self}') return true;
+  const star = item.endsWith('.*'), parts = (star ? item.slice(0, -2) : item).split('.'), [first, a, b] = parts, n = parts.length + (star ? 1 : 0);
+  const key = (x) => isParticipant(x) || (owned && x === '{owner}'), last = (x) => (star ? x === undefined : isLocalName(x));
+  if (first === SEED_OWNER) return n === 2 ? last(a) : n === 3 && isLocalName(a) && (star || key(b));
+  if (first === THING_OWNER) return n === 2 && last(a);
+  if (first === 'home') return (star && n === 2) || (n === 3 && key(a) && last(b));
+  return n === 2 && key(first) && last(a);
+}
+
+/**
  * The id of a program: SHA-256 of the canonical text of its language version, its declared reach and its source; and,
  * when it has them, the reach of its entries, its inbox, its rule for links and that it has copies (declare.js: {entries,
  * inbox, links, copies}).
@@ -339,9 +357,9 @@ export function namesHidden(reach) {
  */
 /**
  * (Era version 5: and `entries` and `inbox`, version 6 `links` too, declare.js; each writes only its own keys. copies: a
- * chain of version 7 on, where a seed may say copies: true.)
+ * chain of version 7 on, where a seed may say copies: true. senders: one of version 8 on, where an inbox may say `from`.)
  */
-export function seedsShape(seeds, eras = ERAS, copies = false) {
+export function seedsShape(seeds, eras = ERAS, copies = false, senders = false) {
   if (!Array.isArray(seeds)) return 'the seed programs are a list';
   const names = new Set(), ids = new Set(), beside = [...besideFields(eras[eras.length - 1]), ...(copies ? ['copies'] : [])];
   for (const s of seeds) {
@@ -358,12 +376,12 @@ export function seedsShape(seeds, eras = ERAS, copies = false) {
     if (!c.ok) return 'the seed program ' + s.name + ' does not compile';
     let more = {};
     if (v5) {
-      const why = declareShape(s);
+      const why = declareShape(s, senders);
       if (why) return 'the seed program ' + s.name + ': ' + why;
       more = entriesAndInbox(s, d.reach, c.program, DECLARE_CODES);
       if (more.reason !== undefined) return 'the seed program ' + s.name + ': ' + more.text;
       const { era, name, reach, source, ...rest } = s;
-      if (canon(rest) !== canon(declaredData(more))) return 'the seed program ' + s.name + ': the reach of its entries is canonical {read, write}';
+      if (canon(rest) !== canon(declaredData(more))) return 'the seed program ' + s.name + ': the reach of its entries is canonical {read, write}' + (senders ? ', the from of its inbox in order' : '');
     }
     const id = programId(s.era, d.reach, s.source, more);
     if (ids.has(id)) return 'the seed program ' + s.name + ' has the id of another seed (the same source and reach)';
@@ -378,7 +396,7 @@ export function seed(name, source, reach, era = 2, more = {}) {
   if (!d.ok) throw new Error('the reach of the seed program ' + name + ': ' + d.text);
   const s = { era, name, reach: Object.freeze({ read: d.reach.read, write: d.reach.write }), source };
   if (more.entries || more.inbox || more.links || more.copies) {
-    const why = declareShape(more), c = compile(source, era);
+    const why = declareShape(more, true), c = compile(source, era);
     const x = why ? { text: why } : c.ok ? entriesAndInbox(more, d.reach, c.program, DECLARE_CODES) : { text: c.text };
     if (x.text !== undefined) throw new Error('the seed program ' + name + ': ' + x.text);
     Object.assign(s, declaredData(x));
@@ -386,7 +404,7 @@ export function seed(name, source, reach, era = 2, more = {}) {
   return Object.freeze(s);
 }
 /** The chain's reasons for the declarations beside the reach (declare.js entriesAndInbox). */
-export const DECLARE_CODES = Object.freeze({ entries: CHAIN_REASON.entryReach, inbox: CHAIN_REASON.badInbox, links: CHAIN_REASON.badLinks, slots: CHAIN_REASON.badSlots });
+export const DECLARE_CODES = Object.freeze({ entries: CHAIN_REASON.entryReach, inbox: CHAIN_REASON.badInbox, links: CHAIN_REASON.badLinks, slots: CHAIN_REASON.badSlots, names: sendersNamed });
 
 /** What a program declares beside its reach, as a reader sees it: {entries?, inbox?, links?, copies?} of a record of the registry or of a seed. */
 export const besideOf = (rec) => { const x = {}; for (const k of ['entries', 'inbox', 'links', 'copies']) if (rec[k] !== undefined) x[k] = rec[k]; return x; };

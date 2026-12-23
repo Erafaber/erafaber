@@ -1,5 +1,5 @@
 // (chain-fights) Lands that fight and raid by message (delivery "chain-fights", blockchain/CONTRACT.md row 9d:
-// blockchain/game/land.era and world.era on chain version 7). What is run is in lib/chain-fights-probe.mjs (its header lists the
+// blockchain/game/land.era and world.era; on chain version 8 since row 9d2, a land hearing lands alone). What is run is in lib/chain-fights-probe.mjs (its header lists the
 // parts), the same code in Node (threads) and in workers of Chromium, which share the parts alike; its inputs are built in Node from the
 // real game (lib/chain-fights-input.mjs) and no code of the game goes to the browser; what is asked, with its thresholds, is in
 // lib/chain-fights-checks.mjs:
@@ -8,8 +8,10 @@
 //   - all goods of all lands at every step, with messages refused, lost and late on purpose; every blow applied once at most;
 //   - a land whose participant stops asking for turns is hurt and raided as one that goes on, until the 120th block and not after;
 //   - an enemy in the fight may ask for a land's turn, a stranger and a land that is not there may not, and the participant keeps every turn;
-//   - forged blows, seizures and grants of programs change nothing;
-//   - the worst attack at once leaves the largest land two ticks a block and its participant's turn; one at peace, under few programs and strangers, 93 % of its ticks;
+//   - forged blows, seizures and grants of programs are refused by the chain, and change nothing where an inbox lets them in;
+//   - a fight under a flood of 62 owners' programs is, block by block, the fight without it; when the lands' inbox names nobody it is not (control);
+//   - the worst attack at once leaves the largest land two ticks a block and its participant's turn, its inbox's places all to lands; one at peace, under few
+//     programs and strangers, 95 % of its ticks, no message of theirs reaching it;
 //   - a vote changes the lands' text with blows and goods on their way;
 //   - no key of a land is written by a run that is not its own copy's;
 //   - row 9's programs and fixtures, every vector file and every recorded head but lands-head.json are those of the commit before the delivery.
@@ -26,7 +28,7 @@ import { fightsInputs } from '../lib/chain-fights-input.mjs';
 import { fightsChecks } from '../lib/chain-fights-checks.mjs';
 
 export const name = 'chain-fights';
-export const description = 'Lands that fight and raid by message (blockchain, row 9d: chain v7): the recorded war of 24 lands; six fights as in the real game; all goods at every step with messages refused, lost and late; a land that stands still hurt and raided until the truce of the 120th block; an enemy\'s turn; forged messages; the worst attack on the largest land; a vote with blows on their way; no key of a land written but by its own copy; the same in Node and Chromium';
+export const description = 'Lands that fight and raid by message (blockchain, row 9d: chain v8): the recorded war of 24 lands; six fights as in the real game; all goods at every step with messages refused, lost and late; a land that stands still hurt and raided until the truce of the 120th block; an enemy\'s turn; forged messages; a fight under a flood of 62 owners\' programs the same block by block; the worst attack on the largest land; a vote with blows on their way; no key of a land written but by its own copy; the same in Node and Chromium';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
@@ -38,7 +40,7 @@ const BEFORE = '6057a62';     // the commit before the delivery: what it recorde
 const KEPT = /^blockchain\/(test\/(vectors\/.+|game\/.+|[a-z0-9-]+-head\.json)|game\/(game|move)\.era)$/;
 const MOVED = 'blockchain/test/lands-head.json';   // the one record the delivery may make again: the lands' text is in it
 const MIN_KEPT = 35;          // as chain-lands counts them at the commit before it
-const SHARES = [['recorded'], ['beside'], ['siege'], ['still', 'goods', 'asks', 'forged', 'vote']]; // the parts each worker runs
+const SHARES = [['recorded', 'flood'], ['beside'], ['siege'], ['still', 'goods', 'asks', 'forged', 'vote']]; // the parts each worker runs
 
 /** Serves blockchain/src, blockchain/test and three modules of blockchain/game read-only, the probe, the worker and an empty page; `refused`: what else was asked for. */
 async function staticServer() {

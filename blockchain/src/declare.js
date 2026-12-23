@@ -24,6 +24,18 @@
 //            the writing entry that decides an ask; fuel: what deciding one may use at most, the call included, which the
 //            asker pays (376)
 //
+// Chain version 8 (row 9d2):
+//   inbox    may say `from` too: the programs whose messages it takes, 1 to SENDERS.from names (absent: anyone's). An item is
+//            the full name of a program ("thing.market", "<key>.box", "chain.land", "chain.land.<key>", "home.<key>.<name>" of
+//            a thing home only), or a name's beginning, up to a dot, and *: "chain.*", "chain.land.*" (every copy of the rule
+//            land and nothing else: a rule's name has no dot), "thing.*", "home.*", "home.<key>.*", "<key>.*". {self} is the
+//            program itself; {owner}, in the place of a key, the participant who owns it: of a program of mine and of a
+//            rule with copies only (under its own name such a rule has no owner, and the item names nobody). Anything else
+//            is refused, an empty list and an item said twice too (361); the canonical order is that of code units. The
+//            chain refuses who is not named (382) at the end of the block, before it gives places (messages.js admit).
+//            EVERY PARTICIPANT HAS A COPY OF EVERY RULE WITH COPIES, for nothing: "chain.land.*" lets in as many senders as
+//            there are keys, and what keeps them out is the text of chain.land, which sends nothing from a copy without a land
+//
 // Chain version 7 (row 9b2), a rule of all or a seed only:
 //   copies   true, or absent: each participant has a copy of the rule, "chain.<rule>.<participant>" (registry.js). It is
 //            part of the id, as the rest here is: what the vote approves, and what a judge is shown
@@ -31,7 +43,7 @@
 import { declareReach, REASON_V2 } from './box.js';
 import { isRecord, hasFields, sortStrings } from './canon.js';
 import { notWithin, slotsOf } from './reach.js';
-import { MESSAGES, LINKS, LIMITS_V6 } from './limits.js';
+import { MESSAGES, SENDERS, LINKS, LIMITS_V6 } from './limits.js';
 
 /** What begins every pattern a program of chain version 5 writes. */
 export const SELF = '{self}/';
@@ -42,10 +54,15 @@ const whole = (x, lo, hi) => typeof x === 'number' && x % 1 === 0 && x >= lo && 
 /** The names of what any program may declare beside its reach on a chain of `version` (5 or later); `copies` is a rule's and a seed's alone. */
 export const besideFields = (version) => (version >= 6 ? ['entries', 'inbox', 'links'] : ['entries', 'inbox']);
 
-/** The shape of the fields `entries`, `inbox`, `links` and `copies` of an order or a seed: '' or why not (their meaning: entriesAndInbox). */
-export function declareShape(o) {
+/** The shape of the fields `entries`, `inbox`, `links` and `copies` of an order or a seed: '' or why not (their meaning: entriesAndInbox). senders: a chain of version 8 on, where an inbox may say `from`. */
+export function declareShape(o, senders = false) {
   if (o.entries !== undefined && (!isRecord(o.entries) || Object.keys(o.entries).length === 0 || !Object.keys(o.entries).every((k) => isReach(o.entries[k])))) return 'entries is a record {entry: {read: [...], write: [...]}} of one entry or more, or absent';
-  if (o.inbox !== undefined && (!hasFields(o.inbox, ['entry', 'fuel', 'queue', 'sender']) || typeof o.inbox.entry !== 'string' || ![o.inbox.fuel, o.inbox.queue, o.inbox.sender].every((n) => typeof n === 'number'))) return 'inbox is {entry, fuel, queue, sender}: the name of an entry and three whole numbers';
+  if (senders && o.inbox !== undefined && isRecord(o.inbox) && o.inbox.from !== undefined) {
+    if (!isList(o.inbox.from)) return 'the from of an inbox is a list of names of programs';
+    const { from, ...inbox } = o.inbox;
+    return declareShape({ ...o, inbox }, senders);
+  }
+  if (o.inbox !== undefined && (!hasFields(o.inbox, ['entry', 'fuel', 'queue', 'sender']) || typeof o.inbox.entry !== 'string' || ![o.inbox.fuel, o.inbox.queue, o.inbox.sender].every((n) => typeof n === 'number'))) return 'inbox is {entry, fuel, queue, sender' + (senders ? ', from?}: the name of an entry, three whole numbers and, if it names its senders, a list of names' : '}: the name of an entry and three whole numbers');
   if (o.links !== undefined && (!hasFields(o.links, ['entry', 'fuel']) || typeof o.links.entry !== 'string' || typeof o.links.fuel !== 'number')) return 'links is {entry, fuel}: the name of the entry that decides an ask, and a whole number';
   if (o.copies !== undefined && o.copies !== true) return 'copies is true, or absent (the rule is one program)';
   return '';
@@ -57,7 +74,7 @@ export const writesOwn = (reach) => reach.write.every((p) => p.startsWith(SELF))
 /**
  * The entries' reach, the inbox and the rule for links of a declaration, canonical: {entries: {entry: Reach} | null,
  * inbox | null, links | null, copies: true | null}, or {reason, text}. o: the order or the seed; reach: the program's own, checked; program:
- * compiled. codes: {entries, inbox, links, slots}, the chain's reasons for each.
+ * compiled. codes: {entries, inbox, links, slots}, the chain's reasons for each, and names(item, owned), registry.js sendersNamed.
  */
 export function entriesAndInbox(o, reach, program, codes) {
   const bad = (reason, text) => ({ reason, text });
@@ -86,7 +103,17 @@ export function entriesAndInbox(o, reach, program, codes) {
     if (!program.entries.includes(entry) || program.views.includes(entry)) return bad(codes.inbox, 'the inbox names an entry of the program that may write');
     if (!whole(fuel, 1, MESSAGES.most) || !whole(queue, 1, MESSAGES.queue) || !whole(sender, 1, MESSAGES.sender)) return bad(codes.inbox, 'an inbox asks 1 to ' + MESSAGES.most + ' fuel a message, a queue of 1 to ' + MESSAGES.queue + ' and 1 to ' + MESSAGES.sender + ' from one sender a block');
     if (slotted(entry)) return bad(codes.inbox, 'the inbox is no slot entry: what it applies is the program\'s own work');
-    inbox = Object.freeze({ entry, fuel, queue, sender });
+    inbox = { entry, fuel, queue, sender };
+    if (o.inbox.from !== undefined) {
+      if (o.inbox.from.length < 1 || o.inbox.from.length > SENDERS.from) return bad(codes.inbox, 'the from of an inbox names 1 to ' + SENDERS.from + ' programs, or is absent (anyone\'s messages)');
+      const from = sortStrings(o.inbox.from), owned = o.size === 'mine' || o.copies === true;
+      for (let i = 0; i < from.length; i++) {
+        if (from[i].length > SENDERS.name || !codes.names(from[i], owned)) return bad(codes.inbox, 'the from of an inbox holds the full name of a program, or its beginning up to a dot and *, and {owner} only where the program has one: not ' + from[i].slice(0, SENDERS.name));
+        if (i > 0 && from[i] === from[i - 1]) return bad(codes.inbox, 'the from of an inbox names ' + from[i] + ' twice');
+      }
+      inbox.from = Object.freeze(from);
+    }
+    Object.freeze(inbox);
   }
   if (six && o.links !== undefined) {
     const { entry, fuel } = o.links;
@@ -101,7 +128,7 @@ export function entriesAndInbox(o, reach, program, codes) {
 export function declaredData({ entries = null, inbox = null, links = null, copies = null } = {}) {
   const out = {};
   if (entries) { out.entries = {}; for (const k of Object.keys(entries)) out.entries[k] = { read: [...entries[k].read], write: [...entries[k].write] }; }
-  if (inbox) out.inbox = { entry: inbox.entry, fuel: inbox.fuel, queue: inbox.queue, sender: inbox.sender };
+  if (inbox) out.inbox = { entry: inbox.entry, ...(inbox.from === undefined ? {} : { from: [...inbox.from] }), fuel: inbox.fuel, queue: inbox.queue, sender: inbox.sender };
   if (links) out.links = { entry: links.entry, fuel: links.fuel };
   if (copies === true) out.copies = true;
   return out;

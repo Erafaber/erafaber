@@ -425,6 +425,7 @@ found while verifying go here too (see CONTRIBUTING.md).
   the last commit, and over 30 s (`synced` 0) in the two that failed. Likely, not traced: E, stopped a moment before, took the one snapshot a node serves in 15 s, and
   E2 is told `busy` by each land it asks in turn (the entry above on several newcomers). Fix: trace the `busy` answers E2 gets in a run that fails; then mend
   how a newcomer waits, or let the step wait out E's 15 s first. Not a longer limit alone.
+  Step 7 (the liar's snapshot) failed the same day in the same way, in the gate of chain-inbox beside other heavy work: the fresh node had asked and got nothing in 45 s (`liarSnaps` 0, `synced` 0, `founded` 0), so four checks fell.
 - **Tests: the dev relay's World-wide new-key ceiling test is flaky under load (`test/real/relay.test.js`
   "the World-wide ceiling on new keys in open rooms ...").** It failed once in a full `npm test` run
   ("keys already seen in the open room are not limited by the new-key ceiling") and passed 5 of 5 alone;
@@ -1261,11 +1262,27 @@ What delivery chain-links mended holds on chain version 6; a version is never ed
 
 ## From the launching session's check of chain-fights (2026-12-23)
 
-- **Serious, keeps `chain-fights` at `passes: false`: a land can be shielded from every blow by many keys** (`blockchain/src/messages.js` `admit`; `blockchain/game/lands.js` `LAND_INBOX`). Five places a block in a land's
-  inbox, drawn by owner; a participant is a key and costs nothing. One land of 3 attacks one settler, M other owners' programs send the land one value a block: M 0, dead in block 1; 20, in blocks 3 to 15; 80, 1 to 26;
-  200, 9 to 47; 300, not hurt in 118 blocks (every message of the attacker refused, 365), and at 120 the truce begins. The flood takes 51,000 fuel a sender, 15,460,000 of the block's 24,000,000 with 300. With 64 places it was dead
-  by block 5, but strangers' long values then burn half of the land's budget. Fix, in the chain (a new chain version): an inbox declares who may write to it (`from`, names as in a reach), and `admit` refuses the rest before it gives places and
-  without a cost to the receiver; `chain.land` takes `chain.land.*` alone. Tried on a copy with that rule: dead in block 1 under the same 300. Then a check in `chain-fights`: a flood of many owners changes no block of a fight.
 - **Tests: `relay` fails when a five-minute mark of the clock falls inside its newcomer step** (`scripts/verify/scenarios/relay.mjs`, "the newcomer searched once"; `client/relay-link.js` `_stampFor`). Seen once, in Firefox, in the gate of
   chain-fights: `solved` 2 instead of 1, the scenario ending at 15:00:03 UTC. The work is made for a window of 300 s (`WORK.WINDOW_S`), and a send in the next one rightly searches again in the background. Two runs that met no mark there passed 147/147.
   Fix: give the page a clock that does not cross a window during the step, or expect one search for each window the step touched.
+
+## From the builder of chain-inbox (2026-12-23)
+
+- **Asks for links have the hole that messages had** (`blockchain/src/links.js` `settleLinks`; `LINKS.asks`): 64 asks wait for one program, the places of the room go by owner in a drawn order, and a program that links with some lets anybody ask. Measured
+  on chain version 8, a friend asking again in every block: a rule that costs little decides all that wait in each block and the friend is linked in the next block even with 200 strangers asking (3,087,762 fuel of orders a block). A rule that uses 17,000 of the 20,000 it may ask decides
+  one ask a block (a group's sixteenth, 31,250): with 64 strangers asking, 1,908,595 fuel of orders a block, the friend was not linked in 37 blocks, its ask refused in 36 of them (372; 371 once one waits). No land links, so no land is hurt. Smallest fix: `from` in `links` too, checked where asks enter, as an
+  inbox's (a new chain version); until then a rule for links should cost little, and say so first to whom it does not know.
+- **SERIOUS. A block's fuel for messages can be filled by programs that write to themselves, and every blow waits** (`blockchain/src/messages.js` `startMeeting`; `messageFuel`, 4,000,000; the same on chain versions 5 to 8). The groups take turns, and a message that may use 240,000 takes a sixteenth of the block: with N such programs always waiting,
+  a land's messages are applied once in about N / 16 blocks. **One key is enough**: 600 programs of one owner, fed about 30 orders a block for 45 blocks, let a land hear in blocks 34 and 71 (1 of 3 settlers alive after 90 blocks; without them all dead in block 11); 600 owners, in blocks 1, 39 and 76; 200 programs, in 11, 23 and 35; 17 orders
+  a block keep it so. More: `blockchain/game/MEASURE.md`, "Programs that write to themselves"; `blockchain/test/lands-inbox.test.js` holds it. A price for a key does not close it alone. Fix, not tried: in `startMeeting`, turns of `messageFuel` by owner (`ownerOf`), as `admit` gives places, against the form of one key (a new
+  behaviour of the chain: a version of its own, or version 8 before it is used); the form of many keys closes with `blockchain/CONTRACT.md`, Open, "Delivery 6" (a price, or a part of the fuel kept for some).
+  **A part kept, tried by the launching session on a copy**: half of `messageFuel` first for groups made of rules of all alone (names of `chain.`), then all the others what is left, the other half at least, then the rules again; each half with its own place to go on from. It closes both forms for a land, since only lands write to lands:
+  under 600 programs of one owner a land hears in the same blocks as with none, and all three settlers are dead in block 11; under 300 owners the settler dies in block 1 (17 without it). 102 of the 103 tests of messages, links, copies, inboxes and lands pass with it, the recorded heads among them; the other is the one that holds this weakness.
+  What it asks: a rule of all whose inbox is dear and open to anyone could fill the rules' half, so voters must refuse one. Until then `chain-fights` ("a land that stands still escapes nothing") is not met against it.
+
+## From the verifiers of chain-inbox (2026-12-23)
+
+- **The guides do not say what `from` does around a change of list** (`blockchain/LANGUAGE.md` MESSAGES, `blockchain/CHAIN.md` "inbox"): a sender must be named both as the last block left the list and at this block's end, so a message sent in the very block that first names its sender is refused (382) though the list in force names it; one named before and
+  dropped in this block is refused too, and had paid the `fuel`. Only NOTES.md says it. Fix: one clause ("a sender must be named as the last block left the list and at this block's end"), cutting other words: both guides are at their bounds.
+- **A wrong `from` gets no text that says what to mend** (`blockchain/CHAIN.md` "inbox"; `blockchain/src/declare.js` `entriesAndInbox`): the receipt is ending 5, reason 361, which also covers a bad entry and bad numbers; the text `declare.js` makes never reaches the author. The guide does not say that an item is named once, and "(none: anyone's)" can be read as an empty
+  list, which is refused. Fix, within the bound: "1 to 16 items, each once; an empty list is refused (leave `from` out for anyone)".

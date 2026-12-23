@@ -1,4 +1,4 @@
-// The lands of 24 participants on a chain of version 7 with the budgets of the chain (blockchain/CONTRACT.md row 9c): the recorded scenario
+// The lands of 24 participants on a chain of version 8 with the budgets of the chain (blockchain/CONTRACT.md row 9c): the recorded scenario
 // (lands-programs.js), whose head is the same in Chromium (game/measure-lands.mjs), and a vote that changes the lands' text while they work.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

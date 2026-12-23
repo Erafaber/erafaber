@@ -1,4 +1,4 @@
-// The lands of blockchain/game on a chain of version 7 (blockchain/CONTRACT.md row 9c), and what the tests of lands share. Plain ES
+// The lands of blockchain/game on a chain of version 8 (blockchain/CONTRACT.md rows 9c, 9d and 9d2), and what the tests of lands share. Plain ES
 // module, the same in Node and in a browser: the World it starts from is given to it (game/situations.mjs reads the game).
 
 import { seed } from '../src/registry.js';
@@ -10,8 +10,10 @@ import { linkBench, LinkBench, rule6 } from './link-programs.js';
 export function settled(pairs) {
   return pairs.filter(([k]) => k !== 'spent' && k !== 'pace').map(([k, v]) => k + ' ' + (k === 'turn' || k === 'given' ? v.replace(/"block":\d+/g, '"block":0') : v)).join('\n');
 }
-/** The two programs as a genesis lists them. */
-export const landSeeds = ({ land, world }) => [seed(LANDS_NAME, land, LAND_REACH, ERA, { copies: true, inbox: LAND_INBOX }), seed(WORLD_NAME, world, WORLD_REACH, ERA)];
+/** The two programs as a genesis lists them. inbox: another than the lands' own, for a test. */
+export const landSeeds = ({ land, world }, inbox = LAND_INBOX) => [seed(LANDS_NAME, land, LAND_REACH, ERA, { copies: true, inbox }), seed(WORLD_NAME, world, WORLD_REACH, ERA)];
+/** The lands' inbox as chain version 7 can say it: whoever sends has a place in it. */
+export const OPEN_INBOX = (({ from, ...rest }) => Object.freeze(rest))(LAND_INBOX);
 /** A vote's proposal of another text for every land. */
 export const newLand = (source) => rule6({ name: LANDS_NAME, source, reach: LAND_REACH, copies: true, inbox: LAND_INBOX });
 
@@ -41,8 +43,9 @@ export class LandsBench extends LinkBench {
   /** A land's own count of ticks. */
   tick(plot) { return this.reader.own(plot, 'turn').t; }
 }
-export async function landsBench(crypto, { texts, input, name = 'erafaber-lands-test', people = 25, seeds = [], ...opts }) {
-  const B = await linkBench(crypto, { name, people, seeds: [...landSeeds(texts), ...seeds], chain: 7, bench: LandsBench, ...opts });
+/** opts: linkBench's; inbox: landSeeds'. */
+export async function landsBench(crypto, { texts, input, name = 'erafaber-lands-test', people = 25, seeds = [], inbox = LAND_INBOX, ...opts }) {
+  const B = await linkBench(crypto, { name, people, seeds: [...landSeeds(texts, inbox), ...seeds], chain: 8, bench: LandsBench, ...opts });
   B.setInput(input);
   return B;
 }
@@ -52,10 +55,10 @@ export async function landsBench(crypto, { texts, input, name = 'erafaber-lands-
  * settlers to a tree, a rock and a bush (given.orders); then every participant asks for its land's turn of ten ticks, a block after another,
  * but the lands of `silent` for some blocks: they stand still and go on. Some orders, crafts and a refused stranger on the way. At the end
  * every land holds, key by key, what the same land run alone in the box holds after as many turns. A node that replays every block and one from a
- * snapshot reach the same head.
+ * snapshot reach the same head. on: landsBench's opts (another version of the chain, another inbox).
  */
-export async function landsScenario(crypto, { texts, given, blocks = 30 }) {
-  const B = await landsBench(crypto, { texts, input: given.setup }), a = B.a, box = new Lands(texts), SILENT = { from: 8, to: 14, lands: [3, 8, 20] };
+export async function landsScenario(crypto, { texts, given, blocks = 30, on = {} }) {
+  const B = await landsBench(crypto, { texts, input: given.setup, ...on }), a = B.a, box = new Lands(texts), SILENT = { from: 8, to: 14, lands: [3, 8, 20] };
   B.check('the box makes the same World', box.setup(given.setup, { ticks: 10 }).ending, 0);
   const made = await B.make(24);
   B.check('the World is made and every land begun', made.flatMap((b) => b.reasons).filter((r) => r !== 0), []);
@@ -100,10 +103,10 @@ async function lateNodes(crypto, B, snapshot, half) {
  * given.orders: [{tick, plot, units, order}], each given in the block of its tick. The participants of the lands `silent` are away for some blocks and a foe
  * asks for their turns instead, where the chain shows a fight. The same lands are run in the box beside it (game/lands.js Lands): the same
  * answers, the same messages applied, the same state of every land. turned: how many of the orders of a block go before which, 0 as they come, or a number
- * that puts the participants in another order each block; count: the nodes; each(bench, box, block): what a test looks at after every block.
+ * that puts the participants in another order each block; count: the nodes; each(bench, box, block): what a test looks at after every block; on: as above.
  */
-export async function warScenario(crypto, { texts, given, blocks = 30, turned = 0, count = 3, each = null, late = true }) {
-  const B = await landsBench(crypto, { texts, input: given.setup, name: 'erafaber-lands-war', count }), a = B.a, box = new Lands(texts), SILENT = { from: 9, to: 15, lands: [1, 7, 18] };
+export async function warScenario(crypto, { texts, given, blocks = 30, turned = 0, count = 3, each = null, late = true, on = {} }) {
+  const B = await landsBench(crypto, { texts, input: given.setup, name: 'erafaber-lands-war', count, ...on }), a = B.a, box = new Lands(texts), SILENT = { from: 9, to: 15, lands: [1, 7, 18] };
   B.check('the box makes the same World', box.setup(given.setup, { ticks: 10 }).ending, 0);
   const made = await B.make(24);
   B.check('the World is made and every land begun', made.flatMap((b) => b.reasons).filter((r) => r !== 0), []);

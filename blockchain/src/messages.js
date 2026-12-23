@@ -8,16 +8,20 @@
 //   sent      by a run that ends ok (an order's, a rule's, a run that applies messages). Its sender, its number (the
 //             sender's messages are numbered 1, 2, ... for ever) and its block are the chain's: nothing of them is in
 //             the value. The run paid for it (prices.js PRICES_V5: send, and applyFuel: twice what applying it may use)
+//             (chain version 8: send alone, to an inbox that did not name the sender as the last block left it)
 //   admitted  at the end of the block (admit), by the inbox the receiver declares then: past its limit a sender or its
 //             queue, or without an inbox, it is refused. When a block sends one receiver more than its queue has room
 //             for, the first of every sender comes before the second of any, and the senders in an order drawn anew each
 //             block (rankOf): no order of the block's orders, no sender with many messages and no name chosen to sort
-//             first decides who finds room
+//             first decides who finds room. Chain version 8: whom the inbox does not name (declare.js `from`) is refused
+//             first (382): it has no place, no turn among its owner's and no part in the draw, which for an inbox that names its
+//             senders comes from the block's draw and not from the state, so that nothing a stranger does moves it
 //   waiting   in the chain's state, under the state digest and in a snapshot
 //   applied   at the start of a later block, before the rules that run by themselves and the orders (applyWaiting), in
 //             the order (block sent, sender, number): that of their keys, where a sender's name is followed by "/", so
 //             thing.a-b comes before thing.a
-//   lost      its applying did not end ok, or its receiver takes none any more: nothing it did is kept
+//   lost      its applying did not end ok, or its receiver takes none any more, or none of its sender's (a new version with
+//             another list, 382: an inbox never hands its entry what it does not name): nothing it did is kept
 //
 // THE RUNS. The messages of one receiver are applied in runs of at most MESSAGES.run messages and MESSAGES.chars
 // characters of records (box.js deliver). A run that does not end ok has changed nothing: its messages are applied
@@ -51,6 +55,7 @@ import { MESSAGES, MESSAGES_V6, LINKS, GROUPS } from './limits.js';
 import { PRICES_V5, applyFuel } from './prices.js';
 import { CHAIN_REASON as R, HIDDEN, THING_OWNER, fullName } from './registry.js';
 import { ownerOf } from './groups.js';
+import { takes } from './reach.js';
 import { LKEY, linkState, asksFor, askOut, answerOf, settleLinks, linksRecord } from './links.js';
 
 const pad = (n, width) => { let s = '' + n; while (s.length < width) s = '0' + s; return s; };
@@ -132,9 +137,10 @@ export function collect(from, r) {
 }
 
 /**
- * The order in which senders find room in the queue of `to`, from the digest of the state as the block's orders and rules
- * left it: the same whatever the order of those orders, and not known to a sender when it signs one, so that neither a
- * name made to sort first nor a choice among many programs of one owner takes a place for sure.
+ * The order in which senders find room in the queue of `to`, from `drawn`: the digest of the state as the block's orders and
+ * rules left it, or, for an inbox that names its senders, the block's draw (its author's signature of its height). Either is
+ * the same whatever the order of those orders, and not known to a sender when it signs one, so that neither a name made to
+ * sort first nor a choice among many programs of one owner takes a place for sure.
  */
 function rankOf(drawn, to) {
   const ranks = new Map();
@@ -149,16 +155,32 @@ function rankOf(drawn, to) {
  * The end of block h: the messages its runs sent, `outbox`, enter their receivers' queues or are refused. Applies its
  * writes; gives the refused: [{from, number, reason, to}] by sender and number. Chain version 6 (`six`): the turns of a
  * queue without room for all are of owners, not of programs (one owner's hundred programs take one turn, not a hundred),
- * and what is forgotten is settle's to say (forget).
+ * and what is forgotten is settle's to say (forget). Chain version 8: whom an inbox does not name is out before turns and
+ * places are given; seed(): the block's draw (node.js), asked only when an inbox that names its senders overflows.
  */
-export function admit(state, registry, h, outbox, six = false) {
+export function admit(state, registry, h, outbox, six = false, seed = null) {
   if (outbox.length === 0) return [];
-  const boxes = new Map(), refused = [], writes = [], ownerIn = (from) => (six ? ownerOf(from) || from : from);
+  const boxes = new Map(), refused = [], writes = [], inboxes = new Map(), named = new Map(), ownerIn = (from) => (six ? ownerOf(from) || from : from);
+  const inboxOf = (to) => {
+    let x = inboxes.get(to);
+    if (x === undefined) { const f = registry.find(to, null, 0, null, true); x = f.reason === undefined ? f.inbox : null; inboxes.set(to, x); }
+    return x;
+  };
+  const refuse = (m, reason) => {
+    refused.push({ from: m.from, number: m.number, reason, to: m.to });
+    writes.push([MKEY.out(m.from, m.number), canon({ reason, state: 'refused' })]);
+  };
+  // a message that brought nothing for its applying: when it was sent its receiver took none, or none of its sender's
+  const unpaid = (m) => { const f = registry.last.find(m.to, null, 0, null, true); return f.reason === undefined && f.inbox !== null ? R.notNamed : R.noInbox; };
   // the place of each among its sender's messages of the block to its receiver
   const list = [...outbox].sort((a, b) => byText(a.from, b.from) || a.number - b.number), place = new Map();
   for (const m of list) {
-    const k = m.from + '/' + m.to, n = (place.get(k) || 0) + 1;
+    const k = m.from + '/' + m.to, n = (place.get(k) || 0) + 1, inbox = inboxOf(m.to);
     place.set(k, n);
+    if (inbox !== null && inbox.from !== undefined) {
+      if (n === 1) named.set(k, takes(inbox.from, m.to, m.from));
+      if (!named.get(k)) { refuse(m, R.notNamed); continue; }
+    }
     if (!boxes.has(m.to)) boxes.set(m.to, []);
     let turn = n;
     if (six) { const o = ownerIn(m.from) + '//' + m.to; turn = (place.get(o) || 0) + 1; place.set(o, turn); }
@@ -170,21 +192,17 @@ export function admit(state, registry, h, outbox, six = false) {
   }
   let drawn = null; // asked only when a queue overflows, and before anything is written here
   for (const to of [...boxes.keys()].sort(byText)) {
-    const f = registry.find(to, null, 0, null, true), inbox = f.reason === undefined ? f.inbox : null;
-    const was = num(state, MKEY.queue(to)), asking = boxes.get(to);
+    const inbox = inboxOf(to), was = num(state, MKEY.queue(to)), asking = boxes.get(to);
     if (inbox !== null && was + asking.length > inbox.queue) {
-      if (drawn === null) drawn = state.digest();
-      const rank = rankOf(drawn, to);
+      const own = seed !== null && inbox.from !== undefined;
+      if (!own && drawn === null) drawn = state.digest();
+      const rank = rankOf(own ? seed() : drawn, to);
       asking.sort((a, b) => a.turn - b.turn || byText(rank(ownerIn(a.m.from)), rank(ownerIn(b.m.from))) || byText(a.m.from, b.m.from));
     }
     let count = was;
     for (const { m, n } of asking) {
-      const reason = inbox === null || m.fuel === 0 ? R.noInbox : n > inbox.sender ? R.pastSender : count >= inbox.queue ? R.queueFull : 0;
-      if (reason !== 0) {
-        refused.push({ from: m.from, number: m.number, reason, to });
-        writes.push([MKEY.out(m.from, m.number), canon({ reason, state: 'refused' })]);
-        continue;
-      }
+      const reason = inbox === null ? R.noInbox : m.fuel === 0 ? unpaid(m) : n > inbox.sender ? R.pastSender : count >= inbox.queue ? R.queueFull : 0;
+      if (reason !== 0) { refuse(m, reason); continue; }
       count++;
       writes.push([MKEY.message(to, h, m.from, m.number, m.fuel), canon({ carry: m.carry, payer: m.payer, value: m.value })], [MKEY.out(m.from, m.number), WAITING]);
     }
@@ -333,28 +351,29 @@ export function startMeeting(state, registry, params, h, meter) {
       writes.push([x.key, null], [MKEY.out(x.m.from, x.m.number), reason === 0 || !remembered(x.m) ? null : canon({ reason, state: 'lost' })]);
       if (reason !== 0) lost.push({ from: x.m.from, number: x.m.number, reason, to });
     };
-    if (f.reason !== undefined || f.inbox === null) {
-      for (const x of batch) { drop(x, R.inboxGone); left -= x.own; }
-      left -= MESSAGES_V6.turn;
-    } else {
+    const inbox = f.reason === undefined ? f.inbox : null, heard = [];
+    // chain version 8: admitted by the list of the version before, and not named by this one's
+    for (const x of batch) if (inbox !== null && (inbox.from === undefined || takes(inbox.from, to, x.m.from))) heard.push(x); else { drop(x, inbox === null ? R.inboxGone : R.notNamed); left -= x.own; }
+    if (heard.length === 0) left -= MESSAGES_V6.turn;
+    else {
       const apply = (list) => {
-        const r = run(f.program, '', { ...hostOf(state, registry, f, null, true, false, h), memory: LIMITS_V2.memory, entry: f.inbox.entry, deliver: list });
+        const r = run(f.program, '', { ...hostOf(state, registry, f, null, true, false, h), memory: LIMITS_V2.memory, entry: inbox.entry, deliver: list });
         if (r.ending === ENDING.ok) { const c = collect(f.as, r); state.apply([...r.writes, ...c.writes]); outbox.push(...c.messages); }
         left -= MESSAGES_V6.turn + r.fuel;
         meter.spend(g, 'mail', r.fuel);
         return r;
       };
-      const r = apply(batch.map((x) => x.m));
-      const rec = { count: batch.length, digest: r.digest, ending: r.ending, fuel: r.fuel, reason: r.reason, to };
-      if (r.ending === ENDING.ok) for (const x of batch) drop(x, 0);
-      else if (batch.length === 1) drop(batch[0], lossOf(r));
+      const r = apply(heard.map((x) => x.m));
+      const rec = { count: heard.length, digest: r.digest, ending: r.ending, fuel: r.fuel, reason: r.reason, to };
+      if (r.ending === ENDING.ok) for (const x of heard) drop(x, 0);
+      else if (heard.length === 1) drop(heard[0], lossOf(r));
       else {
         let fuel = 0, digests = '';
-        for (const x of batch) { const one = apply([x.m]); fuel += one.fuel; digests += one.digest; drop(x, one.ending === ENDING.ok ? 0 : lossOf(one)); }
+        for (const x of heard) { const one = apply([x.m]); fuel += one.fuel; digests += one.digest; drop(x, one.ending === ENDING.ok ? 0 : lossOf(one)); }
         rec.alone = { digest: hash(digests), fuel };
       }
       runs.push(rec);
-      for (const x of batch) left -= x.own;
+      for (const x of heard) left -= x.own;
     }
     const count = num(state, MKEY.queue(to)) - batch.length;
     writes.push([MKEY.queue(to), count === 0 ? null : canon(count)]);
@@ -419,12 +438,13 @@ function nextOf6(state, to, left, room, share) {
 /**
  * The end of block h on chain version 6: the messages enter their queues (admit), then the links change (links.js
  * settleLinks) by what the block's runs and orders asked. start: what startMeeting gave, its outbox with all that the
- * block's runs sent since. Applies its writes; gives the block's two records, {messages, links} (undefined: nothing to say).
+ * block's runs sent since; seed(): the block's draw (chain version 8: admit). Applies its writes; gives the block's two records,
+ * {messages, links} (undefined: nothing to say).
  */
-export function settle(state, registry, h, start) {
+export function settle(state, registry, h, start, seed = null) {
   const box = { message: [], ask: [], close: [], used: [], accepted: [] };
   for (const m of start.outbox) box[m.kind].push(m);
-  const refused = admit(state, registry, h, box.message, true);
+  const refused = admit(state, registry, h, box.message, true, seed);
   const used = new Map(box.used.map((u) => [u.pair.join('/'), u.pair]));
   let drawn = null;
   const s = settleLinks(state, registry, h, { accepted: box.accepted, closes: box.close, asks: box.ask, used: [...used.values()] },

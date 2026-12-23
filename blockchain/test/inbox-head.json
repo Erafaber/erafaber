@@ -1,0 +1,7 @@
+{
+ "height": 11,
+ "hash": "75586f5344d9735a854185ae37ddc67f230f68a2c310a5ea47371fdec560f5ed",
+ "state": "00611597466a5f20caf7f2a0719e884c4a83494f7bfc07741c21bfae078e8b47",
+ "heads": "bb626286cce76ce37c150bf065eee2cf94f65c28da5636eb9c115d6ee44a8088",
+ "note": "the head of inbox-scenario.js, and the hash of the heads of the blocks the three nodes ran: the same in Node and Chromium"
+}

@@ -24,10 +24,11 @@ export const WORLD = 'chain.' + WORLD_NAME, LAND = 'chain.' + LANDS_NAME;
 export const WORLD_REACH = Object.freeze({ read: ['chain.land.*', '{self}/*'], write: ['{self}/*'] });
 export const LAND_REACH = Object.freeze({ read: ['chain.land.*', 'chain.world/*', '{self}/*'], write: ['{self}/*'] });
 /**
- * How a land takes messages: `fuel` is land.era's hitsFuel; at most `sender` of one land a block (two turns, the enemy's and its own). `queue` is what a block can
- * bring, all of it applied in the next: at most 5 * 24,100 fuel, whoever sends them, and 125,000 of strangers' orders beside it leave the land's own turn 254,500.
+ * How a land takes messages (chain version 8): `from`, of copies of its own rule alone, and a copy without a land sends none, so nobody but the World's lands
+ * has a place. `fuel` is land.era's hitsFuel; at most `sender` of one land a block (two turns, the enemy's and its own). `queue` is what a block can bring, all of
+ * it applied in the next: at most 5 * 24,100 fuel, and 125,000 of strangers' orders beside it leave the land's own turn 254,500.
  */
-export const LAND_INBOX = Object.freeze({ entry: 'hits', fuel: 24000, queue: 5, sender: 4 });
+export const LAND_INBOX = Object.freeze({ entry: 'hits', from: Object.freeze(['chain.land.*']), fuel: 24000, queue: 5, sender: 4 });
 /** What a turn may use when its caller says nothing (land.era mayUse). */
 export const TURN_FUEL = 365000;
 /** The participant of a plot in the box (a chain gives each land a key of its own). */

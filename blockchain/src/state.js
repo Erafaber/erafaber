@@ -12,7 +12,7 @@ import { LIMITS, LIMITS_V2, LIMITS_V5 } from './limits.js';
 import { ENDING, REASON_V2 as REASON } from './codes.js';
 import { PRICES_V2 as P, PRICES_V6 as P6, keyFuel, reachFuel, whoFuel, allowFuel, scanFuel, joinFuel, sliceFuel, sortFuelOf, stringFuel, lookupFuel, moveFuel, listMemory, recordMemory, stringMemory, sendFuel, applyFuel, nameFuel, carryFuel } from './prices.js';
 import { Rec, find, Stop, newArray, readInput, writeResult, quote } from './values.js';
-import { resolve, holds, holdsPrefix, resolveWork, filledChars, startsWith, EMPTY_SET } from './reach.js';
+import { resolve, holds, holdsPrefix, resolveWork, filledChars, startsWith, takes, EMPTY_SET } from './reach.js';
 import { Overlay } from './store.js';
 import { isArray, sliceText, joinParts, charCodeAt, freeze, dict } from './capture.js';
 import { pathSearch } from './paths.js';
@@ -718,8 +718,9 @@ export class World {
    * the next block; gives the message's number (the program's messages are numbered 1, 2, ... for ever). carry: null, or
    * a record {thing: amount} of what the signer allowed `target`, taken from the order's allowance now. The run pays
    * here for its applying (prices.js applyFuel), by what the receiver's inbox asked when the last block ended; a program
-   * that takes none is no fault: the chain refuses the message, and sent(n) says so. A message exists only if the run
-   * ends ok.
+   * that takes none is no fault: the chain refuses the message, and sent(n) says so. So it is with one whose inbox did not
+   * name this program then (chain version 8): nothing is paid for an applying that cannot come. A message exists only if
+   * the run ends ok.
    */
   send(target, value, carry) {
     if (typeof target !== 'string') throw wrongKind('send needs the name of a program', target);
@@ -727,7 +728,8 @@ export class World {
     this.charge(this.six ? nameFuel('send', target.length) : sendFuel(target.length));
     this.maySend(target, 'send');
     const c = this.table === null ? null : this.table(target, 0);
-    const fuel = c === null || c.inbox === undefined || c.inbox === null ? 0 : c.inbox;
+    const heard = c !== null && (c.senders === undefined || c.senders === null || takes(c.senders, target, '' + this.running()));
+    const fuel = !heard || c.inbox === undefined || c.inbox === null ? 0 : c.inbox;
     this.charge(applyFuel(fuel));
     const things = [];
     for (let i = 0; carry !== null && i < carry.k.length; i++) {

@@ -130,6 +130,13 @@
 //            is the participant. A new version of a rule says copies as the one in force does (381)
 //   call, allow, unlink's with   may name a copy; a case of change "same" may run as one (upgrade.js: copy)
 //   unlink   its name may be "chain.<rule>": the signer's own copy of the rule, so no order names another's
+//
+// AN INBOX THAT SAYS WHO MAY WRITE TO IT: chain version 8 (row 9d2). It is version 7 (Era version 6 alone, every price and limit) with:
+//   the genesis {..., chain: 8, era: 6, ...}, the fields of version 6
+//   install, propose, a seed   the inbox may say from: [names], the programs whose messages it takes (declare.js)
+//   a block  a message of a program its receiver's inbox does not name is refused (382) before places are given, and paid
+//            nothing for its applying; the places of a full inbox that names its senders come from the block's `draw`, so what
+//            a program it does not name does moves nothing of it
 
 import { run, digestOf2, LIMITS_V2, ENDING, REASON_TEXT_V2 } from './box.js';
 import { canon, parseCanon, hasFields, isRecord } from './canon.js';
@@ -149,14 +156,15 @@ import { review, cancel, voteAny } from './review.js';
 
 /** The fixed constants of the chain. A change of any of them is a new version of the chain. */
 export const CHAIN = Object.freeze({
-  version: 7, // the newest version; a genesis names the one its chain runs (versions)
-  versions: Object.freeze([1, 2, 3, 4, 5, 6, 7]),
+  version: 8, // the newest version; a genesis names the one its chain runs (versions)
+  versions: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8]),
   copies: 7, // the version from which a rule may have a copy for each participant
+  senders: 8, // the version from which an inbox may name the programs whose messages it takes
   era: 2, // the language version a genesis of chain version 1 or 2 names
   era3: 3, // and one of version 3 (version 2 with Era version 3: the path search built into the box; registry.js erasOf)
   era4: 4, // and one of version 4 (version 2 with Era versions 3 and 4: fuel(), the decimals, the long-key price)
   era5: 5, // and one of version 5 (version 4 with Era version 5 alone: programs that meet by reading and by message)
-  era6: 6, // and one of version 6 (version 5 with Era version 6 alone: live links, groups with a budget, slots) or 7
+  era6: 6, // and one of version 6 (version 5 with Era version 6 alone: live links, groups with a budget, slots), 7 or 8
   blockFuel: 20000000, // the fuel of one block: two calls at the call's limit, about 0.3 to 0.6 s of ordinary work
   orderFuel: 1000, // every order: its signature, its sequence, its receipt
   orderShift: 2, // and its canonical text, a unit for 4 characters (read, hashed, checked, kept): so a block's size is bounded by its fuel
@@ -201,7 +209,7 @@ export const reasonText = (r) => CHAIN_REASON_TEXT[r] || REASON_TEXT_V2[r] || ''
  * too, the fuel of a block for messages (MESSAGES.fuel by default), and by default a blockFuel that holds it besides.
  */
 export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.day, charter = null, grants = null, messageFuel = MESSAGES.fuel, ruleFuel = RULES.fuel, blockFuel = chain >= 5 ? CHAIN.blockFuel - RULES.fuel + ruleFuel + messageFuel : CHAIN.blockFuel, ruleShare = RULES.share, programFuel = GROUPS.own, groupFuel = GROUPS.fuel } = {}) {
-  const why = seedsShape(seeds, erasOf(chain), chain >= CHAIN.copies);
+  const why = seedsShape(seeds, erasOf(chain), chain >= CHAIN.copies, chain >= CHAIN.senders);
   if (why) throw new Error('the genesis: ' + why);
   if (grants !== null) throw new Error('the genesis: a genesis grants nothing: proposals are free while the World is young');
   const fuelGiven = blockFuel !== CHAIN.blockFuel || ruleFuel !== RULES.fuel || ruleShare !== RULES.share;
@@ -226,7 +234,7 @@ export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.d
 const eraOf = (version) => (version >= 6 ? CHAIN.era6 : version >= 5 ? CHAIN.era5 : version >= 4 ? CHAIN.era4 : version >= 3 ? CHAIN.era3 : CHAIN.era);
 /** Is g a genesis this version of the chain runs? '' when it is, else why not. */
 export function genesisShape(g) {
-  const v6 = isRecord(g) && (g.chain === 6 || g.chain === 7), v5 = v6 || (isRecord(g) && g.chain === 5), v2 = isRecord(g) && (g.chain === 2 || g.chain === 3 || g.chain === 4 || v5);
+  const v6 = isRecord(g) && (g.chain === 6 || g.chain === 7 || g.chain === 8), v5 = v6 || (isRecord(g) && g.chain === 5), v2 = isRecord(g) && (g.chain === 2 || g.chain === 3 || g.chain === 4 || v5);
   const fields = v2 ? ['author', 'blockFuel', 'chain', 'charter', 'day', 'era', 'name', 'seeds'] : ['author', 'blockFuel', 'chain', 'era', 'name', 'seeds'];
   if (v5) fields.push('messageFuel', 'ruleFuel', 'ruleShare');
   if (v6) fields.push('groupFuel', 'programFuel');
@@ -238,7 +246,7 @@ export function genesisShape(g) {
     const why = fuelShape(g);
     if (why) return why;
   }
-  return seedsShape(g.seeds, erasOf(g.chain), g.chain >= CHAIN.copies) || faberShape(g);
+  return seedsShape(g.seeds, erasOf(g.chain), g.chain >= CHAIN.copies, g.chain >= CHAIN.senders) || faberShape(g);
 }
 /** The largest fuel of a block a genesis may name (CHAIN.blockFuel is the smallest). */
 export const MAX_BLOCK_FUEL = 2147483647;
@@ -428,7 +436,7 @@ export function orderShape(o, version = 1, faber = false) {
   if (version >= 5 && besideFields(version).some((k) => o[k] !== undefined) && (o.kind === 'install' || (o.kind === 'propose' && (o.size === undefined || o.size === 'rule')))) {
     const rest = { ...o };
     for (const k of besideFields(version)) delete rest[k];
-    return declareShape(o) || orderShape(rest, version, faber);
+    return declareShape(o, version >= CHAIN.senders) || orderShape(rest, version, faber);
   }
   const signed = () => (isParticipant(o.signer) ? isSeq(o.seq) ? isSignature(o.sig) ? '' : 'the signature is 128 hex digits' : 'the sequence number is a whole number from 1' : 'the signer is a public key (64 hex digits, canonical, not of small order)');
   if (version >= 2 && (o.kind === 'ballot' || (o.kind === 'propose' && o.size !== undefined))) {
@@ -664,7 +672,8 @@ function unlinkOrder(state, registry, o, base, seqWrite) {
 // ---------------------------------------------------------------- blocks
 
 const BLOCK_FIELDS = ['author', 'fuel', 'height', 'orders', 'prev', 'receipts', 'sig', 'state'];
-// draw: present exactly when an order of the block draws (judge.js): the author's signature of drawText(chain, height)
+// draw: present exactly when an order of the block draws (judge.js) or, on chain version 8, the places of a full inbox that
+// names its senders do (messages.js admit): the author's signature of drawText(chain, height)
 const unsignedBlock = (b) => {
   const u = { author: b.author, fuel: b.fuel, height: b.height, orders: b.orders, prev: b.prev, receipts: b.receipts, state: b.state };
   if (b.draw !== undefined) u.draw = b.draw;

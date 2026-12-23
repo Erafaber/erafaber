@@ -49,23 +49,24 @@ out). A placeholder is a whole segment: `{self}/*`, never `{self}*`. Any access 
 WHAT A RUN SEES: its own keys live; every other program's as THE LAST BLOCK left them, in read, exists, scan, path and in a call of a reading entry, which runs whole on what
 the last block left (your own keys too).
 CALLS. call("a.trade:quote", v) runs entry quote (none: main) of a program, the version in force when the block began, on a copy of v, and gives a copy of its result;
-"trade@3" is its version 3, "trade@3:view" an entry of it. Fuel, memory and the 200 levels of depth are shared: what it uses is yours. One already running in this run cannot
+"trade@3" is its version 3, "trade@3:view" an entry of it. Fuel, memory and the 200 levels of depth are shared: what it uses is yours. One already running cannot
 be called (212). If the callee faults, call ends the whole run with that fault; attempt gives {ok: false, ending: 1, reason} instead and undoes what the callee wrote and sent
 ({ok: true, value} when it ends ok); no fuel, memory or depth left always ends the whole run.
 A READING entry always runs. One that MAY WRITE runs only along a LINK that stands between the two (else 219), or if it is a SLOT entry.
     let r = attempt("thing.mill:grind", 3); if not r.ok { if r.reason == 219 { send("thing.mill", 3, null); } }      // no link: by message, a block later
 MESSAGES. send(name, v, carry): v to the program of that full name; gives its number, 1, 2, ... of all this program sends, asks and closes. It exists only if the run ends ok.
 carry: null, or {thing: amount} out of what the signer allowed THAT program (215). To take messages declare the inbox {"entry": "take", "fuel": 1500, "queue": 1000, "sender":
-10}: in the next block, before the orders, `take` runs once for each message, its input v, one after the other; signer() is null, caller() and stamp().from the sender (believe
+10}: in the next block, before the orders, `take` runs once for each message, its input v; signer() is null, caller() and stamp().from the sender (believe
 them, never a field of v), allowance and consume what it carries. stamp(): {block, from, number, payer}; from null when an order calls. One that faults or uses more than
-`fuel` is lost alone. What a block cannot apply waits. It cannot pay for a send to a copy of its own rule: a turn sends it. THE SENDER PAYS 1,200 + the value as a write + 2 * (100 + the receiver's `fuel`).
+`fuel` is lost alone. What a block cannot apply waits. It cannot pay for a send to a copy of its own rule: a turn sends it.
+"from": ["chain.land.*"]: of these alone (CHAIN.md; others 382, paying no `fuel`). THE SENDER PAYS 1,200 + the value as a write + 2 * (100 + the receiver's `fuel`).
 sent(n): {state, reason} of number n as the last block left it: "waiting"; "applied" (of an ask: let in); "refused" (no inbox 363, too many of one sender 364, queue full 365;
-an ask: no rule for links 370, linked or asked already 371, 64 asks wait 372, no place 373, its rule said no 374, closed 378; a close of nothing 380); "lost" (the reason of
-its fault, or fuel 366, memory 367, depth 368, inbox gone 369); "unknown". NOTHING IS TOLD: keep n and act by sent(n).state in a later run.
+an ask: no rule for links 370, linked or asked already 371, 64 asks wait 372, no place 373, its rule said no 374, closed 378; a close of nothing 380); "lost" (its fault's
+reason, or fuel 366, memory 367, depth 368, inbox gone 369, not named 382); "unknown". NOTHING IS TOLD: keep n, act by sent(n).state in a later run.
 LIVE LINKS. link(name) asks a program for a link and gives its number, as unlink does; its rule decides at the start of the next block, and the link stands from the block
 after. linked(name): "none", "asked", "waits" (accepted, no room yet) or "stands", as the block began. It serves both sides: each calls the other's writing entries live, in
-one run, and gets the value; what the callee writes, sends and asks is the callee's own. unlink(name) closes it, or takes the ask back, from the next block on; either side may
-at any time, and an owner by an order. One with no writing call along it for 8 blocks closes itself (379). At most 16 links, 2 of them waiting. TO ACCEPT declare links
+one run; what the callee writes, sends and asks is the callee's own. unlink(name) closes it, or takes the ask back, from the next block on; either side may,
+and an owner by an order. One with no writing call along it for 8 blocks closes itself (379). At most 16 links, 2 of them waiting. TO ACCEPT declare links
 {"entry": "let_in", "fuel": 700} (376); without it nobody links with you. let_in gets {from, brings, size, room}: who asks (an order may call let_in too, with any x: check
 caller() == x.from), the programs that come with it, those of your group, the places left; it returns true, or the most programs the
 group may have with it (2 to 16; mates may let in more later); anything else refuses.
@@ -74,7 +75,7 @@ A GROUP is all that links join, directly or not: at most 16 programs, the oldest
 slower: messages and orders wait, a rule misses its turn (377). Let in who you work with in most blocks, a stranger only after your mates; close a partner that spends your
 budget. A group's first order in a block may end out of fuel for want of what its messages, rules and asks spent.
     entry fn let_in(x) { let k = join([self(), "/friends"], ""); return x.size > 3 or exists(k) and has(read(k), x.from); }
-COPIES (chain version 7). A rule of all with copies: true is one text and many programs: "chain.land", with no owner, and from the start one for each participant,
+COPIES. A rule of all with copies: true is one text and many programs: "chain.land", with no owner, and from the start one for each participant,
 "chain.land.<its 64 hex digits>", with keys, links, inbox, slots and a budget of its own. Only a vote of all changes the text: from the start of one block every copy runs
 the new one, in orders, messages and calls alike. What the old text wrote stays, keys and messages that wait: the new one must read both. Other copies' keys: read
 ["chain.land.*"]. A copy's OWNER is slice(self(), len(self()) - 64, len(self())), in the rule itself a fault: ask isLand(self()) first. A TRUE COPY, as caller(),
