@@ -8,9 +8,11 @@
 // (exact ties of path cost broken on integers, or a search the expansion budget puts in another tick); (reach) a unit
 // of the land, at the game's position at the tick before, stood within POSITION_ERROR of a distance the game decides
 // at (an arrival, a reach). Any other first difference fails. What parted, when and why is returned.
-import { GameWorld, doubleOf } from '../game/load.js';
+import { GameWorld, doubleOf, regionOf } from '../game/load.js';
+import { CRATER_PLOT } from '../../sim/config.js';
 import { situation, setupOf, ownerName, GAME_SHARE, eraOrder, NUM, LANDS } from '../game/situations.mjs';
 import { storageCap } from '../../sim/rules.js';
+export { sx as scaled, clean };
 
 /** The stated error of a position (README.md, "The scale"): 0.01 of a world unit, in the scale. */
 export const POSITION_ERROR = 100;
@@ -45,14 +47,20 @@ const nearThreshold = (gx, gz, pts) => pts.some((p) => { const d = Math.hypot(gx
  * → {parted: [[tick, land, cause, what differed]], ticks, fuel: [a run's fuel], counted, worst, kills, states, cares,
  *    crafts: {ok, refused}, orders: {ok, refused}, compared: unit-ticks compared}
  */
-export function lockstep(name, { game, share = GAME_SHARE, one = false, fail = (m) => { throw new Error(m); } } = {}) {
+export function lockstep(name, { game, share = GAME_SHARE, one = false, make = () => new GameWorld({ game, share }), lifted = false, only = LANDS, fail = (m) => { throw new Error(m); } } = {}) {
   const s = situation(name), W = s.world;
-  const g = new GameWorld({ game, share });
+  // make: the World beside the game, the programs of row 9 or others that answer the same (game/lands.js). lifted: the
+  // game's own limit of path searches a tick lifted (each land has its own). only: the lands the World beside the game has
+  // (the game always has them all), so that threads may share a long situation
+  const g = make();
+  if (lifted) { const paths = W._processPaths; W._processPaths = function () { do paths.call(this); while (this._pathQueue.length); }; }
   // one: the whole World run as one group (its limit of path searches a tick the World's, as the game's): for the
   // situations where more than 16 units of the World ask for a path in one tick (game-regions.test.js shows the regions
   // give the one group's results with that limit lifted on both sides)
   const num = one ? { ...NUM, region: { ...NUM.region, one: true } } : NUM;
-  const su = g.setup({ ...setupOf(W, s.owners, 1, share, { work: true }), num });
+  const input = { ...setupOf(W, s.owners, 1, share, { work: true }), num };
+  if (only.length < LANDS.length) input.owners = input.owners.map((o, p) => (only.includes(p) ? o : ''));
+  const su = g.setup(input);
   if (su.ending !== 0) fail(`${name}: the setup ended ${su.ending}: ${su.text}`);
   const out = { parted: [], ticks: s.ticks, fuel: [], counted: [], worst: 0, kills: [], states: new Set(), cares: new Set(), crafts: { ok: 0, refused: 0 }, orders: { ok: 0, refused: 0 }, compared: 0, groups: 0 };
   const parted = new Set();
@@ -81,7 +89,7 @@ export function lockstep(name, { game, share = GAME_SHARE, one = false, fail = (
     const now = new Map();
     const byPlot = new Map();
     for (const u of W.units.values()) { if (!byPlot.has(u.plotId)) byPlot.set(u.plotId, []); byPlot.get(u.plotId).push(u); }
-    for (const p of LANDS) {
+    for (const p of only) {
       if (parted.has(p)) continue;
       const diffs = [];
       const gameUs = byPlot.get(p) || [];
@@ -146,10 +154,11 @@ export function lockstep(name, { game, share = GAME_SHARE, one = false, fail = (
     for (const n of W.nodes.values()) {
       if (n.plotId !== null && parted.has(n.plotId)) continue;
       if (n.plotId === null && parted.size) continue;
+      if (n.plotId !== null && !only.includes(n.plotId) && n.plotId !== CRATER_PLOT) continue;
       if (era.get(n.id) !== n.amount) fail(`${name} tick ${t}: node ${n.id} (plot ${n.plotId}) holds ${era.get(n.id)}, the game ${n.amount}`);
     }
     if (!parted.size) {
-      const el = g.loot(), gl = W.loot;
+      const el = g.loot(), gl = only.length < LANDS.length ? W.loot.filter((l) => only.includes(regionOf(NUM, sx(l.x), sx(l.z)))) : W.loot;
       if (el.length !== gl.length || el.some((l, i) => !same(clean(l.i), clean(gl[i].items)) || Math.hypot(l.x - sx(gl[i].x), l.z - sx(gl[i].z)) > POSITION_ERROR)) fail(`${name} tick ${t}: the loot differs: ${JSON.stringify(el)} / ${JSON.stringify(gl.map((l) => [l.x, l.z, l.items]))}`);
     }
     prev = now;
@@ -158,6 +167,10 @@ export function lockstep(name, { game, share = GAME_SHARE, one = false, fail = (
     // the orders of the tick, given to both: each refused or taken alike
     for (const o of s.orders(W, t)) {
       const owner = W.plots[o.plot].ownerId, who = ownerName(o.plot);
+      if (!only.includes(o.plot)) {
+        try { if (o.craft) W.craft(owner, o.craft.recipe, o.craft.times); else if (o.equip) W.equipUnit(owner, o.equip.unit, o.equip.weapon); else W.orderUnits(owner, o.units, o.order); } catch { /* refused by the game */ }
+        continue;
+      }
       let okGame = true, r;
       if (o.craft) {
         try { W.craft(owner, o.craft.recipe, o.craft.times); } catch { okGame = false; }

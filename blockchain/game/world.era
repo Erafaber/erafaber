@@ -1,0 +1,207 @@
+// chain.world: what every land reads and none may change (blockchain/game/README.md, "A land as a program"). One rule, no copies.
+// The World's numbers, made from the game's by numbers.mjs; how each land begins; which participant holds which plot. It is written
+// once, a land at a time, by whoever calls `setup` first (the tests' setup; how a land is claimed is row 12), then sealed for good.
+//
+//   num          the numbers a land's turn reads, and `ticks`, the most ticks of a turn     make   the others (recipes, stations, storage)
+//   land/<plot>  how a land begins: {grid, land, nodes, stations, stock, t, units}          parts/<plot>   its parts, a list
+//   solid/<plot>   where its solid parts stand, a list for each row of squares (`squares`)
+//   of/<participant>   the plot it holds                                                    by, sealed
+
+fn key(k) { return join([self(), "/", k], ""); }
+fn maker() {
+  if exists(key("sealed")) { fail("the World is sealed"); }
+  if not exists(key("by")) { fail("the World begins with setup"); }
+  if caller() != read(key("by")) { fail("the World is made by who began it"); }
+}
+
+// --numbers
+
+fn rdiv(a, b) { if a >= 0 { return (a + b / 2) / b; } return -((b / 2 - a) / b); }
+fn fdiv(a, b) { if a >= 0 { return a / b; } return -((b - 1 - a) / b); }
+// [cosine, sine] of an angle in thousandths of a degree, times 100,000,000, by their series
+fn turned(angle) {
+  let S = 100000000;
+  let r = angle % 360000;
+  if r < 0 { r = r + 360000; }
+  let quarter = r / 90000;
+  let a = r % 90000;
+  let c = S;
+  let s = 0;
+  if a != 0 {
+    let flip = a > 45000;
+    if flip { a = 90000 - a; }
+    let x = rdiv(a * 174532925199, 100000000);
+    let x2 = rdiv(x * x, S);
+    s = S;
+    for d in [110, 72, 42, 20, 6] { s = S - rdiv(x2 * s, S * d); }
+    s = rdiv(x * s, S);
+    for e in [132, 90, 56, 30, 12, 2] { c = S - rdiv(x2 * c, S * e); }
+    if flip { let t = c; c = s; s = t; }
+  }
+  if quarter == 1 { return [-s, c]; }
+  if quarter == 2 { return [-c, -s]; }
+  if quarter == 3 { return [s, -c]; }
+  return [c, s];
+}
+
+// --the walk grid of a land (sim/nav.js): a row of cells an entry, 24 cells an integer, 2 bits a cell (0 free, 1 blocked, 2 the land's gate)
+
+fn mark(g, cx, cz, value) {
+  let i = cx / 24;
+  let old = g.rows[cz][i] / g.pow[cx % 24] % 4;
+  // what blocks stays over a gate
+  if value == 1 or old == 0 { g.rows[cz][i] = g.rows[cz][i] + (value - old) * g.pow[cx % 24]; }
+}
+// marks the cells whose centre a shape covers, grown by a unit's girth: a circle of radius r, or (r < 0) the box b; one too small
+// to cover a centre marks the cell it stands in
+fn cover(g, b, r, value) {
+  let S = 100000000;
+  let C = g.cell;
+  let ax = b.hx + g.girth;
+  let az = b.hz + g.girth;
+  let ex = r + g.girth;
+  let ez = ex;
+  if r < 0 {
+    ex = (abs(b.c) * ax + abs(b.s) * az + S - 1) / S;
+    ez = (abs(b.s) * ax + abs(b.c) * az + S - 1) / S;
+  }
+  let rr = (r + g.girth) * (r + g.girth);
+  let found = false;
+  for cz in range(max(0, -fdiv(C / 2 + ez - b.z, C)), min(g.side - 1, fdiv(b.z + ez - C / 2, C)) + 1) {
+    let dz = cz * C + C / 2 - b.z;
+    for cx in range(max(0, -fdiv(C / 2 + ex - b.x, C)), min(g.side - 1, fdiv(b.x + ex - C / 2, C)) + 1) {
+      let dx = cx * C + C / 2 - b.x;
+      let inside = false;
+      if r >= 0 { inside = dx * dx + dz * dz <= rr; } else { inside = abs(dx * b.c - dz * b.s) <= ax * S and abs(dx * b.s + dz * b.c) <= az * S; }
+      if inside { found = true; mark(g, cx, cz, value); }
+    }
+  }
+  let mx = fdiv(b.x, C);
+  let mz = fdiv(b.z, C);
+  if not found and mx >= 0 and mz >= 0 and mx < g.side and mz < g.side { mark(g, mx, mz, value); }
+}
+fn gridOf(make, rows) {
+  let nav = make.nav;
+  let pow = [1];
+  for i in range(1, 24) { push(pow, pow[i - 1] * 4); }
+  return {cell: nav.cell, girth: nav.inflate, pow: pow, rows: rows, side: make.world.side};
+}
+
+// --the entries
+
+// x {num: numbers.json, ticks: the most ticks of a turn, t: the World's tick}
+entry fn setup(x) {
+  if exists(key("by")) { fail("the World has begun"); }
+  if x.ticks < 1 { fail("a turn has at least a tick"); }
+  let num = {ticks: x.ticks};
+  for name in ["aggro", "atk", "ballistaExtra", "hv", "loot", "mat", "nav", "near", "need", "nt", "repath", "repl", "shot", "slack", "solid", "stuck", "units", "wpn"] { num[name] = x.num[name]; }
+  let make = {t: x.t};
+  for name2 in ["craftMax", "maxUnits", "nav", "rec", "stations", "store", "world", "solid"] { make[name2] = x.num[name2]; }
+  // a land's frame: its ground and the wild strip on each side, in cells
+  make.world.side = (make.world.plot + 2 * make.world.wild) / make.nav.cell;
+  write(key("num"), num);
+  write(key("make"), make);
+  write(key("by"), caller());
+  return 0;
+}
+// a land without its buildings, every place in its frame: x {plot, owner, stockpile: [x, z], stock, units: [[id, number, kind, x, z, weapon, health,
+// needs, carried]], nodes: [[id, number, kind, x, z, amount, most, its own ground?, tick it grows again]], water: [[x, z, its own?]],
+// shapes: [[x, z, r]], the circles that block the way}
+entry fn land(x) {
+  maker();
+  let num = read(key("num"));
+  let make = read(key("make"));
+  let W = make.world;
+  if x.plot < 0 or x.plot >= W.plots or exists(key(join(["land/", x.plot], ""))) { fail("no such plot, or made already"); }
+  let of = key(join(["of/", x.owner], ""));
+  if len(x.owner) != 64 or exists(of) { fail("a participant holds one plot"); }
+  if len(x.units) > make.maxUnits { fail("too many units"); }
+  let units = [];
+  for u in x.units {
+    let kind = num.units[u[2]];
+    if len(u[7]) != kind.nk { fail("a unit has the needs of its kind"); }
+    push(units, {again: 0, asked: 0, care: {}, carry: u[8], goal: [], hold: 0, hp: u[6], id: u[0], kind: u[2], leg: 0, loaded: false, n: u[1], needs: u[7],
+      order: {type: "idle"}, path: [], ready: 0, state: "idle", stuck: 0, wait: list(kind.nk, 0), weapon: u[5], whole: false, work: [0, 0], x: u[3], z: u[4]});
+  }
+  let nodes = {};
+  for n in x.nodes { nodes[n[0]] = {amount: n[5], kind: n[2], max: n[6], n: n[1], own: n[7], regrow: n[8], x: n[3], z: n[4]}; }
+  let water = [];
+  let edge = W.side * make.nav.cell;
+  for p in x.water { if p[0] >= 0 and p[1] >= 0 and p[0] < edge and p[1] < edge { push(water, {own: p[2], station: "", x: p[0], z: p[1]}); } }
+  let g = gridOf(make, []);
+  for i in range(0, W.side) { push(g.rows, [0, 0, 0, 0]); }
+  for s in x.shapes { cover(g, {c: 100000000, hx: 0, hz: 0, s: 0, x: s[0], z: s[1]}, s[2], 1); }
+  let b = {grid: g.rows, nodes: nodes, stations: [], stock: {goods: x.stock, room: make.store.base}, t: make.t, units: units,
+    land: {edge: W.wild, nodes: len(nodes), stations: 0, plot: W.plot, side: W.side, stockpile: x.stockpile, water: water}};
+  write(of, x.plot);
+  write(key(join(["parts/", x.plot], "")), []);
+  let rows = [];
+  for i2 in range(0, make.solid.cells) { push(rows, []); }
+  write(key(join(["solid/", x.plot], "")), rows);
+  keep(x.plot, b);
+  return 0;
+}
+// the record of a land kept, if a turn of it can always go on with the 240,000 that chain.land's mayUse always leaves it
+fn keep(plot, b) {
+  b.land.stations = len(b.stations);
+  let sizes = {nodes: b.land.nodes, stations: b.land.stations, units: len(b.units), water: len(b.land.water)};
+  if call("chain.land:floor", sizes) > 240000 { fail("so large a land could not go on in half a program's budget"); }
+  write(key(join(["land/", plot], "")), b);
+}
+// buildings of a land, or (own false) of a neighbour's that reach its frame, any number of times: x {plot, own, parts: [[id, x, z, sx, sz, y, sy, angle,
+// health, most, gate?]], stations: [[id, type, x, z, angle, health]]}
+entry fn build(x) {
+  maker();
+  let make = read(key("make"));
+  let sd = make.solid;
+  let b = read(key(join(["land/", x.plot], "")));
+  let pk = key(join(["parts/", x.plot], ""));
+  let parts = read(pk);
+  let sk = key(join(["solid/", x.plot], ""));
+  let rows = read(sk);
+  let g = gridOf(make, b.grid);
+  for a in x.parts {
+    let cs = turned(a[7]);
+    let box = {c: cs[0], hx: a[3] / 2, hz: a[4] / 2, s: cs[1], x: a[1], z: a[2]};
+    let solid = a[5] < sd.maxY and a[5] + a[6] > sd.minY;
+    if solid { let value = 1; if a[10] and x.own { value = 2; } cover(g, box, -1, value); }
+    if x.own {
+      if solid { squares(rows, sd, box, make.world, len(parts)); }
+      push(parts, [a[0], a[1], a[2], box.hx, box.hz, box.c, box.s, a[8], a[9], a[10], solid]);
+    }
+  }
+  for s in x.stations {
+    let T = make.stations[s[1]];
+    let cs2 = turned(s[4]);
+    let box2 = {c: cs2[0], hx: T.sx / 2, hz: T.sz / 2, s: cs2[1], x: s[2], z: s[3]};
+    if T.so { cover(g, box2, -1, 1); }
+    if x.own {
+      let warms = 0;
+      if len(T.hl) > 0 { warms = T.hl[0]; }
+      push(b.stations, {c: box2.c, hp: s[5], hx: box2.hx, hz: box2.hz, id: s[0], s: box2.s, type: s[1], warms: warms, x: box2.x, z: box2.z});
+      if s[1] == "crate" { b.stock.room = b.stock.room + make.store.crate; }
+      if T.wa { push(b.land.water, {own: true, station: s[0], x: s[2], z: s[3]}); }
+    }
+  }
+  if len(x.parts) > 0 and x.own { write(pk, parts); write(sk, rows); }
+  keep(x.plot, b);
+  return 0;
+}
+// a solid part in the list of every row of squares of the ground (solid.grid wide, solid.cells a side) that its bounds touch, as one integer:
+// its number, its first and its last square in the row. One entry a row, however wide it is: 600 parts make at most 43,300 characters
+fn squares(rows, sd, b, W, number) {
+  let S = 100000000;
+  let ex = (abs(b.c) * b.hx + abs(b.s) * b.hz) / S;
+  let ez = (abs(b.s) * b.hx + abs(b.c) * b.hz) / S;
+  let x = b.x - W.wild;
+  let z = b.z - W.wild;
+  let first = max(0, fdiv(x - ex, sd.grid));
+  let last = min(sd.cells - 1, fdiv(x + ex, sd.grid));
+  if first > last { return; }
+  for cz in range(max(0, fdiv(z - ez, sd.grid)), min(sd.cells - 1, fdiv(z + ez, sd.grid)) + 1) {
+    push(rows[cz], (number * sd.cells + first) * sd.cells + last);
+  }
+}
+// from here nobody writes it, and lands may begin
+entry fn seal(x) { maker(); write(key("sealed"), true); return 0; }
+fn main(x) { fail("call an entry: setup, land, build or seal"); }

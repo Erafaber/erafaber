@@ -4745,3 +4745,49 @@ language lacks (`self()` tells it its owner, `caller()` tells it another copy). 
 - **The guides** stayed inside their bounds by condensing (LANGUAGE.md 16,487 characters, CHAIN.md 17,998). LANGUAGE.md now says that a reserve is kept by the
   fuel used, not by what `fuel()` shows, and that a group's first order may end out of fuel; the owner's expression faults in the rule itself, so it says
   to ask `isLand(self())` first (found by writing a program from the guide). CHARTER.md is unchanged: a judge needs no new question.
+
+## Blockchain: a land as a program (`blockchain/game/land.era`, `world.era`, `lands.js`, `measure-lands.mjs`, `blockchain/test/lands*`; delivery `chain-lands`, 2026-12-23)
+
+Row 9c of `blockchain/CONTRACT.md`. Nothing of `blockchain/src` changed: chain version 7 and Era version 6. How it works: `blockchain/game/README.md`, "A land as
+a program"; the figures: `MEASURE.md`, the same title. Why it is so:
+
+- **Two programs, no reading entries.** One land's rules came to 42,509 characters once the joining of regions, the plan of groups and the setup were gone, so nothing had to
+  be split off. A turn that calls nothing has no budget to share and no version of another program to depend on.
+- **One key for all units.** All change every tick. A key each would cost 76 characters of name or more for each, read and written; a turn of 10 settlers now writes 3
+  keys, where a block of row 9 wrote 122. Things that seldom change (stock, nodes, stations, parts) are a key each, read when first needed.
+- **The walk grid is a key a row, 2 bits a cell**, the form the box's `path` reads. Rows with nothing in them have no key: 66 keys and 1,949 characters
+  for a natural land.
+- **Parts are lists, not records.** The game allows 600 on a land; as lists they are at most 50,400 characters, as records they would not fit the 65,536 of a value.
+- **Where the solid parts stand is apart from their list, a key a row of squares** (`solid/<row>`), with one integer a part and row (its number, its first and last
+  square). A list of parts for each square, in the same value as the parts, came first and did not hold what the game allows: a wall 6 units long at 45 degrees is in some
+  25 squares, and 600 of them passed 65,536 characters (fault 207). Now 600 parts of 12 by 12 units, turned, are 33,064 characters in all, 3,522 a row. The squares
+  are found from the rows once a run, for the squares asked only. A call of `build` carries as many parts as its fuel can mark on the walk grid (`buildCalls`).
+- **A node's regrowth is stored by the turn that first looks at it.** Kept in memory only, it reached the store when another harvest of the same run happened to write
+  `nodes`, so the keys depended on how ticks were shared among turns (18 of 3,144 states of `long`; the land did the same either way).
+- **An order waits for a later block.** The author of a block chooses the order of its orders. Were an order to units taken at once, "turn, order" and "order, turn"
+  would give two states. Kept with its block's number and taken at the first tick begun by a turn of a later block, both give one (tested). A unit keeps at most one of an earlier block and one
+  of this. Crafts and weapons act at once: they change stock between two ticks, and a participant's orders run in its own numbering.
+- **The first turn does no tick.** It writes the beginning (34,094 to 41,235 fuel). Walls that cost more than 100,000 are taken by a turn of their own before it (200,001 for the 600 largest): together they
+  would pass 240,000. With ticks in it a large land's first run would be the
+  heaviest of all.
+- **What a turn may use is counted from what it used.** `fuel()` counts down from 1,500,000 whatever the group has left. 365,000 = 500,000 - 125,000 (the quarter that
+  strangers' refused orders may take, and they may come first) - 10,000. The land's own orders of the block are counted in the key `spent`. Below 240,000 the
+  strangers' part is dropped, since a land of the largest sizes needs that much to go on. If strangers took theirs too, the order runs out and the block's
+  author holds it back.
+- **Bounds stated in the text and held by a test**, not measured by the program as it goes: a piece begins only when its most fits. They are above the worst cases found (table
+  in the README). The bound of a tick is the loosest, three to four times the worst found: it adds up every unit in its worst case at once. It costs nothing until a
+  turn has little left: 0 of 480 turns of 12 settlers did fewer than ten ticks.
+- **A tick may stop between two searches.** Sixteen searches at their most are 2,480,000 fuel, five budgets; a whole tick or nothing would stop such a land for
+  good. The count of searches and cells of the tick is kept in `turn`, so the same searches are done in the same tick on any fuel.
+- **A search has fuel of its own** (115,000, the box's `fuel` of `path`), never what the turn has left: a path cut by a turn's budget would make the state
+  depend on it.
+- **`free` looks 13 rings of cells round a goal and 3 round a unit**, and 1 when it leaves a bed: what row 9's paid limit came to; every situation agrees with the game.
+- **Each land has its own 16 searches and 40,000 cells a tick.** The game shares them among all lands. Beside the game the tests lift the game's limit.
+- **A trap hurts no unit here.** Traps hurt units of other lands only, and each land computes its own units, so it belongs to the land of the unit hurt: row 9d.
+- **The defence is built and has nobody to defend against** (`foes` gives none). It was tested beside the game with that one function replaced in the test. It is here because it is
+  a land's own units acting on its own ground; what a blow does to the other is row 9d's message.
+- **What `chain.world` believes.** It writes what its maker says, then is sealed. The maker is whoever calls `setup` first, so on a chain that is not a test's anyone could be: row 12.
+- **Land 14 of `long` parts at tick 1,075** and did not with row 9's programs. Traced: settler u795 comes home and is 1.50037
+  units from its stockpile in the game, 1.49915 in the program, on the two sides of the 1.5 from which it unloads; so the program unloads it a tick earlier.
+- **The test that shares its helper**: `game-lockstep.js` takes the World to run (`make`), whether the game's limit is lifted, and which lands to compare (`only`, so
+  that threads share a situation). Its defaults are what it did before.

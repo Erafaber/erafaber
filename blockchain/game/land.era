@@ -1,0 +1,1012 @@
+// chain.land: a land of the World, a copy for each participant (blockchain/game/README.md, "A land as a program").
+// The copy chain.land.<participant> holds one land and writes nothing outside it. Its participant's order wakes it once a block,
+// `turn`, and it does the ticks of a block in one run: what the game (sim/) does inside one land. The World's numbers and the land's
+// beginning come from chain.world. Lengths are in 1/10,000 of a unit, places in the land's frame: its ground and the wild strip
+// around it, its corner at (0, 0). Needs, health and the times of work are the game's decimals.
+// A land's keys, under its name: land (what never changes), units, stock, nodes, stations, parts, solid/<row>, loot, shots, given, grid/<row>, turn, spent.
+
+// --who
+
+// only a copy of chain.land has a name that begins so: the chain's word
+fn isLand(name) { return len(name) > 64 and slice(name, 0, len(name) - 64) == "chain.land."; }
+fn owner() { return slice(self(), len(self()) - 64, len(self())); }
+// who may ask this land for `what` ("turn", "order", "craft", "equip"): THE ONE PLACE THAT DECIDES IT. Its participant, for all of it
+fn may(who, what) { return who == owner(); }
+fn only(what) {
+  if not isLand(self()) { fail("the rule itself is no land"); }
+  if not may(caller(), what) { fail("a land obeys only its participant"); }
+  if what != "turn" and not exists(key("turn")) { fail("this participant has no land, or its first turn has not come"); }
+}
+
+// --numbers
+
+fn rdiv(a, b) { if a >= 0 { return (a + b / 2) / b; } return -((b / 2 - a) / b); }
+fn isqrt(n) {
+  if n < 2 { return n; }
+  let g = 1;
+  let t = n;
+  while t >= 100 { t = t / 100; g = g * 10; }
+  let x = g * ((t + 25) / 10 + 1);
+  let y = (x + n / x) / 2;
+  while y < x { x = y; y = (x + n / x) / 2; }
+  return x;
+}
+fn d2(ax, az, bx, bz) { return (ax - bx) * (ax - bx) + (az - bz) * (az - bz); }
+fn least(a, b) { if fcmp(a, b) <= 0 { return a; } return b; }
+
+// --what a turn may use
+
+// THE MOST EACH PIECE OF A TURN MAY USE, in fuel, measured and rounded up (README.md, "What a turn may use"; the tests hold them). A turn
+// begins a piece only when it has room for the whole of it and for its own end, so it never ends for want of fuel.
+// a search: the box's own, held to this much whatever the turn has left, and the free cells looked for at its ends
+fn pathFuel() { return 115000; }
+fn searchCost() { return pathFuel() + 40000; }
+// a tick of a land of s.units, s.nodes, s.stations and s.water: a unit gathers, looking at every node, or looks after its needs,
+// looking at every bed, water and mate. A dead unit's heap costs less than the unit did
+fn tickCost(s) { return s.units * (5000 + max(s.nodes * 160 + s.stations * 50, s.stations * 230 + s.water * 130 + s.units * 100)); }
+// the orders kept, taken by every unit
+fn ordersCost(s) { return s.units * 2500; }
+// what a turn changed, written
+fn endCost(s) { return 3500 + s.units * 1400 + s.nodes * 110; }
+// the least fuel with which a land of these sizes always goes on: it reads itself, does the largest piece of a tick and ends.
+// chain.world makes no land that asks for more than a turn has when the block's messages took half of the budget
+view fn floor(s) { return 20000 + max(searchCost(), max(ordersCost(s), tickCost(s))) + endCost(s); }
+// what a turn may use when the land's other runs of the block used `spent`. A land alone has 500,000 a block: 10,000 is kept, and 125,000 is
+// left to strangers, whose refused orders may take so much before this one runs, unless a land of the largest sizes could then not go on
+fn mayUse(spent) { return max(365000 - spent, min(240000, 490000 - spent)); }
+// is there room for a piece of work that uses at most c, and then for the turn's end?
+fn room(w, cost) { return fuel() - cost - w.endCost >= w.stop; }
+
+// --the land in a run
+
+fn key(k) { return join([self(), "/", k], ""); }
+fn part(w, k) { return join([w.me, k], ""); }
+// the land's own state as a turn or an order works on it; what not every tick needs is read when it is first asked for
+fn open() {
+  let me = key("");
+  let num = read("chain.world/num");
+  let land = read(join([me, "land"], ""));
+  let nav = num.nav;
+  let w = {me: me, num: num, land: land, t: 0, units: read(join([me, "units"], "")), queue: [], next: 0, searches: 0, cells: 0, middle: false, ordered: false, took: false,
+    cell: nav.cell, side: land.side, rows: list(land.side, 0), rowRead: list(land.side, false), pow: [1, 4, 16, 64, 256, 1024, 4096, 16384, 65536, 262144, 1048576,
+    4194304, 16777216, 67108864, 268435456, 1073741824, 4294967296, 17179869184, 68719476736, 274877906944, 1099511627776, 4398046511104, 17592186044416, 70368744177664],
+    need: num.need, working: {}, foes: [], dead: [], hits: [], solids: {}, wrote: {}, stop: 0, ordersCost: 0, tickCost: 0, endCost: 0};
+  for s in num.need.work { w.working[s] = true; }
+  return w;
+}
+// one of the land's things by its key, read once a run
+fn thing(w, name) {
+  if not has(w, name) { w[name] = read(part(w, name)); }
+  return w[name];
+}
+fn onLand(w, x, z) { let l = w.land; return x >= l.edge and z >= l.edge and x < l.edge + l.plot and z < l.edge + l.plot; }
+
+// --goods
+
+fn total(bag) { let n = 0; for k, v in bag { n = n + v; } return n; }
+// bag with items added (sign 1) or taken (-1); what is left of nothing goes
+fn add(bag, items, sign) {
+  let sum = {};
+  for k, v in bag { sum[k] = v; }
+  for k2, v2 in items { sum[k2] = get(sum, k2, 0) + sign * v2; }
+  let out = {};
+  for k3, v3 in sum { if v3 > 0 { out[k3] = v3; } }
+  return out;
+}
+fn one(k, n) { let b = {}; b[k] = n; return b; }
+// up to `most` items of a bag, the most valuable kind first, of equal ones the kind there is most of (sim/units.js takeUpTo)
+fn take(w, bag, most) {
+  let names = keys(bag);
+  let ranked = [];
+  for i in range(0, len(names)) { push(ranked, (4 - w.num.mat[names[i]][0]) * 1000000000000 + (9999999999 - bag[names[i]]) * 100 + i); }
+  let out = {};
+  let left = most;
+  for o in sort(ranked) {
+    if left <= 0 { break; }
+    let k = names[o % 100];
+    let n = min(left, bag[k]);
+    if n > 0 { out[k] = n; left = left - n; }
+  }
+  return out;
+}
+fn toolTier(w, goods) { let t = 0; for k, v in goods { t = max(t, w.num.mat[k][1]); } return t; }
+fn setStock(w, goods) { w.stock.goods = goods; w.wrote.stock = true; }
+
+// --nodes (trees, rocks, bushes, water)
+
+// the node of an id, {} when it is none of this land's ground. One run out grows again at its tick: here, when it is next looked at,
+// and it is kept so, that the land's keys are the same however its ticks are shared among turns
+fn node(w, id) {
+  let all = thing(w, "nodes");
+  if not has(all, id) { return {}; }
+  let n = all[id];
+  if n.amount == 0 and n.regrow > 0 and w.t >= n.regrow { n.amount = n.max; n.regrow = 0; w.wrote.nodes = true; }
+  return n;
+}
+// the id of the node of the same kind and ground, with goods left, nearest the unit among those near the one that ran out ("" none;
+// of equal distances the older: sim/units.js _nearestNode)
+fn nextNode(w, id, u) {
+  let from = node(w, id);
+  let kind = from.kind;
+  let reach = w.num.repl * w.num.repl;
+  let best = "";
+  let bestD = 0;
+  let bestN = 0;
+  for k, e in w.nodes {
+    if e.kind == kind and e.own == from.own and k != id and (e.amount > 0 or (e.regrow > 0 and w.t >= e.regrow)) {
+      if d2(e.x, e.z, from.x, from.z) <= reach {
+        let d = d2(e.x, e.z, u.x, u.z);
+        if best == "" or d < bestD or (d == bestD and e.n < bestN) { best = k; bestD = d; bestN = e.n; }
+      }
+    }
+  }
+  return best;
+}
+
+// --boxes (the ground a part or a station covers: its centre, half sides hx and hz, turned by the angle of cosine c and sine s)
+
+fn inBox(x, z, b) {
+  let dx = x - b.x;
+  let dz = z - b.z;
+  if b.s != 0 or b.c != 100000000 {
+    let lx = rdiv(b.c * dx - b.s * dz, 100000000);
+    dz = rdiv(b.s * dx + b.c * dz, 100000000);
+    dx = lx;
+  }
+  return abs(dx) <= b.hx and abs(dz) <= b.hz;
+}
+// the point of the box nearest (x, z)
+fn nearest(x, z, b) {
+  let dx = x - b.x;
+  let dz = z - b.z;
+  let turned = b.s != 0 or b.c != 100000000;
+  let lx = dx;
+  let lz = dz;
+  if turned { lx = rdiv(b.c * dx - b.s * dz, 100000000); lz = rdiv(b.s * dx + b.c * dz, 100000000); }
+  lx = max(-b.hx, min(b.hx, lx));
+  lz = max(-b.hz, min(b.hz, lz));
+  if turned { return [b.x + rdiv(lx * b.c + lz * b.s, 100000000), b.z + rdiv(lz * b.c - lx * b.s, 100000000)]; }
+  return [b.x + lx, b.z + lz];
+}
+// a part of {self}/parts is a list, for there may be 600: [id, x, z, hx, hz, c, s, health, most, gate?, solid?]
+fn partBox(p) { return {c: p[5], hx: p[3], hz: p[4], s: p[6], x: p[1], z: p[2]}; }
+// the numbers in `parts` of the solid parts whose bounds touch a square of the ground, found once a run. {self}/solid/<row> holds an integer
+// for each part that touches the row: its number, its first and its last square (chain.world, `squares`)
+fn solidsIn(w, cx, cz) {
+  let side = w.num.solid.cells;
+  let square = join([cz * side + cx], "");
+  if not has(w.solids, square) {
+    let row = join(["solid/", cz], "");
+    let found = [];
+    if has(w, row) or exists(part(w, row)) {
+      for e in thing(w, row) { if e / side % side <= cx and e % side >= cx { push(found, e / (side * side)); } }
+    }
+    w.solids[square] = found;
+  }
+  return w.solids[square];
+}
+// does a solid part of the land cover (x, z)?
+fn solidAt(w, x, z) {
+  if not onLand(w, x, z) { return false; }
+  let wide = w.num.solid.grid;
+  for i in solidsIn(w, (x - w.land.edge) / wide, (z - w.land.edge) / wide) { if inBox(x, z, partBox(thing(w, "parts")[i])) { return true; } }
+  return false;
+}
+
+// --the walk grid (sim/nav.js): a key a row of cells, 24 cells an integer; a cell is 0 free, 1 blocked, 2 a gate of the land
+
+fn cellAt(w, cx, cz) {
+  if cx < 0 or cz < 0 or cx >= w.side or cz >= w.side { return 1; }
+  if not w.rowRead[cz] {
+    w.rowRead[cz] = true;
+    let k = join([w.me, "grid/", cz], "");
+    if exists(k) { w.rows[cz] = read(k); } else { w.rows[cz] = [0, 0, 0, 0]; }
+  }
+  return w.rows[cz][cx / 24] / w.pow[cx % 24] % 4;
+}
+fn blocked(w, x, z) { return cellAt(w, x / w.cell, z / w.cell) == 1; }
+// (x, z) itself when it is free, else the centre of the free cell nearest it, looked for ring by ring, `rings` at most (none: itself)
+fn free(w, x, z, rings) {
+  if not blocked(w, x, z) { return [x, z]; }
+  let C = w.cell;
+  let mx = x / C;
+  let mz = z / C;
+  let out = [x, z];
+  let best = -1;
+  for r in range(1, rings + 1) {
+    if best >= 0 and (r - 1) * C * ((r - 1) * C) > best { break; }
+    for cz in range(max(mz - r, 0), min(mz + r, w.side - 1) + 1) {
+      let step = 2 * r;
+      if cz == mz - r or cz == mz + r { step = 1; }
+      let cx = mx - r;
+      while cx <= mx + r {
+        if cellAt(w, cx, cz) != 1 {
+          let d = d2(cx * C + C / 2, cz * C + C / 2, x, z);
+          if best < 0 or d < best { best = d; out = [cx * C + C / 2, cz * C + C / 2]; }
+        }
+        cx = cx + step;
+      }
+    }
+  }
+  return out;
+}
+
+// --paths
+
+fn askPath(w, u, x, z) {
+  u.goal = [x, z];
+  u.again = w.num.repath;
+  if u.asked == 0 { u.asked = w.t * 1048576 + u.n; push(w.queue, u); }
+}
+// a search for unit u: its path, the first num.nav.keep points of it, and how many cells the game would count for it
+fn search(w, u) {
+  let C = w.cell;
+  let nav = w.num.nav;
+  let last = w.side - 1;
+  let start = free(w, u.x, u.z, 3);
+  let shut = blocked(w, u.goal[0], u.goal[1]);
+  let to = free(w, u.goal[0], u.goal[1], 13);
+  let sx = start[0] / C;
+  let sz = start[1] / C;
+  let gx = to[0] / C;
+  let gz = to[1] / C;
+  let M = nav.margin;
+  let most = min(nav.max, nav.cap);
+  let r = path({bits: 2, cols: w.side, key: part(w, "grid/"), per: 24, rows: w.side, tile: w.side},
+    {cost: [nav.unit, nav.diag, nav.w], from: [u.x, u.z], fuel: pathFuel(), goal: [gx, gz], line: not shut, max: most, pass: [0, 2], smooth: 12, start: [sx, sz], to: to, unit: C,
+    win: [max(0, min(sx, gx) - M), max(0, min(sz, gz) - M), min(last, max(sx, gx) + M), min(last, max(sz, gz) + M)]});
+  u.path = r.pts;
+  if len(r.pts) == 0 { u.path = start; }
+  u.leg = 0;
+  u.stuck = 0;
+  u.whole = r.found and not shut;
+  // a long path is kept in part: the unit asks again a tick after it has walked it
+  if len(u.path) > 2 * nav.keep {
+    let kept = [];
+    for i in range(0, 2 * nav.keep) { push(kept, u.path[i]); }
+    u.path = kept;
+    u.whole = false;
+    u.stuck = w.num.stuck - 1;
+  }
+  if r.cut { return r.exp + 1; }
+  return r.exp;
+}
+// the searches of a tick, in the order they were asked, within a tick's limits (nav.perTick, nav.budget). False when the turn has no
+// room for the next: the tick goes on from it at the land's next turn
+fn searches(w) {
+  let nav = w.num.nav;
+  while w.next < len(w.queue) and w.searches < nav.perTick and w.cells < nav.budget {
+    let u = w.queue[w.next];
+    if u.hp[0] > 0 and len(u.goal) > 0 {
+      if not room(w, searchCost()) { return false; }
+      w.searches = w.searches + 1;
+      w.cells = w.cells + search(w, u);
+    }
+    u.asked = 0;
+    w.next = w.next + 1;
+  }
+  return true;
+}
+
+// --walking (sim/units.js _moveToward)
+
+fn low(w, u) { let n = 0; for v in u.needs { if fcmp(v, w.need.low) < 0 { n = n + 1; } } return n; }
+fn stand(u) { u.goal = []; u.path = []; }
+// a step towards (x, z), as near as `near`: 0 there, 1 on its way, 2 waiting for a path, 3 no way to get closer
+fn walk(w, u, x, z, near) {
+  let speed = w.num.units[u.kind].sj[low(w, u)];
+  if speed <= 0 { return 3; }
+  if d2(u.x, u.z, x, z) <= near * near { u.path = []; u.stuck = 0; return 0; }
+  let slack = w.num.slack * w.num.slack;
+  if len(u.goal) == 0 { askPath(w, u, x, z); }
+  else if d2(u.goal[0], u.goal[1], x, z) > slack and (len(u.path) == 0 or u.again <= 0) { askPath(w, u, x, z); }
+  if len(u.path) == 0 { return 2; }
+  let legs = len(u.path) / 2;
+  let step = speed;
+  let turns = 6;    // points passed in one step, at most: they are a cell apart
+  while step > 0 and u.leg < legs and turns > 0 {
+    turns = turns - 1;
+    let nx = u.path[2 * u.leg];
+    let nz = u.path[2 * u.leg + 1];
+    let dx = nx - u.x;
+    let dz = nz - u.z;
+    if dx == 0 and dz == 0 { u.leg = u.leg + 1; continue; }
+    let d = max(1, isqrt(dx * dx + dz * dz));
+    if step < d { nx = u.x + rdiv(dx * step, d); nz = u.z + rdiv(dz * step, d); }
+    // something was built on the way: plan again
+    if blocked(w, nx, nz) and not blocked(w, u.x, u.z) { u.path = []; askPath(w, u, x, z); return 2; }
+    if u.kind == "animal" and not onLand(w, nx, nz) { u.leg = legs; u.whole = false; break; }
+    u.x = nx;
+    u.z = nz;
+    if step >= d { u.leg = u.leg + 1; }
+    step = step - d;
+  }
+  if u.leg < legs { return 1; }
+  if u.whole and d2(u.goal[0], u.goal[1], x, z) <= slack { return 0; }
+  u.stuck = u.stuck + 1;
+  if u.stuck >= w.num.stuck { u.stuck = 0; askPath(w, u, x, z); }
+  return 3;
+}
+// the state a walk leaves a unit in: `on` while it goes
+fn going(u, r, on) { if r == 3 { u.state = "blocked"; } else { u.state = on; } }
+fn setOrder(u, o) {
+  u.order = o;
+  u.loaded = false;
+  stand(u);
+  u.leg = 0;
+  u.again = 0;
+  u.stuck = 0;
+  u.work = [0, 0];
+}
+fn idle(u) { setOrder(u, {type: "idle"}); u.state = "idle"; }
+
+// --hauling and gathering (sim/units.js)
+
+fn deliver(w, u) {
+  let s = thing(w, "stock");
+  let moved = take(w, u.carry, max(0, s.room - total(s.goods)));
+  if len(moved) == 0 { return; }
+  u.carry = add(u.carry, moved, -1);
+  setStock(w, add(s.goods, moved, 1));
+}
+// walks to the stockpile and unloads; true when it holds nothing more
+fn haul(w, u) {
+  let at = w.land.stockpile;
+  let reach = w.num.near.reach;
+  if d2(u.x, u.z, at[0], at[1]) <= reach * reach {
+    u.path = [];
+    if len(u.carry) > 0 { deliver(w, u); }
+    if len(u.carry) == 0 { return true; }
+    u.state = "full";
+    return false;
+  }
+  let r = walk(w, u, at[0], at[1], w.num.near.deliver);
+  if len(u.carry) > 0 { going(u, r, "hauling"); } else { going(u, r, "walking"); }
+  return false;
+}
+fn giveUp(u) { if len(u.carry) > 0 { setOrder(u, {type: "home"}); u.state = "idle"; } else { idle(u); } }
+fn turnHome(u) { u.loaded = true; stand(u); }
+fn gather(w, u) {
+  if u.loaded { if haul(w, u) { u.loaded = false; stand(u); } return; }
+  let id = u.order.node;
+  let n = node(w, id);
+  if not has(n, "kind") { giveUp(u); return; }
+  let most = w.num.units[u.kind].carry;
+  let load = total(u.carry);
+  if load >= most { turnHome(u); return; }
+  let K = w.num.nt[n.kind];
+  let H = w.num.hv;
+  let there = d2(u.x, u.z, n.x, n.z) <= H.reach * H.reach;
+  if n.amount <= 0 {
+    let other = nextNode(w, id, u);
+    if other != "" { u.order = {node: other, type: "gather"}; stand(u); return; }
+    if load > 0 { turnHome(u); return; }
+    // food grows again soon: wait by it
+    if not (K.fd and n.regrow > 0) { giveUp(u); return; }
+    if there { u.path = []; u.work = [0, 0]; u.state = "waiting"; return; }
+    going(u, walk(w, u, n.x, n.z, H.near), "walking");
+    return;
+  }
+  let tier = toolTier(w, thing(w, "stock").goods);
+  if K.g == "" or tier < K.tl { giveUp(u); return; }
+  if not there {
+    u.work = [0, 0];
+    going(u, walk(w, u, n.x, n.z, H.near), "walking");
+    return;
+  }
+  u.path = [];
+  u.state = "harvesting";
+  u.work = fadd(u.work, H.inc[low(w, u)]);
+  let each = H.iv[tier - K.tl];
+  let got = 0;
+  while fcmp(u.work, each) >= 0 and n.amount > 0 and load + got < most {
+    u.work = fsub(u.work, each);
+    n.amount = n.amount - 1;
+    got = got + 1;
+    if n.amount == 0 { n.regrow = w.t + K.rg; }
+  }
+  if got > 0 { u.carry = add(u.carry, one(K.g, got), 1); w.wrote.nodes = true; }
+  if load + got >= most { u.work = [0, 0]; turnHome(u); }
+}
+
+// --loot: heaps of what the dead carried, gone at the tick `until`
+
+fn pickLoot(w, u) {
+  let space = w.num.units[u.kind].carry - total(u.carry);
+  if space <= 0 { return; }
+  let reach = w.num.loot.pick;
+  let left = [];
+  let some = false;
+  for heap in w.loot {
+    if space > 0 and d2(u.x, u.z, heap.x, heap.z) <= reach * reach {
+      let got = take(w, heap.goods, space);
+      heap.goods = add(heap.goods, got, -1);
+      u.carry = add(u.carry, got, 1);
+      space = space - total(got);
+      some = true;
+    }
+    if len(heap.goods) > 0 { push(left, heap); }
+  }
+  if some { w.loot = left; w.wrote.loot = true; }
+}
+fn oldLoot(w) {
+  let left = [];
+  for heap in w.loot { if w.t < heap.until { push(left, heap); } }
+  if len(left) < len(w.loot) { w.loot = left; w.wrote.loot = true; }
+}
+
+// --needs (sim/needs.js): 0 hunger, 1 thirst, 2 energy. `care`: what a unit does for one, before its order: {need, kind: "eat",
+// "drink", "sleep" or "collapse", x, z: where, station: the bed or the well ("" none), bed: is it a bed, from: where it got into
+// it, on: begun, time: ticks since it set out, blocked: ticks without a way, doing: ticks of it, bite: the time of a bite, away: set
+// out off its land, wild: water outside every land}; {} none
+
+fn newCare(need, kind, x, z) { return {away: false, bed: false, bite: [0, 0], blocked: 0, doing: 0, from: [], kind: kind, need: need, on: false, station: "", time: 0, wild: false, x: x, z: z}; }
+fn starving(u) { return len(u.needs) >= 2 and (u.needs[0][0] == 0 or u.needs[1][0] == 0); }
+fn station(w, id) { for s in thing(w, "stations") { if s.id == id { return s; } } return {}; }
+fn leaveBed(w, u) {
+  if len(u.care.from) == 0 { return; }
+  let at = free(w, u.care.from[0], u.care.from[1], 1);
+  u.x = rdiv(at[0], 100) * 100;
+  u.z = rdiv(at[1], 100) * 100;
+  u.care.from = [];
+  stand(u);
+}
+// the care ends; with `later` its need is not looked after again for that many ticks
+fn endCare(w, u, later) {
+  if has(u.care, "kind") {
+    if later > 0 { u.wait[u.care.need] = later; }
+    leaveBed(w, u);
+  }
+  u.care = {};
+  stand(u);
+  u.leg = 0;
+  u.stuck = 0;
+  u.work = [0, 0];
+}
+// needs fall, faster at work; at zero energy it falls where it stands; hunger and thirst at zero hurt. True when it died of them
+fn decay(w, u) {
+  let N = w.need;
+  let kinds = len(u.needs);
+  if kinds == 0 { return false; }
+  for i in range(0, kinds) { if u.wait[i] > 0 { u.wait[i] = u.wait[i] - 1; } }
+  if u.hold > 0 { u.hold = u.hold - 1; }
+  let work = 0;
+  if has(w.working, u.state) { work = 1; }
+  let asleep = false;
+  if has(u.care, "kind") { asleep = u.care.kind == "collapse" or (u.care.kind == "sleep" and u.care.on); }
+  for j in range(0, kinds) { if j != 2 or not asleep { u.needs[j] = fsub(u.needs[j], N.dec[j][work]); } }
+  if kinds > 2 and not asleep {
+    if u.needs[2][0] == 0 { endCare(w, u, 0); u.care = newCare(2, "collapse", 0, 0); u.care.on = true; }
+  }
+  if not starving(u) { return false; }
+  let cause = "thirst";
+  if u.needs[0][0] == 0 { u.hp = fsub(u.hp, N.zero[0]); }
+  if u.needs[1][0] == 0 { u.hp = fsub(u.hp, N.zero[1]); }
+  // of two needs at zero, the one that hurts more is the cause
+  if u.needs[1][0] > 0 or (u.needs[0][0] == 0 and N.zr[0] >= N.zr[1]) { cause = "hunger"; }
+  if u.hp[0] > 0 { return false; }
+  die(w, u, cause);
+  return true;
+}
+// what unit u would do for need k: a new care, {} when there is nothing to do (then it waits before it looks again)
+fn plan(w, u, k) {
+  let at = w.land.stockpile;
+  if k == 0 {
+    if get(thing(w, "stock").goods, "food", 0) > 0 { return newCare(0, "eat", at[0], at[1]); }
+    u.wait[0] = w.need.nofood;
+    return {};
+  }
+  if k == 1 { return planDrink(w, u); }
+  // the free bed nearest it, else the ground by the stockpile
+  let taken = {};
+  for v in w.units { if v.id != u.id and v.hp[0] > 0 and has(v.care, "kind") { if v.care.bed { taken[v.care.station] = true; } } }
+  let best = "";
+  let bestD = 0;
+  for s in thing(w, "stations") {
+    if s.type == "bed" and not has(taken, s.id) {
+      let d = d2(u.x, u.z, s.x, s.z);
+      if best == "" or d < bestD { bestD = d; best = s.id; }
+    }
+  }
+  if best == "" { return newCare(2, "sleep", at[0], at[1]); }
+  let c = newCare(2, "sleep", 0, 0);
+  c.station = best;
+  c.bed = true;
+  return c;
+}
+// the nearest water: the land's ponds and wells and, but for a dog, which never leaves its land, the ponds of the wild
+fn planDrink(w, u) {
+  let best = {};
+  let bestD = 0;
+  for s in w.land.water {
+    if s.own or u.kind != "animal" {
+      let d = d2(u.x, u.z, s.x, s.z);
+      if not has(best, "x") or d < bestD { bestD = d; best = s; }
+    }
+  }
+  if not has(best, "x") { u.wait[1] = w.need.retry; return {}; }
+  let c = newCare(1, "drink", best.x, best.z);
+  c.station = best.station;
+  c.wild = not best.own;
+  return c;
+}
+// does need k ask for care, for a unit at home or away?
+fn asks(w, u, k, home) {
+  if home { return fcmp(u.needs[k], w.need.seek[k]) <= 0; }
+  return fcmp(u.needs[k], w.need.ab[k]) <= 0;
+}
+// a unit with no care looks at its needs, thirst first. After its player's order a need above zero waits; `empty`: so it does now
+fn wantCare(w, u, home, empty) {
+  for k in w.need.order {
+    if k < len(u.needs) {
+      if asks(w, u, k, home) and u.wait[k] <= 0 and (u.needs[k][0] == 0 or not (empty or u.hold > 0)) {
+        let c = plan(w, u, k);
+        if has(c, "kind") {
+          stand(u);
+          u.stuck = 0;
+          c.away = not home;
+          u.care = c;
+          return;
+        }
+      }
+    }
+  }
+}
+// a unit with a care leaves it for a need that is worse: one at zero, or one looked after before it when it sleeps or comes home
+fn recheck(w, u, home) {
+  let c = u.care;
+  if c.kind == "collapse" { return; }
+  let arrived = c.away and home;
+  if arrived { c.away = false; }
+  let first = w.need.order;
+  let rank = 0;
+  for i in range(0, len(first)) { if first[i] == c.need { rank = i; } }
+  let met = not asks(w, u, c.need, home);
+  for j in range(0, len(first)) {
+    let k = first[j];
+    if k != c.need and k < len(u.needs) and (j < rank or met) {
+      let zero = k != 2 and u.needs[k][0] == 0;
+      if u.wait[k] <= 0 and (zero or (j < rank and (c.kind == "sleep" or arrived) and u.hold <= 0 and asks(w, u, k, home))) {
+        let p = plan(w, u, k);
+        if has(p, "kind") {
+          if zero or c.kind == "sleep" or not p.wild {
+            endCare(w, u, 0);
+            p.away = not home;
+            u.care = p;
+            return;
+          }
+        }
+      }
+    }
+  }
+}
+// how near a unit must be for its care, and how near it walks
+fn careReach(R, c) { if c.kind == "eat" { return R.eat; } if c.kind == "drink" { return R.drink; } if c.bed { return R.bed; } return R.gnd; }
+fn tickCare(w, u) {
+  let N = w.need;
+  let c = u.care;
+  c.time = c.time + 1;
+  if not c.on {
+    let at = [c.x, c.z];
+    let s = {};
+    if c.station != "" {
+      s = station(w, c.station);
+      if not has(s, "id") { endCare(w, u, 0); return; }
+      at = nearest(u.x, u.z, s);
+    }
+    let reach = careReach(N.rc, c);
+    if d2(u.x, u.z, at[0], at[1]) > reach * reach {
+      if c.time >= N.maxT { endCare(w, u, N.retry); return; }
+      let r = walk(w, u, at[0], at[1], careReach(N.nr, c));
+      going(u, r, "walking");
+      if r == 3 { c.blocked = c.blocked + 1; } else { c.blocked = 0; }
+      if c.blocked >= N.stuck { endCare(w, u, N.retry); }
+      return;
+    }
+    c.on = true;
+    u.path = [];
+    if c.kind == "eat" and len(u.carry) > 0 { deliver(w, u); }
+    if c.bed { c.from = [u.x, u.z]; u.x = s.x; u.z = s.z; }
+  }
+  if c.kind == "eat" {
+    u.state = "eating";
+    c.bite = fadd(c.bite, N.dt);
+    while fcmp(c.bite, N.eat) >= 0 {
+      c.bite = fsub(c.bite, N.eat);
+      let goods = thing(w, "stock").goods;
+      if get(goods, "food", 0) <= 0 { endCare(w, u, N.nofood); return; }
+      setStock(w, add(goods, one("food", 1), -1));
+      u.needs[0] = least(fadd(u.needs[0], N.food), N.full);
+      if fcmp(u.needs[0], N.until) >= 0 { endCare(w, u, 0); return; }
+    }
+    return;
+  }
+  c.doing = c.doing + 1;
+  if c.kind == "drink" {
+    u.state = "drinking";
+    if c.doing >= N.drink { u.needs[1] = N.full; endCare(w, u, 0); }
+    return;
+  }
+  u.state = "sleeping";
+  let rate = N.gnd;
+  if c.bed { rate = N.bed; }
+  u.needs[2] = least(fadd(u.needs[2], rate), N.full);
+  if c.kind == "sleep" { if fcmp(u.needs[2], N.wake) >= 0 { endCare(w, u, 0); } return; }
+  // it fell where it stood: it rests a while there, then goes home to sleep
+  u.path = [];
+  if c.doing >= N.fall {
+    endCare(w, u, 0);
+    if not onLand(w, u.x, u.z) and fcmp(u.needs[2], N.wake) < 0 { u.care = plan(w, u, 2); u.care.away = true; }
+  }
+}
+// a unit dead: what it carried and its weapon, a heap where it fell; it is taken out at the tick's end
+fn die(w, u, cause) {
+  push(w.dead, [w.t, u.id, cause]);
+  let goods = u.carry;
+  if u.weapon > 0 { goods = add(goods, one(w.num.wpn[u.weapon], 1), 1); }
+  let drop = {};
+  for k, v in goods { let n = v * w.num.loot.drop / 1000; if n > 0 { drop[k] = n; } }
+  if len(drop) == 0 { return; }
+  push(w.loot, {goods: drop, until: w.t + w.num.loot.ttl - 1, x: rdiv(u.x, 100) * 100, z: rdiv(u.z, 100) * 100});
+  w.wrote.loot = true;
+}
+
+// --defence (sim/units.js _autoCombat): the land's units against those of others that stand on its ground
+
+// THE UNITS OF OTHER LANDS THAT STAND ON THIS ONE'S GROUND, {id, kind, x, z}: none. Row 9d gives them, and sends what w.hits says was done to each
+fn foes(w) { return []; }
+fn weapon(w, u) {
+  if u.kind == "settler" { return w.num.atk[u.weapon]; }
+  return w.num.atk[w.num.units[u.kind].atk];
+}
+// the foe nearest u among those within `reach` of (x, z) (-1: any), {} none
+fn nearestFoe(w, u, reach, x, z) {
+  let best = {};
+  let bestD = 0;
+  for f in w.foes {
+    if reach < 0 or d2(x, z, f.x, f.z) <= reach * reach {
+      let d = d2(u.x, u.z, f.x, f.z);
+      if not has(best, "id") or d < bestD { bestD = d; best = f; }
+    }
+  }
+  return best;
+}
+// is the line from u to the foe clear of the land's solid parts?
+fn clear(w, u, f) {
+  let step = w.num.shot.step;
+  let dd = d2(u.x, u.z, f.x, f.z);
+  let n = isqrt(dd) / step;
+  while n * step * (n * step) < dd { n = n + 1; }
+  for i in range(1, n) { if solidAt(w, u.x + rdiv((f.x - u.x) * i, n), u.z + rdiv((f.z - u.z) * i, n)) { return false; } }
+  return true;
+}
+fn hit(w, f, by, a) { push(w.hits, {by: by, damage: a.dd, t: w.t, unit: f.id}); }
+// an armed settler idle or on guard, a dog and a ballista go for a foe; true when the unit did so this tick
+fn defend(w, u) {
+  let o = u.order.type;
+  let a = weapon(w, u);
+  let steps = w.num.units[u.kind].step > 0;
+  let f = {};
+  if onLand(w, u.x, u.z) and (u.kind != "settler" or (u.weapon > 0 and (o == "idle" or o == "guard"))) {
+    let reach = -1;
+    if u.kind == "ballista" { reach = a.rng + w.num.ballistaExtra; }
+    f = nearestFoe(w, u, reach, u.x, u.z);
+  }
+  if o == "guard" and not has(f, "id") { f = nearestFoe(w, u, w.num.aggro, u.order.x, u.order.z); }
+  if not has(f, "id") { return false; }
+  let far = a.rng + w.num.units[f.kind].r;
+  if d2(u.x, u.z, f.x, f.z) <= far * far {
+    if a.spd == 0 or clear(w, u, f) {
+      u.state = "fighting";
+      if u.ready <= 0 {
+        u.ready = a.cj[low(w, u)];
+        if a.spd == 0 { hit(w, f, u.id, a); } else { shoot(w, u, f, a); }
+      }
+      return true;
+    }
+  }
+  if steps { going(u, walk(w, u, f.x, f.z, 0), "walking"); } else { u.state = "guarding"; }
+  return true;
+}
+// a shot flies `left` steps at most, at the foe it was shot at (from where it saw it last, straight on)
+fn shoot(w, u, f, a) {
+  let kind = u.weapon;
+  if u.kind != "settler" { kind = w.num.units[u.kind].atk; }
+  push(w.shots, {atk: kind, by: u.id, dx: f.x - u.x, dz: f.z - u.z, foe: f.id, left: a.lf[f.kind], x: u.x, z: u.z});
+}
+fn tickShots(w) {
+  let left = [];
+  for s in w.shots { if fly(w, s) { push(left, s); } }
+  w.shots = left;
+}
+// a shot's tick, a small step at a time: false when it hit a foe or a part, or flew its length
+fn fly(w, s) {
+  let a = w.num.atk[s.atk];
+  for i in range(0, a.stp) {
+    for f in w.foes { if f.id == s.foe and (f.x != s.x or f.z != s.z) { s.dx = f.x - s.x; s.dz = f.z - s.z; } }
+    let far = max(1, isqrt(s.dx * s.dx + s.dz * s.dz));
+    s.x = s.x + rdiv(s.dx * a.spd, far * a.stp);
+    s.z = s.z + rdiv(s.dz * a.spd, far * a.stp);
+    s.left = s.left - 1;
+    if s.left <= 0 { return false; }
+    for g in w.foes {
+      let r = w.num.units[g.kind].hit;
+      if d2(s.x, s.z, g.x, g.z) <= r * r { hit(w, g, s.by, a); return false; }
+    }
+    if solidAt(w, s.x, s.z) { return false; }
+  }
+  return true;
+}
+
+// --a tick (sim/units.js _tickUnit)
+
+fn heal(w, u) {
+  let full = w.num.units[u.kind].hd;
+  if fcmp(u.hp, full) >= 0 or starving(u) or not onLand(w, u.x, u.z) { return; }
+  let fires = 0;
+  for s in thing(w, "stations") { if s.warms > 0 { if d2(u.x, u.z, s.x, s.z) <= s.warms * s.warms { fires = fires + 1; } } }
+  u.hp = least(fadd(u.hp, w.need.heal[min(fires, len(w.need.heal) - 1)]), full);
+}
+fn tickUnit(w, u) {
+  if u.ready > 0 { u.ready = u.ready - 1; }
+  if u.again > 0 { u.again = u.again - 1; }
+  if decay(w, u) { return; }
+  heal(w, u);
+  let home = onLand(w, u.x, u.z);
+  if get(u.care, "kind", "") == "collapse" { tickCare(w, u); return; }
+  if len(w.loot) > 0 { pickLoot(w, u); }
+  // a need at zero comes before a fight, a fight before any other
+  if starving(u) { if has(u.care, "kind") { recheck(w, u, home); } else { wantCare(w, u, home, true); } }
+  let urgent = false;
+  if has(u.care, "kind") { urgent = u.needs[u.care.need][0] == 0; }
+  if len(w.foes) > 0 and not urgent {
+    if defend(w, u) {
+      if has(u.care, "kind") { leaveBed(w, u); u.care.on = false; }
+      return;
+    }
+  }
+  if len(u.needs) > 0 {
+    if has(u.care, "kind") { recheck(w, u, home); } else { wantCare(w, u, home, false); }
+    if has(u.care, "kind") { tickCare(w, u); return; }
+  }
+  let o = u.order;
+  if o.type == "gather" { gather(w, u); return; }
+  if o.type == "idle" { u.state = "idle"; u.path = []; return; }
+  if o.type == "home" { if haul(w, u) { idle(u); } return; }
+  let near = w.num.near;
+  if o.type == "move" {
+    let r = walk(w, u, o.x, o.z, near.move);
+    if r == 0 { idle(u); } else { going(u, r, "walking"); }
+    return;
+  }
+  // guard
+  if d2(u.x, u.z, o.x, o.z) <= near.guardAt * near.guardAt or w.num.units[u.kind].step <= 0 { u.state = "guarding"; u.path = []; return; }
+  let r2 = walk(w, u, o.x, o.z, near.guard);
+  if r2 == 0 { u.state = "guarding"; } else { going(u, r2, "walking"); }
+}
+// the orders given before this block, each unit's last, in force from the first tick a turn begins. {self}/given: {unit's id: [{block,
+// order}, ...]}, at most one of an earlier block and one of this
+fn takeOrders(w) {
+  if not exists(part(w, "given")) { return; }
+  let given = read(part(w, "given"));
+  let later = {};
+  for u in w.units {
+    for g in get(given, u.id, []) {
+      if g.block == height() { later[u.id] = [g]; } else {
+        setOrder(u, g.order);
+        // it runs now, not after the meal or the nap; needs above zero wait need.hold ticks
+        if has(u.care, "kind") { if u.care.kind != "collapse" { u.hold = w.need.hold; endCare(w, u, 0); } }
+      }
+    }
+  }
+  if len(later) > 0 { write(part(w, "given"), later); } else { delete(part(w, "given")); }
+  w.took = true;
+}
+// a tick of the land, or the rest of one begun: the orders, the searches, every unit by its number, the shots, the loot, the dead.
+// False when the turn has no room for the next piece of it
+fn tick(w) {
+  if not w.middle {
+    if not w.ordered {
+      if not room(w, w.ordersCost) { return false; }
+      takeOrders(w);
+      w.ordered = true;
+    }
+    w.middle = true;
+    w.t = w.t + 1;
+    w.searches = 0;
+    w.cells = 0;
+  }
+  if not searches(w) { return false; }
+  if not room(w, w.tickCost) { return false; }
+  w.middle = false;
+  let deaths = len(w.dead);
+  for u in w.units { tickUnit(w, u); }
+  if len(w.shots) > 0 { tickShots(w); }
+  if len(w.loot) > 0 { oldLoot(w); }
+  if len(w.dead) > deaths {
+    let alive = [];
+    for v in w.units { if v.hp[0] > 0 { push(alive, v); } }
+    w.units = alive;
+  }
+  return true;
+}
+
+// --the entries
+
+// what a run of this land used is kept for the turn of the same block, which has so much less
+fn spentNow(me) {
+  let k = join([me, "spent"], "");
+  if exists(k) { let s = read(k); if s.block == height() { return s.fuel; } }
+  return 0;
+}
+fn spend(me, f) { write(join([me, "spent"], ""), {block: height(), fuel: spentNow(me) + f - fuel() + 4000}); }
+// the land's beginning, taken once from chain.world: the plot it gives this participant. It does no tick. Its walls come first, and when
+// they are many the rest is left to the next turn: with 600 the two together would pass what a turn is sure to have (240,000)
+fn begin(me) {
+  let k = join(["chain.world/of/", owner()], "");
+  if not exists("chain.world/sealed") or not exists(k) { return {begun: false, ticks: 0, why: "chain.world gives this participant no land"}; }
+  let plot = read(k);
+  let f = fuel();
+  if not exists(join([me, "parts"], "")) { takeWalls(me, plot); }
+  if f - fuel() > 100000 { return {begun: false, plot: plot, ticks: 0, why: "its walls are taken; the rest comes with the next turn"}; }
+  let b = read(join(["chain.world/land/", plot], ""));
+  for name in ["land", "nodes", "stations", "stock", "units"] { write(join([me, name], ""), b[name]); }
+  for row in range(0, len(b.grid)) { let r = b.grid[row]; if r[0] + r[1] + r[2] + r[3] > 0 { write(join([me, "grid/", row], ""), r); } }
+  write(join([me, "turn"], ""), {block: height(), cells: 0, loot: false, middle: false, searches: 0, shots: false, t: b.t});
+  return {begun: true, plot: plot, t: b.t, ticks: 0};
+}
+fn takeWalls(me, plot) {
+  write(join([me, "parts"], ""), read(join(["chain.world/parts/", plot], "")));
+  let solid = read(join(["chain.world/solid/", plot], ""));
+  for cz in range(0, len(solid)) { if len(solid[cz]) > 0 { write(join([me, "solid/", cz], ""), solid[cz]); } }
+}
+// the land's turn, once a block: as many whole ticks as fit, chain.world's `ticks` at most; what does not fit is done at the next.
+// x.fuel: what it may use, when who asks knows better than `mayUse`
+entry fn turn(x) {
+  let f = fuel();
+  only("turn");
+  let me = key("");
+  let turnKey = join([me, "turn"], "");
+  if not exists(turnKey) { return begin(me); }
+  let last = read(turnKey);
+  if last.block == height() { fail("a land has one turn a block"); }
+  let w = open();
+  w.stop = f - min(490000, get(x, "fuel", mayUse(spentNow(me))));
+  w.middle = last.middle;
+  w.searches = last.searches;
+  w.cells = last.cells;
+  w.t = last.t;
+  if w.middle { w.t = w.t + 1; }
+  let sizes = {nodes: w.land.nodes, stations: w.land.stations, units: len(w.units), water: len(w.land.water)};
+  w.endCost = endCost(sizes);
+  w.ordersCost = ordersCost(sizes);
+  w.tickCost = tickCost(sizes);
+  w.foes = foes(w);
+  w.loot = [];
+  w.shots = [];
+  if last.loot { w.loot = read(part(w, "loot")); }
+  if last.shots { w.shots = read(part(w, "shots")); }
+  // who waits for a path, in the order they asked
+  let waiting = {};
+  let asked = [];
+  for u in w.units { if u.asked > 0 { push(asked, u.asked); waiting[join([u.asked], "")] = u; } }
+  for a in sort(asked) { push(w.queue, waiting[join([a], "")]); }
+  let done = 0;
+  while done < w.num.ticks { if not tick(w) { break; } done = done + 1; }
+  if done == 0 and w.next == 0 and not w.took { return {dead: [], hits: [], t: last.t, ticks: 0, why: "too little fuel for the next piece of a tick"}; }
+  save(w, last, done);
+  return {dead: w.dead, hits: w.hits, t: last.t + done, ticks: done};
+}
+fn save(w, last, done) {
+  write(part(w, "units"), w.units);
+  for k, on in w.wrote { if k != "loot" { write(part(w, k), w[k]); } }
+  if len(w.loot) > 0 { if has(w.wrote, "loot") { write(part(w, "loot"), w.loot); } } else if last.loot { delete(part(w, "loot")); }
+  if len(w.shots) > 0 { write(part(w, "shots"), w.shots); } else if last.shots { delete(part(w, "shots")); }
+  write(part(w, "turn"), {block: height(), cells: w.cells, loot: len(w.loot) > 0, middle: w.middle, searches: w.searches, shots: len(w.shots) > 0, t: last.t + done});
+}
+
+fn unitsById(w) { let by = {}; for u in w.units { by[u.id] = u; } return by; }
+// an order to units of the land (sim/units.js orderUnits): x {units: [ids], order: {type, ...}}. Whichever of the block's calls comes
+// first, the units take it at the first tick begun by a turn of a LATER block; of two of one block, the last
+entry fn order(x) {
+  let f = fuel();
+  only("order");
+  let w = open();
+  let o = x.order;
+  let t = o.type;
+  if len(x.units) < 1 or len(x.units) > 100 { fail("1 to 100 units"); }
+  let given = {type: t};
+  if t == "move" or t == "guard" {
+    let most = w.side * w.cell;
+    if o.x < 0 or o.z < 0 or o.x >= most or o.z >= most { fail("a point of the land or of the strip around it: beyond it is row 9d"); }
+    given = {type: t, x: o.x, z: o.z};
+  } else if t == "gather" {
+    let n = node(w, o.nodeId);
+    if not has(n, "kind") { fail("no node of this land's ground: another's is row 9d"); }
+    let K = w.num.nt[n.kind];
+    if K.g == "" { fail("water cannot be gathered: units drink from it by themselves"); }
+    if toolTier(w, thing(w, "stock").goods) < K.tl { fail("gathering it needs better tools"); }
+    given = {node: o.nodeId, type: t};
+  } else if t == "raid" or t == "attack" { fail("raids and attacks are row 9d: a land acts only inside itself"); }
+  else if t != "idle" and t != "home" { fail("an order is idle, move, guard, gather or home"); }
+  let by = unitsById(w);
+  let taking = {};
+  let skipped = [];
+  for id in x.units {
+    if not has(by, id) { fail("not one of your units"); }
+    let u = by[id];
+    let why = u.kind == "ballista" and t != "idle" and t != "guard" or t == "gather" and w.num.units[u.kind].carry <= 0;
+    if u.kind == "animal" and (t == "move" or t == "guard") { why = not onLand(w, o.x, o.z); }
+    if not why { taking[id] = u; } else { push(skipped, id); }
+  }
+  if len(taking) == 0 { fail("no unit could take this order"); }
+  let all = {};
+  if exists(part(w, "given")) { all = read(part(w, "given")); }
+  for id2, u2 in taking {
+    let own = given;
+    if u2.kind == "ballista" and t == "guard" { own = {type: t, x: u2.x, z: u2.z}; }
+    let mine = [];
+    for g in get(all, id2, []) { if g.block < height() { mine = [g]; } }
+    push(mine, {block: height(), order: own});
+    all[id2] = mine;
+  }
+  write(part(w, "given"), all);
+  spend(w.me, f);
+  return {ordered: len(taking), skipped: skipped, waits: len(taking)};
+}
+
+// a recipe made at once, from the land's stock into its stock (sim/world.js craft): x {recipe, times}
+entry fn craft(x) {
+  let f = fuel();
+  only("craft");
+  let make = read("chain.world/make");
+  if not has(make.rec, x.recipe) { fail("no such recipe"); }
+  let r = make.rec[x.recipe];
+  let times = x.times;
+  if times < 1 or times > make.craftMax { fail("times is 1 to the most a craft makes"); }
+  if r.s != "" {
+    let found = false;
+    for s in read(key("stations")) { if s.type == r.s { found = true; } }
+    if not found { fail("the recipe needs a station the land does not have"); }
+  }
+  let need = {};
+  for k, v in r.i { need[k] = v * times; }
+  let made = {};
+  for k2, v2 in r.o { made[k2] = v2 * times; }
+  let stock = read(key("stock"));
+  for k3, v3 in need { if get(stock.goods, k3, 0) < v3 { fail("not enough goods"); } }
+  if total(made) > total(need) and total(stock.goods) - total(need) + total(made) > stock.room { fail("not enough storage"); }
+  stock.goods = add(add(stock.goods, need, -1), made, 1);
+  write(key("stock"), stock);
+  spend(key(""), f);
+  return {made: made};
+}
+
+// a weapon of the stock given at once to a settler on its land, or put back (sim/units.js equipUnit): x {unit, weapon: a name or null}
+entry fn equip(x) {
+  let f = fuel();
+  only("equip");
+  let w = open();
+  let by = unitsById(w);
+  if not has(by, x.unit) { fail("not one of your units"); }
+  let u = by[x.unit];
+  if u.kind != "settler" { fail("only settlers use weapons"); }
+  let tier = 0;
+  if x.weapon != null {
+    if has(w.num.mat, x.weapon) { tier = w.num.mat[x.weapon][2]; }
+    if tier == 0 { fail("no such weapon"); }
+  }
+  if u.weapon == tier { return {weapon: tier}; }
+  if not onLand(w, u.x, u.z) { fail("a settler changes weapons on its land"); }
+  let stock = thing(w, "stock");
+  if tier > 0 and get(stock.goods, x.weapon, 0) <= 0 { fail("no such weapon in stock"); }
+  if tier == 0 and stock.room - total(stock.goods) < 1 { fail("not enough storage to put the weapon back"); }
+  if tier > 0 { stock.goods = add(stock.goods, one(x.weapon, 1), -1); }
+  if u.weapon > 0 { stock.goods = add(stock.goods, one(w.num.wpn[u.weapon], 1), 1); }
+  u.weapon = tier;
+  write(part(w, "stock"), stock);
+  write(part(w, "units"), w.units);
+  spend(w.me, f);
+  return {weapon: tier};
+}
+fn main(x) { fail("call an entry: turn, order, craft or equip"); }

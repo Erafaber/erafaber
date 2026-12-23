@@ -27,8 +27,8 @@ You get a list of problems with severities and evidence. You may edit any projec
    - for `blockchain/` fixes, only the changed vectors in one engine while fixing, then
      `blockchain/test/engines.mjs` once, after the last fix. Use `blockchain/game/measure.mjs
      --quick` or `--fuel` while fixing (`--engines node` is no quick check); run the full `measure.mjs` only
-     if the fix changes `game.era`, `measure*.js` or the box, and `measure-regions.mjs` only if it
-     changes the regions code it measures: once, after the last fix, node and then the browsers in
+     if the fix changes `game.era`, `measure*.js` or the box, and `measure-regions.mjs` or
+     `measure-lands.mjs` only if it changes the code that one measures: once, after the last fix, node and then the browsers in
      two calls under `timeout 590`, never two measurements at the same time. A full measurement
      that reaches that limit is a result to report, not to rerun.
    The final checks are independent: run them in one Bash call, in exactly this form

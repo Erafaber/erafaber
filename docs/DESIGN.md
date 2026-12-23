@@ -181,6 +181,9 @@ section of the same name, the table of deliveries).
   adds and combines programs of their own beside them, but never edits the rules of their own land.
 - **A land moves while its player's computer asks it to**, once a second. With nobody awake it stands still: no one
   works in it and no one starves. In a fight the other side may ask too, so no one freezes a land to escape.
+- **Two lands fight by message.** Each computes its own units and sees the other as it was a second ago; a blow lands
+  a second later. No attacker spends the attacked land's share of work, nobody leaves a fight by closing something, and many
+  lands may fight at once. The cost: a fight does not go blow by blow as in today's game; two units may kill each other.
 - **A program made for many** (a market) takes requests as messages. The validators refuse one that would
   tie everyone who uses it to one computer.
 - **Why.** In the simulation, 10,000 programs like those of today's game leave the busiest computer with
@@ -214,7 +217,7 @@ it is built, are in `blockchain/CONTRACT.md` ("The World in regions", the table 
   be designed and attacked before the jury of runs is built.
 - **A result proven false costs the whole deposit**, of whoever computed it and of every juror who
   signed it.
-- **A fight across a border joins the regions** (replaced on 2026-12-22 by the live link) into one run while it lasts; the tick sees the
+- **A fight across a border joins the regions** (replaced on 2026-12-22: two lands fight by message) into one run while it lasts; the tick sees the
   neighbour's units near the border, and a ceiling limits how many lands may be joined.
 - **Needs and timers are computed when read**, not at every tick; walking and work stay ticked.
 - **The far view's summary** of a region (its ground and buildings) is part of what the jury checks,

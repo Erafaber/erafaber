@@ -55,9 +55,9 @@ the World as it is:
   (the test World of 24 lands, every node running every program, Chrome and its family only); then
   the WebAssembly engine, a certain step. On 2026-12-22 the maintainer decided that the World is
   computed by programs and their groups, not by regions of one land (`docs/DESIGN.md`, "The World in
-  groups of programs"). It adds rows 9a to 9c: programs that meet by reading and by message (done), live
-  links and groups (done), a copy of a rule for each player (row 9b2, done), the game's
-  state by program, in this order and before the needs. The game has not moved.
+  groups of programs"). It adds rows 9a to 9d: programs that meet by reading and by message (done), live
+  links and groups (done), a copy of a rule for each player (row 9b2, done), a land as a program,
+  lands that meet and fight by message, in this order and before the needs. The game has not moved.
 - **3h. Knowledge and the interface.** The right to make a thing: teaching, studying a specimen,
   reinventing. Interface programs, apart from the player's key.
 
@@ -75,7 +75,7 @@ Earth at its real size. Each step ends playable:
   data are not.
 - **4b. A planet in one tab.** Real coordinates, the coarse real data, an endless map of
   invisible regions (places of the map: since 2026-12-22 what is computed and saved apart is a group of
-  programs, rows 9a to 9c of `blockchain/CONTRACT.md`), the ground
+  programs, rows 9a to 9d of `blockchain/CONTRACT.md`), the ground
   program answering a region's grid (row 22). The player chooses a habitable place and starts
   there. Playable alone.
 - **4c. Exploring.** The map starts hidden; settlers travel and reveal it; the explorer's AI

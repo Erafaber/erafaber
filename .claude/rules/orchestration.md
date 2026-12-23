@@ -115,7 +115,7 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     - Commands run in the foreground (one Bash call, `timeout: 600000`) with their output in a
       file that is read again, never in the background with a `sleep`, `until` or `pgrep` poll.
     - Measurement scripts (`blockchain/test/engines.mjs`, `blockchain/game/measure.mjs`,
-      `measure-regions.mjs`) are tests too: one engine, `--quick` or `--fuel`, on the changed cases while
+      `measure-regions.mjs`, `measure-lands.mjs`) are tests too: one engine, `--quick` or `--fuel`, on the changed cases while
       tuning, and the full run once after the last change, by the builder, and by the fixer only if
       it changes what they measure. Two measurements never run at the same time.
       What is fuel, endings or digests goes on threads (`blockchain/test/job-pool.mjs`); what is timed never does.

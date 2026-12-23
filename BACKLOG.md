@@ -420,6 +420,11 @@ found while verifying go here too (see CONTRIBUTING.md).
   node running (NOTES.md "failed one or two tests at random"): a returner asked the keeper every 5 s and
   refused each late page. Fix: keep a timed-out request's identity for one more window and accept its
   pages (they are checked as any page), or let the timeout grow with the last answer's measured delay.
+- **Verification: `world`'s step E2 fails now and then (`scripts/verify/scenarios/world.mjs`, "E2 (on the reserve only ...) ... within 30000 ms").** Seen on 2026-12-23: 2 of
+  16 runs, one inside `--changed` and one alone; nothing the scenario loads had changed. The join takes 2 s in most runs, 12 s in some, 25.9 s in one on a clean copy of
+  the last commit, and over 30 s (`synced` 0) in the two that failed. Likely, not traced: E, stopped a moment before, took the one snapshot a node serves in 15 s, and
+  E2 is told `busy` by each land it asks in turn (the entry above on several newcomers). Fix: trace the `busy` answers E2 gets in a run that fails; then mend
+  how a newcomer waits, or let the step wait out E's 15 s first. Not a longer limit alone.
 - **Tests: the dev relay's World-wide new-key ceiling test is flaky under load (`test/real/relay.test.js`
   "the World-wide ceiling on new keys in open rooms ...").** It failed once in a full `npm test` run
   ("keys already seen in the open room are not limited by the new-key ceiling") and passed 5 of 5 alone;
@@ -1178,6 +1183,9 @@ first entry. The test World keeps this fault until then.
 
 ## From the verifiers of chain-game-regions (2026-12-17)
 
+The entries on groups, waiting orders and joined nodes are about the programs of row 9 (`game.era`), now the reference only: a land of row 9c
+(`land.era`) joins no other. They go when row 12 removes those programs.
+
 - **The ceiling bounds what orders join, not every group** (`blockchain/game/game.era` `groups`, `fits`): what a tick joins
   by itself (search windows, chases, shots) is unbounded (busy reaches 25 regions), and a waiting order is released once
   the tick's own joins already hold its target region (it then adds none: a probe released land 8's raid and made a group
@@ -1233,9 +1241,41 @@ What delivery chain-links mended holds on chain version 6; a version is never ed
 
 - **A handler cannot answer a copy of its own rule by message, and no guide says so** (`blockchain/LANGUAGE.md` MESSAGES; since row 9a): a send costs at
   least 1,200 + 2 * (100 + F), always more than the F the handler itself may use, so every such run is lost (366) in silence. It matters for the
-  fights of row 9c. Fix: one clause in MESSAGES (record what is owed, send it from a turn), when room is made in its 16,500 characters.
+  fights of row 9d (CONTRACT.md says it there). Fix: one clause in MESSAGES (record what is owed, send it from a turn), when room is made in its 16,500 characters.
 - **One thing an AI finds only by trial** (`blockchain/CHAIN.md` TO START): `node.author()` returns `{ok, text}`, the block with its height.
   Fix: a few words, within the bounds.
 - **The sample land does not ask again for a link that closed by disuse** (`blockchain/test/copy-programs.js` `turn`): after 8 blocks with no turn its links
-  are closed (379) and its owner must order `go({link})`. The guide and CONTRACT.md (row 9c) say it. Fix in row 9c: `turn` asks a named mate whose
-  `linked()` is "none", but not one its owner closed by the order `unlink`; or the chain keeps links between copies of one owner.
+  are closed (379) and its owner must order `go({link})`. The guide says it. The game's lands (row 9c, `chain.land`)
+  link with nobody, so only programs written after the sample meet it. Fix: `turn` asks a named mate whose `linked()` is "none", but not one its owner
+  closed by the order `unlink`; or the chain keeps links between copies of one owner.
+
+## From the verifiers of chain-lands (2026-12-23)
+
+- **Orders given one unit at a time before the turn slow the land that gives them** (`blockchain/game/land.era` `order`, `spend`, `mayUse`): an order costs up to
+  19,800 fuel and 4,000 more are counted, all taken off the turn of the same block. A land of 10 settlers, 8 blocks: 80 ticks with no order, 69 with 5
+  a block before the turn, 23 with 8, 1 with 16; 80 with ten after it. It recovers once they stop. Fix: say in `game/README.md` ("What a turn may use") to ask
+  for the turn first and to put several units in an order; a cheaper `order`, or several orders a call; row 12, whose client sends them.
+- **What an entry answers is not on the chain** (`blockchain/game/README.md` "The entries"): a block records ending, reason, fuel and digest, so refusal texts, `skipped`
+  and a unit's cause of death (only in the turn's result, `land.era` `turn`) are seen in the box alone. Fix: say so, and how a player's AI tells what happened (`units`,
+  `given`, `turn`); keep the last deaths with their cause in a key of the land, or leave that to a later row by name.
+- **The README does not let an AI read and order its land** (`blockchain/game/README.md` "A land as a program"): a unit's fields, that health and needs are decimals
+  [m, k], the order of the needs (hunger, thirst, energy), the weapon codes, the input of each type of order, and how to read `chain.land.<participant>/...` (`node.read` is
+  in no guide). Fix: a table of the unit's record and of the orders, and one line on reading.
+- **A land's clock can be slowed tenfold by its own dear searches** (`land.era` `searches`, `tick`): a tick waits until all its searches are done, about two dear ones a
+  turn. 12 settlers sent every block to a place they cannot reach: 40 ticks in 40 blocks for 400. Inside one land only its owner loses; in row 9d a besieged land
+  could so slow its needs, loot and regrowth, and the enemy who asks for its turn gets a tick a block. Crafts and weapons act at once, so there the block's
+  author also chooses whether `equip` comes before or after an enemy's turn. Fix in row 9d: a budget of searches a turn, counted in cells and kept in `turn`, the rest
+  waiting while ticks go on; or a bound on how often a unit asks again after a search that found no way.
+- **`spent` is a lower bound** (`land.era` `spend`; read, not reproduced on a chain): the price of an order's input, an order refused after `open()` (12,000 to 16,000 fuel)
+  and an `equip` of the weapon already held are not counted, so the turn may reckon more than is left, run out and come a block late. Only the owner does it to its own
+  land. Fix: a fixed allowance for the owner's orders, or say in the README what `spent` leaves out.
+- **`chain.world` does not say who holds a plot, nor bounds a unit's number** (`blockchain/game/world.era` `land`): a land finds its neighbour's copy only by scanning `of/`;
+  a number of 1,048,576 or more would break the order of `asked` stamps when a turn is cut (`land.era` `askPath`; the largest today is 1,147). Fix in row 9d:
+  write `holder/<plot>`; refuse such a number there and wherever row 11 makes units.
+- **A tick's counted cost leaves out reading the parts** (`land.era` `tickCost`, `solidAt`): nothing reads them while `foes` gives none, but with a foe near the first line of
+  sight or shot reads `parts` (50,400 characters at most) and a row or more of `solid` (3,522 each). A small land with many parts would pass its bound. Fix in row 9d: count
+  them in `tickCost`, or read them before the units' ticks under a `room` of their own.
+- **The comparison beside the game knows fewer causes than there are** (`blockchain/test/game-lockstep.js` `targetsOf`, `THRESHOLDS`): it takes a difference at a reach or a
+  path of equal cost, and fails at the last step of a path, at a land's edge (healing) and at a cell of the walk grid that is an exact tie (`game/README.md`, "Where the
+  programs cannot match the game"). The recorded situations meet none of them. Fix: name them there, each checked for the unit that differs, before a
+  situation made at random becomes a test (it is worth one: it found all three).

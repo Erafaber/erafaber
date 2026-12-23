@@ -15,7 +15,46 @@ a unit of fuel. The numbers are of 2026-12-22, on today's programs (the game's s
   3,933,000. Each tick is now a run of its own for each region ("By region" below).
 - **Where is the ceiling?** 24 lands of 30 settlers working do not run at all: after the first tick their joined lands
   need more fuel than a group may be given, and the World stops there. It is beyond today's game (12 units a land).
+- **And with each land a program of its own?** (2026-12-23, not on the game's chain yet.) The same 24 lands of 10 take 39 ms a block in Node and 56
+  in Chromium (worst 57 and 118) and 2,784,000 fuel instead of 12,871,000. Fights between lands are not in it (row 9d).
 - **Not measured yet:** building and the market, recruits, wanderers, Firefox (no node of the World on the chain).
+
+## A land as a program (delivery chain-lands, 2026-12-23)
+
+Each land a copy of `chain.land` (README.md, "A land as a program"), its ten ticks in one run. `npm run chain:measure-lands`: 24 lands
+working in the box, 20 blocks of 10 ticks, Node v26.13.1 and Chromium 159, one machine, load about 1. Every settler that is idle is sent to gather, and each land makes
+tools every 50 ticks. Fuel, ticks and bytes are the same in both engines, turn by turn; the recorded scenario of 24 participants on a chain gives one head in both.
+
+| A turn (a land's block of 10 ticks) | 3 settlers | 10 settlers | 12, the game's most | row 9, 10 settlers (ten runs) |
+|---|---|---|---|---|
+| fuel, median / worst | 42,637 / 58,521 | **116,524 / 170,356** | 136,271 / 202,544 | 520,548 / 632,177 |
+| keys and characters read, median | 19, 11,595 | 49, 19,058 | 55, 20,785 | 240, 119,610 |
+| keys and characters written, median | 3, 2,123 | 3, 9,697 | 4, 10,718 | 122, 56,073 |
+| a land's state: keys, characters (its walk grid's) | 74, 8,272 (66, 1,949) | 74, 11,845 | 74, 13,195 | 153, 13,397 (95, 2,617) |
+| ms in Node, median / worst | 0.78 / 3.15 | 1.62 / 5.78 | 1.74 / 2.44 | 14.7 / 25.3 |
+| ms in Chromium | 1.10 / 6.40 | 2.30 / 9.90 | 1.80 / 11.0 | 22.5 / 36.0 |
+| turns that did fewer than 10 ticks | 0 of 480 | 0 of 480 | 0 of 480 | |
+
+| The block of 24 lands on one computer | lands of 3 | lands of 10 | lands of 12 | row 9, lands of 10 |
+|---|---|---|---|---|
+| fuel, median / worst | 1,028,861 / 1,319,755 | 2,783,768 / 3,886,498 | 3,273,094 / 4,615,747 | 12,870,997 / 15,626,469 |
+| ms in Node | 18.8 / 35.2 | 38.7 / 57.3 | 41.9 / 45.4 | 222 / 267 |
+| ms in Chromium | 32.2 / 43.1 | 55.5 / 117.5 | 43.6 / 67.9 | 218 / 245 |
+
+The aim was a median below 250,000 and a worst turn below 450,000 for 10 settlers. It is also below the one run a block of before row 9 (185,472 / 240,959).
+
+| What a turn's fuel goes to, mean | 3 settlers | 10 | 12 |
+|---|---|---|---|
+| the units' ticks | 28,141 | 88,861 | 105,999 |
+| reading the land | 7,726 | 11,533 | 12,561 |
+| writing it | 4,384 | 10,045 | 11,103 |
+| path searches | 1,559 | 6,285 | 7,594 |
+| taking orders | 124 | 171 | 184 |
+
+Four fifths is the units' ticks, about 890 fuel a unit a tick, needs, walking and work together. Row 10 (needs computed when read) is where more is to be saved.
+Besides a turn: an order 12,466 to 16,653 (it reads the land and checks each unit), a craft 3,520, a land's first turn 34,094 to 41,235. With the game's most parts, 600, its walls are a
+turn of their own before it: 127,753 for small ones, 200,001 for the largest, turned (`lands-budget.test.js` holds each under 240,000).
+The times are of the box alone: no signature, digest or block is in them, nor in row 9's.
 
 ## By region (delivery chain-game-regions, 2026-12-17)
 

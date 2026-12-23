@@ -1,0 +1,7 @@
+{
+ "height": 35,
+ "hash": "48334ae8f57de8cfbc79dd1a1bab183e3ebf93eee0cc54a64b3ffda68f3607a3",
+ "state": "77dae13d4e2d64acc2e72185902444dde20ce83cf6c1600312854e3a1363c967",
+ "heads": "ccf136ade8931f730115dd371dc921f576bcf5dee2955b05571a864389133d91",
+ "note": "the head of landsScenario (lands-programs.js), and the hash of the heads of its blocks: the same in Node and Chromium"
+}

@@ -15,6 +15,7 @@ World in groups of programs" in both) and `ROADMAP.md` (3g, 4a, 4b, 4d).
 | 7 | A group's budget (decided after row 9a was built, the same day) | Each program brings its own; the group has their sum, up to a ceiling. With it, questions 1 and 2 of the fuel study, asked for groups: it is charged what its runs spend; when its work does not fit, only that group runs slower |
 | - | How every land has the same rules (not a question of the study; asked after row 9b was built, the same day) | A rule of all with a copy for each player: its own data and budget, its text changed by a vote of all only. A chain delivery of its own, row 9b2, before the game's |
 | - | Who gives a land its turn at each block (asked with it) | Its player's node, by one order a block; with nobody awake the land stands still. In a fight the other side may ask for it too |
+| - | How two lands fight (asked after row 9b2 was built, the same day) | By message: each land computes its own units and sees the other as the last block left it; a blow lands a block later. Not by a live link, nor computed by the attacked land. Row 9c was cut in two: a land as a program (9c), lands that meet (9d) |
 | 9 | Who keeps popular programs from taking live writing calls from everyone | The charter: the AIs that judge a new thing refuse a program meant for many that takes writes otherwise than by message or by a slot for each caller. The ceiling is the net |
 | 10 | How long an unused link stands | It closes after a few blocks without use |
 
