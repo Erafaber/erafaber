@@ -134,7 +134,7 @@ family only: Firefox left the chain's tests and measurements.
 
 The study of a World organized by programs (`study/programs/`; the maintainer's decisions, `study/programs/DECISIONS.md`,
 2026-12-22) replaced the region of one land by the program and the group of programs joined by live links
-(`CONTRACT.md`, "The World in groups of programs"; its rows 9a to 9d). Row 9a is built: **chain version 5** runs programs of
+(`CONTRACT.md`, "The World in groups of programs"; its rows 9a to 9e). Row 9a is built: **chain version 5** runs programs of
 **Era version 5** only. Each program writes only keys under its own full name, sees every other program's as the last block
 left them, and changes another only by a message, which the chain stamps with its sender, keeps in the state and has the
 receiver's inbox apply in the next block; the sender pays, a bad message loses only itself, and a block's work on messages
@@ -148,8 +148,9 @@ adds a rule of all with a copy for each participant: one text, changed by a vote
 participant a program `chain.<rule>.<participant>` with keys, links, messages and a budget of its own (`src/registry.js`;
 `NOTES.md`, "Blockchain: a rule with a copy for each participant"). On it, a land is a program
 (row 9c, for what happens inside one land): `chain.land`, a copy for each player, with the World's numbers and each land's beginning in `chain.world`. Its ten
-ticks are one run of 116,000 fuel for 10 settlers working, a fifth of row 9's, asked by its player's order once a block (`game/README.md`, "A land as a program").
-Lands that meet (row 9d) are not built, and the game does not use it yet (row 12). **What row 12 must replace**: `chain.world` is written by the tests' setup,
+ticks are one run of 119,000 fuel for 10 settlers working, under a quarter of row 9's, asked by its player's order once a block (`game/README.md`, "A land as a program").
+Lands fight and raid by message (row 9d): each computes its own units, wherever they stand, and tells the other what they did (the same file, "Lands that meet").
+Gathering on another's ground (row 9e) is not built, and the game does not use any of it yet (row 12). **What row 12 must replace**: `chain.world` is written by the tests' setup,
 whose word is taken; on the World's chain the ground must come from a program and a land from a claim.
 
 ## The box (`src/`)

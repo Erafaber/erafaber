@@ -5,13 +5,13 @@
 // test may import this file; nothing in blockchain/src does. The Era programs never hold a number of the game: setup
 // writes this record into the state (game/num) and they read it there.
 //
-//   node blockchain/game/numbers.mjs            writes blockchain/game/numbers.json
-//   node blockchain/game/numbers.mjs --check    fails unless numbers.json is what the game gives now
+//   node blockchain/game/numbers.mjs            writes blockchain/game/numbers.json and lands-numbers.js (landNumbers)
+//   node blockchain/game/numbers.mjs --check    fails unless both are what the game gives now
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG, WORLD_SIZE, CRATER_PLOT } from '../../sim/config.js';
-import { UNITS, WEAPONS, RAID, STATIONS, PART, NEEDS, NEED_KINDS, NODES, HARVEST, MATERIALS, RECIPES, STORAGE } from '../../sim/rules.js';
+import { UNITS, WEAPONS, RAID, STATIONS, PART, NEEDS, NEED_KINDS, NODES, HARVEST, MATERIALS, RECIPES, STORAGE, TRUCE } from '../../sim/rules.js';
 import { TICK_DT } from '../../sim/world.js';
 import { PATH_EXPAND_BUDGET } from '../../sim/units.js';
 import { ORDER_HOLD_S } from '../../sim/needs.js';
@@ -320,8 +320,23 @@ export function gameNumbers() {
   };
 }
 
+/**
+ * The numbers only the lands of row 9d need (land.era), apart from numbers.json, whose text row 9's recorded digests hold whole.
+ * truce: the blocks (one a second) without a turn asked by its participant after which a land is in truce, the game's own two waits
+ * one after the other: a silent land goes offline (world-chain.js OFFLINE_TICKS), and offline it enters truce (rules.js TRUCE.OFFLINE_S).
+ */
+export function landNumbers() {
+  return { truce: Math.ceil(found('world-chain.js', /OFFLINE_TICKS: (\d+) \* HZ,/) + TRUCE.OFFLINE_S) };
+}
+export const LAND_NUMBERS_FILE = path.join(here, 'lands-numbers.js');
+const landText = () => `// Made by numbers.mjs landNumbers() from sim/: the numbers only chain.land needs. A module, so that a browser's worker reads it too.\nexport const LAND_NUMBERS = Object.freeze(${JSON.stringify(landNumbers())});\n`;
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const text = JSON.stringify(gameNumbers(), null, 1) + '\n';
+  const text = JSON.stringify(gameNumbers(), null, 1) + '\n', more = landText();
+  if (process.argv.includes('--check')) {
+    const old = fs.existsSync(LAND_NUMBERS_FILE) ? fs.readFileSync(LAND_NUMBERS_FILE, 'utf8') : '';
+    if (old !== more) { console.log('lands-numbers.js is not what the game gives now: run node blockchain/game/numbers.mjs'); process.exitCode = 1; }
+  } else fs.writeFileSync(LAND_NUMBERS_FILE, more);
   if (process.argv.includes('--check')) {
     const now = fs.existsSync(NUMBERS_FILE) ? fs.readFileSync(NUMBERS_FILE, 'utf8') : '';
     if (now !== text) { console.log('numbers.json is not what the game gives now: run node blockchain/game/numbers.mjs'); process.exitCode = 1; } else console.log('numbers.json is what the game gives');

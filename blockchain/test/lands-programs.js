@@ -3,17 +3,17 @@
 
 import { seed } from '../src/registry.js';
 import { hash } from '../src/crypto.js';
-import { Lands, LandsReader, worldSteps, ERA, WORLD, WORLD_NAME, LANDS_NAME, WORLD_REACH, LAND_REACH } from '../game/lands.js';
+import { Lands, LandsReader, worldSteps, ERA, WORLD, WORLD_NAME, LANDS_NAME, WORLD_REACH, LAND_REACH, LAND_INBOX } from '../game/lands.js';
 import { linkBench, LinkBench, rule6 } from './link-programs.js';
 
-/** A land's keys and values as one text, but what names a block (its last turn's, its orders kept, what it spent): equal texts, one state. */
+/** A land's keys and values as one text, but what names a block (its last turn's, its orders kept, what it spent, how its turns are paced): equal texts, one state. */
 export function settled(pairs) {
-  return pairs.filter(([k]) => k !== 'spent').map(([k, v]) => k + ' ' + (k === 'turn' || k === 'given' ? v.replace(/"block":\d+/g, '"block":0') : v)).join('\n');
+  return pairs.filter(([k]) => k !== 'spent' && k !== 'pace').map(([k, v]) => k + ' ' + (k === 'turn' || k === 'given' ? v.replace(/"block":\d+/g, '"block":0') : v)).join('\n');
 }
 /** The two programs as a genesis lists them. */
-export const landSeeds = ({ land, world }) => [seed(LANDS_NAME, land, LAND_REACH, ERA, { copies: true }), seed(WORLD_NAME, world, WORLD_REACH, ERA)];
+export const landSeeds = ({ land, world }) => [seed(LANDS_NAME, land, LAND_REACH, ERA, { copies: true, inbox: LAND_INBOX }), seed(WORLD_NAME, world, WORLD_REACH, ERA)];
 /** A vote's proposal of another text for every land. */
-export const newLand = (source) => rule6({ name: LANDS_NAME, source, reach: LAND_REACH, copies: true });
+export const newLand = (source) => rule6({ name: LANDS_NAME, source, reach: LAND_REACH, copies: true, inbox: LAND_INBOX });
 
 /** Nodes of a chain whose genesis holds chain.world and chain.land; the plots of `input` that have an owner belong to p0, p1, ..., in order. */
 export class LandsBench extends LinkBench {
@@ -80,7 +80,12 @@ export async function landsScenario(crypto, { texts, given, blocks = 30 }) {
     B.check(`land ${p}: its ticks are ten for each turn it had`, B.tick(p), given.setup.tick + 10 * (SILENT.lands.includes(p) ? blocks - (SILENT.to - SILENT.from) : blocks));
     B.check(`land ${p}: the chain holds what the box holds`, hash(settled(B.pairs(p))), hash(settled(box.pairs(p))));
   }
-  const { Node, MemoryStorage } = await import('../src/node.js');
+  await lateNodes(crypto, B, snapshot, half);
+  return { head: a.head, checks: B.checks, heads: B.heads, bench: B };
+}
+/** A node that replays every block of a bench, and one from its snapshot of block `half`, reach the bench's head. */
+async function lateNodes(crypto, B, snapshot, half) {
+  const { Node, MemoryStorage } = await import('../src/node.js'), a = B.a;
   const texts2 = []; for (let h = 1; h <= a.head.height; h++) texts2.push(await a.blockText(h));
   const storage = new MemoryStorage(); await storage.put('snapshot', snapshot);
   for (const [what, n, from] of [['a node that replays every block', await Node.create({ genesis: B.genesis, crypto }), 0], ['a node from a snapshot', await Node.load({ genesis: B.genesis, crypto, storage }), half]]) {
@@ -88,10 +93,53 @@ export async function landsScenario(crypto, { texts, given, blocks = 30 }) {
     for (const t of texts2.slice(from)) { const r = await n.receive(t); if (!r.ok) { why = r.why + ' ' + (r.text || ''); break; } }
     B.check(what + ' reaches the same head', [why, n.head.hash, n.head.state], ['ok', a.head.hash, a.head.state]);
   }
-  return { head: a.head, checks: B.checks, heads: B.heads, bench: B };
 }
-/** What lands-record.mjs and the measurement compare: {height, hash, state, heads, checks, failed}. */
-export async function landsSummary(crypto, x) {
-  const r = await landsScenario(crypto, x);
+
+/**
+ * The recorded scenario of row 9d: the situation `busy`, 24 lands that raid, attack, guard and walk all at once, on a chain with its own budgets.
+ * given.orders: [{tick, plot, units, order}], each given in the block of its tick. The participants of the lands `silent` are away for some blocks and a foe
+ * asks for their turns instead, where the chain shows a fight. The same lands are run in the box beside it (game/lands.js Lands): the same
+ * answers, the same messages applied, the same state of every land. turned: how many of the orders of a block go before which, 0 as they come, or a number
+ * that puts the participants in another order each block; count: the nodes; each(bench, box, block): what a test looks at after every block.
+ */
+export async function warScenario(crypto, { texts, given, blocks = 30, turned = 0, count = 3, each = null, late = true }) {
+  const B = await landsBench(crypto, { texts, input: given.setup, name: 'erafaber-lands-war', count }), a = B.a, box = new Lands(texts), SILENT = { from: 9, to: 15, lands: [1, 7, 18] };
+  B.check('the box makes the same World', box.setup(given.setup, { ticks: 10 }).ending, 0);
+  const made = await B.make(24);
+  B.check('the World is made and every land begun', made.flatMap((b) => b.reasons).filter((r) => r !== 0), []);
+  box.begunAt(a.head.height);
+  let snapshot = null, half = null, said = 0, foes = 0;
+  for (let n = 1; n <= blocks; n++) {
+    const quiet = n >= SILENT.from && n < SILENT.to ? SILENT.lands : [], asks = [];
+    for (const p of B.plots) {
+      for (const o of given.orders.filter((x) => x.plot === p && Math.floor(x.tick / 10) === n - 1)) asks.push([p, p, 'order', { units: o.units, order: box.localOrder(p, o.order) }]);
+      if (!quiet.includes(p)) asks.push([p, p, 'turn', {}]);
+    }
+    for (const p of quiet) asks.push([p, B.plots.find((q) => q !== p && (box.own(q, 'out') || { units: [] }).units.length > 0 && Math.abs((q % 5) - (p % 5)) + Math.abs(Math.floor(q / 5) - Math.floor(p / 5)) === 1) ?? p + 1, 'turn', {}]);
+    // whose orders come first: a participant's own stay in the order it gave them
+    const place = (p) => (turned ? (p * 7 + n * turned) % 25 : 0);
+    asks.sort((x, y) => place(x[1]) - place(y[1]));
+    box.block();
+    said += box.applied.length;
+    const ends = new Map();
+    for (const [p, who, entry, x] of asks) {
+      await B.ask(p, entry, x, B.of(who));
+      const r = box.call(box.name(p), entry, x, box.owners.get(who), p === who ? undefined : 125000);
+      ends.set([B.pub(B.of(who)), B.name(p), entry, JSON.stringify(x.units || 0)].join(' '), r.ending === 0);
+      if (p !== who && r.ending === 0) foes++;
+    }
+    const b = await B.block();
+    const wrong = b.block.orders.filter((o, i) => ends.get([o.signer, o.program, o.entry, JSON.stringify(JSON.parse(o.input).units || 0)].join(' ')) !== (b.reasons[i] === 0)).map((o) => o.program + ' ' + o.entry);
+    B.check(`block ${b.height}: every order is answered as in the box`, [b.height, b.reasons.length, wrong], [box.height, asks.length, []]);
+    if (n % 10 === 0) for (const p of B.plots) B.check(`block ${b.height}: land ${p}: the chain holds what the box holds`, hash(settled(B.pairs(p))), hash(settled(box.pairs(p))));
+    if (each) await each(B, box, b);
+    if (n === blocks >> 1) { snapshot = a.snapshotText(); half = b.height; }
+  }
+  if (late) await lateNodes(crypto, B, snapshot, half);
+  return { head: a.head, checks: B.checks, heads: B.heads, bench: B, box, said, foes };
+}
+/** What lands-record.mjs and the measurement compare: {height, hash, state, heads, checks, failed}. scenario: landsScenario or warScenario. */
+export async function landsSummary(crypto, x, scenario = landsScenario) {
+  const r = await scenario(crypto, x);
   return { height: r.head.height, hash: r.head.hash, state: r.head.state, heads: hash(r.heads.join('\n')), checks: r.checks.length, failed: r.checks.filter((c) => !c.ok).map((c) => `${c.what}: ${JSON.stringify(c.got)} for ${JSON.stringify(c.want)}`.slice(0, 400)) };
 }

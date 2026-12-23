@@ -46,7 +46,10 @@ section of `docs/DESIGN.md` and the matching sections of `NOTES.md` before writi
   (one run decides). For a tuning loop, set the cases, the bound and when to stop first. Settle
   open design questions from the contract and `docs/DESIGN.md` and write each answer in `NOTES.md`
   once; a question they do not settle goes into your report as a deviation.
-  A tuning run in two engines is the final run's job, not the loop's. The final checks after your
+  A tuning run in two engines is the final run's job, not the loop's. Before the final checks,
+  read your own diff against the brief and make every edit it asks for: an edit to the measured or
+  recorded code after them repeats them all. A recorded head (`blockchain/test/*-record.mjs`) that
+  its script's header allows to be recorded again is compared and recorded then, not earlier. The final checks after your
   last code change are independent: start the full measurement (or, when none is due, the touched
   test files) and the scenario set in the same Bash call, in exactly this form
   (`node blockchain/test/engines.mjs ... > A.log 2>&1 & npm run verify -- --only ... > B.log 2>&1; wait`),

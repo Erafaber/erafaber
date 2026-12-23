@@ -45,9 +45,9 @@ const KEPT = /^blockchain\/(test\/(vectors\/.+|game\/.+|[a-z0-9-]+-head\.json)|g
 const MIN_KEPT = 35;          // 15 vector files with their programs, 9 recorded heads, 9 fixtures, 2 programs of row 9
 const SHARES = [['recorded'], ['day'], ['attack', 'writers', 'fuel', 'vote']]; // the parts each worker runs
 
-/** Serves blockchain/src, blockchain/test and three modules of blockchain/game read-only, the probe, the worker and an empty page; `refused`: what else was asked for. */
+/** Serves blockchain/src, blockchain/test and four modules of blockchain/game read-only (lands.js imports lands-numbers.js since row 9d), the probe, the worker and an empty page; `refused`: what else was asked for. */
 async function staticServer() {
-  const allowed = /^\/((src|test)\/[A-Za-z0-9._/-]+\.(js|json)|game\/(lands|lands-core|load)\.js)$/, refused = [];
+  const allowed = /^\/((src|test)\/[A-Za-z0-9._/-]+\.(js|json)|game\/(lands|lands-core|lands-numbers|load)\.js)$/, refused = [];
   const srv = http.createServer((req, res) => {
     const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     const send = (type, body) => { res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' }); res.end(body); };

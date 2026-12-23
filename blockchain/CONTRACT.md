@@ -26,7 +26,7 @@ certain delivery and not one a measurement must ask for ("no limits on what fits
 The order is the table of deliveries below; "The World in regions" says what was decided. Nothing
 is cut from the box to make it fit. On 2026-12-22 the maintainer decided, on the study of a World
 organized by programs, that the World is computed by programs and their groups and no longer by
-regions of one land ("The World in groups of programs"): rows 9a to 9d of the table come from it.
+regions of one land ("The World in groups of programs"): rows 9a to 9e of the table come from it.
 
 ## Rules of this folder
 
@@ -260,7 +260,7 @@ groups and slots): a chain of versions 1 to 4 and its programs stay as they are.
 - **A land's turn is asked by its player's node** (decided on the same day): one signed order a block. With nobody awake the land
   stands still: nobody works in it and nobody starves. In a fight the other side may ask for that turn too, so nobody freezes a
   land to escape. The chain gives turns by itself only to the few rules of all that run at every block.
-- **A fight between two lands goes by message** (decided by the maintainer on the same day, after row 9b2; not built, row 9d). Each land computes
+- **A fight between two lands goes by message** (decided by the maintainer on the same day, after row 9b2; built, row 9d). Each land computes
   its own units, wherever they stand, and sees the other's things as the last block left them. What it does to them (a hit, goods seized, an item
   taken from another's node) is a message, which the other applies in the next block and which carries its own conditions. So no enemy
   spends a land's budget, nobody ends a fight by closing something, any number of lands may fight at once, and two lands that meet never join in a group. The
@@ -299,19 +299,14 @@ version of row 9a keeps the prices of version 4 for what version 4 can do (F7).
 - Row 9b: settled (the same section, its entry "Row 9b").
 - Row 9b2: settled (the same section, its entry "Row 9b2").
 - Row 9c: settled (the same section, its entry "Row 9c").
-- Row 9d: who computes a unit that walks on another's ground and what it sees there; what each message says and the conditions it carries (who, where, with
-  what), since the state it meets is two blocks newer than the one its sender read; that no message lost or late makes or loses goods (what is seized, an item
-  taken from another's node, what a dead unit carried); whose turn an enemy may ask for, shown by what the chain says and not by its word; the ground of
-  nobody (the crater, lands not claimed): a rule under its own name has no owner, so a player's turn may not need its answer in the same block. A handler cannot
-  answer by message another copy of its own rule (BACKLOG.md): it records what is owed and a turn sends it.
-  What row 9c found that it needs (`game/README.md`, "What is left"): (1) **the budget when messages and strangers both take their part**: 500,000 less the half that messages may use
-  and the quarter of strangers' refused orders leaves 125,000, under the 240,000 with which the largest land always goes on. Either alone is held; both at once, every block, and
-  the land stands still. So the land's inbox must use less than the half (its `fuel` and `sender` bound it), or a search must cost less. (2) The handler must
-  add what it used to the key `spent`, or the turn asks for more than is left. (3) An enemy who asks for the turn must not choose `fuel`: it would starve the land's ticks.
-  (4) `may`, `foes` and `hits` are the places in the text where it enters; there are 23,000 characters left. (5) A land's units are one key, 5,300 characters
-  for 10 settlers, that every land near reads whole each block; its parts may be 50,400, and where the solid ones stand 3,500 a row of squares. (6) Points, ponds and guard posts outside a land's frame are refused or not seen.
-  (7) Retaliation, traps, and a bed or well destroyed under who uses it. (8) A node of `amount` 0 whose `regrow` is not after the land's `t` is full. (9) What the
-  verifiers of chain-lands found for it (BACKLOG.md): a land's clock slowed by its own dear searches, the plot's holder, the parts read in a tick's bound.
+- Row 9d: settled (the same section, its entry "Row 9d").
+- Row 9e (another's ground): an item taken from another land's node, and that no message lost or late makes or loses it; the ground of nobody (the crater, lands not
+  claimed, the wild between lands) and who keeps its nodes: a rule under its own name has no owner, so a player's turn may not need its answer in the same block.
+  A node of `amount` 0 whose `regrow` is not after the land's `t` is full.
+  What row 9d leaves it (`game/README.md`, "Lands that meet"): goods pass by `owed` and `got` as they are; an ask of a new kind in `hits` takes from a node instead of a stock, whose
+  handler must then read `nodes` (100 characters a node) inside the 24,000 of a message; the unit stands at the node while its ask is answered, two blocks. `order` refuses such a node in one place
+  (`world.era`). The nodes of nobody's ground have no giver: `chain.world` is sealed, and a rule without an owner can be shut out of its budget by strangers. And room: `land.era` has 135 characters left of 65,536, so
+  something must move to a reading first (`chain.world` has 32,000).
 - Row 14: how the two minutes for objections apply to a message, which its receiver applies in the next block.
 - Row 18: nothing yet bounds how old the values of a program whose node is away may be.
 
@@ -390,12 +385,13 @@ delivery chain-era-v4), and is usable alone.
 | 6 | **Review and $FABER.** Balances, the reward of a vote, the price of a proposal, deposits, the draw weighted by deposit, the cut for a wrong vote, planted test proposals. Built in two halves: $FABER first (balances, rewards, prices, deposits, the draw by deposit, the locked starting amount, the amounts), then review, the cut and planted proposals | A reviewed program changes from a block on and what was made under it follows; the total of $FABER equals what the chain created minus what was cut, on every node; splitting a deposit over many keys does not raise the chance of being drawn; a starting amount cannot be moved or spent before its judgements |
 | 7 | **Today's game as programs, measured.** The game's rules written in Era, outside the game, with the game's own scenarios as the reference (built: movement and combat, work and needs; building and the market are row 11) | Each family (crafting, gathering, needs, building, market, movement, combat) gives the results of `sim/` on recorded games; the time of one block with 24 lands is measured in the three engines |
 | 8 | **Era version 4 and prices version 4** (built: delivery chain-era-v4). `fuel()`, the decimals `fcmp`, `fadd`, `fsub`, every lookup of a long key priced by its length; the game's tick counts by the fuel it has left | The vectors in Node and Chromium; every fuel budget of the programs that read `fuel()`; the price test with the checker's two cases; the game's liveness tests on the new count; every recorded situation and the comparison beside `sim/` as before |
-| 9 | **The game's state by region** (built: delivery chain-game-regions; rows 9c and 9d cut it again by program): positions local to a region, one key a thing, a digest a region, the walk grid a region's own; one node still runs all 24 lands | The recorded situations against `sim/`, as today; the fuel and share of a region of one land, the bytes of its state |
+| 9 | **The game's state by region** (built: delivery chain-game-regions; rows 9c to 9e cut it again by program): positions local to a region, one key a thing, a digest a region, the walk grid a region's own; one node still runs all 24 lands | The recorded situations against `sim/`, as today; the fuel and share of a region of one land, the bytes of its state |
 | 9a | **Programs that meet by reading and by message** (built: delivery chain-messages): a new version of Era and of the chain. One program writes each key; a read and a reading entry of another program on the last block's data; messages stamped by the chain, applied in the next block in runs of bounded size with retry; the queue's size and the limit a sender; the sender pays. With them the gaps of Era the study found: a test for a key that is not there, a program's own name, a reach for each entry | The study's populations give one World with the programs run in any order, in Node and Chromium; the checker's attacks as tests: a bad message a block loses only itself, a flood costs its receiver only the few messages that the limit a sender admits, whatever its size, a message past the input's limit of a run is not lost |
 | 9b | **Live links and groups** (built: delivery chain-links; every node still runs every group): a link asked, accepted, closed by either side or by disuse, kept as chain state with its age; the group's ceiling, oldest links first; the refusal the caller sees; the group's budget; a slot for each caller | Groups run apart and everything in one run give one World; no group passes the ceiling; a stranger's newer links change nobody (the checker's case: 0 of 105) |
 | 9b2 | **One rule, a copy for each player** (built: delivery chain-copies): chain version 7. A rule of all that declares it has a copy for each participant, each with its own keys, links, queue and budget; its text changed by a vote of all alone, in every copy at one block; the participant its owner for budgets, queues and `unlink`; a turn asked by an order, by its owner or by a partner | Two copies of one text never write each other's keys; strangers' refused orders take no turn from a copy's owner (chain version 6: 4 of 12); its owner cannot change its text; a vote changes every copy at the same block on every node, links standing; the groups run apart and in one run give one World with copies among them |
 | 9c | **A land as a program** (built: delivery chain-lands): the state and rules of row 9 cut again by program, for what happens inside one land: a rule with a copy for each player (row 9b2) that holds its units, ground, buildings and goods; its ten ticks a block in one run, asked by its player's order; orders, crafts and weapons | The recorded situations in which no land touches another (`start`, `gather`, `craft`, `hunger`, 24 lands each, and the lands of `long`), equal to `sim/`; the fuel of a turn of a full land inside a program's budget, beside row 9's; a stranger's order changes nothing and takes no turn |
-| 9d | **Lands that meet** (not built): fights, raids and what is taken from another's ground, by message (decided, "A fight between two lands goes by message"); the ground of nobody | The recorded situations in which lands meet, against `sim/`, later by the blocks the model says and each difference stated by its test; no good made or lost whatever message is refused, late or lost; an attack that gives an enemy nothing of the land's budget and no way out by standing still; the fuel of a block of 24 lands beside row 9's |
+| 9d | **Lands that meet: fights and raids** (built: delivery chain-fights), by message (decided, "A fight between two lands goes by message"): units on another's ground, blows and shots at units and buildings, retaliation, traps, what is seized and what the dead drop, the truce, an enemy who asks for the turn | The seven recorded situations in which lands fight, against `sim/`, later by the blocks the model says and each difference stated by its test; no good made or lost whatever message is refused, late or lost; an attack that gives an enemy nothing of the land's budget and no way out by standing still; the fuel of a block of 24 lands beside row 9's |
+| 9e | **Another's ground** (not built): what is gathered from another land's nodes and on the ground of nobody (the crater, lands not claimed, the wild), by message | Made situations beside `sim/` (no recorded one has it), later by the blocks the model says; no good made or lost whatever message is refused, late or lost; two lands at the last item of a node: one gets it |
 | 10 | **Needs and timers computed when read** (not built); a walker's track in its record | Needs equal to the game's at every tick checked, in Node and Chromium; the track within 0.0045 of a unit |
 | 11 | **Building, the keeper of goods and the market as programs** (not built; the third part of row 7), the market and the keeper written to by message (until 2026-12-22: the market on the common chain) | Their recorded games against `sim/`, a trade later by the blocks the model says; no good made or lost (the checker's toy as a test) |
 | 12 | **The game moves onto the chain** (not built). `sim/chain.js` and the rules are replaced; the test World of 24 lands, every node running every program; a new World starts | The verification suite of the game passes on the new chain, in Chromium |
@@ -429,6 +425,10 @@ chain's programs a land, the copies before row 12; a land as programs its player
 Row 9c was cut in two, 9c and 9d, the same day, once the maintainer had decided how lands fight: it was too much for one delivery, and the
 recorded situations fall apart in the same place. In `start`, `gather`, `craft` and `hunger` no unit of the 24 lands leaves its land's own ground;
 in `long` those of 3 do, and touch nothing of another; the other seven have fights.
+
+Row 9d was cut in two, 9d and 9e, on 2026-12-23, before it was started, for the same two reasons: in the seven situations with fights no unit
+takes anything from a node of another's ground (measured), so fights have the game's recordings to be compared with and another's ground needs
+situations of its own; and both rest on one way of handing goods from one land to another, which 9d builds first, for what is seized.
 
 ## Open, to settle inside the delivery named
 
@@ -686,7 +686,24 @@ in `long` those of 3 do, and touch nothing of another; the other seven have figh
   what it used, not from `fuel()`. **A turn that does not fit** does the whole ticks that fit, may stop between two searches of a tick, and goes on at the next
   block; the states it goes through are the same on any fuel. A land whose floor is above 240,000 is refused where it is made.
   **An order to units** is taken at the first tick begun by a turn of a later block, on whichever side of the block's own turn it came. Crafts and weapons act at once.
-  **Refused here, for row 9d**: raids, attacks, a node of another's ground, a point outside the land's frame.
+  **Refused there, for row 9d**: raids, attacks, a node of another's ground, a point outside the land's frame.
+- Row 9d (delivery chain-fights: lands that fight and raid), settled (`NOTES.md`, "Blockchain: lands that fight and raid"; `game/README.md`, "Lands that meet"), on chain version 7 and Era
+  version 6 as they were: nothing of `src/` changed.
+  **Who computes what**: each land its own units, wherever they stand, on its own budget; another's things as the last block left them. **Whom it sees**: each land says in one small key where its units abroad are;
+  4 lands' units, 24 in sight a block, the lands taken in turn, so that all 23 are seen within thirteen blocks. **How a unit goes**: in legs, each a search over the frame of the nearest ground; a land's
+  searches are paid by its own ticks (400 cells each), so they never slow its clock.
+  **What is said**: one message a turn to each land hit, two lands a turn, 12 effects each, believed because the sender is a true copy of the rule. Each effect meets the land as it is and is dropped alone. Refused or lost, it is said again for 10 blocks.
+  **Goods**: the giver writes what it granted under the height of the block, the taker takes each height once; one way for what is seized, for heaps, and for row 9e.
+  **A land that stands still** is hurt, broken and robbed by the messages alone. **An enemy's turn**: one a block, 105,000 fuel, only where the last block shows a fight; the owner's own of that block comes on top.
+  **The truce**: 120 blocks without a turn of its participant (`lands-numbers.js`, made from `sim/`). Only an attacker is fooled by one that begins while its blow is on its way; no goods are.
+  **The budget under attack**: 24,000 fuel a message and five places a block in a land's inbox, for all who send: with strangers' 125,000 of orders, 254,500 are always left, more than any land needs to go on. A turn that ended for want of fuel makes the next of its owner's
+  ask for 244,000. What finds no place is refused and said again for 10 blocks, so a siege by more than five lands lands later, and strangers' programs can delay it.
+  **Not met yet: "no way out by standing still"**, against someone who makes many keys. The places are drawn by owner and a key costs nothing: with 300 other owners' programs sending one value a block, a settler that dies in the block after the first blow was not hurt once in 118 blocks, all but the truce (`game/README.md`,
+  "What an owner gains by standing still"; BACKLOG.md). With 64 places it died by block 5, but then long values of strangers nearly stop the land. Both close only in the chain: an inbox that says who may write to it. On a chain, 23 lands of 12 on one, its inbox filled by programs' long values and strangers' orders with it: 76 ticks
+  in 16 blocks, no block without one; a land of 12 at peace under three such programs and three such strangers: 291 ticks of 300.
+  **What it costs**: 24 lands of 3 all at war, 1,538,476 fuel a block (worst 2,357,603) beside row 9's 4,802,017 (9,192,824). At work, 24 lands of 10: 2,842,897, 2 % more than row 9c. Two full lands fighting do 3 to 5 of their ten ticks a block.
+  **What differs from the game**: a blow lands a block later and two units may kill each other; ways of several legs; who strikes first where many meet (in three of the seven situations a unit dies in another's place, or lives). Each is stated by its test.
+  **Refused here, for row 9e**: a node of another's ground.
 - Delivery chain-upgrades (improving what exists: "A new version" above; `docs/DESIGN.md`, "Improving what exists"), settled
   (`NOTES.md`, "Blockchain: improving what exists"; `blockchain/CHAIN.md`, "IMPROVING WHAT EXISTS"; `src/upgrade.js`), on a chain with
   $FABER only (every other chain, and the recorded heads of deliveries 3 to 5 and the vectors, unchanged). **What the World has

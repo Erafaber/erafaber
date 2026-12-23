@@ -78,11 +78,14 @@ test('inputs of every shape are refused, or do what they say and no more; every 
   const own = g.own(p, 'units').map((u) => u.id), node = Object.keys(g.own(p, 'nodes'))[0], name = g.name(p), who = g.owners.get(p), pond = Object.entries(g.own(p, 'nodes')).find(([, n]) => n.kind === 'pond');
   const start = settled(g.pairs(p)), bad = (entry, input, why) => { const r = g.call(name, entry, input, who); assert.notEqual(r.ending, ENDING.ok, JSON.stringify([entry, input]).slice(0, 120)); assert.notEqual(r.ending, ENDING.outOfFuel); if (why) assert.match(r.text, why); assert.equal(settled(g.pairs(p)), start); };
   const order = (o, units = own) => ({ units, order: o });
-  for (const o of [null, 5, 'x', [], {}, { type: null }, { type: 5 }, { type: '__proto__' }, { type: 'constructor' }, { type: 'move' }, { type: 'move', x: '1', z: 1 }, { type: 'move', x: -1, z: 5 }, { type: 'guard', x: 480000, z: 5 },
+  for (const o of [null, 5, 'x', [], {}, { type: null }, { type: 5 }, { type: '__proto__' }, { type: 'constructor' }, { type: 'move' }, { type: 'move', x: '1', z: 1 }, { type: 'move', x: -1080001, z: 5 }, { type: 'guard', x: 840000, z: 5 },
     { type: 'move', x: 9e15, z: 9e15 }, { type: 'move', x: [1], z: 1 }, { type: 'gather' }, { type: 'gather', nodeId: 5 }, { type: 'gather', nodeId: '__proto__' }, { type: 'gather', nodeId: 'n999999' }, { type: 'gather', nodeId: null }]) bad('order', order(o));
-  bad('order', order({ type: 'raid', plotId: 8 }), /row 9d/); bad('order', order({ type: 'attack', target: { kind: 'unit', id: 'u1', plotId: 8 } }), /row 9d/);
+  // whom it may be sent against (lands-siege.test.js has a land that stands there)
+  for (const plotId of [-1, 25, 1e15, null, '8', {}, [8]]) { bad('order', order({ type: 'raid', plotId })); bad('order', order({ type: 'attack', target: { kind: 'unit', id: 'u1', plotId } })); }
+  bad('order', order({ type: 'raid', plotId: 8 }), /nobody holds that plot/); bad('order', order({ type: 'attack', target: { kind: 'unit', id: 'u1', plotId: 8 } }), /nobody holds that plot/);
+  bad('order', order({ type: 'raid', plotId: p }), /your own land/); bad('order', order({ type: 'attack', target: { kind: 'unit', id: own[0], plotId: p } }), /your own land/);
   const another = g.nodesGiven(given.setup).find((id) => !(id in g.own(p, 'nodes')));
-  bad('order', order({ type: 'gather', nodeId: another }), /row 9d/);
+  bad('order', order({ type: 'gather', nodeId: another }), /row 9e/);
   if (pond) bad('order', order({ type: 'gather', nodeId: pond[0] }), /water/);
   for (const u of [[], null, 5, 'u1', {}, ['__proto__'], [null], [5], [['u1']], own.concat('u999999'), Array.from({ length: 101 }, () => own[0])]) bad('order', order({ type: 'home' }, u));
   for (const v of [null, 5, [], {}, { recipe: '__proto__', times: 1 }, { recipe: 'constructor', times: 1 }, { recipe: 'plank' }, { recipe: 'plank', times: 0 }, { recipe: 'plank', times: -5 }, { recipe: 'plank', times: 1e15 }, { recipe: 'plank', times: '1' }, { recipe: 5, times: 1 }, { recipe: ['plank'], times: 1 }]) bad('craft', v);
@@ -96,4 +99,7 @@ test('inputs of every shape are refused, or do what they say and no more; every 
   for (let i = 0; i < 100; i++) g.call(name, 'order', order({ type: 'move', x: 130000 + i, z: 130000 }), who);
   assert.deepEqual(own.map((id) => g.own(p, 'given')[id].length), own.map(() => 1));
   assert.deepEqual(g.own(p, 'given')[own[0]][0].order.x, 130099);
+  // a point anywhere in the World is one, beyond the land's frame too
+  for (const [x, z] of [[-1, 5], [480000, 5], [-1080000, -720000], [839999, 1199999]]) assert.equal(g.call(name, 'order', order({ type: 'move', x, z }), who).ending, 0);
+  for (const [x, z] of [[-1080001, 5], [840000, 5], [5, -720001], [5, 1200000]]) assert.match(g.call(name, 'order', order({ type: 'guard', x, z }), who).text, /a point of the World/);
 });

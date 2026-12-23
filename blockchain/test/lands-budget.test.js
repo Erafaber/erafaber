@@ -7,7 +7,6 @@ import fs from 'node:fs';
 import { crowd, setupOf } from '../game/situations.mjs';
 import { toD } from '../game/numbers.mjs';
 import { Lands, buildCalls, worldSteps, WORLD } from '../game/lands.js';
-import { canon } from '../src/canon.js';
 import { withPieces } from '../game/lands-core.js';
 import { settled } from './lands-programs.js';
 
@@ -20,7 +19,7 @@ const input = (n) => { if (!worked.has(n)) { const s = crowd(n, { work: true }),
 function alone(n, ticks, texts = TEXTS) {
   const g = new Lands(texts), r = g.setup(input(n), { ticks });
   assert.equal(r.ending, 0, r.text);
-  g.put = (k, v) => g.state.apply([[g.name(P) + '/' + k, v === null ? null : canon(v)]]);
+  g.put = (k, v) => Lands.prototype.put.call(g, P, k, v);
   return g;
 }
 /** Its settlers sent to work, each to a node of its own ground. */
@@ -75,19 +74,23 @@ test('a turn given little fuel ends ok with fewer ticks, and the land goes throu
   assert.ok(few[0][0] > few[24][0] && few[0][1] > 0, 'little fuel takes more turns, some of which end between two searches: ' + JSON.stringify(few));
 });
 
-test('no fuel a turn is told, however little, ends it for want of fuel; too little for a piece of a tick changes nothing and says so', () => {
+test('no fuel a turn is told, however little, ends it for want of fuel; too little for the land to be read changes nothing and says so, a little more does a part of a tick', () => {
   const g = alone(12, 10);
   toWork(g);
   turn(g, WHOLE);
   const before = settled(g.pairs(P));
-  for (const fuel of [-5, 0, 1, 20000, 100000]) {
+  for (const fuel of [-5, 0, 1, 20000, 40000]) {
     g.height++;
     const r = g.turn(P, { fuel });
     assert.equal(r.ending, 0);
     assert.deepEqual([r.result.ticks, r.result.why], [0, 'too little fuel for the next piece of a tick']);
     assert.equal(settled(g.pairs(P)), before);
   }
-  // messages took half of the block's budget, and the land knows it (row 9d counts them in `spent`): it uses what is left, no more
+  // the least a land is ever left with: it goes on, a part of a tick at a time when it must
+  let on = 0;
+  for (let i = 0; i < 12; i++) { const r = turn(g, 119000), l = g.own(P, 'turn'); assert.ok(r.result.ticks > 0 || l.middle, JSON.stringify(r.result)); on += r.result.ticks; }
+  assert.ok(on >= 12, on + ' ticks of 12 turns with 119,000');
+  // messages took half of the block's budget, and the land knows it (they are counted in `spent`): it uses what is left, no more
   g.height++;
   g.put('spent', { block: g.height, fuel: 250000 });
   const r = g.call(g.name(P), 'turn', {}, g.owners.get(P), 250000);
@@ -128,7 +131,7 @@ const WALLS = {
   'the largest, turned': walls(120000, 120000, () => 45000, 2500),
 };
 test('a land holds 600 parts of any size and angle: each call that makes it and each turn of its beginning fits, and a point is found solid exactly when a part covers it', { timeout: 60000 }, () => {
-  const texts = { ...TEXTS, land: TEXTS.land + '\nentry fn solids(x) { let w = open(); let out = []; for p in x { push(out, solidAt(w, p[0], p[1])); } return out; }\n' };
+  const texts = { ...TEXTS, land: TEXTS.land + '\nentry fn solids(x) { let w = open(); let out = []; for p in x { push(out, solidAt(w, p[0], p[1], [-1, -1])); } return out; }\n' };
   const rdiv = (a, b) => (a >= 0 ? Math.floor((a + b / 2) / b) : -Math.floor((b / 2 - a) / b));
   for (const [what, parts] of Object.entries(WALLS)) {
     const { g, r, most } = made(12, () => {}, buildCalls(parts, input(12).num).map((p) => ({ parts: p })), texts);
@@ -139,9 +142,8 @@ test('a land holds 600 parts of any size and angle: each call that makes it and 
     const points = Array.from({ length: 400 }, (_, i) => [121000 + (i % 20) * 12407, 121000 + Math.floor(i / 20) * 12301]);
     const covered = points.map(([x, z]) => kept.some(([, px, pz, hx, hz, c, s]) => Math.abs(rdiv(c * (x - px) - s * (z - pz), 1e8)) <= hx && Math.abs(rdiv(s * (x - px) + c * (z - pz), 1e8)) <= hz));
     assert.ok(covered.includes(true), what);
-    const got = g.call(g.name(P), 'solids', points, g.owners.get(P), 5000000);
-    assert.equal(got.ending, 0, got.text);
-    assert.deepEqual(got.result, covered, what);
+    const got = [0, 200].flatMap((i) => { const x = g.call(g.name(P), 'solids', points.slice(i, i + 200), g.owners.get(P), 5000000); assert.equal(x.ending, 0, x.text); return x.result; });
+    assert.deepEqual(got, covered, what);
   }
 });
 test('a land of the largest sizes goes on with the least a turn ever has; a larger one is refused where it is made', { timeout: 60000 }, () => {
@@ -153,7 +155,7 @@ test('a land of the largest sizes goes on with the least a turn ever has; a larg
     assert.deepEqual([r.ending, r.result && r.result.begun], [0, true], r.text);
     assert.ok(most < LEAST, 'its beginning: ' + most);
     assert.equal(g.own(P, 'parts').length, 600);
-    g.put = (k, v) => g.state.apply([[g.name(P) + '/' + k, canon(v)]]);
+    g.put = (k, v) => Lands.prototype.put.call(g, P, k, v);
     g.put('units', g.own(P, 'units').map((u, i) => ({ ...u, needs: [toD(20 - i), toD(15 + i), toD(10 + i)] })));
     const floor = floorOf(g, sizesOf(g));
     assert.ok(floor <= LEAST, 'its floor: ' + floor);
@@ -175,16 +177,16 @@ test('a land of the largest sizes goes on with the least a turn ever has; a larg
 
 /** What land.era counts for each piece, by the land's sizes, read from its text by calling it. */
 function counted(g, sizes) {
-  const probe = TEXTS.land.replace('view fn floor(s) { ', 'view fn floor(s) { return {end: endCost(s), orders: ordersCost(s), search: searchCost(), tick: tickCost(s)}; ');
+  const probe = TEXTS.land.replace(/^\s*\/\/.*\n/gm, '').replace('view fn floor(s) { ', 'view fn floor(s) { return {bear: 100, end: endCost(s), load: loadCost(s), orders: ordersCost(s), post: 0, search: searchCost(), shot: 0, unit: unitCost(s), war: unitCost(s) + fightCost()}; ');
   const h = new Lands({ ...TEXTS, land: probe });
   const r = h.call('chain.land', 'floor', sizes, 'anyone');
   assert.equal(r.ending, 0, r.text);
-  return { ...r.result, load: 20000 };
+  return r.result;
 }
 test('no piece of a turn uses more than land.era counts for it: work, every need at once, beds and nodes in numbers, heaps, walls of every kind', { timeout: 60000 }, () => {
-  const g = alone(12, 1, { ...TEXTS, land: withPieces(TEXTS.land, 'max') }), most = { end: 0, load: 0, orders: 0, search: 0, tick: 0 }, start = g.pairs(P);
+  const g = alone(12, 1, { ...TEXTS, land: withPieces(TEXTS.land, 'max') }), most = { bear: 0, end: 0, load: 0, orders: 0, post: 0, search: 0, shot: 0, unit: 0, war: 0 }, start = g.pairs(P);
   const settle = (f) => g.put('units', g.own(P, 'units').map((u, i) => ({ ...u, x: 180000 + (i % 4) * 1000, z: 180000 + (i >> 2) * 1000, needs: [toD(90), toD(90), toD(90)], care: {}, wait: [0, 0, 0], ...f(i) })));
-  const reset = () => { for (const [k] of g.pairs(P)) g.put(k, null); g.state.apply(start.map(([k, v]) => [g.name(P) + '/' + k, v])); };
+  const reset = () => { for (const [k] of g.pairs(P)) g.state.apply([[g.name(P) + '/' + k, null]]); g.state.apply(start.map(([k, v]) => [g.name(P) + '/' + k, v])); };
   const go = (what, turns = 1) => {
     const land = g.own(P, 'land');
     g.put('land', { ...land, nodes: Object.keys(g.own(P, 'nodes')).length, stations: g.own(P, 'stations').length });
@@ -215,8 +217,8 @@ test('no piece of a turn uses more than land.era counts for it: work, every need
     reset();
   }
   const kinds = Object.keys(g.num.mat);
-  g.put('loot', Array.from({ length: 12 }, (_, i) => ({ goods: Object.fromEntries(kinds.slice(i % 8, (i % 8) + 11).map((k) => [k, 1])), until: 100000, x: 180000, z: 180000 })));
-  g.put('turn', { ...g.own(P, 'turn'), loot: true }); settle(() => ({})); go('12 heaps');
+  g.put('loot', Array.from({ length: 12 }, (_, i) => ({ goods: Object.fromEntries(kinds.slice(i % 8, (i % 8) + 11).map((k) => [k, 1])), id: 'h' + i, until: 100000, x: 180000, z: 180000 })));
+  settle(() => ({})); go('12 heaps');
   // every unit wakes in its bed by an order: it leaves the bed and takes two
   reset(); g.put('stations', beds(12));
   settle((i) => ({ care: { away: false, bed: true, bite: [0, 0], blocked: 0, doing: 3, from: [180000 + i, 180000], kind: 'sleep', need: 2, on: true, station: 's' + (9000 + i), time: 3, wild: false, x: 0, z: 0 } }));
@@ -237,6 +239,6 @@ test('no piece of a turn uses more than land.era counts for it: work, every need
     settle((i) => ({ x: 130000 + i * 500, z: 130000, goal: [x, z], path: [], asked: i === 0 ? 5 : 0, order: { type: 'move', x, z } }));
     go(what);
   }
-  for (const k of ['end', 'orders', 'search', 'tick', 'load']) assert.ok(most[k] > 0, k);
+  for (const k of ['end', 'orders', 'search', 'unit', 'load']) assert.ok(most[k] > 0, k);
   console.log('the most each piece used: ' + JSON.stringify(most));
 });

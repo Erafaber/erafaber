@@ -16,12 +16,73 @@ a unit of fuel. The numbers are of 2026-12-22, on today's programs (the game's s
 - **Where is the ceiling?** 24 lands of 30 settlers working do not run at all: after the first tick their joined lands
   need more fuel than a group may be given, and the World stops there. It is beyond today's game (12 units a land).
 - **And with each land a program of its own?** (2026-12-23, not on the game's chain yet.) The same 24 lands of 10 take 39 ms a block in Node and 56
-  in Chromium (worst 57 and 118) and 2,784,000 fuel instead of 12,871,000. Fights between lands are not in it (row 9d).
+  in Chromium (worst 57 and 118) and 2,784,000 fuel instead of 12,871,000. **With lands that see and fight each other** (row 9d): 39 ms in Node, 39 in Chromium and 2,843,000 fuel at work; all 24 lands of 3 at war,
+  20 and 22 ms. Full lands (10 to 12 settlers) fighting do 1 to 5 of their ten ticks a block: their fight is slower, not cut ("Lands at war").
 - **Not measured yet:** building and the market, recruits, wanderers, Firefox (no node of the World on the chain).
+
+## Lands at war (delivery chain-fights, 2026-12-23)
+
+Rows 9c and 9d together: lands that see each other, fight and raid by message (README.md, "Lands that meet"). `npm run chain:measure-lands`, Node v26.13.1 and Chromium 159, one machine.
+Fuel, ticks and bytes are the same in both engines, turn by turn; the two recorded scenarios of 24 participants on a chain (work, and war) give one head each in both.
+
+| 24 lands, a turn of 10 ticks | 3 settlers, working | 10 | 12 | `busy`: all at war, 3 each | row 9, 10 working |
+|---|---|---|---|---|---|
+| fuel of a turn, median / worst | 45,608 / 66,038 | **118,835 / 174,794** | 138,128 / 205,922 | **57,015 / 152,497** | 520,548 / 632,177 |
+| fuel of the block of 24 | 1,074,331 / 1,499,657 | 2,842,897 / 3,988,565 | 3,316,306 / 4,693,473 | 1,538,476 / 2,357,603 | 12,870,997 / 15,626,469 |
+| keys and characters read, median | 20, 8,011 | 50, 15,859 | 56, 17,695 | 11, 3,019 | 240, 119,610 |
+| keys and characters written | 5, 2,525 | 6, 10,542 | 6, 11,674 | 5, 1,947 | 122, 56,073 |
+| ms of the block in Node | 19.0 / 24.8 | 38.7 / 59.2 | 44.3 / 48.6 | 19.6 / 45.9 | 222 / 267 |
+| ms of the block in Chromium | 25.5 / 39.1 | 38.9 / 45.8 | 43.3 / 51.0 | 22.2 / 50.7 | 218 / 245 |
+| turns of fewer than 10 ticks | 0 of 480 | 0 of 480 | 0 of 480 | 0 of 720 | |
+
+`busy` with row 9's programs, 10 ticks a block: 4,802,017 / 9,192,824 fuel, 85.4 / 111.7 ms in Node ("N ticks a block" below). The messages are not in the turn's figures; they have a lane of their own.
+A land at peace pays 1 to 7 % more (the median; the worst turn 2 to 13 %) than row 9c's text ("A land as a program" below): it looks at who is near and its units are two keys; the ticks of its units were made cheaper to pay for that.
+
+**A land attacked, and one that attacks.** All settlers on the attacked land's ground from the first block, with crossbows, and so much health that nobody dies in the 20 blocks: a fight as large at its end as at its beginning.
+
+| Lands that attack, settlers of each land | The attacked: fuel of a turn, median / worst | its ticks a turn, median / fewest | messages a block, median / most | their fuel | An attacker: fuel of a turn | its ticks |
+|---|---|---|---|---|---|---|
+| 1 of 3 | 162,367 / 178,275 | 10 / 10 | 1 / 1 | 4,492 / 4,740 | 172,301 / 192,144 | 10 / 10 |
+| 3 of 3 | 190,596 / 201,668 | 10 / 10 | 3 / 3 | 13,928 / 14,423 | 157,675 / 192,907 | 10 / 10 |
+| 8 of 3 | 193,782 / 204,851 | 10 / 10 | 5 / 5 | 24,028 / 25,275 | 188,932 / 264,543 | 10 / 2 |
+| 1 of 10 | 309,141 / 322,092 | **5 / 1** | 1 / 2 | 6,408 / 13,645 | 310,094 / 318,823 | 4 / 1 |
+| 3 of 10 | 288,536 / 313,744 | 4 / 1 | 3 / 4 | 21,459 / 27,714 | 313,999 / 329,887 | 5 / 1 |
+| 8 of 10 | 267,567 / 314,895 | 2 / 1 | 5 / 5 | 37,953 / 41,504 | 317,566 / 334,218 | 5 / 1 |
+| 1 of 12 | 312,891 / 341,611 | 3 / 1 | 1 / 1 | 7,260 / 8,509 | 303,713 / 324,608 | 3 / 1 |
+| 3 of 12 | 288,363 / 321,311 | 2 / 0 | 3 / 4 | 22,590 / 30,554 | 318,201 / 332,338 | 3 / 0 |
+| 8 of 12 | 265,870 / 305,597 | 1 / 0 | 5 / 5 | 40,449 / 44,717 | 316,520 / 342,959 | 3 / 0 |
+| 8 of 12, 600 walls | 218,689 / 312,415 | 6 / 0 | 4 / 5 | 33,550 / 41,390 | 263,596 / 347,457 | 8 / 0 |
+
+An inbox takes five messages a block (README.md, "What a turn may use"): with eight lands at one, three are refused each block and say theirs again.
+
+So a fight of today's usual lands (3 settlers) runs at full speed, and one of full lands (10 to 12, all fighting at once) at half of it or less: the clocks of the lands in it go slower, both sides alike, and nothing is lost. 0 ticks is a turn that
+did part of a tick.
+
+| A message to a land of 12 with 600 walls and 37 stations (it may use 24,000) | Fuel |
+|---|---|
+| of a program that is no land | 502 |
+| that asks for nothing | 2,756 |
+| a blow | 6,194 |
+| 12 blows, each at another settler | 9,985 |
+| a settler killed, 24 heaps there | 7,317 |
+| a wall hit | 4,605 |
+| a wall broken (0.6 by 0.6 units, turned) | 13,422, and a message more of 9,289 to clear its ground |
+| a station hit | 13,225 |
+| a bed broken | 13,457, and 3 messages more of up to 15,600 |
+| a seizure | 6,978 |
+| 4 seizures, all kinds of goods in stock | 13,960 |
+| goods of a heap, 24 there (measured by itself: a land with more than 15 leaves it to its next turn) | 11,666 |
+| the dearest the tests find: 4 seizures and 8 settlers killed (`lands-siege.test.js`) | 21,629 |
+| the largest solid part (12 by 12 units) broken | 14,158 at most a message, and 28 to 34 messages to clear its ground |
+
+**An enemy's turn** (105,000 at most, in the strangers' 125,000): of a land of 3, 1 to 10 ticks for 60,547 at the most; of 10 and of 12, none, for 85,168 and 90,418 (`lands-siege.test.js`).
+**The worst on a chain** (`lands-war.test.js`): 23 lands of 12 on one with 600 walls, its inbox filled with long values (8,000, all sent) by sixteen programs, strangers' long orders: 1 10 10 10 1 1 4 6 1 10 1 9 1 1 9 1 ticks in 16 blocks, five
+messages in each after the first, its participant's own turn in every one. **A land of 12 at peace** under three such programs and three such strangers: 291 of the 300 ticks of 30 blocks (63 with a queue of 64, when each block burnt ten messages of 24,100).
+**The source**: `land.era` 65,401 characters and `world.era` 33,169, of the 65,536 a rule holds.
 
 ## A land as a program (delivery chain-lands, 2026-12-23)
 
-Each land a copy of `chain.land` (README.md, "A land as a program"), its ten ticks in one run. `npm run chain:measure-lands`: 24 lands
+The figures of row 9c's text (commit 6057a62), before lands met; today's are above. Each land a copy of `chain.land` (README.md, "A land as a program"), its ten ticks in one run. `npm run chain:measure-lands`: 24 lands
 working in the box, 20 blocks of 10 ticks, Node v26.13.1 and Chromium 159, one machine, load about 1. Every settler that is idle is sent to gather, and each land makes
 tools every 50 ticks. Fuel, ticks and bytes are the same in both engines, turn by turn; the recorded scenario of 24 participants on a chain gives one head in both.
 

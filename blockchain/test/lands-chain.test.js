@@ -17,6 +17,41 @@ test('24 participants, each with a land, ask its turn a block for 30 blocks: thr
   assert.deepEqual([r.height, r.hash, r.state, r.heads], [old.height, old.hash, old.state, old.heads]);
 });
 
+test('why an order is refused: the block says that it was, and the same call on the pairs of a node\'s snapshot, in the box, says why', { timeout: 60000 }, async () => {
+  const { texts, given } = landsInput(), some = [0, 8], setup = { ...given.setup, owners: given.setup.owners.map((o, p) => (some.includes(p) ? o : '')) };
+  const B = await landsBench(ed25519, { texts, input: setup, people: 3 });
+  await B.make(2);
+  const me = B.name(0), us = B.reader.own(0, 'units').map((u) => u.id), order = (o, units = us) => ['order', { units, order: o }];
+  const cases = [
+    [order({ type: 'raid', plotId: 0 }), 'you cannot raid or attack your own land or units'],
+    [order({ type: 'raid', plotId: 7 }), 'nobody holds that plot, or its land has not begun'],
+    [order({ type: 'attack', target: { kind: 'part', id: 'none', plotId: 8 } }), 'no such target on that land'],
+    [order({ type: 'idle' }, ['nobody']), 'not one of your units'],
+    [order({ type: 'gather', nodeId: 'none' }), 'no node of this land\'s ground: another\'s is row 9e'],
+    [['equip', { unit: us[0], weapon: 'crossbow' }], 'no such weapon in stock'],
+    [order({ type: 'raid', plotId: 8 }), null],
+  ];
+  // blockchain/game/README.md, "Why an order was refused", as it is written there
+  const text = async (name) => (await B.a.versions(name)).find((v) => v.state === 'in force').source, force = { land: await text('chain.land'), world: await text('chain.world') };
+  assert.deepEqual(force, texts);
+  const why = (entry, input, who = B.pub(0)) => {
+    const box = new Lands(force);
+    box.state.apply(JSON.parse(B.a.snapshotText()).pairs);
+    box.height = B.a.head.height + 1;
+    const r = box.call(me, entry, input, who);
+    return r.ending === 0 ? null : r.text;
+  };
+  const said = cases.map(([[entry, input]]) => why(entry, input));
+  assert.deepEqual(said, cases.map(([, text]) => text));
+  assert.equal(why('turn', {}, B.pub(2)), 'a land obeys only its participant');
+  for (const [[entry, input]] of cases) await B.ask(0, entry, input);
+  // the chain ends each as the box did, and its receipt has no text
+  const { block } = await B.block();
+  assert.deepEqual(block.receipts.map((r) => [r.ending === 0, 'text' in r]), said.map((t) => [t === null, false]));
+  // a node's own view is no way: it answers entries that only read
+  assert.equal((await B.a.view(me, 'order', cases[0][0][1], B.pub(0))).reason, 113);
+});
+
 test('a vote changes the lands\' text while they work: from its block every land runs the new one and goes on from its state', { timeout: 60000 }, async () => {
   const { texts, given } = landsInput(), some = [0, 8, 13, 24], setup = { ...given.setup, owners: given.setup.owners.map((o, p) => (some.includes(p) ? o : '')) };
   // the settlers gather twice as fast

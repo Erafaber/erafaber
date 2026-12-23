@@ -62,7 +62,7 @@ export function landsChecks(r, E, x, node, record) {
     r.equal(`${T}: a stranger's program of the same text, and the rule under its own name: turn, order, craft, equip refused`, [o.text, o.rule], [all(4), all(4)]);
     r.equal(`${T}: a participant without a land: its turn ends well (it says so), the rest is refused`, o.landless, [false, true, true, true]);
     r.equal(`${T}: chain.world once sealed: setup, land, build and seal refused, for its maker and for another`, o.world, all(8));
-    r.equal(`${T}: its own participant with another's unit, a craft without the goods or the station, a weapon it has not, a raid: refused`, o.own, all(5));
+    r.equal(`${T}: its own participant with another's unit, a craft without the goods or the station, a weapon it has not, a raid on its own land, a raid on a plot nobody holds, a node of another's ground: refused`, o.own, all(7));
     r.equal(`${T}: the two lands after all of it are as before; no other name of the rule holds a key`, [o.same, o.holders], [[true, true], ['land 0', 'land 13']]);
     written(T, o);
   });
@@ -73,7 +73,7 @@ export function landsChecks(r, E, x, node, record) {
     r.atMost(`${T}: fuel of a turn, median (a quarter of a program's 500,000)`, o.median, TURN_MEDIAN);
     r.atMost(`${T}: fuel of the largest turn (two fifths)`, o.worst, TURN_WORST);
     r.atMost(`${T}: the least fuel with which the land says it always goes on (what is left when messages took half: 240,000)`, o.floor, 240000);
-    r.equal(`${T}: turns on little fuel, from that floor up, that ended for want of it, used more than given, or neither did a tick nor began one`, o.rows.flatMap((q) => [q.ended.length, q.over, q.stuck]), Array(3 * FUEL.budgets).fill(0));
+    r.equal(`${T}: turns on little fuel (${o.bare}, with which it goes on at all, and from that floor up) that ended for want of it, used more than given, or neither did a tick nor began one`, o.rows.flatMap((q) => [q.ended.length, q.over, q.stuck]), Array(3 * FUEL.budgets).fill(0));
     r.ok(`${T}: with the least every turn does fewer ticks, with the most none does; each goes on to ${FUEL.ticks} ticks`, o.rows.length === FUEL.budgets && o.rows[0].fewer === o.rows[0].turns && o.rows[0].turns > o.rows[FUEL.budgets - 1].turns && o.rows[FUEL.budgets - 1].fewer === 0 && o.rows.every((q) => q.ticks >= FUEL.ticks), o.rows);
     r.equal(`${T}: states between two ticks, on any of these budgets, that are not those of the land with plenty`, o.rows.flatMap((q) => q.differs), []);
     r.equal(`${T}: a turn with plenty after them ends its tick in the state of the land that always had plenty`, o.rows.map((q) => q.after), Array(FUEL.budgets).fill([false, true, true]));

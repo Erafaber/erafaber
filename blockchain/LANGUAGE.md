@@ -58,7 +58,7 @@ MESSAGES. send(name, v, carry): v to the program of that full name; gives its nu
 carry: null, or {thing: amount} out of what the signer allowed THAT program (215). To take messages declare the inbox {"entry": "take", "fuel": 1500, "queue": 1000, "sender":
 10}: in the next block, before the orders, `take` runs once for each message, its input v, one after the other; signer() is null, caller() and stamp().from the sender (believe
 them, never a field of v), allowance and consume what it carries. stamp(): {block, from, number, payer}; from null when an order calls. One that faults or uses more than
-`fuel` is lost alone. What a block cannot apply waits. THE SENDER PAYS 1,200 + the value as a write + 2 * (100 + the receiver's `fuel`).
+`fuel` is lost alone. What a block cannot apply waits. It cannot pay for a send to a copy of its own rule: a turn sends it. THE SENDER PAYS 1,200 + the value as a write + 2 * (100 + the receiver's `fuel`).
 sent(n): {state, reason} of number n as the last block left it: "waiting"; "applied" (of an ask: let in); "refused" (no inbox 363, too many of one sender 364, queue full 365;
 an ask: no rule for links 370, linked or asked already 371, 64 asks wait 372, no place 373, its rule said no 374, closed 378; a close of nothing 380); "lost" (the reason of
 its fault, or fuel 366, memory 367, depth 368, inbox gone 369); "unknown". NOTHING IS TOLD: keep n and act by sent(n).state in a later run.

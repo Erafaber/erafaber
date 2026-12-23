@@ -15,7 +15,8 @@ You get a list of problems with severities and evidence. You may edit any projec
    included, in the foreground (one Bash call with `timeout: 600000`, never `run_in_background`
    with a polling loop):
    - the test files of the modules you touched, by name (`node --test test/NAME.test.js`,
-     `node --test blockchain/test/X.test.js`), and the matching `test/real/` file when you touch
+     `node --test blockchain/test/X.test.js`), several in one `node --test A B` call, which runs them in
+     parallel (a `for` loop over the files takes several times as long), and the matching `test/real/` file when you touch
      relay, cloud or helper code. A failing test in a slow file reruns alone with
      `--test-name-pattern "its name"` until it passes, and the whole file runs once, in the final
      checks. A test file you added or changed runs first alone under
@@ -29,7 +30,9 @@ You get a list of problems with severities and evidence. You may edit any projec
      --quick` or `--fuel` while fixing (`--engines node` is no quick check); run the full `measure.mjs` only
      if the fix changes `game.era`, `measure*.js` or the box, and `measure-regions.mjs` or
      `measure-lands.mjs` only if it changes the code that one measures: once, after the last fix, node and then the browsers in
-     two calls under `timeout 590`, never two measurements at the same time. A full measurement
+     two calls under `timeout 590` (`measure-lands.mjs` takes about a minute: one call, both engines), never two measurements
+     at the same time. A recorded head (`blockchain/test/*-record.mjs`) that a fix moves is a fault
+     unless its script's header allows recording it again; then do the comparison it asks for and record once, after the last fix. A full measurement
      that reaches that limit is a result to report, not to rerun.
    The final checks are independent: run them in one Bash call, in exactly this form
    (`A > a.log 2>&1 & B > b.log 2>&1 & C > c.log 2>&1; wait`), with no `( ... & )` subshell, no

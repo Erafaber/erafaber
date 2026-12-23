@@ -1239,9 +1239,6 @@ What delivery chain-links mended holds on chain version 6; a version is never ed
 
 ## From the verifiers of chain-copies (2026-12-22)
 
-- **A handler cannot answer a copy of its own rule by message, and no guide says so** (`blockchain/LANGUAGE.md` MESSAGES; since row 9a): a send costs at
-  least 1,200 + 2 * (100 + F), always more than the F the handler itself may use, so every such run is lost (366) in silence. It matters for the
-  fights of row 9d (CONTRACT.md says it there). Fix: one clause in MESSAGES (record what is owed, send it from a turn), when room is made in its 16,500 characters.
 - **One thing an AI finds only by trial** (`blockchain/CHAIN.md` TO START): `node.author()` returns `{ok, text}`, the block with its height.
   Fix: a few words, within the bounds.
 - **The sample land does not ask again for a link that closed by disuse** (`blockchain/test/copy-programs.js` `turn`): after 8 blocks with no turn its links
@@ -1251,31 +1248,24 @@ What delivery chain-links mended holds on chain version 6; a version is never ed
 
 ## From the verifiers of chain-lands (2026-12-23)
 
-- **Orders given one unit at a time before the turn slow the land that gives them** (`blockchain/game/land.era` `order`, `spend`, `mayUse`): an order costs up to
-  19,800 fuel and 4,000 more are counted, all taken off the turn of the same block. A land of 10 settlers, 8 blocks: 80 ticks with no order, 69 with 5
-  a block before the turn, 23 with 8, 1 with 16; 80 with ten after it. It recovers once they stop. Fix: say in `game/README.md` ("What a turn may use") to ask
-  for the turn first and to put several units in an order; a cheaper `order`, or several orders a call; row 12, whose client sends them.
-- **What an entry answers is not on the chain** (`blockchain/game/README.md` "The entries"): a block records ending, reason, fuel and digest, so refusal texts, `skipped`
-  and a unit's cause of death (only in the turn's result, `land.era` `turn`) are seen in the box alone. Fix: say so, and how a player's AI tells what happened (`units`,
-  `given`, `turn`); keep the last deaths with their cause in a key of the land, or leave that to a later row by name.
-- **The README does not let an AI read and order its land** (`blockchain/game/README.md` "A land as a program"): a unit's fields, that health and needs are decimals
-  [m, k], the order of the needs (hunger, thirst, energy), the weapon codes, the input of each type of order, and how to read `chain.land.<participant>/...` (`node.read` is
-  in no guide). Fix: a table of the unit's record and of the orders, and one line on reading.
-- **A land's clock can be slowed tenfold by its own dear searches** (`land.era` `searches`, `tick`): a tick waits until all its searches are done, about two dear ones a
-  turn. 12 settlers sent every block to a place they cannot reach: 40 ticks in 40 blocks for 400. Inside one land only its owner loses; in row 9d a besieged land
-  could so slow its needs, loot and regrowth, and the enemy who asks for its turn gets a tick a block. Crafts and weapons act at once, so there the block's
-  author also chooses whether `equip` comes before or after an enemy's turn. Fix in row 9d: a budget of searches a turn, counted in cells and kept in `turn`, the rest
-  waiting while ticks go on; or a bound on how often a unit asks again after a search that found no way.
-- **`spent` is a lower bound** (`land.era` `spend`; read, not reproduced on a chain): the price of an order's input, an order refused after `open()` (12,000 to 16,000 fuel)
-  and an `equip` of the weapon already held are not counted, so the turn may reckon more than is left, run out and come a block late. Only the owner does it to its own
-  land. Fix: a fixed allowance for the owner's orders, or say in the README what `spent` leaves out.
-- **`chain.world` does not say who holds a plot, nor bounds a unit's number** (`blockchain/game/world.era` `land`): a land finds its neighbour's copy only by scanning `of/`;
-  a number of 1,048,576 or more would break the order of `asked` stamps when a turn is cut (`land.era` `askPath`; the largest today is 1,147). Fix in row 9d:
-  write `holder/<plot>`; refuse such a number there and wherever row 11 makes units.
-- **A tick's counted cost leaves out reading the parts** (`land.era` `tickCost`, `solidAt`): nothing reads them while `foes` gives none, but with a foe near the first line of
-  sight or shot reads `parts` (50,400 characters at most) and a row or more of `solid` (3,522 each). A small land with many parts would pass its bound. Fix in row 9d: count
-  them in `tickCost`, or read them before the units' ticks under a `room` of their own.
 - **The comparison beside the game knows fewer causes than there are** (`blockchain/test/game-lockstep.js` `targetsOf`, `THRESHOLDS`): it takes a difference at a reach or a
   path of equal cost, and fails at the last step of a path, at a land's edge (healing) and at a cell of the walk grid that is an exact tie (`game/README.md`, "Where the
   programs cannot match the game"). The recorded situations meet none of them. Fix: name them there, each checked for the unit that differs, before a
   situation made at random becomes a test (it is worth one: it found all three).
+
+## From the verifiers of chain-fights (2026-12-23)
+
+- **A unit abroad of a land in truce cannot be named in an order** (`blockchain/game/world.era` `other`): `order {attack}` on any unit of that land is refused ("that land is in truce"),
+  though its units off their own ground can be hurt, and are by who was sent before or stands near. `game/README.md` says it, "Why an order was refused". Fix: refuse a unit only when it stands on its land's ground
+  (`onGround(W, u.x, u.z)` in `aimed`), and change what the truce test of `blockchain/test/lands-siege.test.js` expects of the unit abroad.
+
+## From the launching session's check of chain-fights (2026-12-23)
+
+- **Serious, keeps `chain-fights` at `passes: false`: a land can be shielded from every blow by many keys** (`blockchain/src/messages.js` `admit`; `blockchain/game/lands.js` `LAND_INBOX`). Five places a block in a land's
+  inbox, drawn by owner; a participant is a key and costs nothing. One land of 3 attacks one settler, M other owners' programs send the land one value a block: M 0, dead in block 1; 20, in blocks 3 to 15; 80, 1 to 26;
+  200, 9 to 47; 300, not hurt in 118 blocks (every message of the attacker refused, 365), and at 120 the truce begins. The flood takes 51,000 fuel a sender, 15,460,000 of the block's 24,000,000 with 300. With 64 places it was dead
+  by block 5, but strangers' long values then burn half of the land's budget. Fix, in the chain (a new chain version): an inbox declares who may write to it (`from`, names as in a reach), and `admit` refuses the rest before it gives places and
+  without a cost to the receiver; `chain.land` takes `chain.land.*` alone. Tried on a copy with that rule: dead in block 1 under the same 300. Then a check in `chain-fights`: a flood of many owners changes no block of a fight.
+- **Tests: `relay` fails when a five-minute mark of the clock falls inside its newcomer step** (`scripts/verify/scenarios/relay.mjs`, "the newcomer searched once"; `client/relay-link.js` `_stampFor`). Seen once, in Firefox, in the gate of
+  chain-fights: `solved` 2 instead of 1, the scenario ending at 15:00:03 UTC. The work is made for a window of 300 s (`WORK.WINDOW_S`), and a send in the next one rightly searches again in the background. Two runs that met no mark there passed 147/147.
+  Fix: give the page a clock that does not cross a window during the step, or expect one search for each window the step touched.

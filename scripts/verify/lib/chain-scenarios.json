@@ -5,6 +5,7 @@
   "chain-links": { "timeoutS": 180, "expectedS": 30 },
   "chain-copies": { "timeoutS": 120, "expectedS": 9 },
   "chain-lands": { "timeoutS": 120, "expectedS": 20 },
+  "chain-fights": { "timeoutS": 180, "expectedS": 25 },
   "chain-game": { "timeoutS": 240, "expectedS": 64 },
   "chain-agent": { "timeoutS": 120, "expectedS": 12 }
 }

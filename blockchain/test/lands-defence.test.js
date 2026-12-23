@@ -1,22 +1,19 @@
 // The defence of a land (blockchain/game/land.era): its armed settlers, its dog and its ballista against a unit of another land that stands on
 // its ground, beside the real game at every tick: where each unit is, what it does, every shot in the air and every blow, in its tick.
-// Who stands there comes from another land, which is row 9d: land.era's foes() gives none. Here it reads them from a key the test writes.
+// The foe is a unit of the land east, put where the test wants it by writing that land's keys: what is seen is what the last block left, and here
+// that is where the game has it. Its own land takes no turn; the blows said to it are lands-fights.test.js's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { situation, setupOf, eraOrder } from '../game/situations.mjs';
 import { Lands } from '../game/lands.js';
 import { doubleOf, frameOf } from '../game/load.js';
-import { canon } from '../src/canon.js';
 import { plotOrigin } from '../../sim/config.js';
 import { scaled } from './game-lockstep.js';
 
 const text = (name) => fs.readFileSync(new URL(`../game/${name}.era`, import.meta.url), 'utf8');
-const NONE = 'fn foes(w) { return []; }', KEPT = 'fn foes(w) { if exists(part(w, "foes")) { return read(part(w, "foes")); } return []; }';
 
 test('settlers with bow and crossbow, a dog and a ballista defend their land as the game\'s do, behind walls too', { timeout: 60000 }, () => {
-  const land = text('land');
-  assert.equal(land.split(NONE).length, 2, 'the one place where a land learns who stands on it');
   const s = situation('ballista'), W = s.world, A = 6, owner = W.plots[A].ownerId, stock = W.players.get(owner).stock, o = plotOrigin(A);
   const at = (x, z) => ({ x: o.x + x, z: o.z + z }), mine = () => [...W.units.values()].filter((u) => u.plotId === A), ids = mine().filter((u) => u.kind === 'settler').map((u) => u.id);
   Object.assign(stock, { food: 100, plank: 20, rope: 10, iron: 10, bow: 1, crossbow: 1 });
@@ -24,12 +21,17 @@ test('settlers with bow and crossbow, a dog and a ballista defend their land as 
   W.equipUnit(owner, ids[0], 'bow'); W.equipUnit(owner, ids[1], 'crossbow');
   // the foe: a settler of the land east, unarmed, that stands where it is put, never strikes back and never dies
   const foe = [...W.units.values()].find((u) => u.plotId === A + 1);
-  const g = new Lands({ land: land.replace(NONE, KEPT), world: text('world') });
+  const g = new Lands({ land: text('land'), world: text('world') });
   assert.equal(g.setup(setupOf(W, s.owners, 1, undefined, { work: true })).ending, 0);
-  const f = frameOf(g.num, A), key = g.name(A) + '/foes', seen = new Set(), blows = { game: 0, land: 0 };
+  const h = frameOf(g.num, A + 1), half = g.num.world.plot / 2, others = g.own(A + 1, 'units'), seen = new Set(), blows = { game: 0, land: 0 };
   const home = { x: foe.x, z: foe.z };
   let place = null, hits = [];
-  const put = (p) => { place = p; g.state.apply([[key, p === null ? null : canon([{ id: foe.id, kind: 'settler', x: scaled(p.x) - f.x, z: scaled(p.z) - f.z }])]]); };
+  const put = (p) => { place = p; };
+  // the land east as a block would leave it: the foe where the game has it, unhurt, and in `out` the square of the World it is in
+  const keep = () => {
+    g.put(A + 1, 'units', others.map((u) => (u.id === foe.id && place ? { ...u, x: scaled(place.x) - h.x, z: scaled(place.z) - h.z } : u)));
+    g.put(A + 1, 'out', place ? { heaps: [], units: [Math.floor(scaled(place.z) / half) * 16 + Math.floor(scaled(place.x) / half)] } : null);
+  };
   W.on('event', (e) => { if (e.kind === 'hit') hits.push(e.amount); });
   const order = (units, x) => { W.orderUnits(owner, units, x); assert.equal(g.order(A, units, eraOrder(x)).ending, 0); };
   for (let t = 0; t <= 600; t++) {
@@ -40,7 +42,9 @@ test('settlers with bow and crossbow, a dog and a ballista defend their land as 
     Object.assign(foe, place || home, { hp: 60, _retId: null, _retT: 0, _goal: null, _path: null });
     hits = [];
     W.tick(1);
-    const r = (g.height++, g.turn(A));
+    keep();
+    g.block();
+    const r = g.turn(A);
     assert.equal(r.ending, 0, r.text);
     assert.deepEqual(r.result.hits.map((h) => doubleOf(h.damage)), hits, 'tick ' + t + ': the blows');
     blows.game += hits.length; blows.land += r.result.hits.length;

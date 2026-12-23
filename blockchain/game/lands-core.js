@@ -5,27 +5,32 @@ import { Lands, LAND } from './lands.js';
 
 const KINDS = ['tree', 'rock', 'bush', 'reeds'];
 /**
- * land.era with what each piece of a turn uses in its answer, m: {load, orders, search, tick, end}. how: 'max', the most one of the turn's
- * searches and ticks used; '+', all of them together. The fuel of a turn grows by the reckoning itself, some hundreds.
+ * land.era with what each piece of a turn uses in its answer, m: {load, orders, search, unit (a unit's tick), war (one of a unit that may fight or is
+ * abroad), shot, post, bear (what others did), end}. how: 'max', the most one of the turn's pieces used; '+', all of them together. The fuel of a turn
+ * grows by the reckoning itself, some hundreds. The lines that are only a comment go: they use no fuel, and a source holds 65,536 characters.
  */
-export function withPieces(text, how) {
+export function withPieces(source, how) {
+  let text = source.replace(/^\s*\/\/.*\n/gm, '');
   const put = (a, b) => { if (text.split(a).length !== 2) throw new Error('land.era has changed: ' + a); text = text.replace(a, () => b); };
   const more = (k, v) => `w.m.${k} = ${how === 'max' ? `max(w.m.${k}, ${v})` : `w.m.${k} + ${v}`};`;
-  put('for u in w.units { tickUnit(w, u); }', 'let f0 = fuel(); for u in w.units { tickUnit(w, u); }');
-  put('  if len(w.dead) > deaths {', `  ${more('tick', 'f0 - fuel()')}\n  if len(w.dead) > deaths {`);
-  put('w.cells = w.cells + search(w, u);', `let f1 = fuel(); w.cells = w.cells + search(w, u); ${more('search', 'f1 - fuel()')}`);
+  put('      tickUnit(w, u);\n', `      let f0 = fuel(); tickUnit(w, u); if all { ${more('unit', 'f0 - fuel()')} } else { ${more('war', 'f0 - fuel()')} }\n`);
+  put('if fly(w, s) { push(left, s); }', `let f4 = fuel(); if fly(w, s) { push(left, s); } ${more('shot', 'f4 - fuel()')}`);
+  put('w.credit = w.credit - search(w, u, most);', `let f1 = fuel(); w.credit = w.credit - search(w, u, most); ${more('search', 'f1 - fuel()')}`);
   put('      takeOrders(w);', '      let f2 = fuel(); takeOrders(w); w.m.orders = f2 - fuel();');
-  put('  w.stop = f -', '  w.m = {end: 0, load: 0, orders: 0, search: 0, tick: 0}; w.stop = f -');
-  put('  let done = 0;', '  w.m.load = f - fuel();\n  let done = 0;');
-  put('  save(w, last, done);', '  let f3 = fuel(); save(w, last, done); w.m.end = f3 - fuel();');
-  put('return {dead: w.dead, hits: w.hits, t: last.t + done, ticks: done};', 'return {dead: w.dead, hits: w.hits, m: w.m, t: last.t + done, ticks: done};');
+  put('  w.stop = f - most;', '  w.said = 0; w.m = {bear: 0, end: 0, load: 0, orders: 0, post: 0, search: 0, shot: 0, unit: 0, war: 0}; w.stop = f - most;');
+  put('  let done = 0;', '  w.m.load = f - fuel() - w.m.bear - w.said;\n  let done = 0;');
+  put('  if had > 0 { suffer(w); }', '  let f5 = fuel(); if had > 0 { suffer(w); } w.m.bear = f5 - fuel();');
+  put('      let r = call("chain.world:fitting", m.e);\n', '      let f6 = fuel(); let r = call("chain.world:fitting", m.e);\n');
+  put('      m.e = r.later;\n', `      m.e = r.later; w.said = w.said + f6 - fuel(); ${more('post', 'f6 - fuel()')}\n`);
+  put('  pace.did = pace.did + done;', '  let f3 = fuel(); pace.did = pace.did + done;');
+  put('return {dead: w.dead, hits: w.hits, t: last.t + done, ticks: done};', 'w.m.end = f3 - fuel(); return {dead: w.dead, hits: w.hits, m: w.m, t: last.t + done, ticks: done};');
   return text;
 }
 
 const size = (pairs) => pairs.reduce((n, [k, v]) => n + k.length + (v === null ? 0 : v.length), 0);
 
 /**
- * case: {name, land, world (the programs' texts), setup, ticks (a turn's), blocks}
+ * case: {name, land, world (the programs' texts), setup, ticks (a turn's), blocks, orders: [{tick, plot, units, order}], absent: every settler is sent to work}
  * → {turns: [{plot, fuel, ms, ticks, readKeys, readChars, keys, chars, memory, m}], blocks: [ms], orders: {count, fuel, worst}, crafts: {count, fuel},
  *    begin: a land's first turn, refused: orders, late: turns of fewer ticks, state: land 0's {keys, chars, names, gridKeys, gridChars, units}}
  */
@@ -36,7 +41,12 @@ export function landsCase(c) {
   const out = { name: c.name, turns: [], blocks: [], begin: su.fuel, orders: { count: 0, fuel: 0, worst: 0 }, crafts: { count: 0, fuel: 0 }, refused: 0, late: 0 };
   const nodes = new Map([...g.owners.keys()].map((p) => [p, (c.setup.rs || []).filter((r) => r[7] === p && KINDS.includes(r[2])).map((r) => r[0])]));
   for (let b = 1; b <= c.blocks; b++) {
-    for (const p of g.owners.keys()) {
+    if (c.orders) for (const o of c.orders.filter((x) => Math.floor(x.tick / c.ticks) === b - 1)) {
+      const r = g.order(o.plot, o.units, o.order);
+      out.orders.count++; out.orders.fuel += r.fuel; out.orders.worst = Math.max(out.orders.worst, r.fuel);
+      if (r.ending !== 0) out.refused++;
+    }
+    else for (const p of g.owners.keys()) {
       const idle = g.own(p, 'units').filter((u) => u.order.type === 'idle' && u.kind === 'settler'), list = nodes.get(p);
       idle.forEach((u, i) => {
         const r = g.order(p, [u.id], { type: 'gather', nodeId: list[(i * 5 + b) % list.length] });

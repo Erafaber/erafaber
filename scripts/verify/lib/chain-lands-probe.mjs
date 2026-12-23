@@ -18,7 +18,7 @@
 //   writers   who may write a land: programs of its participant and of a stranger that call it, one of the same text, the rule
 //             under its own name, a participant without a land, a reach that names another's keys, chain.world once sealed
 //   fuel      24 lands of 10 settlers working in the box (lands-core.js landsCase); land 0 alone with the least fuel a land of its
-//             sizes goes on with, and more, the box itself holding it to that, against the same land with plenty
+//             sizes goes on with (`bare`), with that of its floor, and more, the box itself holding it to that, against the same land with plenty
 //   vote      eight lands at work, one asleep; the new text also writes the block it first ran in
 // On every chain, after every block: which lands' keys changed, and whether the land had in that block an order of its own
 // participant that ended well (`strange`: those that had none).
@@ -26,7 +26,7 @@ export const PARTS = ['recorded', 'day', 'attack', 'writers', 'fuel', 'vote'];
 export const TURN = 10, DAY_BLOCKS = 40;
 export const SILENT = { lands: [5, 14, 20], from: 9, to: 18, late: 13 };          // of `day`: blocks of silence; the snapshot
 export const ATTACK = { lands: [0, 8, 13, 24], blocks: 12, strangers: 5, junk: 20000, tight: 24, fuel: 200000 };
-export const FUEL = { blocks: 12, ticks: 60, budgets: 4 };
+export const FUEL = { blocks: 12, ticks: 60, budgets: 5 };
 export const VOTE = { lands: [0, 3, 8, 11, 13, 17, 21, 24], blocks: 16, asleep: 24, from: 3, to: 13 };
 
 const J = JSON.stringify;
@@ -218,8 +218,11 @@ export async function landsProbe(m, x, parts = PARTS) {
       // a participant without a land: its turn ends well and nothing is written; the rest is refused
       o.landless = (await reasons(entries.map(([e, y]) => () => B.call(3, PREFIX + B.pub(3), e, y)))).map((r) => r !== 0);
       o.world = (await reasons([['setup', { num: sealed, t: 0, ticks: 1000 }], ['land', { plot: 1, owner: B.pub(3) }], ['build', { plot: 0, own: true, parts: [], stations: [] }], ['seal', {}]].flatMap(([e, y]) => [2, 3].map((i) => () => B.call(i, m.lands.WORLD, e, y))))).map((r) => r !== 0);
-      // its participant: another's units, goods it does not have, another's name
-      o.own = (await reasons([['order', { units: [units[0], theirs[0]], order: { type: 'home' } }], ['craft', { recipe: 'coin', times: 1 }], ['craft', { recipe: 'iron_tools', times: 1 }], ['equip', { unit: units[0], weapon: 'crossbow' }], ['order', { units, order: { type: 'raid', plotId: 13 } }]].map(([e, y]) => () => B.ask(0, e, y)))).map((r) => r !== 0);
+      // its participant: another's units, goods it does not have, another's name; since row 9d a raid on another's land is taken (chain-fights), but none on
+      // its own or on a plot nobody holds, and no node of another's ground is gathered (row 9e)
+      const node = Object.keys(B.reader.own(13, 'nodes')).find((id) => B.reader.own(13, 'nodes')[id].own);
+      o.own = (await reasons([['order', { units: [units[0], theirs[0]], order: { type: 'home' } }], ['craft', { recipe: 'coin', times: 1 }], ['craft', { recipe: 'iron_tools', times: 1 }], ['equip', { unit: units[0], weapon: 'crossbow' }],
+        ...[{ type: 'raid', plotId: 0 }, { type: 'raid', plotId: 1 }, { type: 'gather', nodeId: node }].map((order) => ['order', { units, order }])].map(([e, y]) => () => B.ask(0, e, y)))).map((r) => r !== 0);
       o.same = lands.map((p, i) => J(B.pairs(p)) === was[i]);
       const all = JSON.parse(B.a.snapshotText()).pairs.map(([k]) => k);
       o.holders = [...new Set(all.filter((k) => k.startsWith(PREFIX) || k.startsWith(m.lands.LAND + '/')).map((k) => k.slice(0, k.indexOf('/'))))].map((n) => (n === name ? 'land 0' : n === other ? 'land 13' : n)).sort();
@@ -236,8 +239,10 @@ export async function landsProbe(m, x, parts = PARTS) {
       for (let t = 1; t <= FUEL.ticks + 2 * TURN; t++) { if (good('plenty', turn(plenty, 490000)).result.ticks !== 1) throw new Error('plenty of fuel did no tick'); states[t] = P.settled(plenty.pairs(0)); }
       o.floor = good('the floor', plenty.call(m.lands.LAND, 'floor', { nodes: land.nodes, stations: land.stations, units: plenty.own(0, 'units').length, water: land.water.length }, 'anyone')).result;
       o.rows = [];
+      // the first: the least with which the land goes on at all (`bare`), too little for a whole day's work in any turn; the others from the floor up
+      o.bare = good('the least', plenty.call(m.lands.LAND, 'bare', { nodes: land.nodes, stations: land.stations, units: plenty.own(0, 'units').length, water: land.water.length }, 'anyone')).result;
       for (let i = 0; i < FUEL.budgets; i++) {
-        const fuel = o.floor + Math.floor((i * (365000 - o.floor)) / (FUEL.budgets - 1)), g = alone(TURN), row = { fuel, turns: 0, fewer: 0, ended: [], over: 0, stuck: 0, compared: 0, differs: [] };
+        const fuel = i === 0 ? o.bare : o.floor + Math.floor(((i - 1) * (365000 - o.floor)) / (FUEL.budgets - 2)), g = alone(TURN), row = { fuel, turns: 0, fewer: 0, ended: [], over: 0, stuck: 0, compared: 0, differs: [] };
         let t = 0;
         while (t < FUEL.ticks && row.turns < 6 * FUEL.ticks) {
           const q = turn(g, fuel), last = g.own(0, 'turn');
