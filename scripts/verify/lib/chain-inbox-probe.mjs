@@ -4,7 +4,7 @@
 //
 //   await inboxProbe(m, parts = PARTS) -> {ms: {part: ms}, <part>: ..., errors: {part: text}}
 // m: {chain, crypto, Node, MemoryStorage, scenario (test/inbox-scenario.js), programs (test/link-programs.js), copies
-// (test/copy-programs.js), senders (test/message-programs.js), rules (test/rules-scenario.js)}
+// (test/copy-programs.js), senders (test/message-programs.js), rules (test/rules-scenario.js), apart (test/apart.js)}
 //
 //   recorded  the recorded scenario; a fresh node replays every block; a late node from the snapshot of every height
 //   lists     what a `from` may hold and what is refused, by program of mine, thing, rule and rule with copies; in a genesis; and the
@@ -17,9 +17,17 @@
 //   vote      a rule with copies whose new version names fewer senders comes into force by a vote while messages of both kinds wait in two
 //             copies; a late node from the snapshot of the block before
 //   forged    blocks signed by their author whose record of the refused, or whose draw, was changed
-export const PARTS = ['recorded', 'lists', 'flood', 'alike', 'told', 'vote', 'forged'];
+//   share     the two parts of a block's fuel for messages (delivery "chain-mail-share", row 9d3). ears: the copies of a rule written to in every block,
+//             with one owner's programs silent, with these full of messages they wrote to themselves, and (control) the same two on chain version 7;
+//             half: 24 copies of a rule with full inboxes beside 24 players' programs that have messages waiting, then either side alone;
+//             turns: traffic drawn from a seed on the least messageFuel a genesis may name, both parts cut: how long each group waits, a late
+//             node, a replay, and a block that its author made with the groups served in the order of version 7, all else true to that order
+export const PARTS = ['recorded', 'lists', 'flood', 'alike', 'told', 'vote', 'forged', 'share'];
 export const FLOOD = { blocks: 8, named: 6, each: 2, strangers: 60, many: 6, queue: 3, sender: 2, fuel: 20000, burn: 18000, work: 425000 };
 export const OLD = [5, 6, 7];
+// dear: the most fuel an inbox may ask. ears: copies written to, each two messages a block; sinks: one owner's programs, `refill` at most of which write to themselves
+// a block, begun `filling` blocks before the ears' `blocks`. half: participants, a copy and a program of mine each. least: a genesis's smallest messageFuel
+export const SHARE = { dear: 240000, ears: 8, earFuel: 20000, sinks: 96, refill: 30, filling: 5, blocks: 9, half: 24, full: 2, least: 1120920, people: 9, turns: 36, forgeAt: 18, seed: 11 };
 
 const KEY = '<key>', LONG = 'n'.repeat(64);
 /** What a program of mine may list ('<key>': a participant's key). */
@@ -60,6 +68,35 @@ fn main(x) { return 0; }
 `,
   reach: OWN,
 };
+/** It sends, links and calls what its order says; a message 1, or one that begins with 1, uses all the fuel it brought; it counts the messages of each sender. */
+const worker = (note, fuel, more = {}) => ({
+  source: `// ${note}
+entry fn go(x) {
+  for n in get(x, "link", []) { link(n); }
+  for n in get(x, "call", []) { attempt(join([n, ":on"], ""), 0); }
+  for s in get(x, "send", []) { send(s[0], s[1], null); }
+  return 0;
+}
+entry fn take(v) {
+  let k = join([self(), "/by/", stamp().from], "");
+  let n = 0;
+  if exists(k) { n = read(k); }
+  write(k, n + 1);
+  while v[0] == 1 and fuel() > 1000 { }
+  return 0;
+}
+entry fn on(x) { return 0; }
+entry fn yes(x) { return true; }
+fn main(x) { return 0; }
+`,
+  reach: OWN, inbox: { entry: 'take', fuel, queue: 1000, sender: 1000, ...more }, links: { entry: 'yes', fuel: 300 },
+});
+const BURN = [1], REST = [0];
+/** Numbers from 0 below n, the same for the same seed (mulberry32). */
+function dice(seed) {
+  let a = seed >>> 0;
+  return (n) => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n; };
+}
 
 export async function inboxProbe(m, parts = PARTS) {
   const ed = m.crypto.ed25519, P = m.programs, C = m.copies, SENDER = m.senders.SENDER, out = { ms: {}, errors: {} };
@@ -103,6 +140,133 @@ export async function inboxProbe(m, parts = PARTS) {
       });
     }
     return { blocks, failing: failing(B) };
+  }
+
+  // ---- share
+
+  const isRule = (name) => name.startsWith('chain.'), ruleOf = (name) => name.split('.')[1], copy = (B, rule, i) => `chain.${rule}.${B.pub(i)}`;
+  const ruleOfAll = (name, fuel, more) => C.seedOf({ ...worker('the rule ' + name, fuel, more), name, copies: true });
+  /** Of a block: [messages applied, the fuel their runs used] of the receivers `which` says. */
+  const used = (b, which) => mail(b).runs.filter((r) => which(r.to)).reduce(([n, f], r) => [n + r.count, f + r.fuel + (r.alone ? r.alone.fuel : 0)], [0, 0]);
+  const cutAt = (B) => { const t = pairs(B).find(([k]) => k === '~msgat'); return t === undefined ? null : JSON.parse(t[1]); };
+  const bothCut = (at) => at !== null && Array.isArray(at.rules) && at.others !== null && at.rules.length > 0;
+
+  async function ears({ flood, chain }) {
+    const S = SHARE, B = await bench('share ears', { people: 1 + S.ears, chain, seeds: [ruleOfAll('ear', S.earFuel, { queue: 20, sender: 4 })] }), sink = (k) => B.name(0, 's' + k), blocks = [];
+    for (let i = 1; i <= S.ears; i++) await B.order(B.p(i), P.mine6('m', worker('m' + i, 1000)));
+    for (let k = 0; k < S.sinks; k++) await B.order(B.p(0), P.mine6('s' + k, worker('s' + k, S.dear)));
+    good('ears', await B.block());
+    // only a program with nothing waiting is told to write to itself: sending costs it 482,680 of its 500,000 a block, so one that was heard in the same block could not
+    // pay for it, its order would wait, and such orders pile up until they fill the block's orders: another hole (CONTRACT.md, Open, "Delivery 6"), which would hide this one
+    const names = Array.from({ length: S.sinks }, (_, k) => sink(k));
+    const refill = async () => { if (!flood) return; const full = new Set(pairs(B).filter(([k]) => k.startsWith('~queue/')).map(([k]) => k.slice(7))); for (const s of names.filter((x) => !full.has(x)).slice(0, S.refill)) await B.call(0, s, 'go', { send: [[s, BURN]] }); };
+    for (let n = 0; n < S.filling; n++) { await refill(); good('ears filled', await B.block()); }
+    for (let n = 0; n < S.blocks; n++) {
+      if (B.a.queueLength > 0) throw new Error('orders of the sinks still wait');
+      await refill();
+      for (let i = 1; i <= S.ears; i++) await B.call(i, B.name(i), 'go', { send: [[copy(B, 'ear', i), BURN], [copy(B, 'ear', 1 + (i % S.ears)), REST]] });
+      const b = good('ears heard', await B.block()), all = pairs(B), ear = (r) => r.to.startsWith('chain.ear.');
+      blocks.push({
+        runs: mail(b).runs.filter(ear), waits: all.filter(([k]) => k.startsWith('~msg/chain.ear.')), keys: all.filter(([k]) => k.startsWith('chain.ear.')),
+        sinks: used(b, (to) => !isRule(to)), left: all.filter(([k]) => k.startsWith('~queue/' + B.pub(0))).reduce((s, [, v]) => s + JSON.parse(v), 0),
+      });
+    }
+    return { blocks, failing: failing(B) };
+  }
+
+  /** Blocks in which both sides have more than their half waiting, every copy's inbox full; then each side alone. */
+  async function half() {
+    const S = SHARE, B = await bench('share half', { people: S.half, seeds: [ruleOfAll('ear', S.dear, { queue: S.full, sender: S.full })] }), all = Array.from({ length: S.half }, (_, i) => i), o = { both: [], alone: {} };
+    for (const i of all) for (const [n, fuel] of [['m', S.dear], ['f', 1000], ['h', 1000]]) await B.order(B.p(i), P.mine6(n, worker(n + i, fuel)));
+    good('half', await B.block());
+    const send = async (to) => { for (const i of all) await B.call(i, B.name(i, 'f'), 'go', { send: [[to(i), BURN]] }); }, waiting = (under) => pairs(B).filter(([k]) => k.startsWith('~queue/' + under)).map(([, v]) => JSON.parse(v));
+    const ear = (i) => copy(B, 'ear', i), mine = (i) => B.name(i), sides = (b) => [used(b, isRule)[1], used(b, (to) => !isRule(to))[1]];
+    const empty = async () => { for (let n = 0; n < 40 && pairs(B).some(([k]) => k.startsWith('~queue/')); n++) await B.block(); };
+    for (const [what, to] of [['rules', ear], ['others', mine]]) { await send(to); await B.block(); await send(to); o.alone[what] = sides(await B.block()); await empty(); }
+    // a message to every copy in every block, more than its inbox takes; a program of mine gets one when it has few, so that all of it fits in a block's orders
+    for (let n = 0; n < 8; n++) { await send(n % 2 ? mine : ear); await B.block(); }
+    for (let n = 0; n < 6; n++) {
+      await send(ear);
+      const has = new Map(pairs(B).filter(([k]) => k.startsWith('~queue/')).map(([k, v]) => [k.slice(7), JSON.parse(v)]));
+      for (const i of all.filter((j) => (has.get(mine(j)) || 0) < 2).slice(0, 8)) await B.call(i, B.name(i, 'h'), 'go', { send: [[mine(i), BURN]] });
+      const b = await B.block();
+      // how many copies' inboxes are full after the block, and how many programs of mine had something waiting before it
+      o.both.push([...sides(b), waiting('chain.ear.').filter((x) => x === S.full).length, all.filter((i) => has.has(mine(i))).length]);
+    }
+    if (B.a.queueLength > 0) throw new Error('orders wait');
+    o.failing = failing(B);
+    return o;
+  }
+
+  /** Traffic both parts of which are cut: who waits how long is counted here, from the state before each block and the record in it. */
+  async function turns() {
+    const S = SHARE, seeds = [ruleOfAll('dear', S.dear), ruleOfAll('mid', 20000), ruleOfAll('low', 60000)], B = await bench('share turns', { people: S.people, seeds, messageFuel: S.least }), next = dice(S.seed);
+    const all = Array.from({ length: S.people }, (_, i) => i), names = all.flatMap((i) => [copy(B, 'dear', i), copy(B, 'mid', i), copy(B, 'low', i), B.name(i), B.name(i, 'n')]);
+    // a copy linked with a copy, a copy with somebody's program, two programs of two owners
+    const pairsOf = [[0, copy(B, 'dear', 0), copy(B, 'mid', 1)], [2, copy(B, 'dear', 2), B.name(3)], [4, B.name(4), B.name(5)]];
+    const o = { cut: 0, over: [], worst: { rules: [0, 0], others: [0, 0] }, linked: [], forged: null, late: [] }, since = new Map(), snaps = [], linked = new Set();
+    for (const i of all) for (const [n, fuel] of [['m', S.dear], ['n', 3000], ['f', 1000], ['g', 1000]]) await B.order(B.p(i), P.mine6(n, worker(n + i, fuel)));
+    good('turns', await B.block());
+    for (const [i, from, to] of pairsOf) await B.call(i, from, 'go', { link: [to] });
+    for (let k = 0; k < 3; k++) await B.block();
+    const waiting = async () => {
+      const groups = new Map();
+      for (const name of new Set(pairs(B).map(([k]) => k).filter((k) => k.startsWith('~queue/') || k.startsWith('~asks/')).map((k) => k.slice(k.indexOf('/') + 1)))) {
+        const { group } = await B.a.links(name);
+        groups.set(group.join(' '), group);
+      }
+      return groups;
+    };
+    /** groups: those with something waiting before the block. A group's wait ends when a program of it has a run, an answer or a loss in the record. */
+    const watch = (block, groups) => {
+      const had = new Set([...mail({ block }).runs, ...mail({ block }).lost, ...(block.links ? block.links.answers : [])].map((r) => r.to)), rulesOf = (g) => [...new Set(g.map(ruleOf))], ofRules = (g) => g.every(isRule);
+      for (const k of [...since.keys()]) if (!groups.has(k)) since.delete(k);
+      for (const [k, g] of groups) {
+        if (g.length > 1) linked.add(k);
+        const w = since.get(k) || { blocks: 0, groups: new Set(), rules: new Set() }, part = ofRules(g) ? 'rules' : 'others';
+        since.set(k, w);
+        w.blocks++;
+        for (const [k2, g2] of groups) if (ofRules(g2) === ofRules(g)) { if (part === 'rules') for (const x of rulesOf(g2)) w.rules.add(x); if (part === 'others' || rulesOf(g2).some((x) => rulesOf(g).includes(x))) w.groups.add(k2); }
+        const bound = part === 'others' ? w.groups.size : w.rules.size * w.groups.size;
+        if (w.blocks > o.worst[part][0]) o.worst[part] = [w.blocks, bound];
+        if (w.blocks > bound) o.over.push([block.height, part, g.length, w.blocks, bound]);
+        if (g.some((n) => had.has(n))) since.delete(k);
+      }
+    };
+    for (let n = 0; n < S.turns; n++) {
+      const groups = await waiting(), before = B.a.snapshotText(), cut = bothCut(cutAt(B));
+      if (cut) { o.cut++; if (n % 9 === 4 || snaps.length === 0) snaps.push([B.a.head.height, before]); }
+      if (n >= S.forgeAt && cut && o.forged === null && B.a.queueLength === 0) {
+        // the block another author would make of the same state: its records and digest are true to its own order of the groups. With this chain's order it is the author's, to the letter
+        const own = (await B.a.author()).text, other = B.nodes[1], as = async (version) => {
+          const x = new m.apart.Apart(B.genesis);
+          x.params = { ...x.params, version };
+          const b = JSON.parse(own), w = x.whole(JSON.parse(before).pairs, b.height, []);
+          for (const k of ['messages', 'links', 'sig']) { delete b[k]; if (w.ends[k] !== undefined) b[k] = w.ends[k]; }
+          b.state = w.state;
+          b.sig = await B.keys.author.sign(m.chain.blockSigText(m.chain.blockHash(b)));
+          return m.chain.blockText(b);
+        };
+        const head = J(other.head), forged = await as(7), got = await other.receive(forged), kept = J(other.head) === head, same = (await as(8)) === own, honest = await other.receive(own);
+        o.forged = { runs: mail({ block: JSON.parse(forged) }).runs.length, ok: got.ok, why: got.why, kept, same, honest: honest.ok && other.head.hash === B.a.head.hash };
+        watch(JSON.parse(own), groups);
+        continue;
+      }
+      if (n % 3 === 0) for (const [i, from, to] of pairsOf) await B.call(i, from, 'go', { call: [to] });
+      if (n < S.forgeAt - 1 || o.forged !== null) for (const i of all) for (const f of ['f', 'g']) {
+        // half of them to the dear ones of either part
+        const x = [next(4) > 0 ? 1 : 0, next(4) === 0 ? 'x'.repeat(1 + next(20000)) : ''], j = next(S.people), to = next(2) ? names[next(names.length)] : next(2) ? copy(B, 'dear', j) : B.name(j);
+        await B.call(i, B.name(i, f), 'go', { send: [[to, x]] });
+      }
+      watch((await B.block()).block, groups);
+    }
+    o.linked = [...linked].map((k) => k.split(' ')).map((g) => [g.length, g.filter(isRule).length]).sort((a, b) => b[1] - a[1]);
+    const texts = await textsOf(B);
+    for (const [h, snap] of snaps) o.late.push({ from: h, ...await follow(B, await late(B, snap), texts.slice(h)) });
+    o.replay = await follow(B, await m.Node.create({ genesis: B.genesis, crypto: ed }), texts);
+    o.head = B.a.head;
+    o.failing = failing(B);
+    return o;
   }
 
   const run = {
@@ -264,6 +428,16 @@ export async function inboxProbe(m, parts = PARTS) {
       await stranger();
       await forge('a draw that a stranger\'s message did not make', async (b) => { if (b.draw !== undefined || !has(b, 1)) return false; b.draw = await B.keys.author.sign(m.chain.drawText(B.gh, b.height)); });
       o.failing = failing(B);
+      return o;
+    },
+
+    async share() {
+      const o = { least: [], ears: {} };
+      const key = '0'.repeat(63) + '1', genesis = (chain, messageFuel) => { try { return m.chain.genesisShape(m.chain.makeGenesis('verify inbox least', key, [], { chain, day: 2, charter: 'c', messageFuel })) === ''; } catch { return false; } };
+      for (const [chain, fuel] of [[8, SHARE.least], [8, SHARE.least - 1], [7, SHARE.least / 2], [7, SHARE.least / 2 - 1]]) o.least.push(genesis(chain, fuel));
+      for (const chain of [8, 7]) o.ears[chain] = { calm: await ears({ flood: false, chain }), storm: await ears({ flood: true, chain }) };
+      o.half = await half();
+      o.turns = await turns();
       return o;
     },
   };

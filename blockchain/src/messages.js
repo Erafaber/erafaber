@@ -35,7 +35,29 @@
 // not read: its fuel is in its key and its length is known, so no turn does work that the block does not count. The
 // programs with waiting messages take turns, by name, going on after the last one served (AT): a turn is at most a
 // MESSAGES.share-th of the block's messageFuel, or one message, so the long queue of one program delays another by a
-// turn, never by its length.
+// turn, never by its length. (Versions 6 and 7: groups take turns, each as much as its budget holds; one whose messages are long
+// and cheap can fill a block alone, is then first in the next, and so holds every other. Version 8 does not have this.)
+//
+// THE TWO PARTS (chain version 8; inParts). Half of messageFuel (limits.js PARTS) goes first to the rules, the other half at least to
+// everybody else, asks for links included, since they use the same fuel. So nobody's programs, of one key or of a thousand,
+// keep the rules of all waiting, nor the other way.
+//   whose     a group is the rules' when every program of it is a rule of all or a copy of one ("chain."); any other is the others',
+//             or somebody's program would enter the rules' part by a link. So who is accepted by a rule that takes links takes that
+//             one group out of the rules' part, for as long as it stands linked, and no other copy: the rule's text decides whom it lets in.
+//             A rule that takes no link and asks for none, as chain.land, cannot be touched
+//   lending   first the rules, within their half; then the others, within all that is left; then the rules again. What is left at
+//             the end is less than what the next in turn, of either part, may cost: in no part does a small message overtake a dear one of the same line
+//   turns     the others' groups go by name. The rules' are a line for each rule, itself and all its copies, and the next step (an
+//             ask, or a turn of one program's messages) is of the rule that has had the least fuel in the block: so a rule with a dear
+//             inbox open to anyone, whatever its copies, slows itself down and leaves the others an equal share
+//   goes on   each line, in the next block, at the group it was cut in; but at the one after, when that group began the line in
+//             this block and had a step. The rule that begins is the first in turn that had none. So every group with something waiting
+//             has a step within as many blocks as programs of the others' have something waiting, or, among the rules, as rules
+//             have, times the programs of its own rule that have (programs: a linked group that fills its line alone begins it once for each of its own). Each part holds the dearest message there may be (chain.js fuelShape), or this were not so
+//   a group   goes on in the rules' second turn where the first left it, and a turn of messages there is no room for in the first
+//             waits whole: so what a group does is the same whatever the others leave it, as long as all of them fit in the block
+//   the work  to find the next of a line looks at no waiting group of the other's: the names of rules lie together, and the copies linked with
+//             somebody's program are found by their links, whose upkeep pays for the look
 //
 // WHAT A SENDER LEARNS. sent(n), as the last block left it: "waiting", "applied", "refused" or "lost" with the reason.
 // It is a read of the sender's own, asked when the sender runs: no notice is ever sent, so none can loop or flood. The
@@ -46,15 +68,15 @@
 //   ~queue/<receiver>                           how many wait for it (absent: none)
 //   ~sent/<sender>                              the number of its last message
 //   ~out/<sender>/<number>                      {reason, state}: waiting, refused or lost (applied: absent)
-//   ~msgat                                      the receiver served last
+//   ~msgat                                      the receiver served last (version 8: {first, others, rules}, inParts; absent when nothing was cut)
 
 import { run, ENDING, LIMITS_V2 } from './box.js';
 import { canon, parseCanon, hasFields } from './canon.js';
 import { hash, isHash } from './crypto.js';
-import { MESSAGES, MESSAGES_V6, LINKS, GROUPS } from './limits.js';
+import { MESSAGES, MESSAGES_V6, LINKS, GROUPS, PARTS } from './limits.js';
 import { PRICES_V5, applyFuel } from './prices.js';
 import { CHAIN_REASON as R, HIDDEN, THING_OWNER, fullName } from './registry.js';
-import { ownerOf } from './groups.js';
+import { ownerOf, GKEY } from './groups.js';
 import { takes } from './reach.js';
 import { LKEY, linkState, asksFor, askOut, answerOf, settleLinks, linksRecord } from './links.js';
 
@@ -293,11 +315,11 @@ export function applyWaiting(state, registry, params) {
 /** What applying a message may cost a block of chain version 6, at most: as costOf, and the runs it may take (MESSAGES_V6.turn). */
 export const costOf6 = (fuel, chars) => MESSAGES_V6.turn + costOf(fuel, chars);
 
-/** The next program with something waiting for it, messages or asks, after `at` in the order of names (null: the first). */
-function waitingAfter(state, at) {
+/** The next program with something waiting for it, messages or asks, after `at` in the order of names (null: the first); under: only of names that begin so. */
+function waitingAfter(state, at, under = '') {
   let first = null;
   for (const kind of [MKEY.queues, LKEY.waiting]) {
-    const k = state.scan(kind, at === null ? null : kind + at, 1);
+    const k = state.scan(kind + under, at === null ? null : kind + at, 1);
     if (k.length && (first === null || k[0].slice(kind.length) < first)) first = k[0].slice(kind.length);
   }
   return first;
@@ -308,19 +330,20 @@ function waitingAfter(state, at) {
  * time, each within its budget (groups.js: a GROUPS.asks-th of it for asks, a GROUPS.mail-th for messages), all of them
  * within the block's messageFuel. A group's own work, its order included, depends on nothing of another's: its programs
  * take turns, in an order drawn anew each block. The groups go by the name of the first program of theirs that has
- * something waiting, beginning with the one the block before stopped in for want of its own fuel (AT, written only then).
- * Applies its writes; gives {runs, lost, answers, outbox} (applyWaiting; answers: the links' record of the asks decided).
+ * something waiting, beginning with the one the block before stopped in for want of its own fuel (AT, written only then); on
+ * chain version 8 in two parts (inParts). Applies its writes; gives {runs, lost, answers, outbox} (applyWaiting; answers: the links' record of the asks decided).
  */
 export function startMeeting(state, registry, params, h, meter) {
   const runs = [], lost = [], answers = [], outbox = [];
-  let left = params.messageFuel, full = false;
-  const t = state.get(MKEY.at), first = t === undefined ? null : parseCanon(t), done = new Set();
+  // keep: of what is left, what the part whose turn it is may not touch (chain version 8; before it, nothing)
+  let left = params.messageFuel, keep = 0, full = false;
+  const t = state.get(MKEY.at), first = t === undefined ? null : parseCanon(t);
   // a fate past the sender's last MESSAGES.fates (as the last block left them) is forgotten, a loss too
   const was = registry.last.state, remembered = (m) => m.number > num(was, MKEY.sent(m.from)) - MESSAGES.fates;
   /** One ask decided: true, or false when the group or the block has no room for it. */
   const decide = (g, to, x) => {
     if (x.fuel > meter.room(g, 'asks')) return false;
-    if (LINKS.each + x.fuel > left) { full = true; return false; }
+    if (LINKS.each + x.fuel > left - keep) { full = true; return false; }
     const f = registry.find(to, null, 0, null, true), writes = askOut(state, to, x);
     let r = null, reason = R.noLinks, how = 'refused';
     if (f.reason === undefined && f.links !== null) {
@@ -343,7 +366,10 @@ export function startMeeting(state, registry, params, h, meter) {
   };
   /** One turn of a program's messages: true, or false when none waits or the group or the block has no room for one. */
   const turn = (g, to) => {
-    const room = meter.room(g, 'mail'), batch = nextOf6(state, to, left, room, Math.floor(meter.whole(g, 'mail') / 4));
+    const room = meter.room(g, 'mail'), share = Math.floor(meter.whole(g, 'mail') / 4);
+    let batch = nextOf6(state, to, left, room, share);
+    // a turn the rules' first part has no room for waits whole, so that what a group does is the same whatever the others leave it; one larger than the part is cut
+    if (keep > 0 && batch !== null && batch.length > 0 && mostOf(batch) > left - keep) batch = mostOf(batch) > params.messageFuel - keep ? nextOf6(state, to, left - keep, room, share) : null;
     if (batch === null) { full = true; return false; }
     if (batch.length === 0) return false;
     const writes = [], f = registry.find(to, null, 0, null, true);
@@ -380,25 +406,50 @@ export function startMeeting(state, registry, params, h, meter) {
     state.apply(sortWrites(writes));
     return true;
   };
-  let at = first, before = first, wrapped = first === null;
-  while (!full) {
-    const name = waitingAfter(state, at);
-    if (name === null || (wrapped && first !== null && name > first)) { if (wrapped) break; wrapped = true; at = null; continue; }
-    before = at; at = name;
-    const g = meter.of(name);
-    if (done.has(g)) continue;
-    done.add(g);
+  /** The programs of a group in the order of this block, and its work: the asks, one a program and round; then the messages, a turn a program and round. */
+  const inTurn = (g) => {
     const draw = new Map(g.members.map((m) => [m, g.members.length === 1 ? '' : hash('erafaber-chain-turn:v1\n' + h + '\n' + m)]));
-    const members = [...g.members].sort((a, b) => byText(draw.get(a), draw.get(b)));
-    // the asks, one a program and round; then the messages, a turn a program and round
-    for (const one of [(m) => { const x = asksFor(state, m, 1); return x.length > 0 && decide(g, m, x[0]); }, (m) => turn(g, m)]) {
-      let on = members;
-      while (on.length && !full) on = on.filter((m) => !full && one(m));
+    return [...g.members].sort((a, b) => byText(draw.get(a), draw.get(b)));
+  };
+  const jobs = (g) => [(m) => { const x = asksFor(state, m, 1); return x.length > 0 && decide(g, m, x[0]); }, (m) => turn(g, m)];
+  let next = null;
+  if (params.version >= PARTS.chain) {
+    // a group's work a step at a time: true for each ask or turn done, false for one there is no room for, which is tried again when the group goes on
+    const steps = function* (g) {
+      const members = inTurn(g);
+      for (const one of jobs(g)) {
+        let on = members;
+        while (on.length) {
+          const again = [];
+          for (const m of on) {
+            let did = one(m);
+            while (full) { full = false; yield false; did = one(m); }
+            if (did) { again.push(m); yield true; }
+          }
+          on = again;
+        }
+      }
+    };
+    next = inParts(state, meter, first, params.messageFuel, { left: () => left, keep: (n) => { keep = n; }, steps });
+  } else {
+    let at = first, before = first, wrapped = first === null;
+    const done = new Set();
+    while (!full) {
+      const name = waitingAfter(state, at);
+      if (name === null || (wrapped && first !== null && name > first)) { if (wrapped) break; wrapped = true; at = null; continue; }
+      before = at; at = name;
+      const g = meter.of(name);
+      if (done.has(g)) continue;
+      done.add(g);
+      const members = inTurn(g);
+      for (const one of jobs(g)) {
+        let on = members;
+        while (on.length && !full) on = on.filter((m) => !full && one(m));
+      }
     }
-    if (full) break;
+    // the group the block's fuel ended in goes first in the next one, so that none waits for ever for a block with room
+    next = full && before !== null ? canon(before) : null;
   }
-  // the group the block's fuel ended in goes first in the next one, so that none waits for ever for a block with room
-  const next = full && before !== null ? canon(before) : null;
   if ((t === undefined ? null : t) !== next) state.apply([[MKEY.at, next]]);
   lost.sort((a, b) => byText(a.from, b.from) || a.number - b.number);
   // each program's runs in the order they ran, the programs by name: the same however the groups were taken
@@ -406,6 +457,98 @@ export function startMeeting(state, registry, params, h, meter) {
   runs.sort((a, b) => byText(a.to, b.to) || order.get(a) - order.get(b));
   answers.sort((a, b) => byText(a.from, b.from) || a.number - b.number);
   return { runs, lost, answers, outbox };
+}
+
+/** What a turn of these messages (nextOf6) may cost the block, at most. */
+function mostOf(batch) {
+  const one = MESSAGES_V6.turn + PRICES_V5.call, fuel = batch.reduce((n, x) => n + x.m.fuel, 0), own = batch.reduce((n, x) => n + x.own, 0);
+  return own + one + fuel + (batch.length > 1 ? batch.length * one + fuel : 0);
+}
+
+// ---------------------------------------------------------------- chain version 8: the two parts
+
+const isRule = (name) => name.startsWith('chain.'), ruleOf = (name) => name.split('.')[1];
+const PAST = '/'; // the character after ".": past every copy of a rule, "chain.<rule>/", and past every rule, "chain/"
+const waits = (state, name) => state.get(MKEY.queue(name)) !== undefined || state.get(LKEY.asks(name)) !== undefined;
+
+/** The rules with something waiting, for themselves or for a copy: found in a few looks each, however many copies wait. */
+function rulesWaiting(state) {
+  const out = new Set();
+  for (let at = null; ;) {
+    const name = waitingAfter(state, at, 'chain.');
+    if (name === null) return [...out].sort(byText);
+    out.add(ruleOf(name));
+    at = ownerOf(name) === null ? name : 'chain.' + ruleOf(name) + PAST;
+  }
+}
+
+/** The programs with something waiting that are rules or copies in a group with a program that is not, sorted. Links that nobody uses close, so this looks at no more than their upkeep pays. */
+function mixedWaiting(state, meter, ofRules) {
+  const out = [], under = GKEY.in('chain.');
+  for (let after = null; ;) {
+    const keys = state.scan(under, after, 64);
+    for (const k of keys) { const name = k.slice(GKEY.in('').length); if (waits(state, name) && !ofRules(meter.of(name))) out.push(name); }
+    if (keys.length < 64) return out;
+    after = keys[keys.length - 1];
+  }
+}
+
+/**
+ * The two parts (the header): the groups with something waiting served within `whole` fuel. The others' groups are one line, in the order
+ * of names; the rules' are a line for each rule, itself and its copies, and the next step is of the line that has had the least fuel in
+ * this block. kept: what the block before left under AT, {first, others, rules}: the rule that begins, where the others go on, where each
+ * rule's line does (names, each the last one served); null when nothing was cut. Gives what this block leaves, as text (null: nothing).
+ */
+function inParts(state, meter, kept, whole, { left, keep, steps }) {
+  const done = new Set(), ofRules = (g) => g.members.every(isRule), from = kept === null ? { first: null, others: null, rules: [] } : kept;
+  const line = (rule, start, next) => ({ rule, start, next, at: start, before: start, wrapped: start === null, work: null, groups: 0, steps: 0, used: 0, cut: false, ended: false });
+  const mixed = mixedWaiting(state, meter, ofRules);
+  let m = 0;
+  const others = line(null, from.others, (at) => {
+    let name = waitingAfter(state, at);
+    if (name !== null && isRule(name)) name = waitingAfter(state, 'chain' + PAST);
+    if (at === null) m = 0;
+    while (at !== null && m < mixed.length && mixed[m] <= at) m++;
+    return m < mixed.length && (name === null || mixed[m] < name) ? mixed[m] : name;
+  });
+  const rules = rulesWaiting(state).map((rule) => line(rule, from.rules.find((n) => ruleOf(n) === rule) || null, (at) => {
+    const own = 'chain.' + rule;
+    return at === null && waits(state, own) ? own : waitingAfter(state, at === own ? null : at, own + '.');
+  }));
+  const k = from.first === null ? 0 : rules.findIndex((l) => l.rule >= from.first);
+  if (k > 0) rules.push(...rules.splice(0, k));
+  /** The next group of a line, once round from where it began: false when there is none. */
+  const begin = (l) => {
+    for (;;) {
+      const name = l.next(l.at);
+      if (name === null || (l.wrapped && l.start !== null && name > l.start)) { if (l.wrapped) return false; l.wrapped = true; l.at = null; continue; }
+      const g = meter.of(name), before = l.at;
+      l.at = name;
+      if (done.has(g) || ofRules(g) !== (l.rule !== null)) continue;
+      done.add(g); l.before = before; l.groups++; l.work = steps(g);
+      return true;
+    }
+  };
+  const serve = (lines, forOthers) => {
+    keep(forOthers);
+    for (const l of lines) l.cut = false;
+    for (;;) {
+      let l = null;
+      for (const x of lines) if (!x.ended && !x.cut && (l === null || x.used < l.used)) l = x;
+      if (l === null) return;
+      if (l.work === null && !begin(l)) { l.ended = true; continue; }
+      const was = left(), r = l.work.next();
+      if (r.done) l.work = null; else if (r.value) { l.steps++; l.used += was - left(); } else l.cut = true;
+    }
+  };
+  serve(rules, whole - Math.floor(whole / PARTS.rules));
+  serve([others], 0);
+  serve(rules, 0);
+  // a line goes on with the group it was cut in, or after it when that one began the line in this block and had a step: so no group holds its line for ever
+  const goesOn = (l) => (l.groups === 1 && l.steps > 0 ? l.at : l.before), cut = rules.filter((l) => !l.ended);
+  // the rule that begins: the first in turn that had nothing in this block, or else the first that was cut
+  const first = cut.length ? (cut.find((l) => l.steps === 0) || cut[0]).rule : null, at = others.ended ? null : goesOn(others);
+  return first === null && at === null ? null : canon({ first, others: at, rules: cut.map(goesOn).filter((n) => n !== null) });
 }
 
 /**

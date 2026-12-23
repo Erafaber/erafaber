@@ -9,11 +9,12 @@ import * as programs from '/test/link-programs.js';
 import * as copies from '/test/copy-programs.js';
 import * as senders from '/test/message-programs.js';
 import * as rules from '/test/rules-scenario.js';
+import * as apart from '/test/apart.js';
 import { inboxProbe } from '/chain-inbox-probe.mjs';
 
 self.onmessage = async (e) => {
   try {
-    self.postMessage({ ok: true, inbox: await inboxProbe({ chain, crypto, Node, MemoryStorage, scenario, programs, copies, senders, rules }, e.data.parts) });
+    self.postMessage({ ok: true, inbox: await inboxProbe({ chain, crypto, Node, MemoryStorage, scenario, programs, copies, senders, rules, apart }, e.data.parts) });
   } catch (err) {
     self.postMessage({ ok: false, error: String((err && err.stack) || err) });
   }

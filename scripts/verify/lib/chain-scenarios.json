@@ -4,9 +4,9 @@
   "chain-messages": { "timeoutS": 120, "expectedS": 11 },
   "chain-links": { "timeoutS": 180, "expectedS": 30 },
   "chain-copies": { "timeoutS": 120, "expectedS": 9 },
-  "chain-inbox": { "timeoutS": 120, "expectedS": 15 },
+  "chain-inbox": { "timeoutS": 120, "expectedS": 19 },
   "chain-lands": { "timeoutS": 120, "expectedS": 20 },
-  "chain-fights": { "timeoutS": 180, "expectedS": 25 },
+  "chain-fights": { "timeoutS": 180, "expectedS": 27 },
   "chain-game": { "timeoutS": 240, "expectedS": 64 },
   "chain-agent": { "timeoutS": 120, "expectedS": 12 }
 }

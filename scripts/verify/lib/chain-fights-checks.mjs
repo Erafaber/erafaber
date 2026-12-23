@@ -2,7 +2,7 @@
 //   fightsChecks(r, E, x, node, record)   r: the Report; E: the engine's name; x: the probe's answer; node: Node's answer to
 //                                         compare with (null in Node); record: blockchain/test/lands-war-head.json
 import { stable } from './check.mjs';
-import { PARTS, TURN, TRUCE, GOODS, STILL, ASKS, FLOOD, SIEGE, PEACE, VOTE } from './chain-fights-probe.mjs';
+import { PARTS, TURN, TRUCE, GOODS, STILL, ASKS, FLOOD, FILLED, SIEGE, PEACE, VOTE } from './chain-fights-probe.mjs';
 
 const VERSION = 8, BUDGETS = [500000, 1500000, 24000000];   // a program's, a group's, a block's: the chain's defaults, written here so that a change is seen
 const MIN_CHECKS = 106;                                      // the recorded scenario's own checks: it must not silently lose some
@@ -13,7 +13,8 @@ const DELAY = { gate: 0, dying: 20, ballista: 87, ruin: 16, 'guard-raid': 52, 'r
 const HOLDS = { gate: [0, 0, 0], dying: [3, 0, 0], ballista: [3, 1, 0], ruin: [0, 3, 0], 'guard-raid': [4, 0, 0], 'raid-work': [1, 0, 3] };
 const BUSY_SAME = 15;                                        // the same table: of the game's deaths in `busy`, at ten ticks a block
 const PLACES = 5;                                            // of a land's inbox, in a block
-const LANE = 125000;                                        // what strangers' orders may use of a program's budget in a block
+const PER_BLOCK = 15, FILLED_FUEL = 4000000 - 240000 - 20000; // of a block's 4,000,000 fuel for messages: messages of 240,000 that fit beside the lands' own; and what is used when no other fits, less what the block counts beside the runs
+const LANE = 125000;                                       // what strangers' orders may use of a program's budget in a block
 
 export function fightsChecks(r, E, x, node, record) {
   r.equal(`${E}: every part ran to the end`, x.errors, {});
@@ -118,6 +119,21 @@ export function fightsChecks(r, E, x, node, record) {
     r.equal(`${T}: in every block their messages refused, by reason, lost, and waiting`, [...new Set(storm.strangers.map(stable))], [stable([{ [NOT_NAMED]: sent }, 0, 0])]);
     r.ok(`${E}: control: when the lands' inbox names nobody the same flood changes the fight: the lands differ in 5 blocks or more, and the first death comes later`, open.lands.filter((v, i) => stable(v) !== stable(calm.lands[i])).length >= 5 && (open.dead.length === 0 || open.dead[0][2] > calm.dead[0][2]), [calm.dead, open.dead]);
     for (const [how, s] of [['no flood', calm], ['the flood', storm], ['the control', open]]) { r.equal(`${T} (${how}): turns and orders refused`, s.wrong, []); written(`${T} (${how})`, s); }
+  });
+
+  part('filled', ({ calm, one, many, calm7, one7 }) => {
+    const S = FILLED, T = `${E}: a land of 3 attacked by another, while ${S.sinks} programs write to themselves messages of ${S.fuel} fuel`;
+    const differ = (a, b) => ['lands', 'heard', 'waits', 'alive'].flatMap((k) => a[k].map((v, i) => [k, i, stable(v) === stable(b[k][i])])).filter(([, , same]) => !same).map(([k, i]) => `${k} ${i}`);
+    r.ok(`${T}: without them all three settlers die, the first within 3 blocks, on version ${VERSION} and on version 7 alike`, [calm, calm7].every((s) => s.lands.length === S.blocks && s.dead.length === 3 && s.dead[0][2] <= 2 && s.alive.at(-1) === 0) && stable(calm.dead.map((d) => d[2])) === stable(calm7.dead.map((d) => d[2])), [calm.dead, calm7.dead]);
+    for (const [whose, s] of [['of one owner', one], [`of ${S.sinks} owners`, many]]) {
+      r.equal(`${T}, ${whose}: blocks after which either land, key by key, what the attacked one heard, what waits for it or who of it lives is not what it is while they are silent`, differ(s, calm), []);
+      r.equal(`${T}, ${whose}: who dies, of which land, in which block: as while they are silent`, s.dead, calm.dead);
+      // the flood is one: in every block no other of its messages would have fitted, and more wait than the next block can take
+      r.equal(`${T}, ${whose}: blocks with room for one more of these messages (less than ${FILLED_FUEL} fuel used by runs), or after which fewer than ${2 * PER_BLOCK} of the programs have one waiting`, s.sinks.map(([n, f], i) => [i, n, f, s.waiting[i]]).filter(([, n, f, w]) => n < PER_BLOCK || f < FILLED_FUEL || w < 2 * PER_BLOCK), []);
+    }
+    r.equal(`${T}: silent, they use nothing and nothing waits for them`, [calm, calm7].map((s) => [s.sinks.reduce((n, q) => n + q[0], 0), Math.max(...s.waiting)]), [[0, 0], [0, 0]]);
+    r.ok(`${E}: control: on chain version 7 the same programs of one owner fill as much and hold the blows back: the lands differ in 8 blocks or more, the first death comes 3 blocks later or never, and a settler lives at the end`, one7.sinks.every(([n]) => n >= PER_BLOCK) && one7.lands.filter((v, i) => stable(v) !== stable(calm7.lands[i])).length >= 8 && (one7.dead.length === 0 || one7.dead[0][2] >= calm7.dead[0][2] + 3) && one7.alive.at(-1) > 0, [calm7.dead, one7.dead, one7.alive]);
+    for (const [how, s] of [['silent', calm], ['one owner', one], ['many owners', many], ['silent, version 7', calm7], ['one owner, version 7', one7]]) { r.equal(`${T} (${how}): orders refused, messages refused or lost`, [s.wrong, s.refused], [[], 0]); written(`${T} (${how})`, s); }
   });
 
   part('siege', (o) => {

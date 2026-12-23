@@ -21,13 +21,17 @@
 //             same where the lands' inbox names nobody, so that the lands' text hears them
 //   flood     a land of 3 attacked by another, block by block, without and with programs of 60 other owners and of both participants that send it values in every
 //             block; and (control) with them when the lands' inbox names nobody
+//   filled    (delivery "chain-mail-share", row 9d3) the same fight while 96 programs, of one owner and then of 96, write to themselves messages that use 240,000 fuel each, so that
+//             they fill the block's fuel for messages; without them; and (control) on chain version 7, with and without those of one owner
 //   siege     23 lands of 12 settlers on the ground of one of 12 with 600 walls, and of one with 37 stations besides, each block programs that send it
 //             long values and strangers' orders that fill their quarter of its budget; and a land of 12 at work, nobody near, under three such
 //             programs and three such strangers
 //   vote      four lands at war while a vote changes the lands' text; the box beside, its text changed at the same block
 // On every chain, after every block (`watched`): which lands' keys changed, and whether that land had a run of its own in the block (`strange`: those
 // that had none). In every box: the keys a run wrote outside its own copy (`foreign`).
-export const PARTS = ['recorded', 'beside', 'goods', 'still', 'asks', 'forged', 'flood', 'siege', 'vote'];
+export const PARTS = ['recorded', 'beside', 'goods', 'still', 'asks', 'forged', 'flood', 'filled', 'siege', 'vote'];
+// sinks: programs that write to themselves, all of one owner or each of its own, `refill` at most a block, begun `filling` blocks before the attack; fuel: what each message brings and burns
+export const FILLED = { V: 6, A: 7, sinks: 96, refill: 30, filling: 6, blocks: 12, fuel: 240000 };
 export const TURN = 10, TRUCE = 120;
 export const GOODS = { blocks: 60, seed: 5, fate: { refused: 2, lost: 2, late: 2 } };       // of ten messages
 export const STILL = { V: 6, A: 7, last: 3, on: 40, after: 6, back: 5 };
@@ -399,6 +403,47 @@ export async function fightsProbe(m, x, parts = PARTS) {
         return { ...s, ...ended(B) };
       };
       return { calm: await play(false, {}), storm: await play(true, {}), open: await play(true, { inbox: P.OPEN_INBOX }) };
+    },
+
+    // the same fight while the block's fuel for messages is filled by programs that write to themselves: of one owner, or of as many owners; on chain version 8
+    // and (control) on version 7, whose inbox names nobody and whose fuel for messages has no parts
+    async filled() {
+      const { V, A, sinks, refill, filling, blocks, fuel } = FILLED, L6 = m.links.mine6;
+      const input = scene({ n: 3, V, some: [V, A], at: (p, i) => (p === V ? [30000 + i * 12000, 200000] : p === A ? [80000 + i * 9000, 160000] : null), weapon: (p) => (p === A ? 2 : 0) });
+      const sink = (k) => ({ source: `// ${k}\nentry fn go(x) { return send(self(), 0, null); }\nentry fn take(x) { while fuel() > 1000 { } return 0; }\nfn main(x) { return 0; }\n`, reach: {}, inbox: { entry: 'take', fuel, queue: 1000, sender: 1000 } });
+      const list = Array.from({ length: sinks }, (_, k) => k), who = { one: () => 3, many: (k) => 4 + k };
+      // whose: who tells its programs to write to themselves ('one' or 'many'), or null. The programs of both are there on every chain of a version, silent or not
+      const play = async (whose, kinds, opts) => {
+        const name = (kind, k) => `${B.pub(who[kind](k))}.${kind}${kind === 'one' ? k : ''}`;
+        const B = await chainOf('filled', input, 4 + sinks, null, opts), g = B.reader, s = { lands: [], heard: [], waits: [], alive: [], dead: [], sinks: [], waiting: [], refused: 0, wrong: [] };
+        const waiting = () => new Set(JSON.parse(B.a.snapshotText()).pairs.filter(([k]) => k.startsWith('~queue/')).map(([k]) => k.slice(7)));
+        for (const kind of kinds) for (const k of list) await B.order(B.p(who[kind](k)), L6(name(kind, k).slice(65), sink(k)));
+        const settle = async () => { const b = await B.block(); for (const [i, r] of ends(b).entries()) if (r !== 0) s.wrong.push([b.height, b.block.orders[i].entry || b.block.orders[i].kind, r]); return b; };
+        await settle();
+        // only a program with nothing waiting is told to: sending costs it 482,680 of its 500,000 a block, so one that was heard in the same block could not pay, its order would
+        // wait, and such orders pile up until they fill the block's orders, another hole (CONTRACT.md, Open, "Delivery 6"), which would hide this one
+        const fill = async () => { if (whose === null) return; const has = waiting(); for (const k of list.filter((q) => !has.has(name(whose, q))).slice(0, refill)) await B.call(who[whose](k), name(whose, k), 'go', 0); };
+        for (let n = 0; n < filling; n++) { await fill(); await settle(); }
+        for (let k = 0; k < blocks; k++) {
+          if (B.a.queueLength > 0) throw new Error('orders wait for a block');
+          await fill();
+          const idle = g.own(A, 'units').filter((u) => u.order.type === 'idle' && !(g.own(A, 'given') || {})[u.id]).map((u) => u.id), alive = ids(g, V);
+          if (idle.length && alive.length) await B.ask(A, 'order', { units: idle, order: attack(alive[0], V) });
+          await B.turns();
+          const b = await settle(), l = b.block.messages || { refused: [], runs: [] }, mine = l.runs.filter((r) => !r.to.startsWith(PREFIX));
+          s.lands.push([V, A].map((p) => m.crypto.hash(J(B.pairs(p)))));
+          s.heard.push(l.runs.filter((r) => r.to === B.name(V)));
+          s.waits.push((await B.a.messages(B.name(V))).first.map((w) => [w.from, w.number, w.value]));
+          s.alive.push(ids(g, V).length);
+          for (const d of g.own(V, 'dead') || []) if (!s.dead.some((q) => q[0] === d[1])) s.dead.push([d[1], d[4], k]);
+          s.sinks.push([mine.length, l.runs.reduce((n, r) => n + r.fuel + (r.alone ? r.alone.fuel : 0), 0)]);
+          s.waiting.push([...waiting()].filter((n) => !n.startsWith('chain.')).length);
+          s.refused += l.refused.length + (l.lost || []).length;
+        }
+        return { ...s, ...ended(B) };
+      };
+      const both = ['one', 'many'], seven = { chain: 7, inbox: P.OPEN_INBOX };
+      return { calm: await play(null, both, {}), one: await play('one', both, {}), many: await play('many', both, {}), calm7: await play(null, ['one'], seven), one7: await play('one', ['one'], seven) };
     },
 
     // twice: with the lands' own inbox, where the chain keeps the forgeries out, and with one that names nobody, where only the lands' text can

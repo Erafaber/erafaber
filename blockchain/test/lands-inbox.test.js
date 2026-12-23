@@ -4,16 +4,21 @@
 // they are not. Everybody has a copy of chain.land, for nothing: a copy whose participant has no land sends no message,
 // whoever calls it and whatever it is asked, nor does the rule under its own name. The allies of a
 // land are named, being lands: a few of them hold no blow back, all 22 for some blocks (figures: blockchain/game/README.md).
-// What the list does not close is shown too: programs that write to themselves fill the block's fuel for messages, and blows wait.
+// What the list does not close the two parts of the block's fuel for messages do (row 9d3): the messages of programs kept busy, of one owner or of
+// many, or of copies of a rule of all that anyone may write to, fill what they may and move nothing of a fight; on version 7 they hold it back.
+// Still open: one owner's orders that fill whole blocks (the last test).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ed25519 } from '../src/crypto.js';
 import { CHAIN_REASON as R } from '../src/chain.js';
 import { REASON_V2 } from '../src/box.js';
+import { MESSAGES } from '../src/limits.js';
 import { LAND, LAND_INBOX } from '../game/lands.js';
 import { landsBench, OPEN_INBOX } from './lands-programs.js';
 import { warInput } from './lands-record.mjs';
+import { copyName } from '../src/registry.js';
 import { mine6 } from './link-programs.js';
+import { node, ruleSeed, ofRule, took, BURN, DEAR } from './parts-programs.js';
 import { crowdInput, walls } from './lands-war.js';
 
 const TEXTS = warInput().texts, V = 6, A = 7;
@@ -142,15 +147,25 @@ test('the lands allied with one that is attacked: four fill no place that a blow
   assert.ok(all.died !== null && all.most === LAND_INBOX.queue && all.refused > 0);
 });
 
-/** Land 7 attacks the settlers of land 6 for `blocks` blocks, while `count` programs of one owner, which is no land, write to themselves what burns `fuel` a message, 30 a block and `before` blocks ahead: the blocks in which land 6 heard, its settlers after each, and what was refused of 7's. */
-async function crowdedOut(count, { before = 0, blocks, fuel = 240000 }) {
-  const B = await landsBench(ed25519, { texts: TEXTS, input: scene(3, true), people: 4, count: 1, name: 'erafaber-lands-lane' }), heard = [], left = [], refused = [], runs = [];
+/**
+ * Land 7 attacks the settlers of land 6 for `blocks` blocks, while `count` programs that are no land's are sent what burns `fuel` a message, 30 a block and
+ * `before` blocks ahead. of: "one" owner's programs, "many" owners', or the copies "many" participants have of a rule of all whose inbox is open ("rule"). feed: false: the
+ * same programs, silent. They are fed by others of the same owners, since an order of a program whose message was applied in the same block may wait for its budget, and then such
+ * orders pile up until they fill a block's orders and the lands' wait too: another hole (blockchain/CONTRACT.md, Open, "Delivery 6"), which the last test holds with self: true, the
+ * programs told by their owner to write to themselves. The blocks in which land 6 heard, its settlers and all that both lands hold after each, what was refused of 7's, what the messages of others took,
+ * and the orders of each block: how many of the two lands' participants, the fuel of all, how many were left waiting.
+ */
+async function crowdedOut(count, { of = 'one', feed = true, self = false, before = 0, blocks, fuel = DEAR, on = {} }) {
+  const one = of === 'one', B = await landsBench(ed25519, { texts: TEXTS, input: scene(3, true), people: 3 + (one ? 1 : count), count: 1, name: 'erafaber-lands-lane', seeds: of === 'rule' ? [ruleSeed('sink', fuel)] : [], ...on });
+  const heard = [], left = [], lands = [], refused = [], runs = [], others = [], orders = [], from = on.chain === 7 ? {} : { from: ['{owner}.*'] }, FEED = 30;
   await B.make(2);
-  for (let i = 0; i < count; i++) await B.order(B.p(3), mine6('sink' + i, { source: `entry fn take(x) { while fuel() > 3000 { } return ${i}; }\nentry fn go(x) { return send(self(), 0, null); }\nfn main(x) { return 0; }\n`, reach: {}, inbox: { entry: 'take', fuel, queue: 1000, sender: 1000, from: ['{self}'] } }));
+  const who = (i) => (one ? 3 : 3 + i), name = (i) => (of === 'rule' ? copyName('sink', B.pub(who(i))) : B.pub(who(i)) + '.sink' + (one ? i : ''));
+  if (of !== 'rule') for (let i = 0; i < count; i++) await B.order(B.p(who(i)), mine6('sink' + (one ? i : ''), { source: `entry fn take(x) { while fuel() > 3000 { } return ${i}; }\n${self ? 'entry fn go(x) { return send(self(), 0, null); }\n' : ''}fn main(x) { return 0; }\n`, reach: {}, inbox: { entry: 'take', fuel, queue: 1000, sender: 1000, ...from } }));
+  if (count && !self) for (let k = 0; k < (one ? FEED : count); k++) await B.order(B.p(who(k)), mine6('feed' + k, node('feed ' + k, 1000)));
   while (B.a.queueLength > 0) await B.block();
   await B.block();
   let next = 0;
-  const fill = async () => { for (let k = 0; k < Math.min(30, count); k++) await B.call(3, B.pub(3) + '.sink' + (next++ % count), 'go', {}); };
+  const fill = async () => { if (feed) for (let k = 0; k < Math.min(FEED, count); k++) { const i = next++ % count; if (self) await B.call(who(i), name(i), 'go', 0); else await B.call(who(i), B.pub(who(i)) + '.feed' + (one ? k : i), 'go', { send: [[name(i), BURN, 1]] }); } };
   const aim = () => B.ask(A, 'order', { units: B.reader.own(A, 'units').map((u) => u.id), order: { type: 'attack', target: { kind: 'unit', id: B.reader.own(V, 'units')[0].id, plotId: V } } });
   for (let n = 0; n < before; n++) { await fill(); await B.block(); }
   await aim();
@@ -158,22 +173,37 @@ async function crowdedOut(count, { before = 0, blocks, fuel = 240000 }) {
   for (let n = 0; n < blocks; n++) {
     await B.turns();
     await fill();
-    const m = mail(await B.block()), was = left.length ? left.at(-1) : 3;
+    const b = await B.block(), m = mail(b), was = left.length ? left.at(-1) : 3;
     if (m.runs.some((r) => r.to === B.name(V))) heard.push(n);
     runs.push(m.runs.filter((r) => r.to !== B.name(V)).length);
+    others.push([took(b, (x) => ofRule(x) && !x.startsWith(LAND + '.')), took(b, (x) => !ofRule(x))]);
     refused.push(...m.refused.filter((r) => r.from === B.name(A)));
+    orders.push([b.block.orders.filter((o) => [V, A].some((p) => o.signer === B.pub(B.of(p)))).length, b.block.fuel, B.a.queueLength]);
     left.push(B.reader.own(V, 'units').length);
+    lands.push([V, A].map((p) => B.pairs(p)));
     if (left.at(-1) < was && left.at(-1) > 0) await aim();
   }
   assert.deepEqual(B.checks, []);
-  return { heard, left, refused: refused.length, runs };
+  return { heard, left, lands, refused: refused.length, runs, others, orders };
 }
 
-// What the list does not close (BACKLOG.md, "A block's fuel for messages"; blockchain/CONTRACT.md, Open, "Delivery 6"). When this test fails
-// because blows are no longer held back, the documents that say so are to be corrected with it: game/README.md "What an owner gains by standing still".
-test('the list keeps strangers out of a land\'s inbox, not out of the block\'s fuel for messages: programs of one owner that write to themselves hold every blow back, longer the more they are', { timeout: 60000 }, async () => {
-  const calm = await crowdedOut(0, { blocks: 6 }), cheap = await crowdedOut(96, { before: 10, blocks: 6, fuel: 24000 }), some = await crowdedOut(96, { before: 10, blocks: 20 }), more = await crowdedOut(192, { before: 18, blocks: 30 });
-  console.log('blocks in which the attacked land heard: none,', calm.heard.join(' '), '| 96 programs,', some.heard.join(' '), '| 192,', more.heard.join(' '));
+// Until row 9d3 this test held the opposite: with 96 of these programs the land heard in blocks 2, 8 and 14, with 192 in 12 and 23.
+test('programs kept busy by their owners\' own, of one owner or of many, and copies of a rule of all whose dear inbox is open to anyone fill what they may of the block\'s fuel for messages, and the attacked land hears and its settlers die in the same blocks as without them, key by key the same two lands', { timeout: 60000 }, async () => {
+  const F = MESSAGES.fuel;
+  for (const [count, of, before] of [[96, 'one', 10], [192, 'one', 18], [192, 'many', 18], [96, 'rule', 10]]) {
+    const what = count + ' programs, ' + of, calm = await crowdedOut(count, { of, feed: false, before, blocks: 10 }), storm = await crowdedOut(count, { of, before, blocks: 10 });
+    console.log(what + ': heard in blocks', storm.heard.join(' '), '| settlers left', storm.left.join(''), '| fuel of the others\' messages, at least', Math.min(...storm.others.map(([a, b]) => a + b)));
+    assert.ok(calm.heard[0] === 1 && calm.left.at(-1) === 0 && calm.others.every(([a, b]) => a + b === 0), 'without them the blows arrive: ' + calm.left);
+    assert.deepEqual([storm.heard, storm.left, storm.refused], [calm.heard, calm.left, 0], what);
+    for (let n = 0; n < 10; n++) assert.deepEqual(storm.lands[n], calm.lands[n], what + ', block ' + n);
+    // the flood is real: in every block it has all but what the lands took, less than one more message of its would need
+    assert.ok(storm.runs.every((k) => k >= 15) && storm.others.every(([a, b]) => a + b > F - 2 * DEAR), what + ': ' + storm.runs);
+  }
+});
+
+test('on chain version 7, whose fuel for messages has no parts, the same programs of one owner hold every blow back, longer the more they are', { timeout: 60000 }, async () => {
+  const on = { chain: 7, inbox: OPEN_INBOX }, calm = await crowdedOut(0, { blocks: 6, on }), cheap = await crowdedOut(96, { before: 12, blocks: 6, fuel: 24000, on }), some = await crowdedOut(96, { before: 12, blocks: 20, on }), more = await crowdedOut(192, { before: 18, blocks: 26, on });
+  console.log('version 7, blocks in which the attacked land heard: none,', calm.heard.join(' '), '| 96 programs,', some.heard.join(' '), '| 192,', more.heard.join(' '));
   assert.ok(calm.heard[0] === 1 && calm.left.at(-1) < 3, 'without them the blows arrive');
   assert.deepEqual([cheap.heard, cheap.left], [calm.heard, calm.left], 'nor do messages of little fuel, as many, hold them back');
   for (const [n, r] of [[96, some], [192, more]]) {
@@ -184,4 +214,18 @@ test('the list keeps strangers out of a land\'s inbox, not out of the block\'s f
     assert.equal(r.refused, 0, 'the attacker is told nothing: its message waits');
   }
   assert.ok(more.heard[0] > some.heard[0] && some.heard[0] > calm.heard[0]);
+});
+
+// A weakness, held here so that the documents and the chain change together (BACKLOG.md, "One participant's waiting orders"). The day it closes,
+// this becomes its opposite, and the programs of the test of the two parts are told to write to themselves, as here.
+test('what is still open: 192 programs of one owner told by orders to write to themselves delay a kill, not by their messages but by their owner\'s orders, which pile up and fill whole blocks in which no turn of a land finds room', { timeout: 60000 }, async () => {
+  const calm = await crowdedOut(0, { blocks: 10 }), storm = await crowdedOut(192, { self: true, before: 18, blocks: 10 });
+  console.log('192 that write to themselves: heard in blocks', storm.heard.join(' '), '| settlers left', storm.left.join(''), 'and without them', calm.left.join(''), '| orders [of the lands, fuel of all, left waiting]', JSON.stringify(storm.orders));
+  const second = (s) => s.left.findIndex((n) => n <= 1), shut = storm.orders.filter(([mine]) => mine === 0);
+  assert.ok(second(calm) >= 0 && (second(storm) < 0 || second(storm) >= second(calm) + 2), 'the second settler dies later: ' + [calm.left, storm.left]);
+  assert.ok(calm.orders.every(([mine, , wait]) => mine >= 2 && wait === 0), JSON.stringify(calm.orders));
+  // no order of the lands in some blocks, each of them as good as full: less than one more order of the flood would need
+  assert.ok(shut.length >= 2 && shut.every(([, fuel, wait]) => fuel > 16000000 - 500000 && wait > 0), JSON.stringify(storm.orders));
+  // and it is not the messages: none of a land's waits for room, since the rules' half is not full
+  assert.ok(storm.runs.every((k) => k >= 15) && storm.refused === 0, storm.runs.join(' '));
 });

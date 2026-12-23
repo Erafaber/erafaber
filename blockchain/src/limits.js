@@ -183,6 +183,16 @@ export const MESSAGES_V6 = Object.freeze({
 });
 
 /**
+ * Chain version 8 (row 9d3): the two parts of a block's fuel for messages (messages.js THE TWO PARTS). A constant and not a field
+ * of the genesis: half is the one share that favours neither side, and a genesis that gave the rules nearly all or nearly nothing
+ * would let one side wait on the other again. What a genesis does name, messageFuel, must hold the dearest message in each part (chain.js fuelShape).
+ */
+export const PARTS = Object.freeze({
+  chain: 8, // the version of the chain from which there are two
+  rules: 2, // 1/rules of messageFuel goes first to the rules of all and their copies; the rest, at least, to all other programs
+});
+
+/**
  * Chain version 8 (row 9d2): the list `from` of an inbox, the programs whose messages it takes (declare.js). Both bound what
  * looking for one sender in it takes, at most three times a message (state.js send; messages.js admit, and startMeeting when it
  * is applied, which its receiver's queue bounds): `from` * `name` characters compared each time, within what a send pays for the chain's own work (prices.js PRICES_V6 send).

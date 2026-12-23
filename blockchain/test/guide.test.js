@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { ed25519 } from '../src/crypto.js';
 import { compile, run, REASON_V2 } from '../src/box.js';
 import { CHAIN_REASON as R } from '../src/chain.js';
-import { GROUPS, LINKS, LIMITS_V6, SENDERS } from '../src/limits.js';
+import { GROUPS, LINKS, LIMITS_V6, MESSAGES, PARTS, SENDERS } from '../src/limits.js';
 import { PRICES_V6 } from '../src/prices.js';
 import { copyName } from '../src/registry.js';
 import { linkBench, mine6, rule6 } from './link-programs.js';
@@ -146,5 +146,5 @@ test('the figures and the codes the guides give are the ones in force', () => {
     'for ' + LINKS.idle + ' blocks closes itself', 'At most ' + LINKS.per + ' links, ' + LINKS.waits + ' of them waiting', LINKS.asks + ' asks wait 372', 'At most ' + LIMITS_V6.slots + ' places', 'asks (1/' + GROUPS.asks + ')', 'strangers\' orders (1/' + GROUPS.others + ')',
     'links closed after ' + LINKS.idle + ' blocks', 'only while ' + n(GROUPS.own) + ' more fit', 'let in only lands your owner named', 'THE SENDER PAYS ' + n(PRICES_V6.send), 'unlink ' + n(PRICES_V6.unlink), 'link ' + n(PRICES_V6.ask + PRICES_V6.open), '+ ' + PRICES_V6.along + ' along a link', 'linked ' + PRICES_V6.linked]) assert.ok(lang.includes(w), w);
   for (const code of [R.noLinks, R.linkedAlready, R.tooManyAsks, R.tooManyLinks, R.linkRefused, R.badSlots, R.badLinks, R.groupSpent, R.closedBySide, R.closedByDisuse, R.nothingToClose, REASON_V2.slotOnly]) assert.ok(new RegExp('\\b' + code + '\\b').test(lang), 'LANGUAGE.md: ' + code);
-  for (const w of ['{kind: "unlink"', 'links: {entry, fuel}', '(to ' + n(LINKS.most) + ')', 'programFuel (' + n(GROUPS.own), 'groupFuel (' + n(GROUPS.fuel), 'node.link(a, b)', 'node.links(name)', 'faberSeed(6)', 'copies?: true', 'chain: 8', 'from?}', '1 to ' + SENDERS.from + ' full names', '["chain.land.*"]', 'refused (' + R.notNamed + ') before they take a place or fuel', 'is as safe as what that text sends', '(' + R.copiesDiffer + ')', 'copy: a participant', 'by message or by a slot for each caller']) assert.ok(chain.includes(w), 'CHAIN.md: ' + w);
+  for (const w of ['{kind: "unlink"', 'links: {entry, fuel}', '(to ' + n(LINKS.most) + ')', 'programFuel (' + n(GROUPS.own), 'groupFuel (' + n(GROUPS.fuel), 'node.link(a, b)', 'node.links(name)', 'faberSeed(6)', 'copies?: true', 'chain: 8', '(' + n(MESSAGES.fuel) + ' fuel: ' + { 2: 'half' }[PARTS.rules] + ' first for groups made only of rules and their copies', 'The price is back if the thing changed, else destroyed','from?}', '1 to ' + SENDERS.from + ' full names', '["chain.land.*"]', 'refused (' + R.notNamed + ') before they take a place or fuel', 'is as safe as what that text sends', '(' + R.copiesDiffer + ')', 'copy: a participant', 'by message or by a slot for each caller']) assert.ok(chain.includes(w), 'CHAIN.md: ' + w);
 });

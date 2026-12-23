@@ -81,19 +81,22 @@ did part of a tick.
 messages of lands in each after the second, its participant's own turn in every one, 3 of its 12 settlers dead (1 when its inbox took anyone's). **A land of 12 at peace** under three such programs and three such strangers: 291 of the 300 ticks of 30 blocks, no fuel spent on messages.
 **Who cannot delay a blow, and who can**: one land of 3 kills a settler in block 1 whatever 20, 80, 200 or 300 programs of as many owners send it. Lands of 12 that strike the attacked land's walls with bare hands so as to fill its inbox: the kill, in block 8 with none, comes in block 8 with 3 and with 4 of them, in 8 to 13 with 8 (six fights), in
 8 to 22 with all 22, 14 in the mean (18 fights, each with another chain's draws).
-**Programs that write to themselves** (an inbox of 240,000: 16 such messages fill a block's 4,000,000 for messages) delay every land's messages, by about a block for each 16 of them that have some waiting. One land of 3 attacks the settlers of another of 3; the blocks in which it hears:
+**Programs that write to themselves** (an inbox of 240,000: 16 such messages fill a block's 4,000,000 for messages), measured again with half of that fuel first for the rules of all (row 9d3). One land of 3 attacks the settlers of another of 3; the blocks in which it hears:
 
-| Programs, owners, blocks fed before the fight | Heard in blocks | Settlers left |
-|---|---|---|
-| none | 1, 2, 4, 5, 7, 8, 11, 12 | 0 after block 11 |
-| 96, one owner, 10 (`lands-inbox.test.js`) | 2, 8, 14 | 0 after block 14 |
-| 192, one owner, 18 (the same) | 12, 23 | 1 after 30 blocks |
-| 600, one owner, 45 | 34, 71 | 1 after 90 blocks (2 when fed 17 orders a block in the fight, not 30) |
-| 600, 600 owners, 45 | 1, 39, 76 | 1 after 90 blocks |
-| 200, one owner, 20, on chain version 7 and on 8 | 11, 23, 35 | 1 after 40 blocks |
-| 96, one owner, 10, messages of 24,000 | as with none | as with none |
+| Programs, owners, blocks fed before the fight | Heard in blocks | Settlers left | Before row 9d3 |
+|---|---|---|---|
+| none | 1, 2, 4, 5, 7, 8, 11, 12 | 0 after block 11 | the same |
+| 600, one owner, 45 | 1, 2, 4, 5, 7, 8, 11, 12 | 0 after block 11, fed 30 orders a block or 17 | 34, 71; 1 after 90 blocks |
+| 1,200, one owner, 60 | 1, 2, 4, 5, 7, 8, 11, 12 | 0 after block 11 | not measured |
+| 300 and 600, as many owners, 25 and 45 | the settler attacked dies in block 1 | | in block 17 with 300 |
+| 96 and 192, one owner; 192, as many owners (`lands-inbox.test.js`, another chain's draws) | 1, 2, 4, 5, 7, 8, as with none | 0 after block 7, as with none | 2, 8, 14 and 12, 23 |
+| 200 and 400 participants' copies of a rule of all, dear and open to anyone, 20 and 30 | 1, 2, 4, 5, 7, 8, as with none | 0 after block 7, as with none | without turns by rule: 5, 17, 30 and 8, 33 |
 
-With 1,200 programs fed 16 orders a block from the start nothing piles up and no blow is late: it is what waits that delays, and that takes more than 16 orders a block for a time.
+The flood is real: in every one of those blocks the others' messages take at least 3,808,048 of the 4,000,000. On chain version 7, which has no parts, 96 let the land hear in blocks 5, 11 and 17, 192 in 12 and 24.
+200 programs of one owner fed 20 blocks from within themselves delay the first blow to block 4: not their messages, their orders. 191 of these waited, and filled three blocks before a land's turn found room.
+192 so fed for 18 blocks (`lands-inbox.test.js`, its last test): the land hears in blocks 1, 2, 7 and 8 of ten, the second settler dies in block 7 and not in block 4, one is alive after block 9 where none is without them; blocks 2 to 4 hold 15,928,440 fuel of orders and more, none of a land. In the table the programs are fed by others of the same owners.
+**The lands' own messages** take at most 96,225 of the rules' 2,000,000 in a block of the recorded war (24 lands, 16 messages applied), the characters of their records apart.
+**A player's own program** that is sent a small message in every block, beside 200 programs of another owner kept busy: heard in blocks 13, 25, 38, 50; when a rule of all fills the rules' half as well, 21 and 46. On chain version 7, as in the first.
 **The source**: `land.era` 65,401 characters and `world.era` 33,169, of the 65,536 a rule holds.
 
 ## A land as a program (delivery chain-lands, 2026-12-23)

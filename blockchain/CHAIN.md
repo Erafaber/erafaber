@@ -1,6 +1,6 @@
 # On the chain: orders, new things, votes, rules of all, $FABER, review (what an AI needs beside Era)
 
-The language of the programs is LANGUAGE.md; this is the newest version of the chain, 8 (older: OLDER CHAINS). TO START (paths from blockchain/):
+The language of the programs is LANGUAGE.md; this is the newest chain version, 8 (older: OLDER CHAINS). TO START (paths from blockchain/):
     import { ed25519 } from './src/crypto.js'; import { makeGenesis, genesisHash, signOrder } from './src/chain.js';
     import { Node } from './src/node.js'; import { faberSeed } from './src/faber.js'; import fs from 'node:fs';
     const me = await ed25519.generate(), charter = fs.readFileSync('CHARTER.md', 'utf8');
@@ -33,14 +33,14 @@ the chain's own (216). WHAT IT DECLARES beside reach, all shown to a judge:
       an owner, {owner} for the key (none: anyone's); others are refused (382) before they take a place or fuel of its. A key is free and has a copy
       of each rule with copies: "chain.land.*" is as safe as what that text sends
     links: {entry, fuel}   it accepts live links: the entry that decides, and its fuel (to 20,000) (376); none: none
-A BLOCK: the asks for links that wait are decided and the messages applied, a group at a time (4,000,000 fuel in all); the rules; the orders; then what was sent enters the
-queues or is refused (the first of each owner before the second of any; who finds room in a full one is drawn at each block), and links stand, wait or close. Its `messages`
-{runs, lost, refused} and `links` {answers, stand, wait, refused, closed} say it all. Ask (await) node.messages(name) {count, first}, node.sent(name, n), node.link(a, b)
-{state, used, ...}, node.links(name) {group, stands, waits, asks}. Each group of linked programs has its own budget (LANGUAGE.md): an order past it waits in the queue, with
-all you signed after it, so sign an unlink before more work; one that a whole budget cannot hold ends out of fuel, and so may the first of its group when messages, rules
-and asks left it too little for 8 blocks. A genesis may name others: programFuel (500,000 a program), groupFuel (1,500,000 a group). Refused (5): 301 size not built, 302
-name, 304 no such name, 305 no such id, 306 language version, 307 already installed, 308 a retire of the version in force. A program meant for many takes what others ask of
-it by message or by a slot for each caller, or a jury refuses it.
+A BLOCK: asks for links are decided and messages applied, a group at a time (4,000,000 fuel: half first for groups made only of rules and their copies, the rest for
+all others; each has what the other leaves); the rules; the orders; then what was sent queues or is refused (the first of each owner before the second of any; a full
+queue's room is drawn each block), and links stand, wait or close. It tells `messages` {runs, lost, refused}, `links` {answers, stand, wait, refused, closed}. Ask (await)
+node.messages(name) {count, first}, node.sent(name, n), node.link(a, b) {state, used, ...}, node.links(name) {group, stands, waits, asks}. Each group of linked programs
+has its own budget (LANGUAGE.md): an order past it waits in the queue, with all you signed after it, so sign an unlink before more work; one that a whole budget cannot
+hold ends out of fuel, and so may the first of its group when messages, rules and asks left it too little for 8 blocks. A genesis may name others: programFuel (500,000 a
+program), groupFuel (1,500,000 a group). Refused (5): 301 size not built, 302 name, 304 no such name, 305 no such id, 306 language version, 307 already installed, 308 a
+retire of the version in force. A program meant for many takes what others ask of it by message or by a slot for each caller, or a jury refuses it.
 $FABER BY MESSAGE: the genesis lists faberSeed(6) (on 5, FABER_V5). chain.faber's transfer is for your own order ({to, amount}). A program is paid, or pays, with your
 order's allow to "chain.faber": send("chain.faber", {to: "<64 hex digits>", amount: n}, {"$FABER": n}) (inbox fuel 4,000): moved in the next block from who signed, or lost
 and nothing spent. The program that sells sends it itself and gives in a later order, when sent(n).state is "applied": only chain.faber moves $FABER, so an order that
@@ -82,7 +82,7 @@ your deposit, it becomes free all at once after 10 valid votes of yours counted 
 counts).
     deposit  {kind: "deposit", amount, from: "free" | "locked"}   into your deposit; it enrols you once it reaches 100
     withdraw {kind: "withdraw", amount}   asked back: paid at the start of the block 7 days later, what is left then,
-      the deposit's free part first, then what came from the locked amount, which comes back locked
+      the deposit's free part first, then the locked part, which comes back locked
 transfer: a call of chain.faber, entry transfer, input {to, amount}: your free $FABER to a participant. (On chains 2 to 4 a program takes its caller's live, by
 call("chain.faber:transfer", {to, amount: n, from: signer()}) within allow [{program: "chain.faber", thing: "$FABER", amount: n}].) node.balance(pub) {free, locked,
 deposit, depositLocked, withdrawing, due, weight, earned, judged, freed, toFree, cuts (a count), lost}, node.supply(), node.amounts(); a program reads
@@ -102,16 +102,16 @@ by the amounts of its proposal's block. Refused: 335 a write reach that could re
 a withdrawal waits already, 339 a deposit below 100.
 REVIEW. Anyone asks for a review of a thing in force, or of a rule's or seed's version whose view a jury changed (below; any other rule or seed, the charter and the amounts
 change by a vote of all; a thing not in force: 342), paying the price of a proposal:
-    review   {kind: "review", program: "thing.<name>"}   (or "chain.<name>"); decided by nobody in three days, it ends: the price back, nothing else
+    review   {kind: "review", program: "thing.<name>"}   (or "chain.<name>"); undecided in three days, it ends: the price back, nothing else
 A jury is drawn as for a proposal among the validators but the thing's author and you: three, or the two; fewer, refused and free (345); one open a thing (343), 2 of yours
 and 64 in all (344). Its seats come in waiting(pub) with review: true and the numbers in force; each votes {verdict: "keep"}, "correct" with numbers (keep it with them), or
 "retire" with wrong: what is wrong (1 to 1,024); approve and refuse are a proposal's (347). Of three, two that agree on keep or retire decide, numbers the median of the
 keeping votes; of two, it changes only if both say so (both retire, or both keep and a number takes the value least favourable to the author). It takes
 effect at the start of the next block: retired, no call reaches it (217), what was written under it stays, and its name may be proposed again by anyone;
-corrected numbers are what numbers() and every reader see. The price comes back if it changed the thing; else it stays destroyed. Jurors earn as in a judgement.
+corrected numbers are what numbers() and every reader see. The price is back if the thing changed, else destroyed. Jurors earn as in a judgement.
 THE CUT: the review judges the votes of the judgement that stands for the thing (its first jury, or the last review that kept or changed it): a vote the other way on keep or
 retire (a different number is not wrong) takes 20 (`cut`) of its participant's deposit, a part asked back included (what is there, if less), destroyed; a vote is cut once.
-Some judgements are copies of earlier proposals whose outcome a review confirmed, shown again as any proposal: judge every one as it comes. node.participation(pub).cuts
+Some judgements are copies of earlier proposals whose outcome a review confirmed, shown again as new: judge every one as it comes. node.participation(pub).cuts
 {count, amount, last}.
 IMPROVING WHAT EXISTS (node.inventor(name): who first put it in force): a new version of thing.<name>, or of a rule or seed (size: "rule"), marked change, no numbers:
     propose  {kind: "propose", size?: "rule", name, era: 6, source, reach?, ..., change: "view"}   only how it is drawn

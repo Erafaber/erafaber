@@ -151,8 +151,8 @@ participant a program `chain.<rule>.<participant>` with keys, links, messages an
 ticks are one run of 119,000 fuel for 10 settlers working, under a quarter of row 9's, asked by its player's order once a block (`game/README.md`, "A land as a program").
 Lands fight and raid by message (row 9d): each computes its own units, wherever they stand, and tells the other what they did (the same file, "Lands that meet").
 **Chain version 8** (row 9d2) lets an inbox say whose messages it takes: the chain refuses the rest before they take a place or fuel of the receiver, so a land hears lands alone and no number of keys takes the places of its inbox.
-Programs that write to themselves can still fill a block's fuel for messages and hold every blow back (`game/README.md`, "What programs can still do"; open)
-(`src/declare.js`, `src/messages.js`; `NOTES.md`, "Blockchain: an inbox that says who may write to it").
+Half of a block's fuel for messages goes first to the rules of all and their copies, the other half at least to all other programs (row 9d3), so the messages of programs that keep themselves busy hold no blow back; the orders of one owner that fill whole blocks still do (`BACKLOG.md`, "One participant's waiting orders")
+(`src/declare.js`, `src/messages.js`; `NOTES.md`, "Blockchain: an inbox that says who may write to it" and "Blockchain: a part of the fuel for messages for the rules of all").
 Gathering on another's ground (row 9e) is not built, and the game does not use any of it yet (row 12). **What row 12 must replace**: `chain.world` is written by the tests' setup,
 whose word is taken; on the World's chain the ground must come from a program and a land from a claim.
 
@@ -187,7 +187,7 @@ whose word is taken; on the World's chain the ground must come from a program an
 | `validator.js` | `runValidator(node, signer, judge)`: the vote `judge(proposal)` returns, sent once for each proposal waiting for this validator (the only place an AI is plugged in); a judge that fails stops nothing; `voteFields`, `ballotFields`: a judge's vote or ballot checked before it is signed |
 | `chain.js` | the chain's constants (`CHAIN`: the block's fuel, an order's price, its allowances, its versions), the genesis and its seed programs (version 2: its day, its charter and, when it names them, the fuel of a block, of its rules and of a rule's share; `chainParams`: the lengths of time in blocks and the fuel), orders and their signatures, running an order into its receipt, blocks and their hash |
 | `registry.js` | the registry of programs in the state: ids, names, installs, things (`thing.<name>`: in force, home only, retired), versions kept or retired (a replaced version is retired unless the install keeps it; a retire order retires a kept one), what a program of mine may reach (its owner's keys only; the chain's own keys under `~` no program reaches), the seed programs of the genesis (owned by `chain`), a rule's copies (chain version 7: `copyName`), the chain's reason codes |
-| `messages.js` | messages between programs (chain version 5): admitted at a block's end, waiting in the state, applied at the next block's start in runs of bounded size, their fates (`sent(n)`), the bounds; on version 8 whom an inbox does not name is refused first (its header says all of it) |
+| `messages.js` | messages between programs (chain version 5): admitted at a block's end, waiting in the state, applied at the next block's start in runs of bounded size, their fates (`sent(n)`), the bounds; on version 8 whom an inbox does not name is refused first, and the block's fuel for messages has two parts, the rules' and the others' (its header says all of it) |
 | `links.js` | live links between programs (chain version 6): asked, decided, standing, waiting for room, closed by a side or by disuse, and the groups they make, kept in the state |
 | `groups.js` | a group's budget of fuel in a block, what is charged to it and its shares for messages, asks and strangers' orders (`Meter`) |
 | `state-store.js` | the state: one store with a digest kept up as keys change (buckets and a tree of SHA-256), and a journal that undoes a refused block |
@@ -344,7 +344,12 @@ agent on chain version 7).
 The proof of an inbox that says who may write to it (delivery `chain-inbox`, chain version 8): `inbox.test.js` (the recorded scenario of `inbox-scenario.js`, its
 head in `inbox-head.json`; what a list may hold; names made to look like the named ones; a list that changes in the block a message is sent in; an inbox under 360 messages a
 block of 60 other owners, block by block what it is without them), `inbox-price.test.js` (a refused message, at the factor 10), `lands-inbox.test.js` (the lands under the same floods, copies
-without a land, allies, and the block's fuel for messages filled by one owner's programs, which the list does not close) and `chain8.test.js` (links, messages, copies, review, improving what exists and what a judge is shown on chain version 8).
+without a land, allies; and the block's fuel for messages filled by the programs of one owner, of many, or by copies of an open rule, which changes no key of a fight) and `chain8.test.js` (links, messages, copies, review, improving what exists and what a judge is shown on chain version 8).
+
+The proof of the two parts of a block's fuel for messages (delivery `chain-mail-share`, chain version 8), on the programs of `parts-programs.js`: `mail-parts.test.js` (the smallest `messageFuel` of a genesis;
+lending both ways; 24 lands with full inboxes beside a player's programs; which groups are of which part; three nodes, a replay and late nodes from snapshots taken while both parts are cut, and a block served in
+another order refused), `mail-turns.test.js` (nobody waits past the bound, whatever a seed draws; one program with many long messages; the dearest and longest message in each part; groups apart and whole one digest),
+`mail-price.test.js` (thousands of receivers waiting in one part and a few in the other, at the factor 10) and the last three tests of `lands-inbox.test.js` (the last holds what is open: one owner's orders that fill the blocks).
 
 The proof of improving what exists (delivery `chain-upgrades`) is `test/upgrade.test.js`: the recorded scenario of
 `upgrade-scenario.js` on three nodes of a chain with $FABER and a second seed (`chain.board`), the invariant after every

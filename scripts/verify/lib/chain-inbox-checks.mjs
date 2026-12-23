@@ -2,11 +2,13 @@
 //   inboxChecks(r, E, x, node, record)   r: the Report; E: the engine's name; x: the probe's answer; node: Node's answer to
 //                                        compare with (null in Node); record: blockchain/test/inbox-head.json
 import { stable } from './check.mjs';
-import { PARTS, FLOOD, OLD, GOOD, BAD, SHAPES } from './chain-inbox-probe.mjs';
+import { PARTS, FLOOD, OLD, GOOD, BAD, SHAPES, SHARE } from './chain-inbox-probe.mjs';
 
 const VERSION = 8, MIN_CHECKS = 24;          // of the chain; the recorded scenario's own checks: it must not silently lose some
 const PROGRAM = 500000;                      // fuel a program may use in a block
 const SEND = 3000;                           // what a send that is not heard costs its order at most (measured 2,565, the order included)
+const MAIL = 4000000, PER_BLOCK = 15;        // a block's fuel for messages, as the chain gives it unless a genesis says; messages of 240,000 that fit beside a little else
+const FILLED = MAIL - 240000 - 20000;        // used, no other of these fits: a run's fuel does not count what the block does for it (600 a run, 300 a message, its characters)
 // the reasons, as the contract gives them
 const BAD_INBOX = 361, NO_INBOX = 363, QUEUE_FULL = 365, PAST_SENDER = 364, NOT_NAMED = 382;
 
@@ -81,6 +83,32 @@ export function inboxChecks(r, E, x, node, record) {
       ['a refused stranger left out', 'messages'], ['a stranger said refused for want of a place', 'messages'], ['a full inbox without its draw', 'draw'], ['the draw of another block', 'draw'], ['a draw that a stranger\'s message did not make', 'draw'],
     ].map(([what, why]) => [what, false, why, true, true]));
     r.equal(`${E}: forged: nothing else failed`, o.failing, []);
+  });
+
+  part('share', (o) => {
+    const S = SHARE, T = `${E}: share`, half = MAIL / 2;
+    r.equal(`${T}: a genesis of version ${VERSION} may name a messageFuel of ${S.least} and not one less; one of version 7 half of it and not one less`, o.least, [true, false, true, false]);
+
+    const { calm, storm } = o.ears[VERSION], own = ({ sinks, left, ...b }) => b, applied = (b) => b.runs.reduce((n, q) => n + q.count, 0), fuel = (b) => b.sinks[1] + b.runs.reduce((n, q) => n + q.fuel + (q.alone ? q.alone.fuel : 0), 0);
+    const F = `${T}: the copies of a rule while ${S.sinks} programs of one owner write to themselves at ${S.dear} fuel a message`;
+    r.equal(`${F}: blocks after which their runs, what waits for them or what they keep is not what it is while these are silent`, storm.blocks.map((b, i) => [i, stable(own(b)) === stable(own(calm.blocks[i]))]).filter(([, same]) => !same).map(([i]) => i), []);
+    r.equal(`${F}: messages they hear in each block, from the second on all that were sent in the one before`, [calm, storm].map((x) => x.blocks.map(applied)), all(2, [0, ...all(S.blocks - 1, 2 * S.ears)]));
+    r.equal(`${F}: blocks whose fuel for messages had room for one more of these (less than ${FILLED} used), or after which fewer than ${2 * PER_BLOCK} of them wait; none while silent`, [storm.blocks.map((b, i) => [i, fuel(b), b.left]).filter(([, f, n]) => f < FILLED || n < 2 * PER_BLOCK), calm.blocks.filter((b) => b.sinks[0] + b.left > 0).length], [[], 0]);
+    const old = o.ears[7], late = old.storm.blocks.filter((b, i) => applied(b) < applied(old.calm.blocks[i])).length;
+    r.ok(`${T}: control: on chain version 7 the same programs hold the copies back: heard less than was sent in 5 blocks or more, nothing at all in 3 or more`, late >= 5 && old.storm.blocks.slice(1).filter((b) => applied(b) === 0).length >= 3 && old.calm.blocks.slice(1).every((b) => applied(b) === 2 * S.ears), [old.calm, old.storm].map((x) => x.blocks.map(applied)));
+
+    const H = `${T}: ${S.half} copies of a rule with full inboxes beside ${S.half} players' programs that have messages waiting, all at ${S.dear}`;
+    r.equal(`${H}: in every block all inboxes full, all programs waiting`, o.half.both.map((x) => x.slice(2)), all(6, [S.half, S.half]));
+    r.ok(`${H}: each side has its half, but for less than one message more, in every block`, o.half.both.every(([a, b]) => [a, b].every((x) => x > half - S.dear && x < half + S.dear)), o.half.both);
+    r.ok(`${H}: a side alone has all but less than one message more`, o.half.alone.rules[0] >= FILLED && o.half.alone.rules[1] === 0 && o.half.alone.others[1] >= FILLED && o.half.alone.others[0] === 0, o.half.alone);
+
+    const t = o.turns, W = `${T}: traffic drawn from a seed on the least messageFuel`;
+    r.equal(`${W}: groups that waited longer than as many blocks as groups of the others' part had something waiting, or, in the rules' part, as rules had, times the groups of their own rules`, t.over, []);
+    r.ok(`${W}: the case is one: both parts cut in 20 blocks or more of ${S.turns}, waits of 5 blocks or more in either part, messages for two copies linked, a copy linked with somebody's program and two programs linked`, t.cut >= 20 && t.worst.rules[0] >= 5 && t.worst.others[0] >= 5 && stable(t.linked) === stable([[2, 2], [2, 1], [2, 0]]), [t.cut, t.worst, t.linked]);
+    r.ok(`${W}: late nodes from 3 snapshots or more, each of a block in which both parts were cut`, t.late.length >= 3, t.late);
+    r.equal(`${W}: late nodes that refused a block or ended on another head; a node that replays every block`, [t.late.filter((l) => l.refused !== null || !l.same), t.replay], [[], { refused: null, same: true }]);
+    r.equal(`${W}: a block whose author served the groups in the order of version 7, its records and digest true to that: refused, why, nothing of it kept; made alike with this version's order it is the author's own, which is taken`, { ...t.forged, runs: t.forged !== null && t.forged.runs > 0 }, { runs: true, ok: false, why: 'messages', kept: true, same: true, honest: true });
+    r.equal(`${T}: blocks the two nodes differ on, orders refused`, [calm, storm, old.calm, old.storm, o.half, t].map((x) => x.failing), all(6, []));
   });
 
   if (node !== null) for (const p of PARTS) r.ok(`${E}: ${p}: everything equals Node's, digests included`, x[p] !== undefined && stable(x[p]) === stable(node[p]), `${E} ${stable(x[p])?.slice(0, 200)}; Node ${stable(node[p])?.slice(0, 200)}`);

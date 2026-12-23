@@ -137,12 +137,14 @@
 //   a block  a message of a program its receiver's inbox does not name is refused (382) before places are given, and paid
 //            nothing for its applying; the places of a full inbox that names its senders come from the block's `draw`, so what
 //            a program it does not name does moves nothing of it
+//   messageFuel  has two parts (row 9d3; messages.js THE TWO PARTS): half goes first to the rules of all and their copies, the other half at
+//            least to all other programs. A genesis names at least what holds the dearest message in each
 
 import { run, digestOf2, LIMITS_V2, ENDING, REASON_TEXT_V2 } from './box.js';
 import { canon, parseCanon, hasFields, isRecord } from './canon.js';
 import { hash, isParticipant, isHash, isSignature } from './crypto.js';
 import { Registry, KEY, CHAIN_REASON, CHAIN_REASON_TEXT, HIDDEN, SEED_OWNER, installFuel, parseName, copyName, seedsShape, isLocalName, erasOf } from './registry.js';
-import { JUDGE, RULES, REVIEW, UPGRADE, MESSAGES, GROUPS } from './limits.js';
+import { JUDGE, RULES, REVIEW, UPGRADE, MESSAGES, GROUPS, PARTS } from './limits.js';
 import { declareShape, besideFields } from './declare.js';
 import { hostOf, collect, costOf, costOf6, isMessagesRecord } from './messages.js';
 import { isLinksRecord, linkState } from './links.js';
@@ -255,7 +257,8 @@ export const MAX_BLOCK_FUEL = 2147483647;
  * fits a block: maxOrderFuel) to MAX_BLOCK_FUEL; ruleFuel and ruleShare both present or both absent (absent: RULES.fuel
  * and RULES.share); a rule's share at most a run's budget (the box's limit, LIMITS_V2.fuel), the rules' fuel room for
  * RULES.every shares and below the block's, the block's orders keeping at least CHAIN.blockFuel - RULES.fuel. Version 5
- * names all three and messageFuel: room for the longest message at the most an inbox may ask (messages.js costOf). Version
+ * names all three and messageFuel: room for the longest message at the most an inbox may ask (messages.js costOf), and from version 8 on
+ * for one in each of its two parts, or one could wait for ever while the other part is full. Version
  * 6 names besides programFuel, what each program brings to its group's budget of a block, and groupFuel, that budget's
  * ceiling (groups.js).
  */
@@ -272,6 +275,8 @@ function fuelShape(g) {
       if (!whole(g.programFuel, least1, LIMITS_V2.fuel)) return 'a genesis\'s programFuel is a whole number from ' + least1 + ' (half of it applies the largest message an inbox may ask for) to ' + LIMITS_V2.fuel;
       if (!whole(g.groupFuel, g.programFuel, LIMITS_V2.fuel)) return 'a genesis\'s groupFuel is a whole number from its programFuel to ' + LIMITS_V2.fuel + ' (the budget of a run)';
     }
+    // chain version 8: the rules' part and the others' each hold that message (messages.js, THE TWO PARTS); the smaller of the two is the rules', rounded down
+    if (g.chain >= PARTS.chain && !whole(g.messageFuel, PARTS.rules * one, g.blockFuel)) return 'a genesis\'s messageFuel is a whole number from ' + PARTS.rules * one + ' (each of its two parts holds one message, the longest, at the most an inbox may ask)';
     if (!whole(g.messageFuel, one, g.blockFuel)) return 'a genesis\'s messageFuel is a whole number from ' + one + ' (one message, the longest, at the most an inbox may ask)';
     return g.blockFuel - g.ruleFuel - g.messageFuel >= least ? '' : 'a genesis\'s ruleFuel and messageFuel leave a block\'s orders at least ' + least;
   }
