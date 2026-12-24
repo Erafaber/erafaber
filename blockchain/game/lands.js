@@ -83,13 +83,97 @@ export function wildSteps(input, { ticks = 10 } = {}) {
   return [...steps, ['seal', {}]];
 }
 
+// NEEDS AND TIMERS (README.md, "Needs and timers"): a unit keeps its needs as they were at a tick, and ticks where it once kept counts. Here is what they are at a
+// later one, as the game counts them: `readUnit`, and back, `keptUnit`. The one place where tests, probes and measurements turn the one into the other.
+const TIMERS = ['again', 'hold', 'ready', 'trap'];
+let need = null;   // numbers.json need of the last World read: the same for all of a run
+const double = ([m, k]) => m * 2 ** -k;
+/** A double as the language keeps it: [m, k], m / 2^k with 2^52 <= m < 2^53, or [0, 0]. */
+function decimal(x) {
+  if (x === 0) return [0, 0];
+  let k = 52 - Math.floor(Math.log2(x));
+  while (x * 2 ** k >= 2 ** 53) k--;
+  while (x * 2 ** k < 2 ** 52) k++;
+  return [x * 2 ** k, k];
+}
+const power = (x) => 2 ** (52 - decimal(x)[1]);
+/** x after n falls of c, one after the other, or rises: land.era `glide`, in doubles. */
+export function later(x, c, n, up = false) {
+  const step = (v) => (up ? v + c : Math.max(0, v - c));
+  for (; n > 1 && (up || x > 0); ) {
+    const a = step(x), b = step(a), P = b > 0 ? power(b) : 0;
+    n -= 2;
+    if (b > 0 && power(a) === P && (!up || power(x) === P)) { const ulp = P / 2 ** 52, j = Math.min(n, Math.floor((up ? 2 * P - ulp - b : b - P - ulp) / Math.abs(b - a))); if (j > 0) { x = b + j * (b - a); n -= j; continue; } }
+    x = b;
+  }
+  return n < 1 ? x : step(x);
+}
+/** The tick a unit of a land has done: a turn may end within a tick, some units before it and some after (land.era `after`). */
+export const tickOf = (turn, u) => turn.t + (turn.middle && u.n <= turn.after ? 1 : 0);
+const sleeps = (c) => c.on === true && (c.kind === 'sleep' || c.kind === 'collapse');
+/** The needs of a unit as a land keeps it, at tick t, if nothing befalls it till then. */
+function needsAt(u, t) {
+  const work = need.work.includes(u.state) ? 1 : 0;
+  return u.needs.map((v, j) => decimal(j === 2 && sleeps(u.care) ? Math.min(double(need.full), later(double(v), double(u.care.bed ? need.bed : need.gnd), t - u.at, true)) : later(double(v), double(need.dec[j][work]), t - u.at)));
+}
+/** A unit as a land keeps it -> as it is at tick t: its needs then, its timers as the ticks still to go. */
+export function readUnit(u, t) {
+  const { at, due, low, ...out } = u, c = u.care;
+  for (const k of TIMERS) out[k] = Math.max(0, u[k] - t);
+  out.wait = u.wait.map((e) => Math.max(0, e - t));
+  out.needs = needsAt(u, t);
+  if (c.kind) out.care = { ...c, doing: c.kind === 'eat' ? 0 : c.on ? t - c.doing : c.doing, time: t - c.time };
+  return out;
+}
+/** And back. */
+export function keptUnit(u, t) {
+  const out = { ...u, at: t, due: 0, low: u.needs.filter((v) => double(v) < double(need.low)).length }, c = u.care;
+  for (const k of TIMERS) out[k] = u[k] > 0 ? t + u[k] : 0;
+  out.wait = u.wait.map((n) => (n > 0 ? t + n : 0));
+  if (c.kind) out.care = { ...c, doing: c.on ? t - c.doing : c.doing, time: t - c.time };
+  return out;
+}
+
+/**
+ * THE TRACK (README.md, "The track"): where each unit of a land was at each tick of a block. before, after: the land's keys {dead, seen, track, turn, units} as the block
+ * before and this one left them, values; height: this block's. -> {from: the tick at the block's start, to, cut: no fuel was left to write it, units: Map id -> {at(t) -> [x, z],
+ * null when it was no more, died: the tick or null (`from`: of a blow that reached it before the block's first tick), bends: the ticks at which its walk changed}}. When cut
+ * all are drawn straight: the reader sees `cut`. A bed is no walk: a tick longer than any step.
+ */
+export function drawn({ before, after, height }) {
+  const from = before.turn.t, to = after.turn.t, track = after.track && after.track.at === height ? after.track : { by: {} };
+  const parts = track.was ? [track.was, track] : [track], ends = new Map(after.seen.map((u) => [u.id, u])), units = new Map(), number = new Map([...before.units, ...after.units].map((u) => [u.id, u.n]));
+  const done = (turn, id) => turn.t + (turn.middle && number.get(id) <= turn.after ? 1 : 0);
+  for (const u of before.seen) {
+    const e = ends.get(u.id), points = [[done(before.turn, u.id), u.x, u.z]];
+    let bx = u.x, bz = u.z;
+    for (const part of parts) {
+      const list = (part.by || {})[u.id] || [];
+      for (const [k, dx, dz] of list) points.push([from + k, bx + dx, bz + dz]);
+      if (list.length) [, bx, bz] = points.at(-1);
+    }
+    let died = null;
+    if (e) { const t = done(after.turn, u.id); if (points.at(-1)[0] < t) points.push([t, e.x, e.z]); } else { const last = (after.dead || []).findLast((d) => d[1] === u.id); died = last ? last[0] : points.at(-1)[0]; }
+    units.set(u.id, { died, bends: points.slice(1, -1).map((p) => p[0]), at(t) {
+      if (died !== null && t > died) return null;
+      const i = points.findIndex((p) => p[0] >= t);
+      if (i <= 0) return (i ? points.at(-1) : points[0]).slice(1);
+      const [a, b] = [points[i - 1], points[i]], f = (t - a[0]) / (b[0] - a[0]);
+      return [a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+    } });
+  }
+  return { from, to, cut: parts.some((p) => !p.by), units };
+}
+
 /** What lands hold, read from get(key) and pairs(): a bench's store or a node of a chain. owners: plot -> participant. */
 export class LandsReader {
   constructor(num, get, owners) { this.num = num; this.get = get; this.owners = owners; }
+  get num() { return this.numbers; }
+  set num(num) { this.numbers = num; if (num) need = num.need; }
   name(p) { return LAND + '.' + this.owners.get(p); }
   read(key) { const v = this.get(key); return v === undefined || v === null ? null : parseCanon(v); }
   /**
-   * A land's key; 'units': both halves of each unit as one record, those alive (land.era `joined`); 'parts': all of them in a list, those the land
+   * A land's key; 'units': both halves of each unit as one record, those alive (land.era `open`), with needs and timers as they are now (`readUnit`); 'parts': all of them in a list, those the land
    * changed as it keeps them and the others as chain.world does; 'solid/<row>', 'over/<row>': the same.
    */
   own(p, k) {
@@ -97,8 +181,8 @@ export class LandsReader {
     if (k === 'units') {
       const seen = this.read(at + 'seen');
       if (seen === null) return null;
-      const by = new Map(seen.map((s) => [s.id, s]));
-      return this.read(at + 'units').filter((u) => by.has(u.id)).map((u) => ({ ...u, ...by.get(u.id) }));
+      const by = new Map(seen.map((s) => [s.id, s])), turn = this.read(at + 'turn');
+      return this.read(at + 'units').filter((u) => by.has(u.id)).map((u) => ({ ...readUnit(u, tickOf(turn, u)), ...by.get(u.id) }));
     }
     if (k === 'nodes') return this.#nodes(at);
     if (k === 'parts') { const n = (this.own(p, 'land') || { parts: 0 }).parts, out = []; for (let c = 0; 5 * c < n; c++) out.push(...this.own(p, 'parts/' + c)); return out; }
@@ -107,6 +191,13 @@ export class LandsReader {
     const own = this.read(at + k), given = /^(parts|solid|over)\/(\d+)$/.exec(k);
     return own === null && given ? this.read(`${WORLD}/${given[1]}/${p}/${given[2]}`) : own;
   }
+  /** A land's needs and timers at tick t, the land's own when absent: what chain.world `needs` answers, reckoned in doubles. */
+  needs(p, t = null) {
+    const turn = this.own(p, 'turn'), at = t ?? turn.t;
+    return { t: at, units: Object.fromEntries(this.read(this.name(p) + '/units').map((u) => { const { again, hold, needs, ready, trap, wait } = readUnit(u, Math.max(at, u.at)); return [u.id, { again, due: u.due, hold, needs, ready, trap, wait }]; })) };
+  }
+  /** What `drawn` takes of a land, as its keys are now. */
+  scene(p) { return Object.fromEntries(['dead', 'seen', 'track', 'turn', 'units'].map((k) => [k, this.read(this.name(p) + '/' + k)])); }
   /** A land's units as row 9's reader gives them (load.js): short names, places in world coordinates. */
   unitsOf(p) {
     const f = frameOf(this.num, p), at = (list) => list.map((v, i) => v + (i % 2 ? f.z : f.x));
@@ -131,7 +222,7 @@ export class LandsReader {
 }
 
 const inboxOf = (name) => (name === WILD ? WILD_INBOX : LAND_INBOX);
-/** The half of a unit's record that other lands read (land.era seenOf). */
+/** The half of a unit's record that other lands read (land.era `save`: the key `seen`). */
 const SEEN = ['carry', 'foe', 'hp', 'id', 'kind', 'weapon', 'x', 'z'];
 
 export class Lands extends LandsReader {
@@ -226,9 +317,12 @@ export class Lands extends LandsReader {
   /** Keys of a land written by a test: 'units' as own() gives them, in their two halves. */
   put(p, k, v) {
     const at = this.name(p) + '/', w = (key, x) => [at + key, x === null ? null : canon(x)];
+    // what a test changes, the land's last turn did not see: its next is no quiet one
+    const turn = this.read(at + 'turn');
+    if (turn !== null && k !== 'turn' && turn.rest && turn.rest.length) this.state.apply([w('turn', { ...turn, rest: [] })]);
     if (k !== 'units') { this.state.apply([w(k, v)]); return; }
     const half = (u, seen) => Object.fromEntries(Object.entries(u).filter(([f]) => f === 'id' || SEEN.includes(f) === seen));
-    this.state.apply([w('seen', v.map((u) => half(u, true))), w('units', v.map((u) => half(u, false)))]);
+    this.state.apply([w('seen', v.map((u) => half(u, true))), w('units', v.map((u) => half(keptUnit(u, tickOf(turn, u)), false)))]);
   }
   /** The World written, sealed and every land begun; the first call that does not end ok, or the last. owner(plot): its participant; messages of one block are applied by their names. */
   setup(input, { ticks = 1, lands = {}, owner = holderOf } = {}) {

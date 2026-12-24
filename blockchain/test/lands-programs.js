@@ -3,12 +3,18 @@
 
 import { seed } from '../src/registry.js';
 import { hash } from '../src/crypto.js';
-import { Lands, LandsReader, worldSteps, wildSteps, ERA, WORLD, WORLD_NAME, LANDS_NAME, WILD, WILD_NAME, WORLD_REACH, LAND_REACH, WILD_REACH, LAND_INBOX, WILD_INBOX } from '../game/lands.js';
+import { canon, parseCanon } from '../src/canon.js';
+import { Lands, LandsReader, readUnit, tickOf, worldSteps, wildSteps, ERA, WORLD, WORLD_NAME, LANDS_NAME, WILD, WILD_NAME, WORLD_REACH, LAND_REACH, WILD_REACH, LAND_INBOX, WILD_INBOX } from '../game/lands.js';
 import { linkBench, LinkBench, rule6 } from './link-programs.js';
 
-/** A land's keys and values as one text, but what names a block (its last turn's, its orders kept, what it spent, how its turns are paced, by when a node has grown): equal texts, one state. */
+/**
+ * A land's keys and values as one text, but what names a block (its last turn's, its orders kept, what it spent, how its turns are paced, by when a node has grown, the walks
+ * of its last block) and whether its next turn can be a quiet one: equal texts, one state. Its units as they are at its tick (lands.js readUnit), whenever their needs were written.
+ */
 export function settled(pairs) {
-  return pairs.filter(([k]) => k !== 'spent' && k !== 'pace').map(([k, v]) => k + ' ' + (k === 'turn' || k === 'given' ? v.replace(/"block":\d+/g, '"block":0') : k === 'nodes' ? v.replace(/"by":[1-9]\d*/g, '"by":1') : v)).join('\n');
+  const turn = JSON.parse(pairs.find(([k]) => k === 'turn')?.[1] || 'null');
+  const text = { turn: (v) => { const { rest, ...t } = JSON.parse(v); return canon({ ...t, block: 0 }); }, given: (v) => v.replace(/"block":\d+/g, '"block":0'), nodes: (v) => v.replace(/"by":[1-9]\d*/g, '"by":1'), units: (v) => canon(parseCanon(v).map((u) => readUnit(u, tickOf(turn, u)))) };
+  return pairs.filter(([k]) => k !== 'spent' && k !== 'pace' && k !== 'track').map(([k, v]) => k + ' ' + (text[k] ? text[k](v) : v)).join('\n');
 }
 /** The programs as a genesis lists them; without `wild` nobody keeps the nodes of nobody's ground. inbox: another than the lands' own, for a test. */
 export const landSeeds = ({ land, world, wild = null }, inbox = LAND_INBOX) => [seed(LANDS_NAME, land, LAND_REACH, ERA, { copies: true, inbox }), seed(WORLD_NAME, world, WORLD_REACH, ERA),

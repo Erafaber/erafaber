@@ -169,8 +169,8 @@ number), so the events of a tick read the same whatever the groups.
 for their destruction (a crate destroyed lowers its land's storage; a destroyed well stays in its water list and is
 skipped when a drink is planned); no planting or removing of nodes; no collapse of parts that rested on a destroyed one;
 no moving of a stockpile. The market is row 11 too: no escrow, so a raid seizes none. Also left out: no recruit, no
-dismissing, no wanderer, no truce, no notices or counts of kills, no angle (display only). Needs and timers are still
-ticked (row 10).
+dismissing, no wanderer, no truce, no notices or counts of kills, no angle (display only). Needs and timers are
+ticked here; the lands compute them when read (row 10, "Needs and timers" below).
 
 ## The fuel of a run
 
@@ -265,7 +265,7 @@ be, are in [MEASURE.md](MEASURE.md).
 
 ## A land as a program
 
-Rows 9c, 9d, 9d2, 9d3, 9e and 9e2 of `blockchain/CONTRACT.md` (deliveries chain-lands, chain-fights, chain-inbox, chain-mail-share, chain-grounds and chain-rivals): a land as a program with a copy for each player, and lands that
+Rows 9c, 9d, 9d2, 9d3, 9e, 9e2 and 10 of `blockchain/CONTRACT.md` (deliveries chain-lands, chain-fights, chain-inbox, chain-mail-share, chain-grounds, chain-rivals and chain-needs): a land as a program with a copy for each player, and lands that
 fight, raid and gather from each other's ground by message, on chain version 8 and Era version 6. The programs of row 9 above stay as the reference until row 12 replaces the game's
 rules. The game does not use it yet.
 
@@ -287,12 +287,13 @@ node --test blockchain/test/lands-siege.test.js blockchain/test/lands-war.test.j
 node --test blockchain/test/lands-grounds.test.js blockchain/test/lands-grounds-goods.test.js blockchain/test/lands-grounds-attacks.test.js   # gathering on another's ground and nobody's: beside the game, all goods, attacks
 node --test blockchain/test/lands-grounds-chain.test.js blockchain/test/lands-grounds-budget.test.js   # the same on a chain; its fuel
 node --test blockchain/test/lands-grounds-rivals.test.js blockchain/test/lands-rivals-*.test.js   # units of several lands at one node: beside the game, many a side, the draw, by name, a bush, attacks
+node --test blockchain/test/lands-needs.test.js blockchain/test/lands-quiet.test.js blockchain/test/lands-track.test.js   # needs at any tick beside the game; the quiet turn beside one that ticks; the track beside every tick
 node --test blockchain/test/lands-inbox.test.js                 # floods of programs that are no lands, copies without a land, allies
 node --test blockchain/test/lands-budget.test.js blockchain/test/lands-defence.test.js blockchain/test/lands-attacks.test.js blockchain/test/lands-chain.test.js
 node blockchain/test/lands-record.mjs --check   # the two recorded heads of 24 participants' lands on a chain (when they may be recorded again: its top)
 ```
 
-**Three programs, one budget.** `land.era` is 63,032 characters of the 65,536 a source may have, `world.era` 55,885, `wild.era` 4,025. What a land only decides went to `chain.world` as readings (`look`, `way`,
+**Three programs, one budget.** `land.era` is 63,008 characters of the 65,536 a source may have, `world.era` 61,148, `wild.era` 4,025. What a land only decides went to `chain.world` as readings (`look`, `quiet`, `care`, `way`,
 `order`, `letters`, `heard`, `grant`, `like`, ...): they write nothing, see every land as the last block left it, and run inside the turn's own run and fuel, so no stranger can
 spend anything of theirs. `chain.world` asks `chain.land:floor` and `bare` (pure readings too) when a land is made.
 
@@ -356,7 +357,7 @@ unit; a unit abroad has places outside it. A decimal is [m, k]: m / 2^k, a doubl
 |---|---|
 | `land` | what never changes: `plot`, the side of its ground; `edge`, the wild before it; `number`, its plot; `stockpile`; `water` it may drink at; how many `nodes`, `stations`, `parts` |
 | `seen` | the half of each unit that others read and messages change: `id`, `kind`, `x`, `z`, `hp` (a decimal), `weapon` (0 none, 1 bow, 2 crossbow), `carry` ({goods: amount}), `foe` ({id, plot, until}: who hit it last, and the tick it is forgotten) |
-| `units` | the other half: `n` (its number), `needs` (decimals: hunger, thirst, energy; 100 is full), `order`, `care` (what it does for a need), `state`, `path`, `goal`, `leg` (1: the path is a leg of a longer way), `ready` (ticks to its next blow), `pick` (the foe it goes for), `ask` (goods asked for, not answered), `dug` (what it dug and does not hold yet, at a node another keeps or, among rivals, at its own land's: the plot, the node, how many; and, once asked for, the block of the ask), `loaded`, `trap`, timers. A unit without its half in `seen` is dead |
+| `units` | the other half: `n` (its number), `needs` (decimals: hunger, thirst, energy; 100 is full) **as they were at tick `at`**, `low` (how many were below 15 then), `due` (the first tick at which a need crosses a line that matters, whether or not the unit then does something), and the ticks at which `ready` (its next blow), `hold` and `wait` (its needs wait), `trap` and `again` end ("Needs and timers": ask `chain.world:needs` for all of these as they are now), `order`, `care` (what it does for a need), `state`, `path`, `goal`, `leg` (1: the path is a leg of a longer way), `pick` (the foe it goes for), `ask` (goods asked for, not answered), `dug` (what it dug and does not hold yet, at a node another keeps or, among rivals, at its own land's: the plot, the node, how many; and, once asked for, the block of the ask), `loaded`, `stuck` (ticks without coming nearer), `work` (how far the next item is dug). A unit without its half in `seen` is dead |
 | `stock` | `goods` and `room` |
 | `nodes` | by id: kind, place, `amount`, `max`, the tick it grows again (`regrow`) and the block (`by`) once emptied, whether on its own ground (`own`) |
 | `taken` | what messages took of `nodes` since the land's last turn, by id: `[amount]` or, empty, `[0, regrow, by]`. The next turn puts it into `nodes`; only while there is some |
@@ -371,7 +372,8 @@ unit; a unit abroad has places outside it. A decimal is [m, k]: m / 2^k, a doubl
 | `due` | effects it heard and had no fuel left to apply, 24 at most, and up to 8 asks for what was dug, none older than 20 blocks: the next message or turn goes on with them, in order, those asks last |
 | `owed/<plot>`, `got` | goods granted to units of that land, seized, picked up or dug: [height of the block, unit, goods, x, z]; by plot, the last height whose goods this land took. **A record at or below the `got` of the land it is for is already taken**: the giver drops it only when it next grants that land something |
 | `dead` | its last 8 deaths: [tick, unit, "hunger" or "thirst" or "", the unit that killed it ("" a trap), its plot] |
-| `turn`, `pace` | the block of its last turn, its count of ticks `t`, how far a tick begun has gone, its cells of search; the block of its **participant's** last turn (`awake`), the ticks done in this block |
+| `track` | {at: the block, by: {unit: [[tick of the block, dx, dz], ...]}, was}: where in that block each unit's walk changed ("The track"). One of an earlier block than `turn`'s says nothing of this one |
+| `turn`, `pace` | the block of its last turn, its count of ticks `t`, how far a tick begun has gone (`middle`, `after`: the units up to that number have done tick `t` + 1), its cells of search, `rest` (what the next turn needs to know to be a quiet one; [] when it cannot be); the block of its **participant's** last turn (`awake`), the ticks done in this block |
 | `spent` | what other runs of the block used: `fuel`, and of it `mail` |
 
 ### The entries
@@ -391,11 +393,58 @@ another caller, and is refused.
 
 1. It reads the numbers and its units, reckons what it may use, and looks for others (below).
 2. What it heard and could not apply (`due`). What became of the messages it sent; the goods granted to its units are taken; what waits is said.
-3. Until the ticks are done or a piece does not fit: orders given in earlier blocks (once a turn), the searches of paths asked in the tick before, then every unit by its number: needs fall and
-   hurt, health heals, another land's trap hurts, loot is picked up, blows, care of needs, its order; then shots, old loot and the dead.
-4. It says what its units did, in a message to each land, and writes what changed.
+3. Until the ticks are done or a piece does not fit: orders given in earlier blocks (once a turn), the searches of paths asked in the tick before, then every unit by its number: needs at zero
+   hurt, health heals, another land's trap hurts, loot is picked up, blows, care of needs, its order; then shots, old loot and the dead. A unit that rests is passed over until something of it is due, while no heap, its land's or another's, is in sight.
+4. It says what its units did, in a message to each land, and writes what changed. A turn with little fuel to spare says what it has to say in one block and acts in the next.
 
 A land nobody wakes stands still in what it does itself; what others do to it goes on by message. Its ticks are its only time.
+
+### Needs and timers
+
+Row 10. Nothing is counted down any more. A unit's `needs` are what they were at tick `at` of its land, and they are written again only when what they fall by changes or when they are looked at: it begins or ends a state that is work, eats, drinks, lies down, rises, collapses. A wait is the tick at which it ends.
+
+**What they are now: `chain.world:needs`**, a view: it changes nothing, needs no order and no price, and anyone may ask it of a node of their own.
+
+```js
+const r = await node.view('chain.world', 'needs', JSON.stringify({ plot }));   // plot 0 to 24; {plot, t} for a later tick of that land
+JSON.parse(r.result);
+// {t: 1240, units: {u875: {needs: [[m, k], [m, k], [m, k]], due: 1507, hold: 0, wait: [0, 0, 0], ready: 0, again: 0, trap: 0}, ...}}; a need is m / 2^k
+```
+
+`t` is the land's own tick unless one is asked for (one that is past is refused). `needs` are hunger, thirst and energy at that tick, if nothing befalls the unit before it: up to `due` nothing of its needs does, past it they are only what they would be. `due` 0: at its next tick. The others are the ticks left of each wait: `hold`, for which its needs wait for an order (250 ticks); `wait`, for each need, before it is looked after again;
+`ready`, to its next blow; `again`, to another search of a path; `trap`, to the next hurt of another land's trap. {} for a plot nobody holds or whose land has not begun. 12 units cost 14,500 fuel at the land's tick when their needs were written at it, 16,500 in a land quiet for some hundred ticks, and at most 39,000 at any later tick while they are awake; 12 asleep cost more the further it is, 81,000 at 2^40 ticks and 96,000 at 2^52. `lands.js` has the same for tests (`LandsReader.needs`, `readUnit`).
+
+**From the keys alone**: a need falls by `chain.world/num` `need.dec[need][0]` a tick, or `[1]` while `state` is one of `need.work` (harvesting, hauling, fighting), from tick `at`; the energy of one that sleeps (`care.on` and `care.kind` `sleep` or `collapse`) rises by `need.bed` in a bed (`care.bed`) and `need.gnd` on the ground, to `need.full`; none falls below zero. Multiplying is right to about ten decimals. To the last bit it is one subtraction after another: doubles round at each. In `care`, `time` is the tick it began (later by the ticks it fought since) and `doing` the tick it began to eat, drink or sleep (`on`; when it was called away from it, how many ticks it had been at it).
+
+**The jump** (`glide`, in `land.era` and `world.era` the same text; `later` in `lands.js`). Between two powers of two all doubles are as far apart, so but for the first step there each step takes the same whole number off m: the text makes two steps one by one and all others up to the next power of two in one multiplication. At most some 60 fuel a power of two. Two rates one after the other are two jumps, in their order. `lands-needs.test.js` compares it with the game's own steps one by one, in 390,000 cases: every pair of the eight rates, 0 to 20,000 ticks, ties, powers of two and their neighbours, zero.
+
+**When a need is due** (`foresee`): the first tick at which one crosses a line that matters to it (low, `chain.world/num` `need.low`: below it the unit walks and works slower, and starts nothing because of it; seek, where a unit sets out to eat, drink or sleep: `chain.world/care` `seek` at home and `ab` abroad, each a list of three decimals, hunger, thirst, energy; zero; the line at which a sleeper wakes) or a wait that holds it back ends, and the next tick for one at zero. It is reckoned in whole numbers, a tick or a few too early rather than late, kept with the unit, and found again when its rate, its place at home or abroad, an order or its care changes. Before it a tick does nothing for needs. Kept rather than found at each turn: finding it needs the needs at that tick, a jump each.
+
+**What still counts**, because it moves only while something happens: `stuck`, `leg`, `work`, `care.blocked` and `care.bite`. **What became a tick**: `ready`, `again`, `trap`, `hold`, the three of `wait`, `care.time`, and `care.doing` while it goes on.
+
+### A quiet turn
+
+A land whose last turn left every unit at rest (idle, a guard at its post on its own ground, asleep or drinking; healthy; no path, foe, ask or load on its way), with nothing in the air, in the mail or due, says so in `turn.rest`: [the first tick at which a need is due, the ticks a turn has, the blocks to the truce, its plot, the posts guarded]. The next turn is then **quiet** (`chain.world:quiet`) when its participant asks for it and none of this came between: an order, a message, a foe in sight or a heap within reach of its ground, a need due within these ticks, the truce of one that stayed away. It moves the clock by its ten ticks, notes that its participant was there, and writes `turn` and `pace` alone. **A turn asked with a `fuel` under 60,000 is never quiet**: leave `fuel` out for a land at rest (12 settlers with 59,999: no tick, 17,000 fuel).
+It looks for others as often as any turn does, at the same blocks, so an enemy who comes is seen at the same tick. If it cannot be quiet it goes on as any turn, with what it saw. A node that grew again is filled by the next turn that is not quiet, or by a message, as before; its keys say when.
+
+**What it costs**, 12 settlers: 3,093 fuel, and 9,000 in the one block of four in which it looks round (11,500 with 23 lands of twelve about; guards at the edge, 20,410). Before: 75,057. `lands-quiet.test.js` runs one beside a land that ticks, for 4,000 ticks and woken by each cause.
+
+### The track
+
+Row 10. A turn is ten ticks, and `seen` shows only where a unit stands at the end. `track` says where between the two its walk changed: for a unit that bent its way, began, stopped or was put elsewhere, a list of [tick of the block, dx, dz], from where it stood **at the block's start**. So with the keys of a land before a block and after it, every unit can be drawn at each tick: straight from its place at the start to the first of the list, to the next, and to its place at the end, at even pace. Where `turn.middle` is true, before the block or after it, a unit whose `n` is at most `after` stands there at tick `t` + 1, not `t`: its first point, or its last, is at that tick.
+
+| What is seen | What it means |
+|---|---|
+| no entry for a unit | it stood still or walked straight, at one pace, through the whole block |
+| a unit gone from `seen` | it died: the tick is in `dead`, and its last entry is where; without one it died where it stood at the start, of a blow |
+| a tick longer than a unit's step (`chain.world/num` `units.<kind>.step`: 3,500 for a settler, 5,000 for a dog) | no walk: it lay down in a bed, or got up |
+| `track.at` is not the block of `turn` | nothing changed direction in this block |
+| no `by` | no fuel was left to write it: who bent is not known (the ticks were done all the same) |
+| `was` | the track of the turn an enemy asked for in the same block, which came first. Its entries are from the block's start; those of `by` count their ticks from there too, but dx and dz from the last entry in `was` |
+
+`drawn` in `lands.js` does it all. It is right to 0.0002 of a unit beside the rule's own places at every tick, and to 0.0026 beside the game's where the lands equal it (`lands-track.test.js`; the bound is 0.0045: the scale's rounding of a place and of a step). No rule reads it.
+
+**Why a key of its own** and not the unit's record in `seen`: both cost about the same to write (0 to 1 % of a turn: up to 870 fuel in the median, 1,540 in the worst), but others read `seen` and pay for its length in every fight, and a track that found no fuel could not say so there. It is short: 0 to 185 characters a block in the median, 351 the longest found for 12 settlers.
 
 ### Lands that meet
 
@@ -500,15 +549,15 @@ A piece begins only when there is room for the most it may cost and for writing 
 
 | Piece | Counted | Worst found (12 settlers) |
 |---|---|---|
-| reading the land and whom it sees | 32,000, 1,000 a unit, 90 a node | 40,635 (23 lands on its ground); more where many dig at its nodes: 39,343 beside 12 units of one land, 98,347 beside 264 of 22, which its ticks then lack |
-| the orders kept, taken by all | 2,500 a unit | 6,544 in all |
+| reading the land and whom it sees | 32,000, 1,000 a unit, 90 a node | 46,784 (23 lands on its ground); more where many dig at its nodes: 39,343 beside 12 units of one land, 98,347 beside 264 of 22, which its ticks then lack |
+| the orders kept, taken by all | 2,500 a unit | 7,978 in all |
 | a path search | 155,000, of which the box may use 115,000 | 114,472 |
-| a unit's tick | 5,000 and 160 a node or 230 a station, 130 a water, 100 a unit | 8,913 |
+| a unit's tick | 5,000 and 160 a node or 230 a station, 130 a water, 100 a unit | 14,244 |
 | the same in a fight or abroad; a shot's tick | 30,000 more; 30,000 | 40,691; 28,308 |
-| the same for a unit at a node another keeps, or that looks for the next | 16,000 more: up to four keepers' nodes are read | 51,169 (four of 61 nodes) |
+| the same for a unit at a node another keeps, or that looks for the next | 16,000 more: up to four keepers' nodes are read | 51,834 (four of 61 nodes) |
 | a message sent | 55,000 | 54,985 |
 | who is beside the nodes just dug (`beside`), once a turn before the last message; beside a node of its own, once a turn | 80,000; 70,000: it stops looking at 60,000 or 20,000, and then takes every node for shared | 71,330; 28,702 (22 lands of 12 there); 11,000 in the mean where nobody is |
-| writing the land | 6,000, 1,000 a unit, 110 a node | 18,531 |
+| writing the land | 6,000, 1,000 a unit, 110 a node | 20,751 (61 nodes, all abroad); with its track, which is written only when 3,000 and 60 a change of direction are left over |
 
 **Until a turn has ended its first tick**, a search that does not find room for 155,000 is tried with what is left of the 244,000 every block leaves; one cut short is thrown away and made again in the next turn. So a turn seldom ends without a whole tick, and none goes past what is there whatever the block brought.
 
@@ -560,6 +609,6 @@ that parts from the game's and fails when there is none: a blow heard a block la
 
 ### What is left
 
-- **Row 10**: needs and timers are still stepped every tick. A fight is what costs most now: two lands of 10 at each other do 4 to 5 ticks a block, not 10 (MEASURE.md), most of it lines of fire and shots.
-- **Row 11**: only blows change `parts`, `stations`, the grid and `room`, and nothing makes a unit: building must check `floor` and `bare` again, and what rested on a destroyed part must fall. 2,504 characters are left in `land.era`.
+- **What a fight costs** (no row's): walking, work and blows are still stepped every tick, and a fight is what costs most: two lands of 10 at each other do 4 to 5 ticks a block, not 10 (MEASURE.md), most of it lines of fire and shots.
+- **Row 11**: only blows change `parts`, `stations`, the grid and `room`, and nothing makes a unit: building must check `floor` and `bare` again, and what rested on a destroyed part must fall. 2,528 characters are left in `land.era`. A change of a test or a rule to a land's keys must leave `turn.rest` empty, or the next turn may be a quiet one that does not see it.
 - **Row 12**: claims, notices, and the game on the chain. A claim of a plot takes over what `chain.wild` keeps for it: `nodes` with `taken`, their blocks turned into the land's ticks; what is `owed` and not taken; and the asks still on their way, which then find another keeper.

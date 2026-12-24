@@ -30,7 +30,8 @@ export function withPieces(source, how) {
 const size = (pairs) => pairs.reduce((n, [k, v]) => n + k.length + (v === null ? 0 : v.length), 0);
 
 /**
- * case: {name, land, world (the programs' texts), setup, ticks (a turn's), blocks, orders: [{tick, plot, units, order}], absent: every settler is sent to work}
+ * case: {name, land, world (the programs' texts), setup, ticks (a turn's), blocks, orders: [{tick, plot, units, order}], absent: every settler is sent to work, again whenever it
+ * is idle; plan: 'idle': none is ever sent, 'once': each is sent to a node of its land with goods, before the first block and never again}
  * → {turns: [{plot, fuel, ms, ticks, readKeys, readChars, keys, chars, memory, m}], blocks: [ms], orders: {count, fuel, worst}, crafts: {count, fuel},
  *    begin: a land's first turn, refused: orders, late: turns of fewer ticks, state: land 0's {keys, chars, names, gridKeys, gridChars, units}}
  */
@@ -46,7 +47,12 @@ export function landsCase(c) {
       out.orders.count++; out.orders.fuel += r.fuel; out.orders.worst = Math.max(out.orders.worst, r.fuel);
       if (r.ending !== 0) out.refused++;
     }
-    else for (const p of g.owners.keys()) {
+    else if (c.plan) {
+      if (c.plan === 'once' && b === 1) for (const p of g.owners.keys()) {
+        const list = Object.entries(g.own(p, 'nodes')).filter(([, n]) => n.own && KINDS.slice(0, 3).includes(n.kind) && n.amount > 0).map(([id]) => id);
+        g.own(p, 'units').forEach((u, i) => { const r = g.order(p, [u.id], { type: 'gather', nodeId: list[i % list.length] }); out.orders.count++; out.orders.fuel += r.fuel; out.orders.worst = Math.max(out.orders.worst, r.fuel); if (r.ending !== 0) out.refused++; });
+      }
+    } else for (const p of g.owners.keys()) {
       const idle = g.own(p, 'units').filter((u) => u.order.type === 'idle' && u.kind === 'settler'), list = nodes.get(p);
       idle.forEach((u, i) => {
         const r = g.order(p, [u.id], { type: 'gather', nodeId: list[(i * 5 + b) % list.length] });
@@ -62,7 +68,7 @@ export function landsCase(c) {
     for (const x of r.runs) {
       ms += x.ms;
       if (x.ticks !== c.ticks) out.late++;
-      out.turns.push({ plot: x.rs[0], fuel: x.fuel, ms: x.ms, ticks: x.ticks, readKeys: x.reads.keys, readChars: x.reads.chars, keys: x.writes.length, chars: size(x.writes), memory: x.memory, m: x.result.m });
+      out.turns.push({ plot: x.rs[0], fuel: x.fuel, ms: x.ms, ticks: x.ticks, readKeys: x.reads.keys, readChars: x.reads.chars, keys: x.writes.length, chars: size(x.writes), memory: x.memory, m: x.result.m || {} });
     }
     out.blocks.push(ms);
   }

@@ -1313,7 +1313,7 @@ What delivery chain-links mended holds on chain version 6; a version is never ed
 
 ## From the builder of chain-grounds (2026-12-23)
 
-- **A land's worst turn at work is 6 to 9 % dearer than in row 9d** (`blockchain/game/land.era` `choose`): in a first block all settlers look at their needs at once, a call of `chain.world:care` each. 190,181 for 10 settlers, of the 200,000 the scenario `chain-lands` allows. Row 10 (needs computed when read) replaces that code.
+- **A land's worst turn at work is still 1 to 3 % dearer than in row 9d** (`blockchain/game/land.era` `choose`): in a first block all settlers look at their needs at once, a call of `chain.world:care` each. Row 10 made it cheaper, not all the way back: 66,642, 180,514 and 212,669 fuel for 3, 10 and 12 settlers, against 70,354, 192,022 and 226,420 before it and 66,038, 174,794 and 205,922 in row 9d. The scenario `chain-lands` allows 200,000 for 10. Its median is far below both.
 
 ## From the verifiers of chain-grounds (2026-12-23)
 
@@ -1337,3 +1337,9 @@ What delivery chain-links mended holds on chain version 6; a version is never ed
 
 - **`site`, "legacy save", can fail under the load of a full run** (`scripts/verify/scenarios/site.mjs` `legacySave`): 124 of 126 once beside all the others (`solo-download` gives the saved land; the file holds the saved stock), then 126 of 126 twice alone. The file was that of the save, at tick 0 and without the player: the old site, built from git, was given 3 s of real time and closed before
   it had saved the World with its player in it. No file of the game had changed. Fix: wait until the save in IndexedDB holds the player instead of 3 s, and only then close the page; the checks stay as they are.
+
+## From the verifiers of chain-needs (2026-12-24)
+
+- **The view `chain.world:needs` lists settlers that are dead** (`blockchain/game/world.era` `needs`; `blockchain/game/lands.js` `LandsReader.needs`): both read `units` without looking at `seen`, and a unit killed by a message stays in `units` until its land's next turn. Fix: answer only for ids in `seen`; a case with a unit killed by message in `lands-needs.test.js`; both recorded heads move.
+- **After a turn cut in the middle of a tick the view and `LandsReader.needs` differ by one on a timer** (the same two places): the view reckons `again`, `ready` and the others from the land's tick, `lands.js` from the unit's own `at` where that is later (`again` 12 against 11), and its needs are then those of `t` + 1. Fix: both from the same tick, by `middle` and `after`, the README saying which; compare the two in a cut turn.
+- **The test of what `chain.world:needs` costs asks before its units are there** (`blockchain/test/lands-needs.test.js`, "what chain.world `needs` answers"): it puts units and asks in one block, so the view answers for those of the block before (needs 100, nobody asleep). The dearest case, 12 asleep, costs 81,000 fuel at 2^40 ticks and 96,000 at 2^52, over the 80,000 the test allows. Fix: `g.block()` between the put and the asks, some units asleep with and without a bed, the answers compared with `g.needs`; and end a sleeper's jump once its energy is full.

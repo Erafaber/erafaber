@@ -1,18 +1,24 @@
 // The checks of chain-lands.mjs on what lib/chain-lands-probe.mjs gives, in Node and in Chromium's workers.
-//   landsChecks(r, E, x, node, record)   r: the Report; E: the engine's name; x: the probe's answer; node: Node's answer to
-//                                        compare with (null in Node); record: blockchain/test/lands-head.json
+//   landsChecks(r, E, x, node, records)  r: the Report; E: the engine's name; x: the probe's answer; node: Node's answer to
+//                                        compare with (null in Node); records: blockchain/test/lands-head.json and lands-war-head.json as {work, war}
 import { stable } from './check.mjs';
 import { PARTS, TURN, DAY_BLOCKS, SILENT, ATTACK, FUEL, VOTE } from './chain-lands-probe.mjs';
+import { QUIET, TRACK, BOUND } from './chain-lands-needs-probe.mjs';
 
 const VERSION = 8, LANDS = 24, SETTLERS = 3;
 const BUDGETS = [500000, 1500000, 24000000];  // a program's, a group's, a block's (20,000,000 and the messages'): the chain's defaults, written here so that a change is seen
 const MIN_CHECKS = 89;                        // the recorded scenario's own checks: it must not silently lose some
 const FAILED = 214, WRITES_OTHERS = 359;      // the reasons, as the contract gives them
-// of the 500,000 fuel a program has in a block (measured: median 118,439, worst 170,356; on a chain, with the order's own part, 195,273)
-const TURN_MEDIAN = 125000, TURN_WORST = 200000;
+// of the 500,000 fuel a program has in a block (measured: median 104,243, worst 180,472; on a chain, with the order's own part, 193,069; before chain-needs the median was 118,439)
+const TURN_MEDIAN = 110000, TURN_WORST = 200000;
 const POSITION_ERROR = 100;                   // 0.01 of a unit
+// what blockchain/game/README.md states of a quiet turn of 12: 3,093 fuel, 9,000 where it looks round, both without the order's own part; the aim: under 15,000, of 75,057 before
+const QUIET_MEDIAN = 5000, QUIET_WORST = 12000, OLD_MEDIAN = 70000;
+const VIEW_FUEL = 39000;                      // the view of 12 units' needs, at any tick
+const MIN_WAR = 100;                          // the recorded war's own checks, without its late nodes
 
-export function landsChecks(r, E, x, node, record) {
+export function landsChecks(r, E, x, node, records) {
+  const record = records.work, war = records.war;
   r.equal(`${E}: every part ran to the end`, x.errors, {});
   const part = (name, f) => { if (x[name] !== undefined) f(x[name]); };
 
@@ -38,6 +44,57 @@ export function landsChecks(r, E, x, node, record) {
     r.equal(`${T}: a node that replays every block has the author's head after each`, o.replay, { refused: null, same: true });
     r.ok(`${T}: a late node, from a snapshot taken while the three stood still, has the author's head after each of 20 blocks or more`, o.late.after >= 20 && o.late.refused === null && o.late.same, o.late);
     written(T, o);
+
+    const N = `${T}: needs and places at every tick between two blocks`, n = o.needs, d = o.drawn, ticks = asked * SETTLERS * (TURN + 1);
+    r.equal(`${N}: units whose needs are not the game's to the last bit, by chain.world's view \`needs\` (as lands.js reckons them) or, once something befell them, by the keys after the block`, n.parted, []);
+    r.equal(`${N}: how many were read, and views asked`, [n.forward + n.back + n.unread, n.views], [ticks, asked * (TURN + 1)]);
+    r.ok(`${N}: 9 of 10 or more by the view, and at most 1 of 100 by neither (something befell the unit twice in the block)`, n.forward >= 0.9 * ticks && n.unread <= 0.01 * ticks, [n.forward, n.back, n.unread]);
+    r.ok(`${N}: some idle, some at work, some eating, drinking and asleep: 200 ticks of units or more of each`, ['idle', 'walking', 'harvesting', 'hauling', 'eating', 'drinking', 'sleeping'].every((s) => n.states[s] >= 200), n.states);
+    r.equal(`${N}: units that in the game began to look after a need before the tick at which theirs was due`, n.late, []);
+    r.atLeast(`${N}: units that began to`, n.begun, 12);
+    r.equal(`${N}: units drawn from the keys of two blocks (lands.js \`drawn\`) farther than 0.0045 of a unit from the game's, turns without fuel for the track`, [d.off, d.cut, d.first], [0, 0, []]);
+    r.ok(`${N}: 27,000 places or more, 500 bends or more`, d.places >= 27000 && d.bends >= 500, d);
+  });
+
+  part('war', (o) => {
+    const T = `${E}: the recorded war of 24 lands`;
+    r.equal(`${T} ends on lands-war-head.json's head (height, hash, state digest, every block's head)`, [o.height, o.hash, o.state, o.heads], [war.height, war.hash, war.state, war.heads]);
+    r.atLeast(`${T}: its own checks`, o.checks, MIN_WAR);
+    r.equal(`${T}: those that failed`, o.failed, []);
+  });
+
+  part('quiet', (o) => {
+    const T = `${E}: a land of 12 idle settlers for ${o.blocks} blocks beside the text of before the delivery`;
+    r.equal(`${T}: keys of it and of two lands of 3 that are not the same after a block, needs and timers read at the tick`, o.differs, []);
+    r.atLeast(`${T}: keys compared`, o.keys, 40000);
+    r.equal(`${T}: chain, orders of the setup refused, turns of fewer than ten ticks`, [o.chain, o.made, o.short], [VERSION, 0, 0]);
+    r.ok(`${T}: 160 quiet turns or more (they write \`turn\` and \`pace\` alone), every one from the 2nd block to the one before the first hunger; the raided land 100 or more`, o.quiet.length >= 160 && o.calm >= 100 && Array.from({ length: QUIET.hunger - 2 }, (_, i) => i + 2).every((b) => o.quiet.includes(b)), [o.quiet.length, o.calm]);
+    r.ok(`${T}: each wake shows in the same block with either text: the first hunger (block ${QUIET.hunger}), an order (the block after it), raiders`, [o.woke.hunger, o.woke.order, o.woke.raid].every(([a, b]) => a !== null && a === b) && o.woke.hunger[0] === QUIET.hunger && o.woke.order[0] === QUIET.order + 1 && o.woke.raid[0] > QUIET.raid, o.woke);
+    r.equal(`${T}: quiet turns in the blocks of the first hunger and of the order`, [QUIET.hunger, QUIET.order + 1].filter((b) => o.quiet.includes(b)), []);
+    r.atMost(`${T}: fuel of a quiet turn on the chain, median`, o.fuel.quiet[0], QUIET_MEDIAN);
+    r.atMost(`${T}: fuel of the largest quiet turn`, o.fuel.quiet[1], QUIET_WORST);
+    r.atLeast(`${T}: fuel of the same turns with the text of before, median`, o.fuel.old[0], OLD_MEDIAN);
+    r.atMost(`${T}: characters a quiet turn writes`, o.chars, 400);
+    r.ok(`${T}: the raid is real: one of the raiders or more died`, o.alive[2] < 3, o.alive);
+    r.ok(`${T}: the view \`needs\` of 12 units, at its tick, 7 and 2^20 ticks later, at most ${VIEW_FUEL} fuel; it changes nothing and refuses a tick that is past`, o.view.fuel.every((f) => f > 0 && f <= VIEW_FUEL) && stable(o.view.units) === '[12,12,12]' && o.view.past && o.view.same, o.view);
+    r.equal(`${T}: blocks signed by their author whose state is another than the turn gives: how each is answered, and the true one`, o.forged.map(([what, ok, why, same]) => [what, ok, why, same]), [
+      ['a quiet turn that says another due tick', false, 'state digest', true], ['a quiet turn whose clock moved a tick more', false, 'state digest', true], ['the true one', true, '', true],
+      ['the needs of a unit one unit of the last place higher', false, 'state digest', true], ['the due tick of a unit one later', false, 'state digest', true], ['the true one', true, '', true]]);
+    r.equal(`${T}: a late node from a snapshot taken after a quiet turn, and one that replays every block: refused, and all keys and the head the author's`, [o.late, o.replay], [{ quiet: true, from: true, refused: null, same: true }, { refused: null, same: true }]);
+    r.equal(`${T}: blocks the two nodes differ on`, o.failing, []);
+  });
+
+  part('track', (o) => {
+    for (const [say, z] of [['lands that touch nobody, ten ticks a block beside a tick a block', o.alone], ['two lands that fight, beside every place the same turn went through', o.fight]]) {
+      const T = `${E}: units drawn from a land's keys before and after a block (${say})`;
+      r.equal(`${T}: farther than 0.0045 of a unit from where the rule had them, turns without fuel for the track`, [z.off, z.cut, z.first], [0, 0, []]);
+      r.atMost(`${T}: the farthest (1/10,000 of a unit)`, z.worst, BOUND);
+      r.equal(`${T}: units drawn dead at another tick than they died, or not`, z.deaths, []);
+    }
+    const a = o.alone, f = o.fight, T = `${E}: units drawn from a land's keys`;
+    r.ok(`${T}: they walk, turn, work, sleep, one in a bed, and starve: 10,000 places or more, 60 bends, 10 blocks with two or more, 100 ticks in a bed, 2 dead`, a.places >= 10000 && a.bends >= 60 && a.turned >= 10 && a.beds >= 100 && a.died >= 2 && a.straight > 0 && a.states.walking >= 300 && a.states.sleeping >= 300, a);
+    r.ok(`${T}: they fight, raid and die in ${TRACK.fight} blocks: 2,000 places or more, 50 bends, 4 dead, one or more of a blow that came before the block's first tick`, f.places >= 2000 && f.bends >= 50 && f.died >= 4 && f.blows >= 1 && f.states.fighting >= 10 && f.states.raiding >= 10, f);
+    r.equal(`${T}: blocks after which the text that says its places holds another state`, f.parted, []);
   });
 
   part('attack', (o) => {
@@ -70,7 +127,7 @@ export function landsChecks(r, E, x, node, record) {
   part('fuel', (o) => {
     const T = `${E}: lands of 10 settlers working`;
     r.equal(`${T}: turns measured, those of fewer than ${TURN} ticks, orders refused`, [o.turns, o.late, o.refused], [LANDS * FUEL.blocks, 0, 0]);
-    r.atMost(`${T}: fuel of a turn, median (a quarter of a program's 500,000)`, o.median, TURN_MEDIAN);
+    r.atMost(`${T}: fuel of a turn, median (under a quarter of a program's 500,000)`, o.median, TURN_MEDIAN);
     r.atMost(`${T}: fuel of the largest turn (two fifths)`, o.worst, TURN_WORST);
     r.atMost(`${T}: the least fuel with which the land says it always goes on (what is left when messages took half: 240,000)`, o.floor, 240000);
     r.equal(`${T}: turns on little fuel (${o.bare}, with which it goes on at all, and from that floor up) that ended for want of it, used more than given, or neither did a tick nor began one`, o.rows.flatMap((q) => [q.ended.length, q.over, q.stuck]), Array(3 * FUEL.budgets).fill(0));

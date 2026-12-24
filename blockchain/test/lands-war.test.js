@@ -160,7 +160,7 @@ test('the worst that can be done to a land at once, its inbox open to all (`from
 });
 
 test('a vote changes the lands\' text with blows and grants on their way: none is lost or doubled, and the lands fight on under the new one', { timeout: 60000 }, async () => {
-  const some = [6, 7, 8, 11], input = siegeInput(12, 6, some), line = '  u.work = fadd(u.work, H.inc[low(w, u)]);\n', NEXT = WAR.texts.land.replace(line, () => line + line), B = await landsBench(ed25519, { texts: WAR.texts, input, people: 5, name: 'erafaber-lands-war-vote' }), box = new Lands(WAR.texts);
+  const some = [6, 7, 8, 11], input = siegeInput(12, 6, some), line = '  u.work = fadd(u.work, H.inc[u.low]);\n', NEXT = WAR.texts.land.replace(line, () => line + line), B = await landsBench(ed25519, { texts: WAR.texts, input, people: 5, name: 'erafaber-lands-war-vote' }), box = new Lands(WAR.texts);
   assert.notEqual(NEXT, WAR.texts.land);
   assert.equal(box.setup(input, { ticks: 10 }).ending, 0);
   await B.make(4);

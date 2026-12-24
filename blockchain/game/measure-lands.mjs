@@ -26,6 +26,9 @@ const quick = process.argv.includes('--quick'), at = process.argv.indexOf('--eng
 const engines = quick ? [] : (at > 0 ? process.argv[at + 1] : 'node,chromium').split(',');
 const { texts } = landsInput();
 const cases = [3, 10, 12].map((n) => { const s = crowd(n, { work: true }); return { name: `24 lands of ${n}`, ...texts, setup: setupOf(s.world, s.owners, 1, undefined, { work: true }), ticks: 10, blocks: 20 }; });
+// row 10: lands that rest and lands at work, their needs far from every line or spread low (situations.mjs crowd)
+const rested = (n, full) => { const s = crowd(n, { work: true }); if (full) for (const u of s.world.units.values()) for (const k of Object.keys(u.needs)) u.needs[k] = 100; return setupOf(s.world, s.owners, 1, undefined, { work: true }); };
+for (const [n, full, plan] of [[12, true, 'idle'], [12, false, 'idle'], [12, true, 'once'], [3, true, 'once']]) cases.push({ name: `24 lands of ${n}, ${plan === 'idle' ? 'idle' : 'gathering at home'}, needs ${full ? 'full' : 'low'}`, ...texts, setup: rested(n, full), plan, ticks: 10, blocks: 40 });
 const war = warInput();
 cases.push({ name: '24 lands at war (`busy`)', ...texts, setup: war.given.setup, orders: war.given.orders, ticks: 10, blocks: 30 });
 // rows 9e and 9e2: every settler at a node that a neighbour keeps, or chain.wild; alone there, and with one of another land beside it
@@ -39,7 +42,7 @@ function printFuel(results, pieces) {
   console.log('|---|---|---|---|---|---|---|---|---|---|');
   for (const r of results) {
     const blocks = Array.from({ length: r.turns.length / 24 }, (_, b) => r.turns.slice(24 * b, 24 * b + 24).reduce((n, t) => n + t.fuel, 0));
-    console.log(`| ${r.name} | ${both(of(r, 'fuel'))} | ${both(blocks)} | ${median(of(r, 'readKeys'))}, ${f0(median(of(r, 'readChars')))} | ${median(of(r, 'keys'))}, ${f0(median(of(r, 'chars')))} | ${r.state.keys}, ${f0(r.state.chars)} (${r.state.gridKeys}, ${f0(r.state.gridChars)}) | ${f0(r.orders.fuel / r.orders.count)} / ${f0(r.orders.worst)} | ${(r.crafts.count ? f0(r.crafts.fuel / r.crafts.count) : '')} | ${f0(r.begin)} | ${r.late} of ${r.turns.length} |`);
+    console.log(`| ${r.name} | ${both(of(r, 'fuel'))} | ${both(blocks)} | ${median(of(r, 'readKeys'))}, ${f0(median(of(r, 'readChars')))} | ${median(of(r, 'keys'))}, ${f0(median(of(r, 'chars')))} | ${r.state.keys}, ${f0(r.state.chars)} (${r.state.gridKeys}, ${f0(r.state.gridChars)}) | ${r.orders.count ? `${f0(r.orders.fuel / r.orders.count)} / ${f0(r.orders.worst)}` : ''} | ${(r.crafts.count ? f0(r.crafts.fuel / r.crafts.count) : '')} | ${f0(r.begin)} | ${r.late} of ${r.turns.length} |`);
   }
   console.log('\nwhat a turn\'s fuel goes to, the mean of all turns: | reading the land | taking orders | path searches | the units\' ticks, needs and shots | the tick of a unit near a foe | writing it, sending |\n|---|---|---|---|---|---|---|');
   for (const r of pieces) console.log(`| ${r.name} | ${[['load'], ['orders'], ['search'], ['unit', 'shot', 'bear'], ['war'], ['end', 'post']].map((l) => f0(r.turns.reduce((n, t) => n + l.reduce((s, k) => s + (t.m[k] || 0), 0), 0) / r.turns.length)).join(' | ')} |`);

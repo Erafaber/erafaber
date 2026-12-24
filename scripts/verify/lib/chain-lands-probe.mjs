@@ -1,16 +1,16 @@
 // A land as a program (delivery "chain-lands", blockchain/CONTRACT.md row 9c: chain.land, a copy for each participant, and
 // chain.world, on chain version 8), run the same way in Node and in a browser's worker (chain-lands.mjs). This module imports
-// nothing: the caller hands it the chain's modules and the inputs. It judges nothing: it returns what lib/chain-lands-checks.mjs
+// nothing but the parts of delivery chain-needs (chain-lands-needs-probe.mjs): the caller hands it the chain's modules and the inputs. It judges nothing: it returns what lib/chain-lands-checks.mjs
 // checks, and everything it returns but `ms` must be equal in every engine.
 //
 //   await landsProbe(m, x, parts = PARTS) -> {ms: {part: ms}, <part>: ..., errors: {part: text}}
-// m: {crypto, Node, MemoryStorage, lands (game/lands.js), core (game/lands-core.js), load (game/load.js), programs
+// m: {crypto, Node, MemoryStorage, chain (src/chain.js), StateStore, lands (game/lands.js), core (game/lands-core.js), load (game/load.js), programs
 // (test/lands-programs.js), links (test/link-programs.js), rules (test/rules-scenario.js)}; x: lib/chain-lands-input.mjs landsInputs()
 //
 //   recorded  the recorded scenario of blockchain/test/lands-programs.js
 //   day       24 lands on two nodes, a turn of ten ticks a block, the orders and crafts of a working day of the real game; the
 //             participants of SILENT send nothing for some blocks. After every block each land against the game at the land's own
-//             tick. A node that replays every block; one from a snapshot taken while the silent lands stood still
+//             tick, and every unit's needs and place at every tick between two blocks (chain-lands-needs-probe.mjs dayWatch). A node that replays every block; one from a snapshot taken while the silent lands stood still
 //   attack    four lands of 10 settlers; first in every block strangers' orders to turn, order, craft and equip: five strangers with
 //             long inputs at the first land, one with plain ones at each other; each participant asks for two turns a block; the last
 //             land's turns are told to use ATTACK.fuel. Each land against the same land alone in the box, given its participant's
@@ -20,9 +20,12 @@
 //   fuel      24 lands of 10 settlers working in the box (lands-core.js landsCase); land 0 alone with the least fuel a land of its
 //             sizes goes on with (`bare`), with that of its floor, and more, the box itself holding it to that, against the same land with plenty
 //   vote      eight lands at work, one asleep; the new text also writes the block it first ran in
-// On every chain, after every block: which lands' keys changed, and whether the land had in that block an order of its own
+//   war, quiet, track   chain-lands-needs-probe.mjs
+// On every chain but those of the last three, after every block: which lands' keys changed, and whether the land had in that block an order of its own
 // participant that ended well (`strange`: those that had none).
-export const PARTS = ['recorded', 'day', 'attack', 'writers', 'fuel', 'vote'];
+import { NEEDS_PARTS, needsParts, dayWatch, watching } from './chain-lands-needs-probe.mjs';
+
+export const PARTS = ['recorded', 'day', 'attack', 'writers', 'fuel', 'vote', ...NEEDS_PARTS];
 export const TURN = 10, DAY_BLOCKS = 40;
 export const SILENT = { lands: [5, 14, 20], from: 9, to: 18, late: 13 };          // of `day`: blocks of silence; the snapshot
 export const ATTACK = { lands: [0, 8, 13, 24], blocks: 12, strangers: 5, junk: 20000, tight: 24, fuel: 200000 };
@@ -96,9 +99,10 @@ export async function landsProbe(m, x, parts = PARTS) {
   };
 
   const run = {
+    ...needsParts(m, x),
     async recorded() {
-      const r = await P.landsSummary(ed, { texts, given: x.recorded });
-      return r;
+      const read = [], r = await P.landsSummary(ed, { texts, given: x.recorded, on: { bench: watching(P.LandsBench, m.lands, m.crypto.hash, read) } });
+      return { ...r, read };
     },
 
     async day() {
@@ -112,10 +116,12 @@ export async function landsProbe(m, x, parts = PARTS) {
       const local = (p, order) => frame.localOrder(p, order);
       const look = (p) => { for (const bad of beside(B.reader, p, d.ref[at.get(p) / TURN], o.count)) if (o.differs.length < 12) o.differs.push([p, at.get(p), bad]); };
       let snapshot = null;
+      const each = dayWatch(m, x, B, o);
       for (let n = 0; n <= DAY_BLOCKS; n++) {
         const quiet = n >= SILENT.from && n <= SILENT.to ? SILENT.lands : [], was = quiet.map((p) => J(B.pairs(p))), want = new Map();
         for (const p of B.plots) {
           if (quiet.includes(p)) continue;
+          if (n > 0) await each.before(p);
           const t = at.get(p) + (n > 0 ? TURN : 0), list = [];
           // an order to units means the same before its block's turn and after it; crafts and weapons come after
           if (p % 2) list.push(...await give(p, t, true));
@@ -131,6 +137,7 @@ export async function landsProbe(m, x, parts = PARTS) {
           for (const [e, r, f] of got) { if (e === 'turn') { if (r === 0) o.turns.taken++; o.worstTurn = Math.max(o.worstTurn, f); } if (e === 'craft') o.crafts[r === 0 ? 'ok' : 'refused']++; }
           if (J(got.map(([e, r]) => [e, r === 0])) !== J(list)) o.answers.push([b.height, p, got.map(([e, r]) => [e, r]), list]);
           look(p);
+          if (n > 0) each.after(p, at.get(p) - TURN);
         }
         quiet.forEach((p, i) => { if (J(B.pairs(p)) !== was[i]) o.still.push([b.height, p]); });
         if (n === SILENT.late) snapshot = { height: b.height, text: B.a.snapshotText() };

@@ -85,7 +85,8 @@ section of `docs/DESIGN.md` and the matching sections of `NOTES.md` before writi
   time when that is known. A run that reaches the bound is a hang or a case too big for a check:
   find it in the log (the last test started) and fix it or shrink the case. Never raise the bound,
   and never rerun it in the background and poll the log. Once they pass they join the other
-  touched files in one `node --test A B` call. When a test of that call fails, new or old, fix it
+  touched files in one `node --test A B` call, with no `--test-concurrency` limit (a lower one leaves
+  cores idle; only the time and memory tests need `1`). When a test of that call fails, new or old, fix it
   against that test alone (`--test-name-pattern`) until it passes, and only then run the call
   again: a call repeated with a failure still open has to be repeated anyway.
 - Send a test run's output to a file (`node --test ... > $S/t.log 2>&1; tail -20 $S/t.log`)

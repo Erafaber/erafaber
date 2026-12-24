@@ -110,7 +110,7 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
       `npm run verify` scenario only to confirm something it saw while playing, and no test file the
       builder reported.
     - Several test files go in one `node --test A B` call and several scenarios in one
-      `--only a,b,c` call: both run in parallel. Not the chain's tests that measure time or memory
+      `--only a,b,c` call: both run in parallel, with no lower `--test-concurrency` (it leaves cores idle). Not the chain's tests that measure time or memory
       (`blockchain/test/*price.test.js`, `*memory.test.js`): load beside them makes them
       fail falsely, so they run last, with `--test-concurrency=1` and nothing beside them. Nor a `node --test` call
       of the chain's files beside its scenarios: each fills the cores with threads, and together they reach

@@ -570,7 +570,7 @@ export async function groundsProbe(m, x, parts = PARTS) {
         for (let n = 1; n <= blocks; n++) {
           both.forEach((g, i) => { g.block(); for (const p of g.owners.keys()) fuel[i] += good('a turn', g.turn(p)).fuel; });
           asks += both[1].waiting.reduce((a, q) => a + JSON.parse(q.value).filter((e) => e[0] === 7).length, 0);
-          const [was, now] = both.map((g) => new Map([...g.state.pairs()].filter(([k]) => k.startsWith(PREFIX) || k.startsWith(WILD + '/')).map(([k, v]) => [k, without(k, v)]).filter(([, v]) => v !== null)));
+          const [was, now] = both.map((g) => new Map([...g.state.pairs()].filter(([k]) => k.startsWith(PREFIX) || k.startsWith(WILD + '/')).map(([k, v]) => [k, without(k, v, g, L)]).filter(([, v]) => v !== null)));
           keys = Math.max(keys, now.size);
           for (const k of new Set([...was.keys(), ...now.keys()])) if (was.get(k) !== now.get(k) && differ.length < 8) differ.push([n, k]);
         }
@@ -600,12 +600,20 @@ function dice(seed) {
 /**
  * What a land or chain.wild keeps under a key, less what the text of delivery chain-rivals keeps besides: `digs` and `dug` of `out` (what its units dug of others' nodes), who emptied a node
  * (`taken`, from the fourth on), when an ask was made for what is dug (the text before kept only that it was); null for the fuel used (`spent`, `pace`).
+ * And less what the text of delivery chain-needs keeps besides (`track`, `rest` of `turn`); its units, which keep needs and timers as they were at a tick (`at`), are read at
+ * the tick they have done, as the text before kept them. g: the box the key is in; L: game/lands.js.
  */
-function without(k, v) {
-  if (/\/(digs|spent|pace)$/.test(k)) return null;
+function without(k, v, g, L) {
+  if (/\/(digs|spent|pace|track)$/.test(k)) return null;
   const y = JSON.parse(v);
   if (k.endsWith('/out')) delete y.dug;
-  else if (k.endsWith('/units')) for (const u of y) u.dug = u.dug.slice(0, 3);
+  else if (k.endsWith('/turn')) delete y.rest;
+  else if (k.endsWith('/units')) {
+    const turn = g.read(k.replace(/units$/, 'turn'));
+    const units = y.map((u) => (u.at === undefined ? u : L.readUnit(u, L.tickOf(turn, u))));
+    for (const u of units) u.dug = u.dug.slice(0, 3);
+    return JSON.stringify(sorted(units));
+  }
   else if (k.endsWith('/taken')) for (const id of Object.keys(y)) y[id] = y[id].slice(0, 3);
   else return v;
   return JSON.stringify(y);

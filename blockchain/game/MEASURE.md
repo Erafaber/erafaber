@@ -18,7 +18,47 @@ a unit of fuel. The numbers are of 2026-12-22, on today's programs (the game's s
 - **And with each land a program of its own?** (2026-12-23, not on the game's chain yet.) The same 24 lands of 10 take 39 ms a block in Node and 56
   in Chromium (worst 57 and 118) and 2,784,000 fuel instead of 12,871,000. **With lands that see and fight each other** (row 9d): 39 ms in Node, 39 in Chromium and 2,843,000 fuel at work; all 24 lands of 3 at war,
   20 and 22 ms. Full lands (10 to 12 settlers) fighting do 1 to 5 of their ten ticks a block: their fight is slower, not cut ("Lands at war").
+  **With needs computed when read** (row 10, 2026-12-24): 36 and 34 ms and 2,395,000 fuel at work; lands that rest, 12 settlers each, 1.4 ms and 74,000 fuel instead of 1,801,000.
 - **Not measured yet:** building and the market, recruits, wanderers, Firefox (no node of the World on the chain).
+
+## Needs computed when read, and quiet turns (delivery chain-needs, 2026-12-24)
+
+Row 10. The text of the commit before (650a458) and today's, side by side in the same Worlds: 24 lands, blocks of ten ticks, fuel of a land's turn and the characters it writes with their keys. `npm run chain:measure-lands` prints today's column; ticks, fuel and bytes are the same in Node and Chromium.
+
+| 24 lands | fuel of a turn, median / worst: before | today | the median's change | characters written a land and block, median / worst: before | today |
+|---|---|---|---|---|---|
+| 12 settlers idle, needs full (40 blocks) | 75,057 / 82,627 | **3,093 / 53,415** | -96 % | 5,699 / 5,708 | 351 / 6,043 |
+| 12 idle, needs low | 100,605 / **167,378** | 66,794 / **147,525** | -34 % | 6,903 / 7,446 | 7,356 / 7,998 |
+| 12 gathering at home, needs full | 123,016 / 249,410 | 101,624 / 241,648 | -17 % | 10,025 / 11,461 | 10,471 / 12,135 |
+| 3 gathering at home, needs full | 49,019 / 87,037 | 45,603 / 86,089 | -7 % | 5,904 / 7,053 | 6,063 / 7,295 |
+| the recorded war (`busy`, 30 blocks) | 57,802 / 157,740 | 54,783 / 156,056 | -5 % | 1,974 / 2,494 | 2,131 / 2,682 |
+| 3 at work, sent again when idle (20 blocks) | 45,816 / 70,354 | 38,612 / 66,642 | -16 % | 2,552 / 7,295 | 2,796 / 7,538 |
+| 10 at work | 120,310 / **192,022** | 99,099 / **180,514** | -18 % | 10,638 / 11,744 | 11,091 / 12,232 |
+| 12 at work | 139,947 / 226,420 | 113,967 / 212,669 | -19 % | 11,787 / 12,934 | 12,316 / 13,482 |
+| 3 abroad (45 blocks) | 64,441 / 215,262 | 60,836 / 214,598 | -6 % | 2,245 / 7,448 | 2,351 / 7,540 |
+| 12 abroad | 163,902 / 345,502, 22 turns short | 142,710 / 345,695, 17 short | -13 % | 6,790 / 12,339 | 7,258 / 12,837 |
+| 12 abroad, two lands at a node | 168,554 / 341,551, 66 short | 147,104 / 330,087, 59 short | -13 % | 6,953 / 12,452 | 7,352 / 12,807 |
+
+**Characters**: the keys `units` and `seen` were written again in every block; now a quiet turn writes `turn` and `pace` alone. A turn that is not quiet writes 2 to 9 % more: `at`, `due` and `low` of each unit, ticks where there were small counts, and the track.
+**A quiet turn** of 12 idle settlers costs 3,093 fuel, 9,019 in the one block of four that looks round, 11,496 with 23 lands of twelve near it, 20,410 when all twelve guard its edge (`lands-quiet.test.js`). The aim was 15,000. With needs full only a land's first turn was not quiet, which finds when each need is due. With needs low nearly none is: some unit always eats, drinks or walks to it.
+
+**The worst turn** is a land's first, in which all settlers look at their needs at once, a call of `chain.world:care` each. It is 12 % cheaper for idle settlers and 3 to 6 % for those at work. Against row 9d's text (66,038 for 3 settlers, 174,794 for 10, 205,922 for 12) the worst turn at work is still 1 %, 3 % and 3 % dearer, where row 9e2's was 7 %, 10 % and 10 %.
+**Dearer than before**: no case of the table in its median, and in its worst only 12 abroad (+0.06 %, another turn). Of the 19 recorded situations at ten ticks, `hunger`'s worst turn is 1.0 % dearer (89,581 for 88,681: units starving, whose needs at zero are looked at every tick). With lands that do one tick a turn, which no World here has, a land's first turn costs up to 11 % more (`crater`, 23,408 for 21,109).
+**What needs could save at the most**: with a text whose needs do nothing these cases were 52,497 (12 idle), 100,336 (12 gathering), 43,373 (3) and 46,923 (the war). Idle lands are far below that, since the rest of the turn is saved too.
+
+**The track** (README.md, "The track"), measured by leaving it out: 0 to 1 % of a turn, up to 870 fuel in the median and 430 to 1,540 in the worst; 0 to 185 characters a block in the median, 351 at most. In each unit's record in `seen` it would cost the same to write within 0.5 %, and every land that looks at this one would pay for it.
+**`chain.world:needs`** for 12 settlers: 14,500 fuel at the tick their needs were written at, 16,400 to 20,600 ten to some thousand ticks later, at most 38,500 beyond while they are awake. 12 asleep: 16,700 at that tick, 81,000 at 2^40 ticks, 96,000 at 2^52.
+
+| ms, median / worst | a turn, Node | a turn, Chromium | the block of 24 lands, Node | Chromium |
+|---|---|---|---|---|
+| 12 idle, needs full | 0.05 / 0.84 | 0.10 / 3.00 | 1.39 / 3.05 | 1.20 / 6.10 |
+| 12 idle, needs low | 0.99 / 2.88 | 0.90 / 3.60 | 23.9 / 37.8 | 21.8 / 32.7 |
+| 3 at work | 0.77 / 2.76 | 0.80 / 4.40 | 19.0 / 27.9 | 19.7 / 25.1 |
+| 10 at work | 1.50 / 5.03 | 1.40 / 3.40 | 36.1 / 57.9 | 33.6 / 45.0 |
+| 12 at work | 1.69 / 4.21 | 1.60 / 2.90 | 40.4 / 51.1 | 37.7 / 46.7 |
+| the recorded war | 0.90 / 4.34 | 1.00 / 6.00 | 20.8 / 51.1 | 25.7 / 47.5 |
+
+Machine: AMD Ryzen 9 5900X, 24 threads, load 2.8; Node 26 and Chromium 159. **The source**: `land.era` 63,008 characters (2,528 left), `world.era` 61,148, `wild.era` 4,025. The sections below are of the texts of their days.
 
 ## Rivals at one node (delivery chain-rivals, 2026-12-23)
 

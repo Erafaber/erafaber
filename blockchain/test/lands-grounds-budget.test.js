@@ -87,7 +87,7 @@ test('asks for nodes that other lands\' asks emptied in the same block: they get
 test('the look for rivals beside the nodes: with 22 lands of twelve there, whatever they are ordered to, it uses no more than it was given and 20,000, and then takes every node for shared; with one land near, the node it was sent to alone', { timeout: 60000 }, (t) => {
   const others = Array.from({ length: 25 }, (_, p) => p).filter((p) => p !== V && p !== 12), { g } = besieged({ n: 12, V, some: [V, ...others], weapon: 0, at: () => null }), step = g.num.world.step, at = (p) => [(p % 5) * step, Math.floor(p / 5) * step], [fx, fz] = at(V);
   const list = Object.entries(g.own(V, 'nodes')).filter(([, n]) => ['tree', 'rock', 'bush', 'reeds'].includes(n.kind)).slice(0, 12), used = {};
-  const ask = (most, k) => { const r = g.call(WORLD, 'beside', { most, nodes: list.slice(0, k).map(([id, n]) => [id, V, n.x, n.z]), plot: V, world: g.num.world }, 'anyone'); assert.equal(r.ending, 0, r.text); return r; };
+  const ask = (most, k) => { const r = g.call(WORLD, 'beside', { most, nodes: Object.fromEntries(list.slice(0, k).map(([id, n]) => [id, [id, V, n.x, n.z]])), plot: V, world: g.num.world }, 'anyone'); assert.equal(r.ending, 0, r.text); return r; };
   const home = new Map(others.map((p) => [p, g.own(p, 'units')]));
   const come = (lands) => {
     for (const p of others) { const [x, z] = at(p); g.put(p, 'units', home.get(p).map((u, i) => { const n = list[i][1]; return lands.includes(p) ? { ...u, x: n.x + 13000 + fx - x, z: n.z + fz - z } : u; })); }

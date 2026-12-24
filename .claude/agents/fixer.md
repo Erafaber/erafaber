@@ -16,7 +16,7 @@ You get a list of problems with severities and evidence. You may edit any projec
    with a polling loop):
    - the test files of the modules you touched, by name (`node --test test/NAME.test.js`,
      `node --test blockchain/test/X.test.js`), several in one `node --test A B` call, which runs them in
-     parallel (a `for` loop over the files takes several times as long; only `blockchain/test/*price.test.js`
+     parallel, with no `--test-concurrency` limit: a lower one leaves cores idle (a `for` loop over the files takes several times as long; only `blockchain/test/*price.test.js`
      and `*memory.test.js`, which measure time or memory and fail falsely under load, run
      after the rest with `--test-concurrency=1` and nothing beside them), and the matching `test/real/` file when you touch
      relay, cloud or helper code. A failing test in a slow file reruns alone with

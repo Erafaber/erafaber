@@ -50,12 +50,16 @@ test('why an order is refused: the block says that it was, and the same call on 
   assert.deepEqual(block.receipts.map((r) => [r.ending === 0, 'text' in r]), said.map((t) => [t === null, false]));
   // a node's own view is no way: it answers entries that only read
   assert.equal((await B.a.view(me, 'order', cases[0][0][1], B.pub(0))).reason, 113);
+  // but it answers what a land's units need and wait for (README.md, "Needs and timers"), without an order or a price, now and at a later tick; the keys say the same through lands.js
+  const now = B.reader.own(0, 'turn').t, needs = async (x) => JSON.parse((await B.a.view('chain.world', 'needs', JSON.stringify(x))).result);
+  assert.deepEqual([await needs({ plot: 0 }), await needs({ plot: 0, t: now + 300 })], [B.reader.needs(0), B.reader.needs(0, now + 300)]);
+  assert.deepEqual([(await needs({ plot: 0 })).t, Object.keys((await needs({ plot: 0 })).units).sort()], [now, us.slice().sort()]);
 });
 
 test('a vote changes the lands\' text while they work: from its block every land runs the new one and goes on from its state', { timeout: 60000 }, async () => {
   const { texts, given } = landsInput(), some = [0, 8, 13, 24], setup = { ...given.setup, owners: given.setup.owners.map((o, p) => (some.includes(p) ? o : '')) };
   // the settlers gather twice as fast
-  const line = '  u.work = fadd(u.work, H.inc[low(w, u)]);\n', NEXT = texts.land.replace(line, () => line + line);
+  const line = '  u.work = fadd(u.work, H.inc[u.low]);\n', NEXT = texts.land.replace(line, () => line + line);
   assert.notEqual(NEXT, texts.land);
   const B = await landsBench(ed25519, { texts, input: setup, people: 5 }), box = new Lands(texts), P = chainParams(B.genesis);
   assert.deepEqual([P.programFuel, P.groupFuel, P.orderFuel + RULES.fuel], [500000, 1500000, CHAIN.blockFuel], 'the budgets are the chain\'s own');
