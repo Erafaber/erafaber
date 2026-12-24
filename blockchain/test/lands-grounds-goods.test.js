@@ -1,7 +1,8 @@
 // The goods of lands that gather everywhere (blockchain/CONTRACT.md row 9e): from their own nodes, from other lands', in the crater and in the wild whoever keeps
 // it, while some raid and strike each other, messages are refused, lost or late and lands stand still. After the messages of every block and after its
 // turns: what nodes gave is in stocks, hands, heaps or granted and not taken, but for what the death drop destroys; no node is below nothing or above its
-// most, or grown before its time; nobody holds more than a load; no unit was granted more than it worked for, or twice for the same work.
+// most, or grown before its time; nobody holds more than a load; no unit was granted more than it worked for, or twice for the same work. So too where all
+// go to the same two nodes of each plot (row 9e2): units of several lands share them, the keeper's own among them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { situation, setupOf } from '../game/situations.mjs';
@@ -11,14 +12,14 @@ import { TEXTS, bagOf, destroyed, dice, goodsOf, less, plus, withFault } from '.
 import { heldBy, nodesOf, NodeCount } from './lands-grounds.js';
 
 const J = JSON.stringify;
-/** fate: [refused, lost, late] of ten messages; blocks: how many; some: the plots held (all). -> {bad: the first thing wrong, seen, g} */
-function gathering(seed, { texts = TEXTS, fate = [0, 0, 0], blocks = 90, some = null } = {}) {
+/** fate: [refused, lost, late] of ten messages; blocks: how many; some: the plots held (all); rivals: all go to two nodes of each plot. -> {bad: the first thing wrong, seen, g} */
+function gathering(seed, { texts = TEXTS, fate = [0, 0, 0], blocks = 90, some = null, rivals = false } = {}) {
   const roll = dice(seed), s = situation('busy'), g = new Lands(texts), all = setupOf(s.world, s.owners, 1, undefined, { work: true });
   // food and wood grow again within the test, and every node holds little
   const num = { ...all.num, nt: Object.fromEntries(Object.entries(all.num.nt).map(([k, n]) => [k, n.rg > 0 ? { ...n, rg: 151 } : n])) };
   const input = { ...(some ? heldBy(all, some) : all), num };
   assert.equal(g.setup(input, { ticks: 10 }).ending, 0);
-  const plots = [...g.owners.keys()], asleep = new Map(), seen = { refused: 0, lost: 0, late: 0, applied: 0, dead: 0, slept: 0, granted: 0, wild: 0, grown: 0, orders: 0 };
+  const plots = [...g.owners.keys()], asleep = new Map(), seen = { refused: 0, lost: 0, late: 0, applied: 0, dead: 0, slept: 0, granted: 0, wild: 0, grown: 0, orders: 0, shared: 0, own: 0 };
   for (const p of plots) {
     g.put(p, 'stock', { goods: { iron_tools: 1 }, room: 5000 });
     g.put(p, 'units', g.own(p, 'units').map((u) => ({ ...u, needs: u.needs.map(() => toD(100)), weapon: roll(3) ? 0 : 1, carry: {} })));
@@ -53,7 +54,7 @@ function gathering(seed, { texts = TEXTS, fate = [0, 0, 0], blocks = 90, some = 
       for (const u of g.own(p, 'units')) if ((u.order.type === 'idle' && roll(2)) || roll(40) === 0) {
         const q = near(p), foes = q !== p && g.owners.has(q) ? g.own(q, 'units') : [], n = roll(12);
         const list = Object.entries(g.kept(q) || {}).filter(([, x]) => x.kind !== 'pond');
-        const order = n === 0 && foes.length ? { type: 'raid', plotId: q } : n === 1 && foes.length ? { type: 'attack', target: { kind: 'unit', id: foes[roll(foes.length)].id, plotId: q } } : n === 2 || !list.length ? { type: 'home' } : { type: 'gather', nodeId: list[roll(list.length)][0], plotId: q };
+        const order = n === 0 && foes.length ? { type: 'raid', plotId: q } : n === 1 && foes.length ? { type: 'attack', target: { kind: 'unit', id: foes[roll(foes.length)].id, plotId: q } } : n === 2 || !list.length ? { type: 'home' } : { type: 'gather', nodeId: list[roll(rivals ? Math.min(2, list.length) : list.length)][0], plotId: q };
         if (g.call(g.name(p), 'order', { units: [u.id], order }, g.owners.get(p)).ending === 0) seen.orders++; // one refused (a truce) is as good as none
       }
     }
@@ -61,6 +62,10 @@ function gathering(seed, { texts = TEXTS, fate = [0, 0, 0], blocks = 90, some = 
     if (bad) return { bad, seen, g };
     bad = step(() => { for (const p of plots) { if ((asleep.get(p) || 0) > b) { seen.slept++; continue; } const r = g.turn(p); assert.equal(r.ending, 0, r.text + ' ' + r.line); } });
     if (bad) return { bad, seen, g };
+    // nodes where several lands say what they dug, a keeper among them
+    const by = new Map();
+    for (const p of plots) for (const id of Object.keys((g.own(p, 'digs') || { by: {} }).by)) by.set(id, [...(by.get(id) || []), p]);
+    for (const [id, l] of by) if (l.length > 1) { seen.shared++; if (l.some((p) => g.own(p, 'nodes')[id])) seen.own++; }
     // what is granted to a unit answers the one ask it has out: once, and no more than it said it dug
     for (let p = 0; p < num.world.plots; p++) for (const q of plots) for (const o of (g.owners.has(p) ? g.own(p, 'owed/' + q) : g.read(`${WILD}/${p}/owed/${q}`)) || []) {
       const k = [p, q, ...o.slice(0, 2)].join(' '), ask = asks.get(o[1]);
@@ -90,8 +95,22 @@ test('90 to 130 blocks of gathering, raiding and striking: what every node gave 
   assert.ok(all.dead > 15 && all.wild > 60 && all.granted > 300, J(all));
 });
 
-test('the count sees a fault: a node that gives without losing, goods taken from a node and granted to nobody', { timeout: 60000 }, () => {
-  const sees = (texts) => { const { bad } = gathering(1, { texts, blocks: 60 }); assert.ok(bad, 'nothing seen'); return bad; };
+test('the same with rivals everywhere, all of a neighbourhood at two nodes of each plot: no share is made or lost, whatever becomes of the messages', { timeout: 100000 }, (t) => {
+  const all = {};
+  for (const [seed, fate, some] of [[5, [0, 0, 0], null], [6, [2, 2, 3], null], [7, [3, 3, 0], null]]) {
+    const { bad, seen } = gathering(seed, { fate, some, rivals: true });
+    t.diagnostic(`seed ${seed}: ${J(seen)}`);
+    assert.equal(bad, null, 'seed ' + seed);
+    assert.ok(seen.shared > 50 && seen.own > 10 && seen.granted > 20 && seen.slept > 10, J(seen));
+    plus(all, seen);
+  }
+  assert.ok(all.refused > 5 && all.lost > 5 && all.late > 5, J(all));
+});
+
+test('the count sees a fault: a node that gives without losing, goods taken from a node and granted to nobody, what a unit of the keeper dug among rivals left in the node', { timeout: 60000 }, () => {
+  const sees = (texts, more = {}) => { const { bad } = gathering(1, { texts, blocks: 60, ...more }); assert.ok(bad, 'nothing seen'); return bad; };
   assert.match(sees(withFault('  write(its, taken);\n', '', 'wild')), /more/);
   assert.match(sees(withFault('  write(ours, r.owed);\n', '', 'wild')), /more/);
+  // among rivals the keeper's own unit has what it dug a block later (lands-grounds-rivals.test.js: a share given twice)
+  assert.match(sees(withFault('    n.amount = n.amount - got;\n', ''), { rivals: true }), /more/);
 });

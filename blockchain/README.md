@@ -134,7 +134,7 @@ family only: Firefox left the chain's tests and measurements.
 
 The study of a World organized by programs (`study/programs/`; the maintainer's decisions, `study/programs/DECISIONS.md`,
 2026-12-22) replaced the region of one land by the program and the group of programs joined by live links
-(`CONTRACT.md`, "The World in groups of programs"; its rows 9a to 9e). Row 9a is built: **chain version 5** runs programs of
+(`CONTRACT.md`, "The World in groups of programs"; its rows 9a to 9e2). Row 9a is built: **chain version 5** runs programs of
 **Era version 5** only. Each program writes only keys under its own full name, sees every other program's as the last block
 left them, and changes another only by a message, which the chain stamps with its sender, keeps in the state and has the
 receiver's inbox apply in the next block; the sender pays, a bad message loses only itself, and a block's work on messages
@@ -154,7 +154,7 @@ Lands fight and raid by message (row 9d): each computes its own units, wherever 
 Half of a block's fuel for messages goes first to the rules of all and their copies, the other half at least to all other programs (row 9d3), so the messages of programs that keep themselves busy hold no blow back
 (`src/declare.js`, `src/messages.js`; `NOTES.md`, "Blockchain: an inbox that says who may write to it" and "Blockchain: a part of the fuel for messages for the rules of all").
 When a block cannot hold all the orders that wait, its author takes the first of every participant before the second of any (row 9d4; `src/node.js`, "THE TURNS"), so the orders of one owner hold nobody else back; those of many keys still can (`CONTRACT.md`, Open, "Delivery 6").
-Units gather from another land's nodes and on the ground of nobody too (row 9e): a node has one keeper, its land or the rule `chain.wild`, and what was dug is asked for by message (`game/README.md`, "The ground of nobody, and another's"). The game does not use any of it yet (row 12). **What row 12 must replace**: `chain.world` is written by the tests' setup,
+Units gather from another land's nodes and on the ground of nobody too (row 9e): a node has one keeper, its land or the rule `chain.wild`, and what was dug is asked for by message (`game/README.md`, "The ground of nobody, and another's"). Units of several lands at one node share it about as in the game, whatever their names (row 9e2; the same file, "Rivals at one node"). The game does not use any of it yet (row 12). **What row 12 must replace**: `chain.world` is written by the tests' setup,
 whose word is taken; on the World's chain the ground must come from a program and a land from a claim.
 
 ## The box (`src/`)
@@ -354,6 +354,9 @@ another order refused), `mail-turns.test.js` (nobody waits past the bound, whate
 
 The proof of orders in turns (delivery `chain-order-turns`, chain version 8): `order-turns.test.js` (two lands in a fight beside orders that fill the blocks, of one key, of four, every other block, with others held back by a budget; queues drawn from a seed, every block compared with the rule said again, no order lost, doubled or out of
 its signer's order; how often a block is built twice; three nodes, a replay, a late node and a storage that fails) and the last two tests of `lands-inbox.test.js` (192 programs of one owner that write to themselves, on version 8 and, as it was, on version 7).
+
+The proof of rivals at one node (delivery `chain-rivals`, chain version 8), on the matches of `lands-rivals.js`: `lands-grounds-rivals.test.js` (what each side has of a node beside the game's, at nobody's node, another land's and a keeper's own, both names both ways), `lands-rivals-many.test.js` (2 to 12 settlers a side at a node that holds less than they dig in a block, and groves), `lands-rivals-draw.test.js` (the draw), `lands-rivals-names.test.js` (40 nodes by name), `lands-rivals-bush.test.js` (bushes over 900 blocks), `lands-rivals-attacks.test.js` (a unit ordered anew every block, a land that
+stops its turns, 23 lands at one vein, allies that camp at an owner's nodes), and tests added to `lands-grounds-goods.test.js` (every good counted with rivals everywhere and messages refused, lost and late), `lands-grounds-budget.test.js` (fuel) and `lands-grounds-chain.test.js` (24 lands two by two on three nodes, and a late node from a snapshot).
 
 The proof of improving what exists (delivery `chain-upgrades`) is `test/upgrade.test.js`: the recorded scenario of
 `upgrade-scenario.js` on three nodes of a chain with $FABER and a second seed (`chain.board`), the invariant after every

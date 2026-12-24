@@ -349,10 +349,12 @@ fn stands(W, name, p, q) {
   return false;
 }
 
-// WHOM A LAND SEES: the units of others on its ground or near the posts it guards abroad, and the heaps of others. x {plot, posts: the points it guards, [x, z]: those near its edge
+// WHOM A LAND SEES: the units of others on its ground or near the posts it guards abroad, and the heaps of others. x {plot, posts: the points it guards, [x, z], and where its units dig in the wild, [x, z, 0], for who is beside them: of the first those near its edge
 // or beyond count, by the squares of the World, half a ground wide (z * 16 + x), they lie in}. A land says in `out` in which squares its units
 // off its ground are: one small key of each tells whether the rest of it matters. The units of 4 lands are looked at and 24 given, and 60 squares, the lands
-// taken from two further on each block, so that nobody stays unseen by coming with many. calm: nobody is within two squares of the ground, no heap lies about
+// taken from two further on each block, so that nobody stays unseen by coming with many. calm: nobody is within two squares of the ground, no heap lies about.
+// nodes: {id: its keeper's plot} of the nodes this land's units dig or dug at; shared, known: `shares`;
+// claims: what others dug at the nodes of the same keepers
 view fn look(x) {
   let war = read(key("war"));
   let W = war.world;
@@ -367,6 +369,7 @@ view fn look(x) {
   let places = [];
   let r = war.aggro;
   for q in x.posts {
+    if len(q) > 2 { for a in [-30000, 30000] { for b in [-30000, 30000] { near[join([(q[1] + oz + a) / half * 16 + (q[0] + ox + b) / half], "")] = true; } } continue; }
     let square = (q[1] + oz) / half * 16 + (q[0] + ox) / half;
     let old = onGround(W, q[0] - r, q[1] - r) and onGround(W, q[0] + r, q[1] + r);
     for o2 in places { if o2 == square { old = true; } }
@@ -382,7 +385,11 @@ view fn look(x) {
       lands[join([plotNear(W, x.plot, ax2, az2)], "")] = true;
     }
   }
-  let out = {calm: true, foes: [], heaps: []};
+  let out = {calm: true, claims: {}, foes: [], heaps: [], known: {}, shared: {}};
+  let nodes = get(x, "nodes", {});
+  let claims = {};
+  let at = [];
+  if len(nodes) > 0 { at = list(W.plots, false); for n, q0 in nodes { at[q0] = true; } }
   let looked = 0;
   let count = 0;
   let all = read(key("holders"));
@@ -394,6 +401,25 @@ view fn look(x) {
       let k = join([landOf(all[p2]), "/out"], "");
       if exists(k) {
         let o = read(k);
+        if len(at) > 0 {
+          let meet = false;
+          for q1 in get(o, "dug", []) { if at[q1] { meet = true; } }
+          if meet {
+            let digs = read(join([landOf(all[p2]), "/digs"], ""));
+            if height() - digs.at <= 20 {
+              for id, cs in digs.by {
+                let some = get(out.claims, id, 0);
+                for c in cs { some = some + c[1]; }
+                out.claims[id] = some;
+                if has(nodes, id) {
+                  if not has(claims, id) { claims[id] = []; }
+                  let to = claims[id];
+                  for c1 in cs { push(to, [p2, c1[0], c1[1], c1[2], c1[3]]); }
+                }
+              }
+            }
+          }
+        }
         count = count + len(o.units);
         if count > 60 { out.calm = false; } else {
           for s in o.units {
@@ -403,12 +429,14 @@ view fn look(x) {
               out.calm = false;
               if ax >= gx and ax <= gx + 1 and az >= gz and az <= gz + 1 { come = true; }
             }
-            if not come and len(places) > 0 { come = has(near, join([s], "")); }
+            if not come and len(near) > 0 { come = has(near, join([s], "")); }
           }
         }
-        let e = apart(W, p2, x.plot);
-        if len(o.heaps) > 0 { out.calm = false; }
-        for h in o.heaps { if len(out.heaps) < 24 { push(out.heaps, {id: h[0], plot: p2, x: h[1] + e[0], z: h[2] + e[1]}); } }
+        if len(o.heaps) > 0 {
+          out.calm = false;
+          let e = apart(W, p2, x.plot);
+          for h in o.heaps { if len(out.heaps) < 24 { push(out.heaps, {id: h[0], plot: p2, x: h[1] + e[0], z: h[2] + e[1]}); } }
+        }
       }
       let seen = join([landOf(all[p2]), "/seen"], "");
       if come and looked < 4 and exists(seen) {
@@ -428,11 +456,156 @@ view fn look(x) {
       }
     }
   }
+  if len(claims) > 0 { shares(x.plot, all, nodes, claims, out); }
   return out;
 }
 
+// A NODE WHERE UNITS OF SEVERAL LANDS DIG. What a unit dug and does not hold yet is its CLAIM: its land says it in `digs`, {at: the block it was said in, by: {node: [[unit, how many, the block it was asked
+// for in or 0, how many of them in the last turn], ...]}}, and in `out`, as dug, whose nodes they are. Every land there reads the same claims and the same node, as the last block left them, and so reckons
+// the same: what is left is what the node holds less all claims. When two dug the same item in one block, claims are more than the node holds: what is too much goes from those not asked for, of the last turn
+// first, one item each in an order drawn for this node and block (`draw`), never by name. A claim asked for ends when its keeper has granted it; one of a land that says nothing for 20 blocks counts no more.
+// claims {node: [[plot, unit, how many, asked, new], ...]} of the others. Into out: shared {node: {this land's unit: how many it loses}}, known {node: it, with what is left}, and there too, so that
+// the land need not read them again, the others of `nodes` that these keepers have
+fn shares(plot, who, nodes, claims, out) {
+  let h = height();
+  let kept = {};
+  let mine = {};
+  let k = join([landOf(who[plot]), "/digs"], "");
+  if exists(k) { mine = read(k).by; }
+  for id0, any in claims { kept[keeper(who[nodes[id0]], nodes[id0])] = {}; }
+  for id, q in nodes {
+    let all = get(claims, id, []);
+    let rivals = len(all) > 0;
+    let at = keeper(who[q], q);
+    if not has(kept, at) or (q == plot and not rivals) { continue; }
+    for m in get(mine, id, []) { push(all, [plot, m[0], m[1], m[2], m[3]]); }
+    if not has(kept[at], "nodes") { kept[at] = {nodes: orNone(join([at, "nodes"], "")), taken: orNone(join([at, "taken"], ""))}; }
+    let n = get(kept[at].nodes, id, {});
+    if not has(n, "kind") { continue; }
+    let left = holds(n, get(kept[at].taken, id, []), h);
+    for c in all {
+      if c[3] > 0 { if h - c[3] > 21 or granted(kept, at, c) { c[2] = 0; } }
+      left = left - c[2];
+    }
+    let cut = {};
+    if left < 0 and rivals {
+      let turns = [];
+      let from = -1;
+      let j = 0;
+      for i in range(0, len(all)) {
+        let c1 = all[i];
+        if c1[0] == from { j = j + 1; } else { from = c1[0]; j = 0; }
+        if c1[2] > 0 and c1[3] == 0 { push(turns, draw(h, n.n, c1[0] * 12 + j) * 1000 + i); }
+      }
+      turns = sort(turns);
+      for new in [true, false] {
+        let some = true;
+        while left < 0 and some {
+          some = false;
+          for t in turns {
+            let c2 = all[t % 1000];
+            if left < 0 and c2[2] > 0 and (c2[4] > 0 or not new) {
+              c2[2] = c2[2] - 1;
+              c2[4] = c2[4] - 1;
+              left = left + 1;
+              some = true;
+              if c2[0] == plot { cut[c2[1]] = get(cut, c2[1], 0) + 1; }
+            }
+          }
+        }
+      }
+    }
+    n.amount = max(0, left);
+    out.known[id] = n;
+    if rivals { out.shared[id] = cut; }
+  }
+}
+// BESIDE WHICH NODES IS A SETTLER OF ANOTHER LAND, sent there and three units off at most, as the last block shows it? Who is further cannot strike there within a block, and an order runs a block after it is given. Such a one may
+// dig the same items in this block, so what is dug there is told as a claim before it is asked for or taken: else who asks first, or whose own node it is, would have it all.
+// x {most: the fuel after which it looks at no other land, nodes: [[the node, its keeper's plot, x, z in the frame of who asks], ...], plot: who asks, world: the numbers' `world`, which it has} -> {node: true}. It uses 20,000 more at most (lands-grounds-budget.test.js)
+view fn beside(x) {
+  let W = x.world;
+  let all = read(key("holders"));
+  let half = W.plot / 2;
+  let r = 30000;
+  let ox = x.plot % W.grid * W.step;
+  let oz = x.plot / W.grid * W.step;
+  // the nodes by the squares round them, one, two or four each, and a row past the World's last
+  let at = list(300, -1);
+  let round = [];
+  let owns = list(W.plots, false);
+  for n in x.nodes {
+    owns[n[1]] = true;
+    for a in [-r, r] { for b in [-r, r] {
+      let sq = (n[3] + oz + a) / half * 16 + (n[2] + ox + b) / half;
+      if at[sq] < 0 { at[sq] = len(round); push(round, [n]); } else { let l = round[at[sq]]; if l[len(l) - 1][0] != n[0] { push(l, n); } }
+    } }
+  }
+  let out = {};
+  let f = fuel();
+  for p in range(0, W.plots) {
+    if all[p] == "" or p == x.plot { continue; }
+    // too many about to look at each: as if one were at every node
+    if f - fuel() > x.most { for n3 in x.nodes { out[n3[0]] = true; } return out; }
+    let come = owns[p];
+    if not come {
+      let k = join(["chain.land.", all[p], "/out"], "");
+      if exists(k) { for s in read(k).units { if at[s] >= 0 { come = true; break; } } }
+    }
+    if not come { continue; }
+    let its = landOf(all[p]);
+    if not exists(join([its, "/seen"], "")) { continue; }
+    let d = apart(W, p, x.plot);
+    let near = {};
+    for u in read(join([its, "/seen"], "")) {
+      let ux = u.x + d[0];
+      let uz = u.z + d[1];
+      let by = at[(uz + oz) / half * 16 + (ux + ox) / half];
+      if u.kind == "settler" and by >= 0 {
+        for n2 in round[by] {
+          let dx = ux - n2[2];
+          let dz = uz - n2[3];
+          if dx * dx + dz * dz <= r * r { if not has(near, u.id) { near[u.id] = {}; } near[u.id][n2[0]] = true; }
+        }
+      }
+    }
+    if len(near) == 0 { continue; }
+    let given = orNone(join([its, "/given"], ""));
+    for v in read(join([its, "/units"], "")) {
+      if has(near, v.id) {
+        let o = v.order;
+        for g in get(given, v.id, []) { o = g.order; }
+        let to = get(o, "node", "");
+        if has(near[v.id], to) { out[to] = true; }
+      }
+    }
+  }
+  return out;
+}
+fn orNone(k) { if exists(k) { return read(k); } return {}; }
+// how many a node has, by its keeper's `nodes` and `taken`, grown again or not
+fn holds(n, l, h) {
+  if len(l) > 0 { if l[0] == 0 and l[1] > 0 and h >= l[2] { return n.max; } return l[0]; }
+  if n.amount == 0 and n.regrow > 0 and h >= get(n, "by", 1099511627776) { return n.max; }
+  return n.amount;
+}
+// has the keeper granted what claim c asked for? Then the node holds it no more
+fn granted(kept, at, c) {
+  let k = join([at, "owed/", c[0]], "");
+  if not has(kept, k) { if exists(k) { kept[k] = read(k); } else { kept[k] = []; } }
+  for o in kept[k] { if o[1] == c[1] and o[0] > c[3] { return true; } }
+  return false;
+}
+// a number for `who` that nobody chooses: it goes by the block and the node's number (squares, for a line would favour one of two for ever)
+fn draw(h, node, who) {
+  let M = 94906249;
+  let v = (h * 7919 + node * 104729 + (who + 1) * 15485863) % M;
+  for i in range(0, 3) { v = (v * v + (who + 1) * 7919 + h) % M; }
+  return v;
+}
+
 // THE NODES LIKE ONE THAT RAN OUT, near it, with goods left, that others keep (sim/units.js _nearestNode): of the same ground, or in the wild of any keeper. x {dug: what the
-// land's units dug of others' nodes and did not get yet, by node, from: the node's place, keeper: its plot, kind, own: is it on its plot's own ground?, plot} -> [[id, x, z, number, plot], ...]
+// land's units dug of others' nodes and did not get yet, by node, claims: what others did, from: the node's place, keeper: its plot, kind, own: is it on its plot's own ground?, plot} -> [[id, x, z, number, plot], ...]
 view fn like(x) {
   let war = read(key("war"));
   let W = war.world;
@@ -461,7 +634,7 @@ view fn like(x) {
             if a > 0 {
               let dx = e.x + d[0] - x.from[0];
               let dz = e.z + d[1] - x.from[1];
-              if a > get(x.dug, k, 0) and dx * dx + dz * dz <= r * r { push(out, [k, e.x + d[0], e.z + d[1], e.n, p]); }
+              if a > get(x.dug, k, 0) + get(x.claims, k, 0) and dx * dx + dz * dz <= r * r { push(out, [k, e.x + d[0], e.z + d[1], e.n, p]); }
             }
           }
         }
@@ -764,7 +937,9 @@ view fn heard(x) {
 }
 // WHAT A LAND SAYS NOW, to two lands a turn at most, beginning with the next: x {mail: {plot: [plot, what waits to be said, messages not answered]}, plot, sent: to how many it spoke already} -> [[plot, the program's full name ("" nobody),
 // what it says, what waits], ...]. Blows and raids go before what is asked of nodes, which has messages of its own. A land has five places a block for
-// messages: those that ask for what was dug take two of them, four at the very most, in turns (`mayAsk`), so that nobody is safe from blows because many gather on its ground
+// messages: those that ask for what was dug take two of them, four at the very most, in turns (`mayAsk`), so that nobody is safe from blows because many gather on its ground.
+// WHAT IT SAYS, effects: [what, whose id, by, with, times, the block it was done in, n]. What 0: a unit hit, 1: a part (its number n), 2: a station, each by unit `by` with that weapon; 3: stock seized, 4: a heap picked
+// from, for unit `by` with room for `with`; 7: a node of plot n, where unit `by` dug `with`. (5 and 6 a land says to itself: what a broken part or trap leaves to do.)
 view fn letters(x) {
   let who = read(key("holders"));
   let names = keys(x.mail);
@@ -850,7 +1025,7 @@ view fn grant(x) {
   let owed = [];
   for o in x.owed { if o[0] > got { push(owed, o); } }
   let mat = read(key("mat"));
-  let out = {goods: get(x, "goods", {}), loot: get(x, "loot", {}), nodes: {}, owed: owed, some: false, taken: {}};
+  let out = {goods: get(x, "goods", {}), loot: get(x, "loot", {}), owed: owed, some: false, taken: {}};
   let dig = read(key("dig"));
   for a in x.asks {
     let bag = {goods: {}};
@@ -863,12 +1038,10 @@ view fn grant(x) {
       let D = dig[n.kind];
       if took <= 0 or D[0] == "" { continue; }
       n.amount = n.amount - took;
-      if n.amount == 0 { n.regrow = max(1, x.t + D[1]); n.by = height() + D[2]; }
+      if n.amount == 0 { n.regrow = max(1, x.t + D[1]); n.by = height() + D[2]; out.taken[a[1]] = [0, n.regrow, n.by]; } else { out.taken[a[1]] = [n.amount]; }
       let dug = {};
       dug[D[0]] = took;
       push(owed, [height(), a[2], dug, n.x, n.z]);
-      out.nodes[a[1]] = n;
-      if n.amount > 0 { out.taken[a[1]] = [n.amount]; } else { out.taken[a[1]] = [0, n.regrow, n.by]; }
       out.some = true;
       continue;
     }

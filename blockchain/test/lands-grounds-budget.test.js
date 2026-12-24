@@ -1,14 +1,16 @@
 // What gathering beyond one's land may use (blockchain/CONTRACT.md row 9e): an ask at a keeper with the most nodes there may be fits in the fuel of a message, at a land and
 // at chain.wild; no piece of the turn of a land whose units are all abroad passes what land.era counts for it, though four keepers of 61 nodes are looked through;
-// and 24 lands of 12 settlers all abroad go on, each turn within what it may use.
+// and 24 lands of 12 settlers all abroad go on, each turn within what it may use. So too with rivals (row 9e2): an ask of the block in which another land's emptied the node
+// gets nothing, and its message ends; the look for rivals beside the nodes (chain.world, `beside`) stops at the fuel it was given; and the 24 lands go on two by two at one node.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { canon } from '../src/canon.js';
 import { toD } from '../game/numbers.mjs';
 import { withPieces } from '../game/lands-core.js';
-import { Lands, LAND_INBOX, WILD, WILD_INBOX, TURN_FUEL } from '../game/lands.js';
+import { Lands, LAND_INBOX, WILD, WILD_INBOX, WORLD, TURN_FUEL } from '../game/lands.js';
 import { TEXTS, besieged, sent, tell } from './lands-war.js';
 import { abroadInput, aroundOf } from './lands-grounds.js';
+import { pairedInput } from './lands-rivals.js';
 
 const J = JSON.stringify, A = 7, V = 6, MOST = 61; // no region of the game has more than 50 nodes
 /** n nodes of one kind round (x, z), numbered from `first`; those before `full` empty. */
@@ -54,6 +56,66 @@ test('any message finds up to eight asks of four lands waiting at the keeper wit
   assert.ok(most[0] <= LAND_INBOX.fuel, J(most));
 });
 
+test('asks for nodes that other lands\' asks emptied in the same block: they get nothing, what the others were granted stays theirs, and the message ends whatever waits to be taken', { timeout: 60000 }, (t) => {
+  const others = [1, 5, 8, 11], { g } = besieged({ n: 12, V, some: [V, A, ...others], weapon: 0, at: () => null }), ids = (p) => g.own(p, 'units').map((u) => u.id), by = ids(A), times = (k, f) => Array.from({ length: k }, (_, i) => f(i));
+  const wild = (value) => g.call(WILD, WILD_INBOX.entry, null, null, WILD_INBOX.fuel, { block: g.height, carry: [], from: g.name(A), fuel: WILD_INBOX.fuel, number: 1, payer: g.owners.get(A), value: canon(value) });
+  const most = { land: [0], wild: [0] };
+  let tried = 0;
+  // the keeper's nodes, all changed since its turn or none; what waits to be taken by the asker and by the others; the asks, those for emptied nodes, by how many lands
+  for (const nodes of [14, 32, 44, 50, MOST]) for (const changed of [0, nodes]) for (const mine of [0, 4, 8, 11]) for (const its of [0, 8]) for (const n of [1, 2, 4]) for (const [c, of] of [[1, 1], [n, 1], [n, 4]]) {
+    const H = g.height + 1, many = nodesAt(nodes, 1000, 234567, 345678), row = (p) => (i) => [i + 1, ids(p)[0], { crystal: 10, iron_ore: 3 }, 240000, 240000];
+    const taken = Object.fromEntries(Object.keys(many).slice(0, changed).map((id) => [id, [12]]));
+    for (let i = 0; i < c; i++) taken['n' + (1000 + 2 * i)] = [0, 1234567, 1234567];
+    const owed = (p) => (p === A ? times(mine, row(p)) : [...times(its, row(p)), ...times(4, (i) => { const x = many['n' + (1000 + 2 * i)]; return [H, ids(p)[i], { crystal: 5 }, x.x, x.z]; })]);
+    g.block();
+    for (const [k, v] of [['nodes', many], ['taken', taken], ...[A, ...others].map((p) => ['owed/' + p, owed(p)])]) { g.put(V, k, v); g.state.apply([[`${WILD}/12/${k}`, canon(v)]]); }
+    g.put(V, 'due', null);
+    const asks = (plot) => times(n, (i) => [7, 'n' + (1000 + 2 * i), by[i], 5, 1, H, plot]), say = J({ nodes, changed, mine, its, n, c, of });
+    for (const [who, r, rows] of [['land', tell(g, V, g.name(A), asks(V)), (p) => g.own(V, 'owed/' + p)], ['wild', wild(asks(12)), (p) => g.read(`${WILD}/12/owed/${p}`)]]) {
+      assert.equal(r.ending, 0, `${who} ${say}: ${r.text}`);
+      if (r.fuel > most[who][0]) most[who] = [r.fuel, say];
+      // of an emptied node there are the five it gave, all with who was granted them
+      const at = (p, i) => (rows(p) || []).filter((o) => o[0] === H && o[3] === many['n' + (1000 + 2 * i)].x && o[4] === many['n' + (1000 + 2 * i)].z).reduce((k, o) => k + (o[2].crystal || 0), 0);
+      for (let i = 0; i < c; i++) { assert.deepEqual([at(A, i), at(others[i % of], i)], [0, 5], say); }
+    }
+    tried += c;
+  }
+  t.diagnostic(J({ most, of: tried }));
+  assert.ok(Math.max(most.land[0], most.wild[0]) <= LAND_INBOX.fuel, J(most));
+});
+
+test('the look for rivals beside the nodes: with 22 lands of twelve there, whatever they are ordered to, it uses no more than it was given and 20,000, and then takes every node for shared; with one land near, the node it was sent to alone', { timeout: 60000 }, (t) => {
+  const others = Array.from({ length: 25 }, (_, p) => p).filter((p) => p !== V && p !== 12), { g } = besieged({ n: 12, V, some: [V, ...others], weapon: 0, at: () => null }), step = g.num.world.step, at = (p) => [(p % 5) * step, Math.floor(p / 5) * step], [fx, fz] = at(V);
+  const list = Object.entries(g.own(V, 'nodes')).filter(([, n]) => ['tree', 'rock', 'bush', 'reeds'].includes(n.kind)).slice(0, 12), used = {};
+  const ask = (most, k) => { const r = g.call(WORLD, 'beside', { most, nodes: list.slice(0, k).map(([id, n]) => [id, V, n.x, n.z]), plot: V, world: g.num.world }, 'anyone'); assert.equal(r.ending, 0, r.text); return r; };
+  const home = new Map(others.map((p) => [p, g.own(p, 'units')]));
+  const come = (lands) => {
+    for (const p of others) { const [x, z] = at(p); g.put(p, 'units', home.get(p).map((u, i) => { const n = list[i][1]; return lands.includes(p) ? { ...u, x: n.x + 13000 + fx - x, z: n.z + fz - z } : u; })); }
+    g.block();
+    for (const p of [V, ...others]) assert.equal(g.turn(p).ending, 0);
+    g.block();
+  };
+  const order = (lands, node) => { for (const p of lands) sent(g, p, g.own(p, 'units').map((u) => u.id), { type: 'gather', nodeId: list[node][0], plotId: V }); };
+  // the whole look, the others at home and one land there: nothing without an order, and then the node it was sent to
+  come([A]);
+  assert.deepEqual(ask(60000, 12).result, {});
+  order([A], 3);
+  g.block();
+  assert.deepEqual(ask(60000, 12).result, { [list[3][0]]: true });
+  come(others);
+  for (const say of ['one ordered', 'all at one node']) {
+    for (const most of [20000, 60000]) for (const k of [1, 4, 12]) {
+      const r = ask(most, k);
+      used[`${say}, ${most}, ${k}`] = r.fuel;
+      assert.ok(r.fuel <= most + 20000, `${say}: ${r.fuel} of ${most}`);
+      assert.equal(Object.keys(r.result).length, k, 'not all looked at: every node counts as shared');
+    }
+    order(others, 0);
+    g.block();
+  }
+  t.diagnostic(J(used));
+});
+
 test('no piece of a turn passes what is counted for it with all 12 units abroad, their nodes run out and four keepers of 61 nodes looked through', { timeout: 60000 }, (t) => {
   const { g } = besieged({ n: 12, V, some: [V, A, 8, 13], weapon: 0, texts: { ...TEXTS, land: withPieces(TEXTS.land, 'max') }, at: () => null }), W = g.num.world, most = {};
   // the corner of the wild where the grounds of 7, 8, 12 (nobody's) and 13 meet, in land 7's frame and in theirs
@@ -83,10 +145,10 @@ test('no piece of a turn passes what is counted for it with all 12 units abroad,
   assert.ok(asked > 6 && most.war > 0);
 });
 
-test('24 lands of 12 settlers, all at other keepers\' nodes for 45 blocks: every turn ends within what it may use and does a tick at least', { timeout: 60000 }, (t) => {
-  const { setup, orders } = abroadInput(12, { at: aroundOf }), g = new Lands(TEXTS), fuel = [], ticks = [], mail = new Map();
+for (const [say, input, whole] of [['', () => abroadInput(12, { at: aroundOf }), 0.85], [', two lands at each', () => pairedInput(12), 0.92]]) test(`24 lands of 12 settlers, all at other keepers' nodes${say} for 45 blocks: every turn ends within what it may use and does a tick at least`, { timeout: 60000 }, (t) => {
+  const { setup, orders, rivals = 0 } = input(), g = new Lands(TEXTS), fuel = [], ticks = [], mail = new Map();
   assert.equal(g.setup(setup, { ticks: 10 }).ending, 0);
-  assert.ok(orders.length >= 280, 'units at work abroad: ' + orders.length);
+  assert.ok(orders.length >= 280 && (!say || rivals >= 240), 'units at work abroad: ' + orders.length);
   for (const o of orders) sent(g, o.plot, o.units, o.order);
   for (let b = 0; b < 45; b++) {
     const r = g.tick();
@@ -97,6 +159,6 @@ test('24 lands of 12 settlers, all at other keepers\' nodes for 45 blocks: every
   fuel.sort((a, b) => a - b);
   t.diagnostic(J({ median: fuel[fuel.length >> 1], worst: fuel.at(-1), whole: ticks.filter((x) => x === 10).length, turns: ticks.length, fewest: Math.min(...ticks), asks: [...mail.values()].flat().length, dearest: Math.max(...[...mail.values()].flat()) }));
   assert.ok(fuel.at(-1) <= TURN_FUEL && Math.min(...ticks) >= 1);
-  assert.ok(ticks.filter((x) => x === 10).length > 0.85 * ticks.length, 'nearly all do their ten ticks');
+  assert.ok(ticks.filter((x) => x === 10).length > whole * ticks.length, 'nearly all do their ten ticks');
   for (const p of g.owners.keys()) assert.ok(g.own(p, 'turn').t >= setup.tick + 400, `land ${p} at tick ${g.own(p, 'turn').t}`);
 });

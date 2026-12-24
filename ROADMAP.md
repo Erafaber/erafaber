@@ -55,10 +55,10 @@ the World as it is:
   (the test World of 24 lands, every node running every program, Chrome and its family only); then
   the WebAssembly engine, a certain step. On 2026-12-22 the maintainer decided that the World is
   computed by programs and their groups, not by regions of one land (`docs/DESIGN.md`, "The World in
-  groups of programs"). It adds rows 9a to 9e: programs that meet by reading and by message (done), live
+  groups of programs"). It adds rows 9a to 9e2: programs that meet by reading and by message (done), live
   links and groups (done), a copy of a rule for each player (row 9b2, done), a land as a program (done),
   lands that fight and raid by message (done; many keys can still delay a fight: `BACKLOG.md`), an inbox that says who
-  may write to it (row 9d2, done), a part of the fuel for messages for the rules of all (row 9d3, done), orders in turns when a block cannot hold them (row 9d4, done), another's ground and the ground of nobody (row 9e, done), in this order and before the needs. The game has not moved.
+  may write to it (row 9d2, done), a part of the fuel for messages for the rules of all (row 9d3, done), orders in turns when a block cannot hold them (row 9d4, done), another's ground and the ground of nobody (row 9e, done), rivals at one node (row 9e2, done), in this order and before the needs. The game has not moved.
 - **3h. Knowledge and the interface.** The right to make a thing: teaching, studying a specimen,
   reinventing. Interface programs, apart from the player's key.
 
@@ -76,7 +76,7 @@ Earth at its real size. Each step ends playable:
   data are not.
 - **4b. A planet in one tab.** Real coordinates, the coarse real data, an endless map of
   invisible regions (places of the map: since 2026-12-22 what is computed and saved apart is a group of
-  programs, rows 9a to 9e of `blockchain/CONTRACT.md`), the ground
+  programs, rows 9a to 9e2 of `blockchain/CONTRACT.md`), the ground
   program answering a region's grid (row 22). The player chooses a habitable place and starts
   there. Playable alone.
 - **4c. Exploring.** The map starts hidden; settlers travel and reveal it; the explorer's AI

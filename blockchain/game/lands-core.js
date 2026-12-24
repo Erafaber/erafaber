@@ -19,8 +19,8 @@ export function withPieces(source, how) {
   put('      takeOrders(w);', '      let f2 = fuel(); takeOrders(w); w.m.orders = f2 - fuel();');
   put('  w.stop = f - most;', '  w.said = 0; w.m = {bear: 0, end: 0, load: 0, orders: 0, post: 0, search: 0, shot: 0, unit: 0, war: 0}; w.stop = f - most;');
   put('  let done = 0;', '  w.m.load = f - fuel() - w.m.bear - w.said;\n  let done = 0;');
-  put('  if had > 0 { suffer(w); }', '  let f5 = fuel(); if had > 0 { suffer(w); } w.m.bear = f5 - fuel();');
-  put('  for a in call("chain.world:letters", {', '  let f6 = fuel();\n  for a in call("chain.world:letters", {');
+  put('if had > 0 { suffer(w); }', 'let f5 = fuel(); if had > 0 { suffer(w); } w.m.bear = f5 - fuel();');
+  put('  for a in world("letters", {', '  let f6 = fuel();\n  for a in world("letters", {');
   put('    to.e = a[3];\n', `    to.e = a[3]; w.said = w.said + f6 - fuel(); ${more('post', 'f6 - fuel()')} f6 = fuel();\n`);
   put('  pace.did = pace.did + done;', '  let f3 = fuel(); pace.did = pace.did + done;');
   put('return {dead: w.dead, hits: w.hits, t: last.t + done, ticks: done};', 'w.m.end = f3 - fuel(); return {dead: w.dead, hits: w.hits, m: w.m, t: last.t + done, ticks: done};');

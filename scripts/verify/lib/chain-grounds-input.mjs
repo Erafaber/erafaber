@@ -1,24 +1,34 @@
 // What chain-grounds.mjs gives lib/chain-grounds-probe.mjs, in Node and in Chromium's workers: plain data, built in Node from the
 // real game (sim/, through blockchain/game/situations.mjs) and the programs' texts. No code of the game goes to a browser.
 //
-//   groundsInputs() -> {texts, wide, situations, crowd, vein, busy}
+//   groundsInputs() -> {texts, before, wide, situations, crowd, vein, busy, rivals, pairs, bushes}
 //   texts       {land, world, wild}: land.era, world.era and wild.era
+//   before      the same three as commit BEFORE has them, the one before delivery chain-rivals
 //   wide        {setup, orders: [{plot, units, order}]}: 24 lands of 3 settlers, all with iron tools and full needs, each beside a node of another keeper's
 //   situations  {name: {lands, setup, ticks, orders, truce, brought, stock}}: a made situation of row 9e played in the real game, the plots `lands`
 //               alone held in the setup. orders[tick]: [{plot, units, order}]; brought[unit]: [[goods, tick], ...], each load it put down;
 //               stock[plot]: the goods at the last tick; truce: {plot, from: tick} or null: whose participant stops, and when
 //   crowd       the setup of 24 lands of 3 settlers, every need full, iron tools in every stock
-//   vein        {setup, orders}: as `wide`, every settler at one vein of the crater that holds two items
+//   vein        {setup, orders}: as `wide`, every settler at one vein of the crater; every vein there holds two items for each of them
 //   busy        the setup of the situation `busy`, 24 lands, whose trees and bushes grow again after REGROW ticks
+//   rivals      {setup, matches: [{say, node, keeper, amount, good, sides: [{plot, at: the tick of its order, units, order, game: items it had}]}]}: settlers of two lands at
+//               one node (MATCHES, all in one World), played in the real game; bushes: the same for BUSHES, two bushes that grow again
+//   pairs       {setup, orders, pairs}: as `wide`, but two settlers of two lands at each node (`paired`)
 import fs from 'node:fs';
-import { groundSituation, situation, setupOf, eraOrder } from '../../../blockchain/game/situations.mjs';
+import { execFileSync } from 'node:child_process';
+import { NODES } from '../../../sim/rules.js';
+import { groundSituation, situation, setupOf, eraOrder, crowd as crowdOf } from '../../../blockchain/game/situations.mjs';
 import { regionOf } from '../../../blockchain/game/load.js';
 import { toD } from '../../../blockchain/game/numbers.mjs';
 import { crowdInput } from '../../../blockchain/test/lands-war.js';
 import { abroadInput } from '../../../blockchain/test/lands-grounds.js';
-import { TURN, TRUCE } from './chain-grounds-probe.mjs';
+import { pairedInput } from '../../../blockchain/test/lands-rivals.js';
+import { TURN, TRUCE, RIVALS, BUSHES as LONG } from './chain-grounds-probe.mjs';
 
+/** The commit before delivery chain-rivals, whose lands today's are compared with. */
+export const BEFORE = 'f483cd1';
 const text = (name) => fs.readFileSync(new URL(`../../../blockchain/game/${name}.era`, import.meta.url), 'utf8');
+const was = (name) => execFileSync('git', ['show', `${BEFORE}:blockchain/game/${name}.era`], { cwd: new URL('../../..', import.meta.url), encoding: 'utf8' });
 const REGROW = 151, FEW = 5;   // ticks; the most a node holds in `wide`
 const clean = (bag) => Object.fromEntries(Object.entries(bag).filter(([, v]) => v > 0).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
 
@@ -66,16 +76,86 @@ function abroad(crowd) {
   return { setup: { ...crowd, units, rs: crowd.rs.map((n) => (n[5] > FEW ? [...n.slice(0, 5), FEW, ...n.slice(6)] : n)) }, orders };
 }
 
+/**
+ * The matches of delivery chain-rivals: settlers of `sides` round one node of `keeper`'s ground (held: a land has it, though none of its settlers digs there), in the
+ * order they stand; at: the tick of their order. No two of one kind on one ground, so that nobody goes from one match to another.
+ */
+const MATCHES = {
+  'two equal rivals at a node of nobody\'s ground': { keeper: 12, kind: 'gold_vein', amount: 6, sides: [{ plot: 7, n: 1 }, { plot: 13, n: 1 }] },
+  'two equal rivals at a node of another land\'s': { keeper: 6, held: true, kind: 'tree', amount: 8, sides: [{ plot: 5, n: 1 }, { plot: 1, n: 1 }] },
+  'the keeper and a visitor at the keeper\'s own': { keeper: 8, kind: 'tree', amount: 8, sides: [{ plot: 8, n: 1 }, { plot: 9, n: 1 }] },
+  'one settler against three': { keeper: 12, kind: 'crystal_node', amount: 6, sides: [{ plot: 11, n: 1 }, { plot: 17, n: 3 }] },
+  'one that comes 20 ticks later': { keeper: 16, held: true, kind: 'tree', amount: 8, sides: [{ plot: 15, n: 1 }, { plot: 21, n: 1, at: 20 }] },
+  'one that comes 50 ticks later': { keeper: 12, kind: 'iron_vein', amount: 10, sides: [{ plot: 3, n: 1 }, { plot: 2, n: 1, at: 50 }] },
+};
+/** Bushes that grow again, the only two of the World with fruit. */
+const BUSHES = {
+  'nobody\'s bush': { keeper: 3, kind: 'bush', amount: 6, sides: [{ plot: 7, n: 1 }, { plot: 1, n: 1 }] },
+  'the keeper\'s own bush': { keeper: 6, kind: 'bush', amount: 6, sides: [{ plot: 6, n: 1 }, { plot: 5, n: 1 }] },
+};
+/** 24 lands of 3 abroad, their settlers two by two, of two lands, at one node of 1 to 6 items: {setup, orders, pairs: [[node, items, its keeper's plot, [plot, unit], [plot, unit]], ...]}. */
+function paired() {
+  const { setup, orders } = pairedInput(3), by = new Map();
+  for (const o of orders) { const at = o.order.nodeId; by.set(at, [...(by.get(at) || []), o]); }
+  const two = [...by].filter(([, l]) => l.length === 2), items = new Map(two.map(([id], i) => [id, 1 + ((i * 5) % 6)])), place = new Map(setup.rs.map((r) => [r[0], r]));
+  const rs = setup.rs.map((r) => (items.has(r[0]) ? [...r.slice(0, 5), Math.min(items.get(r[0]), r[6]), ...r.slice(6)] : r));
+  return { setup: { ...setup, rs }, orders, pairs: two.map(([id, [a, b]]) => [id, Math.min(items.get(id), place.get(id)[6]), a.order.plotId, [a.plot, a.units[0]], [b.plot, b.units[0]]]) };
+}
+/** Of a crowd of the real game: only these matches' settlers, fresh and unarmed beside their nodes, and no other node of their kinds with anything left. -> [{say, node, good, sides: [{plot, at, units}]}] */
+function matched(W, matches) {
+  const units = [...W.units.values()], used = new Set(), kinds = new Set(Object.values(matches).map((m) => m.kind)), chosen = new Set();
+  const out = Object.entries(matches).map(([say, m]) => {
+    const node = [...W.nodes.values()].find((n) => n.type === m.kind && n.plotId === m.keeper);
+    if (!node) throw new Error('no node for ' + say);
+    chosen.add(node.id);
+    node.amount = m.amount;
+    node.max = Math.max(node.max, m.amount);
+    let k = 0;
+    const many = m.sides.reduce((a, s) => a + s.n, 0), sides = m.sides.map(({ plot, n, at = 0 }) => ({ plot, at, units: units.filter((u) => u.plotId === plot).slice(0, n).map((u) => {
+      const a = (2 * Math.PI * k++) / many;
+      Object.assign(u, { x: Math.round((node.x + 1.3 * Math.cos(a)) * 100) / 100, z: Math.round((node.z + 1.3 * Math.sin(a)) * 100) / 100 });
+      used.add(u.id);
+      return u.id;
+    }) }));
+    return { say, keeper: m.keeper, amount: m.amount, node: node.id, good: NODES[m.kind].gives, sides };
+  });
+  for (const n of W.nodes.values()) if (kinds.has(n.type) && !chosen.has(n.id)) { n.amount = 0; W.regrow.set(n.id, 2000); }
+  for (const u of units) { if (!used.has(u.id)) { W.units.delete(u.id); continue; } u.weapon = null; u.carry = {}; for (const n of Object.keys(u.needs)) u.needs[n] = 100; }
+  for (const p of W.players.values()) { delete p.stock.stone_tools; p.stock.iron_tools = 1; }
+  return out;
+}
+/** Matches of the real game, all in one World, for `blocks` of TURN ticks, and the lands' input of the same beginning: {setup, matches: [{say, node, keeper, amount, good, sides: [{plot, at, units, order, game: items it had}]}]}. food: what every stock has of it at each block's start. */
+function rivals(matches, blocks, food = null) {
+  const { world: W, owners } = crowdOf(3, { work: true }), list = matched(W, matches), held = Object.values(matches).flatMap((m) => [...(m.held ? [m.keeper] : []), ...m.sides.map((s) => s.plot)]);
+  const all = setupOf(W, owners, 1, undefined, { work: true }), hands = new Map();
+  for (const m of list) for (const s of m.sides) { s.order = eraOrder({ type: 'gather', nodeId: m.node }, W); s.game = 0; }
+  for (let t = 0; t < blocks * TURN; t++) {
+    if (food !== null && t % TURN === 0) for (const p of W.players.values()) p.stock.food = food;
+    for (const m of list) for (const s of m.sides) if (s.at === t) W.orderUnits(W.plots[s.plot].ownerId, s.units, { type: 'gather', nodeId: m.node });
+    W.tick(1);
+    // each item as it comes into a hand
+    for (const m of list) for (const s of m.sides) for (const id of s.units) { const n = W.units.get(id).carry[m.good] || 0; s.game += Math.max(0, n - (hands.get(id) || 0)); hands.set(id, n); }
+  }
+  return { setup: { ...all, owners: all.owners.map((o, p) => (held.includes(p) ? o : '')) }, matches: list };
+}
+
 export function groundsInputs() {
   const s = situation('busy'), all = setupOf(s.world, s.owners, 1, undefined, { work: true }), full = [toD(100), toD(100), toD(100)], three = crowdInput(3);
   const crowd = { ...three, stock: three.stock.map((q) => ({ ...q, iron_tools: 1 })), units: three.units.map((u) => u.map((v, i) => (i === 9 ? full : i === 10 ? {} : v))) };
   const nt = Object.fromEntries(Object.entries(all.num.nt).map(([k, n]) => [k, n.rg > 0 ? { ...n, rg: REGROW } : n]));
+  // two items for each settler: with fewer the lands, that see what the others dug, would not all ask
+  const vein = abroadInput(3, { at: () => [12], kind: 'gold_vein' }), plenty = 2 * vein.orders.length;
+  vein.setup.rs = vein.setup.rs.map((r) => (r[2] === 'gold_vein' ? [...r.slice(0, 5), plenty, plenty, ...r.slice(7)] : r));
   return {
     texts: { land: text('land'), world: text('world'), wild: text('wild') },
+    before: { land: was('land'), world: was('world'), wild: was('wild') },
     wide: abroad(crowd),
     situations: Object.fromEntries(['wilds', 'crater', 'last', 'truce'].map((name) => [name, played(name)])),
     crowd,
-    vein: abroadInput(3, { at: () => [12], kind: 'gold_vein', few: 2 }),
+    vein,
     busy: { ...all, num: { ...all.num, nt } },
+    rivals: rivals(MATCHES, RIVALS.blocks),
+    bushes: rivals(BUSHES, LONG.blocks, LONG.food),
+    pairs: paired(),
   };
 }

@@ -6,14 +6,18 @@
 //   - settlers of 24 lands bring goods home from another land's ground, the crater, and the wild of either kind of keeper, all goods counted at every
 //     block; a block with a grant changed is refused; a replay, and a late node from a snapshot between a grant and its taking;
 //   - two made situations beside the real game: the same loads, later by the blocks the README says;
-//   - of two lands at the last items of a node one gets them, and the other's settler goes on;
+//   - two lands at the last items of a node share them as in the game (until chain-rivals one had all);
 //   - a truce covers the nodes of the owner's ground, not those of the wild it keeps;
 //   - goods, nodes and grants with messages refused, lost and late on purpose, among raids and blows;
 //   - no ask is given up without having been said;
 //   - asks of 22 lands and of strangers' programs delay no blow at a land; strangers' orders and messages delay no ask at chain.wild.
-// In Node alone: the two recorded scenarios of the lands end, land by land, as the lands of the commit before the delivery end them on today's
-// chain (lib/chain-lands-old.mjs), whose two heads are reached again; and every other recorded head, vector file and fixture of that commit is
-// byte for byte the same. Everything but the times is equal in Node and in Chromium. Firefox is no node of the World (chain-money.mjs).
+// And of delivery "chain-rivals" (row 9e2):
+//   - units of two lands at one node have what the real game gives them within an item, whoever keeps the node, with the names both ways round; a bush over 900 blocks within a
+//     tenth; over many nodes neither the lower name nor the higher has more; a block with one's share given to the other is refused; a late node from a snapshot
+//     between two rivals' asks and their answers;
+//   - who has a node alone goes through the same states, block by block, as with the lands of the commit before that delivery (BEFORE).
+// In Node alone: the two recorded scenarios of the lands end, land by land, as the lands of BEFORE end them on today's chain (lib/chain-lands-old.mjs), whose two
+// heads are reached again; and every other recorded head, vector file and fixture of that commit is byte for byte the same. Everything but the times is equal in Node and in Chromium. Firefox is no node of the World (chain-money.mjs).
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -22,11 +26,11 @@ import { Worker as NodeWorker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { Report, engineOn } from '../lib/check.mjs';
 import { launch } from './browser.mjs';
-import { groundsInputs } from '../lib/chain-grounds-input.mjs';
+import { groundsInputs, BEFORE } from '../lib/chain-grounds-input.mjs';
 import { groundsChecks } from '../lib/chain-grounds-checks.mjs';
 
 export const name = 'chain-grounds';
-export const description = 'Units gather on another\'s ground and on the ground of nobody by message (blockchain, row 9e: chain v8): 24 lands bring goods home from another land\'s nodes, the crater and the wild of either keeper; two situations as in the real game; the last items of a node to one of two lands; a truce that covers the owner\'s ground alone; all goods at every step with messages refused, lost and late; no ask given up unsaid; asks that delay no blow, strangers that delay no ask; a grant changed refused, a replay, a late node between a grant and its taking; the recorded scenarios of the lands ending as before the delivery; the same in Node and Chromium';
+export const description = 'Units gather on another\'s ground and on the ground of nobody by message (blockchain, row 9e: chain v8): 24 lands bring goods home from another land\'s nodes, the crater and the wild of either keeper; two situations as in the real game; two lands at one node each with what the game gives it, whatever their names (row 9e2); a land alone as before; a truce that covers the owner\'s ground alone; all goods at every step with messages refused, lost and late; no ask given up unsaid; asks that delay no blow, strangers that delay no ask; a grant changed refused, a replay, a late node between a grant and its taking; the recorded scenarios of the lands ending as before the delivery; the same in Node and Chromium';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
@@ -34,12 +38,11 @@ const BOX = path.join(ROOT, 'blockchain');
 const LIB = path.join(HERE, '..', 'lib');
 const SERVED = ['chain-grounds-probe.mjs', 'chain-grounds-worker.mjs'];
 const WORKER_MS = 60000;      // a worker's share of the parts, at most
-const BEFORE = 'a888182';     // the commit before the delivery
 const KEPT = /^blockchain\/(test\/(vectors\/.+|game\/.+|[a-z0-9-]+-head\.json)|game\/(game|move)\.era)$/;
 const MOVED = ['blockchain/test/lands-head.json', 'blockchain/test/lands-war-head.json'];   // recorded again by the delivery: the lands' text is in them
 const MIN_KEPT = 36;          // the files of BEFORE that KEPT names, but those of MOVED
 const ENDS = 24 * 7 + 1;      // units, nodes, stock, stations, parts, heaps and grid of each land, and the World's grids
-const SHARES = [['wide'], ['beside'], ['last', 'truce', 'goods'], ['turns'], ['besieged'], ['vein']]; // the parts each worker runs
+const SHARES = [['wide'], ['beside'], ['last', 'truce', 'goods'], ['turns'], ['besieged'], ['vein', 'bushes'], ['rivals', 'pairs', 'alone']]; // the parts each worker runs
 
 /** Serves blockchain/src, blockchain/test and three modules of blockchain/game read-only, the probe, the worker and an empty page; `refused`: what else was asked for. */
 async function staticServer() {

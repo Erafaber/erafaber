@@ -141,17 +141,18 @@ test('the worst that can be done to a land at once, its inbox as the lands decla
 });
 
 // An inbox no land has: the chain keeps such messages out since row 9d2. Messages burnt before they are heard are in no count of the land's, so one turn may end out of fuel; the
-// next is careful. Whether it happens in 16 blocks hangs on who draws the places of the inbox, so it is played with several draws, and what is asked is what the land promises in each.
-test('the worst that can be done to a land at once, its inbox open to all (`from` taken out): in none of four draws two blocks in a row without its participant\'s turn or without a tick, and what is said to it arrives', { timeout: 100000 }, async () => {
-  const seen = [], pair = (l) => l.some((k, i) => i > 0 && k === 0 && l[i - 1] === 0);
+// next is careful, and a careful one may stop in the middle of a tick. Whether it happens in 16 blocks hangs on who draws the places of the inbox, so it is played with several draws, and what is asked is
+// what the land promises in each: never two turns lost in a row, and a whole tick in every three blocks (NOTES.md, "Blockchain: rivals at one node": over 240 draws).
+test('the worst that can be done to a land at once, its inbox open to all (`from` taken out): in none of four draws two blocks in a row without its participant\'s turn or three without a tick, and what is said to it arrives', { timeout: 100000 }, async () => {
+  const seen = [], idle = (l, n) => l.some((_, i) => i + n <= l.length && l.slice(i, i + n).every((k) => k === 0)); // n blocks in a row with none
   for (const draw of ['', 'another draw', 'a third draw', 'a fourth draw']) {
     const r = await worst(OPEN_INBOX, draw);
     seen.push(r);
     // every place taken, more than one in five by what burns all it brought
     assert.ok(r.mail.slice(1).every((l) => l.length === LAND_INBOX.queue), 'messages: ' + r.mail.map((l) => l.length));
     assert.ok(r.burnt.reduce((a, k) => a + k, 0) > r.burnt.length, 'burnt: ' + r.burnt);
-    assert.ok(!pair(r.own), 'its participant\'s turns: ' + r.own);
-    assert.ok(!pair(r.did), 'ticks: ' + r.did);
+    assert.ok(!idle(r.own, 2), 'its participant\'s turns: ' + r.own);
+    assert.ok(!idle(r.did, 3), 'ticks: ' + r.did);
     assert.ok(r.lost >= r.full, 'the blows arrive: ' + r.lost);
   }
   assert.equal(new Set(seen.map((r) => JSON.stringify(r.burnt))).size, 4, 'four draws');

@@ -5,7 +5,7 @@
 // after the other; then the two recorded scenarios on the chain (test/lands-head.json, test/lands-war-head.json) in both. --quick: fuel alone, on threads, in
 // seconds. And of delivery chain-fights ("Lands at war"): the situation `busy` beside them, a land attacked by 1, 3 and 8 others and those that attack it,
 // a message by what it does (lands-war-cases.mjs), and the characters of the programs. And of delivery chain-grounds: 24 lands of 3 and 12 settlers, each at a
-// node another land or chain.wild keeps, for 45 blocks (test/lands-grounds.js abroadInput).
+// node another land or chain.wild keeps, for 45 blocks (test/lands-grounds.js abroadInput); and of delivery chain-rivals: the same with two lands at each node (test/lands-rivals.js pairedInput).
 // Serves blockchain/ read-only on a port the system picks (never 3000).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,6 +16,7 @@ import { runJobs } from '../test/job-pool.mjs';
 import { RECORDS, landsInput, warInput } from '../test/lands-record.mjs';
 import { landsSummary, warScenario } from '../test/lands-programs.js';
 import { abroadInput, aroundOf } from '../test/lands-grounds.js';
+import { pairedInput } from '../test/lands-rivals.js';
 import { ed25519 } from '../src/crypto.js';
 import { landsCase, withPieces } from './lands-core.js';
 import { setupOf, crowd } from './situations.mjs';
@@ -27,8 +28,8 @@ const { texts } = landsInput();
 const cases = [3, 10, 12].map((n) => { const s = crowd(n, { work: true }); return { name: `24 lands of ${n}`, ...texts, setup: setupOf(s.world, s.owners, 1, undefined, { work: true }), ticks: 10, blocks: 20 }; });
 const war = warInput();
 cases.push({ name: '24 lands at war (`busy`)', ...texts, setup: war.given.setup, orders: war.given.orders, ticks: 10, blocks: 30 });
-// row 9e: every settler at a node that a neighbour keeps, or chain.wild
-for (const n of [3, 12]) { const x = abroadInput(n, { at: aroundOf }); cases.push({ name: `24 lands of ${n}, all gathering abroad`, ...texts, setup: x.setup, orders: x.orders.map((o) => ({ ...o, tick: 0 })), ticks: 10, blocks: 45 }); }
+// rows 9e and 9e2: every settler at a node that a neighbour keeps, or chain.wild; alone there, and with one of another land beside it
+for (const n of [3, 12]) for (const [say, x] of [['', abroadInput(n, { at: aroundOf })], [', two lands at a node', pairedInput(n)]]) { cases.push({ name: `24 lands of ${n}, all gathering abroad${say}`, ...texts, setup: x.setup, orders: x.orders.map((o) => ({ ...o, tick: 0 })), ticks: 10, blocks: 45 }); }
 
 const f0 = (x) => Math.round(x).toLocaleString('en-US'), f2 = (x) => (x < 10 ? x.toFixed(2) : x.toFixed(1));
 const median = (l) => l.slice().sort((a, b) => a - b)[l.length >> 1], both = (l, f = f0) => `${f(median(l))} / ${f(Math.max(...l))}`;

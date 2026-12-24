@@ -15,10 +15,10 @@ import { grounds, TRUCE } from './lands-grounds.js';
 const J = JSON.stringify;
 /** What the first ask, the way to the next node seen a little later and the last step to the stockpile may add, in ticks: two blocks an ask, one more for the rest of each. */
 const may = (asks, T) => (asks === 0 ? T - 1 : 3 * T * asks + 2 * T);
-/** Loads that differ, by unit; dead: who dies at another time, in ticks at most; goods: a land's stock against the game's. */
+/** Loads that differ, by unit; early: who comes home before the game's, in ticks at most; dead: who dies at another time, in ticks at most; goods: a land's stock against the game's. */
 const WANT = {
-  // the last five: the game gives each strike of the hoe to whoever makes it, 4 and 1; here each land digs what the block before showed, and the first ask heard has all of it
-  last: () => ({ loads: { u524: [['gold', 4, 5]], u578: [['gold', 1, 0]] } }),
+  // its way to the vein is two ticks shorter here than in the game (another path of the same cells), and the wait for the answer to its one item takes back one of them
+  last: () => ({ early: { u578: 1 } }),
   // the armed settler goes for the next gatherer it sees on its ground when the first is dead. At ten ticks a block the second still waits there for its answer,
   // and dies with the load the game's brings home; at one it dies as in the game, on its way back
   struck: (T) => ({ dead: T === 1 ? { u659: 2, u660: 4 } : { u659: 11, u660: 109 }, loads: T === 1 ? {} : { u660: [['wood', 10, 0]] } }),
@@ -26,13 +26,13 @@ const WANT = {
   truce: (T) => ({ loads: { u659: [['wood', T === 1 ? 5 : 6, 0]] } }),
 };
 for (const T of [1, 10]) for (const name of GROUND_SITUATIONS) test(`${name} at ${T} tick${T > 1 ? 's' : ''} a block: every load of the game comes home, but what is said here`, { timeout: 60000 }, () => {
-  const r = grounds(name, T), want = { loads: {}, dead: {}, ...(WANT[name] ? WANT[name](T) : {}) }, sum = {};
+  const r = grounds(name, T), want = { loads: {}, dead: {}, early: {}, ...(WANT[name] ? WANT[name](T) : {}) };
   assert.equal(r.late, 0, 'every turn did its ticks');
   let compared = 0, asked = 0;
   for (const [id, [game, here]] of Object.entries(r.brought)) {
     if (want.loads[id]) {
       const all = (l) => l.reduce((n, [bag]) => { for (const [k, v] of Object.entries(bag)) n[k] = (n[k] || 0) + v; return n; }, {});
-      for (const [good, a, b] of want.loads[id]) { assert.deepEqual([id, all(game)[good] || 0, all(here)[good] || 0], [id, a, b]); sum[good] = (sum[good] || 0) + a - b; }
+      for (const [good, a, b] of want.loads[id]) assert.deepEqual([id, all(game)[good] || 0, all(here)[good] || 0], [id, a, b]);
       continue;
     }
     for (const [i, [bag, t]] of game.entries()) {
@@ -42,7 +42,7 @@ for (const T of [1, 10]) for (const name of GROUND_SITUATIONS) test(`${name} at 
       assert.ok(here[i], `${id} never brings ${J(bag)}, in the game at ${t}`);
       assert.deepEqual([id, here[i][0]], [id, bag]);
       const late = here[i][1] - t;
-      assert.ok(late >= 0 && late <= may(asks, T), `${id} brings ${J(bag)} ${late} ticks later after ${asks} asks`);
+      assert.ok(late >= -(want.early[id] ?? 0) && late <= may(asks, T), `${id} brings ${J(bag)} ${late} ticks later after ${asks} asks`);
       compared++; asked += asks;
     }
     assert.ok(here.length <= game.length, id + ' brings no more than in the game');
@@ -53,9 +53,9 @@ for (const T of [1, 10]) for (const name of GROUND_SITUATIONS) test(`${name} at 
   const [game, here] = r.died.map(at);
   assert.deepEqual(Object.keys(here).sort(), Object.keys(game).sort());
   for (const id of Object.keys(game)) assert.ok(Math.abs(game[id] - here[id]) <= (want.dead[id] ?? 0), `${id} dies at ${here[id]}, in the game at ${game[id]}`);
-  // of two at the last items of a node one had them: nothing more than there was
-  if (name === 'last') { assert.equal(sum.gold, 0); const gold = r.s.lands.reduce((n, p) => n + (r.stock[p][1].gold || 0), 0); assert.equal(gold, 5); assert.equal(r.stock[7][1].wood + r.stock[13][1].wood, 25); }
-  if (T === 1 && !['last', 'struck', 'truce'].includes(name)) { for (const p of r.s.lands) assert.deepEqual([p, r.stock[p][1]], [p, r.stock[p][0]]); assert.deepEqual(r.nodes, [], 'and every node holds what the game\'s does'); }
+  // two lands share the last five of a vein as in the game, 4 and 1 (row 9e2: before, one had all): nothing more than there was
+  if (name === 'last') { assert.deepEqual(['u524', 'u578'].map((id) => r.brought[id].map((l) => l.reduce((n, [bag]) => n + (bag.gold || 0), 0))), [[4, 4], [1, 1]]); const gold = r.s.lands.reduce((n, p) => n + (r.stock[p][1].gold || 0), 0); assert.equal(gold, 5); assert.equal(r.stock[7][1].wood + r.stock[13][1].wood, 25); }
+  if (T === 1 && !['struck', 'truce'].includes(name)) { for (const p of r.s.lands) assert.deepEqual([p, r.stock[p][1]], [p, r.stock[p][0]]); assert.deepEqual(r.nodes, [], 'and every node holds what the game\'s does'); }
   if (name === 'struck') {
     // the load of the first lies where it died, what the death drop leaves of it; what was dug and not asked for is in no heap
     const heaps = r.g.loot().map((l) => l.i);
@@ -96,8 +96,8 @@ test('an order to gather names the plot whose ground a node is on; it is refused
   assert.deepEqual(Object.values(g.own(A, 'given')).flat().at(-1).order, { node: wild, plot: B, type: 'gather' });
 });
 
-test('two equal lands at a full node: the ask applied first has all it dug, the other nothing for as much work; of two said in one block that is the land of the lower name', { timeout: 60000 }, () => {
-  // what is, not what should be (README.md, "What it cannot gain"; BACKLOG.md): the game gives the items one by one, 5 and 5 or so
+test('two equal lands at a full node have half each, as in the game: each asks once, in the same block, for the five it dug, whichever has the lower name', { timeout: 60000 }, () => {
+  // before row 9e2 each asked for all ten and the ask applied first, that of the lower name, had them
   for (const [keeper, kind] of [[12, 'gold_vein'], [6, 'tree']]) for (const pair of [[7, 13], [11, 17]]) {
     const { g } = besieged({ n: 3, some: [6, ...pair], weapon: 0, at: () => null }), size = g.num.world.step, at = (p) => [(p % 5) * size, Math.floor(p / 5) * size], [kx, kz] = at(keeper);
     const [id, n] = Object.entries(g.kept(keeper)).find(([, x]) => x.kind === kind && x.own && x.amount > 0), units = pair.map((p) => g.own(p, 'units')[0].id);
@@ -120,9 +120,7 @@ test('two equal lands at a full node: the ask applied first has all it dug, the 
     }
     assert.deepEqual(asks.map(([u]) => u).sort(), [...units].sort(), 'each asked once');
     assert.deepEqual([asks[0][1], asks[0][2]], [asks[1][1], asks[1][2]], 'for as much, in the same block');
-    const first = g.name(pair[0]) < g.name(pair[1]) ? 0 : 1;
-    assert.deepEqual([got[first], got[1 - first], g.kept(keeper)[id].amount], [10, 0, 0], `${kind}, lands ${pair}`);
-    const loser = g.own(pair[1 - first], 'units').find((u) => u.id === units[1 - first]);
-    assert.deepEqual([loser.ask, loser.dug[1] === id], [false, false], 'and it waits for nothing: it may dig at the next node');
+    assert.deepEqual([...got, g.kept(keeper)[id].amount], [5, 5, 0], `${kind}, lands ${pair}`);
+    for (const [i, p] of pair.entries()) { const u = g.own(p, 'units').find((v) => v.id === units[i]); assert.deepEqual([u.ask, u.dug.length > 0 && u.dug[1] === id], [false, false], 'and waits for nothing more of it'); }
   }
 });

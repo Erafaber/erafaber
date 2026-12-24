@@ -20,9 +20,87 @@ a unit of fuel. The numbers are of 2026-12-22, on today's programs (the game's s
   20 and 22 ms. Full lands (10 to 12 settlers) fighting do 1 to 5 of their ten ticks a block: their fight is slower, not cut ("Lands at war").
 - **Not measured yet:** building and the market, recruits, wanderers, Firefox (no node of the World on the chain).
 
+## Rivals at one node (delivery chain-rivals, 2026-12-23)
+
+Units of several lands at one node (README.md, "Rivals at one node"), with the text of row 9e2. First the game itself, then the same match in the lands with row 9e's text (commit f483cd1) and with today's, at ten ticks a block: what each side had of the node. Today's column holds every result over four blocks to begin in and the two names both ways round (three lands: four beginnings). Iron tools but where said.
+The first side is the one named first; at "a keeper's own" that is the keeper. `lands-grounds-rivals.test.js` holds today's within one item of the game's. These are matches of one unit a land, or one against three; many a side are below.
+
+| Node | Match | The game | Row 9e | Today |
+|---|---|---|---|---|
+| nobody's: a gold vein of 6 | two equal rivals | 3, 3 | 6, 0 | 3, 3 |
+| | 5 items | 3, 2 | 5, 0 | 3, 2 or 2, 3 |
+| | 1 item | 1, 0 | 1, 0 | 1, 0 or 0, 1 |
+| | one unit against three | 2, 4 | 0, 6 | 2, 4 or 1, 5 |
+| | the second 20 ticks later | 4, 2 | 6, 0 | 4, 2 |
+| | the second 50 ticks later | 5, 1 | 6, 0 | 4, 2 |
+| | three lands | 2, 2, 2 | 6, 0, 0 | 2, 2, 2 |
+| an iron vein of 10 | iron tools against stone tools | 6, 4 | 10, 0 | 6, 4 |
+| another land's: a tree of 8 | two equal rivals | 4, 4 | 8, 0 | 4, 4 |
+| | 7 items | 4, 3 | 7, 0 | 4, 3 or 3, 4 |
+| | one unit against three | 2, 6 | 0, 8 | 2, 6 |
+| | the second 20 ticks later | 6, 2 | 8, 0 | 5, 3 or 6, 2 |
+| | three lands | 3, 3, 2 | 8, 0, 0 | 3, 2, 3 or 2, 3, 3 |
+| a keeper's own: a tree of 8 | the keeper and a visitor | 4, 4 | 5, 3 | 4, 4 |
+| | 7 items | 3, 4 | 5, 2 | 3, 4 or 4, 3 |
+| | one of the keeper's against three | 2, 6 | 4, 4 | 2, 6 |
+| | three of the keeper's against one | 6, 2 | 8, 0 | 6, 2 |
+| | the visitor 20 ticks later | 5, 3 | 7, 1 | 5, 3 or 6, 2 |
+| | the keeper 20 ticks later | 2, 6 | 4, 4 | 3, 5 or 2, 6 |
+| | the keeper 50 ticks later | 0, 8 | | 1, 7 |
+| | 1 item | 0, 1 | 1, 0 | 1, 0 or 0, 1 |
+| a rock of 10 | the keeper and a visitor, stone tools | 5, 5 | 6, 4 | 5, 5 |
+
+**Many units a side** at a tree that holds less than they all dig in a block, so that the draw parts it: items of the two sides over four blocks to begin in (`lands-rivals-many.test.js`). In the game one match goes to whoever strikes first: 0, 2 for two units a side at 2 items, 1, 3 for three at 4, 5, 3 for twelve at 8. With the names turned round every share is the same. "Nobody's" is a plot nobody holds, kept by `chain.wild`.
+
+| Units a side, items | the keeper and a visitor | two visitors at another land's | two at nobody's |
+|---|---|---|---|
+| 2, 2 | 5, 3 | 3, 5 | 6, 2 |
+| 2, 3 | 6, 6 | 6, 6 | 7, 5 |
+| 3, 3 | 6, 6 | 7, 5 | 5, 7 |
+| 3, 4 | 10, 6 | 7, 9 | 9, 7 |
+| 6, 8 | 15, 17 | 16, 16 | 16, 16 |
+| 12, 4 | 11, 5 | 7, 9 | 11, 5 |
+| 12, 8 | 16, 16 | 15, 17 | 17, 15 |
+| all | 69, 59 | 61, 67 | 71, 57 |
+| a grove, every tree of 4, 12 blocks; 3, 6 and 12 units a side together | 78, 44 | 50, 50 | 40, 44 |
+
+In that grove the game gives about as many to each. With **full trees** the keeper's lead is larger. Items of the keeper and a visitor in a grove of trees of 8, 30 blocks, nine matches (three grounds, three starts); in brackets the visitor's part:
+
+| Units a side | The game | Row 9e | Today |
+|---|---|---|---|
+| 1 | 225, 104 (32 %) | 227, 90 (28 %) | 227, 92 (29 %) |
+| 3 | 253, 235 (48 %) | 394, 94 (19 %) | 323, 181 (36 %) |
+| 6 | 253, 235 (48 %) | 469, 19 (4 %) | 310, 184 (37 %) |
+| 12 | 259, 229 (47 %) | 480, 8 (2 %) | 380, 124 (25 %) |
+
+Two short remedies were tried on a copy, neither kept: a visitor's units walk on while their ask is out (306, 192 with 3 a side, 295, 193 with 6, but 408, 80 with 12), and the keeper's units stand one to three blocks at a tree they emptied beside a rival (367, 137 at best with 12, nothing with 6).
+
+| A bush that grows again, 900 blocks, one unit each | The game | Row 9e | Today |
+|---|---|---|---|
+| nobody's | 30, 30 | 54, 6 | 30, 24 |
+| another land's | 33, 27 | 54, 6 | 33, 27 |
+| a keeper's own | 32, 28 | 34, 26 | 30, 30 |
+
+**By name**: 40 nodes of 1 to 8 items, trees and rocks of four keepers (one of them `chain.wild`), each with the names both ways round: the lower name has 192 items and the higher 192. With row 9e's text the lower had all. One item dug by two in the same block, 24 times: 9 and 15 at another land's, 11 and 13 at nobody's, 10 and 14 for the keeper and a visitor; by three: 11, 7 and 6.
+**A load is still one ask**: in every match above a visitor asks once at most for what it dug at the node (held by the same test).
+
+| 24 lands of 12, all abroad, 45 blocks of 10 ticks | a turn's fuel, median / worst | turns of fewer than 10 ticks, of 1,080 | ticks done, of 10,800 |
+|---|---|---|---|
+| each alone at its node, row 9e | 156,742 / 322,334 | 13 | |
+| the same, today | 163,902 / 345,502 | 22 | 10,711 |
+| two lands at a node (244 of 288 units), row 9e | 157,005 / 315,208 | 18 | 10,732 |
+| the same, today | 168,554 / 341,551 | 66 | 10,411 |
+| 3 settlers each: alone, two at a node, today | 64,441 / 215,262, 66,793 / 247,467 | 0, 0 | 10,800 |
+
+**Why 66 turns stop short** where nearly every unit has a rival: both units of a pair empty their node in the same block, so a land's units look for the next node together, each through up to four keepers' nodes, in a turn that has also read its rivals' claims (40,539 to begin a turn in the mean, 33,898 without rivals). Most such turns are careful ones (244,000). What does not fit is done in the next turn: 3 % fewer ticks over 45 blocks.
+**A land that is alone** goes through the same states at every block as with row 9e's text wherever its turns do their ten ticks: the two recorded scenarios, and 24 lands of 3 abroad for 45 blocks, each unit alone at its node. Where turns are cut short the states move, for a dearer turn is cut elsewhere: 24 lands of 12 abroad, 22 short turns for 13, 10,711 ticks for 10,749. Its turns use 0.3 to 0.5 % more fuel at home and 3 to 4 % more abroad (3.0 % for lands of 3, 3.8 % for lands of 12), where it tells what it digs and looks who is beside its nodes before it asks.
+**An owner of 12 at its own nodes**: 144,688 a turn in the median alone, 156,554 beside 12 units of one land, 196,454 beside 264 of 22, with 10 turns of 27 short (`lands-rivals-attacks.test.js`).
+**A message that asks**: 19,277 (one unit) and 21,815 (four) at 61 nodes; for nodes emptied in the same block 21,890 at a land and 17,553 at `chain.wild`, of 24,000.
+**The source**: `land.era` 63,032 characters, `world.era` 55,885, `wild.era` 4,025. The figures of lands at home and at war with today's text, in Node and Chromium the same in every turn: 45,816 / 70,354 for a turn of 3 settlers, 120,310 / 192,022 for 10, 139,947 / 226,420 for 12, 57,802 / 157,740 in `busy`. The block of 24 lands of 12, two lands at a node: 57 ms in Node and 52 in Chromium in the median, 81 and 74 at most.
+
 ## Lands that gather on each other's ground (delivery chain-grounds, 2026-12-23)
 
-The text of row 9e: 24 lands whose every settler works at a node that another land or `chain.wild` keeps, for 45 blocks of ten ticks (`npm run chain:measure-lands`), beside the cases of row 9d on the same text. Fuel, ticks and bytes are the same in Node and Chromium, turn by turn, and so are both recorded heads.
+The figures of row 9e's text; today's are above. 24 lands whose every settler works at a node that another land or `chain.wild` keeps, for 45 blocks of ten ticks (`npm run chain:measure-lands`), beside the cases of row 9d on the same text. Fuel, ticks and bytes are the same in Node and Chromium, turn by turn, and so are both recorded heads.
 Measured again after the delivery's fixes (turns to ask in rounds of 1 to 12 blocks, messages of their own for asks).
 
 | 24 lands, a turn of 10 ticks | 3 settlers, all abroad | 12, all abroad | 3, at home | 10, at home | 12, at home | `busy`: all at war |

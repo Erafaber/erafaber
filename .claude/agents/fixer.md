@@ -21,8 +21,8 @@ You get a list of problems with severities and evidence. You may edit any projec
      after the rest with `--test-concurrency=1` and nothing beside them), and the matching `test/real/` file when you touch
      relay, cloud or helper code. A failing test in a slow file reruns alone with
      `--test-name-pattern "its name"` until it passes, and the whole file runs once, in the final
-     checks. A test file you added or changed runs first alone under
-     `timeout 180 node --test --test-timeout=120000 FILE`; a run that reaches the bound is a hang
+     checks. The test files you added or changed run first, together, under
+     `timeout 180 node --test --test-timeout=120000 FILE...`; a run that reaches the bound is a hang
      to find in its log, not a reason to raise the bound;
    - the scenarios that exercise them, in one `npm run verify -- --only a,b` call (it runs them in
      parallel), with `--engine chromium` unless the failing check is engine-specific: the
@@ -43,7 +43,7 @@ You get a list of problems with severities and evidence. You may edit any projec
    (`A > a.log 2>&1 & B > b.log 2>&1 & C > c.log 2>&1; wait`), with no `( ... & )` subshell, no
    `pgrep -f` loop (it matches its own command line and never ends) and no `sleep` check
    afterwards. Read a log again instead of rerunning the command to see more of its output. Do not
-   run the full suites, nor `node --test "blockchain/test/*.test.js"`, which is the same as
+   run the full suites (`npm test` is one, quick as it is), nor `node --test "blockchain/test/*.test.js"`, which is the same as
    `npm run test:chain`: the launching session runs them before the commit. A new test of logic
    that depends on time uses simulated time (`test/lib/sim-*.js`), never a real wait. Keep
    `docs/plan/features.json` truthful: `passes` is true only when the suite covers the

@@ -45,7 +45,11 @@ section of `docs/DESIGN.md` and the matching sections of `NOTES.md` before writi
   not rerun an identical command to average out noise
   (one run decides). For a tuning loop or a search probe, set the cases, the bound and when to stop first: run one case
   alone, then loop, with the loop's own bound under the Bash call's `timeout` (120 s when not given)
-  and its output in a log, or the call is killed with nothing to show. Settle
+  and its output in a log, or the call is killed with nothing to show. When the loop picks a constant
+  (a bound, a reserve of fuel), choose its candidate values before the first run and run them side by
+  side in one call, each on its own copy of the program in the scratchpad: fuel and endings do not
+  depend on load, and one value per call pays the whole probe and a turn of thinking for each. What
+  is timed still runs alone. Settle
   open design questions from the contract and `docs/DESIGN.md` and write each answer in `NOTES.md`
   once; a question they do not settle goes into your report as a deviation.
   A tuning run in two engines is the final run's job, not the loop's. Before the final checks,
@@ -74,11 +78,13 @@ section of `docs/DESIGN.md` and the matching sections of `NOTES.md` before writi
 - `blockchain/game/measure.mjs` takes about 8 minutes in full: tune with `--quick`, with `--fuel` (about
   2 minutes: the fuel of every case, no times) and the game test files, never `--engines node` in the loop. The full run is the last thing that
   touches the measured code, so do not edit `measure*.js`, `game.era` or `situations.mjs` after it.
-- A new or changed test file runs first alone under a short bound: `timeout 180 node --test
-  --test-timeout=120000 FILE > $S/t.log 2>&1` (Bash `timeout: 200000`), or four times its usual
+- New or changed test files run first apart from the rest, under a short bound: `timeout 180 node --test
+  --test-timeout=120000 FILE... > $S/t.log 2>&1` (Bash `timeout: 200000`; several of them in this one
+  call, not a `for` loop, which adds up their times; only if the call reaches the bound and the log does not
+  name the test, run them one by one to find it), or four times its usual
   time when that is known. A run that reaches the bound is a hang or a case too big for a check:
   find it in the log (the last test started) and fix it or shrink the case. Never raise the bound,
-  and never rerun it in the background and poll the log. Once it passes alone it joins the other
+  and never rerun it in the background and poll the log. Once they pass they join the other
   touched files in one `node --test A B` call. When a test of that call fails, new or old, fix it
   against that test alone (`--test-name-pattern`) until it passes, and only then run the call
   again: a call repeated with a failure still open has to be repeated anyway.

@@ -1,7 +1,7 @@
 // A Node worker thread of scenarios/chain-grounds.mjs. Given workerData {parts, inputs}: some parts of lib/chain-grounds-probe.mjs, the code
 // Chromium's workers run, on Node's own blockchain/; posts {ok: true, grounds}. Given {which: 'work' | 'war', commit}: a recorded scenario of the
 // lands, today's (commit null) or that commit's own (lib/chain-lands-old.mjs); posts {ok: true, record, head, failed, end}, end: what the lands hold at
-// the end, {"<plot> <what>": the hash of its text}, but what today's text keeps besides (`by` of a node, `dug` of a unit). Or {ok: false, error}.
+// the end, {"<plot> <what>": the hash of its text}. Or {ok: false, error}.
 import fs from 'node:fs';
 import { parentPort, workerData } from 'node:worker_threads';
 import * as chain from '../../../blockchain/src/chain.js';
@@ -19,9 +19,8 @@ import { stable } from './check.mjs';
 function endOf(B) {
   const g = B.reader, out = {}, put = (k, v) => { out[k] = crypto.hash(stable(v)); };
   for (const p of B.plots) {
-    put(p + ' units', g.own(p, 'units').map(({ dug, ...u }) => { if (dug !== undefined && dug.length) throw new Error('a unit that digs abroad in a recorded scenario'); return u; }));
-    put(p + ' nodes', Object.entries(g.own(p, 'nodes')).map(([id, { by, ...n }]) => [id, n]));
-    for (const k of ['stock', 'stations', 'parts', 'loot']) put(`${p} ${k}`, g.own(p, k));
+    for (const u of g.own(p, 'units')) if (u.dug.length) throw new Error('a unit that digs abroad in a recorded scenario');
+    for (const k of ['units', 'nodes', 'stock', 'stations', 'parts', 'loot']) put(`${p} ${k}`, g.own(p, k));
     put(p + ' grid', B.pairs(p).filter(([k]) => /^(solid|over)\//.test(k)));
   }
   put('the World\'s grids and parts', JSON.parse(B.a.snapshotText()).pairs.filter(([k]) => /^chain\.world\/(solid|over|parts)\//.test(k)));

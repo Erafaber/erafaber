@@ -124,7 +124,7 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
       against the brief, since a later edit repeats the run and the recorded heads), and by the fixer only if
       it changes what they measure. Two measurements never run at the same time.
       What is fuel, endings or digests goes on threads (`blockchain/test/job-pool.mjs`); what is timed never does.
-    - A new or changed test file runs first alone under `timeout 180` and `--test-timeout=120000`,
+    - New or changed test files run first, several in one call, under `timeout 180` and `--test-timeout=120000`,
       so a hang costs 3 minutes and is found in its log, not waited out.
     - Files are changed with Edit or Write, not Bash replace scripts.
     - Tests of logic that depends on time use simulated time (`test/lib/sim-*.js`); real time
