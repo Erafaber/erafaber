@@ -227,7 +227,7 @@ test('an enemy may ask for the turn of a land its fight is with, once a block, w
   for (const n of [3, 10, 12]) {
     const make = () => besieged({ n, some: [6, 7, 8], at: (p, i) => (p === 7 ? [150000 + i * 9000, 330000] : null) }), one = make(), two = make(), V = 6, enemy = one.g.owners.get(7), third = one.g.owners.get(8);
     assert.ok(third, 'land 8 has an owner');
-    // the blocks `besieged` let pass without a turn are no reason to be careful (land.era mayUse)
+    // the blocks `besieged` let pass without a turn are no reason to be careful (land.era `turn`)
     for (const { g } of [one, two]) for (const p of [V, 7]) g.put(p, 'pace', { ...g.own(p, 'pace'), awake: g.height, careful: 0, size: 0 });
     for (const { g } of [one, two]) { sent(g, 7, ids(g, 7), attack(ids(g, V)[0], V)); ids(g, V).forEach((id, i) => sent(g, V, [id], i % 2 ? { type: 'guard', x: 200000 + i * 8000, z: 300000 } : { type: 'gather', nodeId: Object.entries(g.own(V, 'nodes')).filter(([, k]) => k.kind === 'tree' || k.kind === 'rock')[i][0] })); }
     const did = [], used = [];

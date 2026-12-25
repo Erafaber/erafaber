@@ -59,7 +59,7 @@ export function fightsInputs() {
     crowds[n] = { ...x, units: x.units.map((u) => u.map((v, i) => (i === 9 ? v.map(() => toD(100)) : v))) };
   }
   return {
-    texts: { build: text('build'), land: text('land'), world: text('world'), wild: text('wild') }, war: warInput().given, busy: { kills: played('busy').kills },
+    texts: { build: text('build'), land: text('land'), market: text('market'), plans: text('plans'), wild: text('wild'), works: text('works'), world: text('world') }, war: warInput().given, busy: { kills: played('busy').kills },
     situations: Object.fromEntries(Object.entries(PAIRS).map(([name, plots]) => [name, played(name, plots)])), crowds,
   };
 }

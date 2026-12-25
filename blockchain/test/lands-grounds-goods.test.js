@@ -15,16 +15,17 @@ import { heldBy, nodesOf, NodeCount } from './lands-grounds.js';
 
 const J = JSON.stringify;
 /** fate: [refused, lost, late] of ten messages; blocks: how many; some: the plots held (all); rivals: all go to two nodes of each plot; build: the owners build,
- * remove, plant, recruit and dismiss while all that goes on (row 11a), and what that costs and gives back is counted with the game's own prices. -> {bad: the first thing wrong, seen, g} */
-function gathering(seed, { texts = TEXTS, fate = [0, 0, 0], blocks = 90, some = null, rivals = false, build = false } = {}) {
+ * remove, plant, recruit and dismiss while all that goes on (row 11a), and what that costs and gives back is counted with the game's own prices; trade: they offer, accept and cancel (row 11b), with
+ * so little in stock that raiders reach what is offered. -> {bad: the first thing wrong, seen, g} */
+function gathering(seed, { texts = TEXTS, fate = [0, 0, 0], blocks = 90, some = null, rivals = false, build = false, trade = false } = {}) {
   const roll = dice(seed), s = situation('busy'), g = new Lands(texts), all = setupOf(s.world, s.owners, 1, undefined, { work: true, build });
   // food and wood grow again within the test, and every node holds little
   const num = { ...all.num, nt: Object.fromEntries(Object.entries(all.num.nt).map(([k, n]) => [k, n.rg > 0 ? { ...n, rg: 151 } : n])) };
   const input = { ...(some ? heldBy(all, some) : all), num };
   assert.equal(g.setup(input, { ticks: 10 }).ending, 0);
-  const plots = [...g.owners.keys()], asleep = new Map(), seen = { refused: 0, lost: 0, late: 0, applied: 0, dead: 0, slept: 0, granted: 0, wild: 0, grown: 0, orders: 0, shared: 0, own: 0, built: {}, parts: 0, no: 0 };
+  const plots = [...g.owners.keys()], asleep = new Map(), seen = { refused: 0, lost: 0, late: 0, applied: 0, dead: 0, slept: 0, granted: 0, wild: 0, grown: 0, orders: 0, shared: 0, own: 0, built: {}, parts: 0, no: 0, traded: {} }, sold = new Map();
   for (const p of plots) {
-    g.put(p, 'stock', { goods: { iron_tools: 1, ...(build ? { wood: 300, plank: 300, stone: 300, iron: 60, clay: 60, fiber: 100, rope: 20, food: 60 } : {}) }, room: 5000 });
+    g.put(p, 'stock', { goods: { iron_tools: 1, ...(build ? { wood: 300, plank: 300, stone: 300, iron: 60, clay: 60, fiber: 100, rope: 20, food: 60 } : {}), ...(trade ? { coin: 12, bow: 2, gold: 6 } : {}) }, room: trade && !build ? 60 : 5000 });
     g.put(p, 'units', g.own(p, 'units').map((u) => ({ ...u, needs: u.needs.map(() => toD(100)), weapon: roll(3) ? 0 : 1, carry: {} })));
   }
   for (let p = 0; p < num.world.plots; p++) {
@@ -79,6 +80,19 @@ function gathering(seed, { texts = TEXTS, fate = [0, 0, 0], blocks = 90, some = 
     }
     want = Object.fromEntries(Object.entries(plus({ ...want }, bill)).filter(([, v]) => v !== 0).sort()); return '';
   };
+  /** An order to trade of land p: goods change hands, none are made. */
+  const trades = (p) => {
+    const have = Object.entries(g.own(p, 'stock').goods), some = (l) => Object.fromEntries(Array.from({ length: 1 + roll(2) }, () => l[roll(l.length)]).filter(Boolean).map(([k, n]) => [k, 1 + roll(Math.min(n, 9))])), all = g.offers(), k = roll(8);
+    let o = { type: 'offer', give: some(have), want: roll(4) ? some([['coin', 9], ['gold', 5], ['wood', 9], ['stone', 9]]) : {}, to: roll(3) ? -1 : plots[roll(plots.length)] };
+    if (k > 3 && all.length) o = { type: k === 7 ? 'cancel' : 'accept', offer: (k === 7 ? all.find((x) => x.by === p) || all[0] : all[roll(all.length)]).id };
+    if (g.trade(p, o).ending === 0) seen.traded[o.type] = (seen.traded[o.type] || 0) + 1; else seen.no++;
+  };
+  /** What became of offers: each is accepted, cancelled or taken once and no more. */
+  const fates = () => {
+    for (const p of plots) for (const [h, id, text] of g.dealings(p).said) if (h === g.height && id.startsWith(p + '.') && /^(accepted by|cancelled|declined by|taken by)/.test(text)) {
+      if (sold.has(id) && sold.get(id) !== h + text) return `offer ${id}: ${sold.get(id)} and ${text}`; sold.set(id, h + text); const w = text.split(' ')[0]; seen.traded[w] = (seen.traded[w] || 0) + 1; }
+    return '';
+  };
   for (let b = 0; b < blocks; b++) {
     for (const p of plots) {
       if (roll(50) === 0) asleep.set(p, b + 3 + roll(20));
@@ -94,6 +108,7 @@ function gathering(seed, { texts = TEXTS, fate = [0, 0, 0], blocks = 90, some = 
     bad = step(() => { for (const p of plots) { if ((asleep.get(p) || 0) > b) { seen.slept++; continue; } const r = g.turn(p); assert.equal(r.ending, 0, r.text + ' ' + r.line); } });
     if (bad) return { bad, seen, g };
     if (build) for (const p of plots) if ((asleep.get(p) || 0) <= b && roll(6) === 0) { let no = ''; bad = step(() => { no = builds(p); }) || no; if (bad) return { bad, seen, g }; }
+    if (trade) { bad = fates() || step(() => { for (const p of plots) if ((asleep.get(p) || 0) <= b && roll(2)) trades(p); }); if (bad) return { bad, seen, g }; }
     // nodes where several lands say what they dug, a keeper among them
     const by = new Map();
     for (const p of plots) for (const id of Object.keys((g.own(p, 'digs') || { by: {} }).by)) by.set(id, [...(by.get(id) || []), p]);
@@ -149,6 +164,16 @@ test('the same while the owners build, take down, plant, fell, recruit and dismi
   }
   for (const k of ['place', 'remove', 'station', 'unstation', 'plant', 'unplant', 'recruit', 'dismiss']) assert.ok(all.built[k] > 5, k + ' ' + J(all));
   assert.ok(all.parts > 20 && all.granted > 30, J(all));
+});
+
+test('the same while all of them trade: what is offered, asked for, paid, given back or taken by raiders is in one place at every moment, and an offer ends once', { timeout: 100000 }, (t) => {
+  const all = {};
+  for (const [seed, fate, some, build] of [[21, [0, 0, 0], null, false], [22, [2, 2, 3], null, false], [23, [3, 3, 0], [6, 7, 8, 11, 13, 16, 17, 18], true], [24, [0, 0, 7], null, false]]) {
+    const { bad, seen } = gathering(seed, { fate, some, build, trade: true, blocks: 70 });
+    t.diagnostic(`seed ${seed}: ${J(seen)}`);
+    assert.equal(bad, null, 'seed ' + seed); plus(all, seen.traded);
+  }
+  for (const k of ['offer', 'accept', 'cancel', 'accepted', 'cancelled', 'taken']) assert.ok(all[k] > 12, k + ' ' + J(all));
 });
 
 test('the count sees a fault: a node that gives without losing, goods taken from a node and granted to nobody, what a unit of the keeper dug among rivals left in the node', { timeout: 60000 }, () => {

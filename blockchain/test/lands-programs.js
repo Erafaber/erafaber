@@ -4,7 +4,7 @@
 import { seed } from '../src/registry.js';
 import { hash } from '../src/crypto.js';
 import { canon, parseCanon } from '../src/canon.js';
-import { BUILD_NAME, BUILD_REACH, Lands, LandsReader, readUnit, tickOf, worldSteps, wildSteps, ERA, WORLD, WORLD_NAME, LANDS_NAME, WILD, WILD_NAME, WORLD_REACH, LAND_REACH, WILD_REACH, LAND_INBOX, WILD_INBOX } from '../game/lands.js';
+import { BUILD_NAME, BUILD_REACH, MARKET, MARKET_INBOX, MARKET_NAME, MARKET_REACH, PLANS_NAME, PLANS_REACH, WORKS_NAME, WORKS_REACH, Lands, LandsReader, readUnit, tickOf, worldSteps, wildSteps, ERA, WORLD, WORLD_NAME, LANDS_NAME, WILD, WILD_NAME, WORLD_REACH, LAND_REACH, WILD_REACH, LAND_INBOX, WILD_INBOX } from '../game/lands.js';
 import { linkBench, LinkBench, rule6 } from './link-programs.js';
 
 /**
@@ -17,12 +17,13 @@ export function settled(pairs) {
   return pairs.filter(([k]) => k !== 'spent' && k !== 'pace' && k !== 'track').map(([k, v]) => k + ' ' + (text[k] ? text[k](v) : v)).join('\n');
 }
 /** The programs as a genesis lists them; without `wild` nobody keeps the nodes of nobody's ground. inbox: another than the lands' own, for a test. */
-export const landSeeds = ({ land, world, wild = null, build = null }, inbox = LAND_INBOX) => [seed(LANDS_NAME, land, LAND_REACH, ERA, { copies: true, inbox }), seed(WORLD_NAME, world, WORLD_REACH, ERA),
-  ...(wild === null ? [] : [seed(WILD_NAME, wild, WILD_REACH, ERA, { inbox: inbox.from ? WILD_INBOX : OPEN_WILD })]),
-  ...(build === null ? [] : [seed(BUILD_NAME, build, BUILD_REACH, ERA)])];
+export const landSeeds = ({ land, world, wild = null, build = null, works = null, market = null, plans = null }, inbox = LAND_INBOX) => [seed(LANDS_NAME, land, LAND_REACH, ERA, { copies: true, inbox }), seed(WORLD_NAME, world, WORLD_REACH, ERA),
+  ...(wild === null ? [] : [seed(WILD_NAME, wild, WILD_REACH, ERA, { inbox: inbox.from ? WILD_INBOX : openTo(WILD_INBOX) })]),
+  ...(build === null ? [] : [seed(BUILD_NAME, build, BUILD_REACH, ERA)]), ...(works === null ? [] : [seed(WORKS_NAME, works, WORKS_REACH, ERA)]),
+  ...(market === null ? [] : [seed(MARKET_NAME, market, MARKET_REACH, ERA, { inbox: inbox.from ? MARKET_INBOX : openTo(MARKET_INBOX) })]), ...(plans === null ? [] : [seed(PLANS_NAME, plans, PLANS_REACH, ERA, { copies: true })])];
 /** The lands' inbox as chain version 7 can say it: whoever sends has a place in it. */
-export const OPEN_INBOX = (({ from, ...rest }) => Object.freeze(rest))(LAND_INBOX);
-const OPEN_WILD = (({ from, ...rest }) => Object.freeze(rest))(WILD_INBOX);
+export const OPEN_INBOX = openTo(LAND_INBOX);
+function openTo({ from, ...rest }) { return Object.freeze(rest); }
 /** A vote's proposal of another text for every land. */
 export const newLand = (source) => rule6({ name: LANDS_NAME, source, reach: LAND_REACH, copies: true, inbox: LAND_INBOX });
 

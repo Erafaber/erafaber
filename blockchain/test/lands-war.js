@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import { crowd, situation, setupOf, eraOrder } from '../game/situations.mjs';
 import { toD } from '../game/numbers.mjs';
 import { canon } from '../src/canon.js';
-import { Lands, LAND_INBOX, WORLD, WILD, buildCalls, worldSteps, wildSteps } from '../game/lands.js';
+import { Lands, LAND_INBOX, MARKET, WORLD, WILD, buildCalls, worldSteps, wildSteps } from '../game/lands.js';
 import { doubleOf, frameOf } from '../game/load.js';
 import { plotOrigin } from '../../sim/config.js';
 
 export const text = (name) => fs.readFileSync(new URL(`../game/${name}.era`, import.meta.url), 'utf8');
-export const TEXTS = { build: text('build'), land: text('land'), world: text('world'), wild: text('wild') };
+export const TEXTS = { build: text('build'), land: text('land'), market: text('market'), plans: text('plans'), wild: text('wild'), works: text('works'), world: text('world') };
 /** land.era, or another of the programs, with one line changed, for a fault put there on purpose. */
 export const withFault = (a, b, of = 'land') => { if (TEXTS[of].split(a).length !== 2) throw new Error(of + '.era has changed: ' + a); return { ...TEXTS, [of]: TEXTS[of].replace(a, () => b) }; };
 /** Numbers from 0 below n, the same for the same seed. */
@@ -28,6 +28,14 @@ export function goodsOf(g) {
   }
   // what a keeper granted and the taker has not taken: a land, or chain.wild for the nodes of a plot nobody holds
   for (let p = 0; p < g.num.world.plots; p++) for (const q of g.owners.keys()) for (const o of (g.owners.has(p) ? g.own(p, 'owed/' + q) : g.read(`${WILD}/${p}/owed/${q}`)) || []) if (o[0] > ((g.own(q, 'got') || {})[p] || 0)) plus(all, o[2]);
+  // what the keeper of the market has: requests it has not taken lie in the land's own key, offers and what is given back or paid in its own
+  for (const p of g.owners.keys()) {
+    const d = g.dealings(p), took = (g.own(p, 'got') || {})[g.num.world.plots] || 0;
+    for (const a of d.asks) if (a[1] !== 'cancel') plus(all, a[1] === 'offer' ? a[2] : a[3]);
+    for (const r of d.came) plus(all, r[1]);
+    for (const o of g.read(`${MARKET}/owed/${p}`) || []) if (o[0] > took) plus(all, o[2]);
+  }
+  for (const o of g.offers()) plus(all, o.give);
   return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== 0).sort());
 }
 /** What the game's death drop destroys of what these units had. */

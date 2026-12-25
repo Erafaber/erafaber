@@ -10,7 +10,7 @@ const PEACE = 240000, FIGHT = 118000;      // what the orders to build of a bloc
 const MESSAGE = 24000;                     // what a message to a land may use
 const PLACED = 40, REMOVED = 60;           // the most parts of one order
 // blocks from the blow until all is settled: the table of "What falls" there. The tower here has 135 slabs, the one measured there 159
-const FALLS = { floor: { turns: 10, alone: 174, slabs: 441 }, tower: { turns: 6, alone: 72, slabs: 135 } };   // alone: by the attacker's messages, about one in two blocks
+const FALLS = { floor: { turns: 8, alone: 128, slabs: 441 }, tower: { turns: 5, alone: 58, slabs: 135 } };   // alone: by the attacker's messages, about one in two blocks
 const HUNG = 4;                            // the pillar and the hut's three parts
 // `work`: orders of each kind taken, at least (all are counted in the input's plan: two lands of the eight may differ with another seed)
 const WORKED = { place: 30, remove: 20, station: 40, unstation: 16, plant: 12, unplant: 20, recruit: 16, dismiss: 12 };

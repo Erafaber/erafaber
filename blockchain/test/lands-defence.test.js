@@ -21,7 +21,7 @@ test('settlers with bow and crossbow, a dog and a ballista defend their land as 
   W.equipUnit(owner, ids[0], 'bow'); W.equipUnit(owner, ids[1], 'crossbow');
   // the foe: a settler of the land east, unarmed, that stands where it is put, never strikes back and never dies
   const foe = [...W.units.values()].find((u) => u.plotId === A + 1);
-  const g = new Lands({ build: text('build'), land: text('land'), world: text('world'), wild: text('wild') });
+  const g = new Lands({ build: text('build'), land: text('land'), market: text('market'), plans: text('plans'), wild: text('wild'), works: text('works'), world: text('world') });
   assert.equal(g.setup(setupOf(W, s.owners, 1, undefined, { work: true })).ending, 0);
   const h = frameOf(g.num, A + 1), half = g.num.world.plot / 2, others = g.own(A + 1, 'units'), seen = new Set(), blows = { game: 0, land: 0 };
   const home = { x: foe.x, z: foe.z };

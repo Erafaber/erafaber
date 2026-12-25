@@ -161,7 +161,7 @@ test('the dearest orders: 25 parts on a land of 575, what falls, stations and un
   const turn = g.turn(p); assert.equal(turn.ending, 0, turn.text); assert.ok(turn.result.ticks >= 1 && r.run.fuel + turn.fuel <= 500000, `${r.run.fuel} + ${turn.fuel}`); most.turn = turn.fuel;
   // the most parts of one order taken down at once: how long till all of it is settled, and what the turns of that time cost
   // (in the village of 560 the limit of 2,000 looks is met: a part of the 92 that fall there stands in the game, README.md "What falls")
-  for (const [name, c, blocks, more] of [['village of 560', village(1, 560, 0), 32, 1], ['village of 300', village(1, 300, 0), 18, 0], ['crowded', crowded(5, 540), 26, 0]]) {
+  for (const [name, c, blocks, more] of [['village of 560', village(1, 560, 0), 25, 1], ['village of 300', village(1, 300, 0), 15, 0], ['crowded', crowded(5, 540), 16, 0]]) {
     const C = new Pair(c.w), G = C.g, own = c.w.world.plots[c.P].parts, some = new Set(); while (some.size < 60) some.add(own[c.at(own.length)].id); awake(G, [c.P]); G.block();
     const e = C.give(c.P, { type: 'remove', ids: [...some] }); assert.ok(!e.here.refused, J(e.here)); assert.equal(e.here.settled, false); let n = 0, dear = 0; for (; falling(G, c.P) && n < 60; n++) { const r = G.turn(c.P); assert.equal(r.ending, 0, r.text); dear = Math.max(dear, r.fuel); if (n) assert.ok(r.result.ticks >= 1, `${name}, turn ${n}: no tick`); G.block(); }
     t.diagnostic(J({ name, blocks: n, order: e.run.fuel, turn: dear })); assert.ok(n <= blocks && e.run.fuel < 251000 && dear < 240000, `${n} blocks`);
@@ -186,9 +186,20 @@ test('a land besieged by 60 whose owner builds and takes down in every block doe
   const idle = run(false), busy = run(true); t.diagnostic(J({ idle, busy })); assert.ok(busy.built > 10, J(busy)); assert.ok(busy.ticks.every((n) => n >= 1), J(busy.ticks)); assert.equal(idle.ticks.length, busy.ticks.length);
 });
 
+test('blows and what falls in the same messages, on a silent land: no message runs out of fuel, whatever the blow and the call cost; nothing that is to fall is forgotten; and a fall waits behind blows for a few messages, never for good', { timeout: 60000 }, async (t) => {
+  const run = async (seeds, texts = BUILD_TEXTS) => { const l = await runJobs(new URL('./lands-build-jobs.mjs', import.meta.url), seeds.map((seed) => ({ run: 'pelted', args: [seed, { texts }] }))), of = (k) => l.map((r) => r[k]), sum = (k) => of(k).reduce((a, n) => a + n, 0); return { bad: l.flatMap((r) => r.bad), most: Math.max(...of('most')), still: Math.max(...of('still')), lost: sum('lost'), fell: sum('fell'), total: sum('total') }; };
+  const r = await run([1, 2, 3, 4, 5, 6, 7, 8, 13, 20, 32, 40, 44, 45, 46, 57]); t.diagnostic(J(r)); assert.deepEqual([r.bad, r.lost], [[], 0]); assert.ok(r.most <= 23100 && r.still <= 6 && r.fell > 500 && r.total > 600, J(r));
+  const with1 = (a, b, of = 'land') => ({ ...BUILD_TEXTS, [of]: withFault(a, b, of)[of] });
+  // the fuel of the call itself not counted; a first piece that asks for no fuel; a request forgotten when a blow comes after the fall in one message; a fall put off that goes behind the blows
+  assert.ok((await run([1, 2], with1('L.stop = x.stop; L.out = 4400;', 'L.stop = x.stop - 5000; L.out = 4400;', 'build'))).bad.length > 0);
+  assert.ok((await run([32, 44], with1('if left(L) < need { break; } h = i / 100;', 'h = i / 100;', 'build'))).bad.length > 0);
+  assert.ok((await run([13, 20, 40], with1('if w.b.fallen { w.b.falling = len(thingOr(w, "fall", {})) > 0; return; }', 'if w.b.fallen { return; }'))).lost > 0);
+  assert.ok((await run([1, 2, 3], with1('if w.b.fallen { push(left, f); } else { w.due = [f]; for o in left { push(w.due, o); } }', 'push(left, f);'))).still > 20);
+});
+
 test('faults put there on purpose are seen: a cycle left standing, a cell not cleared, a refund a unit too high, a number used twice, an order decided on the block before', { timeout: 60000 }, async () => {
   const bad = async (text, list) => { const l = await runJobs(new URL('./lands-build-jobs.mjs', import.meta.url), list.map(([run, ...a]) => ({ run, args: [...a.slice(0, -1), { ...a.at(-1), texts: text }] }))).catch((e) => [{ bad: [String(e)] }]); return l.flatMap((r) => r.bad); };
-  const orders = [['crowds', 100, { n: 300 }], ['crowds', 103, { n: 300, kinds: 'all' }]], fault = (a, b) => withFault(a, b, 'build');
+  const orders = [['crowds', 100, { n: 300 }], ['crowds', 103, { n: 300, kinds: 'all' }]], fault = (a, b, of = 'build') => withFault(a, b, of);
   const list = [
     ['what is in doubt stands', fault('F.at = 3; F.low = 0; F.y = -1; F.base = list(13, 0); F.by = list(13, 0); return true;', 'F.at = 3; F.set = list(13, 0); F.low = 0; F.y = -1; F.base = list(13, 0); F.by = list(13, 0); return true;'), [['blows', 50, { n: 60 }]]],
     ['a cell not cleared', fault('for k0, m0 in L.marks { paint(L, k0); } L.marks = {}; return true;', 'let some = false; for k0, m0 in L.marks { if some { paint(L, k0); } some = true; } L.marks = {}; return true;'), orders],
@@ -199,7 +210,7 @@ test('faults put there on purpose are seen: a cycle left standing, a cell not cl
     ['a plan that promises more than there is room for', fault('r.goods = give(L, L.due); keep(L, F);', 'if L.dry { r.goods = L.due; } else { r.goods = give(L, L.due); } keep(L, F);'), orders],
     ['a blow on a unit that the block\'s next order does not see', withFault(' w.b.keys.seen = 1;', ''), [['struck', 'recruit', true, {}]]],
     ['a refund a unit too high', fault('if n > 0 { out[k] = n; } } return out; }\nfn told', 'if n > 0 { out[k] = n + 1; } } return out; }\nfn told'), orders],
-    ['a number used twice', fault('m[what] = m[what] + 1; put(L, "made", m, 200);', 'm[what] = m[what] + 1;'), [['crowds', 103, { n: 300, kinds: 'all' }]]],
+    ['a number used twice', fault('m[what] = m[what] + 1; put(L, "made", m, 200);', 'm[what] = m[what] + 1;', 'works'), [['crowds', 103, { n: 300, kinds: 'all' }]]],
   ];
   for (const [what, text, runs] of list) assert.ok((await bad(text, runs)).length > 0, what);
   assert.deepEqual(await bad(BUILD_TEXTS, [...orders, ['blows', 50, { n: 60 }], ['overlapped', 'order', 40, {}], ['overlapped', 'alone', 5, {}], ['struck', 'recruit', true, {}]]), []);

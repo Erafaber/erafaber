@@ -62,7 +62,7 @@ test('towers, houses, walls and pillars shot at by the ballistas and crossbows o
 });
 
 // the blocks the README states: how long 441 slabs on one pillar and a tower of 159 take to fall
-for (const [name, blocks] of [['floor', { order: 8, turns: 10, alone: 91, asked: 11 }], ['tower', { order: 4, turns: 6, alone: 56, asked: 7 }]]) test(`a ${name} that one part holds comes down whole: by an order, by a blow and turns, by a blow and messages alone, by a blow and whoever asks for it 150 blocks later`, (t) => {
+for (const [name, blocks] of [['floor', { order: 7, turns: 8, alone: 62, asked: 11 }], ['tower', { order: 3, turns: 5, alone: 45, asked: 7 }]]) test(`a ${name} that one part holds comes down whole: by an order, by a blow and turns, by a blow and messages alone, by a blow and whoever asks for it 150 blocks later`, (t) => {
   for (const how of ['order', 'turns', 'alone', 'asked']) { const r = toppled(name, how); t.diagnostic(`${how}: ${J(r)}`); assert.deepEqual(r.bad, []); assert.ok(r.blocks <= blocks[how], `${how}: ${r.blocks} blocks`); assert.ok(r.most <= (how === 'order' ? 255000 : how === 'turns' ? 240000 : how === 'asked' ? 100000 : 24000)); }
 });
 
@@ -89,7 +89,7 @@ test('a line over a village meets the wall it meets in the game: in 1,080 of a c
 });
 
 test('the slowest fall found, 285 poles beside 285 others whose bounds they all overlap: it ends within the blocks stated, the land does a tick in every turn, and more may fall than in the game, never less', { timeout: 60000 }, (t) => {
-  for (const [how, two, blocks] of [['turns', false, 24], ['alone', false, 300], ['turns', true, 24]]) {
+  for (const [how, two, blocks] of [['turns', false, 18], ['alone', false, 197], ['turns', true, 14]]) {
     const r = combs(how, two); t.diagnostic(J({ how, two, ...r })); assert.deepEqual(r.bad, []);
     assert.ok(r.blocks <= blocks && r.few >= 1, J(r)); assert.ok(two ? r.here <= r.left && r.here >= 286 : r.here === r.left && r.here === 286, J(r));
   }

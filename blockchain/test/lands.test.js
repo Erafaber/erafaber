@@ -11,7 +11,7 @@ import { Lands } from '../game/lands.js';
 import { settled } from './lands-programs.js';
 
 const text = (name) => fs.readFileSync(new URL(`../game/${name}.era`, import.meta.url), 'utf8');
-const TEXTS = { build: text('build'), land: text('land'), world: text('world'), wild: text('wild') };
+const TEXTS = { build: text('build'), land: text('land'), market: text('market'), plans: text('plans'), wild: text('wild'), works: text('works'), world: text('world') };
 const SHARES = 3;
 /** A situation's 24 lands shared among threads, put together. */
 async function beside(names) {

@@ -12,7 +12,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG, WORLD_SIZE, CRATER_PLOT } from '../../sim/config.js';
 import { UNITS, WEAPONS, RAID, STATIONS, PART, NEEDS, NEED_KINDS, NODES, HARVEST, MATERIALS, RECIPES, STORAGE, TRUCE, SHAPES, STRENGTH, MAX_TOP, START } from '../../sim/rules.js';
-import { TICK_DT } from '../../sim/world.js';
+import { STOCKPILE_MOVE, TICK_DT } from '../../sim/world.js';
+import { MARKET } from '../../sim/market.js';
 import { PATH_EXPAND_BUDGET } from '../../sim/units.js';
 import { ORDER_HOLD_S } from '../../sim/needs.js';
 
@@ -329,16 +330,28 @@ export function landNumbers() {
   const all = buildNumbers(), only = (keys) => Object.fromEntries(keys.map((k) => [k, all[k]]));
   // three keys of chain.world, each read by what needs it: what falls is worked at in messages of 24,000, and most orders place parts
   const fall = ['cell', 'edge', 'gap', 'gate', 'girth', 'ground', 'per', 'point', 'refund', 'ridge', 'shape', 'side', 'square', 'squares'];
-  const place = ['cells', 'call', 'eps', 'foot', 'gone', 'guests', 'highest', 'lands', 'least', 'longest', 'parts', 'pile', 'radius', 'settle', 'solidFrom', 'solidTo', 'step', 'strength', 'top'];
-  const kinds = ['crate', 'crew', 'grow', 'house', 'near', 'nodes', 'plant', 'rad', 'rim', 'space', 'st', 'start', 'ttl', 'units', 'weapons', 'wet', 'words'];
-  return { build: only([...fall, ...place]), fall: only(fall), kinds: only(kinds), truce: Math.ceil(found('world-chain.js', /OFFLINE_TICKS: (\d+) \* HZ,/) + TRUCE.OFFLINE_S), wander: all.wander };
+  const place = ['cells', 'call', 'eps', 'foot', 'gone', 'highest', 'lands', 'least', 'longest', 'parts', 'pile', 'radius', 'settle', 'solidFrom', 'solidTo', 'step', 'strength', 'top'];
+  const kinds = ['crate', 'crew', 'grow', 'house', 'near', 'nodes', 'pileHit', 'pileNear', 'pileWait', 'plant', 'rad', 'rim', 'space', 'st', 'start', 'ttl', 'units', 'weapons', 'wet', 'words'];
+  return { build: only([...fall, ...place]), fall: only(fall), kinds: only(kinds), trade: tradeNumbers(), truce: Math.ceil(found('world-chain.js', /OFFLINE_TICKS: (\d+) \* HZ,/) + TRUCE.OFFLINE_S), wander: all.wander };
 }
 /**
  * The bounds of an order to build (blockchain/game/README.md, "Building"), the chain's own: `settle` what of its fuel (land.era `build`) may go into what fell before; `call` and `gone` the parts one order places and takes down; `cells` the
- * rows and cells of the walk grid that the solid parts of one order may stand on (`place` counts them before it does anything dear); `guests` the lands whose
- * units on the ground are looked at.
+ * rows and cells of the walk grid that the solid parts of one order may stand on (`place` counts them before it does anything dear).
  */
-export const BUILD = Object.freeze({ settle: 60000, call: 40, gone: 60, cells: 1600, guests: 4 });
+export const BUILD = Object.freeze({ settle: 60000, call: 40, gone: 60, cells: 1600 });
+/**
+ * The bounds of trade (blockchain/game/README.md, "The market"), the chain's own: `asks` the requests of a land that may wait for the keeper; `ask` the fuel that must be
+ * left to begin one of each kind, the most it can cost with what it writes at the run's end, and beside it, for what the run did before, `seat` for each other land, `gift` for each record and `owe` for each
+ * load of its raiders (a message holds 24,000: one accept or cancel of the dearest kind, or several offers; no land's requests cost the others more); `order` what an
+ * order to trade needs of its land's, `more` one after another in the same block; `rest` what a raid leaves to write its
+ * end with; `untaken` the blueprints a land may have bought and not taken.
+ */
+export const TRADE = Object.freeze({ ask: Object.freeze({ accept: 14300, cancel: 9200, offer: 3200 }), asks: 4, drop: 150, gift: 600, line: 30, look: 3000, more: 24000, order: 76000, other: 8500, owe: 220, raid: 5500, rest: 2500, seat: 3000, untaken: 6 });
+/** What chain.market and chain.plans need of the game (chain.world/trade): how many offers and blueprints, and how large. `each`: the most of one kind in a bag. */
+function tradeNumbers() {
+  const M = MARKET, step = CONFIG.PLOT_SIZE + CONFIG.WILD, each = found('rules.js', /export function bagValidate\(bag, \{ max = (\d+),/);
+  return { ...TRADE, each, grid: CONFIG.GRID, step: exact(step, SCALE.pos, 'plot step'), plots: CONFIG.GRID ** 2, name: M.NAME_MAX, offer: M.MAX_BLUEPRINTS_PER_OFFER, offers: M.MAX_OFFERS_PER_PLAYER, one: PART.MAX_PER_PLOT, parts: M.MAX_STORED_PARTS, plans: M.MAX_BLUEPRINTS_PER_PLAYER };
+}
 /** What chain.build needs of the game (blockchain/game/build.era; chain.world/build), lengths in 1/10,000, health in thousandths. */
 function buildNumbers() {
   const D = SCALE.pos, H = SCALE.hp, world = 'world.js', hz = CONFIG.TICK_HZ, each = (o, f) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v, k)]));
@@ -351,7 +364,8 @@ function buildNumbers() {
     girth: exact(found('nav.js', /setGroup\(groupId, shapes, inflate = ([\d.]+)\)/), D, 'inflate'), ground: exact(CONFIG.PLOT_SIZE, D, 'PLOT_SIZE'),
     grow: { bush: [countDown(NODES.bush.regrowS), NODES.bush.amount], tree: [countDown(NODES.tree.regrowS), NODES.tree.amount] }, highest: exact(Math.max(...Object.values(MAX_TOP)), D, 'MAX_Y'), house: UNITS.BASE_HOUSING,
     lands: CONFIG.GRID, least: exact(PART.MIN_SIZE, D, 'MIN_SIZE'), longest: exact(PART.MAX_SIZE, D, 'MAX_SIZE'), near: exact(found(world, /d < Math\.max\(([\d.]+), nodeFootR/), D, 'the nearest a plant stands'), nodes: START.MAX_NODES_PER_PLOT,
-    parts: PART.MAX_PER_PLOT, per: PART.UNITS_PER_M3, pile: exact(found(world, /const STOCKPILE_R = ([\d.]+);/), D, 'STOCKPILE_R'), radius: Object.fromEntries(['animal', 'ballista', 'settler'].map((k) => [k, exact(UNITS[k].radius, D, k + ' radius')])), plant: { bush: START.PLANT_BUSH_COST, tree: START.PLANT_TREE_COST },
+    parts: PART.MAX_PER_PLOT, per: PART.UNITS_PER_M3, pile: exact(found(world, /const STOCKPILE_R = ([\d.]+);/), D, 'STOCKPILE_R'),
+    pileHit: STOCKPILE_MOVE.AFTER_ATTACK_S * hz, pileNear: exact(STOCKPILE_MOVE.FOREIGN_NEAR, D, 'FOREIGN_NEAR'), pileWait: STOCKPILE_MOVE.COOLDOWN_S * hz, radius: Object.fromEntries(['animal', 'ballista', 'settler'].map((k) => [k, exact(UNITS[k].radius, D, k + ' radius')])), plant: { bush: START.PLANT_BUSH_COST, tree: START.PLANT_TREE_COST },
     point: exact(found(world, /const POINT_SUPPORT_R = ([\d.]+);/), D, 'POINT_SUPPORT_R'), rad: each(NODES, (n, k) => exact(n.radius || 0, D, k + ' radius')), refund: exact(PART.REFUND, 1000, 'REFUND'),
     ridge: exact(found(world, /const WEDGE_RIDGE = ([\d.]+);/), D, 'WEDGE_RIDGE'), rim: exact(found(world, /num\(x, ([\d.]+), PS - [\d.]+, 'x'\);/), D, 'how far from the edge a plant stands'),
     shape: each(SHAPES, (s, k) => [exact(s.fill, 1000, k + ' fill'), shapes[k] || 0]), side: Math.round((CONFIG.PLOT_SIZE + 2 * CONFIG.WILD) / CONFIG.NAV_CELL), solidFrom: exact(PART.SOLID_MIN_Y, D, 'SOLID_MIN_Y'), solidTo: exact(PART.SOLID_MAX_Y, D, 'SOLID_MAX_Y'),

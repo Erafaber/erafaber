@@ -50,7 +50,7 @@ function given(W, p, o) {
 }
 
 /** What land p holds in the game, in the lands' own numbers; ids are the game's. grid: a character a cell of its ground, row by row: 0 free, 1 blocked, 2 its gate, ? a tie of rounding (TIE). */
-function landOf(W, p, kept) {
+export function landOf(W, p, kept) {
   const plot = W.plots[p], O = plotOrigin(p), stock = W.players.get(plot.ownerId).stock;
   const parts = Object.fromEntries(plot.parts.map((q) => [q.id, [fx(q.x), fx(q.z), fx(q.sx), fx(q.sz), fx(q.y), fx(q.sy), q.shape, q.material, Math.round(q.rot * 1000), q.color || '', Math.round(q.hp * 1000), Math.round(q.maxHp * 1000), !!q.gate]]));
   const stations = Object.fromEntries(plot.stations.map((s) => [s.id, [s.type, fx(s.x), fx(s.z), Math.round(s.hp * 1000), s.type === 'sign' ? s.text : '']]));
@@ -287,7 +287,7 @@ function siege() {
 export function buildingInputs() {
   const w = gameWorld(5, 1, { stock: stockOf(60) });
   return {
-    texts: { build: text('build'), land: text('land'), world: text('world'), wild: text('wild') }, grow: { bush: countDown(SAPLING_S), tree: countDown(SAPLING_S) },
+    texts: { build: text('build'), land: text('land'), market: text('market'), plans: text('plans'), wild: text('wild'), works: text('works'), world: text('world') }, grow: { bush: countDown(SAPLING_S), tree: countDown(SAPLING_S) },
     work: work(), asked: asked(), floor: hung('floor', 230), tower: hung('tower', 130), siege: siege(), lone: setupIn(w.world, w.owners),
   };
 }

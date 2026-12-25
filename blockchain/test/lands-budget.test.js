@@ -11,7 +11,7 @@ import { withPieces } from '../game/lands-core.js';
 import { settled } from './lands-programs.js';
 
 const text = (name) => fs.readFileSync(new URL(`../game/${name}.era`, import.meta.url), 'utf8');
-const TEXTS = { build: text('build'), land: text('land'), world: text('world'), wild: text('wild') };
+const TEXTS = { build: text('build'), land: text('land'), market: text('market'), plans: text('plans'), wild: text('wild'), works: text('works'), world: text('world') };
 const P = 0, LEAST = 240000, WHOLE = 365000; // what a turn has when messages took half of the budget; when nothing else ran
 const worked = new Map();
 const input = (n) => { if (!worked.has(n)) { const s = crowd(n, { work: true }), x = setupOf(s.world, s.owners, 1, undefined, { work: true }); worked.set(n, { ...x, owners: x.owners.map((o, p) => (p === P ? o : '')) }); } return worked.get(n); };

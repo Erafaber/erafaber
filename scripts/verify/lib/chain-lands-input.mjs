@@ -129,7 +129,7 @@ const fight = () => few(5, [TRACK.V, TRACK.A], (u, i) => { u[7] = 2; u[8] = toD(
 export function landsInputs() {
   const { given } = landsInput(), c = crowd(10, { work: true });
   return {
-    texts: { build: text('build'), land: text('land'), world: text('world'), wild: text('wild') }, old: { land: before('land'), world: before('world'), wild: before('wild') },
+    texts: { build: text('build'), land: text('land'), market: text('market'), plans: text('plans'), wild: text('wild'), works: text('works'), world: text('world') }, old: { land: before('land'), world: before('world'), wild: before('wild') },
     recorded: given, war: warInput().given, day: day(), crowd: setupOf(c.world, c.owners, 1, undefined, { work: true }), quiet: quiet(), track: track(), fight: fight(),
   };
 }

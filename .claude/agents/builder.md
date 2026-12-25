@@ -74,8 +74,10 @@ section of `docs/DESIGN.md` and the matching sections of `NOTES.md` before writi
   `node --test "blockchain/test/*.test.js"`, which is the same full suite. The touched ones that
   measure time or memory (`*price.test.js`, `*memory.test.js`) fail falsely under load: run
   them after everything else, with `--test-concurrency=1` and nothing beside them.
-- Change files with Edit or Write, not `python3 - <<'EOF'` replace scripts or `sed -i` in Bash,
-  even for one line: a Bash replace gives no error when the old text is not found.
+- Change files with Edit or Write, or with a scratchpad script that writes nothing and exits with an
+  error unless every old text is found exactly once: then the edits and the check they need go in one
+  call (`node rep.mjs edits.mjs && node --test ...`), a turn less. Never a plain `python3` replace or
+  `sed -i`, even for one line: it gives no error when the old text is not found.
 - `blockchain/game/measure.mjs` takes about 8 minutes in full: tune with `--quick`, with `--fuel` (about
   2 minutes: the fuel of every case, no times) and the game test files, never `--engines node` in the loop. The full run is the last thing that
   touches the measured code, so do not edit `measure*.js`, `game.era` or `situations.mjs` after it.

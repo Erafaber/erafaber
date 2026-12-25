@@ -155,7 +155,7 @@ entry fn setup(x) {
   for k, K in n.nt { dig[k] = [K.g, K.rg, (K.rg + x.ticks - 1) / x.ticks + 1]; }
   write(key("dig"), dig);
   // what building asks (chain.build)
-  let more = x.lands.kinds; more.ticks = x.ticks; write(key("kinds"), more); write(key("build"), x.lands.build); write(key("fall"), x.lands.fall);
+  let more = x.lands.kinds; more.ticks = x.ticks; write(key("kinds"), more); write(key("build"), x.lands.build); write(key("fall"), x.lands.fall); let trade = x.lands.trade; trade.truce = x.lands.truce; write(key("trade"), trade);
   write(key("rates"), {bed: n.need.bed, dec: n.need.dec, fix: {bed: n.need.fix.bed, gnd: n.need.fix.gnd}, full: n.need.full, gnd: n.need.gnd, work: n.need.work});
   write(key("care"), {ab: n.need.ab, nofood: n.need.nofood, order: n.need.order, retry: n.need.retry, seek: n.need.seek});
   let make = {t: x.t};
@@ -802,6 +802,8 @@ view fn paced(p) {
 view fn quiet(x) {
   let turn = x.last; let pace = x.pace; let r = turn.rest; let h = height();
   if r[0] <= turn.t + r[1] or h - pace.awake >= r[2] { return {}; }
+  // offers are open: has the keeper of the market something for the land?
+  if len(r) > 5 { if read(join(["chain.market/at/", r[3]], "")).rec > r[5] { return {}; } }
   if h >= pace.look {
     let l = look({plot: r[3], posts: r[4]}); let near = len(l.foes) > 0;
     if len(l.heaps) > 0 { let war = read(key("war")); for q in l.heaps { near = near or within(war.world, q.x, q.z, war.loot.pick); } }
@@ -949,7 +951,7 @@ view fn heard(x) {
   let who = read(key("holders"));
   let out = {free: [], goods: [], got: x.got, mail: {}};
   for k, m in x.mail {
-    let at = keeper(who[m.plot], m.plot);
+    let at = "chain.market/"; if m.plot < len(who) { at = keeper(who[m.plot], m.plot); }
     let is = x.is[k];
     let stay = [];
     let wait = [];
@@ -982,6 +984,11 @@ view fn heard(x) {
     for e in m.e { let old = height() - e[5]; if old <= 10 or old <= 20 and e[0] > 2 { say(to.e, e); } else if e[0] > 2 { push(out.free, e[2]); } }
     if len(stay) + len(to.e) > 0 { out.mail[k] = to; }
   }
+  // a raider whom two are asked for, the land it raids and the keeper of the market, waits for both
+  if has(x.mail, join([len(who)], "")) {
+    let asks = {}; for k3, m3 in out.mail { for e3 in m3.e { if e3[0] == 3 { asks[e3[2]] = true; } } for g3 in m3.f { for o3 in g3[1] { if o3[0] == 3 { asks[o3[2]] = true; } } } }
+    let free = []; for id in out.free { if not has(asks, id) { push(free, id); } } out.free = free;
+  }
   return out;
 }
 // an effect more to say to a land (chain.land, `tell`: the like of one block together; past 24, a blow is lost)
@@ -1005,7 +1012,7 @@ view fn letters(x) {
     if len(out) + x.sent < 2 {
       let r = fitting(m[1]);
       let to = "chain.wild";
-      if who[m[0]] != "" { to = landOf(who[m[0]]); if not exists(join([to, "/seen"], "")) { to = ""; } }
+      if m[0] == len(who) { to = "chain.market"; } else if who[m[0]] != "" { to = landOf(who[m[0]]); if not exists(join([to, "/seen"], "")) { to = ""; } }
       if len(r.now) > 0 {
         let rest = [];
         for l in r.later { push(rest, l); }
@@ -1025,7 +1032,7 @@ fn fitting(all) {
   let now = [];
   let later = [];
   let dug = [];
-  for e in all { if e[0] == 3 or e[0] == 4 { if len(now) < 4 { push(now, e); } else { push(later, e); } } }
+  for e in all { if e[0] == 3 or e[0] == 4 { if len(now) < 4 and (e[0] == 4 or len(now) == 0 or now[0][0] == 4 or now[0][1] == e[1]) { push(now, e); } else { push(later, e); } } }
   for o in all { if o[0] < 3 { if len(now) < 12 { push(now, o); } else { push(later, o); } } }
   for d in all { if d[0] == 7 { if len(dug) < 4 { push(dug, d); } else { push(later, d); } } }
   return {dug: dug, later: later, now: now};

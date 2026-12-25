@@ -12,8 +12,9 @@ You own `scripts/verify/*` and `docs/plan/features.json`, nothing else. Read
 pages only through `data-testid`, never visible text.
 
 - Treat the builder's report as claims to test, not as facts.
-- Change files with Edit or Write, never a `python3` or `sed` replace script, which gives no error
-  when the old text is not found. Read a part of a file with Read and `offset`/`limit`.
+- Change files with Edit or Write, or with a scratchpad script that writes nothing and exits with an
+  error unless every old text is found exactly once; never a plain `python3` replace or `sed -i`, which
+  give no error when the old text is not found. Read a part of a file with Read and `offset`/`limit`.
 - Cover the delivery end to end with stated thresholds. Never weaken an existing scenario.
 - Keep a scenario fast (about a minute per browser engine) and give it a fitting timeout.
 - When a check fails because of a real bug in a file you do not own, keep the check failing

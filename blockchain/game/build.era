@@ -1,13 +1,14 @@
-// chain.build: what a participant's order to build on its land does (blockchain/game/README.md, "Building"): parts placed and removed, what falls with them, stations,
-// plants and nodes, units taken in and sent away. It decides and writes nothing: a rule without copies and without a key of its own, whose readings a land calls in its
-// own run and out of its fuel (land.era `build`, `falls`, `rooted`, `save`); the land writes what they answer. Its numbers: chain.world/build (lands-numbers.js).
+// chain.build: what a participant's order to build on its land does (blockchain/game/README.md, "Building"): parts placed and removed, and what falls with them. It decides and
+// writes nothing: a rule without copies and without a key of its own, whose readings a land calls in its own run and out of its fuel (land.era `build`, `falls`, `rooted`,
+// `save`); the land writes what they answer. Its numbers: chain.world/build (lands-numbers.js). What is no part is chain.works's (works.era): a program holds 65,536 characters, and
+// the two together are more. What both need stands in both, the same text (test/lands-cut.test.js compares them). A plan of either is asked here.
 //
 // WHAT STANDS NOW. A reading sees every land as the last block left it. What the land itself changed since, in this block, it hands over in x.now, {key: value}: `own` and `of`
 // look there first. So an order is decided on what stands now, and asked of a node (`plan`, x.now absent) the same text decides on what the last block shows.
 //
 //   order {land, now, order, fuel: what the land's run began with, spent: what the block's other runs used} -> what the land writes (`answer`), or the run ends with the reason
 //   plan  {plot, order} -> the dry run, the order's own decision: {cost, missing, goods: given back, falls: [[place, id], ...], said}, or the same reason
-//   tend  {fuel, land, now, t, turn, what} -> for the land in its own run (`tend`): a piece of what falls, trees that grew or were felled, a settler for a land without one
+//   tend  {fuel, land, now, t, turn, what} -> for the land in its own run (`tend`): a piece of what falls
 //
 // THE KEYS IT KEEPS IN ORDER for the land, each read from chain.world until it changes: a part's place is a number below 600, taken again when what stood there is gone.
 //   parts/<c>  five a key, as land.era reads them            form/<c>  five a key: [y, height, shape, material, turn, colour]
@@ -65,7 +66,7 @@ fn open(x, what) {
   let who = slice(x.land, len(x.land) - 64, len(x.land));
   let four = [1]; let p = 1; while p < 281474976710656 { p = p * 4; push(four, p); }
   return {B: read(cat("chain.world/", what)), at: cat(x.land, "/"), born: [], crew: {}, down: {}, fell: 0, dry: false, due: {}, F: {}, four: four, from: 999, marks: {}, names: [], now: get(x, "now", {}), out: 1500, plot: read(cat("chain.world/of/", who)), roots: {}, rows: 999, h: -1, hs: [],
-    all: 0, sets: {}, stop: 0, to: -1, wrote: {}};
+    all: 0, sets: {}, stop: 0, to: -1, why: [], wrote: {}};
 }
 // a key of the land, d when it has none
 fn own(L, k, d) {
@@ -131,7 +132,6 @@ fn give(L, bag) {
 
 // --boxes on the ground: {c, s: cosine and sine, hx, hz: half sides, x, z}
 
-fn boxAt(x, z, hx, hz, turn) { let cs = turned(turn); return {c: cs[0], hx: hx, hz: hz, s: cs[1], x: x, z: z}; }
 fn partBox(p) { return {c: p[5], hx: p[3], hz: p[4], s: p[6], x: p[1], z: p[2]}; }
 // do two boxes overlap by more than a thousandth (sim/world-geom.js boxesOverlap)?
 fn meet(a, b) {
@@ -161,11 +161,6 @@ fn squares(L, b) {
   let ex = (abs(b.c) * b.hx + abs(b.s) * b.hz) / S; let ez = (abs(b.s) * b.hx + abs(b.c) * b.hz) / S;
   let x = b.x - B.edge; let z = b.z - B.edge;
   return [max(0, fdiv(x - ex, B.square)), min(most, fdiv(x + ex, B.square)), max(0, fdiv(z - ez, B.square)), min(most, fdiv(z + ez, B.square))];
-}
-fn sticksOut(L, b) {
-  let S = 100000000; let to = L.B.edge + L.B.ground;
-  let ex = abs(b.c) * b.hx + abs(b.s) * b.hz - 1000000; let ez = abs(b.s) * b.hx + abs(b.c) * b.hz - 1000000;
-  return (b.x - L.B.edge) * S < ex or (to - b.x) * S < ex or (b.z - L.B.edge) * S < ez or (to - b.z) * S < ez;
 }
 
 // --the walk grid (world.era `mark`): what one order or one piece covers is gathered in L.marks, {row: [first cell, last cell, value, ...]}, and painted a row at a time.
@@ -334,7 +329,7 @@ fn things(L, q, units) {
   for id, n in own(L, "nodes", {}) { if n.own { thing(B, rows, q, 2, n.x, n.z, B.foot[n.kind], [id, n.kind]); } }
   if units {
     for u in own(L, "seen", []) { if u.hp[0] > 0 { if onGround(L, u.x, u.z) { thing(B, rows, q, 3, u.x, u.z, B.radius[u.kind], u); } } }
-    for v in strangers(L) { thing(B, rows, q, 4, v.x, v.z, B.radius[v.kind], v); }
+    strangers(L, rows, q);
   }
   return rows;
 }
@@ -360,26 +355,43 @@ fn clear(L, rows, b, q, text) {
   } }
 }
 fn onGround(L, x, z) { let e = L.B.edge; let to = e + L.B.ground; return x >= e and z >= e and x < to and z < to; }
-// the lands whose units stand on this ground or beside it, as the last block left them: [plot, name]
+// the lands whose units stand on this ground, as the last block left them: [plot, name, the quarters of it they are in]
 fn guests(L) {
   if has(L, "near") { return L.near; }
   let B = L.B; let out = []; let wide = B.ground / 2; let gx = (L.plot % B.lands * B.step + B.edge) / wide; let gz = (L.plot / B.lands * B.step + B.edge) / wide; let who = read("chain.world/holders");
   for p in range(0, len(who)) { if who[p] != "" and p != L.plot {
     let name = cat("chain.land.", who[p]); let k = cat(name, "/out");
-    if exists(k) { let near = false; for s in read(k).units { near = near or s % 16 >= gx and s % 16 <= gx + 1 and s / 16 >= gz and s / 16 <= gz + 1; } if near { push(out, [p, name]); } }
+    if exists(k) { let near = []; for s in read(k).units { let a = s % 16 - gx; let b = s / 16 - gz; if a >= 0 and a <= 1 and b >= 0 and b <= 1 { push(near, 2 * b + a); } } if len(near) > 0 { push(out, [p, name, near]); } }
   } }
   L.near = out; return out;
 }
 // may nobody else ask for a turn of this land in this block (chain.world `enemy`), and its own needs no more than what is over? Then the strangers' part of its fuel is free for orders
-fn peace(L) { let p = own(L, "pace", {}); if p.careful > 0 or height() - p.awake > 1 { return false; } for u in own(L, "seen", []) { if not onGround(L, u.x, u.z) { return false; } } return len(guests(L)) == 0; }
-// the units of others on this ground, as the last block left them
-fn strangers(L) {
-  let B = L.B; let out = []; if len(guests(L)) > B.guests { fail("units of too many lands stand on this ground to see them all: wait until some leave"); }
-  for g in L.near {
+// (what more an order may use then; if not, L.why says which it is)
+fn peace(L) {
+  let p = own(L, "pace", {}); let why = ""; if p.careful > 0 or height() - p.awake > 1 { why = "the land has missed a block"; }
+  for u in own(L, "seen", []) { if not onGround(L, u.x, u.z) { why = "a unit of yours is off the land"; } }
+  if len(why) == 0 { if len(guests(L)) == 0 { return 122000; } why = "units of other lands are on its ground or beside it"; }
+  push(L.why, why); return 0;
+}
+// an order that its fuel does not hold, and what took the rest of it: L.why, [] when it had the whole
+fn starved(L, what) {
+  if len(L.why) == 0 { fail(cat("so much stands there already that one order cannot look through it all: ", what)); }
+  fail(join(["this order has ", L.all, " fuel, not the 240000 of an order alone on a land at peace, as ", join(L.why, " and "), ": ", what, ", or order again when that is over"], ""));
+}
+// the units of others on this ground near the squares q, as the last block left them, among `rows` (`things`). Of a land only which quarters of the ground its units are in is
+// read (its `out`), and the units themselves when one of those is a quarter that q reaches; nothing when q is empty: units elsewhere cost an order nothing
+fn strangers(L, rows, q) {
+  if q[1] < 0 { return; }
+  let B = L.B; let H = B.squares / 2; let x0 = max(0, q[0] - 1) / H; let x1 = min(B.squares - 1, q[1] + 1) / H; let z0 = max(0, q[2] - 1) / H; let z1 = min(B.squares - 1, q[3] + 1) / H;
+  let ax = B.edge + (q[0] - 1) * B.square; let bx = B.edge + (q[1] + 2) * B.square; let az = B.edge + (q[2] - 1) * B.square; let bz = B.edge + (q[3] + 2) * B.square;
+  for g in guests(L) {
+    let near = false; for s in g[2] { near = near or s % 2 >= x0 and s % 2 <= x1 and s / 2 >= z0 and s / 2 <= z1; } if not near { continue; }
+    if left(L) < 5000 { starved(L, join(["the units of ", len(L.near), " lands are near and there is no fuel to look at them all: place less at once"], "")); }
     let dx = (g[0] % B.lands - L.plot % B.lands) * B.step; let dz = (g[0] / B.lands - L.plot / B.lands) * B.step;
-    for u in read(cat(g[1], "/seen")) { if u.hp[0] > 0 { if onGround(L, u.x + dx, u.z + dz) { push(out, {id: u.id, kind: u.kind, x: u.x + dx, z: u.z + dz}); } } }
+    for u in read(cat(g[1], "/seen")) {
+      let x = u.x + dx; if x > ax and x < bx { let z = u.z + dz; if z > az and z < bz and u.hp[0] > 0 { if onGround(L, x, z) { thing(B, rows, q, 4, x, z, B.radius[u.kind], u); } } }
+    }
   }
-  return out;
 }
 // those that step aside, once the grid is painted; and the place a sleeper goes back to from its bed, when something stands there now
 fn aside(L) {
@@ -410,7 +422,8 @@ fn reach(B, l, e, y, q) { let s = e % 20736; return s / 1728 <= q[1] and s / 144
 // --AN ORDER
 
 view fn order(x) {
-  let f = fuel(); let L = open(x, "build"); let all = 118000 - x.spent.fuel + x.spent.mail - x.fuel + f; if x.spent.mail == 0 { if peace(L) { all = all + 122000; } }
+  let f = fuel(); let L = open(x, "build"); let used = x.spent.fuel - x.spent.mail; let all = 118000 - used - x.fuel + f; if x.spent.mail == 0 { all = all + peace(L); } else { L.why = ["others struck or asked this land in this block"]; }
+  if used > 8000 { push(L.why, join([used, " fuel went to what the land did before in this block"], "")); }
   if all < 15000 { fail("the orders of this block have used what they may of the land's fuel: order again in the next"); } L.stop = max(0, f - all); L.all = all;
   let r = decide(L, x.order); crewed(L);
   let s = r.said; s.cost = r.cost; if len(r.goods) > 0 { s.goods = r.goods; }
@@ -420,11 +433,13 @@ view fn order(x) {
   return answer(L, s);
 }
 view fn plan(x) {
+  // stations, plants, nodes, units and the stockpile are the other rule's: it answers in the same form
+  if x.order.type != "place" and x.order.type != "remove" { return call("chain.works:plan", x); }
   let who = read("chain.world/holders")[x.plot]; if who == "" { fail("nobody holds that plot"); }
   let f = fuel(); let L = open({land: cat("chain.land.", who)}, "build"); L.dry = true;
   if not exists(cat(L.at, "turn")) { fail("that land has not begun"); }
   // as an order would find it that is the first of its block: with a little less, for what the land itself uses to ask
-  L.all = 114000; if peace(L) { L.all = 236000; } L.stop = max(0, f - L.all);
+  L.all = 114000 + peace(L); L.stop = max(0, f - L.all);
   return decide(L, x.order);
 }
 // the land's units as an order leaves them: those that step aside forget their way, those dismissed go, a new one comes last, as in `seen`
@@ -433,32 +448,12 @@ fn crewed(L) {
   let all = []; for u in own(L, "units", []) { let gone = false; if has(L.crew, u.id) { u.goal = []; u.path = []; gone = L.crew[u.id]; } if not gone { push(all, u); } }
   for b in L.born { push(all, b); } put(L, "units", all, 0);
 }
-fn kinds(L) { for k, v in read("chain.world/kinds") { L.B[k] = v; } }
 fn decide(L, o) {
-  let r = {cost: {}, falls: [], goods: {}, missing: {}, said: {}}; let t = o.type; if t != "place" and t != "remove" { kinds(L); }
-  if t == "place" { place(L, o, r); }
-  else if t == "remove" { remove(L, o, r); }
-  else if t == "station" { station(L, o, r); }
-  else if t == "unstation" { unstation(L, o, r); }
-  else if t == "plant" { plant(L, o, r); }
-  else if t == "unplant" { unplant(L, o, r); }
-  else if t == "recruit" { recruit(L, o, r); }
-  else if t == "dismiss" { dismiss(L, o, r); }
-  else { fail("an order to build is place, remove, station, unstation, plant, unplant, recruit or dismiss"); }
+  let r = {cost: {}, falls: [], goods: {}, missing: {}, said: {}};
+  if o.type == "place" { place(L, o, r); } else { remove(L, o, r); }
   return r;
 }
 fn afford(L, r, what) { r.missing = missing(L, r.cost); if not L.dry { pay(L, r.cost, what); } else { put(L, "stock", own(L, "stock", {}), 900); } }
-// the next number of the land's things, never used twice: `n` of units and nodes, `i` of parts and stations
-fn number(L, what, letter) {
-  let m = own(L, "made", {i: 0, n: 0}); m[what] = m[what] + 1; put(L, "made", m, 200);
-  if m.n >= 1048576 { fail("this land has had as many units and plants as it can number"); }
-  return join([letter, L.plot, ".", m[what]], "");
-}
-// may the land go on with as much as this? (chain.land `floor`, `bare`; README.md)
-fn fits(L) {
-  let l = own(L, "land", {}); let s = {nodes: l.nodes, stations: l.stations, units: L.B.crew, water: len(l.water)};
-  if call("chain.land:floor", s) > 240000 or call("chain.land:bare", s) > 119000 { fail("so large a land could not go on in half a program's budget"); }
-}
 
 fn place(L, o, r) {
   let B = L.B; let n = len(o.parts); if n < 1 or n > B.call { fail(join(["1 to ", B.call, " parts in one order"], "")); }
@@ -482,12 +477,12 @@ fn place(L, o, r) {
       from[q2.i] = s + 1;
     }
     if from[q2.i] <= land.parts { push(on, from[q2.i] - 1); } else { push(on, -1); }
-    if left(L) < 3000 * (n - q2.i) { fail("too much stands there to look through in one order: place fewer parts"); }
+    if left(L) < 3000 * (n - q2.i) { crowd(L); }
   }
   r.said = {ids: [], placed: n}; if L.dry { r.said.on = on; } afford(L, r, "these parts");
   let rests = false;
   for q4 in all { if q4.solid { let v4 = 1000; if q4.gate { v4 = 1; } cover(L, q4.box, -1, v4, 0); } }
-  let cost = 6000 + 2400 * n + 16 * get(land, "solids", 0) + 28 * min(200, land.parts); for c0, m0 in L.marks { cost = cost + price(L, c0, 0); } if left(L) < cost { crowd(); }
+  let cost = 6000 + 2400 * n + 16 * get(land, "solids", 0) + 28 * min(200, land.parts); for c0, m0 in L.marks { cost = cost + price(L, c0, 0); } if left(L) < cost { crowd(L); }
   let five = -1; let hundred = -1; let P5 = []; let F5 = []; let R = []; let count = 0; let made = own(L, "made", {i: 0, n: 0}); let name = join(["p", L.plot, "."], "");
   for q3 in all {
     let k = places[q3.i]; let b2 = q3.box; made.i = made.i + 1; let id = join([name, made.i], ""); push(r.said.ids, id); let on1 = from[q3.i]; rests = rests or on1 > 0;
@@ -502,11 +497,11 @@ fn place(L, o, r) {
   let most = 0; for k2 in places { most = max(most, k2 + 1); }
   land.parts = max(land.parts, most); if rests { land.tiers = true; } put(L, "land", land, 1500 + 60 * len(land.water));
   for c, m in L.marks { paint(L, c); }
-  if left(L) < 0 { crowd(); }
+  if left(L) < 0 { crowd(L); }
   aside(L); if L.dry { r.said.ids = []; }
 }
 // the places of a list that the land is to write; one past its end is put behind the last
-fn crowd() { fail("so much stands there already that one order cannot look through it all: place fewer parts at once"); }
+fn crowd(L) { starved(L, "place fewer parts at once"); }
 fn places5(L, what, n) { let k = join([what, "/", n], ""); if not has(L.sets, k) { L.sets[k] = [what, n, []]; L.out = L.out + 580 + 18 * len(of(L, what, n, [])); } L.out = L.out + 60; return L.sets[k][2]; }
 // places for n parts more: new ones while there are, then those whose part is gone
 fn vacant(L, land, n) {
@@ -540,14 +535,14 @@ fn heldBy(L, all, p, near, old, places) {
   for l in range(max(0, p.y - B.gap) / 2500, (p.y + B.gap) / 2500 + 1) {
     let k = join([l], "");
     if not has(old, k) {
-      if left(L) < 16000 { fail("so much stands there already that one order cannot look through it all: place fewer parts at once"); }
+      if left(L) < 16000 { crowd(L); }
       let some = []; let N0 = near[0]; let N1 = near[1]; let N2 = near[2]; let N3 = near[3];
       for u in range(0, hundreds) { for e2 in of(L, "tops", l * 6 + u, []) { let s = e2 % 20736; if s / 1728 <= N1 and s / 144 % 12 >= N0 { if s / 12 % 12 <= N3 and s % 12 >= N2 and e2 >= 0 { push(some, e2); } } } }
       old[k] = some;
     }
     for e3 in old[k] {
       if reach(B, l, e3, p.y, p.q) {
-        if left(L) < 20000 { fail("so much stands there already that one order cannot look through it all: place fewer parts at once"); }
+        if left(L) < 20000 { crowd(L); }
         let h = part(L, e3 / 15552000); if h[7] > 0 { if holds(B, p.box, partBox(h), e3 / 20736 % 3) { return e3 / 15552000; } }
       }
     }
@@ -561,7 +556,7 @@ fn remove(L, o, r) {
   for a in o.parts {
     let i = a[0]; let ok = i >= 0 and i < land.parts; let p = []; if ok { p = part(L, i); ok = p[0] == a[1] and p[7] > 0; }
     if not ok { fail(join(["part ", a[1], " does not stand at place ", i, " of your land"], "")); }
-    if has(seen, a[1]) { continue; } if left(L) < 2500 { fail("so many parts that stand far apart take more fuel than an order has now: remove fewer at once"); }
+    if has(seen, a[1]) { continue; } if left(L) < 2500 { starved(L, "remove fewer parts at once, or parts that stand nearer each other"); }
     seen[a[1]] = true; mark(L, F.pull, i); down(L, i, p); bill(L, F.cost, p, of(L, "form", i / 5, [])[i % 5]);
   }
   let gone = L.fell; let first = {}; if L.dry { for a1 in o.parts { first[join([a1[0]], "")] = true; } }
@@ -628,29 +623,28 @@ fn settled(L) {
   if pending(F) { fail("what rested on parts that are gone is still being settled: order again in the next block"); }
   give(L, L.due); L.due = {}; keep(L, F); return F;
 }
-// for the land in its own run: x.what "fall", a piece of what falls; "round", trees that grew or were felled by tick x.t; "wander", a settler for a land without one
+// for the land in its own run: a piece of what falls
 view fn tend(x) {
-  let f = fuel();
-  if x.what == "fall" {
-    let L = open(x, "fall"); L.stop = f - x.fuel; L.out = 4400; if x.turn { L.out = 3600; } let F = whole(own(L, "fall", {})); step(L, F, x.turn, true); if len(L.due) > 0 { give(L, L.due); }
-    let rest2 = pending(F) or len(F.batch) > 0 or not none(F.clear) or x.turn and not idle(F); keep(L, F);
-    // messages alone leave the lists to clear: the land's next turn does it
-    if not rest2 and not idle(F) { let t = own(L, "turn", {}); t.rest = []; t.fall = true; put(L, "turn", t, 700); }
-    let r = answer(L, 0); r.more = rest2; return r;
-  }
-  let L2 = open(x, "build"); kinds(L2); let r2 = {};
-  if x.what == "round" { r2 = rounded(L2, x.t); } else { r2 = wander(L2, x.t); }
-  return r2;
+  let L = open(x, "fall"); L.stop = x.stop; L.out = 4400; if x.turn { L.out = 3600; } let F = whole(own(L, "fall", {})); step(L, F, x.turn, true); if len(L.due) > 0 { give(L, L.due); }
+  let rest2 = pending(F) or len(F.batch) > 0 or not none(F.clear) or x.turn and not idle(F); keep(L, F);
+  // messages alone leave the lists to clear: the land's next turn does it
+  if not rest2 and not idle(F) { let t = own(L, "turn", {}); t.rest = []; t.fall = true; put(L, "turn", t, 700); }
+  let r = answer(L, 0); r.more = rest2; return r;
 }
 // as much of it as the fuel left holds. turn: with the fuel of a turn or an order; all: the ground cleared too
 fn step(L, F, turn, all) {
   while pending(F) {
     if F.at == 0 {
-      F.pay = none(F.hit); if F.pay { F.base = F.pull; F.pull = list(13, 0); } else { F.base = F.hit; F.hit = list(13, 0); }
-      F.at = 1; F.scan = 0; F.any = false; F.set = []; for v in F.base { push(F.set, v); }
-      // a blow has taken its part out of the walk grid already (chain.land `raze`)
-      let i = after(L, F.base, 0);
-      while i < 624 { let on = F.tidy; if F.pay { if part(L, i)[10] { on = F.clear; } } mark(L, on, i); set(L, "rest", i / 100, i % 100, -1, 40); i = after(L, F.base, i + 1); }
+      F.pay = none(F.hit); let gone = F.hit; if F.pay { gone = F.pull; }
+      // a blow has taken its part out of the walk grid already (chain.land `raze`). As many as the fuel holds: the first of a hundred reads its list, and writes it; the others wait their turn
+      let i = after(L, gone, 0); let first = i; let h = -1; let c = -1;
+      while i < 624 {
+        let need = 500; if i / 100 != h { need = 4500; } if F.pay and i / 5 != c { need = need + 1300; } if left(L) < need { break; } h = i / 100; c = i / 5;
+        let on = F.tidy; if F.pay { if part(L, i)[10] { on = F.clear; } } mark(L, on, i); set(L, "rest", h, i % 100, -1, 40); i = after(L, gone, i + 1); }
+      if i == first { return; }
+      F.at = 1; F.scan = 0; F.any = false; F.base = gone; let wait = list(13, 0);
+      if i < 624 { let k = i / 48; F.base = []; for q in range(0, 13) { let v = gone[q]; let low = 0; if q < k { low = v; } if q == k { low = v % power(L, i % 48); } push(F.base, low); wait[q] = v - low; } }
+      if F.pay { F.pull = wait; } else { F.hit = wait; } F.set = []; for v2 in F.base { push(F.set, v2); }
     }
     if F.at == 1 { if not hang(L, F) { return; } }
     if F.at == 2 { if not doubt(L, F) { return; } }
@@ -757,15 +751,15 @@ fn topple(L, F) {
   let c = -1; let five = []; let forms = []; let R = []; let h = -1;
   while true {
     let i = after(L, F.set, F.low); if i >= 624 { break; }
-    // the next of a five that is read costs less than the first
-    let need = 1100; if i / 5 != c { need = 2400; } F.low = i; if left(L) < need { return false; }
+    // the next of a five that is read costs less than the first, and the first of a hundred reads its list and writes it
+    let need = 1100; if i / 5 != c { need = 2400; } if i / 100 != h { need = need + 3200; } F.low = i; if left(L) < need { return false; }
     if i / 5 != c { c = i / 5; five = of(L, "parts", c, []); if F.pay { forms = of(L, "form", c, []); } }
     if i / 100 != h { h = i / 100; R = places5(L, "rest", h); }
     let p = five[i % 5]; let on = F.tidy; if p[7] > 0 { if p[10] { on = F.clear; } if F.pay { bill(L, F.cost, p, forms[i % 5]); } down(L, i, p); }
     mark(L, on, i); push(R, [i % 100, -1]); restOf(L, h)[i % 100] = -1; L.out = L.out + 25; unmark(L, F.set, i);
   }
-  if F.pay { for k, v in half(F.cost, L.B) { plus(L.due, k, v); } }
-  F.at = 0; F.cost = {}; F.set = list(13, 0); F.low = 0;
+  if F.pay and none(F.pull) { for k, v in half(F.cost, L.B) { plus(L.due, k, v); } F.cost = {}; }
+  F.at = 0; F.set = list(13, 0); F.low = 0;
   return true;
 }
 // parts out of the walk grid. What the fuel does not hold whole goes a few rows at a time, and of a row as many cells as it holds: so every piece gets further
@@ -817,139 +811,4 @@ fn tidy(L, F) {
   }
   F.pass = []; return true;
 }
-
-// --stations, plants and nodes (sim/world.js buildStation, removeStation, _plant, removeNode)
-
-fn list2(bag) { return join(keys(bag), ", "); }
-// a solid part under the box refuses it
-fn blockers(L, b, q, text) {
-  for z in range(q[2], q[3] + 1) { for e in of(L, "solid", z, []) { if e >= 0 { if e / 12 % 12 <= q[1] and e % 12 >= q[0] {
-    if left(L) < 8000 { fail("too much stands there to look through in one order"); }
-    let p = part(L, e / 144); if p[7] > 0 { if meet(b, partBox(p)) { fail(join([text, " would stand on part ", p[0]], "")); } }
-  } } } }
-}
-fn painted(L) { for k, m in L.marks { if left(L) < price(L, k, 0) { fail("too much stands there already for one order"); } paint(L, k); } }
 fn landKey(L, land) { put(L, "land", land, 1200 + 90 * len(land.water)); }
-fn station(L, o, r) {
-  let B = L.B; if not has(B.st, o.kind) { fail(cat("a station is one of ", list2(B.st))); }
-  let T = B.st[o.kind]; let turn = get(o, "turn", 0); let text = cat("the ", o.kind); let words = get(o, "text", "");
-  if turn != 0 and turn != 90000 and turn != 180000 and turn != 270000 { fail("a station is turned by 0, 90, 180 or 270 degrees"); }
-  if words != "" and o.kind != "sign" { fail("only a sign takes text"); } if len(words) > B.words { fail("a sign's text has 80 characters at most"); }
-  let all = own(L, "stations", []); let n = 0; for s in all { if s.type == o.kind { n = n + 1; } }
-  if n >= T.max { fail(join(["the land has ", n, " ", o.kind, " already, the most it may"], "")); }
-  let b = boxAt(r10(o.x), r10(o.z), T.sx / 2, T.sz / 2, turn); if sticksOut(L, b) { fail(cat(text, " sticks out of the land")); }
-  let q = squares(L, b); clear(L, things(L, q, T.so), b, q, text); blockers(L, b, q, text);
-  r.cost = T.cost; afford(L, r, text);
-  let id = number(L, "i", "s"); let land = own(L, "land", {}); r.said = {id: id};
-  let warms = 0; if len(T.hl) > 0 { warms = T.hl[0]; }
-  push(all, {c: b.c, hp: T.hp, hx: b.hx, hz: b.hz, id: id, s: b.s, solid: T.so, type: o.kind, warms: warms, x: b.x, z: b.z}); put(L, "stations", all, 1000 + 380 * len(all)); land.stations = len(all);
-  if o.kind == "crate" { let stock = own(L, "stock", {}); stock.room = stock.room + B.crate; put(L, "stock", stock, 900); }
-  if T.wa { let water = []; for w in land.water { if w.station == "" or stationOf(all, w.station) >= 0 { push(water, w); } } push(water, {own: true, station: id, x: b.x, z: b.z}); land.water = water; }
-  if len(T.tr) > 0 { let traps = own(L, "traps", []); push(traps, {c: b.c, hurts: T.tr[2], hx: b.hx, hz: b.hz, id: id, rests: T.tr[1], s: b.s, x: b.x, z: b.z}); put(L, "traps", traps, 500 + 260 * len(traps)); }
-  if o.kind == "sign" { let signs = {}; for k, v in own(L, "signs", {}) { if stationOf(all, k) >= 0 { signs[k] = v; } } signs[id] = words; put(L, "signs", signs, 300 + 260 * len(signs)); }
-  landKey(L, land); fits(L);
-  if T.so { cover(L, b, -1, 1000, 0); painted(L); aside(L); }
-}
-fn stationOf(all, id) { for i in range(0, len(all)) { if all[i].id == id { return i; } } return -1; }
-fn but(all, i) { let out = []; for j in range(0, len(all)) { if j != i { push(out, all[j]); } } return out; }
-fn unstation(L, o, r) {
-  let B = L.B; let all = own(L, "stations", []); let i = stationOf(all, o.id); if i < 0 { fail("no such station on your land"); }
-  let s = all[i]; let T = B.st[s.type]; let land = own(L, "land", {}); all = but(all, i);
-  if T.wa {
-    let water = []; let some = false; for w in land.water { if w.station != s.id { push(water, w); if w.own { some = some or w.station == "" or stationOf(all, w.station) >= 0; } } }
-    if not some { fail("the land needs water: build another well before this one goes"); } land.water = water;
-  }
-  r.goods = half(T.cost, B); r.said = {removed: s.id};
-  put(L, "stations", all, 1000 + 380 * len(all)); land.stations = len(all); landKey(L, land);
-  if s.type == "crate" { let stock = own(L, "stock", {}); stock.room = stock.room - B.crate; put(L, "stock", stock, 900); }
-  if len(T.tr) > 0 { let traps = own(L, "traps", []); put(L, "traps", but(traps, stationOf(traps, s.id)), 500 + 260 * len(traps)); }
-  if s.type == "sign" { let signs = {}; for k, v in own(L, "signs", {}) { if k != s.id { signs[k] = v; } } put(L, "signs", signs, 300 + 260 * len(signs)); }
-  r.goods = give(L, r.goods);
-  if s.solid { cover(L, s, -1, -1000, 0); painted(L); }
-}
-fn plant(L, o, r) {
-  let B = L.B; if not has(B.plant, o.kind) { fail(cat("a plant is one of ", list2(B.plant))); }
-  let text = cat("the ", o.kind); let nodes = own(L, "nodes", {}); let land = own(L, "land", {}); let R = B.rad[o.kind]; let n = 0; let from = B.edge + B.rim; let to = B.edge + B.ground - B.rim;
-  if o.x < from or o.z < from or o.x > to or o.z > to { fail("a plant stands on the land, half a unit from its edge at least"); }
-  for id, e in nodes { if e.own { n = n + 1; } } if n >= B.nodes { fail(join(["the land has ", n, " nodes already, the most it may: remove one first"], "")); }
-  let b = {c: 100000000, hx: R, hz: R, s: 0, x: o.x, z: o.z}; let q = squares(L, b); clear(L, things(L, q, false), b, q, text); blockers(L, b, q, text);
-  for id2, e2 in nodes {
-    let dx = e2.x - o.x; let dz = e2.z - o.z; let d = dx * dx + dz * dz; let near = 0; if e2.own { near = max(B.near, B.foot[e2.kind] + R); } if B.rad[e2.kind] > 0 { near = max(near, B.space); }
-    if d < near * near { fail(join([text, " would stand too close to node ", id2, " (", e2.kind, "): keep ", near / 10000, ".", near / 1000 % 10, " units between"], "")); }
-  }
-  r.cost = B.plant[o.kind]; afford(L, r, text);
-  let id3 = number(L, "n", "n"); let t = own(L, "turn", {}); let K = B.grow[o.kind]; let ripe = t.t + K[0]; r.said = {id: id3};
-  // it stops nobody till it has grown (land.era `rooted`): sown 1, then 2
-  nodes[id3] = {amount: 0, by: height() + (K[0] + B.ticks - 1) / B.ticks + 1, kind: o.kind, max: K[1], n: own(L, "made", {}).n, own: true, regrow: ripe, sown: 1, x: o.x, z: o.z};
-  put(L, "nodes", nodes, 1000 + 330 * len(nodes)); if get(t, "grow", 0) == 0 or t.grow > ripe { t.grow = ripe; }
-  land.nodes = len(nodes); landKey(L, land); fits(L);
-}
-fn unplant(L, o, r) {
-  let B = L.B; let nodes = own(L, "nodes", {}); let n = get(nodes, o.id, {}); if not get(n, "own", false) { fail("no such node on your land"); }
-  let land = own(L, "land", {});
-  if B.wet[n.kind] {
-    let well = false; for s in own(L, "stations", []) { well = well or B.st[s.type].wa; } if not well { fail("the land needs water: build a well before the pond goes"); }
-    let water = []; for w in land.water { if w.station != "" or not w.own or w.x != n.x or w.z != n.z { push(water, w); } } land.water = water;
-  }
-  r.said = {removed: o.id};
-  // who is on its way to drink there finds nothing (land.era `tickCare`)
-  if B.wet[n.kind] { let us = own(L, "units", []); let some = false; for u in us { let c = u.care; if get(c, "kind", "") == "drink" { if c.x == n.x and c.z == n.z { c.station = "gone"; some = true; } } } if some { put(L, "units", us, 0); } }
-  let rest = {}; for k, e in nodes { if k != o.id { rest[k] = e; } } put(L, "nodes", rest, 1000 + 330 * len(rest)); land.nodes = len(rest); landKey(L, land);
-  if B.rad[n.kind] > 0 and get(n, "sown", 2) == 2 { cover(L, n, B.rad[n.kind], -1000, 0); painted(L); }
-}
-// sown: 1 a sapling or a stump, 2 grown, and in the way of all
-fn rounded(L, t) {
-  let up = {}; let next = 0;
-  for id, n in own(L, "nodes", {}) { if has(n, "sown") {
-    let v = 1; if n.amount > 0 or n.regrow > 0 and t >= n.regrow { v = 2; } else if next == 0 or n.regrow < next { next = n.regrow; }
-    if v != n.sown { up[id] = v; cover(L, n, L.B.rad[n.kind], 1000 * (2 * v - 3), 0); }
-  } }
-  for k, m in L.marks { paint(L, k); } let r = answer(L, 0); r.grow = next; r.up = up; return r;
-}
-
-// --units (sim/units.js recruit, dismissUnit, _spawnUnit)
-
-fn fresh(L, id, n, kind, x, z, t) {
-  let K = L.B.units[kind]; let needs = []; for i in range(0, K.nk) { push(needs, L.B.start); }
-  return [{carry: {}, foe: {}, hp: K.hd, id: id, kind: kind, weapon: 0, x: x, z: z},
-    {again: 0, ask: false, asked: 0, at: t, care: {}, due: 0, low: 0, dug: [], goal: [], hold: 0, id: id, leg: 0, loaded: false, n: n, needs: needs,
-      order: {type: "idle"}, path: [], pick: "", ready: 0, state: "idle", stuck: 0, trap: 0, wait: list(K.nk, 0), whole: false, work: [0, 0]}];
-}
-// near the stockpile, two and a half units from it in a direction its number gives
-fn beside(L, n) { let cs = turned(n * 137508); let p = own(L, "land", {}).stockpile; return free(L, p[0] + cs[0] / 4000, p[1] + cs[1] / 4000); }
-fn recruit(L, o, r) {
-  let B = L.B; if not has(B.units, o.kind) { fail(cat("a unit is one of ", list2(B.units))); }
-  let n = 0; let settlers = 0; for u in own(L, "seen", []) { if u.hp[0] > 0 { n = n + 1; if u.kind == "settler" { settlers = settlers + 1; } } }
-  if n >= B.crew { fail(join(["the land has ", n, " units already, the most it may"], "")); }
-  if o.kind == "settler" {
-    let beds = B.house; for s in own(L, "stations", []) { if s.type == "bed" { beds = beds + 1; } }
-    if settlers >= beds { fail(join(["no free housing: ", settlers, " settlers for ", beds, " places; a bed houses one more"], "")); }
-  }
-  r.cost = B.units[o.kind].cost; let spot = [];
-  if has(o, "x") {
-    if not onGround(L, o.x, o.z) { fail("a new unit stands on the land"); }
-    if cellAt(L, o.x / B.cell, o.z / B.cell) == 1 { fail("that spot is blocked: pick a free one"); } spot = [o.x, o.z];
-  }
-  afford(L, r, cat("a ", o.kind));
-  let id = number(L, "n", "u"); let m = own(L, "made", {}).n; if len(spot) == 0 { spot = beside(L, m); }
-  let u2 = fresh(L, id, m, o.kind, cents(spot[0]), cents(spot[1]), own(L, "turn", {}).t); let seen = own(L, "seen", []); push(seen, u2[0]); push(L.born, u2[1]); put(L, "seen", seen, 22000); r.said = {id: id, x: cents(spot[0]), z: cents(spot[1])};
-}
-fn dismiss(L, o, r) {
-  let who = {}; for u in own(L, "seen", []) { if u.id == o.id and u.hp[0] > 0 { who = u; } } if len(who) == 0 { fail("not one of your units"); }
-  let bag = who.carry; if who.weapon > 0 { plus(bag, L.B.weapons[who.weapon], 1); }
-  r.said = {dismissed: o.id}; r.goods = bag;
-  L.crew[o.id] = true; let left2 = []; for v2 in own(L, "seen", []) { if v2.id != o.id { push(left2, v2); } } put(L, "seen", left2, 22000); r.goods = {};
-  if total(bag) > 0 and onGround(L, who.x, who.z) { r.goods = give(L, bag); }
-  let rest = {}; for k, v in bag { let n = v - get(r.goods, k, 0); if n > 0 { rest[k] = n; } }
-  if len(rest) > 0 {
-    // what the stock has no room for lies where it stood
-    let heaps = own(L, "loot", []); r.said.dropped = rest;
-    if len(heaps) >= 24 { for k2, n2 in rest { plus(heaps[23].goods, k2, n2); } } else { push(heaps, {goods: rest, id: o.id, until: own(L, "turn", {}).t + L.B.ttl, x: cents(who.x), z: cents(who.z)}); }
-    put(L, "loot", heaps, 500 + 260 * len(heaps));
-  }
-}
-fn wander(L, t) {
-  let n = 0; for u in own(L, "seen", []) { if u.hp[0] > 0 { n = n + 1; } }
-  if n < L.B.crew { let id = number(L, "n", "u"); let m = L.now.made.n; let spot = beside(L, m); push(L.born, fresh(L, id, m, "settler", cents(spot[0]), cents(spot[1]), t)); }
-  return answer(L, 0);
-}

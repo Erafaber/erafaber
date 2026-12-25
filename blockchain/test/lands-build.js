@@ -24,11 +24,11 @@ export function gameWorld(seed, n, { stock = null } = {}) {
 
 /** A World and its lands as programs, side by side: every order to both. */
 export class Pair {
-  constructor({ world, owners, ticks = 1, texts = BUILD_TEXTS }) {
+  constructor({ world, owners, ticks = 1, texts = BUILD_TEXTS, lands = {} }) {
     this.world = world; this.map = new Map();   // the game's id -> the land's, of what was made since
     this.ties = new Map();                    // cells of the walk grid that fell to the other side of an edge they lie on: [how far from it]
     this.g = new Lands(texts);
-    const r = this.g.setup(setupOf(world, owners, 1, undefined, { work: true, build: true }), { ticks });
+    const r = this.g.setup(setupOf(world, owners, 1, undefined, { work: true, build: true }), { lands, ticks });
     if (r.ending !== 0) throw new Error(`setup: ${r.reason} ${r.text} (line ${r.line})`);
     this.g.block();
   }
@@ -54,6 +54,7 @@ export class Pair {
       else if (o.type === 'unplant') game = W.removeNode(who, o.id);
       else if (o.type === 'recruit') game = W.recruit(who, o.kind, o.x === undefined ? {} : { x: o.x, z: o.z });
       else if (o.type === 'dismiss') game = W.dismissUnit(who, o.id);
+      else if (o.type === 'pile') game = W.setLandInfo(who, { stockpile: { x: o.x, z: o.z } }).stockpile;
     } catch (e) { if (e instanceof TypeError || e instanceof ReferenceError) throw e; game = { refused: e.message }; }
     if (o.type === 'remove' && !game.refused) { const now = new Set(plot.parts.map((x) => x.id)); gone = [...before].filter((x) => !now.has(x)).map((x) => this.id(x)); }
     const run = this.g.build(p, order), here = run.ending === 0 ? run.result : { refused: run.text };
@@ -378,7 +379,7 @@ export function tall(name) {
 /** Is anything of what fell on land p still to be settled? */
 export const falling = (g, p) => Object.keys(g.own(p, 'fall') || {}).length > 0;
 /** Is a part of land p still to fall, or a cell of the walk grid to be cleared? Without the owner's turns only the lists its orders look through stay as they were. */
-export const settling = (g, p) => { const F = g.own(p, 'fall') || {}; return Object.keys(F).length > 0 && (F.at === undefined || F.at > 0 || [F.hit, F.pull, F.clear, F.batch].some((l) => l && l.length > 0)); };
+export const settling = (g, p) => { const F = g.own(p, 'fall') || {}; if ((g.own(p, 'due') || []).length) return true; return Object.keys(F).length > 0 && (F.at === undefined || F.at > 0 || [F.hit, F.pull, F.clear, F.batch].some((l) => l && l.length > 0)); };
 /** Is it still open what else falls on land p (and so what an owner's removal gives back)? Else only ground is to be cleared. */
 export const undecided = (g, p) => { const F = g.own(p, 'fall') || {}; return F.at > 0 || [F.hit, F.pull].some((l) => l && l.length > 0); };
 /**
@@ -462,6 +463,22 @@ export function combs(how, two = false) {
 export function bare(n = 2, { stock = PLENTY, texts = BUILD_TEXTS } = {}) {
   const w = gameWorld(5, n, { stock }), W = w.world, [p, q] = w.plots; for (const e of [...W.nodes.values()]) if (w.plots.includes(e.plotId) && e.type !== 'pond') W.nodes.delete(e.id); W._rebuildNodeNav();
   const P = new Pair({ ...w, texts }), g = P.g; for (const k of w.plots) g.turn(k); g.block(); return { P, g, W, p, q };
+}
+/**
+ * Houses, towers and random parts of a silent land under blows by chance, most at what stands lowest: one or two in a message, a message a block, most of them the end of what they hit, so
+ * that new blows and what still falls meet in the same messages. -> {bad: messages that ended ill, most: the fuel of the dearest, fell: messages that left something to fall, lost: those that
+ * left something to fall and nothing that asks for it, still: the most in a row in which what falls got no further, total}
+ */
+export function pelted(seed, { blocks = 40, texts = BUILD_TEXTS } = {}) {
+  const at = dice(seed), { g, p, q } = bare(2, { texts }), out = { bad: [], most: 0, fell: 0, lost: 0, still: 0, total: 0 }, alive = () => g.own(p, 'parts').map((a, i) => [i, a[0], a[7]]).filter((a) => a[2] > 0);
+  for (let i = 0; i < 12; i++) { const l = Object.values(DESIGNS), d = at(5); g.build(p, { type: 'place', parts: d === 4 ? Array.from({ length: 1 + at(12) }, () => drawnPart(at)) : l[d](4 + at(17000) / 1000, 4 + at(17000) / 1000) }); g.turn(p); g.block(); }
+  const pieces = () => JSON.stringify({ ...(g.own(p, 'fall') || {}), hit: 0 });
+  for (let i = 0, row = 0; i < blocks; i++) {
+    g.block(); const l = alive(); if (!l.length) break; const low = l.slice(0, Math.max(1, l.length >> 1)), [place, id] = low[at(low.length)], hits = [[1, id, 'x', 4, at(3) ? 1000 : 1, g.height, place]]; if (at(3) === 0) { const s = l[at(l.length)]; hits.push([1, s[1], 'x', 4, 1, g.height, s[0]]); }
+    const was = pieces(), r = tell(g, p, g.name(q), hits, i + 1), F = g.own(p, 'fall') || {}, falls = F.at > 0 || [F.hit, F.pull].some((k) => k && k.length > 0); out.total++; out.most = Math.max(out.most, r.fuel); if (r.ending) out.bad.push([seed, i, r.text]);
+    if (falls) { out.fell++; if (!(g.own(p, 'due') || []).some((d) => d[1][0] === 8)) out.lost++; } row = falls && was === pieces() ? row + 1 : 0; out.still = Math.max(out.still, row);
+  }
+  return out;
 }
 /**
  * What costs most to take out of the walk grid, `n` long parts one through the other. how: 'order' 40 and more gates on one spot removed by their owner in one order, 'alone' a wall of `n` courses or

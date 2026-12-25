@@ -49,8 +49,9 @@ You get a list of problems with severities and evidence. You may edit any projec
    that depends on time uses simulated time (`test/lib/sim-*.js`), never a real wait. Keep
    `docs/plan/features.json` truthful: `passes` is true only when the suite covers the
    delivery and passes.
-   Change files with Edit or Write, not Python or `sed -i` replace scripts in Bash, which give no
-   error when the old text is not found.
+   Change files with Edit or Write, or with a scratchpad script that writes nothing and exits with an
+   error unless every old text is found exactly once, joined by `&&` to the check the edit needs. Never
+   a plain Python replace or `sed -i`, which give no error when the old text is not found.
 4. If a reported problem is not real, say so with the evidence instead of changing code.
 
 Final message: per problem, fixed / backlog / not fixed and why, the files you changed, then

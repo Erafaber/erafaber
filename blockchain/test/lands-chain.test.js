@@ -32,7 +32,7 @@ test('why an order is refused: the block says that it was, and the same call on 
     [order({ type: 'raid', plotId: 8 }), null],
   ];
   // blockchain/game/README.md, "Why an order was refused", as it is written there
-  const text = async (name) => (await B.a.versions(name)).find((v) => v.state === 'in force').source, force = { build: await text('chain.build'), land: await text('chain.land'), world: await text('chain.world'), wild: await text('chain.wild') };
+  const text = async (name) => (await B.a.versions(name)).find((v) => v.state === 'in force').source, force = Object.fromEntries(await Promise.all(Object.keys(texts).map(async (k) => [k, await text('chain.' + k)])));
   assert.deepEqual(force, texts);
   const why = (entry, input, who = B.pub(0)) => {
     const box = new Lands(force);

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { situation, setupOf } from '../game/situations.mjs';
 import { toD } from '../game/numbers.mjs';
 import { Lands } from '../game/lands.js';
-import { TEXTS, Ledger, against, bagOf, beside, destroyed, dice, goodsOf, less, withFault } from './lands-war.js';
+import { TEXTS, Ledger, against, bagOf, beside, besieged, destroyed, dice, goodsOf, less, sent, withFault } from './lands-war.js';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /** Blocks of raids: {bad: the first block whose goods are not what they were, seen: what happened, g}. fate: [refused, lost, late] of ten messages. */
@@ -73,11 +73,29 @@ test('90 blocks of raids between 24 lands: all goods are there at every block, w
 });
 test('the count sees a fault: a grant taken twice, one that is dropped, one that is not taken out of the stock', { timeout: 60000 }, () => {
   for (const [what, a, b, sign, of] of [
-    ['taken twice', 'if r[0] > had {', 'if r[0] >= had {', 1, 'world'], ['dropped', '  put(w, k, r.owed);\n', '  if height() % 3 != 0 { put(w, k, r.owed); }\n', -1], ['not taken out', '  if has(x, "goods") { setStock(w, r.goods); }\n', '', 1],
+    ['taken twice', 'if r[0] > had {', 'if r[0] >= had {', 1, 'world'], ['dropped', '  put(w, k, r.owed);\n', '  if height() % 3 != 0 { put(w, k, r.owed); }\n', -1], ['not taken out', '  if has(x, "goods") { setStock(w, r.goods); hurt(w); }\n', '  if has(x, "goods") { hurt(w); }\n', 1],
   ]) {
     const { bad } = raids(1, { texts: withFault(a, b, of), blocks: 60 });
     assert.ok(bad && Object.values(JSON.parse(bad).more).every((n) => Math.sign(n) === sign), what + ': ' + bad);
   }
+});
+
+/** A raider killed by a blow that waits at its land, in the very turn that brings what it took: {want, have: all goods, but what its death destroys; heaps: of its land; at: where it stood}. */
+function killedAsItsLoadComes(texts = TEXTS) {
+  const V = 6, R = 7, { g } = besieged({ n: 1, V, some: [V, R], texts, at: () => [240000, 215000] }), [u] = g.own(R, 'units'), turns = (l) => { g.block(); for (const p of l) { const r = g.turn(p); assert.equal(r.ending, 0, r.text); } };
+  sent(g, R, [u.id], { type: 'raid', plotId: V });
+  for (let b = 0; b < 40 && !(g.own(V, 'owed/' + R) || []).length; b++) turns([R]);
+  assert.equal(g.own(V, 'owed/' + R).length, 1, 'the goods are granted, and not taken yet'); g.block();
+  const all = goodsOf(g), one = g.own(R, 'units')[0], by = g.own(V, 'units')[0].id; assert.deepEqual([one.carry, one.ask], [{}, true]);
+  g.put(R, 'due', [[V, [0, one.id, by, 2, 1000, g.height, 0]]]);
+  const r = g.turn(R); assert.equal(r.ending, 0, r.text); assert.ok(!(g.own(R, 'units') || []).some((x) => x.id === one.id), 'the blow kills it');
+  for (let b = 0; b < 3; b++) turns([R, V]);
+  return { want: less(all, destroyed(g, [bagOf(g, one)])), have: less(goodsOf(g), {}), heaps: [R, V].flatMap((p) => g.own(p, 'loot') || []), at: [one.x, one.z] };
+}
+test('what a raider took lies where it fell when a blow that waited kills it in the very turn that brings its load; and the count sees goods given to the dead', () => {
+  const r = killedAsItsLoadComes(); assert.deepEqual(r.have, r.want); assert.ok(r.heaps.some((h) => Object.values(h.goods).reduce((a, n) => a + n, 0) >= 10 && Math.abs(h.x - r.at[0]) <= 50 && Math.abs(h.z - r.at[1]) <= 50), JSON.stringify([r.heaps, r.at]));
+  const old = killedAsItsLoadComes(withFault('let n = 0; if u.hp[0] > 0 { n = max(0, space(w, u)); }', 'let n = max(0, space(w, u));'));
+  assert.equal(Object.values(less(old.want, old.have)).reduce((a, n) => a + n, 0), 10, 'ten goods are gone: ' + JSON.stringify(old));
 });
 
 test('ten ticks a block, as on the chain: the same fights end alike, what differs is said, no blow is lost or doubled', { timeout: 60000 }, () => {

@@ -158,6 +158,8 @@ export async function landsProbe(m, x, parts = PARTS) {
       const box = new m.lands.Lands(texts), junk = Array.from({ length: ATTACK.junk }, () => 1);
       good('the box', box.setup(input, { ticks: TURN }));
       await B.make(maker, TURN);
+      // the twin in the box goes on at the chain's own height, a block with each of the chain's: a turn reads its height, and what the others were in the block before
+      box.begunAt(B.a.head.height);
       const o = { turns: Object.fromEntries(ATTACK.lands.map((p) => [p, []])), second: [], differs: [], strangers: { taken: 0, well: [], entries: {}, long: 0, notFirst: [] }, ticks: {}, worstTurn: 0, few: 0 };
       const mirror = (p, entry, y) => box.call(box.name(p), entry, y, box.owners.get(p));
       for (let n = 0; n < ATTACK.blocks; n++) {
@@ -172,7 +174,7 @@ export async function landsProbe(m, x, parts = PARTS) {
           const v = B.reader.own(p, 'units').map((q) => q.id), short = [['turn', {}], ['order', { units: v, order: { type: 'home' } }], ['craft', { recipe: 'stone_tools', times: 1 }], ['equip', { unit: v[0], weapon: null }], ['turn', { fuel: 0 }]];
           await B.ask(p, ...short[(n + k) % short.length], maker + 1 + ATTACK.strangers + k);
         }
-        box.height++;
+        box.block();
         const idle = new Map(ATTACK.lands.map((p) => [p, n % 4 === 0 ? work(B.reader, p, n) : []]));
         for (const p of ATTACK.lands) {
           const y = p === ATTACK.tight ? { fuel: ATTACK.fuel } : {};

@@ -147,7 +147,7 @@ export function groundsInputs() {
   const vein = abroadInput(3, { at: () => [12], kind: 'gold_vein' }), plenty = 2 * vein.orders.length;
   vein.setup.rs = vein.setup.rs.map((r) => (r[2] === 'gold_vein' ? [...r.slice(0, 5), plenty, plenty, ...r.slice(7)] : r));
   return {
-    texts: { build: text('build'), land: text('land'), world: text('world'), wild: text('wild') },
+    texts: { build: text('build'), land: text('land'), market: text('market'), plans: text('plans'), wild: text('wild'), works: text('works'), world: text('world') },
     before: { land: was('land'), world: was('world'), wild: was('wild') },
     wide: abroad(crowd),
     situations: Object.fromEntries(['wilds', 'crater', 'last', 'truce'].map((name) => [name, played(name)])),

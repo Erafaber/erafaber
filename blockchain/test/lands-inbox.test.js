@@ -80,7 +80,7 @@ test('without `from` in the lands\' inbox the same floods do reach them: the fig
 test('a copy of chain.land whose participant has no land sends no message, and neither does the rule under its own name: every entry of the text, called by its owner, by the owner of a land and by a program, before the World is made and after', { timeout: 60000 }, async () => {
   const B = await landsBench(ed25519, { texts: TEXTS, input: scene(3, true), people: 5, count: 1, name: 'erafaber-lands-landless' });
   const unit = B.input.units.find((u) => u[3] === V)[0], none = 3, copy = LAND + '.' + B.pub(none), HAND = { source: 'entry fn go(x) { return attempt(x.to, x.v); }\nfn main(x) { return 0; }\n', reach: {} };
-  const inputs = [{}, null, 0, 1, [], 'x', { block: 1 }, { units: [unit], order: { type: 'attack', target: { kind: 'unit', id: unit, plotId: V } } }, { units: [unit], order: { type: 'raid', plotId: V } }, { recipe: 'stone_tools', times: 1 }, { unitId: unit, item: 'stone_tools' }, [[0, unit, 'x', 1, 1, 1]], [[3, unit, 1, 1]], [[1, 1, 1]]];
+  const inputs = [{}, null, 0, 1, [], 'x', { block: 1 }, { units: [unit], order: { type: 'attack', target: { kind: 'unit', id: unit, plotId: V } } }, { units: [unit], order: { type: 'raid', plotId: V } }, { recipe: 'stone_tools', times: 1 }, { unitId: unit, item: 'stone_tools' }, [[0, unit, 'x', 1, 1, 1]], [[3, unit, 1, 1]], [[1, 1, 1]], { type: 'offer', give: { wood: 1 }, want: { wood: 2 } }, { type: 'accept', offer: '6.1' }];
   const said = [], round = async () => {
     const list = [];
     for (const to of [copy, LAND]) for (const e of ENTRIES) for (const x of inputs) for (const [i, by] of [[none, null], [0, null], [none, 'hand'], [4, 'hand']]) list.push([to, e, x, i, by]);
@@ -90,7 +90,7 @@ test('a copy of chain.land whose participant has no land sends no message, and n
     return list.length;
   };
   const ENTRIES = [...TEXTS.land.matchAll(/^entry fn (\w+)/gm)].map((m) => m[1]);
-  assert.deepEqual(ENTRIES, ['hits', 'collapse', 'turn', 'order', 'build', 'craft', 'equip']);
+  assert.deepEqual(ENTRIES, ['hits', 'collapse', 'turn', 'order', 'build', 'trade', 'craft', 'equip']);
   for (const i of [none, 4]) await B.order(B.p(i), mine6('hand', HAND));
   await B.block();
   const asked = await round();
@@ -103,8 +103,8 @@ test('a copy of chain.land whose participant has no land sends no message, and n
   assert.deepEqual([said.flatMap((b) => [...mail(b).refused, ...mail(b).runs, ...mail(b).lost]), (await B.a.messages(B.name(V))).count], [[], 0]);
   const keys = JSON.parse(B.a.snapshotText()).pairs.map(([k]) => k).filter((k) => k.includes(copy));
   assert.deepEqual(keys, [], 'and it keeps nothing');
-  // the text sends in one place, within a turn, which such a copy never gets to
-  assert.equal(TEXTS.land.match(/\bsend\(/g).length, 1);
+  // the text sends in two places, within a turn and after an order that the market's rule answered, and such a copy gets to neither
+  assert.equal(TEXTS.land.match(/\bsend\(/g).length, 2);
   assert.deepEqual(B.checks, []);
 });
 

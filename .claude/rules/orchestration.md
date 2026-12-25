@@ -126,7 +126,9 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
       What is fuel, endings or digests goes on threads (`blockchain/test/job-pool.mjs`); what is timed never does.
     - New or changed test files run first, several in one call, under `timeout 180` and `--test-timeout=120000`,
       so a hang costs 3 minutes and is found in its log, not waited out.
-    - Files are changed with Edit or Write, not Bash replace scripts.
+    - Files are changed with Edit or Write, or with a script that fails unless every old text is found
+      exactly once (edit and check then share a call); never a plain `sed -i` or Python replace, which
+      misses in silence.
     - Tests of logic that depends on time use simulated time (`test/lib/sim-*.js`); real time
       belongs to the verification scenarios that need a real network, browser or process. Some slow
       tests are CPU, not waits, and stay: the shared 1,000-block run of `chain.test.js` and the day
