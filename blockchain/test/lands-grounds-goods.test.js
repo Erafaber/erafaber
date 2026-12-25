@@ -5,6 +5,8 @@
 // go to the same two nodes of each plot (row 9e2): units of several lands share them, the keeper's own among them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { partCost, STATIONS, UNITS } from '../../sim/rules.js';
+import { DESIGNS } from './lands-build.js';
 import { situation, setupOf } from '../game/situations.mjs';
 import { toD } from '../game/numbers.mjs';
 import { Lands, WILD } from '../game/lands.js';
@@ -12,16 +14,17 @@ import { TEXTS, bagOf, destroyed, dice, goodsOf, less, plus, withFault } from '.
 import { heldBy, nodesOf, NodeCount } from './lands-grounds.js';
 
 const J = JSON.stringify;
-/** fate: [refused, lost, late] of ten messages; blocks: how many; some: the plots held (all); rivals: all go to two nodes of each plot. -> {bad: the first thing wrong, seen, g} */
-function gathering(seed, { texts = TEXTS, fate = [0, 0, 0], blocks = 90, some = null, rivals = false } = {}) {
-  const roll = dice(seed), s = situation('busy'), g = new Lands(texts), all = setupOf(s.world, s.owners, 1, undefined, { work: true });
+/** fate: [refused, lost, late] of ten messages; blocks: how many; some: the plots held (all); rivals: all go to two nodes of each plot; build: the owners build,
+ * remove, plant, recruit and dismiss while all that goes on (row 11a), and what that costs and gives back is counted with the game's own prices. -> {bad: the first thing wrong, seen, g} */
+function gathering(seed, { texts = TEXTS, fate = [0, 0, 0], blocks = 90, some = null, rivals = false, build = false } = {}) {
+  const roll = dice(seed), s = situation('busy'), g = new Lands(texts), all = setupOf(s.world, s.owners, 1, undefined, { work: true, build });
   // food and wood grow again within the test, and every node holds little
   const num = { ...all.num, nt: Object.fromEntries(Object.entries(all.num.nt).map(([k, n]) => [k, n.rg > 0 ? { ...n, rg: 151 } : n])) };
   const input = { ...(some ? heldBy(all, some) : all), num };
   assert.equal(g.setup(input, { ticks: 10 }).ending, 0);
-  const plots = [...g.owners.keys()], asleep = new Map(), seen = { refused: 0, lost: 0, late: 0, applied: 0, dead: 0, slept: 0, granted: 0, wild: 0, grown: 0, orders: 0, shared: 0, own: 0 };
+  const plots = [...g.owners.keys()], asleep = new Map(), seen = { refused: 0, lost: 0, late: 0, applied: 0, dead: 0, slept: 0, granted: 0, wild: 0, grown: 0, orders: 0, shared: 0, own: 0, built: {}, parts: 0, no: 0 };
   for (const p of plots) {
-    g.put(p, 'stock', { goods: { iron_tools: 1 }, room: 5000 });
+    g.put(p, 'stock', { goods: { iron_tools: 1, ...(build ? { wood: 300, plank: 300, stone: 300, iron: 60, clay: 60, fiber: 100, rope: 20, food: 60 } : {}) }, room: 5000 });
     g.put(p, 'units', g.own(p, 'units').map((u) => ({ ...u, needs: u.needs.map(() => toD(100)), weapon: roll(3) ? 0 : 1, carry: {} })));
   }
   for (let p = 0; p < num.world.plots; p++) {
@@ -33,10 +36,12 @@ function gathering(seed, { texts = TEXTS, fate = [0, 0, 0], blocks = 90, some = 
   const count = new NodeCount(g), most = (u) => num.units[u.kind].carry, asks = new Map(), paid = new Set();
   let want = goodsOf(g);
   const units = () => new Map(plots.flatMap((p) => g.own(p, 'units').map((u) => [u.id, bagOf(g, u)])));
+  const changed = new Set(), sent = new Set();
   const step = (f) => {
     const was = units();
     f();
-    const now = units(), dead = [...was.keys()].filter((id) => !now.has(id)), { given, bad } = count.next();
+    const now = units(), dead = [...was.keys()].filter((id) => !now.has(id) && !sent.has(id)), { given, bad } = count.next(changed);
+    changed.clear(); sent.clear();
     seen.dead += dead.length;
     want = less(plus({ ...want }, given), destroyed(g, dead.map((id) => was.get(id))));
     const have = goodsOf(g);
@@ -48,6 +53,32 @@ function gathering(seed, { texts = TEXTS, fate = [0, 0, 0], blocks = 90, some = 
     return bad.length ? J({ block: g.height, bad }) : null;
   };
   const near = (p) => { const x = p % 5, z = Math.floor(p / 5), l = Array.from({ length: num.world.plots }, (_, q) => q).filter((q) => Math.abs((q % 5) - x) + Math.abs(Math.floor(q / 5) - z) <= 1); return l[roll(l.length)]; };
+  /** An order of building of land p: what it must cost and give back is taken from `want`, by the prices of sim/rules.js; '' or what is wrong. */
+  const builds = (p) => {
+    const at = () => 1 + roll(22001) / 1000, name = (l) => l[roll(l.length)], here = () => g.own(p, 'parts').map((a, i) => ({ a, i, f: g.own(p, 'form/' + Math.floor(i / 5))[i % 5] })).filter(({ a }) => a[7] > 0), parts = here(), stations = g.own(p, 'stations'), nodes = Object.entries(g.own(p, 'nodes')).filter(([, n]) => n.own), us = g.own(p, 'units'), k = roll(12);
+    let o = { type: 'place', parts: name(Object.values(DESIGNS))(at(), at()) };
+    if (k < 3 && parts.length) { const q = name(parts); o = { type: 'remove', parts: [[q.i, q.a[0]]] }; }
+    if (k === 3 || k === 4) o = { type: 'station', kind: name(['bed', 'crate', 'campfire', 'well', 'spike_trap', 'sign']), x: at(), z: at(), rot: 90 * roll(4) };
+    if (k === 5 && stations.length) o = { type: 'unstation', id: name(stations).id };
+    if (k === 6) o = { type: 'plant', kind: name(['tree', 'bush']), x: at(), z: at() };
+    if (k === 7 && nodes.length) o = { type: 'unplant', id: name(nodes)[0] };
+    if (k === 8) o = { type: 'recruit', kind: name(['settler', 'animal']) };
+    if (k === 9 && us.length > 2) o = { type: 'dismiss', id: name(us).id };
+    const r = g.build(p, o), bill = {}; if (r.ending !== 0) { seen.no++; return ''; } seen.built[o.type] = (seen.built[o.type] || 0) + 1;
+    if (o.type === 'place') for (const q of o.parts) plus(bill, { [q.material]: partCost(q) }, -1);
+    if (o.type === 'station') plus(bill, STATIONS[o.kind].cost, -1);
+    if (o.type === 'plant') { plus(bill, r.result.cost, -1); changed.add(r.result.id); }
+    if (o.type === 'recruit') plus(bill, UNITS[o.kind].cost, -1);
+    if (o.type === 'unplant') changed.add(o.id); if (o.type === 'dismiss') sent.add(o.id);
+    const half = (cost) => { for (const [i, n] of Object.entries(cost)) plus(bill, { [i]: Math.floor(n / 2) }); };
+    if (o.type === 'unstation') half(STATIONS[stations.find((s) => s.id === o.id).type].cost);
+    if (o.type === 'remove') {
+      const left = new Set(here().map((q) => q.a[0])), cost = {}; if (!r.result.settled) return 'a fall that one order did not settle: ' + J(o);
+      for (const { a, f } of parts) if (!left.has(a[0])) { seen.parts++; plus(cost, { [f[3]]: partCost({ shape: f[2], sx: a[3] * 2 / 1e4, sz: a[4] * 2 / 1e4, sy: f[1] / 1e4, gate: a[9] }) }); }
+      half(cost);
+    }
+    want = Object.fromEntries(Object.entries(plus({ ...want }, bill)).filter(([, v]) => v !== 0).sort()); return '';
+  };
   for (let b = 0; b < blocks; b++) {
     for (const p of plots) {
       if (roll(50) === 0) asleep.set(p, b + 3 + roll(20));
@@ -62,6 +93,7 @@ function gathering(seed, { texts = TEXTS, fate = [0, 0, 0], blocks = 90, some = 
     if (bad) return { bad, seen, g };
     bad = step(() => { for (const p of plots) { if ((asleep.get(p) || 0) > b) { seen.slept++; continue; } const r = g.turn(p); assert.equal(r.ending, 0, r.text + ' ' + r.line); } });
     if (bad) return { bad, seen, g };
+    if (build) for (const p of plots) if ((asleep.get(p) || 0) <= b && roll(6) === 0) { let no = ''; bad = step(() => { no = builds(p); }) || no; if (bad) return { bad, seen, g }; }
     // nodes where several lands say what they dug, a keeper among them
     const by = new Map();
     for (const p of plots) for (const id of Object.keys((g.own(p, 'digs') || { by: {} }).by)) by.set(id, [...(by.get(id) || []), p]);
@@ -107,10 +139,22 @@ test('the same with rivals everywhere, all of a neighbourhood at two nodes of ea
   assert.ok(all.refused > 5 && all.lost > 5 && all.late > 5, J(all));
 });
 
+test('the same while the owners build, take down, plant, fell, recruit and dismiss: what building costs and gives back is all that is made or lost', { timeout: 100000 }, (t) => {
+  const all = { built: {} };
+  for (const [seed, fate, some] of [[11, [0, 0, 0], [6, 7, 8, 11, 13, 16, 17, 18]], [12, [2, 2, 3], [6, 7, 8, 11, 13, 16, 17, 18]], [13, [3, 3, 0], null]]) {
+    const { bad, seen } = gathering(seed, { fate, some, build: true, rivals: seed === 12, blocks: some ? 110 : 60 });
+    t.diagnostic(`seed ${seed}: ${J(seen)}`);
+    assert.equal(bad, null, 'seed ' + seed);
+    const { built, ...rest } = seen; plus(all, rest); plus(all.built, built);
+  }
+  for (const k of ['place', 'remove', 'station', 'unstation', 'plant', 'unplant', 'recruit', 'dismiss']) assert.ok(all.built[k] > 5, k + ' ' + J(all));
+  assert.ok(all.parts > 20 && all.granted > 30, J(all));
+});
+
 test('the count sees a fault: a node that gives without losing, goods taken from a node and granted to nobody, what a unit of the keeper dug among rivals left in the node', { timeout: 60000 }, () => {
   const sees = (texts, more = {}) => { const { bad } = gathering(1, { texts, blocks: 60, ...more }); assert.ok(bad, 'nothing seen'); return bad; };
   assert.match(sees(withFault('  write(its, taken);\n', '', 'wild')), /more/);
   assert.match(sees(withFault('  write(ours, r.owed);\n', '', 'wild')), /more/);
   // among rivals the keeper's own unit has what it dug a block later (lands-grounds-rivals.test.js: a share given twice)
-  assert.match(sees(withFault('    n.amount = n.amount - got;\n', ''), { rivals: true }), /more/);
+  assert.match(sees(withFault('{ n.amount = n.amount - got; gain(', '{ gain('), { rivals: true }), /more/);
 });

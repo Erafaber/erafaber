@@ -53,7 +53,7 @@ function printWar(sieges, results, messages) {
   sieges.forEach((c, i) => { const r = results[i]; console.log(`| ${c.foes} of ${c.n}${c.walled ? ', 600 walls' : ''} | ${both(r.attacked.fuel)} | ${least(r.attacked.ticks)} | ${both(r.mail.count)} | ${both(r.mail.fuel)} | ${both(r.attacker.fuel)} | ${least(r.attacker.ticks)} |`); });
   console.log(`\n| a message (at most ${f0(messages.bound)}) | fuel |\n|---|---|`);
   for (const [what, fuel] of messages.list) console.log(`| ${what} | ${f0(fuel[0])}${fuel.length > 1 ? `, and ${fuel.length - 1} more of up to ${f0(Math.max(...fuel.slice(1)))}` : ''} |`);
-  console.log(`\ncharacters: land.era ${f0(texts.land.length)}, world.era ${f0(texts.world.length)}, wild.era ${f0(texts.wild.length)} (a rule holds 65,536)`);
+  console.log(`\ncharacters: land.era ${f0(texts.land.length)}, world.era ${f0(texts.world.length)}, wild.era ${f0(texts.wild.length)}, build.era ${f0(texts.build.length)} (a rule holds 65,536)`);
 }
 function printTimes(engine, results) {
   console.log(`\n== ${engine}\n| case | ms of a turn: median / worst | ms of the block of 24 lands on one computer: median / worst |\n|---|---|---|`);

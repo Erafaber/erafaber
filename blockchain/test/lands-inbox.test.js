@@ -90,7 +90,7 @@ test('a copy of chain.land whose participant has no land sends no message, and n
     return list.length;
   };
   const ENTRIES = [...TEXTS.land.matchAll(/^entry fn (\w+)/gm)].map((m) => m[1]);
-  assert.deepEqual(ENTRIES, ['hits', 'turn', 'order', 'craft', 'equip']);
+  assert.deepEqual(ENTRIES, ['hits', 'collapse', 'turn', 'order', 'build', 'craft', 'equip']);
   for (const i of [none, 4]) await B.order(B.p(i), mine6('hand', HAND));
   await B.block();
   const asked = await round();
@@ -109,7 +109,7 @@ test('a copy of chain.land whose participant has no land sends no message, and n
 });
 
 /** Land 7 attacks one settler of land 6 while `allies` other lands of three strike land 6's walls with bare hands to fill its inbox: the block it dies in, the most messages heard in a block, how many of 7's were refused. */
-async function shielded(allies) {
+async function shielded(allies, world = '') {
   const others = Array.from({ length: 25 }, (_, p) => p).filter((p) => p !== 12 && p !== V && p !== A).slice(0, allies), base = crowdInput(3, [V, A, ...others]), wild = base.num.world.wild, side = base.num.world.plot + wild;
   const ox = (V % 5) * side, oz = Math.floor(V / 5) * side, parts = walls(6000, 6000, (k) => (k * 37000) % 360000, 9300).filter((q) => q[2] > 325000), seen = new Map();
   const units = base.units.map((u) => {
@@ -119,7 +119,7 @@ async function shielded(allies) {
     return v;
   });
   const input = { ...base, units, plots: base.plots.filter((q) => q.p !== V).concat([{ p: V, pa: parts.map((q) => [q[0], q[1] + ox, q[2] + oz, ...q.slice(3)]), st: [] }]).sort((a, b) => a.p - b.p) };
-  const B = await landsBench(ed25519, { texts: TEXTS, input, people: allies + 3, count: 1, name: 'erafaber-lands-allies' });
+  const B = await landsBench(ed25519, { texts: TEXTS, input, people: allies + 3, count: 1, name: 'erafaber-lands-allies' + world });
   await B.make(allies + 2);
   for (const p of others) for (const [i, f] of B.reader.unitsOf(p).entries()) {
     const near = parts.reduce((best, q) => { const d = Math.hypot(q[1] + ox - f.x, q[2] + oz - f.z); return best === null || d < best[0] ? [d, q[0]] : best; }, null);
@@ -141,11 +141,14 @@ async function shielded(allies) {
 }
 
 test('the lands allied with one that is attacked: four fill no place that a blow needs, since each has one before any has two; all 22 delay the kill, and it comes', { timeout: 60000 }, async () => {
-  const alone = await shielded(0), four = await shielded(4), all = await shielded(22);
-  console.log('one settler attacked, dead in block', alone.died, 'alone,', four.died, 'with four allies,', all.died, 'with 22:', JSON.stringify(all));
+  const alone = await shielded(0), four = await shielded(4);
+  // whose message finds the last place is drawn from the block's digest, which any change of a program's text moves: in one World in ten or so all of 7's find one. So four Worlds
+  const worlds = []; for (const w of ['', '-2', '-3', '-4']) worlds.push(await shielded(22, w));
+  console.log('one settler attacked, dead in block', alone.died, 'alone,', four.died, 'with four allies,', worlds.map((w) => w.died), 'with 22:', JSON.stringify(worlds));
   assert.deepEqual([four.died, four.refused], [alone.died, 0]);
   assert.ok(alone.died !== null && four.most >= 3, 'the allies do write: ' + four.most);
-  assert.ok(all.died !== null && all.most === LAND_INBOX.queue && all.refused > 0);
+  for (const all of worlds) assert.ok(all.died !== null && all.died >= alone.died && all.most === LAND_INBOX.queue, JSON.stringify(all));
+  assert.ok(worlds.some((all) => all.died > alone.died && all.refused > 0), JSON.stringify(worlds));
 });
 
 /**

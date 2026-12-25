@@ -25,9 +25,11 @@ const mostOf = (e, parts) => {
 
 test('23 lands of 12 settlers on the ground of one: it sees units of each of them within thirteen blocks, and every piece of a turn, theirs and its own, stays within what is counted', { timeout: 60000 }, () => {
   const turned = (k) => (k * 37000) % 360000, most = {};
-  for (const [what, parts] of [['no wall', []], ['600 small walls', walls(6000, 6000, turned, 9300)], ['600 posts, thick', walls(300, 300, turned, 400)], ['600 of the largest', walls(120000, 120000, () => 45000, 2500)]]) {
+  // two bundles of poles 12 units long, end to end, and everybody in a row beside them: a bolt along them meets none, and has all of them near it
+  const poles = Array.from({ length: 600 }, (_, k) => ['p' + (1000000 + k), 240000 + (k % 5), 180000 + (k % 2) * 120000, 1000, 120000, 0, 20000, 0, 1234567, 1234567, false]), row = (p, i) => [242500, 130000 + ((p * 37 + i * 13) % 220) * 1000];
+  for (const [what, parts, at] of [['no wall', []], ['600 poles, all beside the line', poles, row], ['600 small walls', walls(6000, 6000, turned, 9300)], ['600 posts, thick', walls(300, 300, turned, 400)], ['600 of the largest', walls(120000, 120000, () => 45000, 2500)]]) {
     const stations = parts.length ? Array.from({ length: 20 }, (_, i) => ['s' + (90000 + i), i < 10 ? 'bed' : i < 15 ? 'campfire' : 'spike_trap', 140000 + (i % 10) * 20000, 140000 + Math.floor(i / 10) * 50000, 0, 60000]) : [];
-    const { g, V, plots } = besieged({ n: 12, parts, stations, texts: { ...TEXTS, land: withPieces(TEXTS.land, 'max') } }), theirs = ids(g, V), all = g.own(V, 'parts');
+    const { g, V, plots } = besieged({ n: 12, parts, stations, texts: { ...TEXTS, land: withPieces(TEXTS.land, 'max') }, ...(at ? { at } : {}) }), theirs = ids(g, V), all = g.own(V, 'parts');
     const seen = new Set();
     if (!parts.length) for (let i = 0; i < 13; i++) {
       g.height++;
@@ -53,12 +55,12 @@ test('23 lands of 12 settlers on the ground of one: it sees units of each of the
         const l = g.own(p, 'land'), s = { nodes: l.nodes, stations: l.stations, units: 12, water: l.water.length };
         // land.era's own counts, as its text has them
         const unit = 5000 + Math.max(s.nodes * 160 + s.stations * 50, s.stations * 230 + s.water * 130 + s.units * 100);
-        const limits = { load: 32000 + s.units * 1000 + s.nodes * 90, end: 6000 + s.units * 1000 + s.nodes * 110, orders: s.units * 2500, search: 155000, unit, war: unit + 30000, shot: 30000, post: 55000, bear: 1000 + waits };
+        const limits = { load: 34000 + s.units * 1000 + s.nodes * 90, end: 6000 + s.units * 1000 + s.nodes * 110, orders: s.units * 2500, search: 155000, unit, war: unit + 30000, shot: 30000, post: 55000, bear: 1000 + waits };
         for (const [k, v] of Object.entries(r.result.m || {})) { assert.ok(v <= limits[k], `${what}: land ${p}: ${k} used ${v} of ${limits[k]}`); most[k] = Math.max(most[k] || 0, v); }
         if (p === V) ticks += r.result.ticks;
       }
     }
-    assert.ok(ticks >= 3, `${what}: ${ticks} ticks of the land in five blocks`);
+    assert.ok(ticks >= (at ? 1 : 3), `${what}: ${ticks} ticks of the land in five blocks`);
   }
   console.log('the most each piece used: ' + JSON.stringify(most));
 });

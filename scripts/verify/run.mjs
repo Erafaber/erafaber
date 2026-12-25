@@ -42,9 +42,10 @@ const DRAWS_ALL = ['browser'];
 // With --draw-all, heavy scenarios that run with no other heavy one: site ("second tab shows single-host" within
 // 8 s failed whenever another heavy scenario ran beside it: --jobs 2, 3 and 4).
 const ALONE = ['site'];
-// Light scenarios that keep 1.4 to 2.9 threads busy for up to two minutes: beside heavy ones, two at a time (all of
-// them at the start, with eight pages of the game loading, left the pages of one-world without an answer for 10 s).
-const STEADY = ['chain', 'determinism', ...Object.keys(CHAIN)], STEADY_BESIDE_HEAVY = 2;
+// Light scenarios that keep several threads busy for up to two minutes: two at a time, beside heavy ones (all of them
+// at the start left the pages of one-world without an answer for 10 s) and without any (some of the chain ones start
+// a thread for each part in Node and in the browser: five of them at once passed their own time bounds and failed).
+const STEADY = ['chain', 'determinism', ...Object.keys(CHAIN)], STEADY_JOBS = 2;
 // Seconds a scenario takes alone (measured): with several jobs the longest start first, so the
 // suite's wall time is close to its heavy scenarios' time divided by the jobs.
 const EXPECTED_S = { 'ai-world': 240, 'one-world': 215, world: 209, cloud: 172, site: 155, relay: 130, helper: 50, browser: 37, chain: 27, ...chainSeconds('expectedS'), determinism: 6 };
@@ -208,8 +209,8 @@ async function main() {
       for (;;) {
         // one job: one scenario at a time. Several: a heavy one while fewer than `jobs` heavy ones run
         // (one of ALONE only when no other heavy one runs, and none beside it), a light one any time (a
-        // STEADY one: two at a time while a heavy one runs or waits)
-        const steadyFits = (n) => !STEADY.includes(n) || steady.size < STEADY_BESIDE_HEAVY || !(heavy.size || queue.some((q) => HEAVY.includes(q)));
+        // STEADY one: two at a time)
+        const steadyFits = (n) => !STEADY.includes(n) || steady.size < STEADY_JOBS;
         const fits = (n) => !(locks[n] || []).some((l) => held.has(l)) && (jobs === 1 ? active === 0
           : !HEAVY.includes(n) ? steadyFits(n) : (heavy.size < jobs && ![...heavy].some((h) => alone.includes(h)) && (!alone.includes(n) || heavy.size === 0)));
         const i = queue.findIndex(fits);

@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG, WORLD_SIZE, CRATER_PLOT } from '../../sim/config.js';
-import { UNITS, WEAPONS, RAID, STATIONS, PART, NEEDS, NEED_KINDS, NODES, HARVEST, MATERIALS, RECIPES, STORAGE, TRUCE } from '../../sim/rules.js';
+import { UNITS, WEAPONS, RAID, STATIONS, PART, NEEDS, NEED_KINDS, NODES, HARVEST, MATERIALS, RECIPES, STORAGE, TRUCE, SHAPES, STRENGTH, MAX_TOP, START } from '../../sim/rules.js';
 import { TICK_DT } from '../../sim/world.js';
 import { PATH_EXPAND_BUDGET } from '../../sim/units.js';
 import { ORDER_HOLD_S } from '../../sim/needs.js';
@@ -326,7 +326,42 @@ export function gameNumbers() {
  * one after the other: a silent land goes offline (world-chain.js OFFLINE_TICKS), and offline it enters truce (rules.js TRUCE.OFFLINE_S).
  */
 export function landNumbers() {
-  return { truce: Math.ceil(found('world-chain.js', /OFFLINE_TICKS: (\d+) \* HZ,/) + TRUCE.OFFLINE_S) };
+  const all = buildNumbers(), only = (keys) => Object.fromEntries(keys.map((k) => [k, all[k]]));
+  // three keys of chain.world, each read by what needs it: what falls is worked at in messages of 24,000, and most orders place parts
+  const fall = ['cell', 'edge', 'gap', 'gate', 'girth', 'ground', 'per', 'point', 'refund', 'ridge', 'shape', 'side', 'square', 'squares'];
+  const place = ['cells', 'call', 'eps', 'foot', 'gone', 'guests', 'highest', 'lands', 'least', 'longest', 'parts', 'pile', 'radius', 'settle', 'solidFrom', 'solidTo', 'step', 'strength', 'top'];
+  const kinds = ['crate', 'crew', 'grow', 'house', 'near', 'nodes', 'plant', 'rad', 'rim', 'space', 'st', 'start', 'ttl', 'units', 'weapons', 'wet', 'words'];
+  return { build: only([...fall, ...place]), fall: only(fall), kinds: only(kinds), truce: Math.ceil(found('world-chain.js', /OFFLINE_TICKS: (\d+) \* HZ,/) + TRUCE.OFFLINE_S), wander: all.wander };
+}
+/**
+ * The bounds of an order to build (blockchain/game/README.md, "Building"), the chain's own: `settle` what of its fuel (land.era `build`) may go into what fell before; `call` and `gone` the parts one order places and takes down; `cells` the
+ * rows and cells of the walk grid that the solid parts of one order may stand on (`place` counts them before it does anything dear); `guests` the lands whose
+ * units on the ground are looked at.
+ */
+export const BUILD = Object.freeze({ settle: 60000, call: 40, gone: 60, cells: 1600, guests: 4 });
+/** What chain.build needs of the game (blockchain/game/build.era; chain.world/build), lengths in 1/10,000, health in thousandths. */
+function buildNumbers() {
+  const D = SCALE.pos, H = SCALE.hp, world = 'world.js', hz = CONFIG.TICK_HZ, each = (o, f) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v, k)]));
+  const shapes = { cone: 2, pyramid: 2, sphere: 2, wedge: 1 }, footMin = found(world, /const NODE_MIN_R = ([\d.]+);/), grid = found(world, /const SOLID_GRID = (\d+);/);
+  if (foundText(world, /if \((s\.shape === 'cone' \|\| s\.shape === 'pyramid' \|\| s\.shape === 'sphere')\)/) === '') throw new Error('numbers: what holds a part has changed');
+  return {
+    ...BUILD,
+    cell: exact(CONFIG.NAV_CELL, D, 'NAV_CELL'), crate: STORAGE.PER_CRATE, crew: UNITS.MAX_PER_LAND, edge: exact(CONFIG.WILD, D, 'WILD'), eps: exact(found(world, /const GROUND_EPS = ([\d.]+);/), D, 'GROUND_EPS'),
+    foot: each(NODES, (n, k) => exact(Math.max(footMin, n.radius || 0, (n.size || 0) / 2), D, k + ' foot')), gap: exact(PART.SUPPORT_GAP, D, 'SUPPORT_GAP'), gate: PART.GATE_HP_MULT,
+    girth: exact(found('nav.js', /setGroup\(groupId, shapes, inflate = ([\d.]+)\)/), D, 'inflate'), ground: exact(CONFIG.PLOT_SIZE, D, 'PLOT_SIZE'),
+    grow: { bush: [countDown(NODES.bush.regrowS), NODES.bush.amount], tree: [countDown(NODES.tree.regrowS), NODES.tree.amount] }, highest: exact(Math.max(...Object.values(MAX_TOP)), D, 'MAX_Y'), house: UNITS.BASE_HOUSING,
+    lands: CONFIG.GRID, least: exact(PART.MIN_SIZE, D, 'MIN_SIZE'), longest: exact(PART.MAX_SIZE, D, 'MAX_SIZE'), near: exact(found(world, /d < Math\.max\(([\d.]+), nodeFootR/), D, 'the nearest a plant stands'), nodes: START.MAX_NODES_PER_PLOT,
+    parts: PART.MAX_PER_PLOT, per: PART.UNITS_PER_M3, pile: exact(found(world, /const STOCKPILE_R = ([\d.]+);/), D, 'STOCKPILE_R'), radius: Object.fromEntries(['animal', 'ballista', 'settler'].map((k) => [k, exact(UNITS[k].radius, D, k + ' radius')])), plant: { bush: START.PLANT_BUSH_COST, tree: START.PLANT_TREE_COST },
+    point: exact(found(world, /const POINT_SUPPORT_R = ([\d.]+);/), D, 'POINT_SUPPORT_R'), rad: each(NODES, (n, k) => exact(n.radius || 0, D, k + ' radius')), refund: exact(PART.REFUND, 1000, 'REFUND'),
+    ridge: exact(found(world, /const WEDGE_RIDGE = ([\d.]+);/), D, 'WEDGE_RIDGE'), rim: exact(found(world, /num\(x, ([\d.]+), PS - [\d.]+, 'x'\);/), D, 'how far from the edge a plant stands'),
+    shape: each(SHAPES, (s, k) => [exact(s.fill, 1000, k + ' fill'), shapes[k] || 0]), side: Math.round((CONFIG.PLOT_SIZE + 2 * CONFIG.WILD) / CONFIG.NAV_CELL), solidFrom: exact(PART.SOLID_MIN_Y, D, 'SOLID_MIN_Y'), solidTo: exact(PART.SOLID_MAX_Y, D, 'SOLID_MAX_Y'),
+    space: exact(2 * (NODES.tree.radius + found(world, /PLANT_SPACING = 2 \* \(NODES\.tree\.radius \+ ([\d.]+)\)/)) + found(world, /PLANT_SPACING = 2 \* \(NODES\.tree\.radius \+ [\d.]+\) \+ ([\d.]+);/), D, 'PLANT_SPACING'),
+    square: exact(grid, D, 'SOLID_GRID'), squares: Math.ceil(CONFIG.PLOT_SIZE / grid),
+    st: each(STATIONS, (s, k) => ({ cost: s.cost, hl: s.heal ? [exact(s.heal.radius, D, k + ' heal radius')] : [], hp: exact(s.hp, H, k + ' hp'), max: s.max, so: s.solid !== false, sx: exact(s.size[0], D, k + ' size'), sz: exact(s.size[2], D, k + ' size'), tr: s.trap ? [exact(s.trap.damage, H, k + ' trap damage'), countDown(s.trap.cooldownS), toD(s.trap.damage)] : [], wa: !!s.water })),
+    start: toD(NEEDS.START), step: exact(CONFIG.PLOT_SIZE + CONFIG.WILD, D, 'plot step'), strength: { ...STRENGTH }, top: each(MAX_TOP, (v, k) => exact(v, D, k + ' top')), ttl: countDown(UNITS.LOOT_TTL_S),
+    units: each(Object.fromEntries(['animal', 'ballista', 'settler'].map((k) => [k, UNITS[k]])), (u, k) => ({ cost: u.cost, hd: toD(u.hp), nk: NEED_KINDS[k].length, r: exact(u.radius, D, k + ' radius'), step: Math.ceil(u.speed / hz * D) })),
+    wander: countReach(UNITS.WANDERER_S), weapons: ['', ...WEAPONS.slice(1).map((w) => w.id)], wet: each(NODES, (n) => !!n.water), words: found(world, /st\.text = given\(text\) \? str\(text, (\d+), 'text'\)/),
+  };
 }
 export const LAND_NUMBERS_FILE = path.join(here, 'lands-numbers.js');
 const landText = () => `// Made by numbers.mjs landNumbers() from sim/: the numbers only chain.land needs. A module, so that a browser's worker reads it too.\nexport const LAND_NUMBERS = Object.freeze(${JSON.stringify(landNumbers())});\n`;

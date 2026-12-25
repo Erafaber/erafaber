@@ -601,13 +601,15 @@ function dice(seed) {
  * What a land or chain.wild keeps under a key, less what the text of delivery chain-rivals keeps besides: `digs` and `dug` of `out` (what its units dug of others' nodes), who emptied a node
  * (`taken`, from the fourth on), when an ask was made for what is dug (the text before kept only that it was); null for the fuel used (`spent`, `pace`).
  * And less what the text of delivery chain-needs keeps besides (`track`, `rest` of `turn`); its units, which keep needs and timers as they were at a tick (`at`), are read at
- * the tick they have done, as the text before kept them. g: the box the key is in; L: game/lands.js.
+ * the tick they have done, as the text before kept them. And less what the text of delivery chain-building keeps besides, for who builds: the keys `made`, `signs`, `fall`, `form/`, `rest/`
+ * and `tops/`, the fields `wrote`, `lone` and `grow` of `turn` and `solids` of `land`. g: the box the key is in; L: game/lands.js.
  */
 function without(k, v, g, L) {
-  if (/\/(digs|spent|pace|track)$/.test(k)) return null;
+  if (/\/(digs|spent|pace|track)$/.test(k) || /^chain\.land\.[^/]+\/(made|signs|fall|(form|rest|tops)\/\d+)$/.test(k)) return null;
   const y = JSON.parse(v);
   if (k.endsWith('/out')) delete y.dug;
-  else if (k.endsWith('/turn')) delete y.rest;
+  else if (k.endsWith('/turn')) for (const f of ['rest', 'wrote', 'lone', 'grow']) delete y[f];
+  else if (k.endsWith('/land')) delete y.solids;
   else if (k.endsWith('/units')) {
     const turn = g.read(k.replace(/units$/, 'turn'));
     const units = y.map((u) => (u.at === undefined ? u : L.readUnit(u, L.tickOf(turn, u))));

@@ -56,9 +56,10 @@ section of `docs/DESIGN.md` and the matching sections of `NOTES.md` before writi
   read your own diff against the brief and make every edit it asks for: an edit to the measured or
   recorded code after them repeats them all. A recorded head (`blockchain/test/*-record.mjs`) that
   its script's header allows to be recorded again is compared and recorded then, not earlier. The final checks after your
-  last code change go in one Bash call. For `blockchain/`, one after the other: the full measurements
-  that are due, the touched test files, the scenario set
-  (`node blockchain/test/engines.mjs ... > A.log 2>&1; node --test ... > T.log 2>&1; npm run verify -- --only ... > B.log 2>&1`;
+  last code change go in one Bash call. For `blockchain/`, one after the other: the scenario set
+  (first, because it is the check that did not run while you iterated, and a program edit it asks for makes
+  the others stale; a head it reads is recorded before it), the touched test files, the full measurements that are due
+  (`npm run verify -- --only a,b,c ... > B.log 2>&1 && node --test ... > T.log 2>&1 && node blockchain/test/engines.mjs ... > A.log 2>&1`;
   two calls if together they may pass 10 minutes): each already fills the cores with its own
   threads, so side by side they save no time and reach their time bounds, a false failure that repeats
   both. Elsewhere the test files run beside the scenario set

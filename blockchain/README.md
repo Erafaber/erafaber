@@ -118,7 +118,7 @@ cause of movement, a path of equal cost or an arrival within the position error.
 second of 10 ticks holds today's game in the three engines by the time measured. By the price test's margin, taken on
 the share a case needs to end its ticks (about twice the fuel it spends, since a run stops at its own count), it holds
 lands of 3 settlers in Node and Chromium only (a share of 3,000,000) and lands of 10 in no engine (8,500,000). So lands
-of 10 need a tighter count or the WebAssembly engine, and Firefox needs the engine (MEASURE.md, its history). Building and the market are the third part. Era version 3's `path` takes a
+of 10 need a tighter count or the WebAssembly engine, and Firefox needs the engine (MEASURE.md, its history). Building is a program of the lands (row 11a, `game/build.era`); the market is to come (row 11b). Era version 3's `path` takes a
 unit of at most 65,536 (it was 1,048,576), so its line of sight is exact in every engine.
 
 The scale study (`study/scale/`; the maintainer's decisions, `study/scale/DECISIONS.md`, 2026-12-17) decided the

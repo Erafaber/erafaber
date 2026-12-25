@@ -6,9 +6,9 @@ and combat (`sim/units.js`, `sim/nav.js`). The second part built the settlers' w
 needs and their care, crafting, the weapons a land gives, and the loot dropped at a death (`sim/units.js`,
 `sim/needs.js`, `sim/world.js` craft). Row 9 of the contract (delivery chain-game-regions) put the game's state by
 region: every land a region of its own, joined to its neighbours while their things meet ("Regions" below). Building
-with free-form parts and the market are row 11. The game is not changed; `blockchain/src` imports nothing from it.
+with free-form parts is not in these programs: the lands have it (row 11a, "Building" below). The market is row 11b. The game is not changed; `blockchain/src` imports nothing from it.
 
-Rows 9c, 9d, 9e and 9e2 cut a land out again, as one program with a copy for each player, and let lands fight, and gather on each other's ground, by message: [A land as a program](#a-land-as-a-program), at the
+Rows 9c to 11a cut a land out again, as one program with a copy for each player, and let lands fight, and gather on each other's ground, by message: [A land as a program](#a-land-as-a-program), at the
 end. All before it is about the programs of row 9, which stay as the reference.
 
 | File | What it is |
@@ -165,10 +165,10 @@ most valuable first. A node that runs out grows again at the start of the tick t
 looked at. Events (kills, things destroyed) carry their place in the World's order (the phase and the unit's or shot's
 number), so the events of a tick read the same whatever the groups.
 
-**Stubs of what is not in this part**, read but never changed. Building is row 11: parts and stations are fixed but
+**Stubs of what is not in this part**, read but never changed. These programs do not build (the lands do, row 11a): parts and stations are fixed but
 for their destruction (a crate destroyed lowers its land's storage; a destroyed well stays in its water list and is
 skipped when a drink is planned); no planting or removing of nodes; no collapse of parts that rested on a destroyed one;
-no moving of a stockpile. The market is row 11 too: no escrow, so a raid seizes none. Also left out: no recruit, no
+no moving of a stockpile. The market is row 11b: no escrow, so a raid seizes none. Also left out: no recruit, no
 dismissing, no wanderer, no truce, no notices or counts of kills, no angle (display only). Needs and timers are
 ticked here; the lands compute them when read (row 10, "Needs and timers" below).
 
@@ -265,8 +265,8 @@ be, are in [MEASURE.md](MEASURE.md).
 
 ## A land as a program
 
-Rows 9c, 9d, 9d2, 9d3, 9e, 9e2 and 10 of `blockchain/CONTRACT.md` (deliveries chain-lands, chain-fights, chain-inbox, chain-mail-share, chain-grounds, chain-rivals and chain-needs): a land as a program with a copy for each player, and lands that
-fight, raid and gather from each other's ground by message, on chain version 8 and Era version 6. The programs of row 9 above stay as the reference until row 12 replaces the game's
+Rows 9c, 9d, 9d2, 9d3, 9e, 9e2, 10 and 11a of `blockchain/CONTRACT.md` (deliveries chain-lands, chain-fights, chain-inbox, chain-mail-share, chain-grounds, chain-rivals, chain-needs and chain-building): a land as a program with a copy for each player, lands that
+fight, raid and gather from each other's ground by message, and building, on chain version 8 and Era version 6. The programs of row 9 above stay as the reference until row 12 replaces the game's
 rules. The game does not use it yet.
 
 | File | What it is |
@@ -274,8 +274,9 @@ rules. The game does not use it yet.
 | `land.era` | **`chain.land`**, one rule with a copy for each participant. `chain.land.<participant>` holds one land and writes only its own keys |
 | `world.era` | **`chain.world`**, one rule without copies: the World's numbers, how each land begins, who holds which plot, the walk grid of the ground nobody holds; written once and sealed. And readings that answer what a land asks before it acts |
 | `wild.era` | **`chain.wild`**, one rule without copies: the nodes (trees, rocks, bushes) of the plots nobody holds and of the wild nearest them ("The ground of nobody") |
-| `lands.js` | the three in the box as the chain runs them, messages too (`Lands`), what lands hold in world coordinates (`LandsReader`), the World's setup as calls (`worldSteps`) |
-| `lands-numbers.js` | the numbers only the lands need (the truce), made from `sim/` by `numbers.mjs`. Apart from `numbers.json`, whose digest is in row 9's records |
+| `build.era` | **`chain.build`**, one rule without copies and without keys: what an order to build does, what falls, the dry run ("Building"). It answers; the land writes |
+| `lands.js` | the four in the box as the chain runs them, messages too (`Lands`), what lands hold in world coordinates (`LandsReader`), the World's setup as calls (`worldSteps`) |
+| `lands-numbers.js` | the numbers only the lands need (the truce, all of building), made from `sim/` by `numbers.mjs`. Apart from `numbers.json`, whose digest is in row 9's records |
 | `measure-lands.mjs`, `lands-core.js`, `lands-worker.js`, `lands-measure-jobs.mjs`, `lands-war-cases.mjs` | the measurement ([MEASURE.md](MEASURE.md), "Lands at war" and "A land as a program") |
 
 ```bash
@@ -290,10 +291,11 @@ node --test blockchain/test/lands-grounds-rivals.test.js blockchain/test/lands-r
 node --test blockchain/test/lands-needs.test.js blockchain/test/lands-quiet.test.js blockchain/test/lands-track.test.js   # needs at any tick beside the game; the quiet turn beside one that ticks; the track beside every tick
 node --test blockchain/test/lands-inbox.test.js                 # floods of programs that are no lands, copies without a land, allies
 node --test blockchain/test/lands-budget.test.js blockchain/test/lands-defence.test.js blockchain/test/lands-attacks.test.js blockchain/test/lands-chain.test.js
+node --test blockchain/test/lands-build.test.js blockchain/test/lands-build-orders.test.js blockchain/test/lands-build-chain.test.js   # building: beside the game, what falls, attacks; on a chain
 node blockchain/test/lands-record.mjs --check   # the two recorded heads of 24 participants' lands on a chain (when they may be recorded again: its top)
 ```
 
-**Three programs, one budget.** `land.era` is 63,008 characters of the 65,536 a source may have, `world.era` 61,148, `wild.era` 4,025. What a land only decides went to `chain.world` as readings (`look`, `quiet`, `care`, `way`,
+**Four programs, one budget.** `land.era` is 63,513 characters of the 65,536 a source may have, `world.era` 61,011, `build.era` 65,454, `wild.era` 4,025. What a land only decides went to `chain.world` as readings (`look`, `quiet`, `care`, `way`,
 `order`, `letters`, `heard`, `grant`, `like`, ...): they write nothing, see every land as the last block left it, and run inside the turn's own run and fuel, so no stranger can
 spend anything of theirs. `chain.world` asks `chain.land:floor` and `bare` (pure readings too) when a land is made.
 
@@ -309,13 +311,13 @@ gives the text (`lands-chain.test.js` does exactly this):
 ```js
 import { Lands } from './blockchain/game/lands.js';
 const text = async (name) => (await node.versions(name)).find((v) => v.state === 'in force').source;
-const box = new Lands({ land: await text('chain.land'), world: await text('chain.world'), wild: await text('chain.wild') });
+const box = new Lands({ build: await text('chain.build'), land: await text('chain.land'), world: await text('chain.world'), wild: await text('chain.wild') });
 box.state.apply(JSON.parse(node.snapshotText()).pairs);     // nothing goes back to the node
 box.height = node.head.height + 1;
 const r = box.call('chain.land.' + me, 'order', input, me); // r.ending 0: it would be taken; else r.text is the reason
 ```
 
-Without that, the keys say it before the order is sent:
+**An order to build is asked first**: `chain.build:plan` is a view, so `node.view` gives its reason in words ("Building"). For the others, without the box, the keys say it before the order is sent:
 
 | Refused | Text | What to check first |
 |---|---|---|
@@ -331,6 +333,14 @@ Without that, the keys say it before the order is sent:
 | `attack` | no such target on that land; a target is a unit, a part or a station | the id is in its `seen` or `stations`, or in `parts/<n>` with health above 0 |
 | `craft` | no such recipe; times is 1 to the most a craft makes; the recipe needs a station the land does not have; not enough goods; not enough storage | `chain.world/make`; `stations`; `stock`: `goods`, and `room` for what is made beyond what is used |
 | `equip` | no such weapon; only settlers use weapons; a settler changes weapons on its land; no such weapon in stock; not enough storage to put the weapon back | the unit's `kind` and place in `seen`; `stock` |
+| `build` | part i: the shape, the material, a colour, each size, the turn, y is ...; it sticks out of the land; too tall for ...; **would stand on** station, node, unit or part ..., would cover the stockpile; not supported; too many parts | the plan says the same; i counts from 0 |
+| `build` | not enough goods for ...: missing ... (it costs ...) | `missing` of the plan; `stock` |
+| `build` | part ... does not stand at place ...; no such station, no such node on your land; not one of your units | the place and the id together, as `parts/<n>` has them now; a part with health 0 is gone |
+| `build` | what rested on parts that are gone is still being settled; the ground of parts that are gone is still being cleared | the key `fall`; ask for the turn and order in the next block |
+| `build` | the orders of this block have used what they may of the land's fuel | order in the next block; in a fight there is less ("What an order may use") |
+| `build` | so much stands there already ...; these parts stand on too much ground for one order; 1 to 40 parts | fewer parts at once |
+| `build` | the land has ... already; no free housing; the land needs water; keep ... units between | the most of each kind; a bed for each settler beyond the first ones; another well first |
+| `build` | units of too many lands stand on this ground | more than four lands' units are there: wait |
 
 | Order: `order {units: [ids], order}` | What |
 |---|---|
@@ -355,14 +365,18 @@ unit; a unit abroad has places outside it. A decimal is [m, k]: m / 2^k, a doubl
 
 | Key | What it holds |
 |---|---|
-| `land` | what never changes: `plot`, the side of its ground; `edge`, the wild before it; `number`, its plot; `stockpile`; `water` it may drink at; how many `nodes`, `stations`, `parts` |
+| `land` | `plot`, the side of its ground; `edge`, the wild before it; `number`, its plot; `stockpile`; `water` it may drink at; how many `nodes`, `stations`, places of `parts`. Only its own orders to build change it |
 | `seen` | the half of each unit that others read and messages change: `id`, `kind`, `x`, `z`, `hp` (a decimal), `weapon` (0 none, 1 bow, 2 crossbow), `carry` ({goods: amount}), `foe` ({id, plot, until}: who hit it last, and the tick it is forgotten) |
 | `units` | the other half: `n` (its number), `needs` (decimals: hunger, thirst, energy; 100 is full) **as they were at tick `at`**, `low` (how many were below 15 then), `due` (the first tick at which a need crosses a line that matters, whether or not the unit then does something), and the ticks at which `ready` (its next blow), `hold` and `wait` (its needs wait), `trap` and `again` end ("Needs and timers": ask `chain.world:needs` for all of these as they are now), `order`, `care` (what it does for a need), `state`, `path`, `goal`, `leg` (1: the path is a leg of a longer way), `pick` (the foe it goes for), `ask` (goods asked for, not answered), `dug` (what it dug and does not hold yet, at a node another keeps or, among rivals, at its own land's: the plot, the node, how many; and, once asked for, the block of the ask), `loaded`, `stuck` (ticks without coming nearer), `work` (how far the next item is dug). A unit without its half in `seen` is dead |
 | `stock` | `goods` and `room` |
-| `nodes` | by id: kind, place, `amount`, `max`, the tick it grows again (`regrow`) and the block (`by`) once emptied, whether on its own ground (`own`) |
+| `nodes` | by id: kind, place, `amount`, `max`, the tick it grows again (`regrow`) and the block (`by`) once emptied, whether on its own ground (`own`); `sown` on what the land planted: 1 a sapling, 2 grown |
 | `taken` | what messages took of `nodes` since the land's last turn, by id: `[amount]` or, empty, `[0, regrow, by]`. The next turn puts it into `nodes`; only while there is some |
-| `stations`, `traps` | a list: type, box, health, how far it warms; the spike traps alone, for who walks on them |
-| `parts/<n>`, `solid/<row>`, `over/<row>` | its parts, five a key, each a list, its values from 0: [id, x, z, hx, hz, c, s, health, most, gate, solid]: its centre, the halves of its sides, cos and sin of its turn (100,000,000 is 1), its health (0: destroyed) and the most it had, whether it is a gate, whether it stops who walks and shoots; which solid parts stand in a row of squares; the cells of a row that more than one thing covers. **Only those that a blow changed**: the others are in `chain.world`, under `<kind>/<plot>/` |
+| `stations`, `traps`, `signs` | a list: type, box (c and s, cos and sin, are its turn), health, how far it warms; the spike traps alone, for who walks on them; the text of each sign, by id |
+| `parts/<n>`, `solid/<row>`, `over/<row>` | its parts, five a key, each a list, its values from 0: [id, x, z, hx, hz, c, s, health, most, gate, solid]: its centre, the halves of its sides, cos and sin of its turn (100,000,000 is 1), its health (0: destroyed) and the most it had, whether it is a gate, whether it stops who walks and shoots; which solid parts stand in a row of squares; the cells of a row that more than one thing covers. **Only those that a blow or an order to build changed**: the others are in `chain.world`, under `<kind>/<plot>/` |
+| `form/<n>` | what else is needed to draw a part, count its cost and find what holds it, five a key, in the places of `parts/<n>`: [y, height, shape, material, turn, colour]: y and height in 1/10,000, the turn in thousandths of a degree, colour '' or '#ff8800'. **A key of its own**: who walks and shoots reads `parts`, a key of five for 560 fuel, and with these fields in it would pay 756 |
+| `rest/<n>`, `tops/<n>` | what each part rests on, a hundred a key; the parts by the height of their top: only `chain.build` reads them ("Building") |
+| `fall` | what is gone and not settled yet; absent or {} when all is |
+| `made` | the last number given to a unit or node (`n`) and to a part or station (`i`): never given again |
 | `grid/<row>` | the walk grid, a key a row of cells, four integers of 24 cells of 2 bits (free, blocked, the land's own gate); a row with nothing in it has no key |
 | `loot`, `fell`, `shots` | heaps {goods, id, until, x, z}; those that fell by a message since its last turn, which joins them to `loot` (read both); shots in the air. Only while there are some |
 | `out` | {units, heaps, dug}: the squares of the World (half a ground wide, z * 16 + x) where its units abroad are, where its heaps lie, and the plots whose keepers' nodes its units dig at (absent, none): what tells others whether to look at it |
@@ -373,7 +387,7 @@ unit; a unit abroad has places outside it. A decimal is [m, k]: m / 2^k, a doubl
 | `owed/<plot>`, `got` | goods granted to units of that land, seized, picked up or dug: [height of the block, unit, goods, x, z]; by plot, the last height whose goods this land took. **A record at or below the `got` of the land it is for is already taken**: the giver drops it only when it next grants that land something |
 | `dead` | its last 8 deaths: [tick, unit, "hunger" or "thirst" or "", the unit that killed it ("" a trap), its plot] |
 | `track` | {at: the block, by: {unit: [[tick of the block, dx, dz], ...]}, was}: where in that block each unit's walk changed ("The track"). One of an earlier block than `turn`'s says nothing of this one |
-| `turn`, `pace` | the block of its last turn, its count of ticks `t`, how far a tick begun has gone (`middle`, `after`: the units up to that number have done tick `t` + 1), its cells of search, `rest` (what the next turn needs to know to be a quiet one; [] when it cannot be); the block of its **participant's** last turn (`awake`), the ticks done in this block |
+| `turn`, `pace` | the block of its last turn, its count of ticks `t`, how far a tick begun has gone (`middle`, `after`: the units up to that number have done tick `t` + 1), its cells of search, `rest` (what the next turn needs to know to be a quiet one; [] when it cannot be), `grow` and `lone` (the tick a sapling next grows, the tick since which no settler is there), `fall` (something is to be settled); the block of its **participant's** last turn (`awake`), the ticks done in this block |
 | `spent` | what other runs of the block used: `fuel`, and of it `mail` |
 
 ### The entries
@@ -384,6 +398,7 @@ unit; a unit abroad has places outside it. A decimal is [m, k]: m / 2^k, a doubl
   block's turn it came; of two orders of one block to one unit, the last.
 - **`craft`**, **`equip`**: at once, on the land as it stands between two ticks, as in the game. So when an enemy asks for the turn in the same block, the block's author
   chooses which comes first: the weapon counts from this block's ticks or from the owner's own.
+- **`build`**: at once, too ("Building"). Several in a block are decided one after another, each on what those before left. **Sign the turn first**: what is over is refused, not taken from it.
 - **`hits`**: the inbox: blows, and what is asked for. Nobody can call it; only a message runs it, the chain lets in those of copies of `chain.land` alone ("What a turn may use"), and only one of a copy with a land does anything.
 
 Who may call is decided in one function, `may(who, what)`: the land's participant, for all of it, and an enemy for its turn (below). A program its participant wrote is
@@ -412,7 +427,7 @@ JSON.parse(r.result);
 ```
 
 `t` is the land's own tick unless one is asked for (one that is past is refused). `needs` are hunger, thirst and energy at that tick, if nothing befalls the unit before it: up to `due` nothing of its needs does, past it they are only what they would be. `due` 0: at its next tick. The others are the ticks left of each wait: `hold`, for which its needs wait for an order (250 ticks); `wait`, for each need, before it is looked after again;
-`ready`, to its next blow; `again`, to another search of a path; `trap`, to the next hurt of another land's trap. {} for a plot nobody holds or whose land has not begun. 12 units cost 14,500 fuel at the land's tick when their needs were written at it, 16,500 in a land quiet for some hundred ticks, and at most 39,000 at any later tick while they are awake; 12 asleep cost more the further it is, 81,000 at 2^40 ticks and 96,000 at 2^52. `lands.js` has the same for tests (`LandsReader.needs`, `readUnit`).
+`ready`, to its next blow; `again`, to another search of a path; `trap`, to the next hurt of another land's trap. {} for a plot nobody holds or whose land has not begun. 12 units cost 11,500 fuel at the land's tick when their needs were written at it, 13,300 some ticks later, and at most 31,700 at any later tick while they are awake, 38,300 asleep. A unit killed by a message since its land's turn is not among them, though it still stands in `units`. After a turn that ended within a tick (`turn.middle`), those whose `n` is at most `turn.after` are shown at tick `t` + 1, which they have done, the others at `t`. `lands.js` has the same for tests (`LandsReader.needs`, `readUnit`).
 
 **From the keys alone**: a need falls by `chain.world/num` `need.dec[need][0]` a tick, or `[1]` while `state` is one of `need.work` (harvesting, hauling, fighting), from tick `at`; the energy of one that sleeps (`care.on` and `care.kind` `sleep` or `collapse`) rises by `need.bed` in a bed (`care.bed`) and `need.gnd` on the ground, to `need.full`; none falls below zero. Multiplying is right to about ten decimals. To the last bit it is one subtraction after another: doubles round at each. In `care`, `time` is the tick it began (later by the ticks it fought since) and `doing` the tick it began to eat, drink or sleep (`on`; when it was called away from it, how many ticks it had been at it).
 
@@ -483,7 +498,7 @@ Sent elsewhere, it still gets them. If either land stands still, the record wait
 
 **Buildings.** A part or a station hit loses health in its key of five; destroyed, it leaves the walk grid row by row (1,000s and 1s in `over` say what else covers a cell), stops no shot, warms and
 stores nothing, and who slept or drank there gets up. A crate gone takes its room, not the goods. A large thing takes several messages or the land's turn to clear (`due`); an attacker beside it
-sends empty messages until it is done. Parts that rested on it do not fall (row 11).
+sends empty messages until it is done. What rested on it falls, too ("Building").
 
 **The turn an enemy may ask for.** Only a participant whose land's units stand on this ground, or on whose ground this land's units stand, by what the last block shows; once a block, whoever asks; `fuel` is not listened
 to: 105,000, what the strangers' quarter of the budget (125,000) can hold. **The owner's own turn of the same block still comes**, with its whole budget, and does the ticks that are left of the ten: tested, block by block, it ends with the same ticks and state
@@ -536,6 +551,77 @@ A claim ends when it is granted; when its unit died before asking, at its land's
 
 **How late.** `chain.wild` takes 96 messages a block of 24,000: the asks of all 24 lands at once are answered in one block as measured, in three at their dearest. `lands-grounds.test.js` holds seven situations beside the game: loads equal, each at most 3 blocks later an ask, and 2 more, rivals at the last items of a vein among them. Where many lands ask at one, an ask waits up to 12 blocks for its turn: in 120 beginnings of a World of 24 lands all abroad, 13 blocks at most from ask to answer. One that misses its turn, for want of a turn of its land or because blows at two others go first, may wait past its 20 blocks and be given up. What ends otherwise: at ten ticks a block a unit struck while it waits may die some blocks sooner, with its load; and what is dug when a truce begins stays in the tree.
 
+### Building
+
+Row 11a. Building is an order of a land's participant to it, **`build`**, at once, on the land as it stands between two ticks, as `craft` is. What the game allows and refuses is allowed and refused here (`sim/world.js`); what it costs and gives back is the same, but for the ties at the end of this section.
+
+**Who decides, who writes.** `chain.build` (`build.era`), a rule without copies and without a key of its own, decides; `chain.land` alone writes the land's keys. A reading of another program sees the last block's keys, so the land hands over **the keys this block already changed** (a blow, an order before), and `chain.build` reads the others itself: the order is decided on what stands now. It answers {said, sets, writes}, and one short entry of `land.era` serves every order. Handing over the whole land, the other way, would cost its size at every order. Units of other lands are as the last block left them. All of it is the land's own run and fuel.
+
+**Ask first.** The dry run is a view of a node; it costs nothing and signs nothing:
+
+```js
+const r = await node.view('chain.build', 'plan', JSON.stringify({ plot, order }));   // the same `order` that `build` takes
+JSON.parse(r.result);  // {cost, missing, goods, falls: [[place, id], ...], said}, or the run fails and r.text is the reason in words
+```
+
+`cost` is what it takes, `missing` what the stock lacks (the order would be refused), `goods` what comes back, `falls` what would come down besides what is removed, `said` what the order would answer (for parts also `on`: the place of what holds each). It is the order's own decision, made on what the last block shows and as the first order of the next: an order of that block before it, or a blow, can still change it.
+
+**The orders.** `build` takes one of these. Places and sizes are whole numbers of 1/10,000 of a unit in the land's frame (its ground from 120,000 to 360,000), a turn thousandths of a degree. `landOrder` of `lands.js` makes them from units on the ground (0 to 24) and degrees, as the game's tools take them.
+
+| `build` | What it does | It answers |
+|---|---|---|
+| `{type: 'place', parts: [[shape, material, x, y, z, sx, sy, sz, turn, gate, colour, on], ...]}` | 1 to **40** parts, all or none. x, z the middle, y the underside; colour '' or '#ff8800'; `on` the place of the part that holds it, -1 if not known (a hint from the plan, checked, and no more than a saving) | `placed`, `ids`, `cost` |
+| `{type: 'remove', parts: [[place, id], ...]}` | 1 to **60** parts by name, and what falls with them; half of what all of it cost back, as far as the storage has room (the plan counts that room too). `settled` false: something still falls, or its ground is still being cleared, and the next order for parts may have to wait. Whoever wants a box emptied lists what stands in it | `removed`, `fell`, `settled`, `goods` |
+| `{type: 'station', kind, x, z, turn, text}`, `{type: 'unstation', id}` | a station, turned by quarters, `text` for a sign; half back | `id`, `cost`; `removed`, `goods` |
+| `{type: 'plant', kind: 'tree' or 'bush', x, z}`, `{type: 'unplant', id}` | a sapling, which stands in nobody's way until it has grown; any node of its ground away, a pond only when a well stays | `id`, `cost`; `removed` |
+| `{type: 'recruit', kind, x, z}`, `{type: 'dismiss', id}` | a unit, at a free place given or near the stockpile (leave x and z out); one sent away. On its own land its goods go into the stock, and what finds no room into a heap where it stood; away from it all of them into a heap | `id`, `x`, `z`, `cost`; `dismissed`, `goods`, `dropped` |
+
+**Place and id.** A part's place is a number k: it is entry k % 5 of the list `parts/<k / 5>`, and its id is the first value there. **New ids**: a part's are in the order's answer (`ids`), and in `parts/<n>` once the block is made; a station's in `stations`. The plan of parts names none. A place is used again once all 600 were; **an id never is**: ids of a land are `p<plot>.<n>`, `s<plot>.<n>`, `n<plot>.<n>`, `u<plot>.<n>`, n from the land's own count (`made`), so two lands never have the same, and a blow, an ask or an order for what is gone finds nothing. A unit's number stays below 1,048,576; past it the land is told that it has had as many units and plants as it can number.
+
+**What an order may use.** All orders to build of one block have 118,000 fuel together. In peace they have 240,000: nobody else on the land's ground, its own units at home, nothing from other lands in this block, and a turn of its participant in this block or the last. So a land in a fight nearly always does a tick beside its orders: over random fights with up to three orders of each land in every block, 12 of 8,199 turns did none, never two in a row, mostly after orders that had used the block's 118,000. An order that finds less than 15,000 left is refused at once.
+What the land may bring is bounded by fuel, not by a number that fits every land. **25 parts in one order on a land of 575 cost 165,000**, measured in a village of houses, towers, walls and stairs. In the densest rubble that chance can pile up five parts are always taken, ten mostly, and more are at times refused ("so much stands there already ..."), before anything is changed. **In a fight** less fits: 60 parts to remove that stand far apart, each in another key, are refused ("remove fewer at once", 60,000 fuel); 20 of them fit, and 60 built one after the other. The most of one order is 40 parts, 60 removed, and 1,600 rows and cells of walk grid under its solid parts (a floor counts none). The game's 200 do not fit: a part costs 2,000 to 8,000 fuel to look at and to write.
+A refused order costs 7,000 to 17,000, or up to what it had left when it finds late that there is not enough. It leaves no trace in `spent`, so an owner who sends many refused ones can spend its own turn's fuel, nobody else's.
+
+**What holds a part**: the ground (y at most 0.05), or the top of a part under it, within 0.15: anywhere over a box or cylinder, the point of a cone, pyramid or sphere, the high edge of a wedge. Two parts at one height may hold each other. So no count of holders is kept but **a forest**: `rest/<n>` says for each part one that holds it, always with a way down to the ground. `tops/<level>` lists parts by the height of their top and their bounds, which is what a new part, and one that lost its holder, look through. Both pay for themselves: without them every order would read all 600 parts (some 63,000 fuel).
+
+**What falls.** When a part goes, those whose way down led over it are **in doubt**. Each looks for another part that stands and holds it; what finds none falls, two slabs that hold each other included. An order does this in its own fuel as far as it goes; the rest is done by the land's next turns, before their ticks, by the messages it hears, or by **`collapse {}`**, an entry of the land that anybody may call: it does a piece of what falls with 90,000 fuel, paid by the caller, and is refused when nothing falls.
+
+| Meanwhile | |
+|---|---|
+| A part that is gone or known to fall | holds nothing, stops nobody and no shot as soon as its turn comes to be taken out of the walk grid; cannot be hit |
+| A part in doubt | stands: it stops walkers and shots and can be hit |
+| Orders | no part is placed or removed until all is settled ("what rested on parts that are gone is still being settled"): nothing can be propped up from below. Stations, which hold nothing, plants, recruits and dismissals go on |
+| Goods | a blow gives nothing back, for itself or for what falls. An owner's removal gives half of all, once it is settled |
+
+Every piece gets further, whatever stands there: it leaves more known, or some cells of the ground cleared. A fall looks 2,000 times at most for other holders; what cannot be shown to stand by then falls. **It goes on only when something comes**: a turn, a message or a `collapse`. On a silent land that nobody shoots at any more it waits, what is in doubt standing, until somebody calls. How long it takes, in blocks with one such piece each:
+
+| | the owner's order | a blow, and turns | a blow, and a message in every block | a blow, and a `collapse` in every block |
+|---|---|---|---|---|
+| 441 slabs on one pillar | 8, all down after 4 | 10, all down after 6 | 91 | 11, all down after 7 |
+| a tower of 159 slabs | 4, all down in the order | 6, all down after 4 | 56, all down after 42 | 7, all down after 4 |
+| houses, walls, stairs by chance, 1,600 blows on lands of up to 540 parts | 0 to 4 | 4 at most | 44 at most | |
+| 60 parts by chance taken down at once | 18 in a village of 300 parts, 32 in one of 560, 20 in dense rubble | | | |
+| the slowest found: 285 poles beside 285 others, each within the bounds of nearly all | | 23 | 268 | |
+
+**A real attacker's messages come only about every second block**, since each shoots again when its bolt has landed: with three crossbows on a silent owner's land the floor of 441 is settled 174 blocks after the blow and a tower of 135 after 72 (scenario `chain-building`).
+In the slowest case the limit of 2,000 looks decides, and in a like case with a second pillar 141 poles fell that stand in the game. In 20,000 random orders and 6,400 blows the limit was never met: the same parts fell. 60 parts by chance out of a village of 560 can meet it: of 92 that fell one stands in the game. **The owner gains nothing by the slowness**: it cannot mend or prop, gets nothing for it, and its land goes on ticking with what a turn has beside the fall (at least one tick, in the slowest case); an attacker's blows land meanwhile on what still stands. A land whose owner is gone is in truce after 120 blocks, so no blow comes any more, and what then still falls goes on when a turn or a `collapse` does.
+
+**Stations, water, nodes.** The most of each kind, the footprint, cost, refund, storage and housing are the game's. A trap, a campfire, a bed, a well work from the next tick on. A settler asleep in a bed that is taken away gets up where it lay down from; one on its way to a well or pond that goes looks for another; who was sent at a thing that is gone stands idle. What other lands' units dug at a node that is removed is lost to them as from an empty one: their ask is answered with nothing, and no good is made or lost (`lands-grounds-goods.test.js` counts all of it, block by block).
+After an order that adds a station, a node or a unit `floor` is at most 240,000 and `bare` 119,000, else it is refused. **No land the game allows is**: one of 24 nodes, all 37 stations and 12 units with 12 places to drink has 223,800 and 115,070.
+
+**Units.** 12 a land, one settler more for each bed. Without a place given a unit appears at the nearest free cell to a point that its own number gives (a turn of 137.5 degrees a number, near the stockpile), where the game draws by chance: who recruits can work it out, and gains nothing by it but a step or two. **A land without a settler has one after 60 s of its own ticks**, quiet turns count and wake for it; a land that stands still has none.
+
+**A walker in the way.** A new solid part, station or plant moves the land's own units aside to the nearest free cell; a ballista, or a unit of another land, refuses it. To see others' units an order reads the lands that say they are there, four at most; with more it is refused until some leave. A raider that walks onto the spot in the same block is in the next block's keys: it stands in the wall and walks out of it, as whoever is caught in a wall does.
+
+**What differs from the game**, beside `sim/` over 20,000 random orders, 24 lands building for 600 ticks and six Worlds with raiders:
+
+- **Ties of rounding**, 25 orders of 20,000: a box that overlaps another by exactly 0.001, or a gap of exactly 0.15 or 0.35. The game's doubles fall on one side or the other; here it is exact. Width: 0.0000003.
+- **Cost**: exact, rounded up. The game's doubles give one unit more in 38 of 200,000 random parts with sizes in tenths, none with sizes in thousandths, hundredths or quarters.
+- **A unit exactly on the far edge** (x or z of 24) can be recruited in the game; here the land's ground ends just before it.
+- **An order with several faults** may be refused for another of them: what is cheap to see is looked at first.
+- **Units of five or more other lands on its ground** stop a land from placing parts and solid stations until some leave ("A walker in the way"); the game has no such limit.
+- **The frames of neighbours**: a land that builds at its edge does not change the walk grid that other lands' searches use in the wild beside it.
+
 ### What a turn may use
 
 A program alone has 500,000 fuel a block; messages may take half of it, strangers' orders a quarter. `fuel()` does not tell what of it is left, so a turn counts what it used since it began and keeps to
@@ -549,17 +635,19 @@ A piece begins only when there is room for the most it may cost and for writing 
 
 | Piece | Counted | Worst found (12 settlers) |
 |---|---|---|
-| reading the land and whom it sees | 32,000, 1,000 a unit, 90 a node | 46,784 (23 lands on its ground); more where many dig at its nodes: 39,343 beside 12 units of one land, 98,347 beside 264 of 22, which its ticks then lack |
+| reading the land and whom it sees | 34,000, 1,000 a unit, 90 a node | 48,646 (23 lands on its ground, its bolts at many of them); more where many dig at its nodes: 39,343 beside 12 units of one land, 98,347 beside 264 of 22, which its ticks then lack |
 | the orders kept, taken by all | 2,500 a unit | 7,978 in all |
 | a path search | 155,000, of which the box may use 115,000 | 114,472 |
 | a unit's tick | 5,000 and 160 a node or 230 a station, 130 a water, 100 a unit | 14,244 |
-| the same in a fight or abroad; a shot's tick | 30,000 more; 30,000 | 40,691; 28,308 |
+| the same in a fight or abroad; a shot's tick | 30,000 more; 30,000 | 40,020; 27,264 |
 | the same for a unit at a node another keeps, or that looks for the next | 16,000 more: up to four keepers' nodes are read | 51,834 (four of 61 nodes) |
 | a message sent | 55,000 | 54,985 |
 | who is beside the nodes just dug (`beside`), once a turn before the last message; beside a node of its own, once a turn | 80,000; 70,000: it stops looking at 60,000 or 20,000, and then takes every node for shared | 71,330; 28,702 (22 lands of 12 there); 11,000 in the mean where nobody is |
 | writing the land | 6,000, 1,000 a unit, 110 a node | 20,751 (61 nodes, all abroad); with its track, which is written only when 3,000 and 60 a change of direction are left over |
 
 **Until a turn has ended its first tick**, a search that does not find room for 155,000 is tried with what is left of the 244,000 every block leaves; one cut short is thrown away and made again in the next turn. So a turn seldom ends without a whole tick, and none goes past what is there whatever the block brought.
+
+**A line of fire** looks at the walls beside it, which building can heap up: a line may use 20,000 fuel for that and a tick of a shot 12,000 to 27,000, less the more units it must be measured against. Where the walk grid is free no wall is looked at. When it runs out, what was not looked at is taken for no wall: a bolt passes, and no heap of splinters shields anything. Over villages of 60 to 560 parts 2 of 1,080 lines pass a wall so (`lands-build.test.js`). Until row 11a the limit was 40 walls, and a line that met it was closed: 8 to 16 % of such lines, so a village could not be shot at.
 
 What does not fit waits: the turn ends ok after what it did, and the next goes on. A tick may stop between two searches, two units or two shots, and goes on from there, so **the states a land goes through are the same on any fuel**, but for what others did
 meanwhile. `chain.world` makes no land whose `floor` is above 240,000 or whose `bare` (searches cut short) is above 119,000.
@@ -574,7 +662,7 @@ a turn at times does not fit, or does part of a tick: 0 to 10 ticks, never three
 ### `chain.world` and how a land begins
 
 `setup {num, lands, t, ticks}` (whoever calls it first is the maker), `land {...}` once a plot held, `ground {...}` once a plot nobody holds (its walk grid; nothing changes it in this row), `build {...}` as often as a land's buildings need (`lands.js` `buildCalls`),
-`seal {}`. Its keys are at the top of `world.era`; `holders` says who holds each plot, `of/<participant>` the plot. A unit's number of 1,048,576 or more is refused (it would break the order in which searches are made); row 11, which makes units, must refuse it too.
+`seal {}`. Its keys are at the top of `world.era`; `holders` says who holds each plot, `of/<participant>` the plot. A unit's number of 1,048,576 or more is refused (it would break the order in which searches are made), here and by `build`.
 After `seal` nobody writes it. A copy's first turn takes its beginning (`beginning`), once. It copies no parts: it reads them in `chain.world` until a blow changes them. A participant without a land is answered so, and nothing is written.
 
 **What row 12 must replace:** the writer. Here the test's setup writes `chain.world` from the game's generated map, and trusts itself: `land` believes the units,
@@ -610,5 +698,6 @@ that parts from the game's and fails when there is none: a blow heard a block la
 ### What is left
 
 - **What a fight costs** (no row's): walking, work and blows are still stepped every tick, and a fight is what costs most: two lands of 10 at each other do 4 to 5 ticks a block, not 10 (MEASURE.md), most of it lines of fire and shots.
-- **Row 11**: only blows change `parts`, `stations`, the grid and `room`, and nothing makes a unit: building must check `floor` and `bare` again, and what rested on a destroyed part must fall. 2,528 characters are left in `land.era`. A change of a test or a rule to a land's keys must leave `turn.rest` empty, or the next turn may be a quiet one that does not see it.
+- **Row 11b**: the market, escrow, blueprints, moving a stockpile. 2,023 characters are left in `land.era`, 4,525 in `world.era`, 82 in `build.era`. A change of a test or a rule to a land's keys must leave `turn.rest` empty, or the next turn may be a quiet one that does not see it.
+- **Of building**: 40 parts an order, not the game's 200; a land's name, description and colour, and notices, are row 12; drawing it is row 20.
 - **Row 12**: claims, notices, and the game on the chain. A claim of a plot takes over what `chain.wild` keeps for it: `nodes` with `taken`, their blocks turned into the land's ticks; what is `owed` and not taken; and the asks still on their way, which then find another keeper.

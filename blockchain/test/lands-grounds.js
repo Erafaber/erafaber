@@ -70,14 +70,15 @@ export function nodesOf(g) {
 
 /**
  * The count of what nodes give, block after block: next(blocks a node needs to grow) -> {given: goods taken from nodes since the last call, bad: what no node may do}. A node that was
- * empty and has goods grew, whole, not before its time; what else it lost, it gave.
+ * empty and has goods grew, whole, not before its time; what else it lost, it gave. changed: the ids an owner's order took away (what they held is gone with them) or planted.
  */
 export class NodeCount {
   constructor(g) { this.g = g; this.was = nodesOf(g); this.empty = new Map([...this.was].filter(([, n]) => n.amount === 0).map(([id]) => [id, null])); this.grown = 0; this.taken = {}; }
-  next() {
+  next(changed = new Set()) {
     const { g } = this, now = nodesOf(g), given = {}, bad = [];
-    if (now.size !== this.was.size) bad.push('nodes: ' + now.size);
+    for (const id of this.was.keys()) if (!now.has(id)) { if (!changed.has(id)) bad.push(id + ' is gone'); this.empty.delete(id); }
     for (const [id, n] of now) {
+      if (!this.was.has(id)) { if (!changed.has(id)) bad.push(id + ' is new'); if (n.amount > 0) bad.push(id + ' was planted with goods'); this.empty.set(id, g.height); continue; }
       const o = this.was.get(id), good = g.num.nt[n.kind].g;
       if (!Number.isInteger(n.amount) || n.amount < 0 || n.amount > n.max) bad.push(`${id} holds ${n.amount} of ${n.max}`);
       let had = o.amount;

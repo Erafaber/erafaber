@@ -73,7 +73,7 @@ test('90 blocks of raids between 24 lands: all goods are there at every block, w
 });
 test('the count sees a fault: a grant taken twice, one that is dropped, one that is not taken out of the stock', { timeout: 60000 }, () => {
   for (const [what, a, b, sign, of] of [
-    ['taken twice', 'if r[0] > had {', 'if r[0] >= had {', 1, 'world'], ['dropped', '  write(part(w, k), r.owed);\n', '  if height() % 3 != 0 { write(part(w, k), r.owed); }\n', -1], ['not taken out', '  if has(x, "goods") { setStock(w, r.goods); }\n', '', 1],
+    ['taken twice', 'if r[0] > had {', 'if r[0] >= had {', 1, 'world'], ['dropped', '  put(w, k, r.owed);\n', '  if height() % 3 != 0 { put(w, k, r.owed); }\n', -1], ['not taken out', '  if has(x, "goods") { setStock(w, r.goods); }\n', '', 1],
   ]) {
     const { bad } = raids(1, { texts: withFault(a, b, of), blocks: 60 });
     assert.ok(bad && Object.values(JSON.parse(bad).more).every((n) => Math.sign(n) === sign), what + ': ' + bad);

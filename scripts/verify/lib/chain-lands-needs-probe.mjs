@@ -26,14 +26,16 @@ const stable = (v) => (Array.isArray(v) ? '[' + v.map(stable).join(',') + ']' : 
 
 /**
  * What a land holds, whichever text wrote it: its units with needs and timers as they are at its tick (a unit that says `at` is kept by today's text), and
- * without what only today's text keeps (`track`, `rest` of `turn`) and what a block's runs spent (`spent`). Everything else to the letter.
+ * without what only today's text keeps (`track`, `rest` of `turn`; since delivery chain-building, for who builds, the keys BUILT and the fields BUILT_IN) and what a
+ * block's runs spent (`spent`). Everything else to the letter.
  */
+const BUILT = /^(made|signs|fall|(form|rest|tops)\/\d+)$/, BUILT_IN = { turn: ['wrote', 'lone', 'grow'], land: ['solids'] };
 export function readKeys(L, pairs) {
   const turn = JSON.parse(pairs.find(([k]) => k === 'turn')?.[1] || 'null'), out = new Map();
   for (const [k, v] of pairs) {
-    if (k === 'spent' || k === 'track') continue;
+    if (k === 'spent' || k === 'track' || BUILT.test(k)) continue;
     if (k === 'units') out.set(k, stable(JSON.parse(v).map((u) => (u.at === undefined ? u : L.readUnit(u, L.tickOf(turn, u))))));
-    else if (k === 'turn') { const { rest, ...t } = turn; out.set(k, stable(t)); } else out.set(k, v);
+    else if (k === 'turn' || k === 'land') { const { rest, ...t } = JSON.parse(v); for (const f of BUILT_IN[k]) delete t[f]; out.set(k, stable(t)); } else out.set(k, v);
   }
   return out;
 }

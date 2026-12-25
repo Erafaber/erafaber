@@ -11,7 +11,7 @@ import { LANDS, NUM } from '../game/situations.mjs';
 import { fromD, toD } from '../game/numbers.mjs';
 import { lockstep } from './game-lockstep.js';
 import { settled } from './lands-programs.js';
-import { TEXTS, besieged, dice, place, withFault } from './lands-war.js';
+import { TEXTS, besieged, dice, place, tell, withFault } from './lands-war.js';
 
 const J = JSON.stringify, KINDS = ['hunger', 'thirst', 'energy'], LAST = 20000;
 /** The game's own steps (sim/needs.js _tickNeeds, _tickCare), a tick each. */
@@ -100,12 +100,31 @@ test('what chain.world `needs` answers: nothing for a plot nobody holds, no tick
   const { g, V } = besieged({ n: 12, some: [6, 7], at: () => null }), now = g.own(V, 'turn').t, ask = (x) => g.call(WORLD, 'needs', x, null);
   assert.deepEqual(ask({ plot: 5 }).result, {}); assert.deepEqual(ask({ plot: CRATER_PLOT }).result, {});
   assert.match(ask({ plot: V, t: now - 1 }).text, /past/);
-  // needs at their most binades: a little more than powers of two on the way down from 100, some asleep
-  g.put(V, 'units', g.own(V, 'units').map((u, i) => ({ ...u, needs: [100, 99.9 - i, 0.5 * i].map(toD) })));
-  const cost = [0, 10, 1000, 100000, 2 ** 40].map((n) => ask({ plot: V, t: now + n }).fuel);
-  t.diagnostic(J(cost));
-  assert.ok(Math.max(...cost) <= 80000, J(cost));
-  assert.deepEqual(Object.values(ask({ plot: V, t: now + 2 ** 40 }).result.units)[0].needs, [[0, 0], [0, 0], [0, 0]]);
+  // needs at their most binades: a little more than powers of two on the way down from 100; awake, asleep on the ground, in a bed. Asked in the block after: a view sees the last block's keys
+  const sleep = (bed) => ({ ...g.own(V, 'units')[0].care, away: false, bed, bite: [0, 0], blocked: 0, doing: now, from: [], kind: 'sleep', need: 2, on: true, station: bed ? 'a bed' : '', time: now, wild: false, x: 0, z: 0 });
+  const cost = ['awake', 'ground', 'bed'].map((how) => {
+    g.put(V, 'units', g.own(V, 'units').map((u, i) => ({ ...u, at: now, care: how === 'awake' ? {} : sleep(how === 'bed'), needs: [100, 99.9 - i, 0.5 * i].map(toD) }))); g.block();
+    return [0, 10, 1000, 100000, 2 ** 40, 2 ** 52].map((n) => { const x = ask({ plot: V, t: now + n }); assert.deepEqual(x.result, g.needs(V, now + n), how + ' ' + n); return x; });
+  });
+  t.diagnostic(J(cost.map((l) => l.map((x) => x.fuel))));
+  assert.ok(Math.max(...cost.flat().map((x) => x.fuel)) <= 80000);
+  assert.deepEqual(cost.map((l) => Object.values(l.at(-1).result.units)[0].needs), [[[0, 0], [0, 0], [0, 0]], [[0, 0], [0, 0], toD(100)], [[0, 0], [0, 0], toD(100)]]);
+});
+
+test('chain.world `needs` and lands.js say the same of a unit killed by a message (nothing), and in the middle of a tick, of units that have done it and of those that have not', { timeout: 60000 }, () => {
+  const { g, V, A } = besieged({ n: 12, some: [6, 7], at: () => null }), ask = () => g.call(WORLD, 'needs', { plot: V }, null).result, [dead, ...rest] = g.own(V, 'units').map((u) => u.id);
+  for (let n = 1, k = 0; k < 40 && g.read(g.name(V) + '/seen').some((u) => u.id === dead); k++) { const r = tell(g, V, g.name(A ?? 7), [[0, dead, 'x', 4, 5, g.height, 0]], n++); assert.equal(r.ending, 0, r.text); g.block(); }
+  assert.ok(g.read(g.name(V) + '/units').some((u) => u.id === dead), 'its land had no turn since: it is still in `units`');
+  assert.deepEqual([ask(), Object.keys(ask().units).sort()], [g.needs(V), rest.sort()]);
+  // turns of as little fuel as end within a tick
+  let middle = 0;
+  g.put(V, 'units', g.own(V, 'units').map((u, i) => ({ ...u, again: 100000 + i, needs: [90 - i, 80, 70].map(toD), order: { type: 'move', x: 130000 + 9000 * i, z: 340000 }, ready: 100000, wait: [100000, 100001, 0] })));
+  for (let k = 0; k < 60; k++) {
+    g.block(); const r = g.turn(V, { fuel: 105000 + 3000 * (k % 30) }); assert.equal(r.ending, 0, r.text); g.block();
+    const turn = g.own(V, 'turn'); if (turn.middle && turn.after > 0) middle++;
+    assert.deepEqual(ask(), g.needs(V), 'turn ' + k);
+  }
+  assert.ok(middle > 3, 'turns cut within a tick: ' + middle);
 });
 
 /**

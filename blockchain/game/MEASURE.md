@@ -19,7 +19,60 @@ a unit of fuel. The numbers are of 2026-12-22, on today's programs (the game's s
   in Chromium (worst 57 and 118) and 2,784,000 fuel instead of 12,871,000. **With lands that see and fight each other** (row 9d): 39 ms in Node, 39 in Chromium and 2,843,000 fuel at work; all 24 lands of 3 at war,
   20 and 22 ms. Full lands (10 to 12 settlers) fighting do 1 to 5 of their ten ticks a block: their fight is slower, not cut ("Lands at war").
   **With needs computed when read** (row 10, 2026-12-24): 36 and 34 ms and 2,395,000 fuel at work; lands that rest, 12 settlers each, 1.4 ms and 74,000 fuel instead of 1,801,000.
-- **Not measured yet:** building and the market, recruits, wanderers, Firefox (no node of the World on the chain).
+  **With building** (row 11a, 2026-12-24): a land that builds nothing pays under 1 % more; 25 parts on a land of 575 cost 165,000 fuel in one order.
+- **Not measured yet:** the market, Firefox (no node of the World on the chain).
+
+## Building (delivery chain-building, 2026-12-24)
+
+Row 11a (README.md, "Building"). **A land that builds nothing pays under 1 % for it.** The text of the commit before (d054976) and today's, side by side in the same Worlds, blocks of ten ticks; `npm run chain:measure-lands` prints today's column.
+
+| 24 lands | fuel of a turn, median / worst: before | today | the change |
+|---|---|---|---|
+| 12 settlers idle, needs full | 3,093 / 53,415 | 3,093 / 53,590 | 0 / +0.3 % |
+| 12 idle, needs low | 66,794 / 147,525 | 66,975 / 147,456 | +0.3 / 0 % |
+| 12 gathering at home | 101,624 / 241,648 | 101,907 / 241,469 | +0.3 / -0.1 % |
+| 3 gathering at home | 45,603 / 86,089 | 45,786 / 86,145 | +0.4 / +0.1 % |
+| the recorded war (`busy`) | 54,783 / 156,056 | 55,028 / 156,774 | +0.4 / +0.4 % |
+| 3 at work | 38,612 / 66,642 | 38,751 / 66,699 | +0.4 / +0.1 % |
+| 10 at work | 99,099 / 180,514 | 99,317 / 180,400 | +0.2 / -0.1 % |
+| 12 at work | 113,967 / 212,669 | 114,200 / 212,503 | +0.2 / -0.1 % |
+| 3 abroad | 60,836 / 214,598 | 60,997 / 213,713 | +0.3 / -0.4 % |
+| 12 abroad | 142,710 / 345,695 | 142,966 / 342,244 | +0.2 / -1.0 % |
+| 12 abroad, two lands at a node | 147,104 / 330,087 | 147,615 / 330,205 | +0.3 / 0 % |
+
+These are medians and worsts of a case. A single turn of the recorded war is at most 1.3 % dearer (some 280 fuel of 23,000).
+**A siege of a land of 600 walls is dearer**: 1.2 % in the median, 5 % in the worst, single turns by up to two thirds, because the bolts now arrive. With the text before, a line of fire that came by 40 walls was closed (README.md, "A line of fire"), so the attackers stood and did nothing. Measured before that was mended, building alone cost the same siege 0.2 % in the median and 0.5 % in the worst turn. So "under 1 %" does not hold for that siege, and a land in it has one tick in five blocks for certain where others have one in three (accepted by the maintainer: `CONTRACT.md`, "Row 11a").
+**In a fight**, eight villages of 600 parts under fire of three lands, an order in each of 32 blocks: at most 116,427 fuel an order; 60 parts removed in 19 of 26 tries, 5 placed in 29 of 43, 20 in 10 of 32; most refusals because a blow of the same block had just let something fall.
+
+**What an order costs** (the land's whole run; 9 lands of 60, 300 and 560 parts, orders by chance, and the largest made on purpose):
+
+| Order | Fuel |
+|---|---|
+| one part | 40,000 to 55,000 |
+| a house, a tower, a wall, a stair (6 to 14 parts) | 54,000 to 67,000 |
+| **25 parts on a land of 575** | **164,900**; the plan of the same some 84,000 |
+| one part removed, nothing or little falls | 34,000 to 61,000 |
+| one part removed under 440 slabs | 240,800, and eight blocks |
+| 60 parts by chance removed at once, on 300 to 560 parts | 238,000 to 240,600, and 18 to 32 blocks, whose turns use 195,000 at most |
+| a station; a plant; a recruit; a dismissal | 28,000; 33,000; 20,000; 15,000 |
+| refused | 7,000 to 17,000; for want of the block's fuel at most 16,990 |
+| all orders of one block, sixty asked | 236,500 taken by them, then a turn with a tick at least |
+
+An order may pass what it counts for itself by up to 4,000 (what the land writes), so 255,000 in all at the most, and with the turn of the same block it stays under 500,000.
+**The turn after 25 parts**, in the same block: 16,200 fuel, whole. **A land besieged by 60 settlers whose owner builds and takes down in every block** does ten ticks in the same 23 of 25 blocks as one whose owner does nothing, but for one block of 5 ticks.
+**What falls**: README.md, "What falls". A message uses 22,300 of its 24,000 at the most for it; a turn at most 90,000, and at least one tick is done beside it.
+**The new fields in a key of their own**: a key of five parts costs 560 fuel to read, 756 with y, height, shape, material, turn and colour in it, for everybody who walks or shoots there: 112 keys on a land of 560 parts.
+**The source**: `land.era` 63,513 characters (2,023 left), `world.era` 61,011 (4,525), `build.era` 65,454 (82), `wild.era` 4,025.
+
+| ms, median / worst | a turn, Node | a turn, Chromium | the block of 24 lands, Node | Chromium |
+|---|---|---|---|---|
+| 12 idle, needs full | 0.05 / 0.64 | 0.10 / 0.80 | 1.33 / 2.60 | 1.20 / 2.60 |
+| 3 at work | 0.74 / 2.09 | 0.90 / 7.20 | 18.1 / 26.0 | 25.3 / 38.7 |
+| 10 at work | 1.44 / 4.99 | 1.50 / 11.5 | 35.0 / 57.9 | 36.0 / 100.0 |
+| 12 at work | 1.62 / 3.35 | 1.60 / 3.00 | 39.8 / 50.2 | 39.0 / 47.7 |
+| the recorded war | 0.92 / 6.86 | 1.00 / 5.00 | 21.7 / 58.2 | 25.8 / 47.4 |
+
+Machine: AMD Ryzen 9 5900X, 24 threads, load 2.6; Node 26 and Chromium 159; the same fuel, ticks and bytes in both.
 
 ## Needs computed when read, and quiet turns (delivery chain-needs, 2026-12-24)
 

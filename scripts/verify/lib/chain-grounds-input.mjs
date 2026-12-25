@@ -2,8 +2,8 @@
 // real game (sim/, through blockchain/game/situations.mjs) and the programs' texts. No code of the game goes to a browser.
 //
 //   groundsInputs() -> {texts, before, wide, situations, crowd, vein, busy, rivals, pairs, bushes}
-//   texts       {land, world, wild}: land.era, world.era and wild.era
-//   before      the same three as commit BEFORE has them, the one before delivery chain-rivals
+//   texts       {build, land, world, wild}: build.era, land.era, world.era and wild.era
+//   before      the last three as commit BEFORE has them, the one before delivery chain-rivals (no land built then)
 //   wide        {setup, orders: [{plot, units, order}]}: 24 lands of 3 settlers, all with iron tools and full needs, each beside a node of another keeper's
 //   situations  {name: {lands, setup, ticks, orders, truce, brought, stock}}: a made situation of row 9e played in the real game, the plots `lands`
 //               alone held in the setup. orders[tick]: [{plot, units, order}]; brought[unit]: [[goods, tick], ...], each load it put down;
@@ -147,7 +147,7 @@ export function groundsInputs() {
   const vein = abroadInput(3, { at: () => [12], kind: 'gold_vein' }), plenty = 2 * vein.orders.length;
   vein.setup.rs = vein.setup.rs.map((r) => (r[2] === 'gold_vein' ? [...r.slice(0, 5), plenty, plenty, ...r.slice(7)] : r));
   return {
-    texts: { land: text('land'), world: text('world'), wild: text('wild') },
+    texts: { build: text('build'), land: text('land'), world: text('world'), wild: text('wild') },
     before: { land: was('land'), world: was('world'), wild: was('wild') },
     wide: abroad(crowd),
     situations: Object.fromEntries(['wilds', 'crater', 'last', 'truce'].map((name) => [name, played(name)])),

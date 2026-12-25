@@ -7,7 +7,7 @@ import { Lands } from '../game/lands.js';
 
 const text = (name) => fs.readFileSync(new URL(`../game/${name}.era`, import.meta.url), 'utf8');
 serveJobs(({ name, only }) => {
-  const programs = { land: text('land'), world: text('world'), wild: text('wild') };
+  const programs = { build: text('build'), land: text('land'), world: text('world'), wild: text('wild') };
   const r = lockstep(name, { make: () => new Lands(programs), lifted: true, only });
   const stocks = only.map((p) => [p, r.g.stock(p)]), bows = r.g.units().values().filter((u) => u.w === 1).map((u) => u.p).toArray();
   return { name, parted: r.parted, compared: r.compared, kills: r.kills, states: [...r.states], cares: [...r.cares], crafts: r.crafts, orders: r.orders, stocks, bows };

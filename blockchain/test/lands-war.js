@@ -9,7 +9,7 @@ import { doubleOf, frameOf } from '../game/load.js';
 import { plotOrigin } from '../../sim/config.js';
 
 export const text = (name) => fs.readFileSync(new URL(`../game/${name}.era`, import.meta.url), 'utf8');
-export const TEXTS = { land: text('land'), world: text('world'), wild: text('wild') };
+export const TEXTS = { build: text('build'), land: text('land'), world: text('world'), wild: text('wild') };
 /** land.era, or another of the programs, with one line changed, for a fault put there on purpose. */
 export const withFault = (a, b, of = 'land') => { if (TEXTS[of].split(a).length !== 2) throw new Error(of + '.era has changed: ' + a); return { ...TEXTS, [of]: TEXTS[of].replace(a, () => b) }; };
 /** Numbers from 0 below n, the same for the same seed. */

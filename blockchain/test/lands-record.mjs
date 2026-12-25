@@ -4,7 +4,7 @@
 //
 // WHEN A HEAD MAY BE RECORDED AGAIN. The lands' rule is in no World yet, so its text may change, and with it the state digest of every block: that alone is
 // a reason to delete the file and record again, and only after the end of the scenario was compared with that of the text before (units, stocks, nodes, stations,
-// parts, walk grids of every land) and what differs, or that nothing does, is written in NOTES.md. A head that moves while neither land.era, world.era, wild.era,
+// parts, walk grids of every land) and what differs, or that nothing does, is written in NOTES.md. A head that moves while neither land.era, world.era, wild.era, build.era,
 // lands-numbers.js, numbers.json, what lands.js declares (LAND_REACH, LAND_INBOX, WILD_REACH, WILD_INBOX) nor the version of the chain changed is a fault of the chain and is not recorded. Once the lands run in a World others hold, a change of their text is a vote
 // and a new record beside the old one. --check writes nothing and fails if a head differs.
 import fs from 'node:fs';
@@ -17,7 +17,7 @@ const text = (name) => fs.readFileSync(new URL(`../game/${name}.era`, import.met
 /** The scenario's input: the programs, the World of `gather` as the game makes it, and its settlers' first orders. */
 export function landsInput() {
   const s = situation('gather');
-  return { texts: { land: text('land'), world: text('world'), wild: text('wild') }, given: { setup: setupOf(s.world, s.owners, 1, undefined, { work: true }), orders: s.orders(s.world, 0).map((o) => ({ plot: o.plot, units: o.units, order: eraOrder(o.order) })) } };
+  return { texts: { build: text('build'), land: text('land'), world: text('world'), wild: text('wild') }, given: { setup: setupOf(s.world, s.owners, 1, undefined, { work: true }), orders: s.orders(s.world, 0).map((o) => ({ plot: o.plot, units: o.units, order: eraOrder(o.order) })) } };
 }
 /** The input of row 9d's scenario: the World of `busy`, and the orders the game's own situation gives, each at its tick (the game runs to the last of them). */
 export function warInput() {
@@ -26,7 +26,7 @@ export function warInput() {
     for (const o of s.orders(s.world, t)) { given.orders.push({ tick: t, plot: o.plot, units: o.units, order: eraOrder(o.order) }); s.world.orderUnits(s.world.plots[o.plot].ownerId, o.units, o.order); }
     s.world.tick(1);
   }
-  return { texts: { land: text('land'), world: text('world'), wild: text('wild') }, given };
+  return { texts: { build: text('build'), land: text('land'), world: text('world'), wild: text('wild') }, given };
 }
 export const HEAD = new URL('./lands-head.json', import.meta.url), WAR_HEAD = new URL('./lands-war-head.json', import.meta.url);
 /** The two records: [file, scenario, input, what it is]. */

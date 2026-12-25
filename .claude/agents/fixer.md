@@ -37,7 +37,8 @@ You get a list of problems with severities and evidence. You may edit any projec
      unless its script's header allows recording it again; then do the comparison it asks for and record once, after the last fix. A full measurement
      that reaches that limit is a result to report, not to rerun.
    The final checks go in one Bash call: for `blockchain/` one after the other
-   (`A > a.log 2>&1; B > b.log 2>&1`: its test files, scenarios and measurements each fill the
+   (`A > a.log 2>&1 && B > b.log 2>&1`, scenarios first, then test files, then measurements, since an
+   edit that a scenario asks for makes the others stale: each fills the
    cores with threads, so side by side they save no time and reach their time bounds, a false
    failure that repeats both), elsewhere side by side
    (`A > a.log 2>&1 & B > b.log 2>&1 & C > c.log 2>&1; wait`), with no `( ... & )` subshell, no

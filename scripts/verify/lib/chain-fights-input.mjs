@@ -2,7 +2,7 @@
 // real game (sim/, through blockchain/game/situations.mjs) and the programs' texts. No code of the game goes to a browser.
 //
 //   fightsInputs() -> {texts, war, busy, situations, crowds}
-//   texts       {land, world, wild}: land.era, world.era and wild.era
+//   texts       {build, land, world, wild}: build.era, land.era, world.era and wild.era
 //   war         the input of the recorded scenario (blockchain/test/lands-record.mjs warInput)
 //   busy        what the game does in the situation `busy`: {kills}
 //   situations  {name: {plots, setup, ticks, orders, kills, broken, seized, end}}: a fight of two lands in the real game, those two alone
@@ -59,7 +59,7 @@ export function fightsInputs() {
     crowds[n] = { ...x, units: x.units.map((u) => u.map((v, i) => (i === 9 ? v.map(() => toD(100)) : v))) };
   }
   return {
-    texts: { land: text('land'), world: text('world'), wild: text('wild') }, war: warInput().given, busy: { kills: played('busy').kills },
+    texts: { build: text('build'), land: text('land'), world: text('world'), wild: text('wild') }, war: warInput().given, busy: { kills: played('busy').kills },
     situations: Object.fromEntries(Object.entries(PAIRS).map(([name, plots]) => [name, played(name, plots)])), crowds,
   };
 }

@@ -3,13 +3,14 @@
 // (it reads the game); nothing in blockchain/src does.
 //
 //   situation(name)          {world, owners, ticks, snap, orders(world, tick) -> [{tick, plot, units, order}], work?}
-//   setupOf(world, owners, n, share, {work})  the input of the Era setup entry: the world as integers of the scale
+//   setupOf(world, owners, n, share, {work, build})  the input of the Era setup entry: the world as integers of the scale
 //   record(name)             runs the game: {name, ticks, setup digest, orders given, snapshots, kills, destroyed}
 //   SITUATIONS               the first part's six (movement and combat), recorded into fixtures
 //   WORK_SITUATIONS          the second part's six (work and needs), recorded when the tests run (record.mjs)
 import { World } from '../../sim/world.js';
 import { CONFIG, plotOrigin, CRATER_PLOT } from '../../sim/config.js';
 import { NODES } from '../../sim/rules.js';
+import { partBox } from '../../sim/world-geom.js';
 import { createHash } from 'node:crypto';
 import { GAME_FUEL } from './chain-game.js';
 import { toD, countDown } from './numbers.mjs';
@@ -42,16 +43,17 @@ const NEED = ['hunger', 'thirst', 'energy'];
  * also every node [id, number, type, x, z, amount, max, plot (-1 none), the tick it grows again (0 none)], each
  * plot's stock, and each unit's health and needs as the game's doubles ([m, k], numbers.mjs toD) and what it
  * carries; without it (the first part's six, whose digests stand) no stock and no node is given, health is the
- * thousandths above and needs are full.
+ * thousandths above and needs are full. With `build` (the lands' own, row 11a) each part has besides its shape, material, colour and what it rests on (0 the
+ * ground, else 1 + the place of a part of its plot by which a way leads down), a planted node 1 (a sapling or a stump) or 2 (grown), and `signs` the texts, {id: text}.
  */
-export function setupOf(world, owners, n = 1, share = GAME_SHARE, { work = false } = {}) {
+export function setupOf(world, owners, n = 1, share = GAME_SHARE, { work = false, build = false } = {}) {
   const plots = [];
   for (const plot of world.plots) {
     if (!plot.parts.length && !plot.stations.length) continue;
-    const o = plotOrigin(plot.id);
+    const o = plotOrigin(plot.id), on = build ? restingOn(world, plot.parts) : [];
     plots.push({
       p: plot.id,
-      pa: plot.parts.map((p) => [p.id, fx(o.x + p.x), fx(o.z + p.z), fx(p.sx), fx(p.sz), fx(p.y), fx(p.sy), Math.round(p.rot * 1000), Math.round(p.hp * H), Math.round(p.maxHp * H), !!p.gate]),
+      pa: plot.parts.map((p, i) => [p.id, fx(o.x + p.x), fx(o.z + p.z), fx(p.sx), fx(p.sz), fx(p.y), fx(p.sy), Math.round(p.rot * 1000), Math.round(p.hp * H), Math.round(p.maxHp * H), !!p.gate, ...(build ? [p.shape, p.material, p.color || '', on[i]] : [])]),
       st: plot.stations.map((s) => [s.id, s.type, fx(o.x + s.x), fx(o.z + s.z), Math.round((s.rot || 0) * 1000), Math.round(s.hp * H)]),
     });
   }
@@ -74,14 +76,22 @@ export function setupOf(world, owners, n = 1, share = GAME_SHARE, { work = false
     units,
   };
   if (work) {
-    for (const nd of world.nodes.values()) if (nd.planted) throw new Error('setupOf: planted nodes are building, a later part');
+    for (const nd of world.nodes.values()) if (nd.planted && !build) throw new Error('setupOf: planted nodes are building, a later part');
     out.rs = [...world.nodes.values()].map((nd) => {
       const left = world.regrow.get(nd.id);
-      return [nd.id, Number(nd.id.slice(1)), nd.type, fx(nd.x), fx(nd.z), nd.amount, nd.max, nd.plotId === null ? -1 : nd.plotId, left === undefined ? 0 : world.tickCount + countDown(left)];
+      return [nd.id, Number(nd.id.slice(1)), nd.type, fx(nd.x), fx(nd.z), nd.amount, nd.max, nd.plotId === null ? -1 : nd.plotId, left === undefined ? 0 : world.tickCount + countDown(left), ...(build && nd.planted ? [nd.amount > 0 ? 2 : 1] : [])];
     });
     out.stock = world.plots.map((p) => { const pl = p.ownerId ? world.players.get(p.ownerId) : null; return pl ? { ...pl.stock } : {}; });
   }
+  if (build) out.signs = Object.fromEntries(world.plots.flatMap((p) => p.stations.filter((s) => s.type === 'sign').map((s) => [s.id, s.text])));
   return out;
+}
+/** What each part rests on, as the game finds what stands (sim/world.js _unsupported): 0 the ground, else 1 + the place of the part that was found to hold it. */
+function restingOn(world, parts) {
+  const boxes = parts.map((p) => partBox(p)), on = parts.map((p) => (p.y <= 0.05 ? 0 : -1)), queue = on.flatMap((v, i) => (v === 0 ? [i] : []));
+  for (let k = 0; k < queue.length; k++) { const j = queue[k]; for (let i = 0; i < parts.length; i++) if (on[i] < 0 && world._restsOn(parts[i], boxes[i], parts[j], boxes[j])) { on[i] = j + 1; queue.push(i); } }
+  if (on.includes(-1)) throw new Error('setupOf: a part hangs in the air');
+  return on;
 }
 // the share is the chain's, not the world's: left out, so the recorded digests stand
 export const setupDigest = ({ share, ...setup }) => createHash('sha256').update(JSON.stringify({ ...setup, num: null })).digest('hex');
