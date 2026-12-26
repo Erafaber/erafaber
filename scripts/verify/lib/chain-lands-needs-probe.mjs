@@ -70,6 +70,8 @@ export function watching(Bench, L, hash, out) {
       for (const [k, v] of JSON.parse(this.a.snapshotText()).pairs) {
         const at = k.indexOf('/'), name = k.slice(0, at);
         if (!name.startsWith(PREFIX) && name !== WILD) continue;
+        // (its maker, of the texts before delivery chain-terrain: since then it is that of chain.world)
+        if (k === WILD + '/by') continue;
         if (!lands.has(name)) lands.set(name, []);
         lands.get(name).push([k.slice(at + 1), v]);
       }

@@ -32,7 +32,7 @@ You get a list of problems with severities and evidence. You may edit any projec
      --quick` or `--fuel` while fixing (`--engines node` is no quick check); run the full `measure.mjs` only
      if the fix changes `game.era`, `measure*.js` or the box, and `measure-regions.mjs` or
      `measure-lands.mjs` only if it changes the code that one measures: once, after the last fix, node and then the browsers in
-     two calls under `timeout 590` (`measure-lands.mjs` takes about a minute: one call, both engines), never two measurements
+     two calls under `timeout 590` (`measure-lands.mjs` takes 3 to 4 minutes: one call, both engines; while fixing use its `--quick`, fuel only, in seconds), never two measurements
      at the same time. A recorded head (`blockchain/test/*-record.mjs`) that a fix moves is a fault
      unless its script's header allows recording it again; then do the comparison it asks for and record once, after the last fix. A full measurement
      that reaches that limit is a result to report, not to rerun;

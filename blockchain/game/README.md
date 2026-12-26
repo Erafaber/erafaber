@@ -265,13 +265,15 @@ be, are in [MEASURE.md](MEASURE.md).
 
 ## A land as a program
 
-Rows 9c, 9d, 9d2, 9d3, 9e, 9e2, 10, 11a, 11b, 11c and 12a of `blockchain/CONTRACT.md` (deliveries chain-lands, chain-fights, chain-inbox, chain-mail-share, chain-grounds, chain-rivals, chain-needs, chain-building, chain-market, chain-fair and chain-claims): a land as a program with a copy for each player, lands that
-fight, raid and gather from each other's ground by message, building, trade, and lands claimed by lot, on chain version 8 and Era version 6. The programs of row 9 above stay as the reference until row 12c replaces the game's
+Rows 9c, 9d, 9d2, 9d3, 9e, 9e2, 10, 11a, 11b, 11c, 12a, 12b and 12c1 of `blockchain/CONTRACT.md` (deliveries chain-lands, chain-fights, chain-inbox, chain-mail-share, chain-grounds, chain-rivals, chain-needs, chain-building, chain-market, chain-fair, chain-claims, chain-absent and chain-terrain): a land as a program with a copy for each player, lands that
+fight, raid and gather from each other's ground by message, building, trade, lands claimed by lot and given up, and a World that makes itself, on chain version 8 and Era version 6. The programs of row 9 above stay as the reference until row 12c6 replaces the game's
 rules. The game does not use it yet.
 
 | File | What it is |
 |---|---|
 | `land.era` | **`chain.land`**, one rule with a copy for each participant. `chain.land.<participant>` holds one land and writes only its own keys |
+| `terrain.era` | **`chain.terrain`**, one rule without copies and without keys: the World's numbers and its ground, drawn from the World's seed ("A World makes itself"). A template: `world-genesis.js` puts the seed and the numbers in |
+| `world-genesis.js` | the nine programs of a World as its genesis lists them, from their texts and a seed (`worldSeeds`, `terrainText`); for Node and a page |
 | `world.era` | **`chain.world`**, one rule without copies: the World's numbers, the walk grid of the ground nobody held when it began; written once and sealed. And readings that answer what a land asks before it acts |
 | `claims.era` | **`chain.claims`**, one rule without copies: who holds which plot, how each land begins, the names; claims and their lots ("A land is claimed", "Names") |
 | `wild.era` | **`chain.wild`**, one rule without copies: the nodes (trees, rocks, bushes) of the plots nobody holds and of the wild nearest them ("The ground of nobody") |
@@ -280,8 +282,8 @@ rules. The game does not use it yet.
 | `market.era` | **`chain.market`**, one rule without copies: the keeper of goods. It holds what is offered and decides who gets it ("The market") |
 | `plans.era` | **`chain.plans`**, one rule with a copy for each participant: its blueprints ("Blueprints") |
 | `notices.js` | what a player is told, read out of a land's keys; the names of units ("Notices") |
-| `lands.js` | the eight in the box as the chain runs them, messages too (`Lands`), what lands hold in world coordinates (`LandsReader`), the World's setup as calls (`worldSteps`, `claimSteps`) |
-| `lands-numbers.js` | the numbers only the lands need (the truce, all of building, the bounds of trade), made from `sim/` by `numbers.mjs`. Apart from `numbers.json`, whose digest is in row 9's records |
+| `lands.js` | the nine in the box as the chain runs them, messages too (`Lands`; `begin()`: a World that makes itself), what lands hold in world coordinates (`LandsReader`), the setup of the tests as calls (`worldSteps`, `claimSteps`, `wildSteps`) |
+| `lands-numbers.js` | the numbers only the lands need (the truce, all of building, the bounds of trade) and those of the wild (`WILD_NUMBERS`), made from `sim/` by `numbers.mjs`. Apart from `numbers.json`, whose digest is in row 9's records |
 | `measure-lands.mjs`, `lands-core.js`, `lands-worker.js`, `lands-measure-jobs.mjs`, `lands-war-cases.mjs` | the measurement ([MEASURE.md](MEASURE.md), "Lands at war" and "A land as a program") |
 
 ```bash
@@ -301,10 +303,11 @@ node --test blockchain/test/lands-cut.test.js blockchain/test/lands-crowd.test.j
 node --test blockchain/test/lands-market*.test.js blockchain/test/lands-plans.test.js   # the market beside the game's, its fuel, attacks, on a chain; blueprints saved and placed
 node --test blockchain/test/lands-claims*.test.js blockchain/test/lands-names.test.js blockchain/test/lands-notices*.test.js   # lands claimed, beside the game, the hand-over, on a chain; names; notices
 node --test blockchain/test/lands-absent*.test.js   # lands given up: beside the game, every race, random play, the next holder, attacks, on a chain; what the reader says of it
+node --test blockchain/test/lands-terrain*.test.js  # a World that makes itself: beside the setup and the game, on a chain, attacks, random play
 node blockchain/test/lands-record.mjs --check   # the two recorded heads of 24 participants' lands on a chain (when they may be recorded again: its top)
 ```
 
-**One budget.** `land.era` is 64,993 characters of the 65,536 a source may have, `world.era` 59,514, `build.era` 55,326, `works.era` 38,399, `claims.era` 36,689, `market.era` 30,597, `plans.era` 14,219, `wild.era` 6,873. What a land only decides went to `chain.world` as readings (`look`, `quiet`, `care`, `way`,
+**One budget.** `land.era` is 65,012 characters of the 65,536 a source may have, `world.era` 60,723, `build.era` 55,326, `works.era` 38,399, `claims.era` 37,252, `market.era` 30,597, `plans.era` 14,219, `wild.era` 7,681, `terrain.era` 4,811 (some 17,700 with a World's numbers in it). What a land only decides went to `chain.world` as readings (`look`, `quiet`, `care`, `way`,
 `order`, `letters`, `heard`, `grant`, `wildOf`, ...): they write nothing, see every land as the last block left it, and run inside the turn's own run and fuel, so no stranger can
 spend anything of theirs. `chain.world` asks `chain.land:floor` and `bare` (pure readings too) when a land is made.
 
@@ -320,7 +323,7 @@ gives the text (`lands-chain.test.js` does exactly this):
 ```js
 import { Lands } from './blockchain/game/lands.js';
 const text = async (name) => (await node.versions(name)).find((v) => v.state === 'in force').source;
-const names = ['build', 'land', 'market', 'plans', 'wild', 'works', 'world'];
+const names = ['build', 'claims', 'land', 'market', 'plans', 'wild', 'works', 'world'];
 const box = new Lands(Object.fromEntries(await Promise.all(names.map(async (n) => [n, await text('chain.' + n)]))));
 box.state.apply(JSON.parse(node.snapshotText()).pairs);     // nothing goes back to the node
 box.height = node.head.height + 1;
@@ -547,7 +550,7 @@ its turn in the draw. Measured, lands of 12, one of them killing a settler in bl
 
 ### The ground of nobody, and another's (row 9e)
 
-**One keeper a node**, who alone writes it. A land keeps the nodes of its own ground and of the wild nearest it, as they are in its `nodes`; those of the plots nobody holds or whose land has not begun, the crater among them, and of the wild nearest those are kept by **`chain.wild`**, a rule without copies. It is written by its maker and sealed, as `chain.world` is;
+**One keeper a node**, who alone writes it. A land keeps the nodes of its own ground and of the wild nearest it, as they are in its `nodes`; those of the plots nobody holds or whose land has not begun, the crater among them, and of the wild nearest those are kept by **`chain.wild`**, a rule without copies. It is written once, by itself ("A World makes itself") or in the tests' Worlds by the maker of `chain.world`, and sealed;
 after that only messages of `chain.land.*` change it. It has no turn: an order can call nothing of it that writes, so strangers' orders, however many, take nothing it needs (its messages are applied before any order of the block). Under `chain.wild/<plot>/`: `nodes` (as they began), `taken` (those that changed), `owed/<plot of the taker>`.
 
 **The work.** The unit walks to the node wherever it is and works there in its own land's ticks, at the game's pace, with its own land's tools and its own needs, by the amount the keeper's last block shows less what units dug there and do not have yet, its own land's and others'. It carries that in `dug`, not in its hands. When it stops working there (its load is full, the node it sees has no more,
@@ -791,14 +794,48 @@ meanwhile. `chain.world` makes no land whose `floor` is above 240,000 or whose `
 A land of 12 at peace under three such programs and three such strangers does 291 ticks of 300, and none of its fuel goes to messages. In the like of it in `chain-fights`
 a turn at times does not fit, or does part of a tick: 0 to 10 ticks, never three blocks in a row without one.
 
-### `chain.world` and how a World begins
+### A World makes itself
 
-Whoever calls `chain.world`'s `setup {num, lands, t, ticks}` first is the maker of the World. It writes the numbers, `ground {...}` once a plot, held or not (the walk grid of its frame as it is when nobody holds it, and the ponds of the wild there: `grid/`, `water/`; what a land has on its own ground is not in it, for it ends with that land) and seals it with `seal {}`. A block later the
-same maker gives `chain.claims` the lands the World begins with, if any: `land {...}` once a plot, `build {...}` as often as its buildings need (`lands.js` `worldSteps`, `claimSteps`, `buildCalls`), then `seal {}`. After that a plot is given by a claim alone. Its `holders` says who holds each plot,
+Row 12c1. A World's genesis says all: nine programs, of which `chain.terrain` holds the World's seed and numbers, and `chain.claims`, `chain.wild` and `chain.world` run by themselves at the start of every block (`every: true`). No order is needed and none is taken.
+
+```js
+import { worldSeeds } from './blockchain/game/world-genesis.js';
+// texts: the nine .era files by name, as they are; seed: 64 hexadecimal digits in small letters; num: numbers.json
+const genesis = makeGenesis('my-world', author.pub, [faberSeed(8), ...worldSeeds({ texts, seed, num })], { chain: 8, day, charter });
+new Lands({ ...texts, terrain: terrainText({ text: texts.terrain, seed, num }) }).begin();   // the same World in the box; -> 5
+```
+
+The rules run after a block's messages and before its orders, in the order of their names, and each sees the others' keys as the last block left them:
+
+| Block | `chain.claims` | `chain.wild` | `chain.world` |
+|---|---|---|---|
+| 1 | waits | waits: no numbers yet | writes the numbers, then the walk grids and ponds of the first plots |
+| 2 | waits | the nodes of plot after plot | more plots |
+| 3 | waits | the last nodes, and its seal | more plots |
+| 4 | waits | nothing to do | the last plots, and its seal |
+| 5 | reads both sealed and seals itself: **a claim is taken from this block on** | | |
+
+**Five blocks**, for each of 3,000 seeds. A run makes as many plots as its fuel allows. One that is cut short writes nothing, and one that is missed is made up for in a later block: the World is the same, later. What is made is read off the keys (a walk grid, a plot's nodes), not counted. Afterwards the three cost 1,113 fuel a block together when nothing is due.
+
+**The ground** is of the game's kind (`sim/world.js` `_generateWild`), not a copy of one the game made: on each of the 60 strips of the wild 2 coal veins, 2 iron veins, 2 trees, a rock and a pond, 1.2 from its edge; in the crater 8 gold veins, 6 crystal nodes, 4 iron veins and a pond, 2 from its edge; 1.6 at least between two nodes, 80 tries for each.
+One that finds no place is left out, as in the game (none in 700 Worlds). Places are whole 1/10,000 of a unit. Each strip and the crater is drawn from the seed and its own number, so `chain.terrain` answers for one plot from the four strips beside it. A node is `n<plot of its keeper>.<number>`; a land claimed there counts on above.
+
+| Reading of `chain.terrain` | Answer |
+|---|---|
+| `num`, input null | what `chain.world` `setup` takes: {lands, num, t: 0, ticks} |
+| `frame`, input a plot | what its `ground` takes: the circles that block the way in the plot's frame, and the ponds of the wild there |
+| `nodes`, input a plot | the nodes the plot's keeper has, as `chain.wild` `ground` takes them |
+
+**What strangers can do**: nothing to the ground. Every entry of the setup below is refused in such a World from block 1 to the end, whoever calls and whatever became of a run; `main` is the chain's alone; a claim before the seal is refused with "The World is not open yet.". Orders that fill the blocks take nothing from the rules, which have a part of the block's fuel of their own, and an author that leaves orders out leaves out nothing the World needs (`lands-terrain-attacks.test.js`).
+
+### `chain.world` and the setup of the tests
+
+The tests put lands where the game's situations have them, by orders, in a World without `chain.terrain`. There whoever calls `chain.world`'s `setup {num, lands, t, ticks}` first is the maker of the World. It writes the numbers, `ground {...}` once a plot, held or not (the walk grid of its frame as it is when nobody holds it, and the ponds of the wild there: `grid/`, `water/`; what a land has on its own ground is not in it, for it ends with that land) and seals it with `seal {}`. A block later the
+same maker gives `chain.claims` the lands the World begins with, if any: `land {...}` once a plot, `build {...}` as often as its buildings need (`lands.js` `worldSteps`, `claimSteps`, `buildCalls`), then `seal {}`; and `chain.wild` the nodes of the plots nobody holds (`wildSteps`), which it takes from the maker of `chain.world` alone. After that a plot is given by a claim alone. Its `holders` says who holds each plot,
 `of/<participant>` the plot. A unit's number of 1,048,576 or more is refused (it would break the order in which searches are made), here and by `build`. A copy's first turn takes its beginning (`chain.world` `beginning`), once; it copies no parts: it reads them in `chain.claims` until a blow changes them.
 A participant without a land is answered so, and nothing is written.
 
-**What row 12c must replace**: the maker, whose word is taken for the ground, the nodes of the wild and the lands of the setup. On the World's chain the ground must come from a program that makes it from the World's seed. No land need be given: `lands-claims.test.js` fills an empty World by claims alone.
+`lands-terrain.test.js` gives the places of 400 Worlds that made themselves to this setup: the keys of `chain.world`, `chain.wild` and `chain.claims` are the same, one by one, but for `chain.world/by`, which holds who made the World ("chain" when it did).
 
 ### A land is claimed
 
@@ -813,7 +850,7 @@ node.view('chain.claims', 'plan', JSON.stringify({ name: 'Ada', who }));   // {n
 
 | Refused with | When |
 |---|---|
-| The World is not open yet. | one of the two setups is not sealed |
+| The World is not open yet. | the World is still being made: its first four blocks |
 | This key already has a land. | |
 | Your land was given up in block N, after M blocks without a turn of yours. What is left of it is being cleared away: claim another in a minute. | "A land is given up" |
 | The World is full (24 lands): ... | no plot is free |
@@ -968,6 +1005,6 @@ that parts from the game's and fails when there is none: a blow heard a block la
 ### What is left
 
 - **What a fight costs** (no row's): walking, work and blows are still stepped every tick, and a fight is what costs most: two lands of 10 at each other do 4 to 5 ticks a block, not 10 (MEASURE.md), most of it lines of fire and shots.
-- **Room**: 524 characters are left in `land.era`, 5,718 in `world.era`, 10,210 in `build.era`, 27,137 in `works.era`, 28,847 in `claims.era`, 34,939 in `market.era`, 51,317 in `plans.era`, 58,663 in `wild.era`. In `land.era` there is room for a call or two. A change of a test or a rule to a land's keys must leave `turn.rest` empty, or the next turn may be a quiet one that does not see it.
+- **Room**: 524 characters are left in `land.era`, 4,813 in `world.era`, 10,210 in `build.era`, 27,137 in `works.era`, 28,284 in `claims.era`, 34,939 in `market.era`, 51,317 in `plans.era`, 57,855 in `wild.era`. In `land.era` there is room for a call or two. A change of a test or a rule to a land's keys must leave `turn.rest` empty, or the next turn may be a quiet one that does not see it.
 - **Of building**: 40 parts an order, not the game's 200; drawing it is row 20.
-- **Row 12c**: the game on the chain, and a setup that no maker need be believed for.
+- **Rows 12c2 to 12c6**: the game on the chain. A World makes itself (row 12c1); who writes its blocks, and the page, are still to come.

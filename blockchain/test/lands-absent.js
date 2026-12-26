@@ -32,11 +32,11 @@ export function untilFree(g, p, { turns = () => [...g.owners.keys()], most = 400
 /**
  * RANDOM PLAY. lands: how many the World begins with; people: who else wants one; fate: [refused, lost, late] of ten messages; miss: of ten blocks those in which chain.claims has no room. Everybody goes away
  * now and then (begun: called with the World as it begins), for a while or until his land is given up, comes back at any moment of it and claims again. siege: walls and stations are attacked too, most of all
- * those of who is away. -> {bad: the first thing wrong or null, seen, g}
+ * those of who is away. make: another World than one by orders (lands-terrain.js madeWorld). -> {bad: the first thing wrong or null, seen, g}
  */
-export function absences(seed, { texts = TEXTS, lands = 8, people = 6, blocks = 160, fate = [0, 0, 0], miss = 0, times = {}, few = 5, siege = false, begun = () => {} } = {}) {
+export function absences(seed, { texts = TEXTS, lands = 8, people = 6, blocks = 160, fate = [0, 0, 0], miss = 0, times = {}, few = 5, siege = false, begun = () => {}, make = worldOf } = {}) {
   const roll = dice(seed * 7 + 3), num = (n) => sated({ ...n, nt: Object.fromEntries(Object.entries(n.nt).map(([k, x]) => [k, x.rg > 0 ? { ...x, rg: 151 } : x])) });
-  const { g } = worldOf(seed, lands, { texts, claim: { ...away(times), window: 5 }, num }), P = g.num.world.plots, seen = { closed: 0, freed: 0, again: 0, reused: 0, begun: 0, refusedTurns: 0, lateTurns: 0, offers: 0, accepted: 0, back: 0, raided: 0, built: 0, plans: 0, bought: 0, papers: 0, orders: 0, dead: 0, owedLater: 0, unbegun: 0, foes: 0, sieges: 0, lapsed: 0, most: 0, messages: {} };
+  const { g } = make(seed, lands, { texts, claim: { ...away(times), window: 5 }, num }), P = g.num.world.plots, seen = { closed: 0, freed: 0, again: 0, reused: 0, begun: 0, refusedTurns: 0, lateTurns: 0, offers: 0, accepted: 0, back: 0, raided: 0, built: 0, plans: 0, bought: 0, papers: 0, orders: 0, dead: 0, owedLater: 0, unbegun: 0, foes: 0, sieges: 0, lapsed: 0, most: 0, messages: {} };
   const rich = { iron_tools: 1, bow: 1, wood: 220, plank: 120, stone: 120, fiber: 60, food: 60, coin: 30 };
   for (const p of g.owners.keys()) { g.put(p, 'stock', { goods: rich, room: 5000 }); g.put(p, 'units', g.own(p, 'units').map((u) => ({ ...u, weapon: roll(3) ? 0 : 1 }))); }
   for (let p = 0; p < P; p++) { const list = Object.fromEntries(Object.entries(g.kept(p) || {}).map(([id, n]) => [id, n.amount > 0 ? { ...n, amount: Math.min(n.max, 1 + roll(few)) } : n])); if (g.owners.has(p)) g.put(p, 'nodes', list); else if (g.kept(p)) g.state.apply([[`${WILD}/${p}/nodes`, J(list)]]); }

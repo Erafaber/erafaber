@@ -257,7 +257,8 @@ fn squares(sd, b, W) {
   return [max(0, fdiv(x - ex, sd.grid)), min(most, fdiv(x + ex, sd.grid)), max(0, fdiv(z - ez, sd.grid)), min(most, fdiv(z + ez, sd.grid))];
 }
 // from here nobody but a claim gives a plot
-entry fn seal(x) { maker(); if not exists(key("holders")) { for k in ["holders", "low", "names"] { write(key(k), list(read("chain.world/make").world.plots, "")); } } write(key("sealed"), true); write(key("open"), height()); write(key("looks"), read("chain.world/claim").away.every); return 0; }
+entry fn seal(x) { maker(); return shut(); }
+fn shut() { if not exists(key("holders")) { for k in ["holders", "low", "names"] { write(key(k), list(read("chain.world/make").world.plots, "")); } } write(key("sealed"), true); write(key("open"), height()); write(key("looks"), read("chain.world/claim").away.every); return 0; }
 
 // --who holds what
 
@@ -277,8 +278,11 @@ fn give(plot, who, name, C, N) {
 fn person() { let who = caller(); if signer() == null { fail("a participant asks, not a program"); } if who != signer() { fail("a participant asks, not a program"); } return who; }
 
 // WHY A PARTICIPANT CANNOT CLAIM NOW, "" when it can (sim/world-chain.js claimProblem)
+fn early() { return "The World is not open yet."; }
+// (before chain.world has its numbers nothing of a claim can be looked at)
+fn young() { return not exists("chain.world/claim"); }
 fn problem(C, who) {
-  if not exists(key("sealed")) or not exists("chain.world/sealed") { return "The World is not open yet."; }
+  if not exists(key("sealed")) or not exists("chain.world/sealed") { return early(); }
   if exists(key(join(["of/", who], ""))) { return "This key already has a land."; }
   let old = key(join(["gone/", who], ""));
   if exists(old) { let c = read(key(join(["closing/", read(old)], ""))); return join(["Your land was given up in block ", c.at, ", after ", c.away, " blocks without a turn of yours. What is left of it is being cleared away: claim another in a minute."], ""); }
@@ -300,7 +304,7 @@ fn astray(w) { let s = sent(w.n).state; return s != "waiting" and s != "applied"
 
 // A CLAIM: x {name: "" or absent for one by the count}. Its order draws nothing: it sends this program a message, and the lot is drawn when that is applied
 entry fn claim(x) {
-  let who = person(); let C = read("chain.world/claim"); let name = called(read("chain.world/names"), get(x, "name", ""));
+  let who = person(); if young() { fail(early()); } let C = read("chain.world/claim"); let name = called(read("chain.world/names"), get(x, "name", ""));
   let why = problem(C, who); if why != "" { fail(why); }
   let at = height(); if exists(key("wait")) { let w = read(key("wait")); if w.who == who { at = w.at; } }
   write(key("wait"), {at: at, n: send(self(), who, null), name: name, who: who});
@@ -314,6 +318,7 @@ entry fn again(x) {
 }
 // what a participant is told before it signs: x {name, who} -> {name: as it would be now, next: the block from which a land may be claimed, why: "" when it can}
 view fn plan(x) {
+  if young() { return {name: get(x, "name", ""), next: height(), why: early()}; }
   let C = read("chain.world/claim"); let N = read("chain.world/names"); let name = called(N, get(x, "name", ""));
   if name == "" { name = join(["Player ", have(key("count"), 0) + 1], ""); }
   return {name: unique(N, have(key("low"), []), name, -1), next: max(height(), have(key("next"), 0)), why: problem(C, x.who)};
@@ -443,7 +448,8 @@ fn hue(s) {
 
 fn main(x) {
   if caller() != "chain" { fail("call an entry: claim, again or rename; or the reading plan"); }
-  if not exists(key("looks")) { return 0; }
+  // (a World makes itself, README.md: this is open when the last block left the other two sealed. One of the tests has a maker, who seals it)
+  if not exists(key("looks")) { if exists("chain.world/sealed") and exists("chain.wild/sealed") { if read("chain.world/by") == "chain" { shut(); } } return 0; }
   let some = exists(key("closings")); let look = height() % read(key("looks")) == 0; if not look { look = exists(key("more")); if not look and not some { return 0; } }
   let C = read("chain.world/claim"); let S = {left: C.away.sends}; let on = []; if some { on = read(key("closings")); }
   if look { absent(C, on); texts(S); }

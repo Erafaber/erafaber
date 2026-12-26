@@ -1,0 +1,72 @@
+// chain.terrain: the World's numbers, and its ground drawn from the World's seed (blockchain/game/README.md, "A World makes itself"). One rule, no copies, no keys, no inbox: it only answers, always the same,
+// and chain.world and chain.wild write what it says into their own keys. This file is a template: world-genesis.js puts the values in the places between two signs of @, so the hash of a genesis covers them.
+//
+// THE GROUND (sim/world.js _generateWild): between two plots, and between a plot and the edge of the World, lies a strip of the wild; the crater is the plot nobody holds. Strips have the game's numbers, 2 * (a * grid + b)
+// for the upright one before column a in row b, one more for the level one before row a in column b; the crater comes after the last. Each is drawn from the seed and its own number alone, and lies further
+// from every other than two nodes may stand from each other: so what stands about a plot needs only the four strips beside it.
+
+// {crater, strip: {margin, nodes: [[kind, how many, how much each holds, the radius that blocks the way, is it water?], ...]}, spacing, tries, world: the World's measures}
+fn wild() { return @wild@; }
+// eight numbers of 32 bits: the World's seed, as they follow each other in its 64 hexadecimal digits
+fn seeds() { return @seed@; }
+// the generator of strip i: each half begins with i^4 and a cubic of i with the seed's numbers, so that any four strips are as if each had a seed of its own, whatever the seed (one of zeros too)
+fn begin(i) {
+  let s = seeds(); let a = 1; let b = 1;
+  for k in range(0, 4) { a = (a * i + s[k]) % 2147483563; b = (b * i + s[k + 4]) % 2147483399; }
+  return {a: max(1, a), b: max(1, b)};
+}
+// (chain.claims has the same)
+fn roll(g, n) { g.a = 40014 * g.a % 2147483563; g.b = 40692 * g.b % 2147483399; let z = (g.a - g.b) % 2147483562; if z < 0 { z = z + 2147483562; } return z % n; }
+
+// what stands in strip i, from its corner: [[the line of its kind, x, z], ...]. One that finds no place in its tries is left out
+fn places(G, i, kinds, wide, deep) {
+  let g = begin(i); let least = G.spacing * G.spacing; let out = [];
+  for k in kinds { for j in range(0, k[1]) {
+    let tries = G.tries;
+    while tries > 0 {
+      tries = tries - 1;
+      let x = roll(g, wide); let z = roll(g, deep);
+      let near = false; for o in out { let dx = o[1] - x; let dz = o[2] - z; if dx * dx + dz * dz < least { near = true; break; } }
+      if not near { push(out, [k, x, z]); break; }
+    }
+  } }
+  return out;
+}
+// what stands about plot p, in its frame, strip by strip: [[the line of its kind, x, z, on the plot's own ground?], ...]
+fn about(G, p) {
+  let W = G.world; if p < 0 or p >= W.plots { fail("no such plot"); }
+  let c = p % W.grid; let r = p / W.grid; let m = G.strip.margin; let out = [];
+  let long = W.plot - 2 * m + 1; let short = W.wild - 2 * m + 1;
+  for i in sort([2 * (c * W.grid + r), 2 * ((c + 1) * W.grid + r), 2 * (r * W.grid + c) + 1, 2 * ((r + 1) * W.grid + c) + 1]) {
+    let a = i / 2 / W.grid;
+    if i % 2 == 0 { let x = m + (a - c) * W.step; for o in places(G, i, G.strip.nodes, short, long) { push(out, [o[0], x + o[1], W.wild + m + o[2], false]); } }
+    else { let z = m + (a - r) * W.step; for o2 in places(G, i, G.strip.nodes, long, short) { push(out, [o2[0], W.wild + m + o2[1], z + o2[2], false]); } }
+  }
+  if p == W.crater {
+    let e = G.crater.margin; let side = W.plot - 2 * e + 1;
+    for o3 in places(G, 2 * W.grid * (W.grid + 1), G.crater.nodes, side, side) { push(out, [o3[0], W.wild + e + o3[1], W.wild + e + o3[2], true]); }
+  }
+  return out;
+}
+// (chain.world has the same)
+fn plotNear(W, p, x, z) {
+  let a = x + p % W.grid * W.step - W.wild / 2;
+  let b = z + p / W.grid * W.step - W.wild / 2;
+  return min(W.grid - 1, max(0, b) / W.step) * W.grid + min(W.grid - 1, max(0, a) / W.step);
+}
+
+// THE READINGS. The World's numbers, as chain.world `setup` takes them
+view fn num(x) { return {lands: @lands@, num: @num@, t: 0, ticks: @ticks@}; }
+// the nodes that the keeper of plot p has, as chain.wild `ground` takes them: of a strip those nearer to this plot than to the other beside it
+view fn nodes(p) {
+  let G = wild(); let out = []; let n = 0;
+  for o in about(G, p) { if plotNear(G.world, p, o[1], o[2]) == p { n = n + 1; push(out, [join(["n", p, ".", n], ""), n, o[0][0], o[1], o[2], o[0][2], o[0][2], o[3], 0]); } }
+  return out;
+}
+// what of the wild and of the crater reaches the frame of plot p, as chain.world `ground` takes it: the circles that block the way, and the ponds of the wild
+view fn frame(p) {
+  let shapes = []; let water = [];
+  for o in about(wild(), p) { if o[0][3] > 0 { push(shapes, [o[1], o[2], o[0][3]]); } if o[0][4] and not o[3] { push(water, [o[1], o[2]]); } }
+  return {parts: [], plot: p, shapes: shapes, stations: [], water: water};
+}
+fn main(x) { fail("call a reading: num, nodes or frame"); }

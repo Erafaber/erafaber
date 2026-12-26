@@ -1,25 +1,25 @@
 // chain.wild: the nodes (trees, rocks, bushes) of the plots nobody holds, the crater's among them, and of the wild nearest those plots
 // (blockchain/game/README.md, "The ground of nobody"). One rule, no copies. Those of a plot that is claimed later stay here until its land takes them over ("A land is claimed"). A land keeps the nodes of its own ground and of the wild nearest it; each node has
 // ONE KEEPER, who alone writes it. Units work at a node in their own land's ticks, by what the keeper's last block shows, and their land asks
-// here once, by message, for what they dug. It has no turn: its time is counted in blocks. It is written by its maker, as chain.world is, and then
-// only by the messages of the World's lands.
+// here once, by message, for what they dug. It has no turn: its time is counted in blocks. It is written by itself from chain.terrain (`main`) or, in a World
+// of the tests, by the maker of chain.world, and then only by the messages of the World's lands.
 //
 // KEYS, p a plot nobody holds, in the frame of that plot: <p>/nodes {id: {amount, by: the block it has grown by, kind, max, n, own: on the plot's own
 // ground?, regrow, x, z}} as they began; <p>/taken {id: [amount], or empty [0, regrow, by]} those that changed since, as a land says what messages took of its own; <p>/owed/
-// <plot of the taker> what was granted, as a land grants goods (chain.world, `grant`); by, sealed; back/<p> [the block it was decided in that the land there is given up, how many
+// <plot of the taker> what was granted, as a land grants goods (chain.world, `grant`); sealed; back/<p> [the block it was decided in that the land there is given up, how many
 // takers' `owed` it has from that land: all when that is as many as there are plots, 1 when it has the nodes] ("A land is given up")
 
 fn key(k) { return join([self(), "/", k], ""); }
 fn maker() {
   if exists(key("sealed")) { fail("the ground of nobody is sealed"); }
-  if not exists(key("by")) { write(key("by"), caller()); }
-  if caller() != read(key("by")) { fail("the ground of nobody is made by who began it"); }
+  if not exists("chain.world/by") { fail("chain.world begins first, a block before"); }
+  if caller() != read("chain.world/by") { fail("the ground of nobody is made by who began the World"); }
 }
 
 // the nodes of a plot nobody holds: x {plot, nodes: [[id, number, kind, x, z, amount, most, its own ground?, tick it grows again]], t: the World's
 // tick, ticks: the most of a turn}. Those that begin empty have grown after as many blocks as a land would take, and one more
-entry fn ground(x) {
-  maker();
+entry fn ground(x) { maker(); return laid(x); }
+fn laid(x) {
   let k = key(join([x.plot, "/nodes"], ""));
   if x.plot < 0 or x.ticks < 1 or exists(k) { fail("no such plot, or made already"); }
   let nodes = {};
@@ -96,4 +96,13 @@ fn theirs(plot) {
   let k = join([at, "/begin"], ""); if not exists(k) { return false; }
   let b = read(k); return height() > b.at and height() <= b.till;
 }
-fn main(x) { fail("call an entry: ground or seal; the lands of the World ask by message"); }
+// A WORLD MAKES ITSELF (README.md): at every block, before the orders, once chain.world has the World's numbers: the nodes of plot after plot, as many as there is fuel for, then the seal
+fn main(x) {
+  if caller() != "chain" { fail("call an entry: ground or seal; the lands of the World ask by message"); }
+  if exists(key("sealed")) or not exists("chain.world/by") { return 0; } if read("chain.world/by") != "chain" { return 0; }
+  let f = fuel();
+  // (all of them begin full, so no tick is asked for)
+  for p in range(0, read("chain.world/make").world.plots) { if not exists(key(join([p, "/nodes"], ""))) {
+    if f - fuel() > 330000 { return 0; } laid({nodes: call("chain.terrain:nodes", p), plot: p, t: 0, ticks: 1}); } }
+  write(key("sealed"), true); return 0;
+}

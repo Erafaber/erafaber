@@ -23,6 +23,24 @@ a unit of fuel. The numbers are of 2026-12-22, on today's programs (the game's s
   **With the market** (row 11b, 2026-12-25): a land that has nothing there pays under 1 % more; the dearest request costs its land 73,897 fuel and the keeper 8,978 to 21,027 of the 24,000 a message has.
 - **Not measured yet:** Firefox (no node of the World on the chain).
 
+## A World makes itself (delivery chain-terrain, 2026-12-26)
+
+Row 12c1 (README.md, "A World makes itself"). Fuel, in the box; 3,000 Worlds of other seeds than the tests' for the runs and the blocks, 300 of them for the pieces:
+
+| What | fuel, or blocks |
+|---|---|
+| blocks until a land can be claimed | 5, in every World |
+| the dearest run of the making | 400,289 (it may use 440,000 of 500,000) |
+| the dearest plot of `chain.world` (its walk grid and ponds), of that what `chain.terrain` takes to answer | 80,673, of that 13,084 |
+| the dearest plot of `chain.wild` (its nodes), of that what `chain.terrain` takes to answer | 26,273, of that 18,284 |
+| the World's numbers, with their reading | 45,355 |
+| `chain.claims` sealing itself | 8,356 |
+| a block in which nothing is due: `chain.claims`, `chain.wild`, `chain.world` | 486 + 303 + 324 = 1,113 |
+
+By block, the dearest of the 3,000: `chain.world` 362,135, 400,289, 372,841 and 267,312 in blocks 1 to 4; `chain.wild` 342,654 and 22,324 in blocks 2 and 3.
+
+**The turns of lands** are as they were: a quiet turn 2,932, at home 38,702, 99,488 and 114,173 for 3, 10 and 12 settlers (median), at war (`busy`) 56,133, the worst 158,128. `land.era` did not change. Fuel, ticks and bytes are the same in Node and in Chromium, and so are the two recorded heads; twenty Worlds made in both have the same state and the same genesis.
+
 ## A land given up (delivery chain-absent, 2026-12-26)
 
 Row 12b (README.md, "A land is given up"). Fuel, in the box:

@@ -1,4 +1,4 @@
-// The loader of the lands (blockchain/game/README.md, "A land as a program"): the eight programs (chain.world, claims, land, wild, build, works, market, plans) as a genesis lists them,
+// The loader of the lands (blockchain/game/README.md, "A land as a program"): the programs (chain.world, claims, land, wild, build, works, market, plans, terrain) as a genesis lists them (world-genesis.js),
 // what a World's setup is as calls of the first and the last, and a bench that runs lands in the box as the chain runs a call of a copy
 // (messages.js hostOf: the same options). Plain ES module, the same in Node and in a browser; it imports nothing from the game
 // (sim/) and nothing of it is imported by blockchain/src.
@@ -6,6 +6,7 @@
 //   const g = new Lands({land, world, claims, wild, build, works, market, plans})   the texts of the .era files of those names; without wild nobody keeps the nodes of nobody's ground,
 //                                          without build and works nobody builds, nothing falls that a blow left hanging, and no settler comes to a land without one; without market and plans nobody trades
 //   g.setup(input, {ticks})                the World of situations.mjs setupOf: written, sealed, every land begun
+//   new Lands({..., terrain}).begin()      a World that makes itself, as from a genesis (terrain: world-genesis.js terrainText): block after block till a land can be claimed; -> how many. No setup is taken there
 //   g.claim(who, {name}), g.rename(plot, {player, name, description, color})   a participant asks for a land; a holder changes names ("A land is claimed")
 //   g.turn(plot, {fuel}, who)              a land's turn at the bench's block: {ending, fuel, ms, result, reads, writes, ...}
 //   g.tick()                               a block: what the lands said to each other in the block before, then every land's turn (what
@@ -26,15 +27,17 @@ import { setupSteps, frameOf } from './load.js';
 import { LAND_NUMBERS } from './lands-numbers.js';
 
 export const ERA = 6;
-export const WORLD_NAME = 'world', LANDS_NAME = 'land', WILD_NAME = 'wild', BUILD_NAME = 'build', WORKS_NAME = 'works', MARKET_NAME = 'market', PLANS_NAME = 'plans', CLAIMS_NAME = 'claims';
-export const WORLD = 'chain.' + WORLD_NAME, LAND = 'chain.' + LANDS_NAME, WILD = 'chain.' + WILD_NAME, BUILD = 'chain.' + BUILD_NAME, WORKS = 'chain.' + WORKS_NAME, MARKET = 'chain.' + MARKET_NAME, PLANS = 'chain.' + PLANS_NAME, CLAIMS = 'chain.' + CLAIMS_NAME;
+export const WORLD_NAME = 'world', LANDS_NAME = 'land', WILD_NAME = 'wild', BUILD_NAME = 'build', WORKS_NAME = 'works', MARKET_NAME = 'market', PLANS_NAME = 'plans', CLAIMS_NAME = 'claims', TERRAIN_NAME = 'terrain';
+export const WORLD = 'chain.' + WORLD_NAME, LAND = 'chain.' + LANDS_NAME, WILD = 'chain.' + WILD_NAME, BUILD = 'chain.' + BUILD_NAME, WORKS = 'chain.' + WORKS_NAME, MARKET = 'chain.' + MARKET_NAME, PLANS = 'chain.' + PLANS_NAME, CLAIMS = 'chain.' + CLAIMS_NAME, TERRAIN = 'chain.' + TERRAIN_NAME;
 /** What the programs may touch: each writes its own keys alone (and so may read them: `read` does not say it again, for every pattern costs at every key), and all read every land's. */
 export const WORLD_REACH = Object.freeze({ read: ['chain.claims/*', 'chain.land.*', 'chain.market/*', 'chain.wild/*'], write: ['{self}/*'] });
 export const LAND_REACH = Object.freeze({ read: ['chain.claims/*', 'chain.land.*', 'chain.market/*', 'chain.wild/*', 'chain.world/*'], write: ['{self}/*'] });
-export const WILD_REACH = Object.freeze({ read: ['chain.claims/*', 'chain.land.*'], write: ['{self}/*'] });
+export const WILD_REACH = Object.freeze({ read: ['chain.claims/*', 'chain.land.*', 'chain.world/*'], write: ['{self}/*'] });
 /** Of the text of before row 12a, which tests still run beside today's: `new Lands` and a genesis without `claims` are a World whose setup, holders and beginnings are chain.world's own (`oldSteps`). */
 export const OLD_WILD_REACH = Object.freeze({ read: ['chain.land.*', 'chain.world/*'], write: ['{self}/*'] });
 export const CLAIMS_REACH = Object.freeze({ read: ['chain.*'], write: ['{self}/*'] });
+/** chain.terrain answers out of its text alone: no keys at all. */
+export const TERRAIN_REACH = Object.freeze({ read: [], write: [] });
 /** chain.build only answers: it reads what lands and the World hold and writes nothing at all. */
 // (one pattern for all the keys of the lands' programs, in these two and in chain.market: each more costs at every key, a great fall reads thousands, and what the keeper may use for one request is bound. Reading alone: nothing is hidden)
 export const BUILD_REACH = Object.freeze({ read: ['chain.*'], write: [] });
@@ -406,7 +409,7 @@ const inboxOf = (name) => (name === WILD ? WILD_INBOX : name === MARKET ? MARKET
 /** What a rule that runs at every block has (rules.js RULES.share), which is all that a program has in a block. */
 const RULE_FUEL = RULES_OF.share;
 /** The programs by the key of their text: name, reach, and a rule that each participant has a copy of. */
-const RULES = { land: [LAND, LAND_REACH, true], world: [WORLD, WORLD_REACH], claims: [CLAIMS, CLAIMS_REACH], wild: [WILD, WILD_REACH], build: [BUILD, BUILD_REACH], works: [WORKS, WORKS_REACH], market: [MARKET, MARKET_REACH], plans: [PLANS, PLANS_REACH, true] };
+const RULES = { land: [LAND, LAND_REACH, true], world: [WORLD, WORLD_REACH], claims: [CLAIMS, CLAIMS_REACH], wild: [WILD, WILD_REACH], build: [BUILD, BUILD_REACH], works: [WORKS, WORKS_REACH], market: [MARKET, MARKET_REACH], plans: [PLANS, PLANS_REACH, true], terrain: [TERRAIN, TERRAIN_REACH] };
 /** The rule a name is of: itself, or the one it is a copy of. */
 const ruleOf = (name) => (name.startsWith(LAND + '.') ? LAND : name.startsWith(PLANS + '.') ? PLANS : name);
 const REACH = Object.fromEntries(Object.values(RULES).map(([name, reach]) => [name, reach]));
@@ -426,12 +429,12 @@ export class Lands extends LandsReader {
   // of its own, in the order of their blocks, senders and numbers. fate(m, tries): 'applied', 'refused', 'lost', or 'late' (it waits a block more).
   waiting = []; fates = new Map(); last = new Map(); applied = [];
   fate = null; miss = null; ruled = null;
-  constructor({ land, world, claims = null, wild = null, build = null, works = null, market = null, plans = null }) {
+  constructor({ land, world, claims = null, wild = null, build = null, works = null, market = null, plans = null, terrain = null }) {
     super(null, (k) => this.state.get(k), new Map());
     this.state = new StateStore();
     const made = (text, what) => { const c = compile(text, ERA); if (!c.ok) throw new Error(`${what} is refused: ${c.reason} ${c.text} (line ${c.line})`); return c.program; };
-    this.#programs = Object.fromEntries(Object.entries({ land, world, claims, wild, build, works, market, plans }).filter(([, text]) => text !== null).map(([k, text]) => [RULES[k][0], made(text, k + '.era')]));
-    this.wild = wild !== null; this.old = claims === null; const reaches = this.old ? { ...REACH, [WILD]: OLD_WILD_REACH } : REACH; this.reaches = reaches;
+    this.#programs = Object.fromEntries(Object.entries({ land, world, claims, wild, build, works, market, plans, terrain }).filter(([, text]) => text !== null).map(([k, text]) => [RULES[k][0], made(text, k + '.era')]));
+    this.wild = wild !== null; this.old = claims === null; this.itself = terrain !== null; this.makers = new Map(); const reaches = this.old ? { ...REACH, [WILD]: OLD_WILD_REACH } : REACH; this.reaches = reaches;
     this.lot = (m) => sha256(`${this.height} ${m.from} ${m.number}`); // the lot of a message, as the chain gives it by the block's draw (messages.js lotOf): a test's own
     // what a call or a message by name finds, as the chain's registry says it: a copy of the lands' rule is the rule, and its inbox is what a sender pays for
     this.#table = { resolve: (name) => {
@@ -500,11 +503,14 @@ export class Lands extends LandsReader {
     }
     this.rule();
   }
-  /** The run of chain.claims that a block begins with, after its messages and before its orders ("A land is given up"): the chain's own, as of every rule that says `every`. miss(height): a test's blocks in which it has no room. */
+  /** The run of chain.claims that a block begins with, after its messages and before its orders ("A land is given up"), and in a World that makes itself those of chain.wild and chain.world after it (`makers`): the chain's own, by their names, as of every rule that says `every`. miss(height, name): a test's blocks in which one has no room. */
   rule() {
-    if (this.old || (this.miss !== null && this.miss(this.height))) return null;
+    if (this.old) return null;
     // (a lot drawn in this block had of the program's fuel first, and fuel() does not say so)
-    const had = this.applied.reduce((n, m) => (m.to === CLAIMS ? n + m.fuel : n), 0), r = this.ruled = this.call(CLAIMS, 'main', { height: this.height }, 'chain', RULE_FUEL - had, null, RULE_FUEL), at = CLAIMS + '/holders', held = this.state.get(at);
+    const run = (name) => (this.miss !== null && this.miss(this.height, name) ? null : this.call(name, 'main', { height: this.height }, 'chain', RULE_FUEL - this.applied.reduce((n, m) => (m.to === name ? n + m.fuel : n), 0), null, RULE_FUEL));
+    const r = run(CLAIMS); if (this.itself) for (const name of [WILD, WORLD]) this.makers.set(name, run(name));
+    if (r === null) return null;
+    this.ruled = r; const at = CLAIMS + '/holders', held = this.state.get(at);
     if (held !== undefined && this.owners.size !== parseCanon(held).filter((w) => w !== '').length) this.known();
     return r;
   }
@@ -550,6 +556,13 @@ export class Lands extends LandsReader {
     for (const p of this.owners.keys()) { r = this.turn(p); if (r.ending !== ENDING.ok) return r; }
     this.#keep();
     return r;
+  }
+  /** A World that makes itself, from the block after its genesis on. -> the block from which a land can be claimed */
+  begin(most = 100) {
+    if (!this.itself) throw new Error('a World without chain.terrain is made by setup');
+    this.height = 0; this.#keep();
+    while (this.read(CLAIMS + '/sealed') === null) { if (this.height >= most) throw new Error('the World is not made after ' + most + ' blocks: ' + [this.ruled, ...this.makers.values()].map((r) => r && r.text).join(' | ')); this.block(); }
+    this.known(); return this.height;
   }
   /** The lands of a setup as those of a chain that began them in the block `height`: no block without a turn lies behind them. sealed: the block in which that chain sealed chain.claims (its key `open`). */
   begunAt(height, sealed = height) {

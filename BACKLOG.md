@@ -1317,7 +1317,6 @@ What delivery chain-links mended holds on chain version 6; a version is never ed
 
 ## From the verifiers of chain-grounds (2026-12-23)
 
-- **Whoever calls `chain.wild` first is its maker** (`blockchain/game/wild.era` `maker`): before the World's maker has made it, any participant may write the nodes of a plot nobody holds and seal it. The window is the World's first blocks; `chain.world` has the same rule and row 12c replaces this setup (`chain.claims` takes only `chain.world/by`). Fix: compare `caller()` with `chain.world/by` and drop its own `by`; a test that a stranger's `ground` and `seal` are refused.
 - **The refusal of an order to gather names no tool** (`blockchain/game/world.era` `order`): "gathering it needs better tools", where the game says which to craft. The README says where to read it. Fix: name stone_tools or iron_tools by `K.tl`.
 - **A `plotId` that is no integer gets the engine's error** (`blockchain/game/world.era` `order`, `other`): "< <= > >= need integers, found a string". Fix: check it and answer "a plot is 0 to the World's last".
 - **After a truce units on their own ground lose their orders too** (`blockchain/game/land.era` `turn`; row 9c's text): every unit with an order goes home, not only those abroad. The README says so now. Fix, if the game does otherwise: only those abroad.
@@ -1346,6 +1345,10 @@ What delivery chain-links mended holds on chain version 6; a version is never ed
 - **Two settlers of a land may be namesakes** (`blockchain/game/notices.js` `unitName`): the name is the number in a list of 28.
 - **A node checks an improvement's cases without a lot** (`blockchain/src/upgrade.js` `deliver`): a case that applies a message to an inbox with `draw` has no `draw` in `stamp()`, so an improvement of `chain.claims` cannot be tried with one. `blockchain/agent/prompt.js` does not show the judge that an inbox asks for one. Neither file was the builder's.
 - **How many blocks a great fall takes moves by one with a few units of fuel** (`blockchain/test/lands-build-orders.test.js`, "the dearest orders"; its bounds are the exact counts of the text they were set with): a longer reach moved two of them, and so does the reserve of `build.era` `tend`. Fix: bounds over several Worlds.
+
+## From the verifiers of chain-terrain (2026-12-26)
+
+- **While a World is being made the readings `chain.market:plan` and `chain.build:plan` end in an error of the language** (`blockchain/game/market.era` `plan`, `blockchain/game/build.era` `plan`: "[ ] needs a list or a record, found null"), in its first four blocks. Nobody has a land then; only a page or an AI that asks early sees it. Fix: "The World is not open yet." when `chain.claims/holders` is not there, together with the next change of these texts, which moves the recorded heads.
 
 ## From the builder of chain-absent (2026-12-26)
 

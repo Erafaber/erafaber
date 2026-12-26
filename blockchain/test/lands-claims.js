@@ -83,11 +83,11 @@ export function claimedPair({ world, owners, texts = TEXTS }) {
 /**
  * RANDOM PLAY. lands: how many the World begins with; people: who want one; blocks; fate: [refused, lost, late] of ten messages. Every land sends its units to gather, raid and strike about it; newcomers claim,
  * again and again and while they may not; strangers say lost claims again and ask lands that have not begun for turns; some who claimed come late or never; names change. After the messages of every block and after its
- * turns every node has one keeper and what it gave is there, every good is counted, no plot and no name has two holders. -> {bad: the first thing wrong or null, seen, g}
+ * turns every node has one keeper and what it gave is there, every good is counted, no plot and no name has two holders. make: another World than one by orders (lands-terrain.js madeWorld). -> {bad: the first thing wrong or null, seen, g}
  */
-export function claiming(seed, { texts = TEXTS, lands = 6, people = 12, blocks = 90, fate = [0, 0, 0], every = 4, window = 5, given = null } = {}) {
+export function claiming(seed, { texts = TEXTS, lands = 6, people = 12, blocks = 90, fate = [0, 0, 0], every = 4, window = 5, given = null, make = worldOf } = {}) {
   const roll = dice(seed), few = (num) => ({ ...num, nt: Object.fromEntries(Object.entries(num.nt).map(([k, n]) => [k, n.rg > 0 ? { ...n, rg: 151 } : n])) });
-  const { g } = given ? crowded(given, { texts, claim: { every, window } }) : worldOf(seed, lands, { texts, claim: { every, window }, num: few }), P = g.num.world.plots;
+  const { g } = given ? crowded(given, { texts, claim: { every, window } }) : make(seed, lands, { texts, claim: { every, window }, num: few }), P = g.num.world.plots;
   const seen = { claimed: 0, refused: 0, begun: 0, calls: 0, renamed: 0, handed: 0, half: 0, owed: 0, visited: 0, again: 0, never: 0, dead: 0, orders: 0, messages: {} };
   const people_ = Array.from({ length: people }, (_, i) => newcomer(i)), lazy = new Map(), asleep = new Map(), named = new Map();
   if (!given) for (const p of g.owners.keys()) { g.put(p, 'stock', { goods: { iron_tools: 1, bow: 1 }, room: 5000 }); g.put(p, 'units', g.own(p, 'units').map((u) => ({ ...u, needs: u.needs.map(() => toD(100)), weapon: roll(3) ? 0 : 1 }))); }

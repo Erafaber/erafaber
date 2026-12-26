@@ -1,5 +1,5 @@
 // chain.world: what every land reads and none may change (README.md, "A land as a program"; the reasons: "Notes to the texts"). One rule, no copies.
-// The World's numbers (numbers.mjs) and the ground of the plots nobody holds: written once by whoever calls `setup` first, then sealed. Who holds which plot and how a land begins is
+// The World's numbers (numbers.mjs) and the ground of the plots nobody holds: written once, by itself (`main`) or, in a World of the tests, by whoever calls `setup` first, then sealed. Who holds which plot and how a land begins is
 // chain.claims's (claims.era). Its readings (the last part) answer a land in its own run, out of its fuel: they write nothing, and see every land as the last block left it.
 //
 //   num          the numbers a land's turn reads, and `ticks`, the most ticks of a turn     make   the others (recipes, stations, storage)
@@ -133,6 +133,11 @@ fn fixes(pow, N) {
 // x {num: numbers.json, lands: lands-numbers.js, ticks: the most ticks of a turn, t: the World's tick}
 entry fn setup(x) {
   if exists(key("by")) { fail("the World has begun"); }
+  // (211: there is no such program)
+  let own = attempt("chain.terrain", null); if own.ok or own.reason != 211 { fail("this World makes itself: nobody's order does"); }
+  return founded(x);
+}
+fn founded(x) {
   if x.ticks < 1 { fail("a turn has at least a tick"); }
   let n = x.num;
   let pow = [1];
@@ -166,8 +171,8 @@ entry fn setup(x) {
 }
 // the ground of a plot nobody holds, and what of its neighbours reaches its frame, any number of times: x {plot, shapes: [[x, z, r]], the circles that block the way, parts, stations: as
 // chain.claims `build` has them, water: absent, or [[x, z]], the ponds of the wild}, every place in the frame of that plot
-entry fn ground(x) {
-  maker();
+entry fn ground(x) { maker(); return paint(x); }
+fn paint(x) {
   let make = read(key("make"));
   if x.plot < 0 or x.plot >= make.world.plots { fail("no such plot"); }
   let g = newGrid(make);
@@ -1052,4 +1057,13 @@ view fn equip(x) {
   }
   fail("not one of your units");
 }
-fn main(x) { fail("call an entry: setup, ground or seal; or a reading"); }
+
+// A WORLD MAKES ITSELF (README.md): at every block, before the orders, in a genesis with chain.terrain: the numbers, then plot after plot (one is done when it has a walk grid: a vein stands in every strip), then the seal
+fn main(x) {
+  if caller() != "chain" { fail("call an entry: setup, ground or seal; or a reading"); }
+  if exists(key("sealed")) { return 0; }
+  let f = fuel(); if not exists(key("by")) { founded(call("chain.terrain:num", null)); }
+  for p in range(0, read(key("make")).world.plots) { if len(scan(cat3(key("grid/"), p, "/"), null, 1)) == 0 {
+    if f - fuel() > 330000 { return 0; } paint(call("chain.terrain:frame", p)); } }
+  write(key("sealed"), true); return 0;
+}

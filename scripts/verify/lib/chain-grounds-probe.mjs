@@ -641,7 +641,8 @@ export async function groundsProbe(m, x, parts = PARTS) {
         for (let n = 1; n <= blocks; n++) {
           both.forEach((g, i) => { g.block(); for (const p of g.owners.keys()) fuel[i] += good('a turn', g.turn(p)).fuel; });
           asks += both[1].waiting.reduce((a, q) => a + JSON.parse(q.value).filter((e) => e[0] === 7).length, 0);
-          const [was, now] = both.map((g) => new Map([...g.state.pairs()].filter(([k]) => k.startsWith(PREFIX) || k.startsWith(WILD + '/')).map(([k, v]) => [k, without(k, v, g, L)]).filter(([, v]) => v !== null)));
+          // (chain.wild/by: its maker, of the texts before delivery chain-terrain: since then it is that of chain.world)
+          const [was, now] = both.map((g) => new Map([...g.state.pairs()].filter(([k]) => k.startsWith(PREFIX) || (k.startsWith(WILD + '/') && k !== WILD + '/by')).map(([k, v]) => [k, without(k, v, g, L)]).filter(([, v]) => v !== null)));
           keys = Math.max(keys, now.size);
           for (const k of new Set([...was.keys(), ...now.keys()])) { if (asked.has(k.slice(0, k.indexOf('/')))) continue; if (was.get(k) === now.get(k)) same++; else if (differ.length < 8) differ.push([n, k]); }
           home.forEach((l) => l.look(n));

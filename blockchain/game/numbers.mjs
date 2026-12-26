@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG, WORLD_SIZE, CRATER_PLOT } from '../../sim/config.js';
-import { UNITS, WEAPONS, RAID, STATIONS, PART, NEEDS, NEED_KINDS, NODES, HARVEST, MATERIALS, RECIPES, STORAGE, TRUCE, SHAPES, STRENGTH, MAX_TOP, START } from '../../sim/rules.js';
+import { UNITS, WEAPONS, RAID, STATIONS, PART, NEEDS, NEED_KINDS, NODES, HARVEST, MATERIALS, RECIPES, STORAGE, TRUCE, SHAPES, STRENGTH, MAX_TOP, START, WILD } from '../../sim/rules.js';
 import { RECLAIM, STOCKPILE_MOVE, TICK_DT, landColor } from '../../sim/world.js';
 import { trimWs } from '../../sim/world-geom.js';
 import { MARKET } from '../../sim/market.js';
@@ -379,6 +379,19 @@ function claimNumbers() {
     settlers: START.SETTLERS, spacing: exact(found(world, /const NODE_SPACING = ([\d.]+);/), D, 'NODE_SPACING'), stock: { ...START.STOCK }, tries: found(world, /attempt < (\d+); attempt\+\+/),
   };
 }
+/** The nodes of the wild and of the crater (sim/world.js _generateWild, _wildStrips, _craterRect, _scatter), of chain.terrain: lengths in 1/10,000; nodes as claimNumbers has them. */
+function wildNumbers() {
+  const D = SCALE.pos, world = 'world.js', lines = (o) => Object.entries(o).map(([k, n]) => [k, n, NODES[k].amount || 0, exact(NODES[k].radius || 0, D, k + ' radius'), !!NODES[k].water]);
+  const crater = foundText(world, /_craterRect\(\) \{\s*const o = this\.origins\[CRATER_PLOT\];\s*return \{ (.*) \};/), e = found(world, /return \{ x0: o\.x \+ ([\d.]+), x1: o\.x \+ PS - [\d.]+, z0/);
+  if (crater !== `x0: o.x + ${e}, x1: o.x + PS - ${e}, z0: o.z + ${e}, z1: o.z + PS - ${e}`) throw new Error('numbers: where the crater has its nodes has changed');
+  const strips = foundText(world, /_wildStrips\(\) \{([\s\S]*?)\n {2}\}/).match(/out\.push\((.*)\);/g) || [];
+  if (strips.join('\n') !== 'out.push({ x0: a * step + m, x1: a * step + W - m, z0: W + b * step + m, z1: W + b * step + PS - m });\nout.push({ x0: W + b * step + m, x1: W + b * step + PS - m, z0: a * step + m, z1: a * step + W - m });') throw new Error('numbers: where the strips of the wild lie has changed');
+  const spacing = found(world, /const NODE_SPACING = ([\d.]+);/), margin = found(world, /const W = CONFIG\.WILD, step = PS \+ W, m = ([\d.]+), out = \[\];/);
+  // (what chain.terrain rests on: no strip reaches another, nor the crater, and what blocks the way in one reaches no other plot's frame)
+  const wide = Math.max(...Object.values(NODES).map((n) => n.radius || 0)) + found('nav.js', /setGroup\(groupId, shapes, inflate = ([\d.]+)\)/);
+  if (2 * margin * Math.SQRT2 < spacing || margin + e < spacing || Math.min(margin, e) < wide) throw new Error('numbers: the strips of the wild and the crater lie too near each other');
+  return { crater: { margin: exact(e, D, 'the margin of the crater'), nodes: lines(WILD.CRATER) }, spacing: exact(spacing, D, 'NODE_SPACING'), strip: { margin: exact(margin, D, 'the margin of a strip'), nodes: lines(WILD.PER_STRIP) }, tries: found(world, /attempt < (\d+); attempt\+\+/) };
+}
 /** What names are (sim/world.js cleanName, _uniqueName, setLandInfo), chain.world/names: the characters it leaves out, those it takes for a space, and the lengths. */
 function nameNumbers() {
   const world = 'world.js', all = Array.from({ length: 65536 }, (_, i) => String.fromCharCode(i)), control = (c) => /[\u0000-\u001f\u007f]/.test(c); // eslint-disable-line no-control-regex
@@ -429,7 +442,7 @@ function noticeNumbers() {
 }
 export const LAND_NUMBERS_FILE = path.join(here, 'lands-numbers.js');
 const plainText = (x) => JSON.stringify(x).replace(/[^ -~]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
-const landText = () => `// Made by numbers.mjs landNumbers() from sim/: the numbers only chain.land needs. A module, so that a browser's worker reads it too.\nexport const LAND_NUMBERS = Object.freeze(${plainText(landNumbers())});\n// And what notices.js says (noticeNumbers).\nexport const NOTICES = Object.freeze(${plainText(noticeNumbers())});\n`;
+const landText = () => `// Made by numbers.mjs landNumbers() from sim/: the numbers only chain.land needs. A module, so that a browser's worker reads it too.\nexport const LAND_NUMBERS = Object.freeze(${plainText(landNumbers())});\n// The nodes of the wild and of the crater (wildNumbers), of chain.terrain.\nexport const WILD_NUMBERS = Object.freeze(${plainText(wildNumbers())});\n// And what notices.js says (noticeNumbers).\nexport const NOTICES = Object.freeze(${plainText(noticeNumbers())});\n`;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const text = JSON.stringify(gameNumbers(), null, 1) + '\n', more = landText();
