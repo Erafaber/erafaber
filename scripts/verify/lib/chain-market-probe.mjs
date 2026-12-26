@@ -13,7 +13,9 @@
 //   papers   a building saved, sold, forgotten by its seller, taken and placed by its buyer in several orders
 //   pile     a stockpile moved while settlers gather, and all that keeps it in place
 //   crowd    orders to build among the units of eight other lands
-export const PARTS = ['trade', 'jam', 'faults', 'rivals', 'papers', 'pile', 'crowd'];
+//   hides    (delivery "chain-fair", row 11c) sellers with older offers of cheap goods open that offer their valuable goods, or call them back, in the block two raiders ask; the seller's name before,
+//            between and after the raiders'; and again with a fault in the keeper
+export const PARTS = ['trade', 'jam', 'faults', 'rivals', 'papers', 'pile', 'crowd', 'hides'];
 export const TURN = 10;            // ticks of a turn, a turn a block
 export const JAM = { queue: 3, settle: 60 };       // places in the keeper's inbox; blocks at most until a round is settled
 // blocks of `pile`: the first move; orders that are refused; a raider leaves its land; and goes home; the second move, 1,200 ticks after the first; how many are compared unit by unit
@@ -26,12 +28,17 @@ export async function marketProbe(m, x, parts = PARTS) {
   const clean = (bag) => Object.fromEntries(Object.entries(bag).filter(([, v]) => v > 0).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
   const plus = (to, bag) => { for (const k of Object.keys(bag)) to[k] = (to[k] || 0) + bag[k]; return to; }, total = (bag) => Object.values(bag).reduce((n, v) => n + v, 0);
 
-  /** A chain of `count` nodes with these lands begun, each of the first participants', the next one its maker, one stranger more. queue: another number of places in the keeper's inbox. */
-  async function chainOf(name, input, { texts = x.texts, queue = null, count = 2 } = {}) {
+  /** A chain of `count` nodes with these lands begun, each of the first participants', the next one its maker, one stranger more. queue: another number of places in the keeper's inbox; seats(B): which participant has a plot, where not the one of its place. */
+  async function chainOf(name, input, { texts = x.texts, queue = null, count = 2, seats = null } = {}) {
     const held = input.owners.filter((o) => o !== '').length, { market, ...rest } = texts;
     const keeper = queue === null ? { texts } : { texts: rest, seeds: [m.registry.seed(L.MARKET_NAME, market, L.MARKET_REACH, L.ERA, { inbox: { ...L.MARKET_INBOX, queue } })] };
     const B = await m.programs.landsBench(ed, { input, count, people: held + 2, name: 'verify market ' + name, ...keeper });
     B.stranger = held + 1; B.made = 0;
+    if (seats) {
+      const who = seats(B);
+      B.of = (p) => who.get(p) ?? B.plots.indexOf(p);
+      B.reader = new L.LandsReader(input.num, (k) => B.a.read(k), new Map(B.plots.map((p) => [p, B.pub(B.of(p))])));
+    }
     for (const [entry, y] of L.worldSteps(input, { owner: (p) => B.pub(B.of(p)), ticks: TURN })) await B.call(held, L.WORLD, entry, y);
     for (const [entry, y] of L.wildSteps(input, { ticks: TURN })) await B.call(held, L.WILD, entry, y);
     while (B.a.queueLength > 0) B.made += (await B.block()).reasons.filter((r) => r !== 0).length;
@@ -261,6 +268,39 @@ export async function marketProbe(m, x, parts = PARTS) {
       o.asleep.woken = stock(asleep.S);
       for (const s of spoils) o.spoils.push({ quiet: s.quiet, got: spoil.get(s.R), stock: stock(s.S)[0], free: stock(s.S)[1] - total(stock(s.S)[0]), open: g.offers({ of: s.S }).map((f) => s.ids.indexOf(f.id)) });
       return { ...o, ...summary(B) };
+    },
+
+    // three lands a scene: S has cheap goods open in two offers, and its valuable ones in stock (`offers`), in stock again after an offer called back (`again`), or open too (`calls back`)
+    async hides() {
+      const { setup, scenes, cheap, dear } = x.hides;
+      // of the three participants of a scene, S is the one with as many raiders' names before its own as s.before says
+      const seats = (B) => new Map(scenes.flatMap((s) => { const plots = [s.S, ...s.R], l = plots.map((p) => B.plots.indexOf(p)).sort((a, b) => (B.pub(a) < B.pub(b) ? -1 : 1)), [own] = l.splice(s.before, 1); return [[s.S, own], ...s.R.map((p, i) => [p, l[i]])]; }));
+      const play = async (texts, count) => {
+        const B = await chainOf('hides', setup, { texts, count, seats }), g = B.reader, o = { refused: [], rows: [] }, gold = new Map(), spoil = new Map();
+        const next = async () => { const b = await step(B); b.block.orders.forEach((z, i) => { if (b.reasons[i] !== 0) o.refused.push([b.height, z.entry, b.reasons[i]]); }); return b; };
+        for (const s of scenes) for (const f of cheap) await B.ask(s.S, 'trade', { type: 'offer', plans: [], ...f });
+        for (let i = 0; i < 3; i++) await next();
+        for (const s of scenes) if (s.way !== 'offers') await B.ask(s.S, 'trade', { type: 'offer', plans: [], ...dear });
+        for (let i = 0; i < 3; i++) await next();
+        for (const s of scenes) if (s.way !== 'offers') gold.set(s.S, g.offers({ of: s.S }).at(-1).id);
+        for (const s of scenes) if (s.way === 'again') await B.ask(s.S, 'trade', { type: 'cancel', offer: gold.get(s.S) });
+        for (let i = 0; i < 3; i++) await next();
+        const open = scenes.map((s) => [g.offers({ of: s.S }).length, clean(g.own(s.S, 'stock').goods)]);
+        for (const s of scenes) for (const p of s.R) await B.ask(p, 'order', { units: [g.own(p, 'units')[0].id], order: { type: 'raid', plotId: s.S } });
+        await next();
+        // the block in which the raiders' lands ask, and the seller hides what it can
+        for (const s of scenes) await B.ask(s.S, 'trade', s.way === 'calls back' ? { type: 'cancel', offer: gold.get(s.S) } : { type: 'offer', plans: [], ...dear });
+        await next();
+        const b = await next(), heard = scenes.map((s) => JSON.parse(B.a.read(`${MARKET}at/${s.S}`)).hit[0] - b.height);
+        const look = () => { for (const s of scenes) for (const p of s.R) { const u = clean(g.own(p, 'units').reduce((n, v) => plus(n, v.carry), {})); if (!spoil.has(p) && Object.keys(u).length) spoil.set(p, u); } };
+        look(); for (let i = 0; i < 4; i++) { await next(); look(); }
+        scenes.forEach((s, i) => {
+          const loads = s.R.map((p) => spoil.get(p) || {}), st = g.own(s.S, 'stock'), left = g.offers({ of: s.S }), names = [s.S, ...s.R].map((p) => B.name(p));
+          o.rows.push({ way: s.way, before: names.slice(1).filter((w) => w < names[0]).length, open: open[i], heard: heard[i], loads, got: clean(loads.reduce((n, u) => plus(n, u), {})), stock: clean(st.goods), free: st.room - total(st.goods), left: left.map((f) => clean(f.give)), waits: g.dealings(s.S).asks.length + g.dealings(s.S).came.length });
+        });
+        return { ...o, ...summary(B) };
+      };
+      return { ...await play(x.texts, 2), blind: (({ rows, goods, refused }) => ({ rows: rows.map((r) => r.got), goods, refused }))(await play(x.hides.blind, 1)) };
     },
 
     async papers() {

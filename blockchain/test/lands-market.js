@@ -107,15 +107,16 @@ export const GOODS = ['bow', 'brick', 'clay', 'coal', 'coin', 'crossbow', 'cryst
 export const each = (n, kinds = GOODS.length) => Object.fromEntries(GOODS.slice(0, kinds).map((k) => [k, n]));
 /**
  * Three lands whose keys at the keeper are as full as orders can make them, written as the keeper writes them, at a height of eight digits: A asks, B and V have offers. open: offers of each (A one less), of
- * `kinds` kinds of n goods and three blueprints; taken, untaken: records it has taken that are still listed, and not taken yet; line: characters of each of the twelve lines said; owed: loads that wait for A.
+ * `kinds` kinds of n goods and three blueprints; taken, untaken: records it has taken that are still listed, and not taken yet; line: characters of each of the twelve lines said; owed: loads that wait for A; texts: other programs.
  * asks(list): these requests are A's next (offer, accept(i) of V, cancel('A' | 'B' | 'V', i), gone: an accept of no offer); empty(): B and V have nothing in stock; raid(land, n): what n units of A at its
  * stockpile ask; run(effects): A's message in the fuel the inbox gives.
  */
-export function crammed({ open = 20, kinds = 20, n = 99999, taken = 24, untaken = 0, line = 80, owed = 0 } = {}) {
-  const T = Trading.of(7, 4), g = T.g, [B, A, V] = [...T.plots].sort((a, b) => (g.name(a) < g.name(b) ? -1 : 1)), who = (p) => g.owners.get(p), plot = { A, B, V }; g.begunAt(5e7); g.block();
+export function crammed({ open = 20, kinds = 20, n = 99999, taken = 24, untaken = 0, line = 80, owed = 0, texts } = {}) {
+  const bits = GOODS.slice(0, kinds).reduce((k, _, i) => k + 2 ** i, 0);
+  const T = Trading.of(7, 4, { texts }), g = T.g, [B, A, V] = [...T.plots].sort((a, b) => (g.name(a) < g.name(b) ? -1 : 1)), who = (p) => g.owners.get(p), plot = { A, B, V }; g.begunAt(5e7); g.block();
   const h = g.height, first = (h - 30) * 10, w = [], put = (k, v) => w.push([k, canon(v)]), bagged = each(n, kinds);
   for (const p of [A, B, V]) {
-    g.put(p, 'stock', { goods: each(2e8), room: 9e10 }); const list = Array.from({ length: p === A ? open - 1 : open }, (_, i) => [first + i, 3]), recs = Array.from({ length: taken + untaken }, (_, i) => [h - 2 - taken - untaken + i, 1999980, 1999980]);
+    g.put(p, 'stock', { goods: each(2e8), room: 9e10 }); const list = Array.from({ length: p === A ? open - 1 : open }, (_, i) => [first + i, 3, bits]), recs = Array.from({ length: taken + untaken }, (_, i) => [h - 2 - taken - untaken + i, 1999980, 1999980]);
     for (const [no] of list) put(`${MARKET}/offer/${p}.${no}`, { at: h - 9, by: p, give: bagged, no, parts: [1, 1, 1], plans: [1, 2, 3], to: p === A ? B : A, want: each(99998, kinds), who: who(p) });
     for (const [b] of recs) put(`${MARKET}/to/${p}/${b}`, [each(99999), 1999980, true]);
     put(`${MARKET}/at/${p}`, { hit: [h - 5, 40], open: list, pool: each(n * list.length, kinds), rec: h - 3, recs, took: 0 }); g.put(p, 'got', { m: h - 3 - untaken });
@@ -125,7 +126,7 @@ export function crammed({ open = 20, kinds = 20, n = 99999, taken = 24, untaken 
   if (owed) put(`${MARKET}/owed/${A}`, Array.from({ length: owed }, (_, i) => [h - 2, 'u99.' + i, each(1, 10), -1234567, -1234567]));
   g.state.apply(w); g.block(); const bag = each(99998, kinds), sum = kinds * 99999, fuel = MARKET_INBOX.fuel;
   return {
-    T, g, A, B, V, offer: ['offer', bag, bag, B, [1, 2, 3], 3], gone: ['accept', V + '.9', bag, sum, 3, 3], accept: (i) => ['accept', `${V}.${first + i}`, bag, sum, 3, 3], cancel: (of, i) => ['cancel', `${plot[of]}.${first + i}`],
+    T, g, A, B, V, offer: ['offer', bag, bag, B, [1, 2, 3], 3, bits], gone: ['accept', V + '.9', bag, sum, 3, 3], accept: (i) => ['accept', `${V}.${first + i}`, bag, sum, 3, 3], cancel: (of, i) => ['cancel', `${plot[of]}.${first + i}`],
     asks(list, p = A) { g.put(p, 'deal', { asks: list.map((a, i) => [(h + 1) * 10 + i, ...a]), last: (h + 1) * 10 + 9, sent: h }); g.block(); },
     empty() { for (const p of [B, V]) g.put(p, 'stock', { goods: {}, room: 9e10 }); g.block(); },
     raid: (p, units) => Array.from({ length: units }, (_, k) => [3, g.name(p) + '/', 'u98.' + k, 10, 1, g.height, p]),

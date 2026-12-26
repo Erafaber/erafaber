@@ -36,7 +36,7 @@ for (const [where, o, a, b] of PLACES) test(`${where}: 2 to 12 settlers of each 
   assert.ok(Math.abs(all[a] / (all[a] + all[b]) - 0.5) <= 0.1, J(all));
 });
 
-test('a grove, every tree of a ground with four items, 3 to 12 settlers of each land: nothing lost or made, the same with either name, and a visitor beside the keeper has a quarter at least', { timeout: 60000 }, (t) => {
+test('a grove, every tree of a ground with four items, 3 to 12 settlers of each land: nothing lost or made, the same with either name, and a visitor beside the keeper has four tenths at least', { timeout: 60000 }, (t) => {
   const said = [];
   for (const [where, o, a, b] of PLACES) {
     const sum = { [a]: 0, [b]: 0 };
@@ -47,26 +47,29 @@ test('a grove, every tree of a ground with four items, 3 to 12 settlers of each 
       for (const p of [a, b]) sum[p] += r.land[p];
     }
     said.push(`${where}: ${sum[a]}/${sum[b]}`);
-    // the keeper's units go on to the next tree at once, a visitor's when the keeper has answered (README.md, "Rivals at one node")
-    assert.ok(Math.min(sum[a], sum[b]) >= (sum[a] + sum[b]) / 4, said.at(-1));
+    // units of both go on to the next tree when the draw is known, a visitor's with its ask out (README.md, "Rivals at one node")
+    assert.ok(Math.min(sum[a], sum[b]) >= 0.42 * (sum[a] + sum[b]), said.at(-1));
   }
   t.diagnostic(said.join('; '));
 });
 
-// What row 9e2 left, accepted by the maintainer on 2026-12-23 until the game moves (row 12): the game gives a visitor 47 to 48 % here. Held so that it grows no worse.
-test('a grove of full trees, the keeper\'s own units there too: of 3 and of 6 a side a visitor has three tenths at least, of 12 a fifth', { timeout: 60000 }, (t) => {
+// The game gives a visitor 47 to 48 % here with three a side and more, and 32 % with one. Before row 11c: 36, 37 and 26 %, and 29 with one.
+test('a grove of full trees, the keeper\'s own units there too: of 3, 6 and 12 a side a visitor has more than four tenths, as in the game; of one, 29 %', { timeout: 60000 }, (t) => {
   const said = [];
-  for (const [n, least] of [[3, 0.3], [6, 0.3], [12, 0.2]]) {
+  let late = 0;
+  for (const [n, least] of [[1, 0.29], [3, 0.45], [6, 0.43], [12, 0.45]]) {
     const sum = [0, 0];
     for (const [a, b] of [[6, 7], [8, 7], [3, 1]]) for (const [start, seed] of [[1, 0], [2, 2], [3, 4]]) {
       const r = match({ keeper: a, kind: 'tree', amount: 8, seed, more: true, sides: sides(a, b, n), start, blocks: 30, game: false });
       assert.deepEqual(r.bad, [], `${n} a side, land ${b} on land ${a}'s ground`);
-      sum[0] += r.land[a]; sum[1] += r.land[b];
+      sum[0] += r.land[a]; sum[1] += r.land[b]; late += r.late;
     }
     said.push(`${n} a side: ${sum[0]}/${sum[1]}`);
     assert.ok(sum[1] >= least * (sum[0] + sum[1]), said.at(-1));
   }
-  t.diagnostic(said.join('; '));
+  t.diagnostic(said.join('; ') + '; turns cut short: ' + late);
+  // (46 of 2,520 before)
+  assert.ok(late <= 12, 'turns cut short: ' + late);
 });
 
 test('a node of the wild that a land keeps, off its ground: its own settlers see who digs there too, and three a side share four items', { timeout: 60000 }, (t) => {

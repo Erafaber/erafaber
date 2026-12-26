@@ -14,6 +14,7 @@
 //   rivals      {setup, matches: [{say, node, keeper, amount, good, sides: [{plot, at: the tick of its order, units, order, game: items it had}]}]}: settlers of two lands at
 //               one node (MATCHES, all in one World), played in the real game; bushes: the same for BUSHES, two bushes that grow again
 //   pairs       {setup, orders, pairs}: as `wide`, but two settlers of two lands at each node (`paired`)
+//   grove       {setup, matches, before}: a keeper's grove and a visitor in it (`grove`)
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { NODES } from '../../../sim/rules.js';
@@ -23,12 +24,14 @@ import { toD } from '../../../blockchain/game/numbers.mjs';
 import { crowdInput } from '../../../blockchain/test/lands-war.js';
 import { abroadInput } from '../../../blockchain/test/lands-grounds.js';
 import { pairedInput } from '../../../blockchain/test/lands-rivals.js';
-import { TURN, TRUCE, RIVALS, BUSHES as LONG } from './chain-grounds-probe.mjs';
+import { TURN, TRUCE, RIVALS, GROVE, BUSHES as LONG } from './chain-grounds-probe.mjs';
 
 /** The commit before delivery chain-rivals, whose lands today's are compared with. */
 export const BEFORE = 'f483cd1';
 const text = (name) => fs.readFileSync(new URL(`../../../blockchain/game/${name}.era`, import.meta.url), 'utf8');
-const was = (name) => execFileSync('git', ['show', `${BEFORE}:blockchain/game/${name}.era`], { cwd: new URL('../../..', import.meta.url), encoding: 'utf8' });
+/** The commit before delivery chain-fair: a keeper's units had more than a visitor's from node to node. */
+const UNFAIR = 'cb770fe';
+const was = (name, commit = BEFORE) => execFileSync('git', ['show', `${commit}:blockchain/game/${name}.era`], { cwd: new URL('../../..', import.meta.url), encoding: 'utf8' });
 const REGROW = 151, FEW = 5;   // ticks; the most a node holds in `wide`
 const clean = (bag) => Object.fromEntries(Object.entries(bag).filter(([, v]) => v > 0).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
 
@@ -139,6 +142,42 @@ function rivals(matches, blocks, food = null) {
   return { setup: { ...all, owners: all.owners.map((o, p) => (held.includes(p) ? o : '')) }, matches: list };
 }
 
+/**
+ * GROVE's matches: the settlers of a keeper and of a visitor, n of each, turn about round one of the keeper's trees, every tree full, sent to it after GROVE.quiet blocks; played in the real game.
+ * -> {setup, matches: [{n, start, trees: {node: items, where not setup's}, set: what else of setup is the match's own, sides: [{plot, units, order}], game: [items the keeper's took, the visitor's]}], before: the
+ * programs as commit UNFAIR has them}
+ */
+function grove() {
+  const matches = []; let base = null;
+  for (const n of GROVE.sizes) for (const [keeper, visitor] of GROVE.places) for (const [start, seed] of GROVE.starts) {
+    const { world: W, owners } = crowdOf(12, { work: true }), plots = [keeper, visitor], units = [...W.units.values()], player = (p) => W.players.get(W.plots[p].ownerId);
+    const tree = [...W.nodes.values()].filter((e) => e.type === 'tree' && e.plotId === keeper)[seed];
+    tree.amount = GROVE.amount;
+    for (const u of units) { u.weapon = null; u.carry = {}; for (const k of Object.keys(u.needs)) u.needs[k] = 100; if (!plots.includes(u.plotId)) W.units.delete(u.id); }
+    const sides = plots.map((plot, i) => ({ plot, units: units.filter((u) => u.plotId === plot).slice(0, n).map((u, j) => {
+      const a = (2 * Math.PI * (i * n + j)) / (2 * n);
+      Object.assign(u, { x: Math.round((tree.x + 1.3 * Math.cos(a)) * 100) / 100, z: Math.round((tree.z + 1.3 * Math.sin(a)) * 100) / 100 });
+      return u.id;
+    }) }));
+    for (const p of plots) { const { stock } = player(p); delete stock.stone_tools; stock.iron_tools = 1; }
+    const all = setupOf(W, owners, 1, undefined, { work: true }), { rs, owners: who, units: us, stock, ...rest } = all;
+    base ||= { rs, rest: JSON.stringify(rest) };
+    const trees = Object.fromEntries(rs.flatMap((r, i) => (r[5] === base.rs[i][5] ? [] : [[r[0], r[5]]])));
+    if (JSON.stringify(rest) !== base.rest || rs.some((r, i) => JSON.stringify([r.slice(0, 5), r.slice(6)]) !== JSON.stringify([base.rs[i].slice(0, 5), base.rs[i].slice(6)]))) throw new Error('two matches of the grove differ in more than was thought');
+    const game = [0, 0], order = eraOrder({ type: 'gather', nodeId: tree.id }, W), hands = () => plots.map((p) => new Map(units.filter((u) => u.plotId === p).map((u) => [u.id, u.carry.wood || 0])));
+    for (let t = 0, was = hands(); t < (GROVE.quiet + GROVE.blocks) * TURN; t++) {
+      if (t === GROVE.quiet * TURN) for (const s of sides) W.orderUnits(W.plots[s.plot].ownerId, s.units, { type: 'gather', nodeId: tree.id });
+      W.tick(1);
+      const now = hands();
+      now.forEach((l, i) => { for (const [id, v] of l) game[i] += Math.max(0, v - was[i].get(id)); });
+      was = now;
+    }
+    matches.push({ n, start, trees, set: { owners: who.map((o, p) => (plots.includes(p) ? o : '')), units: us, stock }, sides: sides.map((s) => ({ ...s, order })), game });
+    base.setup ||= all;
+  }
+  return { setup: base.setup, matches, before: Object.fromEntries(['build', 'land', 'market', 'plans', 'wild', 'works', 'world'].map((k) => [k, was(k, UNFAIR)])) };
+}
+
 export function groundsInputs() {
   const s = situation('busy'), all = setupOf(s.world, s.owners, 1, undefined, { work: true }), full = [toD(100), toD(100), toD(100)], three = crowdInput(3);
   const crowd = { ...three, stock: three.stock.map((q) => ({ ...q, iron_tools: 1 })), units: three.units.map((u) => u.map((v, i) => (i === 9 ? full : i === 10 ? {} : v))) };
@@ -157,5 +196,6 @@ export function groundsInputs() {
     rivals: rivals(MATCHES, RIVALS.blocks),
     bushes: rivals(BUSHES, LONG.blocks, LONG.food),
     pairs: paired(),
+    grove: grove(),
   };
 }

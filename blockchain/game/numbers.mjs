@@ -341,12 +341,12 @@ export function landNumbers() {
 export const BUILD = Object.freeze({ settle: 60000, call: 40, gone: 60, cells: 1600 });
 /**
  * The bounds of trade (blockchain/game/README.md, "The market"), the chain's own: `asks` the requests of a land that may wait for the keeper; `ask` the fuel that must be
- * left to begin one of each kind, the most it can cost with what it writes at the run's end, and beside it, for what the run did before, `seat` for each other land, `gift` for each record and `owe` for each
- * load of its raiders (a message holds 24,000: one accept or cancel of the dearest kind, or several offers; no land's requests cost the others more); `order` what an
+ * left to begin one of each kind, the most it can cost with what it writes at the run's end, and beside it, for what the run did before, `seat` for each other land, `gift` for each record, `line` for each offer
+ * and record listed, `kind` for each kind of goods that a raid still has to reckon with or to write and `owe` for each load of its raiders (a message holds 24,000: one accept or cancel of the dearest kind, or several offers; no land's requests cost the others more); `order` what an
  * order to trade needs of its land's, `more` one after another in the same block; `rest` what a raid leaves to write its
  * end with; `untaken` the blueprints a land may have bought and not taken.
  */
-export const TRADE = Object.freeze({ ask: Object.freeze({ accept: 14300, cancel: 9200, offer: 3200 }), asks: 4, drop: 150, gift: 600, line: 30, look: 3000, more: 24000, order: 76000, other: 8500, owe: 220, raid: 5500, rest: 2500, seat: 3000, untaken: 6 });
+export const TRADE = Object.freeze({ ask: Object.freeze({ accept: 14300, cancel: 9200, offer: 3200 }), asks: 4, drop: 150, gift: 600, kind: 30, line: 36, look: 3000, more: 24000, order: 76000, other: 8500, owe: 220, raid: 5500, rest: 2500, seat: 3000, untaken: 6 });
 /** What chain.market and chain.plans need of the game (chain.world/trade): how many offers and blueprints, and how large. `each`: the most of one kind in a bag. */
 function tradeNumbers() {
   const M = MARKET, step = CONFIG.PLOT_SIZE + CONFIG.WILD, each = found('rules.js', /export function bagValidate\(bag, \{ max = (\d+),/);

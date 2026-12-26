@@ -94,7 +94,7 @@ function killedAsItsLoadComes(texts = TEXTS) {
 }
 test('what a raider took lies where it fell when a blow that waited kills it in the very turn that brings its load; and the count sees goods given to the dead', () => {
   const r = killedAsItsLoadComes(); assert.deepEqual(r.have, r.want); assert.ok(r.heaps.some((h) => Object.values(h.goods).reduce((a, n) => a + n, 0) >= 10 && Math.abs(h.x - r.at[0]) <= 50 && Math.abs(h.z - r.at[1]) <= 50), JSON.stringify([r.heaps, r.at]));
-  const old = killedAsItsLoadComes(withFault('let n = 0; if u.hp[0] > 0 { n = max(0, space(w, u)); }', 'let n = max(0, space(w, u));'));
+  const old = killedAsItsLoadComes(withFault('let n = 0; if u.hp[0] > 0 { n = max(0, space(u)); }', 'let n = max(0, space(u));'));
   assert.equal(Object.values(less(old.want, old.have)).reduce((a, n) => a + n, 0), 10, 'ten goods are gone: ' + JSON.stringify(old));
 });
 

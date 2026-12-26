@@ -12,6 +12,7 @@ import { toD } from '../game/numbers.mjs';
 import { Lands, WILD } from '../game/lands.js';
 import { TEXTS, bagOf, destroyed, dice, goodsOf, less, plus, withFault } from './lands-war.js';
 import { heldBy, nodesOf, NodeCount } from './lands-grounds.js';
+import { Claims } from './lands-rivals.js';
 
 const J = JSON.stringify;
 /** fate: [refused, lost, late] of ten messages; blocks: how many; some: the plots held (all); rivals: all go to two nodes of each plot; build: the owners build,
@@ -34,7 +35,7 @@ function gathering(seed, { texts = TEXTS, fate = [0, 0, 0], blocks = 90, some = 
   }
   g.block();
   if (fate.some((n) => n > 0)) g.fate = () => { const n = roll(10), [a, b, c] = fate, what = n < a ? 'refused' : n < a + b ? 'lost' : n < a + b + c ? 'late' : 'applied'; seen[what]++; return what; };
-  const count = new NodeCount(g), most = (u) => num.units[u.kind].carry, asks = new Map(), paid = new Set();
+  const count = new NodeCount(g), claims = new Claims(g);
   let want = goodsOf(g);
   const units = () => new Map(plots.flatMap((p) => g.own(p, 'units').map((u) => [u.id, bagOf(g, u)])));
   const changed = new Set(), sent = new Set();
@@ -47,10 +48,6 @@ function gathering(seed, { texts = TEXTS, fate = [0, 0, 0], blocks = 90, some = 
     want = less(plus({ ...want }, given), destroyed(g, dead.map((id) => was.get(id))));
     const have = goodsOf(g);
     if (J(have) !== J(want)) bad.push(J({ more: less(have, want) }));
-    for (const p of plots) for (const u of g.own(p, 'units')) {
-      const load = Object.values(u.carry).reduce((n, v) => n + v, 0), dug = u.dug.length ? u.dug[2] : 0;
-      if (load + dug > most(u)) bad.push(`${u.id} holds ${load} and dug ${dug}`);
-    }
     return bad.length ? J({ block: g.height, bad }) : null;
   };
   const near = (p) => { const x = p % 5, z = Math.floor(p / 5), l = Array.from({ length: num.world.plots }, (_, q) => q).filter((q) => Math.abs((q % 5) - x) + Math.abs(Math.floor(q / 5) - z) <= 1); return l[roll(l.length)]; };
@@ -113,17 +110,8 @@ function gathering(seed, { texts = TEXTS, fate = [0, 0, 0], blocks = 90, some = 
     const by = new Map();
     for (const p of plots) for (const id of Object.keys((g.own(p, 'digs') || { by: {} }).by)) by.set(id, [...(by.get(id) || []), p]);
     for (const [id, l] of by) if (l.length > 1) { seen.shared++; if (l.some((p) => g.own(p, 'nodes')[id])) seen.own++; }
-    // what is granted to a unit answers the one ask it has out: once, and no more than it said it dug
-    for (let p = 0; p < num.world.plots; p++) for (const q of plots) for (const o of (g.owners.has(p) ? g.own(p, 'owed/' + q) : g.read(`${WILD}/${p}/owed/${q}`)) || []) {
-      const k = [p, q, ...o.slice(0, 2)].join(' '), ask = asks.get(o[1]);
-      if (paid.has(k)) continue;
-      paid.add(k); seen.granted++; if (!g.owners.has(p)) seen.wild++;
-      if (ask[0] !== 7) continue;
-      const n = Object.values(o[2]).reduce((x, v) => x + v, 0);
-      if (ask.paid || n > ask[3] || ask[6] !== p) return { bad: `${k}: granted ${n} for ${J(ask)}`, seen, g };
-      ask.paid = true;
-    }
-    for (const m of g.waiting) if (m.block === g.height) for (const e of JSON.parse(m.value)) if (e[0] === 3 || e[0] === 4 || e[0] === 7) { const o = asks.get(e[2]); if (!o || o[5] !== e[5] || o[0] !== e[0]) asks.set(e[2], e); }
+    // each ask is granted once at most, for no more than was dug; no unit has more than a load; an answer ends its own ask alone
+    bad = claims.next(); Object.assign(seen, claims.seen); if (bad.length) return { bad: J({ block: g.height, bad }), seen, g };
   }
   seen.grown = count.grown;
   return { bad: null, seen, g, taken: count.taken };
@@ -140,6 +128,8 @@ test('90 to 130 blocks of gathering, raiding and striking: what every node gave 
     for (const [i, k] of ['refused', 'lost', 'late'].entries()) assert.equal(seen[k] > 5, fate[i] > 0, k + ' ' + J(seen));
   }
   assert.ok(all.dead > 15 && all.wild > 60 && all.granted > 300, J(all));
+  // units with asks out at several nodes, of one keeper and of two, chain.wild one of them
+  assert.ok(all.several > 50 && all.keepers > 20 && all.nobody > 5, J(all));
 });
 
 test('the same with rivals everywhere, all of a neighbourhood at two nodes of each plot: no share is made or lost, whatever becomes of the messages', { timeout: 100000 }, (t) => {
@@ -168,7 +158,7 @@ test('the same while the owners build, take down, plant, fell, recruit and dismi
 
 test('the same while all of them trade: what is offered, asked for, paid, given back or taken by raiders is in one place at every moment, and an offer ends once', { timeout: 100000 }, (t) => {
   const all = {};
-  for (const [seed, fate, some, build] of [[21, [0, 0, 0], null, false], [22, [2, 2, 3], null, false], [23, [3, 3, 0], [6, 7, 8, 11, 13, 16, 17, 18], true], [24, [0, 0, 7], null, false]]) {
+  for (const [seed, fate, some, build] of [[21, [0, 0, 0], null, false], [22, [2, 2, 3], null, false], [23, [3, 3, 0], [6, 7, 8, 11, 13, 16, 17, 18], true], [24, [0, 0, 7], null, false], [25, [0, 0, 0], null, false], [26, [2, 2, 3], null, false]]) {
     const { bad, seen } = gathering(seed, { fate, some, build, trade: true, blocks: 70 });
     t.diagnostic(`seed ${seed}: ${J(seen)}`);
     assert.equal(bad, null, 'seed ' + seed); plus(all, seen.traded);

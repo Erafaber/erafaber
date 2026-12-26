@@ -32,6 +32,8 @@ export function goodsOf(g) {
   for (const p of g.owners.keys()) {
     const d = g.dealings(p), took = (g.own(p, 'got') || {})[g.num.world.plots] || 0;
     for (const a of d.asks) if (a[1] !== 'cancel') plus(all, a[1] === 'offer' ? a[2] : a[3]);
+    // what raiders had of a request not taken yet is with them
+    for (const [no, bag] of (g.read(`${MARKET}/at/${p}`) || {}).cut || []) if (d.asks.some((a) => a[0] === no)) plus(all, bag, -1);
     for (const r of d.came) plus(all, r[1]);
     for (const o of g.read(`${MARKET}/owed/${p}`) || []) if (o[0] > took) plus(all, o[2]);
   }

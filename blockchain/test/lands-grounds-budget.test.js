@@ -18,7 +18,7 @@ const nodesAt = (n, first, x, z, { empty = () => false, own = false, kind = 'cry
 
 test('an ask at the keeper with the most nodes, all changed before, for four units, with all that may be owed before it: within the fuel of a message', { timeout: 60000 }, (t) => {
   const { g } = besieged({ n: 12, V, some: [V, A], weapon: 0, at: () => null }), by = g.own(A, 'units').map((u) => u.id), many = nodesAt(MOST, 1000, 234567, 345678), used = {};
-  const taken = Object.fromEntries(Object.keys(many).map((id, i) => [id, i % 4 === 1 ? [0, 1234567, 1234567] : [12]])), owed = Array.from({ length: 8 }, (_, i) => [i + 1, by[0], { crystal: 10, iron_ore: 3 }, 240000, 240000]);
+  const taken = Object.fromEntries(Object.keys(many).map((id, i) => [id, i % 4 === 1 ? [0, 1234567, 1234567] : [12]])), owed = Array.from({ length: 8 }, (_, i) => [i + 1, by[0], { crystal: 10, iron_ore: 3 }, 240000, 240000, 'n' + (1020 + i)]);
   const asks = (n, plot) => Array.from({ length: n }, (_, i) => [7, 'n' + (1000 + 2 * i), by[i], 9, 1, g.height, plot]);
   const wild = (value) => g.call(WILD, WILD_INBOX.entry, null, null, WILD_INBOX.fuel, { block: g.height, carry: [], from: g.name(A), fuel: WILD_INBOX.fuel, number: 1, payer: g.owners.get(A), value: canon(value) });
   for (const n of [1, 4]) {
@@ -34,15 +34,17 @@ test('an ask at the keeper with the most nodes, all changed before, for four uni
   assert.ok(Math.max(...Object.values(used)) <= LAND_INBOX.fuel, J(used));
 });
 
-test('any message finds up to eight asks of four lands waiting at the keeper with the most nodes: it ends within its fuel, and an empty one brings them on', { timeout: 60000 }, (t) => {
-  const others = [1, 5, 8, 11], { g } = besieged({ n: 12, V, some: [V, A, ...others], weapon: 0, at: () => null }), many = nodesAt(MOST, 1000, 234567, 345678), ids = (p) => g.own(p, 'units').map((u) => u.id), by = ids(A), vs = ids(V), seen = g.own(V, 'seen');
-  const taken = Object.fromEntries(Object.keys(many).map((id, i) => [id, i % 4 === 1 ? [0, 1234567, 1234567] : [12]])), ask = (p, i) => [7, 'n' + (1000 + 2 * i), ids(p)[i], 9, 1, g.height, V], times = (k, f) => Array.from({ length: k }, (_, i) => f(i));
+// A thing's name is a letter, the plot, a point and a count, 11 characters at most; names of 9 count to 99,999. No land comes to keep more than 54 nodes with all it may plant (1,000 Worlds of other seeds).
+for (const [chars, nodes] of [[5, MOST], [9, 55], [11, 52]]) test(`any message finds up to eight asks of four lands waiting at the keeper of ${nodes} nodes, names of ${chars} characters: it ends within its fuel, and an empty one brings them on`, { timeout: 60000 }, (t) => {
+  const long = (id) => id[0] + id.slice(1).padStart(chars - 1, '1'), node = (i) => long('n' + (1000 + i));
+  const others = [1, 5, 8, 11], { g } = besieged({ n: 12, V, some: [V, A, ...others], weapon: 0, at: () => null }), many = Object.fromEntries(Object.entries(nodesAt(nodes, 1000, 234567, 345678)).map(([id, n]) => [long(id), n])), ids = (p) => g.own(p, 'units').map((u) => long(u.id)), by = ids(A), vs = g.own(V, 'units').map((u) => u.id), seen = g.own(V, 'seen');
+  const taken = Object.fromEntries(Object.keys(many).map((id, i) => [id, i % 4 === 1 ? [0, 1234567, 1234567] : [12]])), ask = (p, i) => [7, node(2 * i), ids(p)[i], 9, 1, g.height, V], times = (k, f) => Array.from({ length: k }, (_, i) => f(i));
   const blow = (id, i) => [0, id, by[i], 0, 1, g.height, 0], says = { empty: () => [[4, '', '', 0, 1, g.height, 0]] };
   for (const k of [1, 2, 3, 4]) says[k + ' asks'] = () => times(k, (i) => ask(A, i));
   for (const k of [1, 2, 3, 6, 12]) { says[k + ' blows'] = () => times(k, (i) => blow(vs[i], i)); says[k + ' blows at nobody'] = () => times(k, (i) => blow('u0', i)); }
   let most = [0];
   for (const each of [4, 2, 1]) for (let n = 0; n <= 8; n++) for (const [what, value] of Object.entries(says)) {
-    for (const p of [A, ...others]) g.put(V, 'owed/' + p, times(8, (i) => [i + 1, ids(p)[0], { crystal: 10, iron_ore: 3 }, 240000, 240000]));
+    for (const p of [A, ...others]) g.put(V, 'owed/' + p, times(8, (i) => [i + 1, ids(p)[0], { crystal: 10, iron_ore: 3 }, 240000, 240000, node(20 + i)]));
     for (const [k, v] of [['nodes', many], ['taken', taken], ['seen', seen]]) g.put(V, k, v);
     g.block();
     g.put(V, 'due', n ? times(n, (i) => { const p = others[Math.floor(i / each) % 4]; return [p, ask(p, i % 4)]; }) : null);
@@ -63,10 +65,10 @@ test('asks for nodes that other lands\' asks emptied in the same block: they get
   let tried = 0;
   // the keeper's nodes, all changed since its turn or none; what waits to be taken by the asker and by the others; the asks, those for emptied nodes, by how many lands
   for (const nodes of [14, 32, 44, 50, MOST]) for (const changed of [0, nodes]) for (const mine of [0, 4, 8, 11]) for (const its of [0, 8]) for (const n of [1, 2, 4]) for (const [c, of] of [[1, 1], [n, 1], [n, 4]]) {
-    const H = g.height + 1, many = nodesAt(nodes, 1000, 234567, 345678), row = (p) => (i) => [i + 1, ids(p)[0], { crystal: 10, iron_ore: 3 }, 240000, 240000];
+    const H = g.height + 1, many = nodesAt(nodes, 1000, 234567, 345678), row = (p) => (i) => [i + 1, ids(p)[0], { crystal: 10, iron_ore: 3 }, 240000, 240000, 'n' + (1020 + i)];
     const taken = Object.fromEntries(Object.keys(many).slice(0, changed).map((id) => [id, [12]]));
     for (let i = 0; i < c; i++) taken['n' + (1000 + 2 * i)] = [0, 1234567, 1234567];
-    const owed = (p) => (p === A ? times(mine, row(p)) : [...times(its, row(p)), ...times(4, (i) => { const x = many['n' + (1000 + 2 * i)]; return [H, ids(p)[i], { crystal: 5 }, x.x, x.z]; })]);
+    const owed = (p) => (p === A ? times(mine, row(p)) : [...times(its, row(p)), ...times(4, (i) => { const x = many['n' + (1000 + 2 * i)]; return [H, ids(p)[i], { crystal: 5 }, x.x, x.z, 'n' + (1000 + 2 * i)]; })]);
     g.block();
     for (const [k, v] of [['nodes', many], ['taken', taken], ...[A, ...others].map((p) => ['owed/' + p, owed(p)])]) { g.put(V, k, v); g.state.apply([[`${WILD}/12/${k}`, canon(v)]]); }
     g.put(V, 'due', null);

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { canon } from '../src/canon.js';
 import { MARKET, MARKET_INBOX, plansParts } from '../game/lands.js';
+import { withFault } from './lands-war.js';
 import { GOODS, Trading, crammed, dice, each, held, kindOf, total } from './lands-market.js';
 
 const J = JSON.stringify, all = each;
@@ -78,6 +79,22 @@ test('a run of the keeper never fails for want of fuel, however full the keys of
     brought += (w.g.read(`${MARKET}/owed/${w.A}`) || []).filter((o) => o[1].startsWith('u98.')).length; if (!raid.length) assert.ok(w.g.read(`${MARKET}/at/${w.A}`).took > 0, 'the first is answered'); waited += w.g.dealings(w.A).asks.length;
   }
   t.diagnostic(J({ most, brought, waited })); assert.ok(brought > 60 && waited > 60, J({ brought, waited }));
+});
+
+test('no raid costs its message, whatever number of each good the seller offers and whatever requests of its own wait: one land raided or two in a message', { timeout: 120000 }, (t) => {
+  const run = (n, owed, units, waits, two, texts) => {
+    const w = crammed({ n, owed, texts }); w.empty();
+    // (one piece of each good in each request: raiders take some of them, and go on to the offers; or as much as there may be)
+    const few = each(1); if (waits) w.asks([w.offer.with(1, few), w.accept(1).with(2, few), w.offer.with(1, few), w.accept(2)].slice(0, waits), w.V);
+    const r = w.run([...w.raid(w.V, units), ...(two ? w.raid(w.B, units) : [])]); w.g.block(); return [r, (w.g.read(`${MARKET}/owed/${w.A}`) || []).filter((o) => o[1].startsWith('u98.')).reduce((k, o) => k + total(o[2]), 0)];
+  };
+  let most = [0], least = [1e9];
+  for (const n of [1, 3, 5, 7, 12, 99999]) for (const owed of [0, 8, 11]) for (const units of [1, 2, 3, 4]) for (const [waits, two] of [[0, false], [3, false], [4, false], [3, true]]) {
+    const say = J({ n, owed, units, waits, two }), [r, got] = run(n, owed, units, waits, two); assert.equal(r.ending, 0, `${say}: ${r.text}`); if (r.fuel > most[0]) most = [r.fuel, say]; if (got < least[0]) least = [got, say];
+  }
+  t.diagnostic(J({ most, least })); assert.ok(least[0] >= 1, 'no raid comes home with nothing: ' + J(least));
+  // the fault that was: what is written after the last offer is not reckoned with
+  const blind = withFault('let need = T.rest + T.gift + T.kind * (len(s.pool) + len(t)) + ending(K);', 'let need = T.rest;', 'market'); assert.ok([1, 3, 5, 7, 12, 99999].some((n) => [0, 8, 11].some((owed) => run(n, owed, 4, 0, false, blind)[0].ending !== 0)));
 });
 
 test('what a land pays for the market: nothing without a deal there, and with offers open its quiet turns stay quiet; it wakes when the keeper has something for it', { timeout: 60000 }, (t) => {

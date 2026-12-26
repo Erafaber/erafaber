@@ -130,14 +130,22 @@ async function worst(inbox, draw = '') {
   return { burnt, did, full, left, lost, mail, own };
 }
 
-test('the worst that can be done to a land at once, its inbox as the lands declare it: its participant\'s turn and a tick in every block, and what is said to it arrives', { timeout: 100000 }, async () => {
-  const { burnt, did, left, mail, own } = await worst(LAND_INBOX);
-  // the attack is what it says: every place of the inbox taken in every block, by lands alone
-  assert.ok(mail.slice(2).every((l) => l.length === LAND_INBOX.queue), 'messages: ' + mail.map((l) => l.length)); // the lands' first blows are heard in the third
-  assert.deepEqual(burnt, burnt.map(() => 0));
-  assert.deepEqual(own, own.map(() => 1), 'its participant\'s turn is in every block');
-  assert.ok(did.every((k) => k >= 1), 'ticks: ' + did);
-  assert.ok(left < 12, 'the blows arrive');
+// A turn does what fits and the next goes on, so a block may end in the middle of a tick: in about one of twenty draws of the inbox's places one block of 16 has no whole tick, never two in a row
+// (NOTES.md, "Blockchain: a fair part": 200 draws of two texts). One draw says nothing of that, and any change of a text is another one: four are played.
+const DRAWS = ['', 'another draw', 'a third draw', 'a fourth draw'];
+test('the worst that can be done to a land at once, its inbox as the lands declare it: its participant\'s turn in every block, in none of four draws two blocks in a row without a tick, and what is said to it arrives', { timeout: 100000 }, async () => {
+  const ticks = [];
+  for (const draw of DRAWS) {
+    const { burnt, did, left, mail, own } = await worst(LAND_INBOX, draw);
+    ticks.push(did);
+    // the attack is what it says: every place of the inbox taken in every block, by lands alone
+    assert.ok(mail.slice(2).every((l) => l.length === LAND_INBOX.queue), 'messages: ' + mail.map((l) => l.length)); // the lands' first blows are heard in the third
+    assert.deepEqual(burnt, burnt.map(() => 0));
+    assert.deepEqual(own, own.map(() => 1), 'its participant\'s turn is in every block');
+    assert.ok(did.every((k, i) => k >= 1 || did[i + 1] !== 0), 'ticks: ' + did);
+    assert.ok(left < 12, 'the blows arrive');
+  }
+  assert.ok(ticks.flat().filter((k) => k === 0).length <= 2, 'blocks without a tick: ' + ticks.join(' | '));
 });
 
 // An inbox no land has: the chain keeps such messages out since row 9d2. Messages burnt before they are heard are in no count of the land's, so one turn may end out of fuel; the
@@ -145,7 +153,7 @@ test('the worst that can be done to a land at once, its inbox as the lands decla
 // what the land promises in each: never two turns lost in a row, and a whole tick in every three blocks (NOTES.md, "Blockchain: rivals at one node": over 240 draws).
 test('the worst that can be done to a land at once, its inbox open to all (`from` taken out): in none of four draws two blocks in a row without its participant\'s turn or three without a tick, and what is said to it arrives', { timeout: 100000 }, async () => {
   const seen = [], idle = (l, n) => l.some((_, i) => i + n <= l.length && l.slice(i, i + n).every((k) => k === 0)); // n blocks in a row with none
-  for (const draw of ['', 'another draw', 'a third draw', 'a fourth draw']) {
+  for (const draw of DRAWS) {
     const r = await worst(OPEN_INBOX, draw);
     seen.push(r);
     // every place taken, more than one in five by what burns all it brought

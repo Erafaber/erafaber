@@ -35,7 +35,12 @@ You get a list of problems with severities and evidence. You may edit any projec
      two calls under `timeout 590` (`measure-lands.mjs` takes about a minute: one call, both engines), never two measurements
      at the same time. A recorded head (`blockchain/test/*-record.mjs`) that a fix moves is a fault
      unless its script's header allows recording it again; then do the comparison it asks for and record once, after the last fix. A full measurement
-     that reaches that limit is a result to report, not to rerun.
+     that reaches that limit is a result to report, not to rerun;
+   - a random search of your own (states that pass a bound, a constant to choose): widen its generator
+     first, keep the seed and case of every state that fails or comes nearest the bound, and after each
+     edit, or for each candidate value, replay only those with a small fixed sample, the candidates in one
+     call. The wide search runs again once, on the text you chose, and again only after you fixed a new
+     failure it found: it is what proves the fix, but one per attempt costs more than the rest of the work.
    The final checks go in one Bash call: for `blockchain/` one after the other
    (`A > a.log 2>&1 && B > b.log 2>&1`, scenarios first, then test files, then measurements, since an
    edit that a scenario asks for makes the others stale: each fills the

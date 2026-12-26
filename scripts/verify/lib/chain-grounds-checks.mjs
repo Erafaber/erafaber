@@ -2,7 +2,7 @@
 //   groundsChecks(r, E, x, node, inputs)   r: the Report; E: the engine's name; x: the probe's answer; node: Node's answer to compare
 //                                          with (null in Node); inputs: lib/chain-grounds-input.mjs groundsInputs()
 import { stable } from './check.mjs';
-import { PARTS, TURN, TRUCE, WIDE, EXTRA, GOODS, TURNS, BESIEGED, VEIN, RIVALS, PAIRS, BUSHES, ALONE } from './chain-grounds-probe.mjs';
+import { PARTS, TURN, TRUCE, WIDE, EXTRA, GOODS, TURNS, BESIEGED, VEIN, RIVALS, PAIRS, BUSHES, ALONE, GROVE } from './chain-grounds-probe.mjs';
 
 const VERSION = 8, LANDS = 24, FAILED = 214, NOT_NAMED = 382;   // the reasons, as the contract gives them
 // blockchain/game/README.md, "The ground of nobody, and another's", "How late": each load at most 3 blocks later an ask, and 2 more
@@ -20,6 +20,9 @@ const COMPARED = { wilds: 5, crater: 6 };                       // loads of the 
 const NEAR = 1, BY_NAME = 0.05, OF_GROWTHS = 0.1;
 // what a settler alone at its node may cost more than before the delivery: measured here 0.5 % at home and 3.2 % abroad (blockchain/game/MEASURE.md, "Rivals", with its own Worlds)
 const MORE_FUEL = { abroad: 1.04, 'at home': 1.01 };
+// delivery chain-fair, `grove`: the visitor's part at least, by units a side: 0.4 is the bound of blockchain/CONTRACT.md's row 11c for 3, 6 and 12, and the part before it (0.29) for one; measured here
+// 0.473, 0.453, 0.480 and 0.298 (the game 0.482, 0.482, 0.469 and 0.316). How far from the game's; all items for the game's (measured 0.94 and more); turns cut short for each size (measured 3, 12 a side)
+const GROVE_PART = { 1: 0.29, 3: 0.45, 6: 0.43, 12: 0.45 }, GROVE_NEAR = 0.05, GROVE_ALL = 0.9, GROVE_SHORT = 8;
 const total = (bag) => Object.values(bag).reduce((a, n) => a + n, 0);
 
 export function groundsChecks(r, E, x, node, inputs) {
@@ -111,13 +114,15 @@ export function groundsChecks(r, E, x, node, inputs) {
   });
 
   part('goods', (all) => {
-    for (const { seed, fate, some, rivals } of GOODS.runs) {
-      const o = all[seed], held = some === null ? LANDS : some.length, T = `${E}: ${GOODS.blocks} blocks of ${held} lands that gather everywhere, raid and strike, messages refused, lost${fate.late ? ' and late' : ''} on purpose${rivals ? ', all of a neighbourhood at two nodes of a plot' : ''} (seed ${seed})`;
+    for (const { seed, fate, some, rivals, blocks = GOODS.blocks } of GOODS.runs) {
+      const o = all[seed], held = some === null ? LANDS : some.length, T = `${E}: ${blocks} blocks of ${held} lands that gather everywhere, raid and strike, messages refused, lost${fate.late ? ' and late' : ''} on purpose${rivals ? ', all of a neighbourhood at two nodes of a plot' : ''} (seed ${seed})`;
       if (rivals) r.ok(`${T}: 50 or more nodes, block by block, at which units of several lands had dug, 10 or more of them with one of the keeper's own`, o.seen.shared >= 50 && o.seen.own >= 10, o.seen);
       r.ok(`${T}: 30 or more refused, 30 or more lost${fate.late ? ', 50 or more late' : ''}, 40 or more applied, 50 or more turns not asked, 40 or more orders`, o.seen.refused >= 30 && o.seen.lost >= 30 && (fate.late === 0 || o.seen.late >= 50) && o.seen.applied >= 40 && o.seen.slept >= 50 && o.seen.orders >= 40, o.seen);
       r.ok(`${T}: ${some === null ? '50 or more grants, of land' : '15 or more grants, 10 or more of chain.wild'}; 5 or more nodes grew again; somebody died`, o.grants.granted >= (some === null ? 50 : 15) && (some === null || o.grants.abroad.nobody >= 10) && o.goods.grown >= 5 && o.goods.dead >= 1, [o.grants, o.goods.grown, o.goods.dead]);
-      goods(T, o, 2 * GOODS.blocks); grants(T, o);
+      r.atLeast(`${T}: units, block by block, with asks out at several nodes at once`, o.seen.several, 30);
+      goods(T, o, 2 * blocks); grants(T, o);
     }
+    r.atLeast(`${E}: the runs above together: units, block by block, with asks out at several keepers at once`, GOODS.runs.reduce((n, { seed }) => n + all[seed].seen.keepers, 0), 20);
   });
 
   part('turns', (o) => {
@@ -143,7 +148,7 @@ export function groundsChecks(r, E, x, node, inputs) {
   part('vein', ({ quiet, loud }) => {
     // two items for each settler: with fewer (two in all, before delivery chain-rivals) the lands, that see what the others dug, do not all ask
     const T = `${E}: the settlers of ${LANDS} lands ask for all that one vein of the crater holds at once`, waves = quiet.said.filter((n) => n > 0);
-    r.ok(`${T}: the message of every one of the ${LANDS} in one block, 2 times or more`, waves.length >= 2 && waves.every((n) => n === LANDS), quiet.said);
+    r.ok(`${T}: the message of every one of the ${LANDS} in one block, 3 times or more`, waves.length >= 3 && waves.every((n) => n === LANDS), quiet.said);
     r.equal(`${T}: messages heard in each block: all that were sent in the one before`, quiet.heard.slice(1), quiet.said.slice(0, -1));
     r.atMost(`${T}: blocks a message waits (a settler has its answer one later)`, longest(quiet) - 1, WILD_BLOCKS);
     r.equal(`${T}: gold had by all: the ${quiet.first} items of a vein a time, nothing more; settlers without an answer at the end`, [quiet.gold, quiet.open], [quiet.first * quiet.heard.filter((n) => n > 0).length, 0]);
@@ -197,10 +202,36 @@ export function groundsChecks(r, E, x, node, inputs) {
     r.equal(`${E}: bushes for ${BUSHES.blocks} blocks: turns of fewer than ${TURN} ticks; blocks at which one gave what nobody had, or grew before it was empty`, [o.late, o.bad], [0, []]);
   });
 
+  part('grove', ({ rows, before }) => {
+    const { matches } = inputs.grove, sizes = [...new Set(matches.map((q) => q.n))], share = ([k, v]) => Math.round((1000 * v) / (k + v)) / 1000, add = (l) => l.reduce((a, q) => [a[0] + q[0], a[1] + q[1]], [0, 0]);
+    r.equal(`${E}: a grove of full trees: units a side, matches of each`, sizes.map((n) => [n, rows.filter((q) => q.n === n).length]), Object.keys(GROVE_PART).map((n) => [Number(n), GROVE.places.length * GROVE.starts.length]));
+    for (const n of sizes) {
+      const of = rows.filter((q) => q.n === n), T = `${E}: a grove of full trees, ${n} ${n === 1 ? 'settler' : 'settlers'} of its keeper and of a visitor for ${GROVE.blocks} blocks, ${of.length} matches beside the real game`;
+      const game = add(matches.filter((q) => q.n === n).map((q) => q.game)), here = add(of.map((q) => q.had)), least = GROVE_PART[n];
+      r.atLeast(`${T}: the visitor's part of all (in the game ${share(game)}; here ${here.join(' and ')} items)`, share(here), least);
+      r.atMost(`${T}: how far that part is from the game's`, Math.round(1000 * Math.abs(share(here) - share(game))) / 1000, GROVE_NEAR);
+      r.atLeast(`${T}: items had by the two, for each of the game's`, Math.round((1000 * (here[0] + here[1])) / (game[0] + game[1])) / 1000, GROVE_ALL);
+      r.equal(`${T}: messages and orders that failed`, of.flatMap((q) => q.failed), []);
+      r.atMost(`${T}: turns of fewer than ${TURN} ticks, of ${of.length * 2 * (GROVE.quiet + GROVE.blocks)}`, of.reduce((a, q) => a + q.late, 0), GROVE_SHORT);
+      r.equal(`${T}: steps at which goods were made or lost, a unit had more than a load, or two claims at one node`, of.flatMap((q) => q.goods.bad), []);
+      r.equal(`${T}: steps counted; matches in which the wood that left the trees is not what the two had`, [of.reduce((a, q) => a + q.goods.steps, 0), of.filter((q) => q.goods.taken.wood !== q.had[0] + q.had[1]).length], [of.length * 2 * (GROVE.quiet + GROVE.blocks), 0]);
+      r.equal(`${T}: grants for no ask, twice for one, later than 20 blocks or of more than was dug`, of.flatMap((q) => q.grants.wrong), []);
+      if (n > 1) r.atLeast(`${T}: the visitor's units, block by block, on their way to another tree or at work there while an ask is out`, of.reduce((a, q) => a + q.onward, 0), 20);
+    }
+    // the check sees the fault it is there for: units that stand at the emptied tree until the keeper has answered, and turns that run out of fuel (26 % when it was mended)
+    r.atMost(`${E}: the same with ${before.n} a side and the programs of the commit before the delivery: the visitor's part, seen to be too small`, share(add(before.rows)), 0.35);
+  });
+
   part('alone', (o) => {
     for (const [say, fuel] of Object.entries(MORE_FUEL)) {
-      const { blocks, differ, keys, asks, fuel: [was, now] } = o[say], T = `${E}: ${LANDS} lands for ${blocks} blocks ${say}, ${say === 'abroad' ? 'each settler alone at its node' : 'as they live'}, with today's text and with that of the commit before the delivery`;
-      r.equal(`${T}: blocks after which a key of a land or of chain.wild is not the same (but what only today's text keeps)`, differ, []);
+      const { blocks, differ, keys, same, asks, brought, worse, sooner, fuel: [was, now] } = o[say], T = `${E}: ${LANDS} lands for ${blocks} blocks ${say}, ${say === 'abroad' ? 'each settler alone at its node' : 'as they live'}, with today's text and with that of the commit before the delivery`;
+      // since delivery chain-fair a unit goes on while its ask is out, where it stood until the answer came: from a land's first ask on its settlers' loads are compared, not its keys
+      r.equal(`${T}: blocks after which a key of a land${say === 'abroad' ? ' that has not asked yet, or of chain.wild before the first ask,' : ' or of chain.wild'} is not the same (but what only today's text keeps)`, differ, []);
+      r.atLeast(`${T}: keys compared, block by block`, same, say === 'abroad' ? 10000 : 60000);
+      if (say === 'abroad') {
+        r.equal(`${T}: loads brought home with the text before that today are others, come later or never`, worse, []);
+        r.ok(`${T}: 60 loads or more compared, no fewer today, and 60 or more come sooner, for nobody stands waiting any more`, brought[0] >= 60 && brought[1] >= brought[0] && sooner >= 60, [brought, sooner]);
+      }
       r.ok(`${T}: 1000 keys or more compared${say === 'abroad' ? ', 60 asks or more said' : ''}`, keys >= 1000 && blocks === (say === 'abroad' ? ALONE.wide : ALONE.busy) && (say !== 'abroad' || asks >= 60), [keys, asks]);
       r.atMost(`${T}: fuel of all turns, today's for one of before`, Math.round((10000 * now) / was) / 10000, fuel);
     }

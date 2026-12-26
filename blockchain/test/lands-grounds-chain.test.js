@@ -84,7 +84,7 @@ async function atOnce(strangers) {
     const { block } = await B.block(), m = block.messages || { refused: [], runs: [] }, runs = m.runs.filter((x) => x.to === WILD);
     assert.ok(runs.every((x) => x.ending === 0));
     refused += m.refused.filter((x) => x.to === WILD).length; theirs += block.orders.filter((o) => o.program === WILD).length;
-    said.push(B.plots.filter((p) => B.reader.own(p, 'units').some((u) => u.ask)).length);
+    said.push(B.plots.filter((p) => B.reader.own(p, 'units').some((u) => u.dug.some((d) => d[3] > 0))).length);
     out.push([runs.length, B.plots.map((p) => B.pairs(p)), JSON.parse(B.a.snapshotText()).pairs.filter(([k]) => k.startsWith(WILD + '/'))]);
   }
   assert.deepEqual(B.checks, []);

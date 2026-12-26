@@ -23,7 +23,58 @@ a unit of fuel. The numbers are of 2026-12-22, on today's programs (the game's s
   **With the market** (row 11b, 2026-12-25): a land that has nothing there pays under 1 % more; the dearest request costs its land 73,897 fuel and the keeper 8,978 to 21,027 of the 24,000 a message has.
 - **Not measured yet:** Firefox (no node of the World on the chain).
 
+## A fair part for the visitor and the raider (delivery chain-fair, 2026-12-25)
+
+Row 11c (README.md, "The work", "Rivals at one node", "Raids"). **A grove of full trees** (8 items each), 30 blocks, nine matches (three grounds, three starts): items of the keeper and a visitor, and the visitor's part (`lands-rivals-many.test.js`):
+
+| Units a side | The game | Before (cb770fe) | Today |
+|---|---|---|---|
+| 1 | 225, 104 (32 %) | 227, 92 (29 %) | 217, 92 (30 %) |
+| 3 | 253, 235 (48 %) | 323, 181 (36 %) | 257, 231 (47 %) |
+| 6 | 253, 235 (48 %) | 37 % | 267, 221 (45 %) |
+| 12 | 259, 229 (47 %) | 26 % | 262, 242 (48 %) |
+
+Turns cut short with 12 a side: 3 where 46 were. In a grove of trees of 4, 12 blocks, 3, 6 and 12 a side together: 60, 64 at the keeper's own, 59, 57 at another land's, 52, 48 at nobody's (before: 78, 44 at the keeper's own). Every other match of "Rivals at one node" below keeps its limit.
+
+**What it costs**, blocks of ten ticks, the same Worlds:
+
+| 24 lands | fuel of a turn, median / worst: before | today | all turns together |
+|---|---|---|---|
+| 12 settlers idle, needs full | 2,998 / 53,565 | 2,998 / 53,618 | +0.02 % |
+| 12 idle, needs low | 67,001 / 147,776 | 67,160 / 147,820 | |
+| 12 gathering at home | 101,361 / 241,345 | 100,730 / 242,522 | -1.3 % |
+| 3 gathering at home | 45,627 / 86,082 | 45,083 / 80,975 | -1.1 % |
+| the recorded war (`busy`) | 55,018 / 157,100 | 55,056 / 157,027 | +0.01 % |
+| 3 at work | 38,696 / 66,750 | 38,707 / 66,843 | +0.03 % |
+| 10 at work | 99,316 / 180,652 | 99,432 / 179,460 | |
+| 12 at work | 114,105 / 212,772 | 114,087 / 210,152 | -0.2 % |
+| 3 abroad | 60,894 / 214,998 | 59,831 / 195,274 | |
+| 3 abroad, two lands at a node | 63,293 / 247,315 | 58,923 / 260,603 | |
+| 12 abroad | 142,548 / 346,457 | 140,766 / 341,185 | |
+| 12 abroad, two lands at a node | 147,201 / 330,848 | 142,347 / 340,156 | |
+
+**Turns of fewer than ten ticks**, 12 abroad, of 1,080: alone at the node 13 (17 before), two lands at a node 52 (61 before). Units that walk on with their ask out, without the rule that makes them wait when the turn is dear: 51 and 107, some with no tick done. Tried for that rule: 155,000, 200,000 and 250,000 fuel, with 0 to 30,000 more for each unit that left before; kept 250,000 and 20,000.
+**An owner of 12 at its own nodes**: 132,634 a turn in the median alone, 142,912 beside 12 units of one land, 186,872 beside 264 of 22, with 8 turns of 27 short.
+**A message that asks** (at most 24,000): one unit's 19,626 at a land and 15,365 at `chain.wild`; four 22,242 and 17,522; for nodes emptied in the same block 22,372 and 17,611; **the dearest found, 23,512**: eight asks wait and four more come, all to empty nodes (`lands-grounds-budget.test.js`; 23,531 before). Longer names cost more: eight asks waiting take 23,566 with 61 nodes and names of 5 characters, 23,876 with 55 and 9, 23,944 with 52 and 11.
+
+**Raids** (`lands-market-bounds.test.js`, `lands-market-attacks.test.js`), of 24,000 fuel:
+
+| Four raiders at a seller with twenty offers | before | today |
+|---|---|---|
+| of every good | 22,113, 8 goods | 20,383, 12 goods |
+| of three goods | 16,448, all 40 | 18,044, all 40 |
+| of one good | 20,385, 13 goods | 19,412, 14 goods |
+| raids and requests in one message, 160 at random with full lists | 23,411 | 22,976; none fails |
+| raids at twenty offers of 1 to 99,999 of every good, requests of the seller waiting or not, one land raided or two, 288 cases | not measured so | 23,106; none fails |
+| nine gold behind nineteen offers of every other good: 1, 4, 8 raiders | none of it | all 9: 13,656, 20,946, 19,844; not opened yet 11,988, 19,315, 19,779 |
+
+The keeper's dearest run of each kind: an offer 10,801, an accept 21,741, one of an offer that is gone 9,342, a cancel 10,456, a decline 16,570.
+**Time** of the block of 24 lands, median / worst: 12 abroad with two lands at a node 49 / 86 ms in Node, 47 / 78 in Chromium; 12 at work 43 / 49 and 38 / 45. Fuel, ticks and bytes are the same in both in every turn, and so are both recorded heads.
+**The source**: `land.era` 65,024 characters (512 left), `world.era` 61,119 (4,417), `market.era` 28,248 (37,288); the others as below.
+
 ## The market (delivery chain-market, 2026-12-25)
+
+The figures of row 11b's text; what row 11c changed is above.
 
 Row 11b (README.md, "The market", "Blueprints"). **A land that has nothing at the keeper pays under 1 % for it.** The text of the commit before (4843430) and today's, in the same Worlds, blocks of ten ticks:
 
@@ -211,14 +262,14 @@ The first side is the one named first; at "a keeper's own" that is the keeper. `
 
 In that grove the game gives about as many to each. With **full trees** the keeper's lead is larger. Items of the keeper and a visitor in a grove of trees of 8, 30 blocks, nine matches (three grounds, three starts); in brackets the visitor's part:
 
-| Units a side | The game | Row 9e | Today |
+| Units a side | The game | Row 9e | Row 9e2 (row 11c: above) |
 |---|---|---|---|
 | 1 | 225, 104 (32 %) | 227, 90 (28 %) | 227, 92 (29 %) |
 | 3 | 253, 235 (48 %) | 394, 94 (19 %) | 323, 181 (36 %) |
 | 6 | 253, 235 (48 %) | 469, 19 (4 %) | 310, 184 (37 %) |
 | 12 | 259, 229 (47 %) | 480, 8 (2 %) | 380, 124 (25 %) |
 
-Two short remedies were tried on a copy, neither kept: a visitor's units walk on while their ask is out (306, 192 with 3 a side, 295, 193 with 6, but 408, 80 with 12), and the keeper's units stand one to three blocks at a tree they emptied beside a rival (367, 137 at best with 12, nothing with 6).
+Row 11c mended it ("A fair part", above). In row 9e2 two short remedies were tried on a copy, neither kept: a visitor's units walk on while their ask is out (306, 192 with 3 a side, 295, 193 with 6, but 408, 80 with 12), and the keeper's units stand one to three blocks at a tree they emptied beside a rival (367, 137 at best with 12, nothing with 6).
 
 | A bush that grows again, 900 blocks, one unit each | The game | Row 9e | Today |
 |---|---|---|---|
@@ -265,7 +316,7 @@ Measured again after the delivery's fixes (turns to ask in rounds of 1 to 12 blo
 | the dearest the tests find, 61 nodes and everything owed there may be: one, four (`lands-grounds-budget.test.js`) | 19,438, 22,670 | 15,722, 18,493 |
 | the same with eight asks of other lands waiting there already: any message | 23,919 | none wait there |
 
-**A turn attacked by all at once** (`lands-war.test.js`), with 24 draws of the inboxes' places (each another comment at the end of `world.era`): with the inbox lands have, the owner's turn is in every block of all 24, and every block has a whole tick in 23 (in 11 with row 9d4's text); 76 ticks of 160 at the least. With `from` taken out of it, which no land has, the owner's turn is missing in one or two blocks of 16 in 11 of the 24 (12 with row 9d4's text), never in two in a row; 59 ticks at the least.
+**A turn attacked by all at once** (`lands-war.test.js`), with 24 draws of the inboxes' places (each another comment at the end of `world.era`): with the inbox lands have, the owner's turn is in every block of all 24, and every block has a whole tick in 23 (in 11 with row 9d4's text); 76 ticks of 160 at the least. With `from` taken out of it, which no land has, the owner's turn is missing in one or two blocks of 16 in 11 of the 24 (12 with row 9d4's text), never in two in a row; 59 ticks at the least. Row 11c, 200 draws of twelve blocks: a block without a whole tick in 11 of them (8 with row 11b's text), never two in a row; over 80 draws of 16 blocks 56 ticks of 160 at the least with either.
 
 ## Lands at war (delivery chain-fights, 2026-12-23)
 

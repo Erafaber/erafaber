@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { canon } from '../src/canon.js';
 import { LAND, MARKET, MARKET_INBOX, PLANS, plansParts } from '../game/lands.js';
 import { withFault } from './lands-war.js';
-import { Trading, goodsOf, held, kindOf, stand, total } from './lands-market.js';
+import { GOODS, Trading, each, goodsOf, held, kindOf, stand, total } from './lands-market.js';
 
 const J = JSON.stringify, ok = (r) => { assert.equal(r.ending, 0, r.text); return r.result; };
 /** n lands with these goods each, in the order of their names: messages of one block are applied in it. */
@@ -91,6 +91,82 @@ test('goods are not saved from a raider by offering them, by calling them back o
   };
   assert.deepEqual(played(true, false), [10, 10, 10, 10]); assert.deepEqual(played(true, true), [10, 10, 10, 10]);
   assert.deepEqual(played(false, true), [0, 10, 10, 10], 'only the first raid ever on a land that offers for the first time as it arrives goes home empty');
+});
+
+/** Two raiders of a block, a unit with room for ten each, at the stockpile of S, which has 40 wood and 14 gold and nothing in its stock. order: the places of S and of the raiders by name; what S does
+ * in the block they arrive. cheap: into how many offers the wood goes. -> what the raiders have, in all. */
+const HIDES = {
+  'offers it then, the first time or again': (g, S) => ok(g.trade(S, { type: 'offer', give: { gold: 14 }, want: { bow: 9 } })),
+  // (two orders are what a land's fuel allows in a block)
+  'offers it then, behind a dear request': (g, S) => { for (const give of [{ wood: 2 }, { gold: 14 }]) ok(g.trade(S, { type: 'offer', give, want: each(9) })); },
+  'has it open and calls back the wood': (g, S, open) => { for (const id of open.wood.slice(0, 2)) ok(g.trade(S, { type: 'cancel', offer: id })); },
+  'has it open and calls it back': (g, S, open) => ok(g.trade(S, { type: 'cancel', offer: open.gold })),
+};
+function hidden(way, [s, a, b], { texts, cheap = 1 } = {}) {
+  const { T, g, plots } = lands(3, {}, { texts }), S = plots[s], R = [plots[a], plots[b]], then = way.startsWith('offers'); g.put(S, 'stock', { goods: { gold: 14, wood: 42 }, room: 5000 }); g.block(); const all = counted(g);
+  const offer = (give) => { let r; while ((r = g.trade(S, { type: 'offer', give, want: { bow: 1 } })).ending) step(T); return r.result.offer; };
+  const open = { wood: Array.from({ length: cheap }, (_, i) => offer({ wood: Math.floor(40 / cheap) + (i < 40 % cheap ? 1 : 0) })) }; if (!then) open.gold = offer({ gold: 14 });
+  // two pieces of wood for the offers of the block itself, or out of the way
+  T.settle([S]); const room = 5000; g.put(S, 'stock', { goods: then ? { gold: 14, wood: 2 } : {}, room: room - g.offers({ of: S }).reduce((n, o) => n + total(o.give), 0) }); g.block(); const now = counted(g); assert.ok(all);
+  for (const p of R) stand(g, p, S, unitsOf(g, p).slice(0, 1)); g.block(); HIDES[way](g, S, open); T.turns(R); if (then) { const st = g.own(S, 'stock'); assert.ok(!st.goods.gold); }
+  for (let i = 0; i < 4; i++) { step(T); now(); }
+  const spoil = {}; for (const p of R) for (const u of g.own(p, 'units')) for (const [k, n] of Object.entries(u.carry)) spoil[k] = (spoil[k] || 0) + n;
+  // what nobody took is the seller's again, in its stock or open, and room is free for all that is gone
+  const st = g.own(S, 'stock'), mine = g.offers({ of: S }).reduce((n, o) => n + total(o.give), 0); assert.equal(st.room, room - mine, 'its room'); return spoil;
+}
+const ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+test('the raiders of a block have the most valuable goods the seller has, whatever it offers or calls back in that block while cheap ones are open, and whoever\'s message comes first', { timeout: 60000 }, (t) => {
+  const seen = {};
+  for (const way of Object.keys(HIDES)) for (const cheap of [1, 4]) for (const order of ORDERS) { const s = hidden(way, order, { cheap }); seen[`${way}, ${cheap}`] = [...(seen[`${way}, ${cheap}`] || []), J(s)]; }
+  t.diagnostic(J(seen));
+  for (const [k, l] of Object.entries(seen)) for (const s of l) assert.equal(s, J({ gold: 14, wood: 6 }), k);
+  // the fault that was: what waits is not counted. The seller keeps its gold when its message comes last
+  const blind = withFault("a[0] > s.took and a[1] != \"cancel\" {", "a[0] < 0 {", 'market'), got = ORDERS.map((o) => hidden(Object.keys(HIDES)[0], o, { texts: blind }).gold || 0); assert.ok(got.some((n) => n < 14), J(got));
+  // and goods taken from a request that is then opened as if nothing had been taken
+  assert.throws(() => hidden(Object.keys(HIDES)[0], [2, 0, 1], { texts: withFault('if len(had) == 0 { return false; }', 'if len(had) < 999 { return false; }', 'market') }));
+});
+
+test('goods paid to an ally whose offer goes in that very block are no safer: raiders whose message comes between take the payment, the accept is none and the rest is back', () => {
+  const paid = ([ally, raider, seller], texts) => {
+    const { T, g, plots } = lands(3, {}, { texts }), C = plots[ally], R = plots[raider], S = plots[seller]; g.put(S, 'stock', { goods: { gold: 14, wood: 40 }, room: 5000 }); g.put(C, 'stock', { goods: { wood: 1 }, room: 5000 }); g.block(); const all = counted(g);
+    ok(g.trade(S, { type: 'offer', give: { wood: 40 }, want: { bow: 1 } })); const { offer } = ok(g.trade(C, { type: 'offer', give: { wood: 1 }, want: { gold: 14 } })); T.settle([S, C]);
+    stand(g, R, S, unitsOf(g, R).slice(0, 1)); g.block(); ok(g.trade(S, { type: 'accept', offer })); ok(g.trade(C, { type: 'cancel', offer })); T.turns([R]); for (let i = 0; i < 4; i++) { step(T); all(); }
+    assert.deepEqual(g.own(R, 'units').map((u) => u.carry).filter((c) => Object.keys(c).length), [{ gold: 10 }]); assert.deepEqual([has(g, S), g.own(S, 'stock').room, has(g, C)], [{ gold: 4 }, 4960, { wood: 1 }]);
+    assert.match(said(g, S, offer), /^taken by raiders/);
+  };
+  for (const names of [[0, 1, 2], [1, 0, 2]]) paid(names);
+  const offers = withFault('a[1] != "cancel" { let bag', 'a[1] == "offer" { let bag', 'market'); assert.throws(() => { for (const names of [[0, 1, 2], [1, 0, 2]]) paid(names, offers); });
+});
+
+test('nineteen open offers, each of every good but the dearest, hide no gold behind them: raiders with room for ten, forty or eighty have all of it, in the fuel of one message', { timeout: 60000 }, (t) => {
+  const seen = {}, run = (units, last, texts) => {
+    const { T, g, plots } = lands(3, {}, { texts }), [A, S] = plots, mat = g.num.mat, low = GOODS.filter((k) => mat[k][0] < mat.gold[0]), room = 9e9; g.put(S, 'stock', { goods: each(1000), room }); g.block();
+    const offers = [...Array.from({ length: 19 }, () => Object.fromEntries(low.map((k) => [k, 1]))), { gold: 9 }], wait = last ? 1 : 0;
+    for (let i = 0; i < 20 - wait;) if (g.trade(S, { type: 'offer', give: offers[i], want: each(9) }).ending === 0) i++; else step(T);
+    T.settle([S]); g.put(S, 'stock', { goods: last ? { gold: 9 } : {}, room }); g.block(); g.block(); const all = counted(g);
+    // the raiders' message comes first in its block, and the last offer may wait there to be opened
+    if (last) ok(g.trade(S, { type: 'offer', give: { gold: 9 }, want: each(9) })); g.waiting = []; g.block();
+    const r = g.call(MARKET, 'wake', null, null, MARKET_INBOX.fuel, { block: g.height, carry: [], from: g.name(A), fuel: MARKET_INBOX.fuel, number: 1, payer: g.owners.get(A), value: canon(Array.from({ length: units }, (_, i) => [3, g.name(S) + '/', 'u9' + i, 10, 1, g.height, S])) });
+    assert.equal(r.ending, 0, r.text); g.block(); all(); return [(g.read(`${MARKET}/owed/${A}`) || []).reduce((n, o) => n + (o[2].gold || 0), 0), r.fuel];
+  };
+  for (const units of [1, 4, 8]) for (const last of [false, true]) { const [gold, fuel] = seen[`${units}, ${last ? 'not opened yet' : 'open'}`] = run(units, last); assert.equal(gold, 9, J(seen)); assert.ok(fuel <= MARKET_INBOX.fuel); }
+  t.diagnostic(J(seen));
+  // the faults: every offer is read, and what is dearest is not looked for first
+  assert.equal(run(1, false, withFault('or e[2] / w[1] % 2 == 1 and', 'or', 'market'))[0], 0); assert.equal(run(4, false, withFault('if w[2] == high - n9 and', 'if', 'market'))[0], 0);
+});
+
+test('every worth hides no lower one than itself: with a piece of gold on offer or without, coal behind older offers of cheaper goods is the raiders\' before any of these', { timeout: 60000 }, (t) => {
+  const seen = {}, run = (cheap, piece, texts) => {
+    const { T, g, plots } = lands(3, {}, { texts }), [A, S] = plots, room = 9e9, offers = [...Array.from({ length: cheap }, () => ({ brick: 1, glass: 1, plank: 1 })), ...(piece ? [{ gold: 1 }] : []), { coal: 9 }]; g.put(S, 'stock', { goods: each(1000), room }); g.block();
+    for (let i = 0; i < offers.length;) if (g.trade(S, { type: 'offer', give: offers[i], want: each(9) }).ending === 0) i++; else step(T);
+    T.settle([S]); g.put(S, 'stock', { goods: {}, room }); g.block(); g.block(); const all = counted(g);
+    stand(g, A, S, unitsOf(g, A).slice(0, 4)); for (let i = 0; i < 5; i++) { step(T); all(); }
+    const got = {}; for (const u of g.own(A, 'units')) for (const [k, n] of Object.entries(u.carry)) got[k] = (got[k] || 0) + n; return got;
+  };
+  for (const cheap of [10, 14, 18]) for (const piece of [false, true]) { const got = seen[`${cheap}, ${piece}`] = run(cheap, piece); assert.deepEqual([got.coal, got.gold || 0], [9, piece ? 1 : 0], J(seen)); assert.ok(total(got) >= 20, J(seen)); }
+  t.diagnostic(J(seen));
+  // the fault that was: the highest worth first, then all others as old as they are
+  assert.equal(run(18, true, withFault('if w[2] == high - n9 and', 'if (n9 > 0 or w[2] == high) and', 'market')).coal, undefined);
 });
 
 test('a wash of twenty offers a land in the block of a raid, and offers opened and called back every block, hold up no raid and no trade of others', () => {

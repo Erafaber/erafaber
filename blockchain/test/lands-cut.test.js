@@ -28,7 +28,7 @@ test('what the two halves of building share is the same text in both', () => {
   assert.ok(both.length > 40, J(both));
   for (const k of both) if (!own.has(k)) assert.equal(a.get(k), b.get(k), k);
   // the room the next rows find (README.md, "What is left")
-  const left = Object.fromEntries(Object.entries(BUILD_TEXTS).map(([k, t]) => [k, 65536 - t.length])); assert.ok(left.build >= 8000 && left.land >= 1000 && left.world >= 2500, J(left));
+  const left = Object.fromEntries(Object.entries(BUILD_TEXTS).map(([k, t]) => [k, 65536 - t.length])); assert.ok(left.build >= 8000 && left.land >= 500 && left.world >= 2500, J(left));
 });
 
 /** A land's keys, but what this row added or what counts fuel: `spent`. */

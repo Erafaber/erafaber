@@ -17,11 +17,11 @@ const J = JSON.stringify;
 const may = (asks, T) => (asks === 0 ? T - 1 : 3 * T * asks + 2 * T);
 /** Loads that differ, by unit; early: who comes home before the game's, in ticks at most; dead: who dies at another time, in ticks at most; goods: a land's stock against the game's. */
 const WANT = {
-  // its way to the vein is two ticks shorter here than in the game (another path of the same cells), and the wait for the answer to its one item takes back one of them
-  last: () => ({ early: { u578: 1 } }),
-  // the armed settler goes for the next gatherer it sees on its ground when the first is dead. At ten ticks a block the second still waits there for its answer,
-  // and dies with the load the game's brings home; at one it dies as in the game, on its way back
-  struck: (T) => ({ dead: T === 1 ? { u659: 2, u660: 4 } : { u659: 11, u660: 109 }, loads: T === 1 ? {} : { u660: [['wood', 10, 0]] } }),
+  // its ways are up to three ticks shorter here than in the game (other steps over the same cells), and the one wait for an answer, at the stockpile or for the last tree, takes back one of them
+  abroad: () => ({ early: { u659: 2 } }),
+  last: () => ({ early: { u524: 1, u578: 3 } }),
+  // the armed settler goes for the next gatherer it sees on its ground when the first is dead: the second dies as in the game, on its way back for more
+  struck: (T) => ({ dead: T === 1 ? { u659: 2, u660: 4 } : { u659: 11, u660: 109 }, early: { u660: 1 } }),
   // what it dug and had not asked for when the truce came is refused and stays in the tree; the game's has it in its hands and brings it home
   truce: (T) => ({ loads: { u659: [['wood', T === 1 ? 5 : 6, 0]] } }),
 };
@@ -59,7 +59,7 @@ for (const T of [1, 10]) for (const name of GROUND_SITUATIONS) test(`${name} at 
   if (name === 'struck') {
     // the load of the first lies where it died, what the death drop leaves of it; what was dug and not asked for is in no heap
     const heaps = r.g.loot().map((l) => l.i);
-    assert.deepEqual(heaps, T === 1 ? [{ wood: 8 }] : [{ wood: 8 }, { wood: 10 }]);
+    assert.deepEqual(heaps, [{ wood: 8 }]);
   }
   if (name === 'truce') assert.deepEqual(r.nodes.map((n) => n[2]), [8], 'the tree in truce has all it had');
   if (name === 'bush') assert.ok(asked >= 2, 'it came back to the bush that grew again');
@@ -121,6 +121,6 @@ test('two equal lands at a full node have half each, as in the game: each asks o
     assert.deepEqual(asks.map(([u]) => u).sort(), [...units].sort(), 'each asked once');
     assert.deepEqual([asks[0][1], asks[0][2]], [asks[1][1], asks[1][2]], 'for as much, in the same block');
     assert.deepEqual([...got, g.kept(keeper)[id].amount], [5, 5, 0], `${kind}, lands ${pair}`);
-    for (const [i, p] of pair.entries()) { const u = g.own(p, 'units').find((v) => v.id === units[i]); assert.deepEqual([u.ask, u.dug.length > 0 && u.dug[1] === id], [false, false], 'and waits for nothing more of it'); }
+    for (const [i, p] of pair.entries()) { const u = g.own(p, 'units').find((v) => v.id === units[i]); assert.deepEqual([u.ask, u.dug.some((d) => d[1] === id)], [false, false], 'and waits for nothing more of it'); }
   }
 });

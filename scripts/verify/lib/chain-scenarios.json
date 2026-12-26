@@ -7,9 +7,9 @@
   "chain-inbox": { "timeoutS": 120, "expectedS": 19 },
   "chain-lands": { "timeoutS": 120, "expectedS": 20 },
   "chain-fights": { "timeoutS": 180, "expectedS": 29 },
-  "chain-grounds": { "timeoutS": 180, "expectedS": 32 },
+  "chain-grounds": { "timeoutS": 180, "expectedS": 55 },
   "chain-building": { "timeoutS": 180, "expectedS": 16 },
-  "chain-market": { "timeoutS": 180, "expectedS": 12 },
+  "chain-market": { "timeoutS": 180, "expectedS": 28 },
   "chain-game": { "timeoutS": 240, "expectedS": 64 },
   "chain-agent": { "timeoutS": 120, "expectedS": 12 }
 }

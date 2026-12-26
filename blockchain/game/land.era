@@ -24,7 +24,6 @@ fn isqrt(n) {
 fn d2(ax, az, bx, bz) { return (ax - bx) * (ax - bx) + (az - bz) * (az - bz); }
 fn least(a, b) { if fcmp(a, b) <= 0 { return a; } return b; }
 
-// --the most each piece may use
 fn pathFuel() { return 115000; }
 fn searchCost() { return pathFuel() + 40000; }
 fn unitCost(s) { return 5000 + max(s.nodes * 160 + s.stations * 50, s.stations * 230 + s.water * 130 + s.units * 100); }
@@ -60,7 +59,7 @@ fn base(me, num, land) {
   let W = num.world;
   let w = {me: me, num: num, land: land, t: 0, units: [], byId: {}, queue: [], next: 0, credit: 0, ordered: false, did: false,
     cell: num.nav.cell, eyes: {}, lines: {}, side: (W.plot + 2 * W.wild) / num.nav.cell, wide: W.plot + 2 * W.wild, here: land.number, ox: land.number % W.grid * W.step, oz: land.number / W.grid * W.step, pow: num.pow,
-    working: {}, them: {}, foes: [], heaps: [], dead: [], hits: [], left: 1000000, wrote: {}, mail: {}, sent: 0, due: [], met: true, pile: "loot", news: [], gone: {}, claims: {}, b: {asked: false, keys: {}, fallen: false, falling: false, grow: 0, hit: 0, lost: 0, truce: false}, known: {}, shared: {}, fresh: {}, at: {}, late: [], track: {}, knots: 0, owes: []};
+    working: {}, them: {}, foes: [], heaps: [], dead: [], hits: [], left: 1000000, wrote: {}, mail: {}, sent: 0, due: [], met: true, pile: "loot", news: [], gone: {}, claims: {}, b: {asked: false, held: 0, like: {}, off: 0, keys: {}, fallen: false, falling: false, grow: 0, hit: 0, lost: 0, truce: false}, known: {}, shared: {}, fresh: {}, at: {}, late: [], track: {}, knots: 0, owes: []};
   w.own = them(w, w.here); return w;
 }
 fn thing(w, name) { if not has(w, name) { w[name] = read(part(w, name)); } return w[name]; }
@@ -86,31 +85,31 @@ fn setStock(w, goods) { w.stock.goods = goods; w.wrote.stock = true; }
 fn nodesOf(w, T) {
   if T.mine { return thing(w, "nodes"); }
   if not has(T, "nodes") {
-    let all = theirs(T, "nodes"); let taken = theirs(T, "taken"); if len(taken) > 0 { renew(all, taken); }
-    for v in w.units { if len(v.dug) > 0 { if v.dug[0] == T.plot { let n = node(w, T, v.dug[1]); if has(n, "kind") { n.amount = max(0, n.amount - v.dug[2]); } } } } }
+    renew(theirs(T, "nodes"), theirs(T, "taken"));
+    for v in w.units { for d in v.dug { if d[0] == T.plot { let n = node(w, T, d[1]); if has(n, "kind") { n.amount = max(0, n.amount - d[2]); } } } } }
   return theirs(T, "nodes");
 }
-fn renew(all, left) { for id, l in left { if has(all, id) { let n = all[id]; n.amount = l[0]; n.regrow = 0; n.by = 0; if len(l) > 1 { n.regrow = l[1]; n.by = l[2]; } } } }
+fn renew(all, left) { if len(left) > 0 { for id, l in left { if has(all, id) { let n = all[id]; n.amount = l[0]; n.regrow = 0; n.by = 0; if len(l) > 1 { n.regrow = l[1]; n.by = l[2]; } } } } }
 fn ripe(w, T, n) { return n.amount == 0 and n.regrow > 0 and (T.mine and w.t >= n.regrow or height() >= get(n, "by", 1099511627776)); }
 fn node(w, T, id) {
   let all = nodesOf(w, T); if len(all) == 0 or not has(all, id) { return {}; }
   let n = all[id]; if ripe(w, T, n) { n.amount = n.max; n.regrow = 0; if has(n, "by") { n.by = 0; } if T.mine { w.wrote.nodes = true; } }
   return n;
 }
+fn alike(w, s) {
+  let n = s.n; let r = w.num.repl; let out = []; let all = [s.T.plot]; w.dear = not (s.T.mine and n.own);
+  if not n.own { all = world("wildOf", {at: [s.x, s.z], keeper: s.T.plot, plot: w.here, r: r}); }
+  for p in all {
+    let T = them(w, p); for id, e in nodesOf(w, T) { if e.kind == n.kind and e.own == n.own and id != s.id and (T.mine or e.amount > 0 or ripe(w, T, e)) {
+      let x = e.x + T.dx; let z = e.z + T.dz; if d2(x, z, s.x, s.z) <= r * r { push(out, [e, id, T, x, z]); } } } }
+  return out;
+}
 fn nextNode(w, u, s) {
-  let n = s.n; let r = w.num.repl; let all = [];
-  if s.T.mine or not n.own { for k, e in thing(w, "nodes") { if e.kind == n.kind and e.own == n.own and (e.amount > get(w.claims, k, 0) or ripe(w, w.own, e)) { push(all, [k, e.x, e.z, e.n]); } } }
-  if not (s.T.mine and n.own) {
-    if not has(s, "like") {
-      let dug = {}; for v in w.units { if len(v.dug) > 0 { dug[v.dug[1]] = get(dug, v.dug[1], 0) + v.dug[2]; } } w.dear = true;
-      s.like = world("like", {claims: w.claims, dug: dug, from: [s.x, s.z], keeper: s.T.plot, kind: n.kind, own: n.own, plot: w.here}); }
-    for o in s.like { push(all, o); } }
-  let best = []; let bestD = 0;
-  for a in all {
-    if a[0] != s.id and d2(a[1], a[2], s.x, s.z) <= r * r {
-      let d = d2(a[1], a[2], u.x, u.z); if len(best) == 0 or d < bestD or (d == bestD and a[3] < best[3]) { best = a; bestD = d; } } }
-  if len(best) == 0 { return {}; }
-  let o = {node: best[0], type: "gather"}; if len(best) > 4 { o.plot = best[4]; }
+  if not has(w.b.like, s.id) { w.b.like[s.id] = alike(w, s); }
+  let o = {}; let first = [0, 0];
+  for a in w.b.like[s.id] {
+    let id = a[1]; let e = get(w.known, id, a[0]); let left = e.amount; if not has(w.known, id) { left = left - get(w.claims, id, 0); }
+    if left > 0 or ripe(w, a[2], e) { let d = d2(a[3], a[4], u.x, u.z); if len(o) == 0 or d < first[0] or d == first[0] and e.n < first[1] { first = [d, e.n]; o = {node: id, type: "gather"}; if not a[2].mine { o.plot = a[2].plot; } } } }
   return o;
 }
 
@@ -128,7 +127,7 @@ fn partBox(p) { return {c: p[5], hx: p[3], hz: p[4], s: p[6], x: p[1], z: p[2]};
 fn them(w, p) {
   let k = join([p], ""); if has(w.them, k) { return w.them[k]; }
   let W = w.num.world;
-  let T = {at: "", by: {}, dx: p % W.grid * W.step - w.ox, dz: p / W.grid * W.step - w.oz, grid: "", keep: "", list: [], mine: p == w.here, parts: {}, plot: p, read: false,
+  let T = {at: "", by: {}, dx: p % W.grid * W.step - w.ox, dz: p / W.grid * W.step - w.oz, ends: {}, grid: "", keep: "", list: [], mine: p == w.here, parts: {}, plot: p, read: false,
     rowRead: list(w.side, false), rows: list(w.side, 0), solids: {}, squares: {}, truce: false};
   let at = w.me;
   if not T.mine {
@@ -168,12 +167,12 @@ fn solidAt(w, x, z, but) {
   let square = join([cz * side + cx], "");
   if not has(T.squares, square) {
     let row = join([cz], ""); if not has(T.solids, row) { if fuel() < w.left + 5000 { return false; } T.solids[row] = held(T, "solid", cz, []); }
-    if fuel() < w.left + 27 * len(T.solids[row]) { return false; } let found = []; let all = side * side; let end = side * cx + side; for e in T.solids[row] { if e % all < end { if e % side >= cx { push(found, e / all); } } } T.squares[square] = found; }
+    if fuel() < w.left + 27 * len(T.solids[row]) { return false; } let found = []; let all = side * side; let end = side * cx + side; for e in T.solids[row] { if e % all < end and e % side >= cx { push(found, e / all); } } T.squares[square] = found; }
   if len(T.squares[square]) > 2 { let C = w.cell; let g = w.num.nav.inflate; if cellAt(w, T, lx / C, lz / C) == 0 and d2(lx % C, lz % C, C / 2, C / 2) < g * g { return false; } }
   for i in T.squares[square] {
     if i != but[1] or p != but[0] {
       if fuel() < w.left { return false; } let a = five(T, i)[i % 5]; let r = a[3] + a[4] + 1;
-      if a[7] > 0 and abs(lx - a[1]) <= r and abs(lz - a[2]) <= r { if inBox(lx, lz, partBox(a)) { w.struck = [p, i]; return true; } } } }
+      if a[7] > 0 and abs(lx - a[1]) <= r and abs(lz - a[2]) <= r and inBox(lx, lz, partBox(a)) { w.struck = [p, i]; return true; } } }
   return false;
 }
 
@@ -194,12 +193,13 @@ fn blocked(w, x, z) {
 fn free(w, T, x, z, rings) {
   let C = w.cell; let mx = x / C; let mz = z / C; let out = [x, z]; let best = -1;
   if not shut(w, T, mx, mz) { return out; }
+  let k = join([x, z, rings], " "); let had = w.credit; if has(T.ends, k) { w.credit = had - T.ends[k][1]; return T.ends[k][0]; }
   for r in range(1, rings + 1) {
     if best >= 0 and (r - 1) * C * ((r - 1) * C) > best { break; } w.credit = w.credit - 16 * r; for cz in range(max(mz - r, 0), min(mz + r, w.side - 1) + 1) {
       let step = 2 * r; if cz == mz - r or cz == mz + r { step = 1; } let cx = mx - r; while cx <= mx + r {
         let v = cellAt(w, T, cx, cz); if v == 0 or v == 2 and T.mine { let d = d2(cx * C + C / 2, cz * C + C / 2, x, z); if best < 0 or d < best { best = d; out = [cx * C + C / 2, cz * C + C / 2]; } }
         cx = cx + step; } } }
-  return out;
+  T.ends[k] = [out, had - w.credit]; return out;
 }
 
 fn askPath(w, u, x, z) { u.goal = [x, z]; u.again = w.t + w.num.repath; if u.asked == 0 { u.asked = w.t * 1048576 + u.n; push(w.queue, u); } }
@@ -268,24 +268,29 @@ fn deliver(w, u) {
 fn haul(w, u) {
   let at = w.land.stockpile; let reach = w.num.near.reach;
   if d2(u.x, u.z, at[0], at[1]) <= reach * reach {
-    u.path = []; if len(u.carry) > 0 { deliver(w, u); } if len(u.carry) == 0 { return true; } u.state = "full"; return false; }
+    u.path = []; deliver(w, u); if len(u.dug) > 0 { u.state = "waiting"; return false; } if len(u.carry) == 0 { return true; } u.state = "full"; return false; }
   let on = "walking"; if len(u.carry) > 0 { on = "hauling"; }
   going(u, walk(w, u, at[0], at[1], w.num.near.deliver), on); return false;
 }
-fn giveUp(u) { if len(u.carry) + len(u.dug) > 0 { setOrder(u, {type: "home"}); u.state = "idle"; } else { idle(u); } }
+fn giveUp(u) { idle(u); if len(u.carry) + len(u.dug) > 0 { u.order.type = "home"; } }
 fn turnHome(u) { u.loaded = true; stand(u); }
+// what u dug last, if not asked for
+fn dig(u) { for d in u.dug { if d[3] == 0 { return d; } } return []; }
+fn lose(u, id) { let l = []; for d in u.dug { if d[1] != id { push(l, d); } } u.dug = l; }
+fn askFor(w, u, d) { d[3] = height(); tell(w, d[0], [7, d[1], u.id, d[2], 1, d[3], d[0]]); }
+fn beside(w, most, nodes) { return world("beside", {most: most, nodes: nodes, plot: w.here, world: w.num.world}); }
 fn asks(w) {
-  let met = w.at; if len(met) > 0 and room(w, 80000 + sendCost()) { met = world("beside", {most: 60000, nodes: met, plot: w.here, world: w.num.world}); }
+  let met = w.at; if len(met) > 0 and room(w, 80000 + sendCost()) { met = beside(w, 60000, met); }
   for u in w.late {
-    let d = u.dug; if has(w.fresh, u.id) and (has(met, d[1]) or not has(w.at, d[1])) { u.ask = false; u.dug = [d[0], d[1], d[2]]; } else { tell(w, d[0], [7, d[1], u.id, d[2], 1, d[3], d[0]]); } }
+    u.ask = false; let d = dig(u); if not has(met, d[1]) and has(w.at, d[1]) { askFor(w, u, d); } }
 }
 fn spot(w, u) {
   let id = u.order.node; let T = them(w, get(u.order, "plot", w.here));
   let n = get(w.known, id, {});
   if len(n) == 0 {
     n = node(w, T, id); if T.mine and len(w.foes) > 0 and has(n, "kind") {
-      let near = false; for f in w.foes { if d2(f.x, f.z, n.x, n.z) <= 900000000 { near = true; } }
-      if near and not w.b.asked and room(w, 70000) { w.b.asked = true; near = has(world("beside", {most: 20000, nodes: one(id, [id, w.here, n.x, n.z]), plot: w.here, world: w.num.world}), id); }
+      let near = false; for f in w.foes { near = near or d2(f.x, f.z, n.x, n.z) <= 900000000; }
+      if near and not w.b.asked and room(w, 70000) { w.b.asked = true; near = has(beside(w, 20000, one(id, [id, w.here, n.x, n.z])), id); }
       if near { w.shared[id] = {}; let c = {}; for k, v in n { c[k] = v; } n = c; }
       w.known[id] = n; } }
   if not has(n, "kind") or (T.truce and n.own) { return {id: id, n: {}}; }
@@ -293,16 +298,13 @@ fn spot(w, u) {
 }
 fn gain(w, u, n, got) {
   let K = w.num.nt[n.kind];
-  if n.amount == 0 { n.regrow = w.t + K.rg; n.by = height() + (K.rg + w.num.ticks - 1) / w.num.ticks + 1; }
-  if n.amount == 0 and has(n, "sown") { w.b.grow = w.t; }
+  if n.amount == 0 { n.regrow = w.t + K.rg; n.by = height() + (K.rg + w.num.ticks - 1) / w.num.ticks + 1; if has(n, "sown") { w.b.grow = w.t; } }
   u.carry = add(u.carry, one(K.g, got), 1); w.wrote.nodes = true;
 }
 fn claimed(w, u) {
-  let d = u.dug; d[2] = d[2] - get(get(w.shared, d[1], {}), u.id, 0);
-  if d[0] == w.here {
-    let n = node(w, w.own, d[1]); let got = min(get(n, "amount", 0), d[2]); if got > 0 { n.amount = n.amount - got; gain(w, u, n, got); }
-  }
-  if d[2] <= 0 or d[0] == w.here { u.dug = []; }
+  let d = dig(u); if len(d) == 0 { return; } let own = d[0] == w.here; d[2] = d[2] - get(get(w.shared, d[1], {}), u.id, 0);
+  if own { let n = node(w, w.own, d[1]); let got = min(get(n, "amount", 0), d[2]); if got > 0 { n.amount = n.amount - got; gain(w, u, n, got); } }
+  if own or d[2] <= 0 { lose(u, d[1]); }
 }
 fn gather(w, u) {
   if u.loaded { if haul(w, u) { u.loaded = false; stand(u); } return; }
@@ -310,8 +312,12 @@ fn gather(w, u) {
   let s = u.spot; let n = s.n; if len(n) == 0 { giveUp(u); return; }
   if n.amount == 0 and s.mine { node(w, s.T, s.id); }
   let H = w.num.hv; let there = d2(u.x, u.z, s.x, s.z) <= H.reach * H.reach;
-  let most = u.K.carry; let load = total(u.carry); let dug = len(u.dug); if dug > 0 { load = load + u.dug[2]; }
-  if there and (u.ask and not s.T.mine or dug == 3 and (u.dug[1] != s.id or (load >= most or n.amount <= 0) and has(w.shared, s.id))) { halt(u, "waiting"); return; }
+  let most = u.K.carry; let load = total(u.carry); let d = u.dug;
+  if there and u.ask and not s.T.mine { halt(u, "waiting"); return; }
+  if len(d) > 0 {
+    let asked = false; for c in d { load = load + c[2]; asked = asked or c[1] == s.id and c[3] > 0; } d = dig(u); let off = load >= most or n.amount <= 0;
+    if there and (len(d) > 0 and (d[1] != s.id or off and has(w.shared, s.id) and has(w.fresh, u.id)) or off and not room(w, 250000 + 20000 * w.b.off) or asked and not off) { halt(u, "waiting"); return; }
+    if there and off { w.b.off = w.b.off + 1; } }
   if load >= most { turnHome(u); return; }
   let K = s.K;
   if n.amount <= 0 {
@@ -327,8 +333,8 @@ fn gather(w, u) {
   if got == 0 { return; }
   let full = load + got >= most; if full { u.work = [0, 0]; }
   if s.mine { gain(w, u, n, got); if full { turnHome(u); } return; }
-  if dug == 0 { u.dug = [s.T.plot, s.id, 0]; }
-  u.dug[2] = u.dug[2] + got; w.fresh[u.id] = get(w.fresh, u.id, 0) + got; w.at[s.id] = [s.id, s.T.plot, s.x, s.z];
+  if len(d) == 0 { d = [s.T.plot, s.id, 0, 0]; push(u.dug, d); }
+  d[2] = d[2] + got; w.fresh[u.id] = get(w.fresh, u.id, 0) + got; w.at[s.id] = [s.id, s.T.plot, s.x, s.z];
   if full or n.amount == 0 { u.state = "waiting"; }
 }
 
@@ -344,9 +350,9 @@ fn keepHeaps(w, name) {
   for h in w[name] { if len(h.goods) > 0 { push(left, h); } else { w.gone[h.id] = true; } }
   w[name] = left; w.wrote[name] = true;
 }
-fn space(w, u) { let n = u.K.carry - total(u.carry); if len(u.dug) > 0 { n = n - u.dug[2]; } return n; }
+fn space(u) { let n = u.K.carry - total(u.carry); for d in u.dug { n = n - d[2]; } return n; }
 fn pickLoot(w, u) {
-  let hold = space(w, u); if hold <= 0 { return; }
+  let hold = space(u); if hold <= 0 { return; }
   let reach = w.num.loot.pick; let some = false;
   for heap in w.loot {
     if hold > 0 and d2(u.x, u.z, heap.x, heap.z) <= reach * reach {
@@ -406,7 +412,7 @@ fn fresh(u) { stand(u); u.leg = 0; u.stuck = 0; u.work = [0, 0]; }
 // 2: dead of them, 1: one is at zero
 fn decay(w, u) {
   bring(w, u); let N = w.need; let needs = u.needs;
-  if len(needs) > 2 and not asleep(u) { if needs[2][0] == 0 { endCare(w, u, 0); u.care = world("collapse", w.t); } }
+  if len(needs) > 2 and not asleep(u) and needs[2][0] == 0 { endCare(w, u, 0); u.care = world("collapse", w.t); }
   if needs[0][0] > 0 and needs[1][0] > 0 { return 0; }
   for i in range(0, 2) { if needs[i][0] == 0 { u.hp = fsub(u.hp, N.zero[i]); } }
   if u.hp[0] > 0 { return 1; }
@@ -428,7 +434,7 @@ fn choose(w, u, due, x) {
   x.water = {}; x.bed = ""; let taken = {}; let near = 0;
   for k in due {
   if k == 1 { for p in w.land.water { if (p.own or u.kind != "animal") and (p.station == "" or has(station(w, p.station), "id")) { let d = d2(u.x, u.z, p.x, p.z); if len(x.water) == 0 or d < near { near = d; x.water = p; } } } }
-  if k == 2 { for v in w.units { if v.id != u.id and v.hp[0] > 0 { if get(v.care, "bed", false) { taken[v.care.station] = true; } } }
+  if k == 2 { for v in w.units { if v.id != u.id and v.hp[0] > 0 and get(v.care, "bed", false) { taken[v.care.station] = true; } }
   for s in thing(w, "stations") { if s.type == "bed" and not has(taken, s.id) { let e = d2(u.x, u.z, s.x, s.z); if x.bed == "" or e < near { near = e; x.bed = s.id; } } } } }
   let r = world("care", x); u.wait = r.wait;
   if has(r.care, "kind") { if has(u.care, "kind") { endCare(w, u, 0); } else { stand(u); u.stuck = 0; } u.care = r.care; u.due = 0; }
@@ -475,7 +481,7 @@ fn look(w, pace, r) {
     let o = u.order; let g = o.type == "gather"; let own = not has(o, "plot"); if not (g and own or u.home) { out = true; }
     if o.type == "guard" { push(posts, [o.x, o.z]); if not onLand(w, o.x, o.z) { out = true; } }
     if pace.look == 0 {
-      if len(u.dug) > 0 { digs[u.dug[1]] = u.dug[0]; } if g and not u.loaded { digs[o.node] = get(o, "plot", w.here); }
+      for d in u.dug { if d[3] == 0 { digs[d[1]] = d[0]; } } if g and not u.loaded { digs[o.node] = get(o, "plot", w.here); }
       if own and not u.home { if g or o.type == "idle" and exists(part(w, "given")) { push(posts, [u.x, u.z, 0]); } } } }
   if height() < pace.look and not out { return; }
   if len(r) == 0 { r = world("look", {nodes: digs, plot: w.here, posts: posts}); } for k, v2 in r { w[k] = v2; }
@@ -499,7 +505,7 @@ fn target(w, kind, id, plot, n) {
 }
 fn canHit(w, u, t) {
   let c = get(w.lines, u.id, []);
-  if len(c) > 0 { if c[0] == t.id and c[1] == u.x and c[2] == u.z and c[3] == t.x and c[4] == t.z { return c[5]; } }
+  if len(c) > 0 and c[0] == t.id and c[1] == u.x and c[2] == u.z and c[3] == t.x and c[4] == t.z { return c[5]; }
   let can = inLine(w, u, t); w.lines[u.id] = [t.id, u.x, u.z, t.x, t.z, can]; return can;
 }
 fn inLine(w, u, t) {
@@ -527,14 +533,13 @@ fn fight(w, u, t, chase) {
 fn nearestFoe(w, u, here, reach, x, z) {
   let best = {}; let bestD = 0;
   for f in w.foes {
-    if f.here or not here {
-      if reach < 0 or d2(x, z, f.x, f.z) <= reach * reach { let d = d2(u.x, u.z, f.x, f.z); if not has(best, "id") or d < bestD { bestD = d; best = f; } } } }
+    if (f.here or not here) and (reach < 0 or d2(x, z, f.x, f.z) <= reach * reach) { let d = d2(u.x, u.z, f.x, f.z); if not has(best, "id") or d < bestD { bestD = d; best = f; } } }
   return best;
 }
 fn defend(w, u) {
   let o = u.order.type; if o == "attack" { return false; }
   let f = {}; let c = get(w.eyes, u.id, []); let many = len(w.foes) > 6 and w.t % 5 != 0;
-  if len(c) > 0 and (many or len(w.foes) <= 6) { if c[0] == u.x and c[1] == u.z and c[2] == o { f = c[3]; } }
+  if len(c) > 0 and (many or len(w.foes) <= 6) and c[0] == u.x and c[1] == u.z and c[2] == o { f = c[3]; }
   if many and not has(f, "id") and u.pick != "" { for g in w.foes { if g.id == u.pick { f = g; } } }
   if not has(f, "id") and len(w.foes) > 0 {
     if u.home and (u.kind != "settler" or (u.weapon > 0 and (o == "idle" or o == "guard"))) {
@@ -577,7 +582,7 @@ fn fly(w, s) {
 fn tell(w, plot, e) {
   let k = join([plot], ""); if not has(w.mail, k) { w.mail[k] = {e: [], f: [], plot: plot}; }
   let all = w.mail[k].e;
-  for o in all { if o[1] == e[1] { if o[0] == e[0] and e[0] < 3 and o[2] == e[2] and o[3] == e[3] and o[5] == e[5] { o[4] = o[4] + e[4]; return; } } }
+  for o in all { if o[1] == e[1] and o[0] == e[0] and e[0] < 3 and o[2] == e[2] and o[3] == e[3] and o[5] == e[5] { o[4] = o[4] + e[4]; return; } }
   if len(all) < 24 or e[0] >= 3 { push(all, e); }
 }
 fn blow(w, plot, t, by, atk) {
@@ -585,7 +590,7 @@ fn blow(w, plot, t, by, atk) {
   push(w.hits, {by: by, damage: w.num.atk[atk].dd, plot: plot, t: w.t, unit: t.id});
   tell(w, plot, [what, t.id, by, atk, 1, height(), get(t, "n", 0)]);
 }
-fn ask(w, u, plot, what, id) { u.ask = true; tell(w, plot, [what, id, u.id, space(w, u), 1, height(), 0]); }
+fn ask(w, u, plot, what, id) { u.ask = true; tell(w, plot, [what, id, u.id, space(u), 1, height(), 0]); }
 fn settle(w) {
   let is = {}; let wait = {}; let done = true;
   for k, m in w.mail {
@@ -595,11 +600,11 @@ fn settle(w) {
   if done { w.mail = wait; return; }
   let r = world("heard", {got: thingOr(w, "got", {}), is: is, mail: w.mail, plot: w.here});
   w.mail = r.mail;
-  for id in r.free { if has(w.byId, id) { let v = w.byId[id]; v.ask = false; if len(v.dug) == 4 { v.dug = []; } } }
+  for f in r.free { if has(w.byId, f[0]) { let v = w.byId[f[0]]; if f[1] == "" { v.ask = false; } else { lose(v, f[1]); } } }
   if len(r.goods) > 0 { w.got = r.got; w.wrote.got = true; }
   for o in r.goods {
     let rest = o[2]; let at = [o[3], o[4]]; if has(w.byId, o[1]) {
-      let u = w.byId[o[1]]; let n = 0; if u.hp[0] > 0 { n = max(0, space(w, u)); } let now = take(rest, n); u.carry = add(u.carry, now, 1); rest = add(rest, now, -1); at = [u.x, u.z]; }
+      let u = w.byId[o[1]]; let n = 0; if u.hp[0] > 0 { n = max(0, space(u)); } let now = take(rest, n); u.carry = add(u.carry, now, 1); rest = add(rest, now, -1); at = [u.x, u.z]; }
     if len(rest) > 0 { addHeap(w, join([o[1], "+", o[0]], ""), rest, at[0], at[1]); } }
 }
 fn dealt(w) {
@@ -610,13 +615,14 @@ fn dealt(w) {
 fn hurt(w) { w.b.hit = w.t; }
 fn thingOr(w, name, d) { if not has(w, name) { w[name] = have(w, name, d); } return w[name]; }
 fn post(w) {
-  let all = {};
-  for k, m in w.mail { if len(m.e) > 0 and len(m.f) < 4 { all[k] = [m.plot, m.e, len(m.f)]; } }
-  if len(all) == 0 or w.sent >= 2 or not room(w, sendCost()) { return; }
+  let all = {}; let n = 0; let was = w.sent;
+  for k, m in w.mail { if len(m.e) > 0 and len(m.f) < 4 { all[k] = [m.plot, m.e, len(m.f)]; n = n + len(m.e); } }
+  if n == w.b.held or was >= 2 or not room(w, sendCost()) { return; }
   for a in world("letters", {mail: all, plot: w.here, sent: w.sent}) {
     if not room(w, sendCost()) { return; } let to = w.mail[a[0]]; if a[1] != "" { push(to.f, [send(a[1], a[2], null), a[2]]); }
     to.e = a[3];
     w.did = true; w.sent = w.sent + 1; }
+  if w.sent == was { w.b.held = n; }
 }
 
 fn effectCost(w, e) {
@@ -637,7 +643,6 @@ fn suffer(w) {
     } else if e[0] != 4 { break; } else if len(left) < 8 and height() - e[5] <= 20 { for a in all { push(left, [d[0], a]); } }
     i = i + len(all); }
   for j in range(i, len(w.due)) { push(left, w.due[j]); }
-  // put off, it goes first in the next run
   w.due = left; let f = [w.here, [8]]; if w.b.falling { if w.b.fallen { push(left, f); } else { w.due = [f]; for o in left { push(w.due, o); } } }
 }
 fn tend(w, by, what, stop) {
@@ -715,10 +720,8 @@ fn grant(w, plot, all) {
 entry fn hits(effects) {
   let from = stamp().from;
   if from == null { fail("only a message says what was done"); }
-  if not isLand(from) or not isLand(self()) { return 0; }
-  let k = cat("chain.world/of/", holderOf(from));
-  if not exists(k) or not exists(key("turn")) { return 0; }
-  return heard(effects, read(k), 23000);
+  if isLand(from) and isLand(self()) { let k = cat("chain.world/of/", holderOf(from)); if exists(k) and exists(key("turn")) { return heard(effects, read(k), 23000); } }
+  return 0;
 }
 entry fn collapse(x) {
   let w = {me: key("")}; if len(have(w, "fall", {})) + len(have(w, "due", [])) == 0 { fail("nothing falls there"); }
@@ -750,16 +753,15 @@ fn heard(effects, plot, all) {
 
 fn heal(w, u) {
   let fires = 0;
-  for s in thing(w, "stations") { if s.warms > 0 { if d2(u.x, u.z, s.x, s.z) <= s.warms * s.warms { fires = fires + 1; } } }
+  for s in thing(w, "stations") { if s.warms > 0 and d2(u.x, u.z, s.x, s.z) <= s.warms * s.warms { fires = fires + 1; } }
   u.hp = least(fadd(u.hp, w.need.heal[min(fires, len(w.need.heal) - 1)]), u.K.hd);
 }
-fn unladen(u) { if u.ask { u.state = "waiting"; } else { idle(u); } }
 fn raid(w, u) {
-  if u.loaded { if haul(w, u) { unladen(u); } else if u.ask and u.state == "walking" { u.state = "hauling"; } return; }
+  if u.loaded { if haul(w, u) { if u.ask { u.state = "waiting"; } else { idle(u); } } else if u.ask and u.state == "walking" { u.state = "hauling"; } return; }
   let T = them(w, u.order.plotId); if T.at == "" or T.truce { setOrder(u, {type: "home"}); return; }
   let at = read(cat(T.at, "land")).stockpile; let reach = w.num.near.reach; let x = at[0] + T.dx; let z = at[1] + T.dz;
   if d2(u.x, u.z, x, z) <= reach * reach {
-    if u.ask and len(u.dug) > 0 { u.state = "waiting"; return; } let n = space(w, u); if n > 0 and not u.ask { ask(w, u, T.plot, 3, ""); if exists(cat(T.at, "deal")) { tell(w, w.num.world.plots, [3, T.at, u.id, n, 1, height(), T.plot]); } }
+    if u.ask and len(u.dug) > 0 { u.state = "waiting"; return; } let n = space(u); if n > 0 and not u.ask { ask(w, u, T.plot, 3, ""); if exists(cat(T.at, "deal")) { tell(w, w.num.world.plots, [3, T.at, u.id, n, 1, height(), T.plot]); } }
     turnHome(u); return; }
   going(u, walk(w, u, x, z, w.num.near.deliver), "raiding");
 }
@@ -785,7 +787,7 @@ fn tickUnit(w, u) {
   if moved or dead or u.vx != 0 or u.vz != 0 {
     let k = w.t - w.t0; let dx = u.x - u.ox; let dz = u.z - u.oz; if abs(dx - u.vx) + abs(dz - u.vz) > 2 { knot(w, u, k - 1, u.ox, u.oz); u.vx = dx; u.vz = dz; }
     u.ox = u.x; u.oz = u.z; if dead { knot(w, u, k, u.x, u.z); return; } }
-  if moved { let home = onLand(w, u.x, u.z); if home != u.home { u.home = home; u.due = 0; } }
+  if moved and onLand(w, u.x, u.z) != u.home { u.home = not u.home; u.due = 0; }
   let fast = 0; if has(w.working, u.state) { fast = 1; }
   if fast != u.fast { bring(w, u); u.fast = fast; u.due = 0; }
   if u.due <= w.t { foresee(w, u); }
@@ -803,8 +805,8 @@ fn knot(w, u, k, x, z) {
 fn act(w, u) {
   let bad = 0; if u.due <= w.t and len(u.needs) > 0 { bad = decay(w, u); }
   if bad == 2 { return; }
-  let home = u.home; if home and bad == 0 { if fcmp(u.hp, u.K.hd) < 0 { heal(w, u); } }
-  if not home { w.war = true; if u.trap <= w.t { if trapped(w, u) { return; } } }
+  let home = u.home; if home and bad == 0 and fcmp(u.hp, u.K.hd) < 0 { heal(w, u); }
+  if not home { w.war = true; if u.trap <= w.t and trapped(w, u) { return; } }
   if get(u.care, "kind", "") == "collapse" { tickCare(w, u); return; }
   if len(w.loot) + len(w.heaps) > 0 { pickLoot(w, u); }
   if bad == 1 { mind(w, u, true); }
@@ -817,7 +819,7 @@ fn act(w, u) {
   if has(u.care, "kind") { tickCare(w, u); return; }
   let o = u.order; if o.type == "gather" { gather(w, u); return; }
   if o.type == "idle" { u.state = "idle"; u.path = []; return; }
-  if o.type == "home" { if haul(w, u) { if len(u.dug) > 0 { unladen(u); } else { idle(u); } } return; }
+  if o.type == "home" { if haul(w, u) { idle(u); } return; }
   if o.type == "raid" { raid(w, u); return; }
   if o.type == "attack" { attack(w, u); return; }
   let near = w.num.near;
@@ -841,18 +843,18 @@ fn tick(w) {
       takeOrders(w);
       w.ordered = true; w.war = atWar(w); }
     w.middle = true; w.after = 0; w.t = w.t + 1; w.credit = min(12000, w.credit + 400); }
-  if w.after == 0 { if not searches(w) { return false; } }
+  if w.after == 0 and not searches(w) { return false; }
   let all = not w.war and len(w.shots) == 0 and room(w, w.sizes.tick);
-  let need = w.stop + w.end + w.sizes.unit; let far = need + 16000; w.dear = false;
+  let need = w.stop + w.end + w.sizes.unit; w.dear = false;
   for u in w.units {
     if u.n > w.after and u.hp[0] > 0 {
       if u.rest and u.due > w.t and len(w.loot) + len(w.heaps) == 0 { w.after = u.n; continue; }
-      if not all or w.dear { if fuel() < far { if has(u.order, "plot") or fuel() < need { return false; } } } w.did = true;
+      if (not all or w.dear) and fuel() < need + 16000 and (has(u.order, "plot") or fuel() < need) { return false; } w.did = true;
       tickUnit(w, u);
-      w.after = u.n; let d = u.dug;
-      if len(d) == 3 and u.state != "harvesting" and not u.ask and u.hp[0] > 0 { if d[0] != w.here and not (has(w.fresh, u.id) and has(w.shared, d[1])) { u.ask = true; push(d, height()); push(w.late, u); } } }
+      w.after = u.n;
+      if len(u.dug) > 0 and u.state != "harvesting" and not u.ask and u.hp[0] > 0 { let d = dig(u); if len(d) > 0 and d[0] != w.here { if not has(w.fresh, u.id) { askFor(w, u, d); } else if not has(w.shared, d[1]) { u.ask = true; push(w.late, u); } } } }
   }
-  if len(w.shots) > 0 { if not tickShots(w) { return false; } }
+  if len(w.shots) > 0 and not tickShots(w) { return false; }
   w.did = true; w.middle = false; w.sure = fuel(); if len(w.loot) > 0 { oldLoot(w); }
   if len(w.dead) > 0 { w.units = living(w); w.byId = {}; for a in w.units { w.byId[a.id] = a; } }
   return true;
@@ -916,7 +918,7 @@ entry fn turn(x) {
     w.mail = read(part(w, "mail")); settle(w); if last.middle { w.sent = 1; } if not w.small or height() % 2 == 0 { post(w); }
     if last.middle { w.sent = w.sent - 1; } }
   if len(w.owes) > 0 { dealt(w); }
-  if last.out { for v in w.units { if len(v.dug) == 3 { if again { w.fresh[v.id] = v.dug[2]; } else { claimed(w, v); } } } }
+  if last.out { for v in w.units { if not again { claimed(w, v); } else { for d in v.dug { if d[3] == 0 { w.fresh[v.id] = d[2]; } } } } }
   let waiting = {}; let asked = [];
   for u2 in w.units { if u2.asked > 0 { push(asked, u2.asked); waiting[join([u2.asked], "")] = u2; } }
   for a in sort(asked) { push(w.queue, waiting[join([a], "")]); }
@@ -930,9 +932,9 @@ entry fn turn(x) {
   return {dead: w.dead, hits: w.hits, t: last.t + done, ticks: done};
 }
 fn atWar(w) {
-  if len(w.foes) + len(w.shots) + len(w.heaps) > 0 { return true; }
-  for u in w.units { if has(u.foe, "id") or u.order.type == "attack" or u.order.type == "raid" or has(u.order, "plot") or not u.home { return true; } }
-  return false;
+  let war = len(w.foes) + len(w.shots) + len(w.heaps) > 0;
+  for u in w.units { war = war or has(u.foe, "id") or u.order.type == "attack" or u.order.type == "raid" or has(u.order, "plot") or not u.home; }
+  return war;
 }
 fn keepOr(w, k, v, was) { if len(v) > 0 { put(w, k, v); } else if was { delete(part(w, k)); } }
 fn living(w) { let out = []; for u in w.units { if u.hp[0] > 0 { push(out, u); } } return out; }
@@ -948,17 +950,13 @@ fn sayOut(w, o) {
   return some;
 }
 fn claim(w, dug, u) {
-  let d = [get(u.order, "plot", w.here), get(u.order, "node", ""), 0, 0];
-  if len(u.dug) > 0 { for i in range(0, len(u.dug)) { d[i] = u.dug[i]; } }
-  else if u.state != "harvesting" or (d[0] == w.here and not has(w.shared, d[1])) { return; }
-  let id = d[1]; if not has(dug.by, id) { dug.by[id] = []; }
-  push(dug.by[id], [u.id, d[2], d[3], get(w.fresh, u.id, 0)]);
-  for p in dug.of { if p == d[0] { return; } }
-  push(dug.of, d[0]);
+  let all = u.dug; if u.state == "harvesting" and len(dig(u)) == 0 { let p = get(u.order, "plot", w.here); let id = u.order.node; if p != w.here or has(w.shared, id) { all = [[p, id, 0, 0]]; for c in u.dug { push(all, c); } } }
+  for d in all {
+    let k = d[1]; if not has(dug.by, k) { dug.by[k] = []; } push(dug.by[k], [u.id, d[2], d[3], get(w.fresh, u.id, 0)]); dug.of[join([d[0]], "")] = d[0]; }
 }
 fn save(w, last, done, own) {
   rooted(w, w.t); let seen = []; let rest = []; let squares = []; let posts = [];
-  let dug = {at: height(), by: {}, of: []}; let still = not w.middle; let first = 1099511627776; let lone = 1;
+  let dug = {at: height(), by: {}, of: {}}; let still = not w.middle; let first = 1099511627776; let lone = 1;
   for u in w.units {
     if u.hp[0] > 0 {
       push(seen, {carry: u.carry, foe: u.foe, hp: u.hp, id: u.id, kind: u.kind, weapon: u.weapon, x: u.x, z: u.z});
@@ -1011,7 +1009,7 @@ fn bid(f, by, now, x) {
   let r = call(join(["chain.", by, ":order"], ""), {fuel: f, land: self(), now: now, order: x, spent: spent(key(""))});
   if has(r, "send") { send("chain.market", [], null); } return kept(f, r);
 }
-fn mine(f, what, k, x) { x[k] = read(key(k)); x.stock = read(key("stock")); return kept(f, world(what, x)); }
-entry fn craft(x) { let f = fuel(); only(""); return mine(f, "craft", "stations", {recipe: x.recipe, times: x.times}); }
-entry fn equip(x) { let f = fuel(); only(""); return mine(f, "equip", "seen", {unit: x.unit, weapon: x.weapon}); }
+fn mine(what, k, x, a, b) { let f = fuel(); only(""); let y = {stock: read(key("stock"))}; y[a] = x[a]; y[b] = x[b]; y[k] = read(key(k)); return kept(f, world(what, y)); }
+entry fn craft(x) { return mine("craft", "stations", x, "recipe", "times"); }
+entry fn equip(x) { return mine("equip", "seen", x, "unit", "weapon"); }
 fn main(x) { fail("call an entry: turn, order, build, trade, craft or equip"); }

@@ -34,8 +34,8 @@ test('a unit ordered anew in every block, or sent off and back, has no more of a
 });
 
 test('one that stops its turns: what it asked for is its own, what it dug and did not ask for keeps the others off for twenty blocks, and then is whose digs it', { timeout: 60000 }, (t) => {
-  const unit = (g, p) => g.own(p, 'units')[0];
-  for (const [keeper, kind, amount, a, b] of PLACES) for (const [say, stops, back] of [['after it asked', (u) => u.ask, 30], ['with two items dug', (u) => u.dug.length && u.dug[2] >= 2, 30], ['the same, for ever', (u) => u.dug.length && u.dug[2] >= 2, 1e9]]) {
+  const unit = (g, p) => g.own(p, 'units')[0], dug = (u) => u.dug.reduce((n, d) => n + (d[3] ? 0 : d[2]), 0);
+  for (const [keeper, kind, amount, a, b] of PLACES) for (const [say, stops, back] of [['after it asked', (u) => u.dug.some((d) => d[3] > 0), 30], ['with two items dug', (u) => dug(u) >= 2, 30], ['the same, for ever', (u) => dug(u) >= 2, 1e9]]) {
     // at its own node a keeper asks nobody
     if (b === keeper && say === 'after it asked') continue;
     let from = null, kept = null;

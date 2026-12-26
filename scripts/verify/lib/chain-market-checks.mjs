@@ -152,5 +152,19 @@ export function marketChecks(r, E, x, node, inputs) {
     chain(T, o, false);
   });
 
+  part('hides', (o) => {
+    const { scenes, cheap, dear } = inputs.hides, A = `${E}: sellers with cheap goods open in two offers, and two raiders each`;
+    r.equal(`${A}: scenes played; orders and turns refused`, [o.rows.length, o.refused], [scenes.length, []]);
+    scenes.forEach((s, i) => {
+      const z = o.rows[i], T = `${E}: a seller that ${{ offers: 'offers its valuable goods', again: 'offers its valuable goods again, called back before,', 'calls back': 'calls its valuable goods back' }[s.way]} in the block two raiders ask, cheap ones being open, ${['its name before theirs', 'its name between theirs', 'its name after theirs'][s.before]}`;
+      r.equal(`${T}: the names so; open before, and in stock; the keeper heard the raiders in the block after`, [z.before, z.open, z.heard], [s.before, s.way === 'calls back' ? [cheap.length + 1, {}] : [cheap.length, dear.give], 0]);
+      r.equal(`${T}: the raiders have all of the valuable goods, and of the cheap what they still carry, as in the game`, z.got, s.game.got);
+      r.ok(`${T}: which is all ${dear.give.gold} gold, a load each at most`, z.got.gold === dear.give.gold && z.loads.every((u) => { const n = Object.values(u).reduce((a, v) => a + v, 0); return n > 0 && n <= 10; }), z.loads);
+      r.equal(`${T}: what the seller has left in stock, its free storage, the offers that stay, as in the game; nothing under way`, [z.stock, z.free, z.left, z.waits], [s.game.goods, s.game.free, s.game.left, 0]);
+    });
+    chain(A, o);
+    r.ok(`${A}: a fault put into the keeper on purpose, what waits to be opened not being counted, is seen: some raiders go without gold, and no goods are lost`, o.blind.rows.some((b) => (b.gold || 0) < dear.give.gold) && o.blind.goods.length === 0, o.blind);
+  });
+
   if (node) for (const p of PARTS) r.ok(`${E}: "${p}": every answer, head and state digest is Node's`, x[p] !== undefined && node[p] !== undefined && stable(x[p]) === stable(node[p]), [x[p]?.head ?? null, node[p]?.head ?? null]);
 }

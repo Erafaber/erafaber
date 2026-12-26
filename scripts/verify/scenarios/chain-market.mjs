@@ -6,6 +6,8 @@
 //     storage, offers and blueprints two blocks later, all goods of lands and keeper counted after every block; a late node from a snapshot, a forged block, a replay;
 //   - the same with messages to the keeper refused, its queue being full, and lost, its run failing: later, and nothing made or lost;
 //   - two buyers of one offer in a block; a raider and a buyer in a block; raiders that reach what is offered; a seller that stands still;
+//   - (delivery "chain-fair", row 11c) a seller that offers its valuable goods, or calls them back, in the block two raiders ask, while older offers of cheap goods are open: the raiders have what
+//     the game's have, whoever's message comes first;
 //   - a blueprint saved, sold, forgotten by its seller, placed by its buyer in several orders; the stockpile moved, and what keeps it in place; walls among the units of eight lands;
 //   - orders and programs of others change nothing; and faults put into the programs on purpose are seen.
 // Everything but the times is equal in Node and in Chromium. Firefox is no node of the World (chain-money.mjs).
@@ -20,14 +22,14 @@ import { marketInputs } from '../lib/chain-market-input.mjs';
 import { marketChecks } from '../lib/chain-market-checks.mjs';
 
 export const name = 'chain-market';
-export const description = 'The market as programs (blockchain, row 11b: chain v8): 24 lands offer, give, accept, cancel, decline and sell blueprints beside the real game\'s market, the same orders taken and refused, the same stocks and storage two blocks later, all goods of lands and keeper counted after every block, also with messages refused and lost; two buyers of one bow; a raid and an accept in one block; raiders that reach what is offered; a seller asleep; a blueprint placed in several orders; the stockpile moved; walls among the units of eight lands; strangers that change nothing; faults put there on purpose seen; the same in Node and Chromium';
+export const description = 'The market as programs (blockchain, row 11b: chain v8): 24 lands offer, give, accept, cancel, decline and sell blueprints beside the real game\'s market, the same orders taken and refused, the same stocks and storage two blocks later, all goods of lands and keeper counted after every block, also with messages refused and lost; two buyers of one bow; a raid and an accept in one block; raiders that reach what is offered, also what is offered or called back as they arrive (row 11c); a seller asleep; a blueprint placed in several orders; the stockpile moved; walls among the units of eight lands; strangers that change nothing; faults put there on purpose seen; the same in Node and Chromium';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BOX = path.resolve(HERE, '../../../blockchain');
 const LIB = path.join(HERE, '..', 'lib');
 const SERVED = ['chain-market-probe.mjs', 'chain-market-worker.mjs'];
 const WORKER_MS = 75000;      // a worker's share of the parts, at most
-const SHARES = [['trade'], ['jam', 'crowd'], ['pile'], ['faults'], ['rivals', 'papers']];   // the parts each worker runs
+const SHARES = [['trade'], ['jam', 'crowd'], ['pile'], ['faults'], ['rivals', 'papers'], ['hides']];   // the parts each worker runs
 
 /** Serves blockchain/src, blockchain/test and three modules of blockchain/game read-only, the probe, the worker, the inputs and an empty page; `refused`: what else was asked for. */
 async function staticServer(inputs) {

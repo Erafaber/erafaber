@@ -1,7 +1,7 @@
 // What chain-market.mjs gives lib/chain-market-probe.mjs, in Node and in Chromium's workers: plain data, built in Node from the real game (sim/) and the programs' texts.
 // No code of the game goes to a browser.
 //
-//   marketInputs() -> {texts, failing, faults, trade, jam, small, rivals, papers, pile, crowd}
+//   marketInputs() -> {texts, failing, faults, trade, jam, small, rivals, papers, pile, crowd, hides}   (hides: at its function)
 //   texts    {build, land, market, plans, wild, works, world}: the seven programs
 //   trade    {setup, plots, rounds, first}: 24 lands of the real game that trade; first: what each holds before. rounds[i]: {orders: [{plot, order, game: {ok, why, id: of the offer or the blueprint
 //            made, bought: ids of the blueprints it got}}], after: {lands: {plot: {goods, free: storage room, plans: [[id, name, plot of its author, parts, cost]]}}, offers: [[id, {by, give, want, to, plans}]]}}.
@@ -117,6 +117,33 @@ function rivals() {
   return x;
 }
 
+/**
+ * Eight sellers with cheap goods in two offers and more valuable ones, each with two raiders of two lands at its stockpile; what the two take in the game when all of it is there, whether open or in stock.
+ * -> {setup, scenes: [{S, R: [plot, plot], way: 'offers' | 'again' | 'calls back', before: how many of the raiders have a name before the seller's, game: {got, goods, free, left}}], cheap: the offers, dear, blind: the
+ * texts with a keeper that does not count what waits to be opened}
+ */
+function hides() {
+  const w = gameWorld(61, 24), W = w.world, who = (p) => W.plots[p].ownerId, left = [...w.plots], cheap = [20, 20].map((n) => ({ give: { wood: n }, want: { bow: 1 } })), dear = { give: { gold: 14 }, want: { bow: 9 } }, scenes = [];
+  rested(W);
+  for (const [way, before] of [['offers', 0], ['offers', 1], ['offers', 2], ['calls back', 0], ['calls back', 1], ['calls back', 2], ['again', 0], ['again', 2]]) {
+    const [S, ...R] = left.splice(0, 3), O = plotOrigin(S), at = W.plots[S].stockpile;
+    for (const p of [S, ...R]) W.players.get(who(p)).stock = p === S ? { wood: 40, gold: 14 } : {};
+    // who lives there stands in its corner, too far to see the raiders
+    for (const p of R) { const [u] = of(W, p); u.x = O.x + at.x; u.z = O.z + at.z; }
+    of(W, S).forEach((v, i) => { v.x = O.x + 0.6 + i; v.z = O.z + 0.6; });
+    scenes.push({ S, R, way, before });
+  }
+  const setup = setupIn(W, w.owners);
+  for (const s of scenes) {
+    const ids = (s.way === 'calls back' ? cheap : [...cheap, dear]).map((f) => W.market.createOffer(who(s.S), { give: { items: { ...f.give } }, want: { items: { ...f.want } } }).id), got = {};
+    for (const p of s.R) { const [u] = of(W, p); W._steal(u, W.plots[s.S]); for (const [k, v] of Object.entries(u.carry)) got[k] = (got[k] || 0) + v; }
+    s.game = { got: clean(got), goods: clean(W.players.get(who(s.S)).stock), free: W._cap(who(s.S)) - W._used(who(s.S)), left: ids.filter((id) => W.market.offers.has(id)).map((id) => clean(W.market.offers.get(id).give.items)) };
+  }
+  const a = 'a[0] > s.took and a[1] != "cancel" {';
+  if (TEXTS.market.split(a).length !== 2) throw new Error('market.era has changed, and the fault put into it must follow: ' + a);
+  return { setup, scenes, cheap, dear, blind: { ...TEXTS, market: TEXTS.market.replace(a, () => 'a[0] < 0 {') } };
+}
+
 /** A building of land S that B buys as a blueprint and places turned. */
 function papers() {
   const RAW = ['wood', 'plank', 'stone', 'brick', 'glass', 'fiber', 'clay', 'iron', 'gold', 'crystal', 'rope'], w = gameWorld(31, 2), W = w.world, [S, B] = w.plots, who = (p) => W.plots[p].ownerId, at = dice(77), stock = (p, s) => { W.players.get(who(p)).stock = s; };
@@ -217,5 +244,5 @@ function faults() {
 const failing = () => { const a = 'entry fn wake(effects) {'; if (TEXTS.market.split(a).length !== 2) throw new Error('market.era has changed: ' + a); return { ...TEXTS, market: TEXTS.market.replace(a, () => a + ' if height() % 3 == 0 { fail("a fault put here"); }') }; };
 
 export function marketInputs() {
-  return { texts: TEXTS, failing: failing(), faults: faults(), trade: traded(8, 24, 18), jam: traded(2, 24, 4), small: traded(14, 6, 5), rivals: rivals(), papers: papers(), pile: pile(), crowd: crowd() };
+  return { texts: TEXTS, failing: failing(), faults: faults(), trade: traded(8, 24, 18), jam: traded(2, 24, 4), small: traded(14, 6, 5), rivals: rivals(), papers: papers(), pile: pile(), crowd: crowd(), hides: hides() };
 }

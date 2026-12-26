@@ -19,6 +19,42 @@ export function pairedInput(n, few = null) {
   return { setup: { ...setup, units: setup.units.map((u) => (place.has(u[0]) ? [...u.slice(0, 4), ...place.get(u[0]), ...u.slice(6)] : u)) }, orders, rivals: done.size };
 }
 
+/**
+ * What units dug on others' ground, asked for and were granted, looked at after the turns of every block: next() -> what is wrong. An ask is granted once, no more than it was for, and within twenty
+ * blocks; a unit has one claim a node and one not asked for, its last; what it holds and dug is never more than a load; and a claim asked for stays with its unit till its message was heard,
+ * the twenty blocks are over or the unit is dead: an answer to another ask does not end it. seen: {granted, wild: of chain.wild, several: units seen with two asks out, keepers: with asks at two keepers, nobody: one of them chain.wild}.
+ */
+export class Claims {
+  asks = new Map(); rows = new Set(); had = new Map(); seen = { granted: 0, wild: 0, several: 0, keepers: 0, nobody: 0 };
+  constructor(g) { this.g = g; }
+  next() {
+    const { g, seen } = this, bad = [], plots = [...g.owners.keys()], key = (unit, node, block) => [unit, node, block].join(' ');
+    for (const m of g.applied) if (m.ending === 0) for (const e of m.value) if (e[0] === 7) { const a = this.asks.get(key(e[2], e[1], e[5])); if (a) a.heard = true; }
+    for (let p = 0; p < g.num.world.plots; p++) for (const q of plots) for (const [h, unit, bag, , , node] of (g.owners.has(p) ? g.own(p, 'owed/' + q) : g.read(`${WILD}/${p}/owed/${q}`)) || []) {
+      const row = [p, q, h, unit, node].join(' '), n = Object.values(bag).reduce((a, v) => a + v, 0);
+      if (node === undefined || this.rows.has(row)) continue;
+      this.rows.add(row); seen.granted++; if (!g.owners.has(p)) seen.wild++;
+      const of = [...this.asks.values()].filter((a) => a.unit === unit && a.node === node && a.plot === p && a.block < h && a.block >= h - 20).at(-1);
+      if (!of || of.paid || n > of.n) bad.push(`${row}: granted ${n} for ${JSON.stringify(of)}`); else of.paid = true;
+    }
+    for (const m of g.waiting) if (m.block === g.height) for (const e of JSON.parse(m.value)) if (e[0] === 7 && !this.asks.has(key(e[2], e[1], e[5]))) this.asks.set(key(e[2], e[1], e[5]), { unit: e[2], node: e[1], n: e[3], block: e[5], plot: e[6], paid: false, heard: false });
+    const now = new Map();
+    for (const p of plots) for (const u of g.own(p, 'units')) {
+      const load = Object.values(u.carry).reduce((n, v) => n + v, 0), dug = u.dug.reduce((n, d) => n + d[2], 0), out = u.dug.filter((d) => d[3] > 0), at = new Set(out.map((d) => d[0]));
+      if (load + dug > g.num.units[u.kind].carry) bad.push(`${u.id} holds ${load} and dug ${dug}`);
+      if (new Set(u.dug.map((d) => d[1])).size !== u.dug.length || u.dug.slice(0, -1).some((d) => d[3] === 0)) bad.push(`${u.id}: ${JSON.stringify(u.dug)}`);
+      if (out.length > 1) seen.several++; if (at.size > 1) { seen.keepers++; if ([...at].some((q) => !g.owners.has(q))) seen.nobody++; }
+      now.set(u.id, out);
+      for (const [plot, node, n, block] of this.had.get(u.id) || []) if (!out.some((d) => d[1] === node && d[3] === block)) {
+        const a = this.asks.get(key(u.id, node, block));
+        if (u.hp[0] > 0 && a && !a.heard && g.height - block <= 20) bad.push(`${u.id}: its ask for ${n} of ${node} (plot ${plot}, block ${block}) is gone and was not heard`);
+      }
+    }
+    this.had = now;
+    return bad;
+  }
+}
+
 /** The blocks that pass before the first order: a land looks round it once, and then sees who comes. */
 const QUIET = 5;
 

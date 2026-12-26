@@ -27,18 +27,22 @@
 //             share changed by its author; a replay; a late node from a snapshot taken while the asks of two rivals are out
 //   pairs     29 nodes of 1 to 6 items with two lands at each, in the box, at two heights, each with the order of the names both ways round: what the lower and the higher had
 //   bushes    two bushes for 900 blocks, beside the real game
-//   alone     each settler alone at its node, abroad and at home: the keys of every land and of chain.wild with today's text and with that of the commit before
-export const PARTS = ['wide', 'beside', 'last', 'truce', 'goods', 'turns', 'besieged', 'vein', 'rivals', 'pairs', 'bushes', 'alone'];
+//   alone     each settler alone at its node, abroad and at home: the keys of every land and of chain.wild with today's text and with that of the commit before, abroad until a land's
+//             first ask; from there on each settler's loads
+//   grove     (delivery "chain-fair", row 11c) a keeper's ground full of trees, its settlers and a visitor's, 1, 3, 6 and 12 a side, in the box, each match played in the real game too: what each
+//             has; and 12 a side with the programs of the commit before, whose units stand at an emptied tree until its keeper has answered
+export const PARTS = ['wide', 'beside', 'last', 'truce', 'goods', 'turns', 'besieged', 'vein', 'rivals', 'pairs', 'bushes', 'alone', 'grove'];
 export const TURN = 10, TRUCE = 3;                                    // TRUCE: blocks, in the situations, in the game and here
 export const WIDE = { blocks: 42, forgeFrom: 8 };
 export const EXTRA = 12;                                              // blocks played past the last tick of a situation, for what is on its way
-export const GOODS = { runs: [{ seed: 11, fate: { refused: 2, lost: 2, late: 3 }, some: null }, { seed: 12, fate: { refused: 3, lost: 3, late: 0 }, some: [1, 6, 7, 8, 13, 17] },
+export const GOODS = { runs: [{ seed: 11, fate: { refused: 2, lost: 2, late: 3 }, some: null }, { seed: 12, fate: { refused: 3, lost: 3, late: 0 }, some: [1, 6, 7, 8, 13, 17], blocks: 120 },
   // rivals: every settler of a neighbourhood goes to the first two nodes of a plot. The dice say how often they meet: of seeds 13 to 18, at 33 to 111 nodes
   { seed: 15, fate: { refused: 2, lost: 2, late: 3 }, some: null, rivals: true }], blocks: 60 };
 // heights: of the World's beginning (at 48 and 82 an ask was never said, when this was written); round: the blocks in which 23 other lands have had a turn, two a block, and the answer two later
 export const TURNS = { heights: [48, 82, 10, 14, 30, 60, 90, 110], blocks: 60, round: 14 };
 export const BESIEGED = { V: 6, A: 7, blocks: 30, strangers: 8, each: 3 };
-export const VEIN = { blocks: 16, strangers: 10, long: 8000 };
+// blocks: until the third round of asks is answered (the units ask, go on to the next vein and ask there)
+export const VEIN = { blocks: 19, strangers: 10, long: 8000 };
 // quiet: the blocks a land has looked round before the first order
 export const RIVALS = { blocks: 22, quiet: 2 };
 // hard: the same nodes once more, all of one item, messages refused, lost and late on purpose: only the goods are asked. With this height and seed two asks of one block meet
@@ -46,6 +50,9 @@ export const RIVALS = { blocks: 22, quiet: 2 };
 export const PAIRS = { heights: [1, 40], blocks: 24, hard: { at: 23, seed: 23, fate: { refused: 2, lost: 2, late: 3 } } };
 export const BUSHES = { blocks: 900, food: 20 };
 export const ALONE = { wide: 40, busy: 40 };
+// sizes: settlers a side; places: [keeper, visitor]; starts: [the height a match begins at, which goes into the draw, and which of the keeper's trees they begin round]; quiet: blocks before the
+// first order; before: the size played again with the programs of the commit before
+export const GROVE = { sizes: [1, 3, 6, 12], places: [[6, 7], [8, 7], [3, 1]], starts: [[1, 0], [2, 2], [3, 4]], amount: 8, blocks: 30, quiet: 5, before: 12 };
 
 const J = JSON.stringify, PREFIX = 'chain.land.';
 const FULL = [7036874417766400, 46];     // 100 as the lands keep it
@@ -58,15 +65,27 @@ export async function groundsProbe(m, x, parts = PARTS) {
   const plotsOf = (g) => Array.from({ length: g.num.world.plots }, (_, p) => p);
   const owedBy = (g, p, q) => (g.owners.has(p) ? g.own(p, 'owed/' + q) : g.read(`${WILD}/${p}/owed/${q}`)) || [];
   const gotOf = (g, q, p) => (g.own(q, 'got') || {})[p] || 0;
-  /** What was granted and not taken: [keeper's plot, taker's plot, [height, unit, goods, x, z]]. */
+  // A unit's claims (since delivery chain-fair): u.dug is [[plot, node, how many it dug there, the block it asked for them in or 0], ...]
+  const dugBy = (u) => u.dug.reduce((n, d) => n + d[2], 0), askedBy = (u) => u.dug.filter((d) => d[3] > 0);
+  /** What was granted and not taken: [keeper's plot, taker's plot, [height, unit, goods, x, z, the node of what was dug]]. */
   const untaken = (g) => plotsOf(g).flatMap((p) => [...g.owners.keys()].flatMap((q) => owedBy(g, p, q).filter((o) => o[0] > gotOf(g, q, p)).map((o) => [p, q, o])));
 
   // ---- goods: stocks, loads, weapons held, heaps, what is granted and not taken yet, and what is left in every node, each once
 
   const unitsOf = (g) => new Map([...g.owners.keys()].flatMap((p) => g.own(p, 'units').map((u) => [u.id, { ...u, plot: p, bag: plus(u.weapon > 0 ? { [g.num.wpn[u.weapon]]: 1 } : {}, u.carry) }])));
+  /** g.kept(p), read again only when the text of either of its two keys is another. */
+  const keptBy = new WeakMap();
+  function keptOf(g, p) {
+    if (!keptBy.has(g)) keptBy.set(g, new Map());
+    const at = g.owners.has(p) ? g.name(p) : `${WILD}/${p}`, last = keptBy.get(g).get(p), now = [g.get(at + '/nodes'), g.get(at + '/taken')];
+    if (last && last.now[0] === now[0] && last.now[1] === now[1]) return last.nodes;
+    const nodes = g.kept(p) || {};
+    keptBy.get(g).set(p, { now, nodes });
+    return nodes;
+  }
   function nodesOf(g) {
     const all = new Map();
-    for (const p of plotsOf(g)) for (const [id, n] of Object.entries(g.kept(p) || {})) { if (all.has(id)) throw new Error('two keepers of ' + id); all.set(id, { ...n, plot: p }); }
+    for (const p of plotsOf(g)) for (const [id, n] of Object.entries(keptOf(g, p))) { if (all.has(id)) throw new Error('two keepers of ' + id); all.set(id, { ...n, plot: p }); }
     return all;
   }
   /**
@@ -97,7 +116,12 @@ export async function groundsProbe(m, x, parts = PARTS) {
         if (n.amount === 0 && had > 0) empty.set(id, g.height);
         if (k && had > n.amount) plus(c.taken, { [k]: had - n.amount });
       }
-      for (const u of now.units.values()) { const load = sum(u.carry) + (u.dug.length ? u.dug[2] : 0); if (load > g.num.units[u.kind].carry) say(where, u.id, 'holds and dug', load); }
+      for (const u of now.units.values()) {
+        const load = sum(u.carry) + dugBy(u);
+        if (!(load <= g.num.units[u.kind].carry)) say(where, u.id, 'holds and dug', load);
+        // one claim a node, and only the last of them not asked for
+        if (new Set(u.dug.map((d) => d[1])).size !== u.dug.length || u.dug.slice(0, -1).some((d) => !(d[3] > 0))) say(where, u.id, 'claims', J(u.dug));
+      }
       const off = [...new Set([...Object.keys(want), ...Object.keys(now.all)])].filter((k) => (want[k] || 0) !== (now.all[k] || 0));
       if (off.length) say(where, Object.fromEntries(off.map((k) => [k, (now.all[k] || 0) - (want[k] || 0)])));
       was = now; c.steps++;
@@ -105,43 +129,55 @@ export async function groundsProbe(m, x, parts = PARTS) {
     c.result = () => ({ bad: c.bad, steps: c.steps, dead: c.dead, grown: c.grown, begun: c.begun, taken: c.taken });
     return c;
   }
-  /** Every grant against the asks said: said(entries) after a block's turns, look() before it. A unit has one ask out: what is granted it for a node is once, for that ask, from the keeper asked, no more than it says it dug. */
+  /**
+   * Every grant against the asks said: said(entries) after a block's turns, look() before it. A unit has one ask out for each node and one for goods: what is granted it for a node is once, for that ask,
+   * from the keeper asked, no more than it says it dug and within 20 blocks.
+   */
   function granted(g) {
     const asks = new Map(), seen = new Set(), c = { granted: 0, abroad: {}, wrong: [] };
     c.look = () => {
       for (const p of plotsOf(g)) for (const q of g.owners.keys()) for (const o of owedBy(g, p, q)) {
-        const k = [p, q, o[0], o[1]].join(' '), ask = asks.get(o[1]);
+        const k = [p, q, o[0], o[1], o[5] || ''].join(' '), ask = asks.get(o[1] + ' ' + (o[5] || ''));
         if (seen.has(k)) continue;
         seen.add(k);
         if (ask && ask.e[0] !== 7) continue;       // a raid's, or a heap's
         c.granted++;
         const who = g.owners.has(p) ? 'lands' : 'nobody';
         c.abroad[who] = (c.abroad[who] || 0) + 1;
-        if ((!ask || ask.paid || ask.e[6] !== p || sum(o[2]) > ask.e[3]) && c.wrong.length < 8) c.wrong.push([k, o[2], ask ? ask.e : null]);
+        if ((!ask || ask.paid || ask.e[6] !== p || sum(o[2]) > ask.e[3] || o[0] - ask.e[5] > 20) && c.wrong.length < 8) c.wrong.push([k, o[2], ask ? ask.e : null]);
         if (ask) ask.paid = true;
       }
     };
-    c.said = (entries) => { for (const e of entries) if (e[0] === 3 || e[0] === 4 || e[0] === 7) { const o = asks.get(e[2]); if (!o || o.e[0] !== e[0] || o.e[5] !== e[5]) asks.set(e[2], { e, paid: false }); } };
+    c.said = (entries) => { for (const e of entries) if (e[0] === 3 || e[0] === 4 || e[0] === 7) { const id = e[2] + ' ' + (e[0] === 7 ? e[1] : ''), o = asks.get(id); if (!o || o.e[0] !== e[0] || o.e[5] !== e[5]) asks.set(id, { e, paid: false }); } };
     c.result = () => ({ granted: c.granted, abroad: c.abroad, wrong: c.wrong });
     return c;
   }
-  /** What each settler brings home: a load that was in its hands and is no longer, while it lives. asks: the blocks at which it began to wait for a keeper's answer; waits: how many blocks each lasted. */
+  /**
+   * What each settler brings home: a load that was in its hands, with what its land took for it of keepers' grants since (one that waits at the stockpile puts it down in the same turn), and is no longer,
+   * while it lives. asks: when it asked a keeper for what it dug at a node; waits: how long each ask was out; open(): who has one out.
+   */
   function loads(g) {
-    const held = new Map(), c = { brought: {}, asks: {}, waits: [] }, out = new Map();
+    const held = new Map(), c = { brought: {}, asks: {}, waits: [] }, out = new Map(), taken = new Map();
     c.look = (at) => {
+      const came = new Map();
+      for (const q of g.owners.keys()) for (const p of plotsOf(g)) {
+        const to = gotOf(g, q, p), from = taken.get(q + ' ' + p) || 0;
+        if (to > from) for (const o of owedBy(g, p, q)) if (o[0] > from && o[0] <= to) came.set(o[1], plus({ ...(came.get(o[1]) || {}) }, o[2]));
+        taken.set(q + ' ' + p, to);
+      }
       for (const p of g.owners.keys()) for (const u of g.own(p, 'units')) {
-        const was = held.get(u.id) || {}, asking = u.ask && u.dug.length > 0;
+        const was = plus({ ...(held.get(u.id) || {}) }, came.get(u.id) || {}), mine = askedBy(u);
         if (sum(was) > 0 && sum(u.carry) === 0) (c.brought[u.id] ||= []).push([was, at]);
         held.set(u.id, u.carry);
-        if (asking && !out.has(u.id)) { out.set(u.id, g.height ?? at); (c.asks[u.id] ||= []).push(at); }
-        if (!asking && out.has(u.id)) { c.waits.push([p, u.id, at, at - c.asks[u.id].at(-1)]); out.delete(u.id); }
+        for (const [id, w] of [...out]) if (w.unit === u.id && !mine.some((d) => d[1] === w.node && d[3] === w.block)) { c.waits.push([p, u.id, at, at - w.at]); out.delete(id); }
+        for (const d of mine) { const id = [u.id, d[1], d[3]].join(' '); if (!out.has(id)) { out.set(id, { unit: u.id, node: d[1], block: d[3], at }); (c.asks[u.id] ||= []).push(at); } }
       }
     };
-    c.open = () => [...out.keys()];
+    c.open = () => [...new Set([...out.values()].map((w) => w.unit))];
     return c;
   }
   /** Settlers whose land has asked a keeper for what they dug and has no answer yet, by node: [[node, [[plot, unit, items, the block it was asked in], ...]], ...]. */
-  const asking = (g) => { const by = new Map(); for (const p of g.owners.keys()) for (const u of g.own(p, 'units')) if (u.ask && u.dug.length > 0) by.set(u.dug[1], [...(by.get(u.dug[1]) || []), [p, u.id, u.dug[2], g.height ?? 0]]); return [...by]; };
+  const asking = (g) => { const by = new Map(); for (const p of g.owners.keys()) for (const u of g.own(p, 'units')) for (const d of askedBy(u)) by.set(d[1], [...(by.get(d[1]) || []), [p, u.id, d[2], d[3]]]); return [...by]; };
   /** Items of a match's good that came into each settler's hands, counted as lib/chain-grounds-input.mjs counts the game's: of(units) of them all. */
   function hands(g, matches) {
     const held = new Map(), all = new Map(), goodOf = new Map(matches.flatMap((q) => q.sides.flatMap((z) => z.units.map((id) => [id, q.good]))));
@@ -215,7 +251,7 @@ export async function groundsProbe(m, x, parts = PARTS) {
         const digest = (list) => m.StateStore.fromPairs(list).digest(), sign = async (y) => { const z = { ...y }; delete z.sig; z.sig = await B.keys.author.sign(m.chain.blockSigText(m.chain.blockHash(z))); return m.chain.blockText(z); };
         for (const [[p, q, r], by] of changes) {
           const key = g.owners.has(p) ? `${B.name(p)}/owed/${q}` : `${WILD}/${p}/owed/${q}`;
-          now.set(key, J(JSON.parse(now.get(key)).map((z) => (z[0] === r[0] && z[1] === r[1] ? [z[0], z[1], Object.fromEntries(Object.entries(z[2]).map(([w, v]) => [w, v + by])), z[3], z[4]] : z))));
+          now.set(key, J(JSON.parse(now.get(key)).map((z) => (z[0] === r[0] && z[1] === r[1] ? [z[0], z[1], Object.fromEntries(Object.entries(z[2]).map(([w, v]) => [w, v + by])), ...z.slice(3)] : z))));
         }
         o.forged = { digest: digest(pairs) === b.state, rows: [] };
         const runs = b.messages.runs.map((z, i) => (i === 0 ? { ...z, digest: m.crypto.hash('another grant') } : z));
@@ -302,7 +338,7 @@ export async function groundsProbe(m, x, parts = PARTS) {
     async truce() {
       const s = x.situations.truce, V = s.truce.plot, from = s.truce.from / TURN, o = { V, from, rows: [], orders: {} }, own = s.orders[0][0], wild = s.orders[0][1], A = own.plot;
       const r = await play('truce', { opts: { lands: { truce: TRUCE } }, quiet: (n) => (n >= from ? V : -1), each: async (n, B) => {
-        const g = B.reader, us = g.own(A, 'units'), dug = (id) => { const u = us.find((z) => z.id === id); return u.dug.length ? u.dug[2] : 0; }, kept = g.kept(V);
+        const g = B.reader, us = g.own(A, 'units'), dug = (id) => dugBy(us.find((z) => z.id === id)), kept = g.kept(V);
         o.rows.push([n, B.a.head.height - g.own(V, 'pace').awake, kept[own.order.nodeId].amount, kept[wild.order.nodeId].amount, dug(own.units[0]), dug(wild.units[0])]);
       } });
       // the third settler of A, told to go to each when the land has long been in truce
@@ -313,10 +349,10 @@ export async function groundsProbe(m, x, parts = PARTS) {
 
     async goods() {
       const o = {};
-      for (const { seed, fate: F, some, rivals = false } of GOODS.runs) {
+      for (const { seed, fate: F, some, rivals = false, blocks = GOODS.blocks } of GOODS.runs) {
         const roll = dice(seed), g = new L.Lands(texts), input = some === null ? x.busy : { ...x.busy, owners: x.busy.owners.map((w, p) => (some.includes(p) ? w : '')), units: x.busy.units.filter((u) => some.includes(u[3])) };
-        // shared, own: nodes at which units of several lands had dug, each block, and those of them with one of the keeper's own
-        const seen = { applied: 0, refused: 0, lost: 0, late: 0, slept: 0, orders: 0, no: 0, ...(rivals ? { shared: 0, own: 0 } : {}) };
+        // shared, own: nodes at which units of several lands had dug, each block, and those of them with one of the keeper's own; several, keepers: units with asks out at several nodes, and of several keepers
+        const seen = { applied: 0, refused: 0, lost: 0, late: 0, slept: 0, orders: 0, no: 0, several: 0, keepers: 0,...(rivals ? { shared: 0, own: 0 } : {}) };
         good('the World', g.setup(input, { ticks: TURN }));
         const plots = [...g.owners.keys()], every = plotsOf(g), asleep = new Map(), few = (nodes) => Object.fromEntries(Object.entries(nodes).map(([id, n]) => [id, n.amount > 0 ? { ...n, amount: Math.min(n.max, 1 + roll(6)) } : n]));
         for (const p of plots) {
@@ -328,7 +364,7 @@ export async function groundsProbe(m, x, parts = PARTS) {
         g.fate = fateOf(roll, F, seen);
         const c = counter(g), k = granted(g);
         const near = (p) => { const list = every.filter((q) => Math.abs((q % 5) - (p % 5)) + Math.abs(Math.floor(q / 5) - Math.floor(p / 5)) <= 1); return list[roll(list.length)]; };
-        for (let n = 0; n < GOODS.blocks; n++) {
+        for (let n = 0; n < blocks; n++) {
           for (const p of plots) {
             if (roll(45) === 0) asleep.set(p, n + 3 + roll(20));
             for (const u of g.own(p, 'units')) if ((u.order.type === 'idle' && roll(2)) || roll(35) === 0) {
@@ -344,9 +380,10 @@ export async function groundsProbe(m, x, parts = PARTS) {
           c.step([g.height, 'turns']);
           if (rivals) {
             const by = new Map();
-            for (const p of plots) for (const u of g.own(p, 'units')) if (u.dug.length > 0) by.set(u.dug[1], (by.get(u.dug[1]) || new Set([u.dug[0]])).add(p).add(u.dug[0]));
-            for (const [id, l] of by) { const at = [...l][0], who = new Set(plots.filter((p) => g.own(p, 'units').some((u) => u.dug[1] === id))); if (who.size > 1) { seen.shared++; if (who.has(at)) seen.own++; } }
+            for (const p of plots) for (const u of g.own(p, 'units')) for (const d of u.dug) by.set(d[1], (by.get(d[1]) || { at: d[0], who: new Set() })).get(d[1]).who.add(p);
+            for (const { at, who } of by.values()) if (who.size > 1) { seen.shared++; if (who.has(at)) seen.own++; }
           }
+          for (const p of plots) for (const u of g.own(p, 'units')) { const l = askedBy(u); if (l.length > 1) { seen.several++; if (new Set(l.map((d) => d[0])).size > 1) seen.keepers++; } }
           k.said(g.waiting.filter((q) => q.block === g.height).flatMap((q) => JSON.parse(q.value)));
         }
         o[seed] = { seen, goods: c.result(), grants: k.result(), state: g.state.digest() };
@@ -365,16 +402,17 @@ export async function groundsProbe(m, x, parts = PARTS) {
         for (let n = 1; n <= TURNS.blocks; n++) {
           g.block();
           for (const p of g.owners.keys()) good('a turn', g.turn(p));
-          for (const q of g.waiting) if (q.block === g.height) for (const e of JSON.parse(q.value)) if (e[0] === 7) said.add(e[2] + ' ' + e[5]);
+          for (const q of g.waiting) if (q.block === g.height) for (const e of JSON.parse(q.value)) if (e[0] === 7) said.add([e[2], e[1], e[5]].join(' '));
           for (const p of g.owners.keys()) for (const u of g.own(p, 'units')) {
-            const asking = u.ask && u.dug.length > 0;
-            if (asking && !open.has(u.id)) open.set(u.id, [g.height, u.dug[0], u.dug[1], u.dug[2]]);
-            if (asking || !open.has(u.id)) continue;
-            const [h, q, node, dug] = open.get(u.id);
-            open.delete(u.id);
-            row.asks++; row.longest = Math.max(row.longest, g.height - h);
-            if (g.height - h > TURNS.round) row.over++;
-            if (!said.has(u.id + ' ' + h)) row.unsaid.push({ unit: u.id, land: p, keeper: q, node, dug, asked: h, dropped: g.height, left: g.kept(q)[node].amount });
+            const mine = askedBy(u);
+            for (const [id, [unit, h, q, node, dug]] of [...open]) {
+              if (unit !== u.id || mine.some((d) => d[1] === node && d[3] === h)) continue;
+              open.delete(id);
+              row.asks++; row.longest = Math.max(row.longest, g.height - h);
+              if (g.height - h > TURNS.round) row.over++;
+              if (!said.has(id)) row.unsaid.push({ unit, land: p, keeper: q, node, dug, asked: h, dropped: g.height, left: g.kept(q)[node].amount });
+            }
+            for (const d of mine) { const id = [u.id, d[1], d[3]].join(' '); if (!open.has(id)) open.set(id, [u.id, d[3], d[0], d[1], d[2]]); }
           }
         }
         rows.push(row);
@@ -485,14 +523,14 @@ export async function groundsProbe(m, x, parts = PARTS) {
           for (const e of said) if (e[0] === 7) (s.asks[e[2]] ||= new Set()).add(e[1] + ' ' + e[5]);
           const out = asking(g).filter(([, list]) => new Set(list.map(([p]) => p)).size > 1);
           s.shared += out.length;
-          if (snapshot === null && out.length > 0) { snapshot = { text: B.a.snapshotText(), height: b.height }; open.push(...out.flatMap(([, list]) => list.map(([p, id, n0, at]) => [p, id, n0, at]))); }
+          if (snapshot === null && out.length > 0) { snapshot = { text: B.a.snapshotText(), height: b.height }; open.push(...out.flatMap(([node, list]) => list.map(([p, id, , at]) => [p, id, node, at]))); }
         }
         const kept = nodesOf(g), rows = matches.map((q) => ({ say: q.say, lower: B.name(q.sides[0].plot) < B.name(q.sides[1].plot) ? 0 : 1, had: q.sides.map((z) => had.of(z.units)), left: kept.get(q.node).amount, asks: q.sides.map((z) => z.units.map((id) => s.asks[id]?.size || 0)), waits: q.sides.flatMap((z) => z.units).filter((id) => l.open().includes(id)).length }));
         const storage = new m.MemoryStorage(); await storage.put('snapshot', snapshot.text);
         const fresh = await m.Node.create({ genesis: B.genesis, crypto: ed }), late = await m.Node.load({ genesis: B.genesis, crypto: ed, storage }), from = late.head.height;
         return {
           rows, refused: s.refused, late: s.late, shared: s.shared, forged: s.forged, waits: l.waits, goods: c.result(), grants: k.result(), replay: [await follow(B, fresh), alike(B, fresh)],
-          lateNode: { from, at: snapshot.height, open: open.length, after: B.a.head.height - from, refused: await follow(B, late), same: alike(B, late), answered: open.filter(([p, id]) => { const u = g.own(p, 'units').find((v) => v.id === id); return u && !u.ask; }).length }, ...ended(B),
+          lateNode: { from, at: snapshot.height, open: open.length, after: B.a.head.height - from, refused: await follow(B, late), same: alike(B, late), answered: open.filter(([p, id, node, at]) => { const u = g.own(p, 'units').find((v) => v.id === id); return u && !askedBy(u).some((d) => d[1] === node && d[3] === at); }).length }, ...ended(B),
         };
       };
       return { given: await scene([]), swapped: await scene(matches.map((q) => q.sides.slice(0, 2).map((z) => z.plot))) };
@@ -509,18 +547,16 @@ export async function groundsProbe(m, x, parts = PARTS) {
         g.begunAt(at);
         const seen = { applied: 0, refused: 0, lost: 0, late: 0 };
         if (fate) g.fate = fateOf(dice(H.seed), fate, seen);
-        const c = counter(g), k = granted(g), node = new Map(), had = new Map();
+        const c = counter(g), k = granted(g), had = new Map();
         for (const q of orders) good('an order', g.order(q.plot, q.units, q.order));
         for (let n = 1; n <= PAIRS.blocks; n++) {
           g.block();
           for (const q of g.applied) if (q.ending !== 0) throw new Error('a message: ' + q.text);
           c.step([at, turned, n, 'messages']); k.look();
-          for (const [p, q, r] of untaken(g)) if (r[0] === g.height) { const key = node.get(`${p} ${r[1]}`) + ' ' + r[1]; had.set(key, (had.get(key) || 0) + sum(r[2])); }
+          for (const [p, q, r] of untaken(g)) if (r[0] === g.height) { const key = r[5] + ' ' + r[1]; had.set(key, (had.get(key) || 0) + sum(r[2])); }
           for (const p of plots) good('a turn', g.turn(p));
           c.step([at, turned, n, 'turns']);
-          const said = g.waiting.filter((q) => q.block === g.height).flatMap((q) => JSON.parse(q.value));
-          k.said(said);
-          for (const e of said) if (e[0] === 7) node.set(`${e[6]} ${e[2]}`, e[1]);
+          k.said(g.waiting.filter((q) => q.block === g.height).flatMap((q) => JSON.parse(q.value)));
         }
         const kept = nodesOf(g);
         if (fate) { const r = c.result(); o.hard = { seen, bad: r.bad, steps: r.steps, wrong: k.result().wrong, granted: k.result().granted }; continue; }
@@ -561,20 +597,57 @@ export async function groundsProbe(m, x, parts = PARTS) {
       return { ...o, state: g.state.digest() };
     },
 
+    // from tree to tree on a keeper's ground: x.grove.setup with what each match changes of it
+    async grove() {
+      const { setup, matches } = x.grove, amounts = (rs, trees) => rs.map((r) => (r[0] in trees ? [...r.slice(0, 5), trees[r[0]], ...r.slice(6)] : r));
+      // old: the programs of the commit before; their claims have another shape, so what each side has is all that is asked of them
+      const match = (q, old = null) => {
+        const g = new L.Lands(old || texts), [keeper, visitor] = q.sides.map((z) => z.plot), o = { n: q.n, had: [0, 0], late: 0, onward: 0, failed: [] };
+        good('the World', g.setup({ ...setup, ...q.set, rs: amounts(setup.rs, q.trees) }, { ticks: TURN }));
+        g.begunAt(q.start);
+        const c = old ? null : counter(g), k = old ? null : granted(g);
+        for (let n = 1; n <= GROVE.quiet + GROVE.blocks; n++) {
+          if (n === GROVE.quiet + 1) for (const z of q.sides) { const r = g.order(z.plot, z.units, z.order); if (r.ending !== 0) o.failed.push([n, r.text]); }
+          g.block();
+          for (const a of g.applied) if (a.ending !== 0) o.failed.push([n, a.text]);
+          if (!old) { c.step([q.n, keeper, q.start, n, 'messages']); k.look(); }
+          for (const r of owedBy(g, keeper, visitor)) if (r[0] === g.height) o.had[1] += r[2].wood || 0;
+          for (const p of g.owners.keys()) if (good('a turn', g.turn(p)).result.ticks < TURN) o.late++;
+          if (old) continue;
+          c.step([q.n, keeper, q.start, n, 'turns']);
+          k.said(g.waiting.filter((w) => w.block === g.height).flatMap((w) => JSON.parse(w.value)));
+          // the visitor's units with an ask out that are on their way or at work at another tree
+          for (const u of g.own(visitor, 'units')) if (askedBy(u).length && u.order.type === 'gather' && !u.loaded && !u.dug.some((d) => d[1] === u.order.node && d[3] > 0)) o.onward++;
+        }
+        // the keeper's own have what is theirs without being granted it: counted in their hands and on their land's stock
+        o.had[0] = (g.own(keeper, 'stock').goods.wood || 0) + g.own(keeper, 'units').reduce((n, u) => n + (u.carry.wood || 0), 0) - (setup.stock[keeper].wood || 0);
+        return old ? o.had : { ...o, goods: c.result(), grants: k.result(), state: g.state.digest() };
+      };
+      return { rows: matches.map((q) => match(q)), before: { n: GROVE.before, rows: matches.filter((q) => q.n === GROVE.before).map((q) => match(q, x.grove.before)) } };
+    },
+
     // who has a node alone: the lands of the commit before and today's, side by side in the box: abroad, each settler at a node with more than it can carry off, and at home
     async alone() {
       const o = {}, rich = { ...x.wide.setup, rs: x.wide.setup.rs.map((r) => (r[5] > 0 ? [...r.slice(0, 5), 40, 40, ...r.slice(7)] : r)) };
       for (const [say, setup, orders, blocks] of [['abroad', rich, x.wide.orders, ALONE.wide], ['at home', x.busy, [], ALONE.busy]]) {
         const fuel = [0, 0], differ = [], both = [x.before, texts].map((t) => { const g = new L.Lands(t); good('the World', g.setup(setup, { ticks: TURN })); for (const q of orders) good('an order', g.order(q.plot, q.units, q.order)); return g; });
-        let keys = 0, asks = 0;
+        // asked: the programs whose states may part, for a land's unit goes on while its ask is out since delivery chain-fair, where it stood: a land from its first ask on, and chain.wild from the
+        // first of any. From then on what each settler brings home is compared, and when
+        const asked = new Set(), home = both.map((g) => { const l = loads(g); l.look(0); return l; });
+        let keys = 0, asks = 0, same = 0;
         for (let n = 1; n <= blocks; n++) {
           both.forEach((g, i) => { g.block(); for (const p of g.owners.keys()) fuel[i] += good('a turn', g.turn(p)).fuel; });
           asks += both[1].waiting.reduce((a, q) => a + JSON.parse(q.value).filter((e) => e[0] === 7).length, 0);
           const [was, now] = both.map((g) => new Map([...g.state.pairs()].filter(([k]) => k.startsWith(PREFIX) || k.startsWith(WILD + '/')).map(([k, v]) => [k, without(k, v, g, L)]).filter(([, v]) => v !== null)));
           keys = Math.max(keys, now.size);
-          for (const k of new Set([...was.keys(), ...now.keys()])) if (was.get(k) !== now.get(k) && differ.length < 8) differ.push([n, k]);
+          for (const k of new Set([...was.keys(), ...now.keys()])) { if (asked.has(k.slice(0, k.indexOf('/')))) continue; if (was.get(k) === now.get(k)) same++; else if (differ.length < 8) differ.push([n, k]); }
+          home.forEach((l) => l.look(n));
+          for (const p of both[1].owners.keys()) if (both[1].own(p, 'units').some((u) => askedBy(u).length)) { asked.add(both[1].name(p)); asked.add(WILD); }
         }
-        o[say] = { blocks, differ, keys, asks, fuel };
+        // [settler, which load, the load and its block with the text before, today's]: another load, or one that comes later or not at all
+        const [was, now] = home.map((l) => l.brought), worse = Object.entries(was).flatMap(([id, l]) => l.map((q, i) => [id, i, q, (now[id] || [])[i] || null])).filter(([, , a, b]) => b === null || J(sorted(a[0])) !== J(sorted(b[0])) || b[1] > a[1]);
+        const count = (all) => Object.values(all).reduce((n, l) => n + l.length, 0), sooner = Object.entries(was).flatMap(([id, l]) => l.map((q, i) => q[1] - (now[id]?.[i]?.[1] ?? Infinity))).filter((d) => d > 0).length;
+        o[say] = { blocks, differ, keys, same, asks, fuel, brought: [count(was), count(now)], worse: worse.slice(0, 8), sooner };
       }
       return o;
     },
@@ -613,9 +686,12 @@ function without(k, v, g, L) {
   else if (k.endsWith('/units')) {
     const turn = g.read(k.replace(/units$/, 'turn'));
     const units = y.map((u) => (u.at === undefined ? u : L.readUnit(u, L.tickOf(turn, u))));
-    for (const u of units) u.dug = u.dug.slice(0, 3);
+    // today's claims are a list; the text before had one, [plot, node, how many], and `ask` said that it was asked for
+    for (const u of units) if (Array.isArray(u.dug[0])) { u.ask = u.ask || u.dug.some((d) => d[3] > 0); u.dug = u.dug.length === 1 ? u.dug[0].slice(0, 3) : u.dug; } else u.dug = u.dug.slice(0, 3);
     return JSON.stringify(sorted(units));
   }
+  // today what was granted of a node names it
+  else if (/\/owed\/\d+$/.test(k)) return JSON.stringify(y.map((o) => o.slice(0, 5)));
   else if (k.endsWith('/taken')) for (const id of Object.keys(y)) y[id] = y[id].slice(0, 3);
   else return v;
   return JSON.stringify(y);
