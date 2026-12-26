@@ -7,7 +7,7 @@
 // DIR: a folder of agent transcripts (agent-*.jsonl, as Claude Code writes them for a workflow run
 // or for a session's subagents). Default: the newest workflow run of this project found under
 // ~/.claude/projects/<this folder>/*/subagents/workflows/. Read-only; prints commands truncated
-// to 140 characters and no tool output. A command run in the background shows only the time until
+// to 140 characters, without heredoc bodies and a leading "S=...; cd DIR &&", and no tool output. A command run in the background shows only the time until
 // it was put there (the transcript does not hold its end): such commands are marked "(bg)".
 // "#N" before a slow command is its place among the agent's calls, to tell what ran before what.
 // Calls of one message overlap: "in tools" counts each second once, "by tool" adds up the calls of
@@ -74,6 +74,14 @@ const suiteOf = (cmd) => {
   return null;
 };
 
+// A Bash command on one line: heredoc bodies left out (they hide the command that follows), line
+// breaks kept as ";" so that the commands of later lines are still told apart.
+const oneLine = (cmd) => cmd.replace(/\\\n/g, ' ')
+  .replace(/(<<-?\s*(['"]?)([A-Za-z_]\w*)\2[^\n]*)\n(?:[\s\S]*?\n)??[ \t]*\3[ \t]*(?=\n|$)/g, '$1')
+  .split('\n').map((l) => l.trim()).filter(Boolean).join('; ').replace(/\s+/g, ' ').trim();
+// What is printed: without the leading "S=...;" and "cd DIR &&", which say nothing about the time.
+const head = (what) => (what.replace(/^(?:(?:[A-Za-z_]\w*=[^\s;&|]*|cd [^\s;&|]+)\s*(?:;|&&)\s*)+/, '') || what).slice(0, 140);
+
 // Seconds covered by at least one of the calls.
 const covered = (calls) => {
   let s = 0, end = -Infinity;
@@ -116,7 +124,7 @@ for (const f of fs.readdirSync(dir).filter((n) => /^agent-.*\.jsonl$/.test(n)).s
       if (c.type === 'tool_use') {
         const input = c.input || {};
         const what = c.name === 'Bash' ? String(input.command || '') : c.name === 'Agent' ? String(input.description || '') : String(input.file_path || input.path || input.pattern || input.query || '');
-        open.set(c.id, { tool: c.name, what: what.replace(/\s+/g, ' ').trim(), at: t, bg: Boolean(input.run_in_background) });
+        open.set(c.id, { tool: c.name, what: c.name === 'Bash' ? oneLine(what) : what.replace(/\s+/g, ' ').trim(), at: t, bg: Boolean(input.run_in_background) });
       } else if (c.type === 'tool_result' && open.has(c.tool_use_id)) {
         const u = open.get(c.tool_use_id); open.delete(c.tool_use_id);
         calls.push({ ...u, s: (t - u.at) / 1000, n: calls.length + 1 });
@@ -137,7 +145,7 @@ for (const f of fs.readdirSync(dir).filter((n) => /^agent-.*\.jsonl$/.test(n)).s
   agents.push({
     id, label: labels.get(id) || '', wallS: (last - first) / 1000, toolS, calls: calls.length, byTool, suites,
     slow: lines(calls).filter((c) => c.s >= min).sort((a, b) => b.s - a.s).slice(0, top)
-      .map((c) => ({ s: Math.round(c.s), n: c.n, tool: c.tool, batch: c.batch, bg: c.bg, flag: flagOf(c), what: c.what.slice(0, 140) })),
+      .map((c) => ({ s: Math.round(c.s), n: c.n, tool: c.tool, batch: c.batch, bg: c.bg, flag: flagOf(c), what: head(c.what) })),
   });
 }
 agents.sort((a, b) => b.wallS - a.wallS);

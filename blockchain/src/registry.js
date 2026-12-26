@@ -51,7 +51,7 @@ import { canon, parseCanon } from './canon.js';
 import { hash, isParticipant, isHash } from './crypto.js';
 import { SELF, writesOwn, declareShape, entriesAndInbox, declaredData, besideFields } from './declare.js';
 import { slotsOf } from './reach.js';
-import { LIMITS_V6 } from './limits.js';
+import { LIMITS_V6, RULES } from './limits.js';
 
 /** The sizes of program; only "mine" is installed by an order in this version of the chain ("rule": the seed programs). */
 export const SIZES = Object.freeze(['mine', 'thing', 'rule']);
@@ -357,16 +357,23 @@ export function namesHidden(reach) {
  */
 /**
  * (Era version 5: and `entries` and `inbox`, version 6 `links` too, declare.js; each writes only its own keys. copies: a
- * chain of version 7 on, where a seed may say copies: true. senders: one of version 8 on, where an inbox may say `from`.)
+ * chain of version 7 on, where a seed may say copies: true. senders: one of version 8 on, where an inbox may say `from` and
+ * a seed every: true, never with copies: it runs at every block, as a rule voted so. It is no part of the program's id.)
  */
 export function seedsShape(seeds, eras = ERAS, copies = false, senders = false) {
   if (!Array.isArray(seeds)) return 'the seed programs are a list';
-  const names = new Set(), ids = new Set(), beside = [...besideFields(eras[eras.length - 1]), ...(copies ? ['copies'] : [])];
+  const names = new Set(), ids = new Set(), beside = [...besideFields(eras[eras.length - 1]), ...(copies ? ['copies'] : []), ...(senders ? ['every'] : [])];
+  let running = 0;
   for (const s of seeds) {
     const v5 = s !== null && typeof s === 'object' && meets(eras);
     if (s === null || typeof s !== 'object' || Object.keys(s).filter((k) => !v5 || !beside.includes(k)).sort().join(',') !== 'era,name,reach,source') return 'a seed program is {era, name, reach, source}' + (v5 ? ' and perhaps ' + beside.join(' and ') : '');
     if (!eras.includes(s.era) || !isLocalName(s.name) || names.has(s.name) || typeof s.source !== 'string') return 'a seed program has a language version the chain runs, a name of its own and a source';
     names.add(s.name);
+    if (s.every !== undefined) {
+      if (s.every !== true) return 'the seed program ' + s.name + ': every is true, or absent (the rule runs when it is called)';
+      if (s.copies === true) return 'the seed program ' + s.name + ': a rule with copies does not run at every block';
+      if (++running > RULES.every) return 'at most ' + RULES.every + ' rules run at every block';
+    }
     const d = declareReach(s.reach, s.era);
     if (!d.ok || d.reach.text !== canon({ read: s.reach.read, write: s.reach.write })) return 'a seed program\'s reach is valid and canonical {read, write}';
     if (namesHidden(d.reach)) return 'the seed program ' + s.name + ' names the chain\'s own keys (' + HIDDEN + ')';
@@ -380,7 +387,7 @@ export function seedsShape(seeds, eras = ERAS, copies = false, senders = false) 
       if (why) return 'the seed program ' + s.name + ': ' + why;
       more = entriesAndInbox(s, d.reach, c.program, DECLARE_CODES);
       if (more.reason !== undefined) return 'the seed program ' + s.name + ': ' + more.text;
-      const { era, name, reach, source, ...rest } = s;
+      const { era, every, name, reach, source, ...rest } = s;
       if (canon(rest) !== canon(declaredData(more))) return 'the seed program ' + s.name + ': the reach of its entries is canonical {read, write}' + (senders ? ', the from of its inbox in order' : '');
     }
     const id = programId(s.era, d.reach, s.source, more);
@@ -390,7 +397,7 @@ export function seedsShape(seeds, eras = ERAS, copies = false, senders = false) 
   return '';
 }
 
-/** A seed program as the genesis holds it: its reach canonical (more: {entries, inbox, links}, Era versions 5 and 6: declare.js; {copies: true}, chain version 7). */
+/** A seed program as the genesis holds it: its reach canonical (more: {entries, inbox, links}, Era versions 5 and 6: declare.js; {copies: true}, chain version 7; {every: true}, version 8). */
 export function seed(name, source, reach, era = 2, more = {}) {
   const d = declareReach(reach, era);
   if (!d.ok) throw new Error('the reach of the seed program ' + name + ': ' + d.text);
@@ -401,6 +408,7 @@ export function seed(name, source, reach, era = 2, more = {}) {
     if (x.text !== undefined) throw new Error('the seed program ' + name + ': ' + x.text);
     Object.assign(s, declaredData(x));
   }
+  if (more.every !== undefined) s.every = more.every;
   return Object.freeze(s);
 }
 /** The chain's reasons for the declarations beside the reach (declare.js entriesAndInbox). */
@@ -786,7 +794,7 @@ export class Registry {
       const d = declareReach(s.reach, s.era), beside = besideOf(s);
       const id = seedId(s);
       writes.push([KEY.program(SEED_OWNER, id), canon({ era: s.era, name: s.name, owner: SEED_OWNER, reach: { read: d.reach.read, write: d.reach.write }, size: 'rule', source: s.source, ...beside })]);
-      writes.push([KEY.state(SEED_OWNER, id), canon(faber ? { author: SEED_OWNER, name: s.name, state: IN_FORCE } : { name: s.name, state: IN_FORCE })]);
+      writes.push([KEY.state(SEED_OWNER, id), canon({ ...(faber ? { author: SEED_OWNER } : {}), name: s.name, state: IN_FORCE, ...(s.every === true ? { every: true } : {}) })]);
       if (faber) writes.push([KEY.inventor(SEED_OWNER, s.name), canon(SEED_OWNER)]);
       writes.push([KEY.name(SEED_OWNER, s.name), canon({ id, versions: 1 })]);
       writes.push([KEY.version(SEED_OWNER, s.name, 1), canon(id)]);

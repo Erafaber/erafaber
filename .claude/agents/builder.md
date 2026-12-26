@@ -45,7 +45,10 @@ section of `docs/DESIGN.md` and the matching sections of `NOTES.md` before writi
   not rerun an identical command to average out noise
   (one run decides). For a tuning loop or a search probe, set the cases, the bound and when to stop first: run one case
   alone, then loop, with the loop's own bound under the Bash call's `timeout` (120 s when not given)
-  and its output in a log, or the call is killed with nothing to show. When the loop picks a constant
+  and its output in a log, or the call is killed with nothing to show. A random search runs wide only once,
+  after the last edit of the program it searches and before the final checks (a failure it finds makes them
+  stale); until then replay the seeds that failed with a small fixed sample, since every edit voids a wide
+  run. When the loop picks a constant
   (a bound, a reserve of fuel), choose its candidate values before the first run and run them side by
   side in one call, each on its own copy of the program in the scratchpad: fuel and endings do not
   depend on load, and one value per call pays the whole probe and a turn of thinking for each. What
@@ -91,7 +94,8 @@ section of `docs/DESIGN.md` and the matching sections of `NOTES.md` before writi
   touched files in one `node --test A B` call, with no `--test-concurrency` limit (a lower one leaves
   cores idle; only the time and memory tests need `1`). Files run in parallel but the tests inside one
   file in sequence, so the longest file sets the time of every later call and of the gate: a new file that
-  takes over 40 s alone is split into files by case, or its cases go on threads
+  takes over 40 s alone is split into files by case (add up its tests' times in the log of a call you
+  already made, and time alone only a file whose sum is over 40 s: load inflates it), or its cases go on threads
   (`blockchain/test/job-pool.mjs`), with every case and assertion kept. When a test of that call fails, new or old, fix it
   against that test alone (`--test-name-pattern`) until it passes, and only then run the call
   again: a call repeated with a failure still open has to be repeated anyway.

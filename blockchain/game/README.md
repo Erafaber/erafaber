@@ -299,11 +299,12 @@ node --test blockchain/test/lands-budget.test.js blockchain/test/lands-defence.t
 node --test blockchain/test/lands-build.test.js blockchain/test/lands-build-orders.test.js blockchain/test/lands-build-chain.test.js   # building: beside the game, what falls, attacks; on a chain
 node --test blockchain/test/lands-cut.test.js blockchain/test/lands-crowd.test.js blockchain/test/lands-pile.test.js   # building in two programs beside the one before (needs the commit 4843430); among the units of 23 lands; the stockpile moved
 node --test blockchain/test/lands-market*.test.js blockchain/test/lands-plans.test.js   # the market beside the game's, its fuel, attacks, on a chain; blueprints saved and placed
-node --test blockchain/test/lands-claims*.test.js blockchain/test/lands-names.test.js blockchain/test/lands-notices.test.js   # lands claimed, beside the game, the hand-over, on a chain; names; notices
+node --test blockchain/test/lands-claims*.test.js blockchain/test/lands-names.test.js blockchain/test/lands-notices*.test.js   # lands claimed, beside the game, the hand-over, on a chain; names; notices
+node --test blockchain/test/lands-absent*.test.js   # lands given up: beside the game, every race, random play, the next holder, attacks, on a chain; what the reader says of it
 node blockchain/test/lands-record.mjs --check   # the two recorded heads of 24 participants' lands on a chain (when they may be recorded again: its top)
 ```
 
-**One budget.** `land.era` is 65,029 characters of the 65,536 a source may have, `world.era` 56,995, `build.era` 55,326, `works.era` 38,399, `market.era` 28,252, `claims.era` 27,689, `plans.era` 12,584, `wild.era` 4,766. What a land only decides went to `chain.world` as readings (`look`, `quiet`, `care`, `way`,
+**One budget.** `land.era` is 64,993 characters of the 65,536 a source may have, `world.era` 59,514, `build.era` 55,326, `works.era` 38,399, `claims.era` 36,689, `market.era` 30,597, `plans.era` 14,219, `wild.era` 6,873. What a land only decides went to `chain.world` as readings (`look`, `quiet`, `care`, `way`,
 `order`, `letters`, `heard`, `grant`, `wildOf`, ...): they write nothing, see every land as the last block left it, and run inside the turn's own run and fuel, so no stranger can
 spend anything of theirs. `chain.world` asks `chain.land:floor` and `bare` (pure readings too) when a land is made.
 
@@ -332,7 +333,7 @@ const r = box.call('chain.land.' + me, 'order', input, me); // r.ending 0: it wo
 | Refused | Text | What to check first |
 |---|---|---|
 | any | a land obeys only its participant | the signer is the 64 characters of the land's name; not a program of its own |
-| any but the first `turn` | this participant has no land, or its first turn has not come | the key `turn` exists |
+| any but the first `turn` | your land has not begun: take a turn first | the key `turn` exists |
 | `turn` | a land has one turn a block | one a block of the participant's |
 | `order` | 1 to 100 units; not one of your units | each id is in `seen` |
 | `order` | no unit could take this order | a ballista only stops, guards where it stands and attacks; a dog guards and moves on its own ground alone; who carries nothing neither gathers nor raids. When others in the order can, these are left out, not refused |
@@ -421,7 +422,7 @@ unit; a unit abroad has places outside it. A decimal is [m, k]: m / 2^k, a doubl
   chooses which comes first: the weapon counts from this block's ticks or from the owner's own.
 - **`build`**: at once, too ("Building"). Several in a block are decided one after another, each on what those before left. **Sign the turn first**: what is over is refused, not taken from it.
 - **`trade`**: offer, accept or cancel ("The market").
-- **`hits`**: the inbox: blows, and what is asked for. Nobody can call it; only a message runs it, the chain lets in those of copies of `chain.land` alone ("What a turn may use"), and only one of a copy with a land does anything.
+- **`hits`**: the inbox: blows, and what is asked for. Nobody can call it; only a message runs it, the chain lets in those of copies of `chain.land` ("What a turn may use"), of which only one with a land does anything, and of `chain.claims`, which says that this land is given up.
 
 Who may call is decided in one function, `only(what)`: the land's participant, for all of it, and an enemy for its turn (below). A program its participant wrote is
 another caller, and is refused.
@@ -573,7 +574,7 @@ A claim ends when it is granted; when its unit died before asking, at its land's
 **A keeper that takes no turn** goes on answering by messages alone. An ask that finds no room, behind blows and walls that wait, waits in `due`, eight at most and none older than 20 blocks; a message that would bring more ends in an error, and its land says it again. Measured: with all 22 other lands gathering on the attacked land's ground, each blow is heard in the block it is heard in without them, and every one of them is answered.
 **Allies who camp at an owner's nodes** make its turns dearer, since it reads their claims: with 12 settlers of its own there, a turn uses 133,000 in the median alone, 143,000 beside twelve of one land, 187,000 beside twelve of each of 22. In that last case, 264 units at its nodes, 8 turns of 27 stop short of ten ticks, the longest searches first (10 with row 9e2's text, 5 with row 9e's); it always goes on.
 
-**How late.** `chain.wild` takes 96 messages a block of 24,000: the asks of all 24 lands at once are answered in one block as measured, in three at their dearest. `lands-grounds.test.js` holds seven situations beside the game: loads equal, each at most 3 blocks later an ask, and 2 more, rivals at the last items of a vein among them. Where many lands ask at one, an ask waits up to 12 blocks for its turn: in 120 beginnings of a World of 24 lands all abroad, 13 blocks at most from ask to answer. One that misses its turn, for want of a turn of its land or because blows at two others go first, may wait past its 20 blocks and be given up. What ends otherwise: at ten ticks a block a unit struck while it waits may die some blocks sooner, with its load; and what is dug when a truce begins stays in the tree.
+**How late.** `chain.wild` takes 100 messages a block of 24,000: the asks of all 24 lands at once are answered in one block as measured, in three at their dearest. `lands-grounds.test.js` holds seven situations beside the game: loads equal, each at most 3 blocks later an ask, and 2 more, rivals at the last items of a vein among them. Where many lands ask at one, an ask waits up to 12 blocks for its turn: in 120 beginnings of a World of 24 lands all abroad, 13 blocks at most from ask to answer. One that misses its turn, for want of a turn of its land or because blows at two others go first, may wait past its 20 blocks and be given up. What ends otherwise: at ten ticks a block a unit struck while it waits may die some blocks sooner, with its load; and what is dug when a truce begins stays in the tree.
 
 ### Building
 
@@ -783,7 +784,7 @@ A piece begins only when there is room for the most it may cost and for writing 
 What does not fit waits: the turn ends ok after what it did, and the next goes on. A tick may stop between two searches, two units or two shots, and goes on from there, so **the states a land goes through are the same on any fuel**, but for what others did
 meanwhile. `chain.world` makes no land whose `floor` is above 240,000 or whose `bare` (searches cut short) is above 119,000.
 
-**The land's inbox** asks for 24,000 fuel a message, five places a block and 4 a sender, and takes them from copies of `chain.land` alone (`from`, chain version 8). The dearest message, by its effects, is in MEASURE.md; one of a copy without a land would cost 502, and it sends none.
+**The land's inbox** asks for 24,000 fuel a message, five places a block and 4 a sender, and takes them from copies of `chain.land` and from `chain.claims` alone (`from`, chain version 8; the second writes only to a land it has given up). The dearest message, by its effects, is in MEASURE.md; one of a copy without a land would cost 502, and it sends none.
 **Why five**, with strangers kept out: five messages and the strangers' quarter leave the land 254,500 of its 500,000, more than any land's `floor`. So messages and orders can make one turn of a land end out of fuel, never the careful one after it. Six would leave
 230,400, under the 240,000 a `floor` may reach: 23 lands can bring that. **The price**: when more than five lands send to one land in a block, the rest of the blows are refused and said again, for 10 blocks, so a great siege lands later; the places are given by owner in an order drawn each block.
 **The worst found on a chain**: 23 lands of 12 on one land with 600 walls, sixteen programs sending it long values, which are refused, five strangers with long orders, every block (`lands-war.test.js`): 1 to 10 ticks in each of 16 blocks, 87 in all, five messages of lands in each block once they strike.
@@ -792,7 +793,7 @@ a turn at times does not fit, or does part of a tick: 0 to 10 ticks, never three
 
 ### `chain.world` and how a World begins
 
-Whoever calls `chain.world`'s `setup {num, lands, t, ticks}` first is the maker of the World. It writes the numbers, `ground {...}` once a plot nobody holds (the walk grid of its frame, and the ponds of the wild there: `grid/`, `water/`) and seals it with `seal {}`. A block later the
+Whoever calls `chain.world`'s `setup {num, lands, t, ticks}` first is the maker of the World. It writes the numbers, `ground {...}` once a plot, held or not (the walk grid of its frame as it is when nobody holds it, and the ponds of the wild there: `grid/`, `water/`; what a land has on its own ground is not in it, for it ends with that land) and seals it with `seal {}`. A block later the
 same maker gives `chain.claims` the lands the World begins with, if any: `land {...}` once a plot, `build {...}` as often as its buildings need (`lands.js` `worldSteps`, `claimSteps`, `buildCalls`), then `seal {}`. After that a plot is given by a claim alone. Its `holders` says who holds each plot,
 `of/<participant>` the plot. A unit's number of 1,048,576 or more is refused (it would break the order in which searches are made), here and by `build`. A copy's first turn takes its beginning (`chain.world` `beginning`), once; it copies no parts: it reads them in `chain.claims` until a blow changes them.
 A participant without a land is answered so, and nothing is written.
@@ -814,6 +815,7 @@ node.view('chain.claims', 'plan', JSON.stringify({ name: 'Ada', who }));   // {n
 |---|---|
 | The World is not open yet. | one of the two setups is not sealed |
 | This key already has a land. | |
+| Your land was given up in block N, after M blocks without a turn of yours. What is left of it is being cleared away: claim another in a minute. | "A land is given up" |
 | The World is full (24 lands): ... | no plot is free |
 | Your claim waits for its lot: ... | it is on its way |
 | Another claim waits for its lot: ask again in a few blocks. | one waits at a time, for 20 blocks at most once its message was refused or lost |
@@ -842,7 +844,58 @@ wild since the setup are put into its walk grid; its own are read by neighbours 
 **Attacks** (`lands-claims.test.js`, `lands-claims-hand.test.js`): many keys in one block: the first applied has its lot, the others are refused at 3,400 fuel. Steering: above. **Strangers' orders** can fill `chain.claims`' 500,000 fuel of a block with some 145 refused claims, or with five of 200,000 characters (a refusal costs about 0.5 fuel more for each character sent), as with every rule that takes orders; a claim itself
 (125,800, most of it the message) then waits. Its message has a part of its own and cannot be held out. One who never takes a turn holds the plot and stops nothing. A claim beside lands at war changes nothing of theirs but what is said above.
 
-**Room for row 12b** (a land given up): "What is left".
+### A land is given up
+
+Row 12b. The rule is the game's (`sim/world.js` `RECLAIM`, whose numbers `numbers.mjs` takes): who stays away longer than **1,800 blocks (30 minutes)** loses a land on which no station stands and no part has health, **604,800 blocks (7 days)** one with any. `chain.claims` looks once in 60 blocks, by itself: its seed says `every: true` (`CHAIN.md`),
+so no order brings it on and none keeps it off. Absence is counted from the last block in which the participant's **own** turn was done (`pace.awake`); of a land that never began, from the block of its claim or of its last call for a turn; of a land of the setup never before the World was sealed (`open`). An enemy's turn and refused orders do not count.
+A turn in the block of the decision comes too late: the rule runs before the orders. A full World frees nobody sooner.
+
+```js
+reader.closing();        // [{plot, who, at: the block of the decision, away: blocks without a turn before it, shut: the block from which the land is closed, or null}]
+reader.gaveUp(who);      // what became of the last land of a participant without one: {plot, at, away, clearing: true while it cannot claim yet}, or null
+```
+
+The game tells nobody in words that a land was given up, so there is no notice: a page shows `gaveUp`, and the land's own turn answers `why`: "your land was given up in block N, after M blocks without a turn of yours: claim another", while the plot closes and after, until somebody else has lost that plot too.
+
+**A program writes its own keys alone, so each keeper clears its own**, told by a message of `chain.claims`. No answer is waited for: `chain.claims` reads the keeper's keys, and says it again two blocks after the last until they show it done. So a message refused, late or lost, a full block or a run of the rule that found no room only delays.
+
+| Step | Who | What | Done when |
+|---|---|---|---|
+| 1 | `chain.claims` | the plot leaves `holders`, the participant `of/`: from the next block on nobody finds a land there and nobody can order for it. `closing/<plot>`, `gone/<participant>` say so; the names stay, so the plot is not drawn | at once |
+| 2 | the land (`hits`) | `turn` and `seen` go, in one run | `turn` is gone |
+| 3 | `chain.wild` (`back`) | takes the nodes of the wild nearest the plot with amounts and regrowth, what messages took of them put in, then `owed/`, what the land granted and nobody took yet. The nodes of the plot's own ground end | `back/<plot>` is [the block of 1, as many as there are plots] |
+| 3 | `chain.market` (`shut`) | the plot's offers end with what they hold (`sim/market.js` `dropPlayer`), with its requests, records and titles; offers of others addressed to it end, goods and storage given back | `shut/<plot>`, the same |
+| 4 | the land, `chain.plans` | all their keys, some a message; a blueprint somebody bought and has not taken yet stays for the buyer | the land has no key, the collection no `sizes` |
+| 5 | `chain.claims` | the land's beginning, its names. The plot is free, and its last holder may claim | 2 to 4 are done, no message of them waits, and 20 blocks have passed since 2, the most an effect lives |
+
+One closing takes 23 blocks, 20 of them the wait of step 5; 24 at once 41, and 92 when every land has every key it may have. Four messages a block leave `chain.claims` at the most.
+
+**While it lasts.** Till `back` is done `chain.wild` grants nothing of those nodes (an ask is said again for 20 blocks, as at a claim), what the old land granted is read nowhere (`chain.world:closing`), and the reader's `keeping(plot)` says under which keys they are. So at no block has a node two keepers, and no good is made. An offer to the plot is refused; an accept that comes when the offer is gone is paid back;
+a request still open when its addressee went ends as "the land it was addressed to was given up". What was sold, paid or granted to others is theirs.
+
+Between the decision and step 2, a block or two when no message is lost, what others say to that land is refused: it has no plot any more. They say it again, a blow for ten blocks, an ask for twenty, to whoever keeps then what they ask for.
+
+**What ends with the land**, as in the game: its units wherever they are, with what they carry, its stock, heaps and shots. (The game leaves heaps lying; here a heap is its land's key.) Units of others that were on their way to raid it go home, and so do they when the plot has a new holder: the order keeps the block of the claim it was given under (`at`, `chain.claims/from/`). Units that dig at nodes of its own ground find none once `back` is done, and give up; those that attack a unit, a wall or a station of it stand idle from step 2 on.
+
+**Others at its nodes of the wild** keep their orders, as in the game: while `chain.world:closing` says so, a unit whose node no keeper has waits where it is (`land.era` `spot`, `off`), some three blocks, and then walks or digs on. A new order to such a node is refused in those blocks, for nobody keeps it.
+
+**The next holder** gets nothing of the last one's. Numbers of units, nodes, parts and stations go on above the last holder's (`last/<plot>`; from 1,000,000 on they begin anew, long before the 1,048,576 at which a unit's would be refused); those of offers are above by themselves, since a request's number holds its block. Its `got` begins at the block it begins in, so what others granted to the holder before is nobody's.
+`lands-absent-next.test.js` compares such a land, claimed by another or by the same participant, with one on a plot nobody ever held: every key of every program is the same for 1,000 ticks.
+
+**What stays** in the state when a plot is free: `chain.claims/last/<plot>`, `chain.wild/back/<plot>`, `chain.market/shut/<plot>`, one each a plot and written over the next time; `chain.wild`'s nodes and `owed/`; what other lands granted to the last holder, till they next grant to that plot; and texts that wait for a buyer, whose authors `chain.claims/papers` lists: twelve of them are looked at each minute, and
+a text goes when its buyer has it or holds no land. After 80 blocks of claims and closings and after 320 the state has the same keys but these (`lands-absent-rounds.test.js`).
+
+**What it costs.** A block in which nothing is due 486 fuel; a look at 24 lands 8,900; a run with a plot closing 101,800 at most, with 24 crammed ones under 440,000 (it leaves 60,000 for a lot drawn in the same block). A message 21,600 at most of 24,000. A land's own turn pays nothing: `MEASURE.md`.
+
+**Attacks** (`lands-absent-attacks.test.js`).
+- *Orders against a closing*: 3,264 orders of strangers to the programs it needs changed nothing: messages and the rule come before orders, from fuel no order can use. Full inboxes of the two keepers neither: `chain.claims` has places of its own beside the most that 24 lands send.
+- *Keeping somebody's turn out of blocks until the land is given up*: a participant's first waiting order goes before all that arrived later (`src/node.js`, "THE TURNS"), so the blocks must be filled by orders of **other keys that came before it**, for as long as the land may be away. By that rule and the sizes of row 9d4, reckoned and not played: for a land without buildings 33 orders of 480,000 fuel a block, some 59,000 keys, or seven of the longest text, some 12,600 keys and
+  as many texts of a megabyte waiting at the author; for a built one 336 times as many. One turn that comes through begins the count again. A key costs nothing, so this stays open with the price of keys (`BACKLOG.md`).
+- *The author of a block* may leave out a participant's orders, and nobody refuses the block. One author for all blocks, as today, could have any land given up so; with authors in turns all of them in 1,800 blocks would have to. It cannot bring a closing on sooner, nor choose the plot's next holder but as said under "The lot".
+- *One turn in 30 minutes* keeps a plot, and seven days one with a single wall: allowed, as in the game.
+- *A land that fills its keys*, or twenty offers of every kind of goods addressed to it, makes the closing longer: 92 blocks for 24 such lands at once; about two blocks an offer with twenty kinds of goods, 56 for nineteen of them, so by that rate some 15 minutes if all 23 others have twenty each. Nobody but the plot waits for it.
+
+**Not in this row**: giving a land up by an order (the game has none); ruins and lost knowledge (`docs/DESIGN.md`).
 
 ### Names
 
@@ -857,7 +910,7 @@ reader.offers({ of: 'Ada', to: 'Ben' });    // plots or players' names; each off
 unitName('u7.312');   // of notices.js: a settler's or a dog's name (kind 'animal'), from its number: no key holds one, so two of a land may be namesakes
 ```
 
-The refusals are the game's (`setLandInfo`): "name must not be empty", "name is too long (41 chars, max 40)", "color must be a colour like \"#ff8800\" (got ...)"; and "Names change once in 60 blocks; yours again at block N.". **Whatever a player chose is data.** `chain.claims` keeps it as a value alone, never in a key or a field's name. Show it as text; hand it to an AI marked
+A name, description or colour that is no text is refused by `lands.js` `claim` and `rename` in the game's words, before anything is signed; the language cannot ask a value's kind, so a raw order with `{name: 5}` is refused with the interpreter's ("len needs a list, a record or a string"). The other refusals are the game's (`setLandInfo`): "name must not be empty", "name is too long (41 chars, max 40)", "color must be a colour like \"#ff8800\" (got ...)"; and "Names change once in 60 blocks; yours again at block N.". **Whatever a player chose is data.** `chain.claims` keeps it as a value alone, never in a key or a field's name. Show it as text; hand it to an AI marked
 as another player's words. A name of 20 can end in half of a pair of UTF-16 units, as in the game.
 
 ### Notices
@@ -872,7 +925,7 @@ const r = noticesOf({ memory, before, after: reader.told(plot), orders });   // 
 ```
 
 `orders`: its own of that block, [{entry, input, result, lost}]. Texts, pauses and names are taken from `sim/` by `numbers.mjs`. On the 13 recorded situations of work and of gathering abroad 237 of the game's 238 notices are here with the same text, at most 17 ticks later at ten ticks a block, some up to 6 sooner, since a load or a raider
-walks in legs. (`lands-notices.test.js`; scenes for what no situation shows.)
+walks in legs. (`lands-notices.test.js`, with scenes for what no situation shows; `lands-notices-work` and `lands-notices-long`, the situations.) An order of any form is passed over when it tells nothing.
 
 | Notice of the game | Here | Not here, or otherwise |
 |---|---|---|
@@ -915,10 +968,6 @@ that parts from the game's and fails when there is none: a blow heard a block la
 ### What is left
 
 - **What a fight costs** (no row's): walking, work and blows are still stepped every tick, and a fight is what costs most: two lands of 10 at each other do 4 to 5 ticks a block, not 10 (MEASURE.md), most of it lines of fire and shots.
-- **Room**: 507 characters are left in `land.era`, 8,541 in `world.era`, 10,210 in `build.era`, 27,137 in `works.era`, 37,284 in `market.era`, 37,847 in `claims.era`, 52,952 in `plans.era`, 60,770 in `wild.era`. In `land.era` there is room for a call or two. A change of a test or a rule to a land's keys must leave `turn.rest` empty, or the next turn may be a quiet one that does not see it.
+- **Room**: 524 characters are left in `land.era`, 5,718 in `world.era`, 10,210 in `build.era`, 27,137 in `works.era`, 28,847 in `claims.era`, 34,939 in `market.era`, 51,317 in `plans.era`, 58,663 in `wild.era`. In `land.era` there is room for a call or two. A change of a test or a rule to a land's keys must leave `turn.rest` empty, or the next turn may be a quiet one that does not see it.
 - **Of building**: 40 parts an order, not the game's 200; drawing it is row 20.
-- **Row 12b, a land given up.** A plot is free again when its place in `chain.claims/holders` is "", and `claim` draws among the free ones. Before that must go, or the next holder finds it: of `chain.claims` `of/<participant>`, `land/`, `parts/`, `solid/`, `over/`, `form/`, `rest/` and `tops/<plot>`, `info/`, `names`, `low`; of `chain.market` `at/`, `offer/`,
-  `to/`, `titles/`, `owed/` and `said/<plot>`, all by plot, its open offers closed and their goods somebody's, and offers addressed to the plot, which must not fall to the next holder; of every other land `owed/<plot>`, `got`, `mail` and claims (`digs`) by that plot. `chain.wild`'s `nodes`, `taken` and `owed` of the plot are as they were at the hand-over: it must get
-  the land's own nodes of the wild back with what it owes, before it grants again (`theirs` asks `holders`, then that land's `turn`). The next land's numbers must be above the last one's (`made` of the land; `scattered` reads only those of `chain.wild`), or names of units and nodes come twice. What neighbours built into the frame is read from their grids; the
-  ground of a plot held at the setup has no `grid/` and `water/` in `chain.world`. A participant that claims again has old keys under its own name: `begin`, `turn`, `seen` and all the rest say that its land has begun.
 - **Row 12c**: the game on the chain, and a setup that no maker need be believed for.

@@ -56,14 +56,14 @@ test('the dearest block of the keeper: 24 lands each send two offers of every go
   t.diagnostic(J({ open })); assert.ok(open[0] >= 20 && blocks <= 3, J(open));
 });
 
-test('a stranger\'s order, a stranger\'s program and a copy without a land write nothing at the keeper; its inbox is of lands alone', { timeout: 60000 }, async () => {
+test('a stranger\'s order, a stranger\'s program and a copy without a land write nothing at the keeper; its inbox is of lands and chain.claims alone', { timeout: 60000 }, async () => {
   const input = crowdInput(3, [6, 7]), B = await landsBench(ed25519, { texts: TEXTS, input, people: 6 }), who = B.pub(4); await B.make(5);
   await B.ask(6, 'trade', { type: 'offer', give: { wood: 1 }, want: { wood: 2 } }); await B.block(); await B.turns(); await B.block(); await B.turns(); await B.block();
   assert.equal(B.reader.offers().length, 1); const pairs = () => keysOf(JSON.parse(B.a.snapshotText()).pairs, MARKET), was = pairs(), raid = [[3, B.name(6) + '/', 'u1', 10, 1, B.a.head.height, 6]], { offer } = { offer: B.reader.offers()[0].id };
   await B.order(B.p(4), mine6('land', { source: 'entry fn go(x) { return send("chain.market", x, null); }\nentry fn direct(x) { return attempt("chain.market:wake", x); }\nfn main(x) { return 0; }\n', reach: {} })); await B.block();
   await B.call(4, MARKET, 'wake', raid); await B.call(4, who + '.land', 'go', raid); await B.call(4, who + '.land', 'direct', raid); await B.call(4, 'chain.land.' + who, 'trade', { type: 'accept', offer }); await B.call(4, B.name(6), 'trade', { type: 'cancel', offer }); await B.call(4, PLANS + '.' + who, 'save', { name: 'x', parts: [] });
   await B.call(4, PLANS + '.' + B.pub(B.of(6)), 'forget', { id: 1 }); await B.block(); await B.block(); await B.block();
-  assert.equal(pairs(), was); assert.deepEqual([MARKET_INBOX.from], [['chain.land.*']]);
+  assert.equal(pairs(), was); assert.deepEqual([MARKET_INBOX.from], [['chain.claims', 'chain.land.*']]);
   // and the land itself goes on
   await B.ask(7, 'trade', { type: 'accept', offer }); await B.block(); await B.block(); assert.equal(B.reader.offers().length, 0); assert.deepEqual(B.checks, []);
 });

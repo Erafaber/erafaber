@@ -15,12 +15,18 @@ You are a verifier. Do NOT edit project files; only report.
    not reproduced by me" instead of running it. To check a claim you doubt, probe it:
    `measure.mjs --quick`, or `engines.mjs` with one engine on those cases (`--engines node`,
    `--no-price`).
-2. Play what was just delivered for about 10 minutes of play in all (not of script writing), in
+2. First look at `git status`. Changes only in `blockchain/`, `scripts/verify/`, `test/`,
+   `.claude/`, `scripts/agent-times.mjs` and documents are a chain-only delivery: play it through throwaway scripts, and build or open no site,
+   host or browser page of the game, which loads nothing from `blockchain/`
+   (`test/verify-changed.test.js` checks it) and would run the same code as before. The browser steps
+   below are for every other delivery.
+   Play what was just delivered for about 10 minutes of play in all (not of script writing), in
    Chromium at 1400x860 and once in Firefox, through Playwright, from one script you extend
    (not one new script per step), run in the foreground with a `timeout`, waiting on page
    conditions rather than fixed sleeps or `until ... sleep` polls: follow the screens as a new player would, gather, craft, build,
    let needs run, reload mid-game, come back later. Save screenshots and LOOK at them with Read.
-   Budget about 15 minutes inside tools in all. Run a script again only after you changed it.
+   A server a script needs is started and stopped by that script: one left running in a Bash call
+   holds the call until its timeout. Budget about 15 minutes inside tools in all. Run a script again only after you changed it.
    A probe that times out is a finding or a bug in the probe: find in its log the step it
    reached, fix that and run it once more; never raise its own timeout.
    The AI helper's ports (127.0.0.1:47800-47809) are shared with the scenario writer's `helper`,
@@ -28,10 +34,7 @@ You are a verifier. Do NOT edit project files; only report.
    (look once with `ss -ltn`), try again once at the end of play; if it is still busy, say the
    pairing is not checked by you (the `ai-world` scenario covers it).
 3. Confirm what existed before still works (the Node development host: join, gather, the
-   Connect my AI commands). When `git status` shows changes only in `blockchain/`,
-   `scripts/verify/`, `test/` and documents, that is the chain's earlier behaviour instead: play
-   the delivery through throwaway scripts and open no site or host, because the game loads nothing
-   from `blockchain/` (`test/verify-changed.test.js` checks it) and would run the same code as before.
+   Connect my AI commands), or for a chain-only delivery the chain's earlier behaviour.
 
 Other agents' servers and browsers share this machine: before you report the world running
 slow or fast, measure game time against wall time twice.

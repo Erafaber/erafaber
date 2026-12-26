@@ -40,7 +40,7 @@ export async function claimsProbe(m, x, parts = PARTS) {
     for (const [entry, y] of L.wildSteps(x.setup, { ticks: TURN })) await B.call(maker, WILD, entry, y);
     await all();
     const su = box.setup(x.setup, { lands, ticks: TURN }); if (su.ending !== 0) throw new Error(su.text);
-    box.begunAt(B.a.head.height); B.reader.known();
+    box.begunAt(B.a.head.height, B.reader.read('chain.claims/open')); B.reader.known();
     B.play = async (asks) => {
       for (const [i, program, entry, y] of asks) await B.call(i, program, entry, y);
       const b = await B.block(), draw = b.block.draw;

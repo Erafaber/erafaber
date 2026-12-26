@@ -2,40 +2,12 @@
 // lots holds the same keys, one node replays all and one goes on from a snapshot taken while a claim waits for its lot. And strangers that crowd the program while a claim waits.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ed25519, hash } from '../src/crypto.js';
-import { parseCanon } from '../src/canon.js';
-import { lotOf } from '../src/messages.js';
-import { CLAIMS, Lands } from '../game/lands.js';
-import { setupOf } from '../game/situations.mjs';
-import { gameWorld } from './lands-build.js';
-import { landsBench, lateNodes, settled } from './lands-programs.js';
-import { claimNumbers } from './lands-claims.js';
-import { TEXTS } from './lands-war.js';
+import { ed25519 } from '../src/crypto.js';
+import { CLAIMS } from '../game/lands.js';
+import { twoWorlds } from './lands-claims-bench.js';
+import { lateNodes } from './lands-programs.js';
 
 const J = JSON.stringify;
-/** A chain and a box with the same empty World; block(asks) makes one of [participant, program, entry, input] in both and compares the answers. */
-async function twoWorlds(people, claim, name) {
-  const { world, owners } = gameWorld(8, 0), input = setupOf(world, owners, 1, undefined, { work: true, build: true }), lands = claimNumbers(claim);
-  const B = await landsBench(ed25519, { texts: TEXTS, input, name, people }), box = new Lands(TEXTS); B.lands = lands;
-  assert.equal(box.setup(input, { lands, ticks: 10 }).ending, 0);
-  const made = await B.make(people - 1); assert.deepEqual(made.flatMap((b) => b.reasons).filter((r) => r !== 0), []);
-  box.begunAt(B.a.head.height); B.reader.known();
-  const block = async (asks) => {
-    for (const [i, program, entry, x] of asks) await B.call(i, program, entry, x);
-    const b = await B.block(), text = parseCanon(await B.a.blockText(b.height));
-    box.lot = (m) => { if (text.draw === undefined) throw new Error('the block carries no draw'); return lotOf(text.draw, CLAIMS, m); };
-    box.block(); assert.equal(box.height, b.height);
-    assert.equal('draw' in text, box.applied.some((m) => m.to === CLAIMS), 'a block that draws a lot carries its draw, and no other');
-    const answers = b.block.orders.map((o) => { const r = box.call(o.program, o.entry, JSON.parse(o.input), o.signer); return r.ending === 0; });
-    assert.deepEqual(b.reasons.map((r) => r === 0), answers, 'block ' + b.height); B.reader.known(); return b;
-  };
-  const same = () => {
-    const all = JSON.parse(B.a.snapshotText()).pairs, of = (pairs) => pairs.filter(([k]) => /^chain\.(claims|wild)\//.test(k) && k !== 'chain.wild/by').map(([k, v]) => [k, v.replace(/"by":\d+/g, '"by":0')]);
-    assert.deepEqual(of(all), of([...box.state.pairs()].sort((a, b) => (a[0] < b[0] ? -1 : 1))));
-    for (const p of box.owners.keys()) assert.equal(hash(settled(B.pairs(p).length ? B.pairs(p) : [['turn', '{}']])), hash(settled(box.pairs(p).length ? box.pairs(p) : [['turn', '{}']])), 'land ' + p);
-  };
-  return { B, box, block, same };
-}
 
 test('eight participants claim, begin, rename and play a World that began empty: three nodes and the box agree, and so do one that replays it and one from a snapshot taken while a claim waits', { timeout: 100000 }, async (t) => {
   const { B, box, block, same } = await twoWorlds(10, { every: 3 }, 'erafaber-lands-claims'), who = (i) => B.pub(i), plot = (i) => B.reader.read(`${CLAIMS}/of/${who(i)}`), names = ['Ana', 'ana', '', 'a'.repeat(19) + '\u{1f600}', '"},{"x":1', '__proto__', 'Zé  \t', 'Player 3'];

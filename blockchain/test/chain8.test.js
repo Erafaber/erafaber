@@ -17,6 +17,9 @@ import { messageBench } from './message-programs.js';
 import { rule6, thing6, linkBench } from './link-programs.js';
 import { LAND, seedOf } from './copy-programs.js';
 import { desk } from './inbox-scenario.js';
+import { seed, seedId } from '../src/registry.js';
+import { RULES } from '../src/limits.js';
+import { MemoryStorage, Node } from '../src/node.js';
 
 const failed = (r) => r.checks.filter((c) => !c.ok).map((c) => c.what);
 
@@ -43,6 +46,30 @@ test('chain version 8 is the newest: version 7, its language, prices and limits,
   const { version, ...rest } = chainParams(eight), { version: v7, ...was } = chainParams(seven);
   assert.deepEqual([version, v7, rest], [8, 7, was]);
   assert.deepEqual([R.notNamed, typeof CHAIN_REASON_TEXT[R.notNamed]], [382, 'string']);
+});
+
+test('a seed says every: true, on version 8 and never with copies: it runs at every block from the first, before the orders; a genesis without one is as it was', async () => {
+  const count = (name, step = 1) => ({ era: 6, name, reach: { read: [], write: ['{self}/n'] }, source: `fn main(x) { let k = join([self(), "/n"], ""); let n = 0; if exists(k) { n = read(k); } write(k, n + ${step}); }` });
+  const of = (more, name = 'clock') => { const { era, reach, source } = count(name); return seed(name, source, reach, era, more); }, make = (seeds, chain = 8) => makeGenesis('x', 'd'.repeat(64), [faberSeed(6), ...seeds], { chain, day: 2, charter: 'c' });
+  assert.equal(of({}).every, undefined); assert.equal(of({ every: true }).every, true);
+  assert.equal(seedId(of({ every: true })), seedId(of({})));
+  assert.doesNotThrow(() => make([of({ every: true })]));
+  assert.throws(() => make([of({ every: true })], 7), /a seed program is/);
+  for (const every of [false, 1, 'yes']) assert.throws(() => make([{ ...of({}), every }]), /every is true, or absent/);
+  assert.throws(() => make([of({ copies: true, every: true })]), /a rule with copies does not run at every block/);
+  const many = (n) => Array.from({ length: n }, (_, i) => { const { era, reach, source } = count('c' + i, i + 1); return seed('c' + i, source, reach, era, { every: true }); });
+  assert.doesNotThrow(() => make(many(RULES.every))); assert.throws(() => make(many(RULES.every + 1)), /at most 8 rules run at every block/);
+  // on nodes: two of them, whose turns stand in the order of their names; one node that replays, one from a snapshot
+  const B = await linkBench(ed25519, { people: 3, count: 2, chain: 8, seeds: [...many(2).reverse()] });
+  assert.deepEqual((await B.a.rules()).every, ['c0', 'c1']);
+  let snapshot = null;
+  for (let h = 1; h <= 4; h++) { await B.block(); assert.deepEqual(JSON.parse(await B.a.blockText(h)).rules.map((r) => [r.name, r.ending]), [['c0', 0], ['c1', 0]]); if (h === 2) snapshot = B.a.snapshotText(); }
+  assert.deepEqual([B.a.read('chain.c0/n'), B.a.read('chain.c1/n')], ['4', '8']);
+  const storage = new MemoryStorage(); await storage.put('snapshot', snapshot);
+  for (const [n, from] of [[await Node.create({ genesis: B.genesis, crypto: ed25519 }), 1], [await Node.load({ genesis: B.genesis, crypto: ed25519, storage }), 3]]) {
+    for (let h = from; h <= 4; h++) assert.equal((await n.receive(await B.a.blockText(h))).ok, true);
+    assert.deepEqual(n.head, B.a.head);
+  }
 });
 
 test('a new version said to behave the same hears the same programs: another list, none or one where there was none is refused (353), the same list written in another order is the same', async () => {

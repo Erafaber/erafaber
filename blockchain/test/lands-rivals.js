@@ -30,7 +30,7 @@ export class Claims {
   next() {
     const { g, seen } = this, bad = [], plots = [...g.owners.keys()].filter((p) => g.begun(p)), key = (unit, node, block) => [unit, node, block].join(' ');
     for (const m of g.applied) if (m.ending === 0) for (const e of m.value) if (e[0] === 7) { const a = this.asks.get(key(e[2], e[1], e[5])); if (a) a.heard = true; }
-    for (let p = 0; p < g.num.world.plots; p++) for (const q of plots) for (const [h, unit, bag, , , node] of (g.begun(p) ? g.own(p, 'owed/' + q) : g.read(`${WILD}/${p}/owed/${q}`)) || []) {
+    for (let p = 0; p < g.num.world.plots; p++) for (const q of plots) for (const [h, unit, bag, , , node] of g.read(`${g.keeping(p)}owed/${q}`) || []) {
       const row = [p, q, h, unit, node].join(' '), n = Object.values(bag).reduce((a, v) => a + v, 0);
       if (node === undefined || this.rows.has(row)) continue;
       this.rows.add(row); seen.granted++; if (!g.begun(p)) seen.wild++;

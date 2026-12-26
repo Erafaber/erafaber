@@ -10,6 +10,9 @@
 //
 // KEYS ARE PUBLIC: who did not buy a blueprint can read its parts. The author is the participant that saved it, 64 hex digits; a name is text that somebody wrote and is never read here.
 
+//
+// A LAND GIVEN UP (README.md): by a message of chain.claims (`ended`) all goes but the texts a buyer has not taken yet, as if they had been forgotten.
+
 fn main(x) { fail("save, forget or take; or read look"); }
 fn key(k) { return join([self(), "/", k], ""); }
 fn cat(a, b) { return join([a, b], ""); }
@@ -67,10 +70,29 @@ fn sweep(who) {
   let P = read(cat("chain.claims/of/", who)); let need = {}; let at = have(join(["chain.market/at/", P], ""), {open: [], took: 0});
   for o in at.open { if o[1] > 0 { let f = join(["chain.market/offer/", P, ".", o[0]], ""); for n in read(f).plans { need[join([n], "")] = true; } } }
   for a in asked(who, at.took) { if a[1] == "offer" { for n2 in a[5] { need[join([n2], "")] = true; } } }
-  let all = read("chain.claims/holders"); for q in range(0, len(all)) { if all[q] != "" { let k = join(["chain.market/titles/", q], ""); if exists(k) {
-    let got = have(join(["chain.plans.", all[q], "/got"], ""), 0); for t in read(k) { if t[1] == who and t[0] > got { need[join([t[2]], "")] = true; } } } } }
+  for t in untaken() { if t[1] == who { need[join([t[2]], "")] = true; } }
   let left = {}; for id, h in gone { if has(need, id) or height() - h < 2 { left[id] = h; } else { delete(key(cat("bp/", id))); } }
   if len(left) < len(gone) { write(key("gone"), left); }
+}
+
+// all that was bought and not taken by who holds a land now
+fn untaken() {
+  let out = []; let all = read("chain.claims/holders"); for q in range(0, len(all)) { if all[q] != "" { let k = join(["chain.market/titles/", q], ""); if exists(k) {
+    let got = have(join(["chain.plans.", all[q], "/got"], ""), 0); for t in read(k) { if t[0] > got { push(out, t); } } } } }
+  return out;
+}
+// THE INBOX (lands.js PLANS_INBOX), of chain.claims alone: this participant holds no land any more. As many texts as the run has fuel for; `sizes` goes last, with the rest of the collection
+entry fn ended(x) {
+  if stamp().from != "chain.claims" { fail("only chain.claims says that a land was given up"); } let who = holder(); if exists(cat("chain.claims/of/", who)) { return 0; }
+  let need = {}; for t in untaken() { if t[1] == who { need[join([t[2]], "")] = true; } }
+  let left = {}; let at = key("bp/"); for k in scan(at, null, 200) { if fuel() < 2500 { return 0; } let id = slice(k, len(at), len(k)); if has(need, id) { left[id] = height(); } else { delete(k); } }
+  for name in ["got", "list", "sizes"] { if exists(key(name)) { delete(key(name)); } }
+  if len(left) > 0 { write(key("gone"), left); } else { for name2 in ["gone", "made"] { if exists(key(name2)) { delete(key(name2)); } } } return 0;
+}
+// of these participants, who hold no land: those that keep a text nobody waits for any more
+view fn spare(people) {
+  let need = {}; for t in untaken() { need[join([t[1], "/", t[2]], "")] = true; }
+  let out = []; for who in people { let some = false; for id, h in have(join(["chain.plans.", who, "/gone"], ""), {}) { some = some or not has(need, join([who, "/", id], "")); } if some { push(out, who); } } return out;
 }
 
 // --what a blueprint is made of

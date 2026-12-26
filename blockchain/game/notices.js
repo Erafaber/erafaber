@@ -22,10 +22,12 @@ const tierOf = (goods) => Math.max(0, ...Object.keys(goods).filter((k) => goods[
 
 /** before and after may be null (no land, or it has not begun): then nothing is told. A block missed between them makes a notice late, never false. */
 export function noticesOf({ memory = {}, before, after, orders = [], name = unitName }) {
+  // (a malformed order was refused and tells nothing; the page's own memory may be lost)
+  memory = memory || {}; orders = (orders || []).filter((o) => o && o.input);
   const muted = { ...(memory.muted || {}) }, list = [], given = new Set(), born = new Set();
   const say = (key, by = {}, { tick = after.t, pause = N.pause.usual, id = key } = {}) => { if (tick < (muted[id] ?? -Infinity)) return; muted[id] = tick + pause; list.push({ key: id, text: fill(N.texts[key], by), tick }); };
   for (const o of orders) {
-    if (o.entry === 'order') for (const id of o.input.units) given.add(id);
+    if (o.entry === 'order') for (const id of Array.isArray(o.input.units) ? o.input.units : []) given.add(id);
     if (o.entry === 'build' && o.result && o.input.type === 'recruit') born.add(o.result.id);
   }
   const next = () => ({ given: [...given], muted });

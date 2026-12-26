@@ -27,9 +27,9 @@ const found = (texts) => {
   for (const f of tries) { let r; try { r = f(); } catch (e) { return 'an error: ' + e.message; } if (r.bad) return r.bad; } return null;
 };
 for (const [what, want, ...list] of [
-  ['chain.wild goes on granting after it gave its nodes up', /more|granted|became/, ['if theirs(plot) { fail(', 'if false { fail(', 'wild']],
+  ['chain.wild goes on granting after it gave its nodes up', /more|granted|became/, ['if call("chain.world:closing", plot) or theirs(plot) { fail(', 'if false { fail(', 'wild']],
   ['a land takes the nodes without what was taken of them since', /became/, ['if has(taken, id) { let l', 'if false { let l', 'world']],
-  ['what was granted and not taken is not handed over', /owed/, ['if exists(k) { push(out, [cat3("owed/", q, ""), read(k)]); }', '', 'world']],
+  ['what was granted and not taken is not handed over', /owed/, ['if len(some) > 0 { push(out, [cat3("owed/", q, ""), some]); }', '', 'world']],
   ['an empty node is given over as grown', /became|grew/, ['if h >= n.by { n.amount', 'if h + 9 >= n.by { n.amount', 'world']],
   ['a land begins in the block of its first call', /begun|became|more|granted/, ['if h > b.at and h <= b.till { return h; }', 'if h <= b.till { return h; }', 'world'], ['if not exists(k) { return -1; }\n  let b = read(k); let h = height();', 'let h = height(); if not exists(k) { return h; }\n  let b = read(k);', 'world']],
   ['a land begins long after its call, while chain.wild grants again', /more|granted|became/, ['h > b.at and h <= b.till { return h; }', 'h > b.at { return h; }', 'world'], ['height() > b.at and height() <= b.till', 'height() == b.at + 1 and b.at < 0', 'wild']],

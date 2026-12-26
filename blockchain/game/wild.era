@@ -6,7 +6,8 @@
 //
 // KEYS, p a plot nobody holds, in the frame of that plot: <p>/nodes {id: {amount, by: the block it has grown by, kind, max, n, own: on the plot's own
 // ground?, regrow, x, z}} as they began; <p>/taken {id: [amount], or empty [0, regrow, by]} those that changed since, as a land says what messages took of its own; <p>/owed/
-// <plot of the taker> what was granted, as a land grants goods (chain.world, `grant`); by, sealed
+// <plot of the taker> what was granted, as a land grants goods (chain.world, `grant`); by, sealed; back/<p> [the block it was decided in that the land there is given up, how many
+// takers' `owed` it has from that land: all when that is as many as there are plots, 1 when it has the nodes] ("A land is given up")
 
 fn key(k) { return join([self(), "/", k], ""); }
 fn maker() {
@@ -39,13 +40,14 @@ entry fn seal(x) { maker(); write(key("sealed"), true); return 0; }
 entry fn asks(effects) {
   let from = stamp().from;
   if from == null { fail("only a message asks for what was dug"); }
+  if from == "chain.claims" { return back(effects[0]); }
   if len(from) != 75 or slice(from, 0, 11) != "chain.land." { return 0; }
   let of = join(["chain.claims/of/", slice(from, 11, 75)], "");
   if not exists(of) or len(effects) == 0 { return 0; }
   let plot = effects[0][6];
   let k = key(join([plot, "/nodes"], ""));
   if not exists(k) { return 0; }
-  if exists(join(["chain.claims/land/", plot], "")) { if theirs(plot) { fail("the land of that plot has these nodes now, or takes them in a few blocks: ask again"); } }
+  if exists(join(["chain.claims/land/", plot], "")) { if call("chain.world:closing", plot) or theirs(plot) { fail("the land of that plot has these nodes now, or takes them in a few blocks: ask again"); } }
   let all = [];
   for e in effects { if e[0] == 7 and e[6] == plot and height() - e[5] <= 20 { push(all, e); } }
   let nodes = read(k);
@@ -69,6 +71,23 @@ entry fn asks(effects) {
   write(its, taken);
   write(ours, r.owed);
   return 0;
+}
+// THE LAND OF PLOT p IS GIVEN UP and closed: its nodes of the wild come back as its last turn and the messages after it left them, with what it granted and nobody took yet. Till all is here nothing is granted
+// of them (`asks`) and nobody looks here for what it is owed (chain.world, `closing`). One that never began had none: what is here stands
+fn back(p) {
+  let c = join(["chain.claims/closing/", p], ""); if not exists(c) { return 0; } let d = read(c); let from = join(["chain.land.", d.who, "/"], ""); if height() <= d.at + 1 or exists(join([from, "turn"], "")) { return 0; }
+  let plots = len(read("chain.claims/holders")); let k = key(join(["back/", p], "")); let done = [d.at, 0, 0]; if exists(k) { let was = read(k); if was[0] == d.at { done = was; } } if done[1] >= plots { return 0; }
+  let its = join([from, "nodes"], ""); if not exists(its) { done[1] = plots; write(k, done); return 0; }
+  if done[2] == 0 {
+    done[2] = 1; let nodes = {}; let taken = {}; let t = join([from, "taken"], ""); if exists(t) { taken = read(t); }
+    for id, n in read(its) { if not n.own {
+      let by = 0; if has(n, "by") { by = n.by; } let amount = n.amount; if has(taken, id) { let l = taken[id]; amount = l[0]; by = 0; if len(l) > 1 { by = l[2]; } } if amount > 0 { by = 0; }
+      nodes[id] = {amount: amount, by: by, kind: n.kind, max: n.max, n: n.n, own: false, regrow: by, x: n.x, z: n.z}; } }
+    write(key(join([p, "/nodes"], "")), nodes); let old = key(join([p, "/taken"], "")); if exists(old) { delete(old); }
+  }
+  while done[1] < plots and fuel() > 5000 {
+    let o = join([from, "owed/", done[1]], ""); let mine = key(join([p, "/owed/", done[1]], "")); if exists(o) { write(mine, read(o)); } else if exists(mine) { delete(mine); } done[1] = done[1] + 1; }
+  write(k, done); return 0;
 }
 // is a plot's land taking its nodes over, or has it? A message lost for this is said again by its sender, to the land once it keeps them
 fn theirs(plot) {

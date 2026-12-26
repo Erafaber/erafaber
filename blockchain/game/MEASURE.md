@@ -23,6 +23,24 @@ a unit of fuel. The numbers are of 2026-12-22, on today's programs (the game's s
   **With the market** (row 11b, 2026-12-25): a land that has nothing there pays under 1 % more; the dearest request costs its land 73,897 fuel and the keeper 8,978 to 21,027 of the 24,000 a message has.
 - **Not measured yet:** Firefox (no node of the World on the chain).
 
+## A land given up (delivery chain-absent, 2026-12-26)
+
+Row 12b (README.md, "A land is given up"). Fuel, in the box:
+
+| What | fuel, or blocks |
+|---|---|
+| `chain.claims` in a block in which nothing is due | 486 |
+| its look at 24 lands, once in 60 blocks, none past the limit | 8,908 |
+| its dearest run with one plot closing; with 24; with 24 whose every key is there | 101,793; 273,141; 387,549 (it allows itself 440,000 of 500,000) |
+| all its runs of one closing | 288,745 in 23 blocks |
+| its messages of one closing | 5: to the land 21,638, to `chain.wild` 15,888, to `chain.market` 5,833 at the dearest |
+| the dearest message found | 22,007 of 24,000 |
+| a closing: one; 24 at once; 24 with every key; one with nineteen offers of twenty kinds addressed to it | 23 blocks; 41; 92; 56 |
+| a land's beginning beside neighbours with palisades along the border; with twelve loads to take for each plot as well | 131,722 (row 12a: 201,465); 226,504 (275,881) |
+
+**The turns of other lands**, blocks of ten ticks, the same Worlds with the text of row 12a (31ee358) and with today's: at home at most 0.02 % more, a quiet turn the same (2,932 fuel). At war (`busy`) the median turn goes from 55,100 to 56,133 (1.9 %) and the worst from 157,087 to 158,128, the median of a block of all 24 from 1,460,967 to 1,460,988. Any message to a land costs 1 fuel more.
+Characters: README.md, "One budget". Fuel, ticks and bytes are the same in Node and in Chromium, and so are the two recorded heads.
+
 ## Lands claimed (delivery chain-claims, 2026-12-26)
 
 Row 12a (README.md, "A land is claimed", "Names"). Fuel; a World of 24 lands given by claims alone, other seeds and names:

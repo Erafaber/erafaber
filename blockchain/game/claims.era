@@ -11,7 +11,12 @@
 //   over/<plot>/<row>  the cells of a row of its frame that more than one thing covers (`mark`)
 //   form/<plot>/<n>, rest/<plot>/<n>, tops/<plot>/<l>   what else building needs of them (build.era)
 //                a land copies none of these: it reads them here until it changes one, and from then on its own
-//   sealed
+//   sealed       and open: the block in which it was
+//   from/<plot>  the block in which the plot was claimed, 0 for a land of the setup; there as long as somebody holds it
+// A LAND GIVEN UP (`main`): looks  in how many blocks lands are looked at once          closings   the plots that are closing, there only when some are          more   a look had no fuel for all lands: it goes on
+//   closing/<plot>   {at: the block it was decided in, away: blocks without a turn, who, shut: the block from which its land is closed, i, n: the numbers it gave; land, wild, market, plans: [the last message to
+//                each, its block]}      gone/<participant>   the plot that is closing, till it may claim again
+//   last/<plot>  {at, away, i, n, who} of the last land given up there: the next one's numbers go on from it      stands/<plot>   where a part was seen standing      papers   {participant: true}: whose texts wait for a buyer
 
 fn key(k) { return join([self(), "/", k], ""); }
 fn have(k, d) { if exists(k) { return read(k); } return d; }
@@ -252,7 +257,7 @@ fn squares(sd, b, W) {
   return [max(0, fdiv(x - ex, sd.grid)), min(most, fdiv(x + ex, sd.grid)), max(0, fdiv(z - ez, sd.grid)), min(most, fdiv(z + ez, sd.grid))];
 }
 // from here nobody but a claim gives a plot
-entry fn seal(x) { maker(); if not exists(key("holders")) { for k in ["holders", "low", "names"] { write(key(k), list(read("chain.world/make").world.plots, "")); } } write(key("sealed"), true); return 0; }
+entry fn seal(x) { maker(); if not exists(key("holders")) { for k in ["holders", "low", "names"] { write(key(k), list(read("chain.world/make").world.plots, "")); } } write(key("sealed"), true); write(key("open"), height()); write(key("looks"), read("chain.world/claim").away.every); return 0; }
 
 // --who holds what
 
@@ -260,6 +265,7 @@ entry fn seal(x) { maker(); if not exists(key("holders")) { for k in ["holders",
 fn give(plot, who, name, C, N) {
   // (a list of its own for each: two names of one would change together)
   let some = len(C.colors); let all = have(key("holders"), list(some, "")); all[plot] = who; write(key("holders"), all); write(key(join(["of/", who], "")), plot);
+  let from = 0; if exists(key("sealed")) { from = height(); } write(key(join(["from/", plot], "")), from);
   let n = have(key("count"), 0) + 1; write(key("count"), n);
   if name == "" { name = join(["Player ", n], ""); }
   let names = have(key("names"), list(some, "")); let low = have(key("low"), list(some, ""));
@@ -274,6 +280,8 @@ fn person() { let who = caller(); if signer() == null { fail("a participant asks
 fn problem(C, who) {
   if not exists(key("sealed")) or not exists("chain.world/sealed") { return "The World is not open yet."; }
   if exists(key(join(["of/", who], ""))) { return "This key already has a land."; }
+  let old = key(join(["gone/", who], ""));
+  if exists(old) { let c = read(key(join(["closing/", read(old)], ""))); return join(["Your land was given up in block ", c.at, ", after ", c.away, " blocks without a turn of yours. What is left of it is being cleared away: claim another in a minute."], ""); }
   if len(free(C)) == 0 { return join(["The World is full (", C.lands, " lands): you can watch it and claim when a land is free."], ""); }
   if exists(key("wait")) {
     let w = read(key("wait")); let lost = astray(w);
@@ -285,7 +293,8 @@ fn problem(C, who) {
   if height() < next { return join(["A new land opens every ", C.every, " blocks; the next at block ", next, "."], ""); }
   return "";
 }
-fn free(C) { let out = []; let all = read(key("holders")); for p in range(0, len(all)) { if all[p] == "" and p != C.crater { push(out, p); } } return out; }
+// (a plot that is closing keeps its last holder's name to the end)
+fn free(C) { let out = []; let all = read(key("names")); for p in range(0, len(all)) { if all[p] == "" and p != C.crater { push(out, p); } } return out; }
 // was the message of a claim refused or lost? (Nothing is drawn before one is applied: to say it again gives no second lot)
 fn astray(w) { let s = sent(w.n).state; return s != "waiting" and s != "applied"; }
 
@@ -333,6 +342,8 @@ entry fn lot(who) {
 fn scattered(C, plot, g) {
   // numbers after all that the wild near the plot has had: with fewer a land's own would share them
   let had = 0; let wild = join(["chain.wild/", plot, "/nodes"], ""); if exists(wild) { for i0, n0 in read(wild) { had = max(had, n0.n); } }
+  // and after all that the last land there gave; long before a unit's number could be 1,048,576 they begin anew: nobody can still speak of the first
+  let gave = have(key(join(["last/", plot], "")), {i: 0, n: 0}); if gave.n < 1000000 { had = max(had, gave.n); }
   let pile = C.edge + C.pile; let nodes = {}; let near = []; let shapes = []; let water = []; let left = C.all; let wide = C.plot - 2 * C.margin + 1; let least = C.spacing * C.spacing; let clear = C.clear * C.clear;
   for k in C.nodes {
     for i in range(0, k[1]) {
@@ -357,7 +368,7 @@ fn scattered(C, plot, g) {
     let a = turned(roll(g, 360000)); let r = C.out[0] + roll(g, C.out[1]); let at = away(pile, a, r); if covered(C, shapes, at) { at = away(pile, a, C.out[0]); } had = had + 1;
     let id = join(["u", plot, ".", had], "");
     push(seen, body([id, had, "settler", rdiv(at[0], 100) * 100, rdiv(at[1], 100) * 100, 0, C.hp, C.needs, {}])); push(units, mind([id, had, "settler", 0, 0, 0, C.hp, C.needs, {}], C.t)); }
-  return {land: {edge: C.edge, nodes: len(nodes), number: plot, parts: 0, plot: C.plot, side: C.side, stations: 0, stockpile: [pile, pile], water: water}, made: {i: 0, n: had}, nodes: nodes, seen: seen,
+  return {land: {edge: C.edge, nodes: len(nodes), number: plot, parts: 0, plot: C.plot, side: C.side, stations: 0, stockpile: [pile, pile], water: water}, made: {i: gave.i, n: had}, nodes: nodes, seen: seen,
     shapes: shapes, stations: [], stock: {goods: C.stock, room: C.room}, t: C.t, traps: [], units: units};
 }
 fn away(pile, a, r) { return [pile + rdiv(a[0] * r, 100000000), pile + rdiv(a[1] * r, 100000000)]; }
@@ -426,4 +437,100 @@ fn hue(s) {
   if good { c = small(s); good = slice(c, 0, 1) == "#"; for i in range(1, 7) { good = good and has(ok, slice(c, i, i + 1)); } }
   if not good { fail(join(["color must be a colour like \"#ff8800\" (got \"", slice(s, 0, min(len(s), 40)), "\")"], "")); } return c;
 }
-fn main(x) { fail("call an entry: claim, again or rename; or the reading plan"); }
+
+// --A LAND GIVEN UP (README.md, "A land is given up"): this runs at every block, by itself, before the orders. It decides whose holder was away too long and has each keeper clear its own keys, by a
+// message said again until those keys show it done; a message refused or lost, or a block without this run, only delays
+
+fn main(x) {
+  if caller() != "chain" { fail("call an entry: claim, again or rename; or the reading plan"); }
+  if not exists(key("looks")) { return 0; }
+  let some = exists(key("closings")); let look = height() % read(key("looks")) == 0; if not look { look = exists(key("more")); if not look and not some { return 0; } }
+  let C = read("chain.world/claim"); let S = {left: C.away.sends}; let on = []; if some { on = read(key("closings")); }
+  if look { absent(C, on); texts(S); }
+  // whose turn it is to go first changes; one that no fuel is left for waits
+  let still = []; let n = len(on); for i in range(0, n) { let p = on[(i + height()) % n]; if spare() < 115000 { push(still, p); } else if not closed(C, S, p) { push(still, p); } }
+  if len(still) > 0 { write(key("closings"), sort(still)); } else if some { delete(key("closings")); }
+  return 0;
+}
+// the fuel this run still has: a lot drawn in this block may have had 60,000 of it, which fuel() does not say
+fn spare() { return fuel() - 70000; }
+fn keysOf(who) { return join(["chain.land.", who, "/"], ""); }
+// who has been away too long, by what the last block left
+fn absent(C, on) {
+  let A = C.away; let all = read(key("holders")); let h = height();
+  for p in range(0, len(all)) { let who = all[p]; if who != "" {
+    // (what looking for a part that stands costs is bounded: the rest a block later)
+    if spare() < 200000 { write(key("more"), true); return; }
+    let gone = h - awake(p, who); if A.empty > 0 and gone > A.empty { if not built(p, who) or A.built > 0 and gone > A.built { give_up(p, who, gone, all); push(on, p); } } } }
+  if exists(key("more")) { delete(key("more")); }
+}
+// the last block in which a participant's own turn was done; of a land that never began the block of its claim, or of its last call for a turn
+fn awake(p, who) {
+  let at = keysOf(who); if exists(cat(at, "turn")) { return read(cat(at, "pace")).awake; }
+  let from = max(read(key("open")), read(key(cat("from/", p)))); let b = have(cat(at, "begin"), {at: 0}); return max(from, b.at);
+}
+fn cat(a, b) { return join([a, b], ""); }
+// does a station stand, or a part? A part's health is its eighth value; where one stood is looked at first: nothing falls while nobody is there
+fn built(p, who) {
+  // (`stations` of the land's record is what was built; what was broken since is out of the list alone)
+  let at = keysOf(who); let l = have(cat(at, "land"), {}); if len(l) == 0 { l = read(key(cat("land/", p))).land; if l.stations > 0 { return true; } } else if len(have(cat(at, "stations"), [])) > 0 { return true; }
+  if l.parts == 0 { return false; }
+  let k = key(cat("stands/", p)); if standing(at, p, have(k, 0)) { return true; }
+  for c in range(0, (l.parts + 4) / 5) { if standing(at, p, c) { write(k, c); return true; } }
+  return false;
+}
+fn standing(at, p, c) { let k = join([at, "parts/", c], ""); if not exists(k) { k = partKey(p, 5 * c); } for a in have(k, []) { if a[7] > 0 { return true; } } return false; }
+// THE DECISION: from the next block on nobody finds a land there, nor a land of this participant's anywhere
+fn give_up(p, who, gone, all) {
+  all[p] = ""; write(key("holders"), all); delete(key(cat("of/", who))); delete(key(cat("from/", p)));
+  write(key(cat("gone/", who)), p); write(key(cat("closing/", p)), {at: height(), away: gone, who: who});
+}
+// one step of a plot that is closing: true when it is free
+fn closed(C, S, p) {
+  let k = key(cat("closing/", p)); let c = read(k); let at = keysOf(c.who); let h = height(); let was = S.left;
+  if not has(c, "shut") {
+    // (a land that had not begun could still begin in the block of the decision)
+    if h > c.at and not exists(cat(at, "turn")) { c.shut = h; let made = have(cat(at, "made"), {}); if len(made) == 0 { made = read(key(cat("land/", p))).made; } c.i = made.i; c.n = made.n; write(k, c); }
+    else { tells(S, c, "land", slice(at, 0, len(at) - 1), p); }
+  }
+  let done = has(c, "shut");
+  if done {
+    if not marked("chain.wild/back/", p, c, len(C.colors)) { done = false; tells(S, c, "wild", "chain.wild", p); }
+    if not marked("chain.market/shut/", p, c, len(C.colors)) { done = false; tells(S, c, "market", "chain.market", p); }
+  }
+  if done {
+    if len(scan(at, null, 1)) > 0 { done = false; tells(S, c, "land", slice(at, 0, len(at) - 1), p); }
+    if exists(join(["chain.plans.", c.who, "/sizes"], "")) { done = false; tells(S, c, "plans", cat("chain.plans.", c.who), p); }
+  }
+  // no message of this closing may come when the plot, or the participant, has a land again
+  for of in ["land", "market", "plans", "wild"] { if has(c, of) and stateOf(c[of][0]) == "waiting" { done = false; } }
+  if done and h > c.shut + C.away.stay and wiped(p) {
+    let names = read(key("names")); names[p] = ""; write(key("names"), names); let low = read(key("low")); low[p] = ""; write(key("low"), low);
+    for what in ["info/", "land/"] { delete(key(cat(what, p))); } if exists(key(cat("stands/", p))) { delete(key(cat("stands/", p))); }
+    write(key(cat("last/", p)), {at: c.at, away: c.away, i: c.i, n: c.n, who: c.who}); delete(k); delete(key(cat("gone/", c.who)));
+    if exists(join(["chain.plans.", c.who, "/gone"], "")) { let l = have(key("papers"), {}); l[c.who] = true; write(key("papers"), l); }
+    return true;
+  }
+  if S.left < was { write(k, c); } return false;
+}
+// has that keeper done its part of this closing, plot by plot of whom it had to look at?
+fn marked(name, p, c, plots) { let m = have(cat(name, p), [0, 0]); return m[0] == c.at and m[1] >= plots; }
+fn stateOf(n) { return sent(n).state; }
+// a message to one of them, when the last is answered and what it did can be read: two blocks later
+fn tells(S, c, what, to, p) {
+  if S.left <= 0 { return; } if has(c, what) { if height() - c[what][1] < 2 or stateOf(c[what][0]) == "waiting" { return; } }
+  S.left = S.left - 1; c[what] = [send(to, [p], null), height()];
+}
+// the beginning's keys, as many a block as there is fuel for
+fn wiped(p) {
+  for what in ["form/", "over/", "parts/", "rest/", "solid/", "tops/"] { for k in scan(key(join([what, p, "/"], "")), null, 200) { if spare() < 20000 { return false; } delete(k); } }
+  return true;
+}
+// the texts of blueprints that participants without a land sold, till their buyers have a copy
+fn texts(S) {
+  if not exists(key("papers")) { return; } let l = read(key("papers")); let left = {}; let who = []; let i = 0; let n = (len(l) + 11) / 12; let now = height() / 60 % n;
+  // (twelve a look: there may be as many of them as titles wait for buyers)
+  for w, on in l { let mine = i / 12 == now; i = i + 1; if not mine { left[w] = true; } else if exists(join(["chain.plans.", w, "/gone"], "")) and not exists(key(cat("of/", w))) { left[w] = true; push(who, w); } }
+  if len(who) > 0 and spare() > 200000 { for w2 in call("chain.plans:spare", who) { if S.left > 0 { S.left = S.left - 1; send(cat("chain.plans.", w2), [], null); } } }
+  if len(left) == 0 { delete(key("papers")); } else if len(left) < len(l) { write(key("papers"), left); }
+}

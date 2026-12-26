@@ -37,8 +37,9 @@ test:chain`, `npm run test:real` or `npm run verify` (the launching session runs
 and probe a doubted bound with one engine and one case (`--engines node`). A test file the
 builder's report says passed is not run again to see that it passes; run it only with a probe
 of your own.
-A probe runs in the foreground and writes its output to a file you read once it returns; never
-`run_in_background` with a `sleep` to wait for it. For each problem give file and line, a
+A probe runs in the foreground and writes its output to a file you read once it returns, several at
+once as `A > a.txt 2>&1 & B > b.txt 2>&1; wait`; never `run_in_background` or `( ... & )` with a
+`sleep` as long as the timeout, which is waited out in full whenever the probes end. For each problem give file and line, a
 concrete scenario, and the fix.
 
 Severity: data loss, a takeover, a freeze or broken determinism is major (blocker if it makes

@@ -30,7 +30,7 @@ export function goodsOf(g) {
     for (const h of g.own(p, 'loot') || []) plus(all, h.goods);
   }
   // what a keeper granted and the taker has not taken: a land, or chain.wild for the nodes of a plot nobody holds
-  for (let p = 0; p < g.num.world.plots; p++) for (const q of begun) for (const o of (g.begun(p) ? g.own(p, 'owed/' + q) : g.read(`${WILD}/${p}/owed/${q}`)) || []) if (o[0] > ((g.own(q, 'got') || {})[p] || 0)) plus(all, o[2]);
+  for (let p = 0; p < g.num.world.plots; p++) for (const q of begun) for (const o of g.read(`${g.keeping(p)}owed/${q}`) || []) if (o[0] > ((g.own(q, 'got') || {})[p] || 0)) plus(all, o[2]);
   // what the keeper of the market has: requests it has not taken lie in the land's own key, offers and what is given back or paid in its own
   for (const p of g.owners.keys()) {
     const d = g.dealings(p), took = (g.own(p, 'got') || {})[g.num.world.plots] || 0;

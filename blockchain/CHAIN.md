@@ -71,8 +71,8 @@ Refused at once: not active 326, a vote open on that name 327 (one a name), two 
 charter 334, not compiling, a reach of ~ keys, a program another vote holds under another name 307. THE ELECTORATE is who was active at the proposal's block.
 One ballot each, final (320); outside the electorate 333; a ballot for a jury's proposal 331, a jury's vote for a vote of all 332, after the end 321. Approved at the first
 block where yes is MORE than 2/3 of the electorate, else refused 3 days after the proposal. IN FORCE one day after the approval, in orders, messages and calls alike;
-then the one before is retired; what it wrote stays. every: true, the chain calls it at the start of every block, in the order of names: entry main, input {height},
-signer() and caller() "chain" (no one signs as chain: check signer() == "chain"), 500,000 fuel; a run not ok changes nothing, and the block's `rules` lists each ending.
+then the one before is retired; what it wrote stays. every: true (a seed's too), the chain calls it as each block starts, in order of names: entry main, input {height},
+signer() and caller() "chain" (no one signs as chain: check signer() == "chain"), 500,000 fuel; a run not ok changes nothing; the block's `rules` lists each ending.
 copies: true (a seed's too, never with every): each participant has a copy (LANGUAGE.md, COPIES), "chain.<name>.<its 64 hex digits>", from the start; nothing is stored or
 paid for it until someone makes it act. Nobody installs, retires, proposes, depends on or reviews a copy, only the rule; all else, node's reads too, takes that name. A new
 version says copies as the one in force does (381). A node answers active(pub?), activeList(), ballots(pub) (what you have to answer), ballot(N, pub), charter(), rules().

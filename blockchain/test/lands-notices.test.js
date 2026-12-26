@@ -11,22 +11,16 @@ import { bagNames } from '../../sim/units.js';
 import { Lands } from '../game/lands.js';
 import { toD } from '../game/numbers.mjs';
 import { gameWorld } from './lands-build.js';
-import { matched, toldOf, Watch } from './lands-notices.js';
+import { alike, kinds, matched, PARTS, RECORDED, recorded, toldOf, Watch } from './lands-notices.js';
 import { crowdInput, TEXTS } from './lands-war.js';
 import { stand } from './lands-market.js';
 
-const J = JSON.stringify, kinds = (l) => l.map((n) => [n[0], n[1].split(':')[0]]), of = (l, k) => l.filter((n) => n[1].startsWith(k));
-/** Nothing different but the time, which is at most a block (and what a message brings, two) late. */
-const alike = (m, late = 20) => { for (const [p, key, text, d] of m.same) { assert.ok(!text.includes(' | '), text); assert.ok(d <= late && d >= -10, J([p, key, d])); } };
+const J = JSON.stringify, of = (l, k) => l.filter((n) => n[1].startsWith(k));
 
-test('the recorded situations of work and of gathering abroad: every notice of the game, with its text and its pauses', { timeout: 100000 }, (t) => {
-  const seen = new Set();
-  for (const name of [...WORK_SITUATIONS, ...GROUND_SITUATIONS]) {
-    const m = matched(toldOf(name)); alike(m); for (const n of m.same) seen.add(n[1].split(':')[0]); t.diagnostic(`${name}: ${m.same.length} the same, of the game alone ${J(kinds(m.none))}, here alone ${J(kinds(m.more))}`);
-    // `hunger`: its order of tick 3 is taken in the next block here, and the settler lay down first: it never fell
-    assert.deepEqual([kinds(m.none), m.more], name === 'hunger' ? [[[9, 'collapse']], []] : [[], []], name);
-  }
-  assert.deepEqual([...seen].sort(), ['attacked', 'death', 'dying', 'full', 'no-food', 'raided', 'truce-node']);
+test('the recorded situations of gathering abroad, and those of work in their own files: every notice of the game, with its text and its pauses', { timeout: 100000 }, (t) => {
+  assert.deepEqual(Object.keys(RECORDED).sort(), [...WORK_SITUATIONS, ...GROUND_SITUATIONS].sort()); assert.deepEqual([...PARTS.flat()].sort(), [...WORK_SITUATIONS].sort());
+  for (const name of GROUND_SITUATIONS) recorded(name, t);
+  assert.deepEqual([...new Set(Object.values(RECORDED).flat())].sort(), ['attacked', 'death', 'dying', 'full', 'no-food', 'raided', 'truce-node']);
 });
 
 test('the situations of war: the same but for who falls where blows are heard a block later', { timeout: 100000 }, (t) => {

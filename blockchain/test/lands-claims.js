@@ -39,9 +39,9 @@ export function begins(g, p, others = () => {}) {
   for (const last of [false, true]) { g.block(); others(); const r = g.turn(p); if (r.ending !== 0 || r.result.begun !== last) throw new Error(`plot ${p}: ${r.text || J(r.result)} (line ${r.line})`); }
 }
 
-/** A lot that draws plot p of those free now (claims.era lot). rest: the digits that scatter the land. */
+/** A lot that draws plot p of those free now (claims.era lot: a plot that is closing keeps its last holder's name). rest: the digits that scatter the land. */
 export function drawOf(g, p, rest = '5'.repeat(52)) {
-  const free = g.read(`${CLAIMS}/holders`).map((o, q) => [o, q]).filter(([o, q]) => o === '' && q !== LAND_NUMBERS.claim.crater).map(([, q]) => q), i = free.indexOf(p);
+  const free = g.read(`${CLAIMS}/names`).map((o, q) => [o, q]).filter(([o, q]) => o === '' && q !== LAND_NUMBERS.claim.crater).map(([, q]) => q), i = free.indexOf(p);
   if (i < 0) throw new Error('nobody can draw plot ' + p); return i.toString(16).padStart(12, '0') + rest;
 }
 /** Lands of n settlers, those beside `plot` alone, all of them at the nodes of the wild near it, with few goods left in each: claiming's `given`. claim: the block in which the plot is asked for; call: the first for a turn of it. */
@@ -99,7 +99,7 @@ export function claiming(seed, { texts = TEXTS, lands = 6, people = 12, blocks =
   const units = () => new Map(here().flatMap((p) => g.own(p, 'units').map((u) => [u.id, bagOf(g, u)])));
   let want = goodsOf(g);
   const step = (f) => {
-    const was = units(), had = new Map([...Array(P).keys()].map((p) => [p, g.begun(p)])), before = new Map([...Array(P).keys()].filter((p) => !had.get(p)).map((p) => [p, { nodes: g.kept(p) || {}, owed: Object.fromEntries([...g.owners.keys()].map((q) => [q, g.read(`${WILD}/${p}/owed/${q}`)])) }])), bad = [];
+    const was = units(), had = new Map([...Array(P).keys()].map((p) => [p, g.begun(p)])), before = new Map([...Array(P).keys()].filter((p) => !had.get(p)).map((p) => [p, { nodes: g.kept(p) || {}, got: Object.fromEntries([...g.owners.keys()].map((q) => [q, g.begun(q) ? (g.own(q, 'got') || {})[p] || 0 : 0])), owed: Object.fromEntries([...g.owners.keys()].map((q) => [q, g.read(`${WILD}/${p}/owed/${q}`)])) }])), bad = [];
     f();
     for (const p of g.owners.keys()) if (!drawn.has(p)) { drawn.add(p); plus(want, g.read(`${CLAIMS}/land/${p}`).stock.goods); }
     for (const p of had.keys()) if (!had.get(p) && g.begun(p)) {
@@ -113,7 +113,8 @@ export function claiming(seed, { texts = TEXTS, lands = 6, people = 12, blocks =
         // (the count goes on from what the new keeper says)
         if (ripe) { count.empty.set(id, null); count.grown++; } const w = count.was.get(id); count.was.set(id, { ...w, amount: m.amount, by: m.by, regrow: m.regrow });
       }
-      for (const [q, l] of Object.entries(o.owed)) { if (l && l.some((x) => x[0] > ((g.own(Number(q), 'got') || {})[p] || 0))) seen.owed++; if (J(l) !== J(g.own(p, 'owed/' + q))) bad.push(`owed/${q} of ${p}: ${J(l)} became ${J(g.own(p, 'owed/' + q))}`); }
+      // (what its taker has taken before stays behind)
+      for (const [q, all] of Object.entries(o.owed)) { const rest = (all || []).filter((x) => x[0] > (o.got[q] || 0)), l = rest.length ? rest : null; if (l) seen.owed++; if (J(l) !== J(g.own(p, 'owed/' + q))) bad.push(`owed/${q} of ${p}: ${J(l)} became ${J(g.own(p, 'owed/' + q))}`); }
       for (const [id, n] of Object.entries(own)) { if (now[id] === undefined || o.nodes[id]) bad.push(id + ' is new and was there'); count.was.set(id, { ...n, plot: p }); count.empty.set(id, null); }
       if (Object.keys(now).length !== g.own(p, 'land').nodes) bad.push(`plot ${p} counts ${g.own(p, 'land').nodes} nodes of ${Object.keys(now).length}`);
       const f = 120000; for (const q of here()) if (q !== p) for (const u of g.own(q, 'units')) { const x = u.x + (q % 5 - p % 5) * 360000, z = u.z + (Math.floor(q / 5) - Math.floor(p / 5)) * 360000; if (x >= f && z >= f && x < 3 * f && z < 3 * f) seen.visited++; }

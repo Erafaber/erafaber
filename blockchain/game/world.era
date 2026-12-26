@@ -187,6 +187,15 @@ entry fn seal(x) { maker(); write(key("sealed"), true); return 0; }
 
 fn ofKey(p) { return join(["chain.claims/of/", p], ""); }
 fn has64(p) { return exists(ofKey(p)); }
+// is the land of plot p given up and chain.wild has not yet what it kept? Till then nobody grants of its nodes, and what it granted is read nowhere
+view fn closing(p) { let k = cat3("chain.claims/closing/", p, ""); if not exists(k) { return false; } let b = cat3("chain.wild/back/", p, ""); if not exists(b) { return true; } let m = read(b); return m[0] != read(k).at or m[1] < len(holders()); }
+// WHAT A LAND GIVEN UP DELETES of its keys, by a message of chain.claims: first the two by which others know that it has begun, both at once; the rest when the keepers of its nodes and of the market have what is theirs, some a message
+view fn ended(land) {
+  let g = cat3("chain.claims/gone/", slice(land, len(land) - 64, len(land)), ""); if not exists(g) { return []; } let p = read(g); let out = [];
+  for k in ["/seen", "/turn"] { if exists(cat3(land, k, "")) { push(out, cat3(land, k, "")); } } if len(out) > 0 { return out; }
+  let m = cat3("chain.market/shut/", p, ""); if closing(p) or not exists(m) { return []; } let s = read(m); if s[0] != read(cat3("chain.claims/closing/", p, "")).at or s[1] < len(holders()) { return []; }
+  return scan(cat3(land, "/", ""), null, max(1, (fuel() - 2000) / 300));
+}
 fn holders() { return read("chain.claims/holders"); }
 fn landOf(who) { return join(["chain.land.", who], ""); }
 // has the land of participant who begun? "" is nobody
@@ -218,12 +227,19 @@ fn plotNear(W, p, x, z) {
 
 // how the land of participant `who` begins: {said: what its first turn answers, writes: [[key, value], ...]}
 view fn beginning(who) {
-  if not exists(key("sealed")) or not exists("chain.claims/sealed") or not has64(who) { return {said: {begun: false, ticks: 0, why: "chain.claims gives this participant no land"}, writes: []}; }
+  let none = {said: {begun: false, ticks: 0, why: "chain.claims gives this participant no land"}, writes: []};
+  if not exists(key("sealed")) or not exists("chain.claims/sealed") { return none; }
+  if not has64(who) {
+    // (while the plot closes, and after: the last land it lost, till somebody else has lost that plot too)
+    let c = {at: 0}; let g = cat3("chain.claims/gone/", who, ""); if exists(g) { c = read(cat3("chain.claims/closing/", read(g), "")); }
+    else { for p in range(0, len(holders())) { let l = orNone(cat3("chain.claims/last/", p, "")); if get(l, "who", "") == who and l.at > c.at { c = l; } } }
+    if c.at > 0 { none.said.why = join(["your land was given up in block ", c.at, ", after ", c.away, " blocks without a turn of yours: claim another"], ""); } return none;
+  }
   let plot = read(ofKey(who)); let b = read(join(["chain.claims/land/", plot], "")); let more = [];
   if has(b, "shapes") {
     let from = handed(who); let h = height(); if from != h {
-      let r = {said: {begun: false, plot: plot, ticks: 0, why: join(["chain.wild gives up the nodes of the plot from the next block on: ask for a turn in one of the ", read(key("claim")).window, " after this"], "")}, writes: [["begin", {at: h, till: h + read(key("claim")).window}]]};
-      if from > h { r.said.why = join(["the last call for the nodes of the plot was not followed: ask for a turn from block ", from], ""); r.writes = []; } return r; }
+      let r = {said: {begun: false, plot: plot, ticks: 0, why: join(["Your land is being prepared: take a turn in one of the next ", read(key("claim")).window, " blocks, and it begins"], "")}, writes: [["begin", {at: h, till: h + read(key("claim")).window}]]};
+      if from > h { r.said.why = join(["Your land was prepared and no turn followed: it can be prepared again from block ", from, " on. Take two turns then, one after the other"], ""); r.writes = []; } return r; }
     more = settled(plot, b);
   }
   let turn = {after: 0, block: height(), credit: 12000, mail: false, middle: false, out: false, rest: [], shots: false, t: b.t};
@@ -259,14 +275,18 @@ fn settled(plot, b) {
     n.regrow = 0; if n.amount == 0 and n.by > 0 { if h >= n.by { n.amount = n.max; n.by = 0; } else { n.regrow = max(1, b.t + (n.by - 1 - h) * ticks); } }
     b.nodes[id] = n; b.land.nodes = b.land.nodes + 1; }
   let make = read(key("make")); let all = holders();
-  for q in range(0, len(all)) { let k = cat3(at, "owed/", q); if exists(k) { push(out, [cat3("owed/", q, ""), read(k)]); } }
+  // (what was taken stays behind); and what others granted to a land that was here before is not this one's: it takes what comes after this block
+  let since = {m: h}; for q in range(0, len(all)) {
+    since[cat3(q, "", "")] = h; let k = cat3(at, "owed/", q); if exists(k) { let had = 0; if all[q] != "" { had = get(orNone(cat3(landOf(all[q]), "/got", "")), cat3(plot, "", ""), 0); } let some = []; for o in read(k) { if o[0] > had { push(some, o); } } if len(some) > 0 { push(out, [cat3("owed/", q, ""), some]); } } }
+  since[cat3(len(all), "", "")] = h; push(out, ["got", since]);
   let g = newGrid(make); let W = make.world;
   for i in range(0, g.side) { let k2 = cat3(key("grid/"), plot, join(["/", i], "")); if exists(k2) { g.rows[i] = read(k2); } }
   // what lands beside it built since: their frames and this one share the wild between them, an integer of a row wide
   for dx in [-1, 0, 1] { for dz in [-1, 0, 1] {
     let qx = plot % W.grid + dx; let qz = plot / W.grid + dz; if dx == 0 and dz == 0 or qx < 0 or qz < 0 or qx >= W.grid or qz >= W.grid { continue; }
     let who = all[qz * W.grid + qx]; if not begun(who) { continue; }
-    let off = W.step / make.nav.cell; let from = max(0, dz * off); let to = min(g.side, g.side + dz * off);
+    // (nothing on its ground reaches a cell further than the next: of the rows and columns they share, those beside its ground)
+    let off = W.step / make.nav.cell; let edge = W.wild / make.nav.cell - 1; let from = max(0, dz * off + edge); let to = min(g.side, dz * off + g.side - edge);
     for row in range(from, to) { let k3 = cat3(landOf(who), "/grid/", row - dz * off); if exists(k3) { let its = read(k3); for c in range(max(0, dx * off / 24), min(4, 4 + dx * off / 24)) { g.rows[row][c] = both(g.pow, g.rows[row][c], its[c - dx * off / 24]); } } }
   } }
   circles(g, b.shapes); b.grid = g.rows;
@@ -635,6 +655,8 @@ view fn order(x) {
   } else if t == "raid" {
     other(o.plotId, plot, W, num);
     given = {plotId: o.plotId, type: t};
+    // (of a land that was claimed since the World began: when, so that the raid does not go on to the next one there)
+    let from = read(cat3("chain.claims/from/", o.plotId, "")); if from > 0 { given.at = from; }
   } else if t == "attack" {
     given = {target: aimed(o.target, other(o.target.plotId, plot, W, num), W, num), type: t};
   } else if t != "idle" and t != "home" { fail("an order is idle, move, guard, gather, home, raid or attack"); }
@@ -845,7 +867,7 @@ view fn heard(x) {
   let who = holders();
   let out = {free: [], goods: [], got: x.got, mail: {}};
   for k, m in x.mail {
-    let at = "chain.market/"; if m.plot < len(who) { at = keeper(who[m.plot], m.plot); }
+    let at = "chain.market/"; if m.plot < len(who) { if who[m.plot] == "" { if closing(m.plot) { out.mail[k] = m; continue; } } at = keeper(who[m.plot], m.plot); }
     let is = x.is[k];
     let stay = [];
     let wait = [];
@@ -907,7 +929,7 @@ view fn letters(x) {
     if len(out) + x.sent < 2 {
       let r = fitting(m[1]);
       let to = "chain.wild";
-      if m[0] == len(who) { to = "chain.market"; } else if begun(who[m[0]]) { to = landOf(who[m[0]]); }
+      if m[0] == len(who) { to = "chain.market"; } else if begun(who[m[0]]) { to = landOf(who[m[0]]); } else if who[m[0]] == "" { if closing(m[0]) { continue; } }
       if len(r.now) > 0 {
         let rest = [];
         for l in r.later { push(rest, l); }

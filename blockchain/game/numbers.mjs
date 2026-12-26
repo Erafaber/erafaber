@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG, WORLD_SIZE, CRATER_PLOT } from '../../sim/config.js';
 import { UNITS, WEAPONS, RAID, STATIONS, PART, NEEDS, NEED_KINDS, NODES, HARVEST, MATERIALS, RECIPES, STORAGE, TRUCE, SHAPES, STRENGTH, MAX_TOP, START } from '../../sim/rules.js';
-import { STOCKPILE_MOVE, TICK_DT, landColor } from '../../sim/world.js';
+import { RECLAIM, STOCKPILE_MOVE, TICK_DT, landColor } from '../../sim/world.js';
 import { trimWs } from '../../sim/world-geom.js';
 import { MARKET } from '../../sim/market.js';
 import { PATH_EXPAND_BUDGET } from '../../sim/units.js';
@@ -357,8 +357,10 @@ function tradeNumbers() {
  * The bounds of claims (blockchain/game/README.md, "A land is claimed"), the chain's own: `all` the most places a scattering tries for all its nodes together, so that the dearest lot is within its
  * message's fuel (the game: 80 for each, which stays; a million lots drawn at random needed 59 at the most), `patience` the blocks for which a claim whose message was lost keeps its place, `rename` the blocks between two changes of names, `window` the blocks for which
  * chain.wild grants nothing of a plot whose land is about to begin (and as many again before it may ask for that a second time).
+ * `AWAY`, of a land given up (README.md, "A land is given up"): `sends` the messages chain.claims sends a block at most, `stay` the blocks a plot stays closed after its land has: nothing said to that land lives longer.
  */
 export const CLAIM = Object.freeze({ all: 90, patience: 20, rename: 60, window: 5 });
+export const AWAY = Object.freeze({ sends: 4, stay: 20 });
 /** How a claimed land begins (sim/world.js _claim, _scatter; sim/units.js _spawnUnit) and when one opens (sim/world-chain.js claimProblem), chain.world/claim: lengths in 1/10,000. */
 function claimNumbers() {
   const D = SCALE.pos, world = 'world.js', units = 'units.js', chain = 'world-chain.js', half = CONFIG.PLOT_SIZE / 2;
@@ -367,7 +369,9 @@ function claimNumbers() {
   const clear = found(world, /dist\(x, z, sp\.x, sp\.z\) < ([\d.]+)\);/), out = found(units, /const a = this\.rng\.next\(\) \* TAU, r = ([\d.]+) \+ this\.rng\.next\(\);/), wide = Math.max(...Object.keys(START.NODES).map((k) => NODES[k].radius || 0));
   if (out + wide + found('nav.js', /setGroup\(groupId, shapes, inflate = ([\d.]+)\)/) + CONFIG.NAV_CELL * Math.SQRT1_2 > clear) throw new Error('numbers: a new settler could stand on a node');
   return {
-    ...CLAIM, clear: exact(clear, D, 'how far from the stockpile'), colors: Array.from({ length: CONFIG.GRID ** 2 }, (_, p) => landColor(p)), crater: CRATER_PLOT,
+    // a land given up (sim/world.js RECLAIM), in blocks of a second: without a turn for more than `empty` when nothing is built on it, `built` when something is; looked at once in `every`
+    ...CLAIM, away: { ...AWAY, built: RECLAIM.BUILT_MS / 1000, empty: RECLAIM.EMPTY_MS / 1000, every: RECLAIM.EVERY_TICKS / CONFIG.TICK_HZ },
+    clear: exact(clear, D, 'how far from the stockpile'), colors: Array.from({ length: CONFIG.GRID ** 2 }, (_, p) => landColor(p)), crater: CRATER_PLOT,
     every: found(chain, /LAND_INTERVAL_TICKS: (\d+) \* HZ,/), hp: toD(UNITS.settler.hp), lands: CONFIG.GRID ** 2 - 1, margin: exact(found(world, /START\.NODES, \{ x0: o\.x \+ ([\d.]+), x1/), D, 'margin'), needs: NEED_KINDS.settler.map(() => toD(NEEDS.START)),
     // [kind, how many, how much each holds, the radius that blocks the way, is it water?]
     nodes: Object.entries(START.NODES).map(([k, n]) => [k, n, NODES[k].amount || 0, exact(NODES[k].radius || 0, D, k + ' radius'), !!NODES[k].water]),

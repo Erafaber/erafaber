@@ -52,7 +52,7 @@ the World as it is:
   `blockchain/CONTRACT.md`: Era version 4 (a program reads the fuel it has left, the game's decimal
   arithmetic built in, long keys priced by length; done); the game's state by region (done); needs and
   timers computed when read (done); building as programs (done); the market as programs (done); a fair part for visitors and raiders (row 11c, done); lands claimed by lot, names
-  and notices (row 12a, done); a land given up (row 12b); the game moves onto the chain (row 12c)
+  and notices (row 12a, done); a land given up (row 12b, done); the game moves onto the chain (row 12c)
   (the test World of 24 lands, every node running every program, Chrome and its family only); then
   the WebAssembly engine, a certain step. On 2026-12-22 the maintainer decided that the World is
   computed by programs and their groups, not by regions of one land (`docs/DESIGN.md`, "The World in

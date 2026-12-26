@@ -392,8 +392,11 @@ function everyRun(state, registry, params, h, name, meter, outbox) {
   return { digest: r.digest, ending: r.ending, fuel: r.fuel, name, reason: r.reason };
 }
 
-/** The writes of block 0 of a chain of version 2: the genesis's charter, version 1. */
-export const genesisWrites = (genesis) => [[AKEY.charter, canon({ text: genesis.charter, version: 1 })]];
+/** The writes of block 0 of a chain of version 2: the genesis's charter, version 1; and (version 8) the names of its seeds that run at every block. */
+export function genesisWrites(genesis) {
+  const every = genesis.seeds.filter((s) => s.every === true).map((s) => s.name).sort(byName);
+  return [[AKEY.charter, canon({ text: genesis.charter, version: 1 })], ...(every.length ? [[AKEY.every, canon(every)]] : [])];
+}
 
 /** Is r a record of a block's rules ([{digest, ending, fuel, name, reason}])? */
 export const isRuleRecord = (x) => x !== null && typeof x === 'object' && Object.keys(x).sort().join(',') === 'digest,ending,fuel,name,reason'

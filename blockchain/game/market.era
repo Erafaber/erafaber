@@ -19,6 +19,7 @@
 //   owed/<P>    [[block, unit, goods, x, z], ...]: what P's raiders took from what others had here, as a land grants goods (chain.world `heard`), the place in the frame of plot
 //               number `plots`, which is no land: so this program stands among the lands P speaks with
 //   titles/<P>  [[number, seller, blueprint, parts, name of the offer], ...]: blueprints bought, till P's chain.plans has its copy
+//   shut/<P>    [the block in which it was decided that the land there is given up, how many plots' offers were looked at since, the last of them]: done when they are as many as there are plots
 //   said/<P>    [[block, offer, what became of it], ...]: the last twelve, each of at most 80 characters, for whoever asks. Nothing is told
 
 fn main(x) { fail("ask your land to trade: offer, accept or cancel; or read plan"); }
@@ -69,6 +70,7 @@ fn untaken(p, who) {
 }
 // may land p, `who`, have this offer? o {} when there is none of the name. What its own stock must hold and find room for is its land's to say (`order`)
 fn wrongAccept(p, o) {
+  if len(o) > 0 { if not exists(cat("chain.claims/of/", o.who)) { return "the land that offered this was given up"; } }
   if len(o) == 0 { return "there is no such offer: it was accepted, cancelled or seized, or never made"; }
   if o.by == p { return "you cannot accept your own offer: cancel it instead"; }
   if o.to >= 0 and o.to != p { return "this offer is addressed to another land"; }
@@ -181,6 +183,7 @@ view fn due(x) {
 
 entry fn wake(effects) {
   let from = stamp().from; if from == null { fail("only a land's message wakes the keeper of the market: order your land to trade"); }
+  if from == "chain.claims" { return shut(effects[0]); }
   if len(from) != 75 or slice(from, 0, 11) != "chain.land." { return 0; }
   let who = slice(from, 11, 75); let of = cat("chain.claims/of/", who); if not exists(of) { return 0; } let p = read(of);
   let K = begin(); let raids = [];
@@ -189,6 +192,25 @@ entry fn wake(effects) {
   if len(raids) > 0 { K.owed = above(have(key(cat("owed/", p)), []), gotOf(who, join([K.T.plots], ""))); for l2 in raids { if spare(K, l2[0][6], K.T.raid + K.T.look) { raid(K, l2); } } write(key(cat("owed/", p)), K.owed); }
   answer(K, p, who); close(K); return 0;
 }
+// THE LAND OF PLOT p IS GIVEN UP (README.md, "A land is given up"), told by chain.claims, again until this is done: all that is the plot's here ends, its offers with what they hold (sim/market.js dropPlayer); then each offer of
+// others that was addressed to it, whose goods and storage they have back. What it sold and what was paid to others is theirs and stays
+fn shut(p) {
+  let c = cat("chain.claims/closing/", p); if not exists(c) { return 0; } let d = read(c); if height() <= d.at + 1 { return 0; }
+  let all = read("chain.claims/holders"); let k = key(cat("shut/", p)); let done = have(k, [0, 0, 0]); if done[0] != d.at { done = [d.at, 0, 0]; } if done[1] >= len(all) { return 0; }
+  if done[1] == 0 and done[2] == 0 {
+    for what in [["offer/", "."], ["to/", "/"]] { for k1 in scan(key(join([what[0], p, what[1]], "")), null, 90) { if fuel() < 2000 { return 0; } delete(k1); } }
+    for k2 in ["at/", "owed/", "said/", "titles/"] { let q2 = key(cat(k2, p)); if exists(q2) { delete(q2); } }
+  }
+  let K = begin();
+  while done[1] < len(all) and fuel() > 1500 + ending(K) {
+    let q = done[1]; if q != p and all[q] != "" { for e in have(key(cat("at/", q)), {open: []}).open { if e[0] > done[2] {
+      if fuel() < K.T.ask.cancel + K.T.other + ending(K) { close(K); write(k, done); return 0; }
+      let id = join([q, ".", e[0]], ""); let f = find(K, id); if len(f) > 0 { if f.to == p { drop(K, f, id); pay(K, q, f.who, f.give, total(f.give)); say(K, q, id, "back: the land it was addressed to was given up"); } } done[2] = e[0]; } } }
+    done = [d.at, q + 1, 0]; }
+  close(K); write(k, done); return 0;
+}
+// does plot p have no land any more, or another since request `no` was ordered?
+fn moved(p, no) { let k = cat("chain.claims/from/", p); if not exists(k) { return true; } return read(k) > no / 10; }
 // this block's record for land p, `who`: nobody but this program sees it before the next. Of those it has taken three go,
 // the others with the next records: a run's fuel has a bound, whatever has gathered
 fn fresh(K, p, who) {
@@ -222,6 +244,7 @@ fn one(K, p, who, a) {
   let s = seat(K, p);
   if a[1] == "offer" {
     let id = join([p, ".", a[0]], ""); if has(s, "cut") and reached(K, p, who, s, a[0], a[2], total(a[2]), id) { return; } let o = {at: height(), by: p, give: a[2], no: a[0], parts: [], plans: a[5], to: a[4], want: a[3], who: who}; let w = wrongOffer(K, p, who, o, [0, 0]);
+    if a[4] >= 0 { if moved(a[4], a[0]) { w = ["the land it was addressed to was given up", []]; } }
     if w[0] != "" { pay(K, p, who, a[2], total(a[2])); say(K, p, id, w[0]); return; }
     o.parts = w[1]; K.wrote = K.wrote + 1; write(key(cat("offer/", id)), o); K.offers[id] = o; push(s.open, [a[0], sum(w[1]), a[7]]); plus(s.pool, a[2]); say(K, p, id, "open"); return;
   }
@@ -245,8 +268,8 @@ fn one(K, p, who, a) {
 // that is reckoned from the same keys: its stock and the records it takes first, less what raiders of this block asked before
 fn raid(K, asks) {
   let v = asks[0][1]; let p = asks[0][6];
-  if height() - read(cat(v, "pace")).awake >= K.T.truce { return; }
-  let s = seat(K, p); let who = slice(v, 11, 75); if s.hit[0] != height() { s.hit = [height(), 0]; }
+  let who = slice(v, 11, 75); if not exists(cat("chain.claims/of/", who)) { return; } if height() - read(cat(v, "pace")).awake >= K.T.truce { return; }
+  let s = seat(K, p); if s.hit[0] != height() { s.hit = [height(), 0]; }
   let had = total(read(cat(v, "stock")).goods); for r0 in above(s.recs, gotOf(who, "m")) { if r0[0] < height() { had = had + r0[1]; } }
   let units = []; let left = 0;
   for e in asks { if height() - e[5] <= 20 and len(K.owed) + len(units) < 12 { let n = min(e[3], e[3] - max(0, had - s.hit[1])); s.hit[1] = s.hit[1] + e[3]; if n > 0 { push(units, [e[2], n]); left = left + n; } } }

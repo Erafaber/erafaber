@@ -4,7 +4,7 @@
 import { seed } from '../src/registry.js';
 import { hash } from '../src/crypto.js';
 import { canon, parseCanon } from '../src/canon.js';
-import { BUILD_NAME, BUILD_REACH, CLAIMS, CLAIMS_INBOX, CLAIMS_NAME, CLAIMS_REACH, OLD_WILD_REACH, MARKET, MARKET_INBOX, MARKET_NAME, MARKET_REACH, PLANS_NAME, PLANS_REACH, WORKS_NAME, WORKS_REACH, Lands, LandsReader, readUnit, tickOf, claimSteps, oldSteps, worldSteps, wildSteps, ERA, WORLD, WORLD_NAME, LANDS_NAME, WILD, WILD_NAME, WORLD_REACH, LAND_REACH, WILD_REACH, LAND_INBOX, WILD_INBOX } from '../game/lands.js';
+import { BUILD_NAME, BUILD_REACH, CLAIMS, CLAIMS_INBOX, CLAIMS_NAME, CLAIMS_REACH, PLANS_INBOX, OLD_WILD_REACH, MARKET, MARKET_INBOX, MARKET_NAME, MARKET_REACH, PLANS_NAME, PLANS_REACH, WORKS_NAME, WORKS_REACH, Lands, LandsReader, readUnit, tickOf, claimSteps, oldSteps, worldSteps, wildSteps, ERA, WORLD, WORLD_NAME, LANDS_NAME, WILD, WILD_NAME, WORLD_REACH, LAND_REACH, WILD_REACH, LAND_INBOX, WILD_INBOX } from '../game/lands.js';
 import { linkBench, LinkBench, rule6 } from './link-programs.js';
 
 /**
@@ -18,9 +18,9 @@ export function settled(pairs) {
 }
 /** The programs as a genesis lists them; without `wild` nobody keeps the nodes of nobody's ground; without `claims` they are texts of before row 12a (lands.js OLD_WILD_REACH). inbox: another than the lands' own, for a test. */
 export const landSeeds = ({ land, world, claims = null, wild = null, build = null, works = null, market = null, plans = null }, inbox = LAND_INBOX) => [seed(LANDS_NAME, land, LAND_REACH, ERA, { copies: true, inbox }), seed(WORLD_NAME, world, WORLD_REACH, ERA),
-  ...(claims === null ? [] : [seed(CLAIMS_NAME, claims, CLAIMS_REACH, ERA, { inbox: inbox.from ? CLAIMS_INBOX : openTo(CLAIMS_INBOX) })]), ...(wild === null ? [] : [seed(WILD_NAME, wild, claims === null ? OLD_WILD_REACH : WILD_REACH, ERA, { inbox: inbox.from ? WILD_INBOX : openTo(WILD_INBOX) })]),
+  ...(claims === null ? [] : [seed(CLAIMS_NAME, claims, CLAIMS_REACH, ERA, inbox.from ? { every: true, inbox: CLAIMS_INBOX } : { inbox: openTo(CLAIMS_INBOX) })]), ...(wild === null ? [] : [seed(WILD_NAME, wild, claims === null ? OLD_WILD_REACH : WILD_REACH, ERA, { inbox: inbox.from ? WILD_INBOX : openTo(WILD_INBOX) })]),
   ...(build === null ? [] : [seed(BUILD_NAME, build, BUILD_REACH, ERA)]), ...(works === null ? [] : [seed(WORKS_NAME, works, WORKS_REACH, ERA)]),
-  ...(market === null ? [] : [seed(MARKET_NAME, market, MARKET_REACH, ERA, { inbox: inbox.from ? MARKET_INBOX : openTo(MARKET_INBOX) })]), ...(plans === null ? [] : [seed(PLANS_NAME, plans, PLANS_REACH, ERA, { copies: true })])];
+  ...(market === null ? [] : [seed(MARKET_NAME, market, MARKET_REACH, ERA, { inbox: inbox.from ? MARKET_INBOX : openTo(MARKET_INBOX) })]), ...(plans === null ? [] : [seed(PLANS_NAME, plans, PLANS_REACH, ERA, { copies: true, inbox: inbox.from ? PLANS_INBOX : openTo(PLANS_INBOX) })])];
 /** The lands' inbox as chain version 7 can say it: whoever sends has a place in it (and no lot is drawn: no land can be claimed there). */
 export const OPEN_INBOX = openTo(LAND_INBOX);
 function openTo({ from, draw, ...rest }) { return Object.freeze(rest); }

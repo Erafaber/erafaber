@@ -1,4 +1,5 @@
 // The game and lands side by side, and the notices of both (blockchain/CONTRACT.md row 12a): the game's as it says them, the lands' read out of their keys block by block (game/notices.js).
+import assert from 'node:assert/strict';
 import { SITUATIONS, WORK_SITUATIONS, eraOrder, groundSituation, setupOf, situation } from '../game/situations.mjs';
 import { Lands } from '../game/lands.js';
 import { noticesOf } from '../game/notices.js';
@@ -45,4 +46,17 @@ export function matched({ game, lands }) {
   const left = [...lands], same = [], none = [];
   for (const n of game) { const i = left.findIndex((m) => m[0] === n[0] && m[1] === n[1]); if (i < 0) { none.push(n); continue; } same.push([n[0], n[1], n[2] === left[i][2] ? n[2] : `${n[2]} | ${left[i][2]}`, left[i][3] - n[3]]); left.splice(i, 1); }
   return { more: left, none, same };
+}
+
+export const kinds = (l) => l.map((n) => [n[0], n[1].split(':')[0]]);
+/** Nothing different but the time, which is at most a block (and what a message brings, two) late. */
+export const alike = (m, late = 20) => { for (const [p, key, text, d] of m.same) { assert.ok(!text.includes(' | '), text); assert.ok(d <= late && d >= -10, JSON.stringify([p, key, d])); } };
+/** The recorded situations of work and of gathering abroad, and the notices each of them shows; which file plays those of work, the longest alone. */
+export const RECORDED = { gather: [], craft: [], hunger: ['death', 'dying', 'no-food'], 'raid-work': ['attacked', 'death', 'raided'], ruin: ['attacked', 'full'], long: ['full'], abroad: [], crater: [], wilds: [], last: [], bush: [], struck: ['death'], truce: ['truce-node'] };
+export const PARTS = [['gather', 'craft', 'hunger', 'raid-work', 'ruin'], ['long']];
+/** One of them beside the game: every notice of the game, with its text and its pauses. */
+export function recorded(name, t) {
+  const m = matched(toldOf(name)); alike(m); t.diagnostic(`${name}: ${m.same.length} the same, of the game alone ${JSON.stringify(kinds(m.none))}, here alone ${JSON.stringify(kinds(m.more))}`);
+  // `hunger`: its order of tick 3 is taken in the next block here, and the settler lay down first: it never fell
+  assert.deepEqual([kinds(m.none), m.more], name === 'hunger' ? [[[9, 'collapse']], []] : [[], []], name); assert.deepEqual([...new Set(m.same.map((n) => n[1].split(':')[0]))].sort(), RECORDED[name], name);
 }
