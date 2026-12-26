@@ -301,8 +301,9 @@ export function ballot(state, registry, o, ctx) {
  * lost, outbox}} (chain version 5: the waiting messages, applied between the chain's own work and those rules, and what
  * they and the rules sent: messages.js). Chain version 6: `mail` also has the asks decided (`answers`), and `meter` what each
  * group of programs has left of its budget for the block's orders; a rule whose group has too little left misses its turn (377).
+ * seed(): chain version 8, the block's draw (messages.js startMeeting).
  */
-export function blockStart(state, registry, params, h) {
+export function blockStart(state, registry, params, h, seed = null) {
   const W = params.window;
   if (registry.copies) registry.risen.clear(); // the rules this block's start puts in force (registry.js)
   // the block that leaves the window
@@ -363,7 +364,7 @@ export function blockStart(state, registry, params, h) {
   // chain version 5: the waiting messages, before any other turn of their receivers (messages.js); version 6: the asks for
   // links first, all of it a group at a time, each within its budget (groups.js: `meter`, which the block's orders go on)
   const meter = registry.linked ? new Meter(state, params) : null;
-  const mail = meter !== null ? startMeeting(state, registry, params, h, meter) : registry.meet ? applyWaiting(state, registry, params) : { runs: [], lost: [], outbox: [] };
+  const mail = meter !== null ? startMeeting(state, registry, params, h, meter, seed) : registry.meet ? applyWaiting(state, registry, params) : { runs: [], lost: [], outbox: [] };
   // the rules that run by themselves
   const ran = [];
   for (const name of everyOf(state)) ran.push(everyRun(state, registry, params, h, name, meter, mail.outbox));

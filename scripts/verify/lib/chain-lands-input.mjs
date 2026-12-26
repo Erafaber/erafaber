@@ -2,8 +2,8 @@
 // real game (sim/, through blockchain/game/situations.mjs) and the programs' texts. No code of the game goes to a browser.
 //
 //   landsInputs() -> {texts, old, recorded, war, day, crowd, quiet, track, fight}
-//   texts      {build, land, world, wild}: build.era, land.era, world.era and wild.era
-//   old        the last three as commit OLD has them, the one before delivery chain-needs (no land built then)
+//   texts      the programs by name, each blockchain/game/<name>.era (LAND_TEXTS of lands-record.mjs)
+//   old        land, world and wild as commit OLD has them, the one before delivery chain-needs (no land built then)
 //   recorded   the input of the recorded scenario (blockchain/test/lands-record.mjs landsInput)
 //   war        the input of the recorded war (lands-record.mjs warInput)
 //   day        {setup, base, orders, ref, ticks}: a working day of 24 lands. orders[tick]: [{plot, units?, order?, craft?, equip?, ok}],
@@ -129,7 +129,7 @@ const fight = () => few(5, [TRACK.V, TRACK.A], (u, i) => { u[7] = 2; u[8] = toD(
 export function landsInputs() {
   const { given } = landsInput(), c = crowd(10, { work: true });
   return {
-    texts: { build: text('build'), land: text('land'), market: text('market'), plans: text('plans'), wild: text('wild'), works: text('works'), world: text('world') }, old: { land: before('land'), world: before('world'), wild: before('wild') },
+    texts: { build: text('build'), claims: text('claims'), land: text('land'), market: text('market'), plans: text('plans'), wild: text('wild'), works: text('works'), world: text('world') }, old: { land: before('land'), world: before('world'), wild: before('wild') },
     recorded: given, war: warInput().given, day: day(), crowd: setupOf(c.world, c.owners, 1, undefined, { work: true }), quiet: quiet(), track: track(), fight: fight(),
   };
 }

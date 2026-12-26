@@ -192,9 +192,9 @@ export async function groundsProbe(m, x, parts = PARTS) {
   const failing = (B) => B.checks.filter((c) => !c.ok).map((c) => c.what + ': ' + J(c.got));
   const ends = (b) => b.block.receipts.map((r) => (r.ending === 0 ? 0 : r.reason || 'ended ' + r.ending));
   const mailOf = (b) => b.block.messages || { lost: [], refused: [], runs: [] };
-  /** Names of the programs of the World whose keys a block changed though none had a run that may: a land, an order of its participant or a message; chain.wild, a message; chain.world, never. */
+  /** Names of the programs of the World whose keys a block changed though none had a run that may: a land, an order of its participant or a message; chain.wild, a message; chain.world and chain.claims, never. */
   function watcher(B) {
-    const keys = () => new Map(JSON.parse(B.a.snapshotText()).pairs.filter(([k]) => k.startsWith(PREFIX) || k.startsWith('chain.world/') || k.startsWith(WILD + '/')));
+    const keys = () => new Map(JSON.parse(B.a.snapshotText()).pairs.filter(([k]) => k.startsWith(PREFIX) || k.startsWith('chain.world/') || k.startsWith(L.CLAIMS + '/') || k.startsWith(WILD + '/')));
     let before = keys();
     const w = { strange: [], byMessage: 0, wild: 0 };
     w.look = (b) => {
@@ -202,7 +202,7 @@ export async function groundsProbe(m, x, parts = PARTS) {
       b.block.orders.forEach((o, i) => { if (b.block.receipts[i].ending === 0 && o.program === PREFIX + o.signer) own.add(o.program); });
       const names = new Set();
       for (const k of new Set([...before.keys(), ...now.keys()])) if (before.get(k) !== now.get(k)) names.add(k.slice(0, k.indexOf('/')));
-      for (const n of names) { if (own.has(n)) continue; if (n !== 'chain.world' && may.has(n)) { if (n === WILD) w.wild++; else w.byMessage++; } else if (w.strange.length < 8) w.strange.push([b.height, n]); }
+      for (const n of names) { if (own.has(n)) continue; if (n !== 'chain.world' && n !== L.CLAIMS && may.has(n)) { if (n === WILD) w.wild++; else w.byMessage++; } else if (w.strange.length < 8) w.strange.push([b.height, n]); }
       before = now;
     };
     return w;
@@ -215,9 +215,12 @@ export async function groundsProbe(m, x, parts = PARTS) {
       B.of = (p) => who.get(p) ?? B.plots.indexOf(p);
       B.reader = new L.LandsReader(input.num, (k) => B.a.read(k), new Map(B.plots.map((p) => [p, B.pub(B.of(p))])));
     }
-    for (const [entry, y] of L.worldSteps(input, { owner: (p) => B.pub(B.of(p)), ticks: TURN, lands })) await B.call(held, L.WORLD, entry, y);
-    for (const [entry, y] of L.wildSteps(input, { ticks: TURN })) await B.call(held, WILD, entry, y);
     B.made = 0;
+    // the lands a block after the World: chain.claims reads what chain.world holds as the last block left it
+    for (const [entry, y] of L.worldSteps(input, { ticks: TURN, lands })) await B.call(held, L.WORLD, entry, y);
+    while (B.a.queueLength > 0) B.made += ends(await B.block()).filter((r) => r !== 0).length;
+    for (const [entry, y] of L.claimSteps(input, { owner: (p) => B.pub(B.of(p)) })) await B.call(held, L.CLAIMS, entry, y);
+    for (const [entry, y] of L.wildSteps(input, { ticks: TURN })) await B.call(held, WILD, entry, y);
     while (B.a.queueLength > 0) B.made += ends(await B.block()).filter((r) => r !== 0).length;
     await B.turns();
     B.made += ends(await B.block()).filter((r) => r !== 0).length;

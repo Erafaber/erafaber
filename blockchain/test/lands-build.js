@@ -206,14 +206,14 @@ export function drawnOrder(W, p, at) {
  * Lands that build while their settlers work, eat and sleep, beside the game at every tick: every few ticks each gives an order of `drawnOrder`, whoever is idle goes to gather, and
  * a tick later stock, parts, health, stations, nodes, walk grid and every unit are the game's. A land parts from the comparison at the first unit that walks another way of the
  * same cost, or leaves its bed for a place rounded the other way. -> {parted: [[tick, plot, why]], bad: [what differed for no such cause],
- * only: which of the lands, the World beside them has all, count: {order: [taken, refused]}, compared, ...}
+ * only: which of the lands, the World beside them has all, make: how the pair of Worlds begins, count: {order: [taken, refused]}, compared, ...}
  */
-export function working(seed, { lands = 24, only = null, ticks = 1500, every = 12, texts = BUILD_TEXTS, needs = true, grid = 5 } = {}) {
+export function working(seed, { lands = 24, only = null, ticks = 1500, every = 12, texts = BUILD_TEXTS, needs = true, grid = 5, make = (input) => new Pair(input) } = {}) {
   const stock = Object.fromEntries(['wood', 'plank', 'stone', 'brick', 'glass', 'fiber', 'clay', 'iron', 'gold', 'crystal', 'rope'].map((k) => [k, 60])), w = gameWorld(seed, lands, { stock: { ...stock, wood: 90, plank: 90, stone: 90, food: 25 } }), W = w.world;
   const paths = W._processPaths; W._processPaths = function () { do paths.call(this); while (this._pathQueue.length); };
   const first = dice(seed * 7 + 1); for (const u of W.units.values()) { u._wanderT = 0; if (needs) for (const k of Object.keys(u.needs)) u.needs[k] = 22 + first(700) / 10; }
   const plots = only ? w.plots.filter((_, i) => only.includes(i)) : w.plots, input = { ...w, owners: w.owners.map((o, p) => (plots.includes(p) ? o : '')), texts };
-  const P = new Pair(input), out = { parted: [], bad: [], ordersTied: [], count: {}, compared: 0, states: new Set(), cares: new Set(), wanderers: 0, falling: 0, fell: 0, most: 0, grown: 0 }, dies = new Map(plots.map((p) => [p, dice(seed * 1000 + p)])), left = new Set(plots);
+  const P = make(input), out = { parted: [], bad: [], ordersTied: [], count: {}, compared: 0, states: new Set(), cares: new Set(), wanderers: 0, falling: 0, fell: 0, most: 0, grown: 0 }, dies = new Map(plots.map((p) => [p, dice(seed * 1000 + p)])), left = new Set(plots);
   const was = new Map();
   for (let t = 0; t < ticks && left.size; t++) {
     P.tick(1);
@@ -402,7 +402,7 @@ export function toppled(name, how, { texts = BUILD_TEXTS } = {}) {
 export function blows(seed, { n = 120, parts = 300, alone = false, texts = BUILD_TEXTS } = {}) {
   const { w, P: p, at } = crowded(seed, parts), W = w.world, who = W.plots[p].ownerId, plot = W.plots[p], out = { bad: [], blows: 0, fell: 0, blocks: 0, most: 0, ties: 0 };
   for (let i = 0; i < 40 && plot.parts.length < 540; i++) try { W.placeParts(who, pick(at, Object.values(DESIGNS))(2 + at(20001) / 1000, 2 + at(20001) / 1000)); } catch { /* no room for this one */ }
-  const P = new Pair({ ...w, texts }), g = P.g, from = 'chain.land.' + 'ab'.repeat(32); g.state.apply([['chain.world/of/' + 'ab'.repeat(32), '0']]); let num = 0;
+  const P = new Pair({ ...w, texts }), g = P.g, from = 'chain.land.' + 'ab'.repeat(32); g.state.apply([['chain.claims/of/' + 'ab'.repeat(32), '0']]); let num = 0;
   for (let i = 0; i < n && plot.parts.length && !out.bad.length; i++) {
     g.block(); g.put(p, 'pace', { ...g.own(p, 'pace'), awake: g.height });
     const q = pick(at, plot.parts), [place, id] = P.spot(p, q.id), before = plot.parts.length, r = tell(g, p, from, [[1, id, 'x', 4, 1000, g.height, place]], ++num);

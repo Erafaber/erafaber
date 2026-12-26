@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { BUILD_TEXTS, Pair, dice, drawnOrder, falling, gameWorld } from './lands-build.js';
-import { tell } from './lands-war.js';
+import { TEXTS, tell } from './lands-war.js';
 import { LAND_NUMBERS } from '../game/lands-numbers.js';
 
 const BEFORE = '4843430', J = JSON.stringify;
@@ -29,6 +29,12 @@ test('what the two halves of building share is the same text in both', () => {
   for (const k of both) if (!own.has(k)) assert.equal(a.get(k), b.get(k), k);
   // the room the next rows find (README.md, "What is left")
   const left = Object.fromEntries(Object.entries(BUILD_TEXTS).map(([k, t]) => [k, 65536 - t.length])); assert.ok(left.build >= 8000 && left.land >= 500 && left.world >= 2500, J(left));
+});
+
+// (row 12a: a land claimed at play begins with the grid that setup makes, by the same rule in two programs)
+test('what chain.claims and chain.world share to lay a land is the same text in both', () => {
+  const a = functions(TEXTS.claims), b = functions(TEXTS.world), both = [...a.keys()].filter((k) => b.has(k)), own = new Set(['main', 'maker', 'plan', 'seal']);
+  assert.ok(['blocks', 'circles', 'cover', 'extent', 'gridOf', 'inRow', 'partOf', 'stationOf'].every((k) => both.includes(k)), J(both)); for (const k of both) if (!own.has(k)) assert.equal(a.get(k), b.get(k), k);
 });
 
 /** A land's keys, but what this row added or what counts fuel: `spent`. */

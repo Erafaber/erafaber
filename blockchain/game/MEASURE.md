@@ -23,6 +23,32 @@ a unit of fuel. The numbers are of 2026-12-22, on today's programs (the game's s
   **With the market** (row 11b, 2026-12-25): a land that has nothing there pays under 1 % more; the dearest request costs its land 73,897 fuel and the keeper 8,978 to 21,027 of the 24,000 a message has.
 - **Not measured yet:** Firefox (no node of the World on the chain).
 
+## Lands claimed (delivery chain-claims, 2026-12-26)
+
+Row 12a (README.md, "A land is claimed", "Names"). Fuel; a World of 24 lands given by claims alone, other seeds and names:
+
+| What | fuel |
+|---|---|
+| a claim, with the message it sends | 125,800 |
+| a claim refused | 3,000 to 3,400 |
+| the message that draws the plot and lays the land | 23,000 to 31,500; the dearest there can be, places and names chosen for it, 55,800 (bound 60,000) |
+| the land's first turn, which only calls for its nodes | 9,000 |
+| its second, which takes them over and does ten ticks | 102,000 to 164,000; beside neighbours with palisades along the border 201,465, with twelve grants to take for each plot as well 275,881 (a program has 500,000 a block) |
+| a change of names | 3,000 to 30,000; refused for its texts up to 27,000 |
+
+**The turns of other lands**, blocks of ten ticks, the same Worlds with the text of row 11c (bdf8649) and with today's: every turn does the same ticks and writes the same characters.
+
+| 24 lands | fuel of a turn, median: before | today | all turns together |
+|---|---|---|---|
+| 3 settlers working | 38,717 | 38,702 | -0.03 % |
+| 10 working | 99,526 | 99,485 | -0.03 % |
+| 12 working | 114,173 | 114,173 | -0.02 % |
+| 12 idle, needs full | 2,930 | 2,930 | -0.15 % |
+| 12 gathering at home | 119,055 | 119,055 | -0.01 % |
+| at war (`busy`) | 55,098 | 55,100 | -0.06 % |
+
+A land beside a claimed one pays 0.2 % more. Less is paid because a program's own keys, which it may read since it may write them, are no longer named again in its reach (`lands.js`): each pattern costs at every key. Characters: README.md, "One budget". Fuel, ticks and bytes are the same in Node and in Chromium, and so are the two recorded heads.
+
 ## A fair part for the visitor and the raider (delivery chain-fair, 2026-12-25)
 
 Row 11c (README.md, "The work", "Rivals at one node", "Raids"). **A grove of full trees** (8 items each), 30 blocks, nine matches (three grounds, three starts): items of the keeper and a visitor, and the visitor's part (`lands-rivals-many.test.js`):

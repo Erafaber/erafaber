@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { canon } from '../src/canon.js';
 import { toD } from '../game/numbers.mjs';
 import { GROUND_SITUATIONS } from '../game/situations.mjs';
-import { WILD, WORLD } from '../game/lands.js';
+import { CLAIMS, WILD } from '../game/lands.js';
 import { besieged, place, sent } from './lands-war.js';
 import { grounds, TRUCE } from './lands-grounds.js';
 
@@ -68,7 +68,7 @@ for (const T of [1, 10]) for (const name of GROUND_SITUATIONS) test(`${name} at 
 test('an order to gather names the plot whose ground a node is on; it is refused by what the last block shows, with what mends it', { timeout: 60000 }, () => {
   const { g } = besieged({ n: 3, some: [6, 7], weapon: 0, lands: { truce: TRUCE }, at: () => null }), A = 7, B = 6, u = g.own(A, 'units')[0].id;
   // as an AI finds them: who holds the plot says whose key has its nodes
-  const holders = g.read(`${WORLD}/holders`), keeper = (p) => (holders[p] === '' ? `${WILD}/${p}/nodes` : `chain.land.${holders[p]}/nodes`);
+  const holders = g.read(`${CLAIMS}/holders`), keeper = (p) => (holders[p] === '' ? `${WILD}/${p}/nodes` : `chain.land.${holders[p]}/nodes`);
   const at = (p, f) => { const [id] = Object.entries(g.read(keeper(p))).find(([, n]) => f(n)) || []; assert.ok(id, 'a node on ' + p); return id; };
   assert.equal(holders[B], g.owners.get(B)); assert.equal(holders[12], '');
   const tree = at(B, (n) => n.own && n.kind === 'tree'), wild = at(B, (n) => !n.own && n.kind === 'tree'), gold = at(12, (n) => n.own && n.kind === 'gold_vein'), pond = at(12, (n) => n.kind === 'pond'), mine = at(A, (n) => n.own && n.kind === 'tree');

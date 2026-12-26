@@ -52,7 +52,7 @@ fn r10(v) { return rdiv(v, 10) * 10; }
 fn open(x, what) {
   let who = slice(x.land, len(x.land) - 64, len(x.land));
   let four = [1]; let p = 1; while p < 281474976710656 { p = p * 4; push(four, p); }
-  return {B: read(cat("chain.world/", what)), at: cat(x.land, "/"), born: [], crew: {}, down: {}, fell: 0, dry: false, due: {}, F: {}, four: four, from: 999, marks: {}, names: [], now: get(x, "now", {}), out: 1500, plot: read(cat("chain.world/of/", who)), roots: {}, rows: 999, h: -1, hs: [],
+  return {B: read(cat("chain.world/", what)), at: cat(x.land, "/"), born: [], crew: {}, down: {}, fell: 0, dry: false, due: {}, F: {}, four: four, from: 999, marks: {}, names: [], now: get(x, "now", {}), out: 1500, plot: read(cat("chain.claims/of/", who)), roots: {}, rows: 999, h: -1, hs: [],
     all: 0, sets: {}, stop: 0, to: -1, why: [], wrote: {}};
 }
 // a key of the land, d when it has none
@@ -62,12 +62,12 @@ fn own(L, k, d) {
   if exists(q) { L.now[k] = read(q); } else { L.now[k] = d; }
   return L.now[k];
 }
-// one of those it reads from chain.world until it changes it
+// one of those it reads from chain.claims until it changes it
 fn of(L, what, n, d) {
   let k = join([what, "/", n], "");
   if has(L.now, k) { return L.now[k]; }
   let q = cat(L.at, k);
-  if not exists(q) { q = join(["chain.world/", what, "/", L.plot, "/", n], ""); }
+  if not exists(q) { q = join(["chain.claims/", what, "/", L.plot, "/", n], ""); }
   if exists(q) { L.now[k] = read(q); } else { L.now[k] = d; }
   return L.now[k];
 }
@@ -267,7 +267,7 @@ fn onGround(L, x, z) { let e = L.B.edge; let to = e + L.B.ground; return x >= e 
 // the lands whose units stand on this ground, as the last block left them: [plot, name, the quarters of it they are in]
 fn guests(L) {
   if has(L, "near") { return L.near; }
-  let B = L.B; let out = []; let wide = B.ground / 2; let gx = (L.plot % B.lands * B.step + B.edge) / wide; let gz = (L.plot / B.lands * B.step + B.edge) / wide; let who = read("chain.world/holders");
+  let B = L.B; let out = []; let wide = B.ground / 2; let gx = (L.plot % B.lands * B.step + B.edge) / wide; let gz = (L.plot / B.lands * B.step + B.edge) / wide; let who = read("chain.claims/holders");
   for p in range(0, len(who)) { if who[p] != "" and p != L.plot {
     let name = cat("chain.land.", who[p]); let k = cat(name, "/out");
     if exists(k) { let near = []; for s in read(k).units { let a = s % 16 - gx; let b = s / 16 - gz; if a >= 0 and a <= 1 and b >= 0 and b <= 1 { push(near, 2 * b + a); } } if len(near) > 0 { push(out, [p, name, near]); } }
@@ -328,14 +328,18 @@ view fn order(x) {
   put(L, "turn", t, 700);
   return answer(L, s);
 }
-view fn plan(x) {
-  let who = read("chain.world/holders")[x.plot]; if who == "" { fail("nobody holds that plot"); }
+view fn plan(x) { return tried(x)[1]; }
+view fn spilled(x) { if x.order.type != "unstation" { return {}; } return lack(tried(x)); }
+fn tried(x) {
+  let who = read("chain.claims/holders")[x.plot]; if who == "" { fail("nobody holds that plot"); }
   let f = fuel(); let L = open({land: cat("chain.land.", who)}, "build"); L.dry = true;
   if not exists(cat(L.at, "turn")) { fail("that land has not begun"); }
   // as an order would find it that is the first of its block: with a little less, for what the land itself uses to ask
   L.all = 114000 + peace(L); L.stop = max(0, f - L.all);
-  return decide(L, x.order);
+  return [L, decide(L, x.order)];
 }
+// what of a refund found no room, of a plan: [the land, the answer]
+fn lack(l) { let out = {}; for k, v in l[0].due { let n = v - get(l[1].goods, k, 0); if n > 0 { out[k] = n; } } return out; }
 // the land's units as an order leaves them: those that step aside forget their way, those dismissed go, a new one comes last, as in `seen`
 fn crewed(L) {
   if len(L.crew) + len(L.born) == 0 { return; }
@@ -416,7 +420,7 @@ fn unstation(L, o, r) {
   if s.type == "crate" { let stock = own(L, "stock", {}); stock.room = stock.room - B.crate; put(L, "stock", stock, 900); }
   if len(T.tr) > 0 { let traps = own(L, "traps", []); put(L, "traps", but(traps, stationOf(traps, s.id)), 500 + 260 * len(traps)); }
   if s.type == "sign" { let signs = {}; for k, v in own(L, "signs", {}) { if k != s.id { signs[k] = v; } } put(L, "signs", signs, 300 + 260 * len(signs)); }
-  r.goods = give(L, r.goods);
+  L.due = r.goods; r.goods = give(L, r.goods);
   if s.solid { cover(L, s, -1, -1000, 0); painted(L); }
 }
 fn plant(L, o, r) {
@@ -533,7 +537,7 @@ fn movePile(L, o, r) {
 }
 // a settler of another land, not at home on its own, on the ground or near it; "": none
 fn visitor(L) {
-  let B = L.B; let wide = B.ground / 2; let gx = (L.plot % B.lands * B.step + B.edge) / wide; let gz = (L.plot / B.lands * B.step + B.edge) / wide; let who = read("chain.world/holders"); let end = B.edge + B.ground;
+  let B = L.B; let wide = B.ground / 2; let gx = (L.plot % B.lands * B.step + B.edge) / wide; let gz = (L.plot / B.lands * B.step + B.edge) / wide; let who = read("chain.claims/holders"); let end = B.edge + B.ground;
   for p in range(0, len(who)) { if who[p] != "" and p != L.plot {
     let name = cat("chain.land.", who[p]); let k = cat(name, "/out");
     if exists(k) {

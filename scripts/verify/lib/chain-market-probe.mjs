@@ -39,7 +39,10 @@ export async function marketProbe(m, x, parts = PARTS) {
       B.of = (p) => who.get(p) ?? B.plots.indexOf(p);
       B.reader = new L.LandsReader(input.num, (k) => B.a.read(k), new Map(B.plots.map((p) => [p, B.pub(B.of(p))])));
     }
-    for (const [entry, y] of L.worldSteps(input, { owner: (p) => B.pub(B.of(p)), ticks: TURN })) await B.call(held, L.WORLD, entry, y);
+    // the lands a block after the World: chain.claims reads what chain.world holds as the last block left it
+    for (const [entry, y] of L.worldSteps(input, { ticks: TURN })) await B.call(held, L.WORLD, entry, y);
+    while (B.a.queueLength > 0) B.made += (await B.block()).reasons.filter((r) => r !== 0).length;
+    for (const [entry, y] of L.claimSteps(input, { owner: (p) => B.pub(B.of(p)) })) await B.call(held, L.CLAIMS, entry, y);
     for (const [entry, y] of L.wildSteps(input, { ticks: TURN })) await B.call(held, L.WILD, entry, y);
     while (B.a.queueLength > 0) B.made += (await B.block()).reasons.filter((r) => r !== 0).length;
     await B.turns();

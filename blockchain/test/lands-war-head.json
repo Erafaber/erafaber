@@ -1,7 +1,7 @@
 {
- "height": 35,
- "hash": "b4ce3052886b701767d7af79ad517f3f92a0408c95e464609f500dadef9438e3",
- "state": "6868ac8dd64469cb44d057666838651e09202130d8356f80c3f5ca47f08a3a18",
- "heads": "45e6785721409bf2540f2755f15fdc8f49f61ada2c53d135626797234bc00c43",
+ "height": 36,
+ "hash": "5ea0f7b8b8c16e458b94d96fd87c2b8eff3cd6964ea5c9f865150809f9e7c39e",
+ "state": "996e0b0c914c39742645090e55246b33e3b4debc38a4f7df416344dec80cfb41",
+ "heads": "0df055f69ddf01fb98d98b836508c8f01177c9adc07b63ee2c9386e29ef21181",
  "note": "the head of warScenario (lands-programs.js), and the hash of the heads of its blocks: the same in Node and Chromium"
 }

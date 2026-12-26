@@ -28,12 +28,12 @@ export class Claims {
   asks = new Map(); rows = new Set(); had = new Map(); seen = { granted: 0, wild: 0, several: 0, keepers: 0, nobody: 0 };
   constructor(g) { this.g = g; }
   next() {
-    const { g, seen } = this, bad = [], plots = [...g.owners.keys()], key = (unit, node, block) => [unit, node, block].join(' ');
+    const { g, seen } = this, bad = [], plots = [...g.owners.keys()].filter((p) => g.begun(p)), key = (unit, node, block) => [unit, node, block].join(' ');
     for (const m of g.applied) if (m.ending === 0) for (const e of m.value) if (e[0] === 7) { const a = this.asks.get(key(e[2], e[1], e[5])); if (a) a.heard = true; }
-    for (let p = 0; p < g.num.world.plots; p++) for (const q of plots) for (const [h, unit, bag, , , node] of (g.owners.has(p) ? g.own(p, 'owed/' + q) : g.read(`${WILD}/${p}/owed/${q}`)) || []) {
+    for (let p = 0; p < g.num.world.plots; p++) for (const q of plots) for (const [h, unit, bag, , , node] of (g.begun(p) ? g.own(p, 'owed/' + q) : g.read(`${WILD}/${p}/owed/${q}`)) || []) {
       const row = [p, q, h, unit, node].join(' '), n = Object.values(bag).reduce((a, v) => a + v, 0);
       if (node === undefined || this.rows.has(row)) continue;
-      this.rows.add(row); seen.granted++; if (!g.owners.has(p)) seen.wild++;
+      this.rows.add(row); seen.granted++; if (!g.begun(p)) seen.wild++;
       const of = [...this.asks.values()].filter((a) => a.unit === unit && a.node === node && a.plot === p && a.block < h && a.block >= h - 20).at(-1);
       if (!of || of.paid || n > of.n) bad.push(`${row}: granted ${n} for ${JSON.stringify(of)}`); else of.paid = true;
     }

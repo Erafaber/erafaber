@@ -35,7 +35,7 @@ export function groundsChecks(r, E, x, node, inputs) {
   };
   const grants = (T, o) => r.equal(`${T}: grants for no ask, twice for one, from another keeper than was asked, or of more than was dug`, o.grants.wrong, []);
   const written = (T, o) => {
-    r.equal(`${T}: programs whose keys changed in a block without a run that may write them: a land's without its participant's order or a message, chain.wild's without a message, chain.world's at all`, o.strange, []);
+    r.equal(`${T}: programs whose keys changed in a block without a run that may write them: a land's without its participant's order or a message, chain.wild's without a message, chain.world's and chain.claims's at all`, o.strange, []);
     r.equal(`${T}: the chain's version; orders of the World's setup refused; blocks the two nodes differ on`, [o.chain, o.made, o.failing], [VERSION, 0, []]);
   };
 

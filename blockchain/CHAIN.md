@@ -28,10 +28,10 @@ retired id is never installed again (217). An ORDER FIXES A VERSION BY id; name@
 keep: true; its links are its name's, and stay. A view is no order: node.view() answers it. A program writes only keys under its own full name (359) and reads any but ~,
 the chain's own (216). WHAT IT DECLARES beside reach, all shown to a judge:
     entries: {<entry>: {read, write}}   an entry's own reach, inside the program's (360); with {slot}, a slot entry (375)
-    inbox: {entry, fuel, queue, sender, from?}   it takes messages: the entry that applies one, the most fuel one may use (to 240,000), how many may wait and how many
-      it takes of one sender a block (to 65,536 each) (361). from: whose, 1 to 16 full names or beginnings up to a dot and * (["chain.land.*"]), {self} and, if it has
-      an owner, {owner} for the key (none: anyone's); others are refused (382) before they take a place or fuel of its. A key is free and has a copy
-      of each rule with copies: "chain.land.*" is as safe as what that text sends
+    inbox: {entry, fuel, queue, sender, from?}   it takes messages: the entry that applies one, the most fuel one may use (to 240,000), how many may wait, how
+      many of one sender a block (to 65,536 each) (361). from: 1 to 16 full names or beginnings up to a dot and * (["chain.land.*"]), {self} and, if it has
+      an owner, {owner} for the key (none: anyone's); others are refused (382) before they take a place or fuel. A key is free and has a copy
+      of each rule with copies: "chain.land.*" is as safe as what that text sends. draw: true: a lot each
     links: {entry, fuel}   it accepts live links: the entry that decides, and its fuel (to 20,000) (376); none: none
 A BLOCK: asks for links are decided and messages applied, a group at a time (4,000,000 fuel: half first for groups made only of rules and their copies, the rest for
 all others; each has what the other leaves); the rules; the orders; then what was sent queues or is refused (the first of each owner before the second of any; a full

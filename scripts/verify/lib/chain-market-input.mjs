@@ -2,7 +2,7 @@
 // No code of the game goes to a browser.
 //
 //   marketInputs() -> {texts, failing, faults, trade, jam, small, rivals, papers, pile, crowd, hides}   (hides: at its function)
-//   texts    {build, land, market, plans, wild, works, world}: the seven programs
+//   texts    {build, claims, land, market, plans, wild, works, world}: the eight programs
 //   trade    {setup, plots, rounds, first}: 24 lands of the real game that trade; first: what each holds before. rounds[i]: {orders: [{plot, order, game: {ok, why, id: of the offer or the blueprint
 //            made, bought: ids of the blueprints it got}}], after: {lands: {plot: {goods, free: storage room, plans: [[id, name, plot of its author, parts, cost]]}}, offers: [[id, {by, give, want, to, plans}]]}}.
 //            order: {type: 'offer', give, want, plans, to} | {type: 'accept' | 'cancel', offer} | {type: 'save', name, parts} | {type: 'forget', id}, ids the game's. No order of a round touches what
@@ -24,7 +24,7 @@ import { landOf } from './chain-building-input.mjs';
 import { TURN, PILE } from './chain-market-probe.mjs';
 
 const text = (name) => fs.readFileSync(new URL(`../../../blockchain/game/${name}.era`, import.meta.url), 'utf8');
-const TEXTS = Object.fromEntries(['build', 'land', 'market', 'plans', 'wild', 'works', 'world'].map((k) => [k, text(k)]));
+const TEXTS = Object.fromEntries(['build', 'claims', 'land', 'market', 'plans', 'wild', 'works', 'world'].map((k) => [k, text(k)]));
 const clean = (bag) => Object.fromEntries(Object.entries(bag).filter(([, v]) => v > 0).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
 const total = (bag) => Object.values(bag).reduce((n, v) => n + v, 0);
 const setupIn = (W, owners) => setupOf(W, owners, 1, undefined, { work: true, build: true });

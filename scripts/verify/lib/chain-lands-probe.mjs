@@ -42,12 +42,13 @@ export async function landsProbe(m, x, parts = PARTS) {
   const cut = (setup, plots) => ({ ...setup, owners: setup.owners.map((o, p) => (plots.includes(p) ? o : '')) });
   const good = (what, r) => { if (r.ending !== 0) throw new Error(`${what}: ended ${r.ending} ${r.text}`); return r; };
   const state = (B, plot) => P.settled(B.pairs(plot));
+  const sealedIn = (keys) => Object.fromEntries(['chain.world', 'chain.claims'].map((n) => [n, keys.has(n + '/sealed')]));
 
   /** A chain whose every block is watched: block() as the bench's, and in `strange` the lands' keys written by any run but their own copy's for its own participant. */
   const chainOf = async (input, opts) => {
     const B = await P.landsBench(ed, { texts, input, count: 2, ...opts }), w = { B, strange: [], changed: 0, texts: [] };
-    const keys = () => new Map(JSON.parse(B.a.snapshotText()).pairs.filter(([k]) => k.startsWith(PREFIX) || k.startsWith('chain.world/')));
-    let before = keys(), sealed = false;
+    const keys = () => new Map(JSON.parse(B.a.snapshotText()).pairs.filter(([k]) => k.startsWith(PREFIX) || k.startsWith('chain.world/') || k.startsWith('chain.claims/')));
+    let before = keys(), sealed = sealedIn(before);
     const block = B.block.bind(B);
     B.block = async () => {
       const b = await block(), now = keys(), own = new Set();
@@ -56,9 +57,9 @@ export async function landsProbe(m, x, parts = PARTS) {
         if (before.get(k) === now.get(k)) continue;
         w.changed++;
         const name = k.slice(0, k.indexOf('/'));
-        if (name === 'chain.world' ? sealed : !own.has(name)) w.strange.push([b.height, k]);
+        if (name in sealed ? sealed[name] : !own.has(name)) w.strange.push([b.height, k]);
       }
-      sealed = now.has('chain.world/sealed');
+      sealed = sealedIn(now);
       before = now;
       w.texts.push(await B.a.blockText(b.height));
       return b;
@@ -219,14 +220,15 @@ export async function landsProbe(m, x, parts = PARTS) {
       // it keeps under its own name how each call it made was answered
       const hand = { source: L.HAND.source.replace('return out; }', () => 'write(join([self(), "/said"], ""), out); return out; }'), reach: { write: ['{self}/*'] } };
       o.installs = await reasons([mine(0, 'hand', hand), mine(4, 'hand', hand), mine(4, 'land', { source: texts.land, reach: m.lands.LAND_REACH }), mine(4, 'pen', { source: 'fn main(x) { write(x, 1); return 0; }\n', reach: { write: [name + '/*'] } })]);
-      const calls = [...entries.map(([e, y]) => [`${name}:${e}`, y]), ['chain.world:seal', {}], ['chain.world:setup', { num: sealed, t: 0, ticks: 1000 }]];
+      const calls = [...entries.map(([e, y]) => [`${name}:${e}`, y]), ['chain.world:seal', {}], ['chain.world:setup', { num: sealed, t: 0, ticks: 1000 }], ['chain.claims:seal', {}], ['chain.claims:claim', { name: 'A program' }]];
       o.ran = (await reasons([() => B.call(0, B.pub(0) + '.hand', 'go', calls), () => B.call(4, B.pub(4) + '.hand', 'go', calls)]));
       o.said = [0, 4].map((i) => (B.json(B.pub(i) + '.hand/said') || []).map((a) => typeof a === 'object' && a !== null && 'no' in a));
       o.text = (await reasons(entries.map(([e, y]) => () => B.call(4, B.pub(4) + '.land', e, y)))).map((r) => r !== 0);
       o.rule = (await reasons(entries.map(([e, y]) => () => B.call(0, m.lands.LAND, e, y)))).map((r) => r !== 0);
       // a participant without a land: its turn ends well and nothing is written; the rest is refused
       o.landless = (await reasons(entries.map(([e, y]) => () => B.call(3, PREFIX + B.pub(3), e, y)))).map((r) => r !== 0);
-      o.world = (await reasons([['setup', { num: sealed, t: 0, ticks: 1000 }], ['land', { plot: 1, owner: B.pub(3) }], ['build', { plot: 0, own: true, parts: [], stations: [] }], ['seal', {}]].flatMap(([e, y]) => [2, 3].map((i) => () => B.call(i, m.lands.WORLD, e, y))))).map((r) => r !== 0);
+      const { WORLD, CLAIMS } = m.lands;
+      o.world = (await reasons([[WORLD, 'setup', { num: sealed, t: 0, ticks: 1000 }], [WORLD, 'ground', { parts: [], plot: 1, shapes: [], stations: [], water: [] }], [WORLD, 'seal', {}], [CLAIMS, 'land', { plot: 1, owner: B.pub(3) }], [CLAIMS, 'build', { plot: 0, own: true, parts: [], stations: [] }], [CLAIMS, 'seal', {}]].flatMap(([p, e, y]) => [2, 3].map((i) => () => B.call(i, p, e, y))))).map((r) => r !== 0);
       // its participant: another's units, goods it does not have, another's name; since row 9d a raid on another's land is taken (chain-fights), but none on
       // its own or on a plot nobody holds, and since row 9e a node of another's ground is gathered (chain-grounds), but only when its plot is named
       const node = Object.keys(B.reader.own(13, 'nodes')).find((id) => B.reader.own(13, 'nodes')[id].own);

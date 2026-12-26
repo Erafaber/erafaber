@@ -133,7 +133,7 @@
 //
 // AN INBOX THAT SAYS WHO MAY WRITE TO IT: chain version 8 (row 9d2). It is version 7 (Era version 6 alone, every price and limit) with:
 //   the genesis {..., chain: 8, era: 6, ...}, the fields of version 6
-//   install, propose, a seed   the inbox may say from: [names], the programs whose messages it takes (declare.js)
+//   install, propose, a seed   the inbox may say from: [names], the programs whose messages it takes, and draw: true, a lot for each (declare.js)
 //   a block  a message of a program its receiver's inbox does not name is refused (382) before places are given, and paid
 //            nothing for its applying; the places of a full inbox that names its senders come from the block's `draw`, so what
 //            a program it does not name does moves nothing of it
@@ -678,7 +678,7 @@ function unlinkOrder(state, registry, o, base, seqWrite) {
 
 const BLOCK_FIELDS = ['author', 'fuel', 'height', 'orders', 'prev', 'receipts', 'sig', 'state'];
 // draw: present exactly when an order of the block draws (judge.js) or, on chain version 8, the places of a full inbox that
-// names its senders do (messages.js admit): the author's signature of drawText(chain, height)
+// names its senders do or a message is applied that is given a lot (messages.js admit, lotOf): the author's signature of drawText(chain, height)
 const unsignedBlock = (b) => {
   const u = { author: b.author, fuel: b.fuel, height: b.height, orders: b.orders, prev: b.prev, receipts: b.receipts, state: b.state };
   if (b.draw !== undefined) u.draw = b.draw;

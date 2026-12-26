@@ -115,10 +115,10 @@ export function landsChecks(r, E, x, node, records) {
   part('writers', (o) => {
     const T = `${E}: who may write a land`, all = (n) => Array(n).fill(true);
     r.equal(`${T}: a program whose reach names another's land is not installed (${WRITES_OTHERS}); control: three others are`, o.installs, [0, 0, 0, WRITES_OTHERS]);
-    r.equal(`${T}: a program of its participant and one of a stranger, which call its four entries and chain.world's seal and setup: both ran, every call refused`, [o.ran, o.said], [[0, 0], [all(6), all(6)]]);
+    r.equal(`${T}: a program of its participant and one of a stranger, which call its four entries and chain.world's seal and setup, chain.claims's seal and claim: both ran, every call refused`, [o.ran, o.said], [[0, 0], [all(8), all(8)]]);
     r.equal(`${T}: a stranger's program of the same text, and the rule under its own name: turn, order, craft, equip refused`, [o.text, o.rule], [all(4), all(4)]);
     r.equal(`${T}: a participant without a land: its turn ends well (it says so), the rest is refused`, o.landless, [false, true, true, true]);
-    r.equal(`${T}: chain.world once sealed: setup, land, build and seal refused, for its maker and for another`, o.world, all(8));
+    r.equal(`${T}: chain.world and chain.claims once sealed: setup, ground and seal of the one, land, build and seal of the other refused, for their maker and for another`, o.world, all(12));
     r.equal(`${T}: its own participant with another's unit, a craft without the goods or the station, a weapon it has not, a raid on its own land, a raid on a plot nobody holds, a node of another's ground without the plot it is on: refused`, o.own, all(7));
     r.equal(`${T}: the two lands after all of it are as before; no other name of the rule holds a key`, [o.same, o.holders], [[true, true], ['land 0', 'land 13']]);
     written(T, o);
@@ -150,6 +150,6 @@ export function landsChecks(r, E, x, node, records) {
   if (node !== null) for (const p of PARTS) r.ok(`${E}: ${p}: everything equals Node's, digests included`, x[p] !== undefined && stable(x[p]) === stable(node[p]), `${E} ${stable(x[p])?.slice(0, 200)}; Node ${stable(node[p])?.slice(0, 200)}`);
 
   function written(T, o) {
-    r.equal(`${T}: keys of a land written in a block without an order of its own participant to it that ended well (chain.world's once sealed); blocks the two nodes differ on`, [o.strange, o.failing], [[], []]);
+    r.equal(`${T}: keys of a land written in a block without an order of its own participant to it that ended well (chain.world's and chain.claims's once sealed); blocks the two nodes differ on`, [o.strange, o.failing], [[], []]);
   }
 }

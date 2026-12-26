@@ -13,17 +13,19 @@ import * as programs from '../../../blockchain/test/lands-programs.js';
 import * as links from '../../../blockchain/test/link-programs.js';
 import { groundsProbe } from './chain-grounds-probe.mjs';
 import { recordedOf, headOf, failedOf } from './chain-lands-old.mjs';
+import { since } from './chain-lands-needs-probe.mjs';
 import { stable } from './check.mjs';
 
-/** Units, stocks, nodes, stations, parts, heaps and walk grids of every land of a bench, and chain.world's grids and parts. */
+/** The blocks that nodes and heaps name are counted from the last one: since delivery chain-claims a World's setup takes a block more. Units, stocks, nodes, stations, parts, heaps and walk grids of every land of a bench, and chain.world's grids and parts. */
 function endOf(B) {
   const g = B.reader, out = {}, put = (k, v) => { out[k] = crypto.hash(stable(v)); };
   for (const p of B.plots) {
     for (const u of g.own(p, 'units')) if (u.dug.length) throw new Error('a unit that digs abroad in a recorded scenario');
-    for (const k of ['units', 'nodes', 'stock', 'stations', 'parts', 'loot']) put(`${p} ${k}`, g.own(p, k));
+    for (const k of ['units', 'nodes', 'stock', 'stations', 'parts', 'loot']) put(`${p} ${k}`, k === 'nodes' || k === 'loot' ? since(k, g.own(p, k) || [], B.a.head.height) : g.own(p, k));
     put(p + ' grid', B.pairs(p).filter(([k]) => /^(solid|over)\//.test(k)));
   }
-  put('the World\'s grids and parts', JSON.parse(B.a.snapshotText()).pairs.filter(([k]) => /^chain\.world\/(solid|over|parts)\//.test(k)));
+  // (what a land began with is chain.claims's since delivery chain-claims, chain.world's before)
+  put('the World\'s grids and parts', JSON.parse(B.a.snapshotText()).pairs.map(([k, v]) => [/^chain\.(?:world|claims)\/((?:solid|over|parts)\/.*)$/.exec(k)?.[1], v]).filter(([k]) => k).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
   return out;
 }
 

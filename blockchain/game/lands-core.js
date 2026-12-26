@@ -30,7 +30,7 @@ export function withPieces(source, how) {
 const size = (pairs) => pairs.reduce((n, [k, v]) => n + k.length + (v === null ? 0 : v.length), 0);
 
 /**
- * case: {name, land, world, wild, build, works, market, plans (the programs' texts), setup, ticks (a turn's), blocks, orders: [{tick, plot, units, order}], absent: every settler is sent to work, again whenever it
+ * case: {name, land, world, claims, wild, build, works, market, plans (the programs' texts), setup, ticks (a turn's), blocks, orders: [{tick, plot, units, order}], absent: every settler is sent to work, again whenever it
  * is idle; plan: 'idle': none is ever sent, 'once': each is sent to a node of its land with goods, before the first block and never again}
  * → {turns: [{plot, fuel, ms, ticks, readKeys, readChars, keys, chars, memory, m}], blocks: [ms], orders: {count, fuel, worst}, crafts: {count, fuel},
  *    begin: a land's first turn, refused: orders, late: turns of fewer ticks, state: land 0's {keys, chars, names, gridKeys, gridChars, units}}

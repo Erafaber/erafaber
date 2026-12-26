@@ -89,7 +89,10 @@ section of `docs/DESIGN.md` and the matching sections of `NOTES.md` before writi
   find it in the log (the last test started) and fix it or shrink the case. Never raise the bound,
   and never rerun it in the background and poll the log. Once they pass they join the other
   touched files in one `node --test A B` call, with no `--test-concurrency` limit (a lower one leaves
-  cores idle; only the time and memory tests need `1`). When a test of that call fails, new or old, fix it
+  cores idle; only the time and memory tests need `1`). Files run in parallel but the tests inside one
+  file in sequence, so the longest file sets the time of every later call and of the gate: a new file that
+  takes over 40 s alone is split into files by case, or its cases go on threads
+  (`blockchain/test/job-pool.mjs`), with every case and assertion kept. When a test of that call fails, new or old, fix it
   against that test alone (`--test-name-pattern`) until it passes, and only then run the call
   again: a call repeated with a failure still open has to be repeated anyway.
 - Send a test run's output to a file (`node --test ... > $S/t.log 2>&1; tail -20 $S/t.log`)

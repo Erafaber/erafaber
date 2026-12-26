@@ -25,7 +25,7 @@ export function fightsChecks(r, E, x, node, record) {
     r.ok(`${T}: ${dead} or more units died meanwhile, and there were goods to count`, c.dead >= dead && c.begun > 0 && c.steps > 0, c);
   };
   const written = (T, o) => {
-    r.equal(`${T}: lands' keys written in a block without an order of the land's participant, an enemy's turn or a message to it that ended well (chain.world's: never)`, o.watched.strange, []);
+    r.equal(`${T}: lands' keys written in a block without an order of the land's participant, an enemy's turn or a message to it that ended well (chain.world's and chain.claims's: never)`, o.watched.strange, []);
     if (o.failing) r.equal(`${T}: orders of the World's setup refused; blocks the two nodes differ on`, [o.made, o.failing], [0, []]);
   };
 

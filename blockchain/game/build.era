@@ -10,7 +10,7 @@
 //   plan  {plot, order} -> the dry run, the order's own decision: {cost, missing, goods: given back, falls: [[place, id], ...], said}, or the same reason
 //   tend  {fuel, land, now, t, turn, what} -> for the land in its own run (`tend`): a piece of what falls
 //
-// THE KEYS IT KEEPS IN ORDER for the land, each read from chain.world until it changes: a part's place is a number below 600, taken again when what stood there is gone.
+// THE KEYS IT KEEPS IN ORDER for the land, each read from chain.claims until it changes: a part's place is a number below 600, taken again when what stood there is gone.
 //   parts/<c>  five a key, as land.era reads them            form/<c>  five a key: [y, height, shape, material, turn, colour]
 //   rest/<c>   a hundred a key: what each part rests on: -1 nothing stands here, else (its place + 1) * 20,000 + the part's y in thousandths; + 0 on the ground
 //   tops/<l>   the parts whose top is in this quarter of a unit of height, a key for each hundred places (l = 6 * quarter + hundred), one integer each (`topOf`)
@@ -65,7 +65,7 @@ fn r10(v) { return rdiv(v, 10) * 10; }
 fn open(x, what) {
   let who = slice(x.land, len(x.land) - 64, len(x.land));
   let four = [1]; let p = 1; while p < 281474976710656 { p = p * 4; push(four, p); }
-  return {B: read(cat("chain.world/", what)), at: cat(x.land, "/"), born: [], crew: {}, down: {}, fell: 0, dry: false, due: {}, F: {}, four: four, from: 999, marks: {}, names: [], now: get(x, "now", {}), out: 1500, plot: read(cat("chain.world/of/", who)), roots: {}, rows: 999, h: -1, hs: [],
+  return {B: read(cat("chain.world/", what)), at: cat(x.land, "/"), born: [], crew: {}, down: {}, fell: 0, dry: false, due: {}, F: {}, four: four, from: 999, marks: {}, names: [], now: get(x, "now", {}), out: 1500, plot: read(cat("chain.claims/of/", who)), roots: {}, rows: 999, h: -1, hs: [],
     all: 0, sets: {}, stop: 0, to: -1, why: [], wrote: {}};
 }
 // a key of the land, d when it has none
@@ -75,12 +75,12 @@ fn own(L, k, d) {
   if exists(q) { L.now[k] = read(q); } else { L.now[k] = d; }
   return L.now[k];
 }
-// one of those it reads from chain.world until it changes it
+// one of those it reads from chain.claims until it changes it
 fn of(L, what, n, d) {
   let k = join([what, "/", n], "");
   if has(L.now, k) { return L.now[k]; }
   let q = cat(L.at, k);
-  if not exists(q) { q = join(["chain.world/", what, "/", L.plot, "/", n], ""); }
+  if not exists(q) { q = join(["chain.claims/", what, "/", L.plot, "/", n], ""); }
   if exists(q) { L.now[k] = read(q); } else { L.now[k] = d; }
   return L.now[k];
 }
@@ -358,7 +358,7 @@ fn onGround(L, x, z) { let e = L.B.edge; let to = e + L.B.ground; return x >= e 
 // the lands whose units stand on this ground, as the last block left them: [plot, name, the quarters of it they are in]
 fn guests(L) {
   if has(L, "near") { return L.near; }
-  let B = L.B; let out = []; let wide = B.ground / 2; let gx = (L.plot % B.lands * B.step + B.edge) / wide; let gz = (L.plot / B.lands * B.step + B.edge) / wide; let who = read("chain.world/holders");
+  let B = L.B; let out = []; let wide = B.ground / 2; let gx = (L.plot % B.lands * B.step + B.edge) / wide; let gz = (L.plot / B.lands * B.step + B.edge) / wide; let who = read("chain.claims/holders");
   for p in range(0, len(who)) { if who[p] != "" and p != L.plot {
     let name = cat("chain.land.", who[p]); let k = cat(name, "/out");
     if exists(k) { let near = []; for s in read(k).units { let a = s % 16 - gx; let b = s / 16 - gz; if a >= 0 and a <= 1 and b >= 0 and b <= 1 { push(near, 2 * b + a); } } if len(near) > 0 { push(out, [p, name, near]); } }
@@ -435,13 +435,20 @@ view fn order(x) {
 view fn plan(x) {
   // stations, plants, nodes, units and the stockpile are the other rule's: it answers in the same form
   if x.order.type != "place" and x.order.type != "remove" { return call("chain.works:plan", x); }
-  let who = read("chain.world/holders")[x.plot]; if who == "" { fail("nobody holds that plot"); }
+  return tried(x)[1];
+}
+// what of the refund of such an order would find no room in the storage: goods, {} when all of it does or it refunds nothing (notices.js). An order's own answer does not say it
+view fn lost(x) { if x.order.type != "remove" { return call("chain.works:spilled", x); } return lack(tried(x)); }
+fn tried(x) {
+  let who = read("chain.claims/holders")[x.plot]; if who == "" { fail("nobody holds that plot"); }
   let f = fuel(); let L = open({land: cat("chain.land.", who)}, "build"); L.dry = true;
   if not exists(cat(L.at, "turn")) { fail("that land has not begun"); }
   // as an order would find it that is the first of its block: with a little less, for what the land itself uses to ask
   L.all = 114000 + peace(L); L.stop = max(0, f - L.all);
-  return decide(L, x.order);
+  return [L, decide(L, x.order)];
 }
+// what of a refund found no room, of a plan: [the land, the answer]
+fn lack(l) { let out = {}; for k, v in l[0].due { let n = v - get(l[1].goods, k, 0); if n > 0 { out[k] = n; } } return out; }
 // the land's units as an order leaves them: those that step aside forget their way, those dismissed go, a new one comes last, as in `seen`
 fn crewed(L) {
   if len(L.crew) + len(L.born) == 0 { return; }
@@ -625,7 +632,7 @@ fn settled(L) {
 }
 // for the land in its own run: a piece of what falls
 view fn tend(x) {
-  let L = open(x, "fall"); L.stop = x.stop; L.out = 4400; if x.turn { L.out = 3600; } let F = whole(own(L, "fall", {})); step(L, F, x.turn, true); if len(L.due) > 0 { give(L, L.due); }
+  let L = open(x, "fall"); L.stop = x.stop; L.out = 4400; if x.turn { L.out = 4000; } let F = whole(own(L, "fall", {})); step(L, F, x.turn, true); if len(L.due) > 0 { give(L, L.due); }
   let rest2 = pending(F) or len(F.batch) > 0 or not none(F.clear) or x.turn and not idle(F); keep(L, F);
   // messages alone leave the lists to clear: the land's next turn does it
   if not rest2 and not idle(F) { let t = own(L, "turn", {}); t.rest = []; t.fall = true; put(L, "turn", t, 700); }

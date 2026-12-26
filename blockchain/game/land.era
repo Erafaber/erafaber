@@ -131,9 +131,9 @@ fn them(w, p) {
     rowRead: list(w.side, false), rows: list(w.side, 0), solids: {}, squares: {}, truce: false};
   let at = w.me;
   if not T.mine {
-    if not has(w, "holders") { w.holders = read("chain.world/holders"); } let h = w.holders[p]; at = join(["chain.land.", h, "/"], "");
-    if h == "" { T.keep = join(["chain.wild/", k, "/"], ""); T.grid = join(["chain.world/grid/", k, "/"], ""); }
-    else if exists(cat(at, "seen")) { T.at = at; T.truce = truceOf(cat(at, "pace"), w.num); }
+    if not has(w, "holders") { w.holders = read("chain.claims/holders"); } let h = w.holders[p]; at = join(["chain.land.", h, "/"], "");
+    if h != "" and exists(cat(at, "seen")) { T.at = at; T.truce = truceOf(cat(at, "pace"), w.num); }
+    else { T.keep = join(["chain.wild/", k, "/"], ""); T.grid = join(["chain.world/grid/", k, "/"], ""); }
   } else { T.at = at; }
   if T.grid == "" { T.keep = T.at; T.grid = cat(at, "grid/"); }
   w.them[k] = T; return T;
@@ -155,7 +155,7 @@ fn groundAt(w, x, z) {
   return b / W.step * W.grid + a / W.step;
 }
 fn held(T, what, n, d) {
-  let k = join([T.at, what, "/", n], ""); if not exists(k) { k = join(["chain.world/", what, "/", T.plot, "/", n], ""); }
+  let k = join([T.at, what, "/", n], ""); if not exists(k) { k = join(["chain.claims/", what, "/", T.plot, "/", n], ""); }
   if exists(k) { return read(k); } return d;
 }
 fn five(T, i) { let c = join([i / 5], ""); if not has(T.parts, c) { T.parts[c] = held(T, "parts", i / 5, []); } return T.parts[c]; }
@@ -720,7 +720,7 @@ fn grant(w, plot, all) {
 entry fn hits(effects) {
   let from = stamp().from;
   if from == null { fail("only a message says what was done"); }
-  if isLand(from) and isLand(self()) { let k = cat("chain.world/of/", holderOf(from)); if exists(k) and exists(key("turn")) { return heard(effects, read(k), 23000); } }
+  if isLand(from) and isLand(self()) { let k = cat("chain.claims/of/", holderOf(from)); if exists(k) and exists(key("turn")) { return heard(effects, read(k), 23000); } }
   return 0;
 }
 entry fn collapse(x) {
@@ -729,7 +729,7 @@ entry fn collapse(x) {
 }
 fn heard(effects, plot, all) {
   let f = fuel(); let me = key(""); let num = read("chain.world/war"); let W = num.world;
-  let w = base(me, num, {edge: W.wild, number: read(cat("chain.world/of/", owner())), plot: W.plot});
+  let w = base(me, num, {edge: W.wild, number: read(cat("chain.claims/of/", owner())), plot: W.plot});
   w.end = 5000; w.stop = f - all; let last0 = read(cat(me, "turn")); w.t = last0.t; w.owes = get(last0, "deal", []); w.b.fallen = last0.block == height();
   w.b.truce = truceOf(cat(me, "pace"), num); w.met = false; w.pile = "fell";
   let had = 0; let last = [];

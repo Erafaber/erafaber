@@ -1,0 +1,429 @@
+// chain.claims: who holds which plot, how each land begins, and the names (blockchain/game/README.md, "A land is claimed"). One rule, no copies.
+// The lands of a World's setup are written by the maker of chain.world, then it is sealed; from then on a participant without a land asks for one here.
+//
+//   holders      a list: the participant who holds each plot, "" for none       of/<participant>   the plot it holds
+//   names, low   each plot's holder by name, and in small letters               count, next        lands there have been; the block from which another may be claimed
+//   info/<plot>  {at: the block of the last change, color, description, name: the land's}
+//   wait         the claim whose lot is not drawn yet: {at, n: its message, name, who}
+//   land/<plot>  how a land begins: {grid, land, made, nodes, seen, stations, stock, t, traps, units}; one that was claimed has in the place of `grid` `shapes`, the circles of its nodes, and
+//                its first turn adds what chain.wild keeps of its plot (chain.world `beginning`)
+//   parts/<plot>/<n>   its parts, FIVE a key           solid/<plot>/<row>   where its solid parts stand, a list for each row of squares (`squares`)
+//   over/<plot>/<row>  the cells of a row of its frame that more than one thing covers (`mark`)
+//   form/<plot>/<n>, rest/<plot>/<n>, tops/<plot>/<l>   what else building needs of them (build.era)
+//                a land copies none of these: it reads them here until it changes one, and from then on its own
+//   sealed
+
+fn key(k) { return join([self(), "/", k], ""); }
+fn have(k, d) { if exists(k) { return read(k); } return d; }
+fn maker() {
+  if exists(key("sealed")) { fail("the lands of the World are sealed"); }
+  if not exists("chain.world/by") { fail("chain.world begins first, a block before"); }
+  if caller() != read("chain.world/by") { fail("the lands are made by who began the World"); }
+}
+
+// --numbers (rdiv, fdiv, turned, the walk grid, squares and what is of a row or a part: as in world.era before row 12a, the same text where both have it)
+fn rdiv(a, b) { if a >= 0 { return (a + b / 2) / b; } return -((b / 2 - a) / b); }
+fn fdiv(a, b) { if a >= 0 { return a / b; } return -((b - 1 - a) / b); }
+// [cosine, sine] of an angle in thousandths of a degree, times 100,000,000, by their series
+fn turned(angle) {
+  let S = 100000000;
+  let r = angle % 360000;
+  if r < 0 { r = r + 360000; }
+  let quarter = r / 90000;
+  let a = r % 90000;
+  let c = S;
+  let s = 0;
+  if a != 0 {
+    let flip = a > 45000;
+    if flip { a = 90000 - a; }
+    let x = rdiv(a * 174532925199, 100000000);
+    let x2 = rdiv(x * x, S);
+    s = S;
+    for d in [110, 72, 42, 20, 6] { s = S - rdiv(x2 * s, S * d); }
+    s = rdiv(x * s, S);
+    for e in [132, 90, 56, 30, 12, 2] { c = S - rdiv(x2 * c, S * e); }
+    if flip { let t = c; c = s; s = t; }
+  }
+  if quarter == 1 { return [-s, c]; }
+  if quarter == 2 { return [-c, -s]; }
+  if quarter == 3 { return [s, -c]; }
+  return [c, s];
+}
+
+// --the walk grid of a land (sim/nav.js): a row of cells an entry, 24 cells an integer, 2 bits a cell (0 free, 1 blocked, 2 the land's gate). A cell that several things
+// cover has in g.over[row] how many: 1000 for each that blocks and 1 for each gate
+
+fn mark(g, cx, cz, value) {
+  let i = cx / 24;
+  let old = g.rows[cz][i] / g.pow[cx % 24] % 4;
+  if old > 0 {
+    let k = join([cx], "");
+    let one = 1000;
+    if old == 2 { one = 1; }
+    let more = 1000;
+    if value == 2 { more = 1; }
+    g.over[cz][k] = get(g.over[cz], k, one) + more;
+  }
+  // what blocks stays over a gate
+  if value == 1 or old == 0 { g.rows[cz][i] = g.rows[cz][i] + (value - old) * g.pow[cx % 24]; }
+}
+// how far a shape reaches from its centre along x and along z
+fn extent(g, b, r) {
+  if r >= 0 { return [r + g.girth, r + g.girth]; }
+  let S = 100000000;
+  let ax = b.hx + g.girth;
+  let az = b.hz + g.girth;
+  return [(abs(b.c) * ax + abs(b.s) * az + S - 1) / S, (abs(b.s) * ax + abs(b.c) * az + S - 1) / S];
+}
+// the first and the last cell whose centre is within e of v
+fn first(C, v, e) { return max(0, -fdiv(C / 2 + e - v, C)); }
+fn last(g, v, e) { return min(g.side - 1, fdiv(v + e - g.cell / 2, g.cell)); }
+// the cells of row cz whose centre the shape covers
+fn inRow(g, b, r, ex, cz) {
+  let S = 100000000;
+  let C = g.cell;
+  let ax = (b.hx + g.girth) * S;
+  let az = (b.hz + g.girth) * S;
+  let rr = (r + g.girth) * (r + g.girth);
+  let dz = cz * C + C / 2 - b.z;
+  let out = [];
+  for cx in range(first(C, b.x, ex), last(g, b.x, ex) + 1) {
+    let dx = cx * C + C / 2 - b.x;
+    let inside = false;
+    if r >= 0 { inside = dx * dx + dz * dz <= rr; } else { inside = abs(dx * b.c - dz * b.s) <= ax and abs(dx * b.s + dz * b.c) <= az; }
+    if inside { push(out, cx); }
+  }
+  return out;
+}
+// marks the cells whose centre a shape covers, grown by a unit's girth: a circle of radius r, or (r < 0) the box b; one too small: the cell it stands in
+fn cover(g, b, r, value) {
+  let C = g.cell;
+  let e = extent(g, b, r);
+  let found = false;
+  for cz in range(first(C, b.z, e[1]), last(g, b.z, e[1]) + 1) { for cx in inRow(g, b, r, e[0], cz) { found = true; mark(g, cx, cz, value); } }
+  let mx = fdiv(b.x, C);
+  let mz = fdiv(b.z, C);
+  if not found and mx >= 0 and mz >= 0 and mx < g.side and mz < g.side { mark(g, mx, mz, value); }
+}
+fn gridOf(make, rows, over) {
+  let nav = make.nav;
+  let pow = [1];
+  for i in range(1, 24) { push(pow, pow[i - 1] * 4); }
+  return {cell: nav.cell, girth: nav.inflate, over: over, pow: pow, rows: rows, side: make.world.side};
+}
+fn newGrid(make) {
+  let g = gridOf(make, [], []);
+  for i in range(0, make.world.side) { push(g.rows, [0, 0, 0, 0]); push(g.over, {}); }
+  return g;
+}
+fn circles(g, shapes) { for s in shapes { cover(g, {c: 100000000, hx: 0, hz: 0, s: 0, x: s[0], z: s[1]}, s[2], 1); } }
+// a part's row [id, x, z, sx, sz, y, sy, angle, ...] and a station's [id, type, x, z, angle, ...] as boxes; does a part stand in a walker's way?
+fn partOf(a) { let cs = turned(a[7]); return {c: cs[0], hx: a[3] / 2, hz: a[4] / 2, s: cs[1], x: a[1], z: a[2]}; }
+fn stationOf(make, a) { let cs = turned(a[4]); let T = make.stations[a[1]]; return {c: cs[0], hx: T.sx / 2, hz: T.sz / 2, s: cs[1], x: a[2], z: a[3]}; }
+fn blocks(make, a) { return a[5] < make.solid.maxY and a[5] + a[6] > make.solid.minY; }
+
+// --the lands of a World's setup
+
+// a land without its buildings, every place in its frame: x {plot, owner, stockpile: [x, z], stock, units: [[id, number, kind, x, z, weapon, health,
+// needs, carried]], name: its holder's, absent for one by the count, nodes: [[id, number, kind, x, z, amount, most, its own ground?, tick it grows again]], water: [[x, z, its own?]],
+// shapes: [[x, z, r]], the circles that block the way}
+entry fn land(x) {
+  maker();
+  let num = read("chain.world/num"); let make = read("chain.world/make");
+  let W = make.world;
+  if x.plot < 0 or x.plot >= W.plots or exists(key(join(["land/", x.plot], ""))) { fail("no such plot, or made already"); }
+  if len(x.owner) != 64 or exists(key(join(["of/", x.owner], ""))) { fail("a participant holds one plot"); }
+  if len(x.units) > make.maxUnits { fail("too many units"); }
+  let units = [];
+  let seen = [];
+  for u in x.units {
+    let kind = num.units[u[2]];
+    if len(u[7]) != kind.nk { fail("a unit has the needs of its kind"); }
+    // a unit's number and the tick share one integer where a search is asked (chain.land, askPath)
+    if u[1] < 1 or u[1] >= 1048576 { fail("a unit's number is 1 to 1,048,575"); }
+    push(seen, body(u)); push(units, mind(u, make.t));
+  }
+  let nodes = {};
+  // the numbers its units and nodes have had (chain.build `number`)
+  let had = 0;
+  for u2 in units { had = max(had, u2.n); }
+  for n in x.nodes {
+    had = max(had, n[1]);
+    nodes[n[0]] = {amount: n[5], kind: n[2], max: n[6], n: n[1], own: n[7], regrow: n[8], x: n[3], z: n[4]};
+    // a planted one: 1 while nothing of it stands in the way, 2 grown
+    if len(n) > 9 { if n[9] > 0 { nodes[n[0]].sown = n[9]; } }
+  }
+  let water = [];
+  let edge = W.side * make.nav.cell;
+  for p in x.water { if p[0] >= 0 and p[1] >= 0 and p[0] < edge and p[1] < edge { push(water, {own: p[2], station: "", x: p[0], z: p[1]}); } }
+  let g = newGrid(make);
+  circles(g, x.shapes);
+  let b = {grid: g.rows, made: {i: 0, n: had}, nodes: nodes, seen: seen, stations: [], stock: {goods: x.stock, room: make.store.base}, t: make.t, traps: [], units: units,
+    land: {edge: W.wild, nodes: len(nodes), number: x.plot, parts: 0, plot: W.plot, side: W.side, stations: 0, stockpile: x.stockpile, water: water}};
+  let N = read("chain.world/names"); give(x.plot, x.owner, called(N, get(x, "name", "")), read("chain.world/claim"), N);
+  keepRows("over/", x.plot, g.over);
+  keep(x.plot, b);
+  return 0;
+}
+// the record of a land kept, if a turn of it can always go on: whole with 240,000, and with the least a turn is ever left (chain.land, `floor`, `bare`)
+fn keep(plot, b) {
+  b.land.stations = len(b.stations);
+  let sizes = {nodes: b.land.nodes, stations: b.land.stations, units: len(b.units), water: len(b.land.water)};
+  if call("chain.land:floor", sizes) > 240000 or call("chain.land:bare", sizes) > 119000 { fail("so large a land could not go on in half a program's budget"); }
+  write(key(join(["land/", plot], "")), b);
+}
+// buildings of a land, or (own false) of a neighbour's that reach its frame, any number of times: x {plot, own, parts: [[id, x, z, sx, sz, y, sy, angle,
+// health, most, gate?, shape, material, colour, 0 on the ground or 1 + the place of the part it rests on]], stations: [[id, type, x, z, angle, health, a sign's text]]}
+entry fn build(x) {
+  maker();
+  let make = read("chain.world/make");
+  let b = read(key(join(["land/", x.plot], "")));
+  let rows = [];
+  for i2 in range(0, make.solid.cells) { let k = rowKey("solid/", x.plot, i2); if exists(k) { push(rows, read(k)); } else { push(rows, []); } }
+  let over = [];
+  for i3 in range(0, make.world.side) { let k2 = rowKey("over/", x.plot, i3); if exists(k2) { push(over, read(k2)); } else { push(over, {}); } }
+  let g = gridOf(make, b.grid, over);
+  // the parts are kept FIVE a key: the last one, not full yet, goes on
+  let five = [];
+  let form = [];
+  let rest = [];
+  let tops = {};
+  let kinds = read("chain.world/fall").shape;
+  let at = b.land.parts;
+  if x.own and at % 5 > 0 { five = read(partKey(x.plot, at)); form = read(rowKey("form/", x.plot, at / 5)); }
+  if x.own and at % 100 > 0 { rest = read(rowKey("rest/", x.plot, at / 100)); }
+  for a in x.parts {
+    let box = partOf(a);
+    let solid = blocks(make, a);
+    if solid { let value = 1; if a[10] and x.own { value = 2; } cover(g, box, -1, value); }
+    if x.own {
+      let q = squares(make.solid, box, make.world);
+      let side = make.solid.cells;
+      // a solid part in the list of every row of squares it touches: its number, its first and its last square in the row
+      if solid { b.land.solids = get(b.land, "solids", 0) + q[3] - q[2] + 1; for cz in range(q[2], q[3] + 1) { push(rows[cz], (at * side + q[0]) * side + q[1]); } }
+      push(five, [a[0], a[1], a[2], box.hx, box.hz, box.c, box.s, a[8], a[9], a[10], solid]);
+      // what drawing, support and refund ask (chain.build)
+      let f = ["box", "wood", "", 0];
+      if len(a) > 11 { f = [a[11], a[12], a[13], a[14]]; }
+      push(form, [a[5], a[6], f[0], f[1], a[7], f[2]]);
+      push(rest, f[3] * 20000 + a[5] / 10);
+      if f[3] > 0 { b.land.tiers = true; }
+      let top = a[5] + a[6];
+      let l = join([top / 2500 * 6 + at / 100], "");
+      if not has(tops, l) { let tk = rowKey("tops/", x.plot, l); tops[l] = []; if exists(tk) { tops[l] = read(tk); } }
+      push(tops[l], ((at * 250 + top % 2500 / 10) * 3 + kinds[f[0]][1]) * 20736 + ((q[0] * 12 + q[1]) * 12 + q[2]) * 12 + q[3]);
+      at = at + 1;
+      if at % 5 == 0 { write(partKey(x.plot, at - 1), five); five = []; write(rowKey("form/", x.plot, (at - 1) / 5), form); form = []; }
+      if at % 100 == 0 { write(rowKey("rest/", x.plot, (at - 1) / 100), rest); rest = []; } }
+  }
+  if len(five) > 0 { write(partKey(x.plot, at - 1), five); write(rowKey("form/", x.plot, (at - 1) / 5), form); }
+  if len(rest) > 0 { write(rowKey("rest/", x.plot, (at - 1) / 100), rest); }
+  for l2, list2 in tops { write(rowKey("tops/", x.plot, l2), list2); }
+  b.land.parts = at;
+  for s in x.stations {
+    let T = make.stations[s[1]];
+    let box2 = stationOf(make, s);
+    if T.so { cover(g, box2, -1, 1); }
+    if x.own {
+      let warms = 0;
+      if len(T.hl) > 0 { warms = T.hl[0]; }
+      push(b.stations, {c: box2.c, hp: s[5], hx: box2.hx, hz: box2.hz, id: s[0], s: box2.s, solid: T.so, type: s[1], warms: warms, x: box2.x, z: box2.z});
+      if len(s) > 6 { let signs = get(b, "signs", {}); signs[s[0]] = s[6]; b.signs = signs; }
+      if s[1] == "crate" { b.stock.room = b.stock.room + make.store.crate; }
+      if T.wa { push(b.land.water, {own: true, station: s[0], x: s[2], z: s[3]}); }
+      if len(T.tr) > 0 { push(b.traps, {c: box2.c, hurts: T.tr[2], hx: box2.hx, hz: box2.hz, id: s[0], rests: T.tr[1], s: box2.s, x: box2.x, z: box2.z}); } }
+  }
+  if len(x.parts) > 0 and x.own { keepRows("solid/", x.plot, rows); }
+  keepRows("over/", x.plot, g.over);
+  keep(x.plot, b);
+  return 0;
+}
+fn rowKey(what, plot, row) { return key(join([what, plot, "/", row], "")); }
+fn keepRows(what, plot, rows) { for i in range(0, len(rows)) { if len(rows[i]) > 0 { write(rowKey(what, plot, i), rows[i]); } } }
+fn partKey(plot, n) { return key(join(["parts/", plot, "/", n / 5], "")); }
+// the squares of the ground (solid.grid wide, solid.cells a side) that a part's bounds touch: [the first and the last along x, along z]
+fn squares(sd, b, W) {
+  let S = 100000000;
+  let ex = (abs(b.c) * b.hx + abs(b.s) * b.hz) / S;
+  let ez = (abs(b.s) * b.hx + abs(b.c) * b.hz) / S;
+  let x = b.x - W.wild;
+  let z = b.z - W.wild;
+  let most = sd.cells - 1;
+  return [max(0, fdiv(x - ex, sd.grid)), min(most, fdiv(x + ex, sd.grid)), max(0, fdiv(z - ez, sd.grid)), min(most, fdiv(z + ez, sd.grid))];
+}
+// from here nobody but a claim gives a plot
+entry fn seal(x) { maker(); if not exists(key("holders")) { for k in ["holders", "low", "names"] { write(key(k), list(read("chain.world/make").world.plots, "")); } } write(key("sealed"), true); return 0; }
+
+// --who holds what
+
+// a plot given, with its names. name: canonical, "" for one by the count of lands
+fn give(plot, who, name, C, N) {
+  // (a list of its own for each: two names of one would change together)
+  let some = len(C.colors); let all = have(key("holders"), list(some, "")); all[plot] = who; write(key("holders"), all); write(key(join(["of/", who], "")), plot);
+  let n = have(key("count"), 0) + 1; write(key("count"), n);
+  if name == "" { name = join(["Player ", n], ""); }
+  let names = have(key("names"), list(some, "")); let low = have(key("low"), list(some, ""));
+  name = unique(N, low, name, plot); names[plot] = name; low[plot] = small(name); write(key("names"), names); write(key("low"), low);
+  let its = join([name, "'s land"], "");
+  write(key(join(["info/", plot], "")), {at: 0, color: C.colors[plot], description: "", name: slice(its, 0, min(len(its), N.land))});
+}
+// does the caller sign as itself? A program's name can be as long as a participant's
+fn person() { let who = caller(); if signer() == null { fail("a participant asks, not a program"); } if who != signer() { fail("a participant asks, not a program"); } return who; }
+
+// WHY A PARTICIPANT CANNOT CLAIM NOW, "" when it can (sim/world-chain.js claimProblem)
+fn problem(C, who) {
+  if not exists(key("sealed")) or not exists("chain.world/sealed") { return "The World is not open yet."; }
+  if exists(key(join(["of/", who], ""))) { return "This key already has a land."; }
+  if len(free(C)) == 0 { return join(["The World is full (", C.lands, " lands): you can watch it and claim when a land is free."], ""); }
+  if exists(key("wait")) {
+    let w = read(key("wait")); let lost = astray(w);
+    if w.who == who { if not lost { return "Your claim waits for its lot: it is drawn in the next block that has room for it."; } }
+    else if not lost or height() - w.at <= C.patience { return "Another claim waits for its lot: ask again in a few blocks."; }
+    return "";
+  }
+  let next = have(key("next"), 0);
+  if height() < next { return join(["A new land opens every ", C.every, " blocks; the next at block ", next, "."], ""); }
+  return "";
+}
+fn free(C) { let out = []; let all = read(key("holders")); for p in range(0, len(all)) { if all[p] == "" and p != C.crater { push(out, p); } } return out; }
+// was the message of a claim refused or lost? (Nothing is drawn before one is applied: to say it again gives no second lot)
+fn astray(w) { let s = sent(w.n).state; return s != "waiting" and s != "applied"; }
+
+// A CLAIM: x {name: "" or absent for one by the count}. Its order draws nothing: it sends this program a message, and the lot is drawn when that is applied
+entry fn claim(x) {
+  let who = person(); let C = read("chain.world/claim"); let name = called(read("chain.world/names"), get(x, "name", ""));
+  let why = problem(C, who); if why != "" { fail(why); }
+  let at = height(); if exists(key("wait")) { let w = read(key("wait")); if w.who == who { at = w.at; } }
+  write(key("wait"), {at: at, n: send(self(), who, null), name: name, who: who});
+  return {waits: true};
+}
+// a claim whose message was refused or lost said again, by anybody
+entry fn again(x) {
+  if not exists(key("wait")) { fail("no claim waits"); }
+  let w = read(key("wait")); if not astray(w) { fail("the claim that waits is on its way"); }
+  w.n = send(self(), w.who, null); write(key("wait"), w); return {waits: true};
+}
+// what a participant is told before it signs: x {name, who} -> {name: as it would be now, next: the block from which a land may be claimed, why: "" when it can}
+view fn plan(x) {
+  let C = read("chain.world/claim"); let N = read("chain.world/names"); let name = called(N, get(x, "name", ""));
+  if name == "" { name = join(["Player ", have(key("count"), 0) + 1], ""); }
+  return {name: unique(N, have(key("low"), []), name, -1), next: max(height(), have(key("next"), 0)), why: problem(C, x.who)};
+}
+
+// --the lot
+
+// numbers of the draw, 64 hexadecimal digits: from the first twelve the plot; from two times twelve more the two halves of a generator (L'Ecuyer's of 1988), of which every place is taken
+fn digits(draw, from) { let of = {"0": 0, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9, a: 10, b: 11, c: 12, d: 13, e: 14, f: 15}; let n = 0; for i in range(from, from + 12) { n = n * 16 + of[slice(draw, i, i + 1)]; } return n; }
+fn roll(g, n) { g.a = 40014 * g.a % 2147483563; g.b = 40692 * g.b % 2147483399; let z = (g.a - g.b) % 2147483562; if z < 0 { z = z + 2147483562; } return z % n; }
+
+// THE INBOX (lands.js CLAIMS_INBOX), of this program alone: the claim that waits is drawn and its land written. It fails for nothing that the draw chooses, and never uses more than its inbox says
+entry fn lot(who) {
+  let s = stamp(); if s.from == null { fail("only the message of a claim draws a lot"); }
+  if s.from != self() or not exists(key("wait")) { return 0; }
+  let w = read(key("wait")); if w.n != s.number { return 0; }
+  delete(key("wait"));
+  let C = read("chain.world/claim"); let plots = free(C); if len(plots) == 0 or exists(key(join(["of/", who], ""))) { return 0; }
+  let plot = plots[digits(s.draw, 0) % len(plots)];
+  write(key("next"), height() + C.every);
+  give(plot, who, w.name, C, read("chain.world/names"));
+  write(key(join(["land/", plot], "")), scattered(C, plot, {a: digits(s.draw, 12) % 2147483562 + 1, b: digits(s.draw, 24) % 2147483398 + 1}));
+  return plot;
+}
+// HOW A CLAIMED LAND BEGINS (sim/world.js _claim), every place in its frame
+fn scattered(C, plot, g) {
+  // numbers after all that the wild near the plot has had: with fewer a land's own would share them
+  let had = 0; let wild = join(["chain.wild/", plot, "/nodes"], ""); if exists(wild) { for i0, n0 in read(wild) { had = max(had, n0.n); } }
+  let pile = C.edge + C.pile; let nodes = {}; let near = []; let shapes = []; let water = []; let left = C.all; let wide = C.plot - 2 * C.margin + 1; let least = C.spacing * C.spacing; let clear = C.clear * C.clear;
+  for k in C.nodes {
+    for i in range(0, k[1]) {
+      let tries = min(C.tries, left);
+      while tries > 0 {
+        tries = tries - 1; left = left - 1;
+        let x = C.edge + C.margin + roll(g, wide); let z = C.edge + C.margin + roll(g, wide);
+        if (x - pile) * (x - pile) + (z - pile) * (z - pile) < clear { continue; }
+        let old = false; for o in near { let dx = o[0] - x; let dz = o[1] - z; if dx * dx + dz * dz < least { old = true; break; } }
+        if old { continue; }
+        had = had + 1; push(near, [x, z]);
+        nodes[join(["n", plot, ".", had], "")] = {amount: k[2], kind: k[0], max: k[2], n: had, own: true, regrow: 0, x: x, z: z};
+        if k[3] > 0 { push(shapes, [x, z, k[3]]); } if k[4] { push(water, {own: true, station: "", x: x, z: z}); }
+        break;
+      }
+    }
+  }
+  let from = join(["chain.world/water/", plot], ""); if exists(from) { for p in read(from) { push(water, {own: false, station: "", x: p[0], z: p[1]}); } }
+  // (one whose place a node covers stands at the least distance from the stockpile, where none is: numbers.mjs)
+  let units = []; let seen = [];
+  for i2 in range(0, C.settlers) {
+    let a = turned(roll(g, 360000)); let r = C.out[0] + roll(g, C.out[1]); let at = away(pile, a, r); if covered(C, shapes, at) { at = away(pile, a, C.out[0]); } had = had + 1;
+    let id = join(["u", plot, ".", had], "");
+    push(seen, body([id, had, "settler", rdiv(at[0], 100) * 100, rdiv(at[1], 100) * 100, 0, C.hp, C.needs, {}])); push(units, mind([id, had, "settler", 0, 0, 0, C.hp, C.needs, {}], C.t)); }
+  return {land: {edge: C.edge, nodes: len(nodes), number: plot, parts: 0, plot: C.plot, side: C.side, stations: 0, stockpile: [pile, pile], water: water}, made: {i: 0, n: had}, nodes: nodes, seen: seen,
+    shapes: shapes, stations: [], stock: {goods: C.stock, room: C.room}, t: C.t, traps: [], units: units};
+}
+fn away(pile, a, r) { return [pile + rdiv(a[0] * r, 100000000), pile + rdiv(a[1] * r, 100000000)]; }
+// is the cell of a point shut by one of the circles, as the walk grid has it?
+fn covered(C, shapes, at) {
+  let x = at[0] / C.cell * C.cell + C.cell / 2; let z = at[1] / C.cell * C.cell + C.cell / 2;
+  for s in shapes { let dx = s[0] - x; let dz = s[1] - z; let r = s[2] + C.girth; if dx * dx + dz * dz <= r * r { return true; } } return false;
+}
+// a unit as it begins, u [id, number, kind, x, z, weapon, health, needs, carried]: what other lands read of it, and the rest
+fn body(u) { return {carry: u[8], foe: {}, hp: u[6], id: u[0], kind: u[2], weapon: u[5], x: u[3], z: u[4]}; }
+fn mind(u, t) {
+  return {again: 0, ask: false, asked: 0, at: t, care: {}, due: 0, low: 0, dug: [], goal: [], hold: 0, id: u[0], leg: 0, loaded: false, n: u[1], needs: u[7],
+    order: {type: "idle"}, path: [], pick: "", ready: 0, state: "idle", stuck: 0, trap: 0, wait: list(len(u[7]), 0), whole: false, work: [0, 0]};
+}
+
+// --names. Text of a participant's: it is kept as a value alone, never as a key or a field's name
+
+fn set(s) { let out = {}; for i in range(0, len(s)) { out[slice(s, i, i + 1)] = true; } return out; }
+// a player's name as the game cleans it (sim/world.js cleanName): no control characters, each run of blanks one space, none at an end, at most N.max
+fn called(N, s) {
+  if len(s) > N.raw { fail("Invalid name."); }
+  let out = []; let gap = false; let not_ = set(N.control); let blank = set(N.blank);
+  for i in range(0, len(s)) { let c = slice(s, i, i + 1); if has(not_, c) { continue; } if has(blank, c) { gap = len(out) > 0; continue; } if gap { push(out, " "); gap = false; } push(out, c); }
+  return cut(join(out, ""), N.max);
+}
+// the first n characters (the one blank that may end them left out)
+fn cut(s, n) { s = slice(s, 0, min(n, len(s))); if len(s) > 0 { if slice(s, len(s) - 1, len(s)) == " " { return slice(s, 0, len(s) - 1); } } return s; }
+fn small(s) {
+  let A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"; let a = "abcdefghijklmnopqrstuvwxyz"; let to = {}; for i in range(0, 26) { to[slice(A, i, i + 1)] = slice(a, i, i + 1); }
+  let out = []; for j in range(0, len(s)) { let c = slice(s, j, j + 1); push(out, get(to, c, c)); } return join(out, "");
+}
+// a name that no holder has, but the one of plot `mine` (sim/world.js _uniqueName): with a number from 2 up behind it
+fn unique(N, low, base, mine) {
+  let name = base; let n = 2; let stem = small(base); let is = stem;
+  while true {
+    let old = false; for p in range(0, len(low)) { if low[p] == is and p != mine { old = true; break; } }
+    if not old { return name; }
+    let after = join([" ", n], ""); let to = min(N.stem, N.max - len(after)); name = join([cut(base, to), after], ""); is = join([cut(stem, to), after], ""); n = n + 1; }
+}
+// a text of a land (sim/world.js str): control characters are spaces, no blank at an end
+fn words(N, s, most, what) {
+  // so much longer that no game's text is meant: not looked through
+  if len(s) > 4 * most + 100 { long(what, len(s), most); }
+  let not_ = set(N.control); let blank = set(N.blank); let out = []; let from = -1; let to = 0;
+  for i in range(0, len(s)) { let c = slice(s, i, i + 1); if has(not_, c) { c = " "; } push(out, c); if c != " " and not has(blank, c) { if from < 0 { from = i; } to = i + 1; } }
+  let r = slice(join(out, ""), max(0, from), to); if len(r) > most { long(what, len(r), most); } return r;
+}
+fn long(what, n, most) { fail(join([what, " is too long (", n, " chars, max ", most, ")"], "")); }
+// AN ORDER OF A HOLDER TO CHANGE NAMES: x {player, name, description, color}, each absent or null for as it is: the player's name, and those of its land. All or nothing, once in C.rename blocks
+entry fn rename(x) {
+  let who = person(); let of = key(join(["of/", who], "")); if not exists(of) { fail("you hold no land"); }
+  let plot = read(of); let C = read("chain.world/claim"); let N = read("chain.world/names"); let k = key(join(["info/", plot], "")); let info = read(k);
+  if info.at > 0 and height() < info.at + C.rename { fail(join(["Names change once in ", C.rename, " blocks; yours again at block ", info.at + C.rename, "."], "")); }
+  let some = false;
+  if get(x, "name", null) != null { info.name = words(N, x.name, N.land, "name"); if info.name == "" { fail("name must not be empty"); } some = true; }
+  if get(x, "description", null) != null { info.description = words(N, x.description, N.description, "description"); some = true; }
+  if get(x, "color", null) != null { info.color = hue(x.color); some = true; }
+  if get(x, "player", null) != null {
+    let want = called(N, x.player); if want == "" { fail("Invalid name."); }
+    let names = read(key("names")); let low = read(key("low")); want = unique(N, low, want, plot); names[plot] = want; low[plot] = small(want); write(key("names"), names); write(key("low"), low); some = true; }
+  if not some { fail("say what to change: player, name, description or color"); }
+  info.at = height(); write(k, info); return {color: info.color, description: info.description, name: info.name, player: read(key("names"))[plot]};
+}
+fn hue(s) {
+  let good = len(s) == 7; let ok = set("0123456789abcdef"); let c = "";
+  if good { c = small(s); good = slice(c, 0, 1) == "#"; for i in range(1, 7) { good = good and has(ok, slice(c, i, i + 1)); } }
+  if not good { fail(join(["color must be a colour like \"#ff8800\" (got \"", slice(s, 0, min(len(s), 40)), "\")"], "")); } return c;
+}
+fn main(x) { fail("call an entry: claim, again or rename; or the reading plan"); }

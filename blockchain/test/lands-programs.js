@@ -4,7 +4,7 @@
 import { seed } from '../src/registry.js';
 import { hash } from '../src/crypto.js';
 import { canon, parseCanon } from '../src/canon.js';
-import { BUILD_NAME, BUILD_REACH, MARKET, MARKET_INBOX, MARKET_NAME, MARKET_REACH, PLANS_NAME, PLANS_REACH, WORKS_NAME, WORKS_REACH, Lands, LandsReader, readUnit, tickOf, worldSteps, wildSteps, ERA, WORLD, WORLD_NAME, LANDS_NAME, WILD, WILD_NAME, WORLD_REACH, LAND_REACH, WILD_REACH, LAND_INBOX, WILD_INBOX } from '../game/lands.js';
+import { BUILD_NAME, BUILD_REACH, CLAIMS, CLAIMS_INBOX, CLAIMS_NAME, CLAIMS_REACH, OLD_WILD_REACH, MARKET, MARKET_INBOX, MARKET_NAME, MARKET_REACH, PLANS_NAME, PLANS_REACH, WORKS_NAME, WORKS_REACH, Lands, LandsReader, readUnit, tickOf, claimSteps, oldSteps, worldSteps, wildSteps, ERA, WORLD, WORLD_NAME, LANDS_NAME, WILD, WILD_NAME, WORLD_REACH, LAND_REACH, WILD_REACH, LAND_INBOX, WILD_INBOX } from '../game/lands.js';
 import { linkBench, LinkBench, rule6 } from './link-programs.js';
 
 /**
@@ -16,14 +16,14 @@ export function settled(pairs) {
   const text = { turn: (v) => { const { rest, wrote, ...t } = JSON.parse(v); return canon({ ...t, block: 0 }); }, given: (v) => v.replace(/"block":\d+/g, '"block":0'), nodes: (v) => v.replace(/"by":[1-9]\d*/g, '"by":1'), units: (v) => canon(parseCanon(v).map((u) => readUnit(u, tickOf(turn, u)))) };
   return pairs.filter(([k]) => k !== 'spent' && k !== 'pace' && k !== 'track').map(([k, v]) => k + ' ' + (text[k] ? text[k](v) : v)).join('\n');
 }
-/** The programs as a genesis lists them; without `wild` nobody keeps the nodes of nobody's ground. inbox: another than the lands' own, for a test. */
-export const landSeeds = ({ land, world, wild = null, build = null, works = null, market = null, plans = null }, inbox = LAND_INBOX) => [seed(LANDS_NAME, land, LAND_REACH, ERA, { copies: true, inbox }), seed(WORLD_NAME, world, WORLD_REACH, ERA),
-  ...(wild === null ? [] : [seed(WILD_NAME, wild, WILD_REACH, ERA, { inbox: inbox.from ? WILD_INBOX : openTo(WILD_INBOX) })]),
+/** The programs as a genesis lists them; without `wild` nobody keeps the nodes of nobody's ground; without `claims` they are texts of before row 12a (lands.js OLD_WILD_REACH). inbox: another than the lands' own, for a test. */
+export const landSeeds = ({ land, world, claims = null, wild = null, build = null, works = null, market = null, plans = null }, inbox = LAND_INBOX) => [seed(LANDS_NAME, land, LAND_REACH, ERA, { copies: true, inbox }), seed(WORLD_NAME, world, WORLD_REACH, ERA),
+  ...(claims === null ? [] : [seed(CLAIMS_NAME, claims, CLAIMS_REACH, ERA, { inbox: inbox.from ? CLAIMS_INBOX : openTo(CLAIMS_INBOX) })]), ...(wild === null ? [] : [seed(WILD_NAME, wild, claims === null ? OLD_WILD_REACH : WILD_REACH, ERA, { inbox: inbox.from ? WILD_INBOX : openTo(WILD_INBOX) })]),
   ...(build === null ? [] : [seed(BUILD_NAME, build, BUILD_REACH, ERA)]), ...(works === null ? [] : [seed(WORKS_NAME, works, WORKS_REACH, ERA)]),
   ...(market === null ? [] : [seed(MARKET_NAME, market, MARKET_REACH, ERA, { inbox: inbox.from ? MARKET_INBOX : openTo(MARKET_INBOX) })]), ...(plans === null ? [] : [seed(PLANS_NAME, plans, PLANS_REACH, ERA, { copies: true })])];
-/** The lands' inbox as chain version 7 can say it: whoever sends has a place in it. */
+/** The lands' inbox as chain version 7 can say it: whoever sends has a place in it (and no lot is drawn: no land can be claimed there). */
 export const OPEN_INBOX = openTo(LAND_INBOX);
-function openTo({ from, ...rest }) { return Object.freeze(rest); }
+function openTo({ from, draw, ...rest }) { return Object.freeze(rest); }
 /** A vote's proposal of another text for every land. */
 export const newLand = (source) => rule6({ name: LANDS_NAME, source, reach: LAND_REACH, copies: true, inbox: LAND_INBOX });
 
@@ -42,10 +42,12 @@ export class LandsBench extends LinkBench {
   async turns(plots = this.plots, x = {}) { for (const p of plots) await this.ask(p, 'turn', x); }
   /** The World made by p_maker's orders, as many blocks as its calls take, and every land begun in the block after. */
   async make(maker, ticks = 10) {
-    for (const [entry, x] of worldSteps(this.input, { owner: (p) => this.pub(this.of(p)), ticks })) await this.call(maker, WORLD, entry, x);
+    const opts = { lands: this.lands || {}, names: this.names || {}, owner: (p) => this.pub(this.of(p)), ticks }, out = [], all = async () => { while (this.a.queueLength > 0) out.push(await this.block()); };
+    for (const [entry, x] of this.old ? oldSteps(this.input, opts) : worldSteps(this.input, opts)) await this.call(maker, WORLD, entry, x);
+    // the lands in a later block: chain.claims reads what chain.world holds as the last block left it
+    if (!this.old) { await all(); for (const [entry, x] of claimSteps(this.input, opts)) await this.call(maker, CLAIMS, entry, x); }
     if (this.wild) for (const [entry, x] of wildSteps(this.input, { ticks })) await this.call(maker, WILD, entry, x);
-    const out = [];
-    while (this.a.queueLength > 0) out.push(await this.block());
+    await all();
     await this.turns();
     out.push(await this.block());
     return out;
@@ -58,7 +60,7 @@ export class LandsBench extends LinkBench {
 export async function landsBench(crypto, { texts, input, name = 'erafaber-lands-test', people = 25, seeds = [], inbox = LAND_INBOX, ...opts }) {
   const B = await linkBench(crypto, { name, people, seeds: [...landSeeds(texts, inbox), ...seeds], chain: 8, bench: LandsBench, ...opts });
   B.setInput(input);
-  B.wild = texts.wild !== undefined;
+  B.wild = texts.wild !== undefined; B.old = texts.claims === undefined;
   return B;
 }
 

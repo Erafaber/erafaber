@@ -12,7 +12,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG, WORLD_SIZE, CRATER_PLOT } from '../../sim/config.js';
 import { UNITS, WEAPONS, RAID, STATIONS, PART, NEEDS, NEED_KINDS, NODES, HARVEST, MATERIALS, RECIPES, STORAGE, TRUCE, SHAPES, STRENGTH, MAX_TOP, START } from '../../sim/rules.js';
-import { STOCKPILE_MOVE, TICK_DT } from '../../sim/world.js';
+import { STOCKPILE_MOVE, TICK_DT, landColor } from '../../sim/world.js';
+import { trimWs } from '../../sim/world-geom.js';
 import { MARKET } from '../../sim/market.js';
 import { PATH_EXPAND_BUDGET } from '../../sim/units.js';
 import { ORDER_HOLD_S } from '../../sim/needs.js';
@@ -332,7 +333,7 @@ export function landNumbers() {
   const fall = ['cell', 'edge', 'gap', 'gate', 'girth', 'ground', 'per', 'point', 'refund', 'ridge', 'shape', 'side', 'square', 'squares'];
   const place = ['cells', 'call', 'eps', 'foot', 'gone', 'highest', 'lands', 'least', 'longest', 'parts', 'pile', 'radius', 'settle', 'solidFrom', 'solidTo', 'step', 'strength', 'top'];
   const kinds = ['crate', 'crew', 'grow', 'house', 'near', 'nodes', 'pileHit', 'pileNear', 'pileWait', 'plant', 'rad', 'rim', 'space', 'st', 'start', 'ttl', 'units', 'weapons', 'wet', 'words'];
-  return { build: only([...fall, ...place]), fall: only(fall), kinds: only(kinds), trade: tradeNumbers(), truce: Math.ceil(found('world-chain.js', /OFFLINE_TICKS: (\d+) \* HZ,/) + TRUCE.OFFLINE_S), wander: all.wander };
+  return { build: only([...fall, ...place]), claim: claimNumbers(), fall: only(fall), kinds: only(kinds), names: nameNumbers(), trade: tradeNumbers(), truce: Math.ceil(found('world-chain.js', /OFFLINE_TICKS: (\d+) \* HZ,/) + TRUCE.OFFLINE_S), wander: all.wander };
 }
 /**
  * The bounds of an order to build (blockchain/game/README.md, "Building"), the chain's own: `settle` what of its fuel (land.era `build`) may go into what fell before; `call` and `gone` the parts one order places and takes down; `cells` the
@@ -351,6 +352,35 @@ export const TRADE = Object.freeze({ ask: Object.freeze({ accept: 14300, cancel:
 function tradeNumbers() {
   const M = MARKET, step = CONFIG.PLOT_SIZE + CONFIG.WILD, each = found('rules.js', /export function bagValidate\(bag, \{ max = (\d+),/);
   return { ...TRADE, each, grid: CONFIG.GRID, step: exact(step, SCALE.pos, 'plot step'), plots: CONFIG.GRID ** 2, name: M.NAME_MAX, offer: M.MAX_BLUEPRINTS_PER_OFFER, offers: M.MAX_OFFERS_PER_PLAYER, one: PART.MAX_PER_PLOT, parts: M.MAX_STORED_PARTS, plans: M.MAX_BLUEPRINTS_PER_PLAYER };
+}
+/**
+ * The bounds of claims (blockchain/game/README.md, "A land is claimed"), the chain's own: `all` the most places a scattering tries for all its nodes together, so that the dearest lot is within its
+ * message's fuel (the game: 80 for each, which stays; a million lots drawn at random needed 59 at the most), `patience` the blocks for which a claim whose message was lost keeps its place, `rename` the blocks between two changes of names, `window` the blocks for which
+ * chain.wild grants nothing of a plot whose land is about to begin (and as many again before it may ask for that a second time).
+ */
+export const CLAIM = Object.freeze({ all: 90, patience: 20, rename: 60, window: 5 });
+/** How a claimed land begins (sim/world.js _claim, _scatter; sim/units.js _spawnUnit) and when one opens (sim/world-chain.js claimProblem), chain.world/claim: lengths in 1/10,000. */
+function claimNumbers() {
+  const D = SCALE.pos, world = 'world.js', units = 'units.js', chain = 'world-chain.js', half = CONFIG.PLOT_SIZE / 2;
+  if (foundText(world, /const placed = this\._scatter\(START\.NODES, \{ (x0: o\.x \+ [\d.]+, x1: o\.x \+ PS - [\d.]+, z0: o\.z \+ [\d.]+, z1: o\.z \+ PS - [\d.]+) \}/) !== 'x0: o.x + 1.5, x1: o.x + PS - 1.5, z0: o.z + 1.5, z1: o.z + PS - 1.5') throw new Error('numbers: where a claimed land has its nodes has changed');
+  // a settler of claims.era whose place a node covers stands at the least distance from the stockpile, where none may be (the game looks for the nearest free place)
+  const clear = found(world, /dist\(x, z, sp\.x, sp\.z\) < ([\d.]+)\);/), out = found(units, /const a = this\.rng\.next\(\) \* TAU, r = ([\d.]+) \+ this\.rng\.next\(\);/), wide = Math.max(...Object.keys(START.NODES).map((k) => NODES[k].radius || 0));
+  if (out + wide + found('nav.js', /setGroup\(groupId, shapes, inflate = ([\d.]+)\)/) + CONFIG.NAV_CELL * Math.SQRT1_2 > clear) throw new Error('numbers: a new settler could stand on a node');
+  return {
+    ...CLAIM, clear: exact(clear, D, 'how far from the stockpile'), colors: Array.from({ length: CONFIG.GRID ** 2 }, (_, p) => landColor(p)), crater: CRATER_PLOT,
+    every: found(chain, /LAND_INTERVAL_TICKS: (\d+) \* HZ,/), hp: toD(UNITS.settler.hp), lands: CONFIG.GRID ** 2 - 1, margin: exact(found(world, /START\.NODES, \{ x0: o\.x \+ ([\d.]+), x1/), D, 'margin'), needs: NEED_KINDS.settler.map(() => toD(NEEDS.START)),
+    // [kind, how many, how much each holds, the radius that blocks the way, is it water?]
+    nodes: Object.entries(START.NODES).map(([k, n]) => [k, n, NODES[k].amount || 0, exact(NODES[k].radius || 0, D, k + ' radius'), !!NODES[k].water]),
+    out: [exact(out, D, 'the least a new settler stands from the stockpile'), D], pile: exact(half, D, 'stockpile'),
+    settlers: START.SETTLERS, spacing: exact(found(world, /const NODE_SPACING = ([\d.]+);/), D, 'NODE_SPACING'), stock: { ...START.STOCK }, tries: found(world, /attempt < (\d+); attempt\+\+/),
+  };
+}
+/** What names are (sim/world.js cleanName, _uniqueName, setLandInfo), chain.world/names: the characters it leaves out, those it takes for a space, and the lengths. */
+function nameNumbers() {
+  const world = 'world.js', all = Array.from({ length: 65536 }, (_, i) => String.fromCharCode(i)), control = (c) => /[\u0000-\u001f\u007f]/.test(c); // eslint-disable-line no-control-regex
+  const same = [...new Set([...source(world).matchAll(/\/\[(\\u0000-\\u001f\\u007f)\]\/g/g)].map((m) => m[1]))];
+  if (same.length !== 1) throw new Error('numbers: the characters a name may not have are written otherwise');
+  return { blank: all.filter((c) => trimWs(c) === '').join(''), control: all.filter(control).join(''), description: found(world, /str\(description, (\d+), 'description'\)/), land: found(world, /str\(name, (\d+), 'name'\)/), max: found(world, /const NAME_MAX = (\d+);/), raw: found('world-chain.js', /a\.name\.length > (\d+)/), stem: found(world, /Math\.min\((\d+), NAME_MAX - suffix\.length\)/) };
 }
 /** What chain.build needs of the game (blockchain/game/build.era; chain.world/build), lengths in 1/10,000, health in thousandths. */
 function buildNumbers() {
@@ -377,8 +407,25 @@ function buildNumbers() {
     wander: countReach(UNITS.WANDERER_S), weapons: ['', ...WEAPONS.slice(1).map((w) => w.id)], wet: each(NODES, (n) => !!n.water), words: found(world, /st\.text = given\(text\) \? str\(text, (\d+), 'text'\)/),
   };
 }
+/** What notices.js says and when (sim/world.js _notice, sim/needs.js, sim/units.js): the game's texts with their `${}`, the pauses in ticks, and the names they hold. No program reads any of it. */
+function noticeNumbers() {
+  const hz = CONFIG.TICK_HZ, needs = 'needs.js', units = 'units.js', world = 'world.js', lower = (t) => t.charAt(0).toLowerCase() + t.slice(1), each = (o, f) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v, k)]));
+  const names = (re) => foundText(units, re).split(',').map((s) => s.trim().replace(/^'|'$/g, '')).filter(Boolean), plain = (file, key) => foundText(file, new RegExp(`'${key}', '([^']+)'`));
+  return {
+    goods: each(MATERIALS, (m) => lower(m.name)), harm: ['hunger', 'thirst'].map((k) => NEEDS[k].zeroDamagePerS), needs: each(NODES, (n) => n.tool || 0), nodes: each(NODES, (n) => n.name), nofood: gameNumbers().need.nofood,
+    pause: { land: found(needs, /const NOTICE_S = (\d+);/) * hz, short: found(world, /'refund-full', '[^']+', (\d+)\)/) * hz, unit: found(needs, /const DYING_NOTICE_S = (\d+);/) * hz, usual: found(world, /_notice\(playerId, key, text, cooldownS = (\d+)\)/) * hz },
+    texts: {
+      'advice-hunger': foundText(units, /const advice = cause === 'hunger' \? '([^']+)'/), 'advice-thirst': foundText(units, /const advice = .* : cause === 'thirst' \? '([^']+)'/), attacked: plain(units, 'attacked'), collapse: foundText(needs, /`collapse:\$\{u\.id\}`, `([^`]+)`/),
+      death: foundText(units, /`death:\$\{u\.id\}`, `([^`]+)`/), 'dying-hunger': foundText(needs, /`dying:\$\{u\.id\}`, cause === 'thirst' \? `[^`]+` : `([^`]+)`/), 'dying-thirst': foundText(needs, /`dying:\$\{u\.id\}`, cause === 'thirst' \? `([^`]+)`/), full: plain(units, 'full'),
+      'how-hunger': foundText(units, /const how = cause === 'hunger' \? '([^']+)'/), 'how-thirst': foundText(units, /const how = .* : cause === 'thirst' \? '([^']+)'/), 'no-food': plain(needs, 'no-food'), 'no-water': plain(needs, 'no-water'), raided: foundText(units, /'raided', `([^`]+)`, 5\)/), 'refund-full': plain(world, 'refund-full'),
+      tool: foundText(units, /`tool:\$\{node\.type\}`, `([^`]+)`/), 'truce-node': plain(units, 'truce-node'), 'truce-raid': plain(units, 'truce-raid'), 'truce-target': plain(units, 'truce-target'), wanderer: foundText(units, /`wanderer:\$\{u\.id\}`, `([^`]+)`/),
+    },
+    tools: Object.fromEntries(Object.entries(MATERIALS).filter(([, m]) => m.tool).map(([k, m]) => [k, m.tool])), unitNames: { animal: names(/const DOG_NAMES = \[([^\]]+)\];/), settler: names(/const SETTLER_NAMES = \[([^\]]+)\];/) }, units: each(UNITS, (u) => u.name),
+  };
+}
 export const LAND_NUMBERS_FILE = path.join(here, 'lands-numbers.js');
-const landText = () => `// Made by numbers.mjs landNumbers() from sim/: the numbers only chain.land needs. A module, so that a browser's worker reads it too.\nexport const LAND_NUMBERS = Object.freeze(${JSON.stringify(landNumbers())});\n`;
+const plainText = (x) => JSON.stringify(x).replace(/[^ -~]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+const landText = () => `// Made by numbers.mjs landNumbers() from sim/: the numbers only chain.land needs. A module, so that a browser's worker reads it too.\nexport const LAND_NUMBERS = Object.freeze(${plainText(landNumbers())});\n// And what notices.js says (noticeNumbers).\nexport const NOTICES = Object.freeze(${plainText(noticeNumbers())});\n`;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const text = JSON.stringify(gameNumbers(), null, 1) + '\n', more = landText();

@@ -3,7 +3,7 @@
 FIRST: lists and records are held by reference: after `let b = a;` both name one list; a function given one can change it for its caller.
 A program is a text of functions run in a closed box (no clock, chance, network or files). The host runs one entry: `fn main(input)` (every program has one), `entry fn name(x)`
 (may write), `view fn name(x)` (only reads). Chains of versions 6 and 7 take no older one.
-VALUES. integer (-9007199254740991 .. 9007199254740991; no fractions: scale them, e.g. thousandths), boolean (`true` `false`), `null`, string (`"text"`, escapes `\"` `\\`
+VALUES. integer (-9007199254740991 .. 9007199254740991; no fractions: scale them), boolean (`true` `false`), `null`, string (`"text"`, escapes `\"` `\\`
 `\n`), list (`[1, 2]`), record (`{wood: 2, "a b": 3}`). A program cannot test a value's kind: a wrong one is a fault.
 ORDER. Sorted means by UTF-16 code unit: "10" < "2" < "9" < "Zed" < "apple".
 STATEMENTS (each ends with `;`; a block always has braces; `// a comment`)
@@ -16,7 +16,7 @@ STATEMENTS (each ends with `;`; a block always has braces; `// a comment`)
   break;   continue;   return expr;   return;   (a function that ends without return gives null)
 FUNCTIONS. `fn name(a, b) { }` at the top level, in any order, at most 16 parameters; they are not values.
 EXPRESSIONS, loosest first: `or`, `and` (booleans; the right side is skipped when the left decides), `not`; `== !=` (integers, strings, booleans, null; kinds differ: unequal;
-lists and records: a fault), `< <= > >=` (integers only; comparisons do not chain); `+ -`; `* / %` (integers only; `/` drops the fraction: -7 / 2 is -3; `%` takes the sign of
+lists and records: a fault), `< <= > >=` (integers only; no chains); `+ -`; `* / %` (integers only; `/` drops the fraction: -7 / 2 is -3; `%` takes the sign of
 the left: -7 % 3 is -1); `-x`, `r.field`, `r["key"]`, `l[i]`, `f(a, b)`, `(expr)`. Text is made with join, never with `+`.
 BUILT IN, these and no others
   len(x): of a list, a record, a string (UTF-16 code units)   push(l, v): adds v at the end of l
@@ -50,14 +50,14 @@ WHAT A RUN SEES: its own keys live; every other program's as THE LAST BLOCK left
 the last block left (your own keys too).
 CALLS. call("a.trade:quote", v) runs entry quote (none: main) of a program, the version in force when the block began, on a copy of v, and gives a copy of its result;
 "trade@3" is its version 3, "trade@3:view" an entry of it. Fuel, memory and the 200 levels of depth are shared: what it uses is yours. One already running cannot
-be called (212). If the callee faults, call ends the whole run with that fault; attempt gives {ok: false, ending: 1, reason} instead and undoes what the callee wrote and sent
+be called (212). If the callee faults, call ends the run with that fault; attempt gives {ok: false, ending: 1, reason} instead and undoes what the callee wrote and sent
 ({ok: true, value} when it ends ok); no fuel, memory or depth left always ends the whole run.
 A READING entry always runs. One that MAY WRITE runs only along a LINK that stands between the two (else 219), or if it is a SLOT entry.
     let r = attempt("thing.mill:grind", 3); if not r.ok { if r.reason == 219 { send("thing.mill", 3, null); } }      // no link: by message, a block later
 MESSAGES. send(name, v, carry): v to the program of that full name; gives its number, 1, 2, ... of all this program sends, asks and closes. It exists only if the run ends ok.
 carry: null, or {thing: amount} out of what the signer allowed THAT program (215). To take messages declare the inbox {"entry": "take", "fuel": 1500, "queue": 1000, "sender":
-10}: in the next block, before the orders, `take` runs once for each message, its input v; signer() is null, caller() and stamp().from the sender (believe
-them, never a field of v), allowance and consume what it carries. stamp(): {block, from, number, payer}; from null when an order calls. One that faults or uses more than
+10}: in the next block, before the orders, `take` runs once a message, its input v; signer() is null, caller() and stamp().from the sender (believe
+them, not v), allowance and consume what it carries. stamp(): {block, from, number, payer}, with "draw": true in the inbox draw, 64 hex digits by lot; from null when an order calls. One that faults or uses more than
 `fuel` is lost alone. What a block cannot apply waits. It cannot pay for a send to a copy of its own rule: a turn sends it.
 "from": ["chain.land.*"]: of these alone (CHAIN.md; others 382, paying no `fuel`). THE SENDER PAYS 1,200 + the value as a write + 2 * (100 + the receiver's `fuel`).
 sent(n): {state, reason} of number n as the last block left it: "waiting"; "applied" (of an ask: let in); "refused" (no inbox 363, too many of one sender 364, queue full 365;

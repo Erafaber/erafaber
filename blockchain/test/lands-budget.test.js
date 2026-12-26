@@ -6,12 +6,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { crowd, setupOf } from '../game/situations.mjs';
 import { toD } from '../game/numbers.mjs';
-import { Lands, buildCalls, worldSteps, WORLD } from '../game/lands.js';
+import { Lands, buildCalls, claimSteps, worldSteps, CLAIMS, WORLD } from '../game/lands.js';
 import { withPieces } from '../game/lands-core.js';
 import { settled } from './lands-programs.js';
 
 const text = (name) => fs.readFileSync(new URL(`../game/${name}.era`, import.meta.url), 'utf8');
-const TEXTS = { build: text('build'), land: text('land'), market: text('market'), plans: text('plans'), wild: text('wild'), works: text('works'), world: text('world') };
+const TEXTS = { build: text('build'), claims: text('claims'), land: text('land'), market: text('market'), plans: text('plans'), wild: text('wild'), works: text('works'), world: text('world') };
 const P = 0, LEAST = 240000, WHOLE = 365000; // what a turn has when messages took half of the budget; when nothing else ran
 const worked = new Map();
 const input = (n) => { if (!worked.has(n)) { const s = crowd(n, { work: true }), x = setupOf(s.world, s.owners, 1, undefined, { work: true }); worked.set(n, { ...x, owners: x.owners.map((o, p) => (p === P ? o : '')) }); } return worked.get(n); };
@@ -111,10 +111,11 @@ function made(n, extra, builds, texts = TEXTS) {
   const g = new Lands(texts), x = input(n);
   g.num = x.num;
   let r = null;
-  for (const [entry, y] of worldSteps(x)) {
-    if (entry === 'seal') for (const b of builds) { r = g.call(WORLD, 'build', { own: true, plot: P, parts: [], stations: [], ...b }, 'maker', 500000); if (r.ending !== 0) return { g, r }; }
+  for (const [entry, y] of worldSteps(x)) { r = g.call(WORLD, entry, y, 'maker'); if (r.ending !== 0) return { g, r }; }
+  for (const [entry, y] of claimSteps(x)) {
+    if (entry === 'seal') for (const b of builds) { r = g.call(CLAIMS, 'build', { own: true, plot: P, parts: [], stations: [], ...b }, 'maker', 500000); if (r.ending !== 0) return { g, r }; }
     if (entry === 'land') { extra(y); g.owners.set(P, y.owner); }
-    r = g.call(WORLD, entry, y, 'maker');
+    r = g.call(CLAIMS, entry, y, 'maker');
     if (r.ending !== 0) return { g, r };
   }
   // many walls take a turn of their own

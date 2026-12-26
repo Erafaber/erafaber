@@ -27,21 +27,43 @@ const stable = (v) => (Array.isArray(v) ? '[' + v.map(stable).join(',') + ']' : 
 /**
  * What a land holds, whichever text wrote it: its units with needs and timers as they are at its tick (a unit that says `at` is kept by today's text), and
  * without what only today's text keeps (`track`, `rest` of `turn`; since delivery chain-building, for who builds, the keys BUILT and the fields BUILT_IN) and what a
- * block's runs spent (`spent`). Everything else to the letter.
+ * block's runs spent (`spent`). Everything else to the letter. base: the block in which the lands were written: the blocks that keys name are counted from it (`since`), for
+ * since delivery chain-claims a World's setup takes a block more before that; null: as they are.
  */
 const BUILT = /^(made|signs|fall|(form|rest|tops)\/\d+)$/, BUILT_IN = { turn: ['wrote', 'lone', 'grow'], land: ['solids'] };
-export function readKeys(L, pairs) {
+/** The value v of a land's key k (or of chain.wild's) with every block it names counted from `base`. A field of a block that is not here is compared as it is, and then shows. */
+export function since(k, v, base) {
+  const at = (h) => (h > 0 ? h - base : h), rows = (list, i) => list.map((e) => e.with(i, at(e[i])));
+  // a heap a message left is named by its unit and the block
+  const heap = (id) => id.replace(/\+(\d+)$/, (_, h) => '+' + at(Number(h)));
+  const turns = (x) => ({ ...x, ...(x.block === undefined ? {} : { block: at(x.block) }), ...(x.out && x.out.heaps ? { out: { ...x.out, heaps: x.out.heaps.map((h) => h.with(0, heap(h[0]))) } } : {}) });
+  const each = (x, f) => Object.fromEntries(Object.entries(x).map(([id, y]) => [id, f(y)]));
+  if (k === 'turn') return turns(v);
+  if (k === 'out') return turns({ out: v }).out;
+  if (k === 'pace') return { ...v, awake: at(v.awake), look: at(v.look) };
+  if (k === 'given') return each(v, (list) => list.map(turns));
+  if (k === 'nodes') return each(v, (n) => (n.by === undefined ? n : { ...n, by: at(n.by) }));
+  if (k === 'taken') return each(v, (n) => (n.length > 2 ? n.with(2, at(n[2])) : n));
+  if (k === 'got') return each(v, at);
+  if (k === 'mail') return each(v, (m) => ({ ...m, e: rows(m.e, 5), f: m.f.map(([n, list]) => [n, rows(list, 5)]) }));
+  if (k === 'loot' || k === 'fell') return v.map((h) => ({ ...h, id: heap(h.id) }));
+  return k.startsWith('owed/') ? rows(v, 0) : v;
+}
+/** See above. */
+export function readKeys(L, pairs, base = null) {
   const turn = JSON.parse(pairs.find(([k]) => k === 'turn')?.[1] || 'null'), out = new Map();
   for (const [k, v] of pairs) {
     if (k === 'spent' || k === 'track' || BUILT.test(k)) continue;
+    if (base !== null && k !== 'units' && k !== 'land' && k !== 'turn') { out.set(k, stable(since(k, JSON.parse(v), base))); continue; }
     if (k === 'units') out.set(k, stable(JSON.parse(v).map((u) => (u.at === undefined ? u : L.readUnit(u, L.tickOf(turn, u))))));
-    else if (k === 'turn' || k === 'land') { const { rest, ...t } = JSON.parse(v); for (const f of BUILT_IN[k]) delete t[f]; out.set(k, stable(t)); } else out.set(k, v);
+    else if (k === 'turn' || k === 'land') { const { rest, ...t } = JSON.parse(v); for (const f of BUILT_IN[k]) delete t[f]; out.set(k, stable(base === null ? t : since(k, t, base))); } else out.set(k, v);
   }
   return out;
 }
 
 export function watching(Bench, L, hash, out) {
   const known = new Map();
+  let base = null;
   return class extends Bench {
     async block() {
       const b = await super.block(), lands = new Map();
@@ -51,11 +73,12 @@ export function watching(Bench, L, hash, out) {
         if (!lands.has(name)) lands.set(name, []);
         lands.get(name).push([k.slice(at + 1), v]);
       }
+      if (base === null && lands.size) base = b.height;
       const plots = new Map((this.plots || []).map((p) => [this.name(p), p]));
       for (const [name, pairs] of [...lands].sort((a, c) => (a[0] < c[0] ? -1 : 1))) {
         const text = J(pairs);
-        if (known.get(name)?.text !== text) known.set(name, { text, hash: hash(J([...readKeys(L, pairs)].sort((a, c) => (a[0] < c[0] ? -1 : 1)))).slice(0, 16) });
-        out.push(`${b.height} ${plots.has(name) ? 'land ' + plots.get(name) : 'wild'} ${known.get(name).hash}`);
+        if (known.get(name)?.text !== text) known.set(name, { text, hash: hash(J([...readKeys(L, pairs, base)].sort((a, c) => (a[0] < c[0] ? -1 : 1)))).slice(0, 16) });
+        out.push(`${b.height - base} ${plots.has(name) ? 'land ' + plots.get(name) : 'wild'} ${known.get(name).hash}`);
       }
       return b;
     }

@@ -17,7 +17,7 @@ fn have(k, d) { if exists(k) { return read(k); } return d; }
 fn holder() { let who = self(); let n = len(who) - 64; if n != 12 { fail("the rule itself is no collection"); } return slice(who, n, n + 64); }
 fn only() {
   let who = holder(); if caller() != who { fail("a collection obeys only its participant"); }
-  if not exists(cat("chain.world/of/", who)) { fail("only who holds a land keeps blueprints"); } return who;
+  if not exists(cat("chain.claims/of/", who)) { fail("only who holds a land keeps blueprints"); } return who;
 }
 
 // {name, parts: as an order to place has them (lands.js landOrder)} | {name, places: [[place, id], ...] of parts of its own land as the last block left them; [] all} -> {id, parts, cost}
@@ -39,7 +39,7 @@ entry fn forget(x) {
 }
 // {}: a copy of each blueprint it bought, the author as it was, as many as the run holds. lost: the offers of those that have no text (the keeper sells none such): they are passed, so that none can hold back the others
 entry fn take(x) {
-  let who = only(); let P = read(cat("chain.world/of/", who)); let got = have(key("got"), 0); let sizes = have(key("sizes"), {}); let made = have(key("made"), 0); let out = []; let lost = []; let left = 0;
+  let who = only(); let P = read(cat("chain.claims/of/", who)); let got = have(key("got"), 0); let sizes = have(key("sizes"), {}); let made = have(key("made"), 0); let out = []; let lost = []; let left = 0;
   for t in have(join(["chain.market/titles/", P], ""), []) { if t[0] > got {
     // 600 parts of the longest text are read and written in 170,000
     if left > 0 or fuel() < 20000 + 290 * t[3] { left = left + 1; continue; }
@@ -54,7 +54,7 @@ fn keep(id, bp, sizes) {
 }
 // [blueprints, parts] it answers for: the collection, those bought and not taken, those in open offers, and those of requests under way
 fn under(who, sizes) {
-  let P = read(cat("chain.world/of/", who)); let got = have(key("got"), 0); let n = 0; let all = 0; for k, v in sizes { n = n + 1; all = all + v; }
+  let P = read(cat("chain.claims/of/", who)); let got = have(key("got"), 0); let n = 0; let all = 0; for k, v in sizes { n = n + 1; all = all + v; }
   for t in have(join(["chain.market/titles/", P], ""), []) { if t[0] > got { n = n + 1; all = all + t[3]; } }
   let at = have(join(["chain.market/at/", P], ""), {open: [], took: 0}); for o in at.open { all = all + o[1]; }
   for a in asked(who, at.took) { if a[1] == "offer" { all = all + a[6]; } if a[1] == "accept" { n = n + a[5]; all = all + a[6]; } }
@@ -64,10 +64,10 @@ fn asked(who, took) { let out = []; for a in get(have(join(["chain.land.", who, 
 // the texts of forgotten ones that nothing names any more. What the last block shows is looked at from the second block on: a request of the block in which one was forgotten is seen then
 fn sweep(who) {
   let gone = have(key("gone"), {}); if len(gone) == 0 { return; }
-  let P = read(cat("chain.world/of/", who)); let need = {}; let at = have(join(["chain.market/at/", P], ""), {open: [], took: 0});
+  let P = read(cat("chain.claims/of/", who)); let need = {}; let at = have(join(["chain.market/at/", P], ""), {open: [], took: 0});
   for o in at.open { if o[1] > 0 { let f = join(["chain.market/offer/", P, ".", o[0]], ""); for n in read(f).plans { need[join([n], "")] = true; } } }
   for a in asked(who, at.took) { if a[1] == "offer" { for n2 in a[5] { need[join([n2], "")] = true; } } }
-  let all = read("chain.world/holders"); for q in range(0, len(all)) { if all[q] != "" { let k = join(["chain.market/titles/", q], ""); if exists(k) {
+  let all = read("chain.claims/holders"); for q in range(0, len(all)) { if all[q] != "" { let k = join(["chain.market/titles/", q], ""); if exists(k) {
     let got = have(join(["chain.plans.", all[q], "/got"], ""), 0); for t in read(k) { if t[1] == who and t[0] > got { need[join([t[2]], "")] = true; } } } } }
   let left = {}; for id, h in gone { if has(need, id) or height() - h < 2 { left[id] = h; } else { delete(key(cat("bp/", id))); } }
   if len(left) < len(gone) { write(key("gone"), left); }
@@ -110,7 +110,7 @@ fn listed(B, bp, parts) {
 // of the parts that stand on its land: parts/<c> [id, x, z, half sides, cosine and sine, health, most, gate, solid], form/<c> [y, height, shape, material, turn, colour], five a key
 fn stands(T, B, bp, who, places) {
   let me = join(["chain.land.", who, "/"], ""); if not exists(cat(me, "land")) { fail("your land has not begun"); }
-  let n = read(cat(me, "land")).parts; let P = read(cat("chain.world/of/", who)); let some = len(places) > 0; let asked1 = {}; let found = 0;
+  let n = read(cat(me, "land")).parts; let P = read(cat("chain.claims/of/", who)); let some = len(places) > 0; let asked1 = {}; let found = 0;
   for e in places { let k = join([e[0]], ""); if e[0] < 0 or e[0] >= n or has(asked1, k) { fail(join(["part ", e[1], " is not on your land"], "")); } asked1[k] = e[1]; }
   for c in range(0, (n + 4) / 5) {
     if some { let any = false; for j in range(5 * c, 5 * c + 5) { any = any or has(asked1, join([j], "")); } if not any { continue; } }
@@ -120,7 +120,7 @@ fn stands(T, B, bp, who, places) {
       let g = f[i]; add(B, bp, g[2], g[3], p[1] - B.edge, g[0], p[2] - B.edge, 2 * p[3], g[1], 2 * p[4], g[4], p[9], g[5], p[5], p[6]); } }
   if len(bp.parts) == 0 { fail("your land has no parts to save"); }
 }
-fn five(me, P, what, c) { let k = join([me, what, c], ""); if exists(k) { return read(k); } return read(join(["chain.world/", what, P, "/", c], "")); }
+fn five(me, P, what, c) { let k = join([me, what, c], ""); if exists(k) { return read(k); } return read(join(["chain.claims/", what, P, "/", c], "")); }
 fn hue(c) {
   let ok = len(c) == 7; if ok { ok = slice(c, 0, 1) == "#"; let hex = {"0": 1, "1": 1, "2": 1, "3": 1, "4": 1, "5": 1, "6": 1, "7": 1, "8": 1, "9": 1, a: 1, b: 1, c: 1, d: 1, e: 1, f: 1}; for i in range(1, 7) { ok = ok and has(hex, slice(c, i, i + 1)); } }
   return ok;

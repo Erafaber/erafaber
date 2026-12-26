@@ -1,5 +1,5 @@
 // chain.wild: the nodes (trees, rocks, bushes) of the plots nobody holds, the crater's among them, and of the wild nearest those plots
-// (blockchain/game/README.md, "The ground of nobody"). One rule, no copies. A land keeps the nodes of its own ground and of the wild nearest it; each node has
+// (blockchain/game/README.md, "The ground of nobody"). One rule, no copies. Those of a plot that is claimed later stay here until its land takes them over ("A land is claimed"). A land keeps the nodes of its own ground and of the wild nearest it; each node has
 // ONE KEEPER, who alone writes it. Units work at a node in their own land's ticks, by what the keeper's last block shows, and their land asks
 // here once, by message, for what they dug. It has no turn: its time is counted in blocks. It is written by its maker, as chain.world is, and then
 // only by the messages of the World's lands.
@@ -40,11 +40,12 @@ entry fn asks(effects) {
   let from = stamp().from;
   if from == null { fail("only a message asks for what was dug"); }
   if len(from) != 75 or slice(from, 0, 11) != "chain.land." { return 0; }
-  let of = join(["chain.world/of/", slice(from, 11, 75)], "");
+  let of = join(["chain.claims/of/", slice(from, 11, 75)], "");
   if not exists(of) or len(effects) == 0 { return 0; }
   let plot = effects[0][6];
   let k = key(join([plot, "/nodes"], ""));
   if not exists(k) { return 0; }
+  if exists(join(["chain.claims/land/", plot], "")) { if theirs(plot) { fail("the land of that plot has these nodes now, or takes them in a few blocks: ask again"); } }
   let all = [];
   for e in effects { if e[0] == 7 and e[6] == plot and height() - e[5] <= 20 { push(all, e); } }
   let nodes = read(k);
@@ -68,5 +69,12 @@ entry fn asks(effects) {
   write(its, taken);
   write(ours, r.owed);
   return 0;
+}
+// is a plot's land taking its nodes over, or has it? A message lost for this is said again by its sender, to the land once it keeps them
+fn theirs(plot) {
+  let who = read("chain.claims/holders")[plot]; if who == "" { return false; }
+  let at = join(["chain.land.", who], ""); if exists(join([at, "/turn"], "")) { return true; }
+  let k = join([at, "/begin"], ""); if not exists(k) { return false; }
+  let b = read(k); return height() > b.at and height() <= b.till;
 }
 fn main(x) { fail("call an entry: ground or seal; the lands of the World ask by message"); }

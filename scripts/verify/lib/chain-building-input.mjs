@@ -2,7 +2,7 @@
 // programs' texts. No code of the game goes to a browser.
 //
 //   buildingInputs() -> {texts, work, asked, floor, tower, siege, lone}
-//   texts    {build, land, world, wild}: the four programs
+//   texts    the programs by name, each blockchain/game/<name>.era (LAND_TEXTS of lands-record.mjs)
 //   work     {setup, plots, blocks, frames}: WORKERS lands of the real game that build by a plan of WORK while their settlers gather. asked: 24 lands, an order to build each
 //            in every block: the designs of `limits` (each at an edge of what the game takes) and others by chance.
 //            frames[block]: {orders: [{plot, order, say, why, own, game: {ok, cost, ids: of what was made, gone: parts that fell besides}}], units: [{plot, units, order}], after: {plot: what
@@ -287,7 +287,7 @@ function siege() {
 export function buildingInputs() {
   const w = gameWorld(5, 1, { stock: stockOf(60) });
   return {
-    texts: { build: text('build'), land: text('land'), market: text('market'), plans: text('plans'), wild: text('wild'), works: text('works'), world: text('world') }, grow: { bush: countDown(SAPLING_S), tree: countDown(SAPLING_S) },
+    texts: { build: text('build'), claims: text('claims'), land: text('land'), market: text('market'), plans: text('plans'), wild: text('wild'), works: text('works'), world: text('world') }, grow: { bush: countDown(SAPLING_S), tree: countDown(SAPLING_S) },
     work: work(), asked: asked(), floor: hung('floor', 230), tower: hung('tower', 130), siege: siege(), lone: setupIn(w.world, w.owners),
   };
 }

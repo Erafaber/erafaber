@@ -255,6 +255,13 @@ function nextOf(state, to, left, share) {
   }
 }
 
+/**
+ * Chain version 8: what the lot gives a message to `to` whose inbox says `draw`: a hash of the draw of the block that applies it (its author's
+ * signature of the chain and the height: node.js) and of what the chain knows the message by. So it is the same on every node, another for every
+ * message, and moved by nothing that its sender may choose once it was sent.
+ */
+export const lotOf = (seed, to, m) => hash('erafaber-chain-lot:v1\n' + seed + '\n' + to + '\n' + m.from + '\n' + m.number);
+
 /** Why a message is lost, from how its run ended: the box's reason of a fault, the chain's of the rest. */
 const lossOf = (r) => (r.ending === ENDING.outOfFuel ? R.lostFuel : r.ending === ENDING.outOfMemory ? R.lostMemory : r.ending === ENDING.tooDeep ? R.lostDeep : r.reason);
 
@@ -332,8 +339,9 @@ function waitingAfter(state, at, under = '') {
  * take turns, in an order drawn anew each block. The groups go by the name of the first program of theirs that has
  * something waiting, beginning with the one the block before stopped in for want of its own fuel (AT, written only then); on
  * chain version 8 in two parts (inParts). Applies its writes; gives {runs, lost, answers, outbox} (applyWaiting; answers: the links' record of the asks decided).
+ * seed(): the block's draw, asked only when an inbox that says `draw` applies a message (lotOf).
  */
-export function startMeeting(state, registry, params, h, meter) {
+export function startMeeting(state, registry, params, h, meter, seed = null) {
   const runs = [], lost = [], answers = [], outbox = [];
   // keep: of what is left, what the part whose turn it is may not touch (chain version 8; before it, nothing)
   let left = params.messageFuel, keep = 0, full = false;
@@ -389,6 +397,7 @@ export function startMeeting(state, registry, params, h, meter) {
         meter.spend(g, 'mail', r.fuel);
         return r;
       };
+      if (seed !== null && inbox.draw === true) for (const x of heard) x.m.draw = lotOf(seed(), to, x.m);
       const r = apply(heard.map((x) => x.m));
       const rec = { count: heard.length, digest: r.digest, ending: r.ending, fuel: r.fuel, reason: r.reason, to };
       if (r.ending === ENDING.ok) for (const x of heard) drop(x, 0);

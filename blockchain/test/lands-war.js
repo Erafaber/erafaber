@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import { crowd, situation, setupOf, eraOrder } from '../game/situations.mjs';
 import { toD } from '../game/numbers.mjs';
 import { canon } from '../src/canon.js';
-import { Lands, LAND_INBOX, MARKET, WORLD, WILD, buildCalls, worldSteps, wildSteps } from '../game/lands.js';
+import { Lands, LAND_INBOX, CLAIMS, MARKET, WORLD, WILD, buildCalls, claimSteps, worldSteps, wildSteps } from '../game/lands.js';
 import { doubleOf, frameOf } from '../game/load.js';
 import { plotOrigin } from '../../sim/config.js';
 
 export const text = (name) => fs.readFileSync(new URL(`../game/${name}.era`, import.meta.url), 'utf8');
-export const TEXTS = { build: text('build'), land: text('land'), market: text('market'), plans: text('plans'), wild: text('wild'), works: text('works'), world: text('world') };
+export const TEXTS = { build: text('build'), claims: text('claims'), land: text('land'), market: text('market'), plans: text('plans'), wild: text('wild'), works: text('works'), world: text('world') };
 /** land.era, or another of the programs, with one line changed, for a fault put there on purpose. */
 export const withFault = (a, b, of = 'land') => { if (TEXTS[of].split(a).length !== 2) throw new Error(of + '.era has changed: ' + a); return { ...TEXTS, [of]: TEXTS[of].replace(a, () => b) }; };
 /** Numbers from 0 below n, the same for the same seed. */
@@ -21,13 +21,16 @@ export const bagOf = (g, u) => plus({ ...u.carry }, u.weapon > 0 ? { [g.num.wpn[
 /** All goods of all lands: stocks, loads, weapons held, heaps, and what is granted and not taken yet, each once. */
 export function goodsOf(g) {
   const all = {};
-  for (const p of g.owners.keys()) {
+  const begun = [...g.owners.keys()].filter((p) => g.begun(p));
+  // a claimed land that has not begun has its stock where chain.claims wrote it
+  for (const p of g.owners.keys()) if (!g.begun(p)) plus(all, g.read(`${CLAIMS}/land/${p}`).stock.goods);
+  for (const p of begun) {
     plus(all, g.own(p, 'stock').goods);
     for (const u of g.own(p, 'units')) plus(all, bagOf(g, u));
     for (const h of g.own(p, 'loot') || []) plus(all, h.goods);
   }
   // what a keeper granted and the taker has not taken: a land, or chain.wild for the nodes of a plot nobody holds
-  for (let p = 0; p < g.num.world.plots; p++) for (const q of g.owners.keys()) for (const o of (g.owners.has(p) ? g.own(p, 'owed/' + q) : g.read(`${WILD}/${p}/owed/${q}`)) || []) if (o[0] > ((g.own(q, 'got') || {})[p] || 0)) plus(all, o[2]);
+  for (let p = 0; p < g.num.world.plots; p++) for (const q of begun) for (const o of (g.begun(p) ? g.own(p, 'owed/' + q) : g.read(`${WILD}/${p}/owed/${q}`)) || []) if (o[0] > ((g.own(q, 'got') || {})[p] || 0)) plus(all, o[2]);
   // what the keeper of the market has: requests it has not taken lie in the land's own key, offers and what is given back or paid in its own
   for (const p of g.owners.keys()) {
     const d = g.dealings(p), took = (g.own(p, 'got') || {})[g.num.world.plots] || 0;
@@ -225,10 +228,11 @@ export function crowdInput(n, some = null) {
 export function besieged({ n = 3, V = 6, some = null, parts = [], stations = [], weapon = 2, texts = TEXTS, ticks = 10, lands = {}, at = (p, i) => [130000 + ((p * 37 + i * 13) % 220) * 1000, 130000 + ((p * 53 + i * 29) % 220) * 1000] } = {}) {
   const x = crowdInput(n, some), g = new Lands(texts), ok = (r) => { if (r.ending !== 0) throw new Error(r.text); };
   g.num = x.num;
-  for (const [entry, y] of worldSteps(x, { ticks, lands })) {
-    if (entry === 'seal') { for (const p of buildCalls(parts, x.num)) if (p.length) ok(g.call(WORLD, 'build', { own: true, plot: V, parts: p, stations: [] }, 'maker')); if (stations.length) ok(g.call(WORLD, 'build', { own: true, plot: V, parts: [], stations }, 'maker')); }
+  for (const [entry, y] of worldSteps(x, { ticks, lands })) ok(g.call(WORLD, entry, y, 'maker'));
+  for (const [entry, y] of claimSteps(x)) {
+    if (entry === 'seal') { for (const p of buildCalls(parts, x.num)) if (p.length) ok(g.call(CLAIMS, 'build', { own: true, plot: V, parts: p, stations: [] }, 'maker')); if (stations.length) ok(g.call(CLAIMS, 'build', { own: true, plot: V, parts: [], stations }, 'maker')); }
     if (entry === 'land') g.owners.set(y.plot, y.owner);
-    ok(g.call(WORLD, entry, y, 'maker'));
+    ok(g.call(CLAIMS, entry, y, 'maker'));
   }
   if (g.wild) for (const [entry, y] of wildSteps(x, { ticks })) ok(g.call(WILD, entry, y, 'maker'));
   g.block();

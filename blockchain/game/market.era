@@ -108,14 +108,14 @@ view fn order(x) {
   let need = K.T.order; if len(x.now.deal) > 0 { if x.now.deal.sent == height() { need = K.T.more; } }
   if 118000 - x.spent.fuel + x.spent.mail - x.fuel + fuel() < need { fail("the orders of this block have used what they may of the land's fuel: order again in the next"); }
   let got = x.now.got; if len(got) == 0 { got = {}; }
-  let r = decide(K, read(cat("chain.world/of/", who)), who, x.order, x.now.deal, x.now.stock, get(got, "m", 0));
+  let r = decide(K, read(cat("chain.claims/of/", who)), who, x.order, x.now.deal, x.now.stock, get(got, "m", 0));
   got.m = r.got; let t = x.now.turn; t.rest = []; t.deal = [r.got, 1];
   let out = {said: r.said, writes: {deal: r.deal, got: got, stock: r.stock, turn: t}};
   if r.raided { out.hit = t.t; } if r.deal.sent != height() { r.deal.sent = height(); out.send = true; } return out;
 }
 // the same asked of a node, before anything is signed: x {plot, order}
 view fn plan(x) {
-  let who = read("chain.world/holders")[x.plot]; if who == "" { fail("nobody holds that plot"); }
+  let who = read("chain.claims/holders")[x.plot]; if who == "" { fail("nobody holds that plot"); }
   let at = join(["chain.land.", who, "/"], ""); if not exists(cat(at, "turn")) { fail("that land has not begun"); }
   return decide(begin(), x.plot, who, x.order, have(cat(at, "deal"), []), read(cat(at, "stock")), gotOf(who, "m")).said;
 }
@@ -132,7 +132,7 @@ fn decide(K, p, who, o, deal, stock, got) {
     if len(plans) > T.offer { fail(join(["at most ", T.offer, " blueprints in one offer"], "")); }
     for i in range(0, len(plans)) { for j in range(0, i) { if plans[i] == plans[j] { fail("the same blueprint twice"); } } }
     let want = checked(T, mat, get(o, "want", {}), "want"); let to = get(o, "to", -1);
-    if to != -1 { let all = read("chain.world/holders"); if to < 0 or to >= len(all) { fail("there is no such plot"); } if all[to] == "" { fail("nobody holds the plot it is addressed to"); } }
+    if to != -1 { let all = read("chain.claims/holders"); if to < 0 or to >= len(all) { fail("there is no such plot"); } if all[to] == "" { fail("nobody holds the plot it is addressed to"); } }
     let asked = [0, 0]; for a1 in asks { if a1[1] == "offer" { asked = [asked[0] + 1, asked[1] + a1[6]]; } }
     let w = wrongOffer(K, p, who, {give: give, plans: plans, to: to, want: want}, asked); if w[0] != "" { fail(w[0]); }
     spend(stock, give, total(give), "offer that"); ask = [no, "offer", give, want, to, plans, sum(w[1]), kindsOf(mat, give)]; said = {offer: join([p, ".", no], "")};
@@ -182,7 +182,7 @@ view fn due(x) {
 entry fn wake(effects) {
   let from = stamp().from; if from == null { fail("only a land's message wakes the keeper of the market: order your land to trade"); }
   if len(from) != 75 or slice(from, 0, 11) != "chain.land." { return 0; }
-  let who = slice(from, 11, 75); let of = cat("chain.world/of/", who); if not exists(of) { return 0; } let p = read(of);
+  let who = slice(from, 11, 75); let of = cat("chain.claims/of/", who); if not exists(of) { return 0; } let p = read(of);
   let K = begin(); let raids = [];
   // (the units at one stockpile ask as one: what there is is looked at and chosen from once)
   for e in effects { if e[0] == 3 { let old = false; for l in raids { if l[0][1] == e[1] and l[0][6] == e[6] { push(l, e); old = true; } } if not old { push(raids, [e]); } } }

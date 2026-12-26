@@ -131,7 +131,7 @@ export async function fightsProbe(m, x, parts = PARTS) {
 
   // ---- chains
 
-  const landKeys = (B) => new Map(JSON.parse(B.a.snapshotText()).pairs.filter(([k]) => k.startsWith(PREFIX) || k.startsWith('chain.world/')));
+  const landKeys = (B) => new Map(JSON.parse(B.a.snapshotText()).pairs.filter(([k]) => k.startsWith(PREFIX) || k.startsWith('chain.world/') || k.startsWith('chain.claims/')));
   /** look(block): the lands' keys it changed against the runs each land had in it: an order of its participant, an enemy's `turn`, a message applied. */
   function watcher(B) {
     let before = landKeys(B);

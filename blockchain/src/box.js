@@ -36,7 +36,7 @@
 //   sent       {last: the number of the program's last message, known?: of its last one when the last block ended (those
 //              after it wait; `last` when absent), fate(name, n) -> {reason, state} | null as that block left it, or a
 //              record {n: {reason, state}} of the program's own}: what sent(n) knows. Absent: nothing sent yet
-//   deliver    a list of messages [{block, carry: [{amount, thing}], from, fuel, number, payer, value}]: `entry` runs
+//   deliver    a list of messages [{block, carry: [{amount, thing}], draw?, from, fuel, number, payer, value}]: `entry` runs
 //              once for each, in order, on its value (a canonical text), all in one run: caller() is `from`, signer()
 //              null, stamp() the message's, allowance() what it carries; each spends at most its own `fuel`. The input
 //              and `fuel` are not used. The first that does not end ok ends the run so, nothing kept, and its place is
@@ -394,6 +394,7 @@ function areMessages(x) {
   for (let i = 0; i < x.length; i++) {
     const m = x[i];
     if (m === null || typeof m !== 'object' || !isLabel(m.from, LIMITS_V2.target) || !isBudget(m.block, 9007199254740991) || !isBudget(m.number, 9007199254740991) || !isBudget(m.fuel, LIMITS.fuel)) return false;
+    if (m.draw !== undefined && !isLabel(m.draw, 64)) return false;
     if (typeof m.value !== 'string' || (m.payer !== null && !isLabel(m.payer, LIMITS_V2.target)) || !isArray(m.carry) || m.carry.length > LIMITS_V2.allowances) return false;
     for (let j = 0; j < m.carry.length; j++) {
       const c = m.carry[j];

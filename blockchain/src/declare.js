@@ -36,6 +36,10 @@
 //            EVERY PARTICIPANT HAS A COPY OF EVERY RULE WITH COPIES, for nothing: "chain.land.*" lets in as many senders as
 //            there are keys, and what keeps them out is the text of chain.land, which sends nothing from a copy without a land
 //
+//   inbox    may say `draw: true` too (row 12a; absent: no): stamp() of a message applied there then has `draw`, 64 hexadecimal
+//            characters nobody but the block's author could know when it was sent (messages.js lotOf), and a block that applies one
+//            carries its draw. A program sees chance in no other way
+//
 // Chain version 7 (row 9b2), a rule of all or a seed only:
 //   copies   true, or absent: each participant has a copy of the rule, "chain.<rule>.<participant>" (registry.js). It is
 //            part of the id, as the rest here is: what the vote approves, and what a judge is shown
@@ -54,7 +58,7 @@ const whole = (x, lo, hi) => typeof x === 'number' && x % 1 === 0 && x >= lo && 
 /** The names of what any program may declare beside its reach on a chain of `version` (5 or later); `copies` is a rule's and a seed's alone. */
 export const besideFields = (version) => (version >= 6 ? ['entries', 'inbox', 'links'] : ['entries', 'inbox']);
 
-/** The shape of the fields `entries`, `inbox`, `links` and `copies` of an order or a seed: '' or why not (their meaning: entriesAndInbox). senders: a chain of version 8 on, where an inbox may say `from`. */
+/** The shape of the fields `entries`, `inbox`, `links` and `copies` of an order or a seed: '' or why not (their meaning: entriesAndInbox). senders: a chain of version 8 on, where an inbox may say `from` and `draw`. */
 export function declareShape(o, senders = false) {
   if (o.entries !== undefined && (!isRecord(o.entries) || Object.keys(o.entries).length === 0 || !Object.keys(o.entries).every((k) => isReach(o.entries[k])))) return 'entries is a record {entry: {read: [...], write: [...]}} of one entry or more, or absent';
   if (senders && o.inbox !== undefined && isRecord(o.inbox) && o.inbox.from !== undefined) {
@@ -62,7 +66,12 @@ export function declareShape(o, senders = false) {
     const { from, ...inbox } = o.inbox;
     return declareShape({ ...o, inbox }, senders);
   }
-  if (o.inbox !== undefined && (!hasFields(o.inbox, ['entry', 'fuel', 'queue', 'sender']) || typeof o.inbox.entry !== 'string' || ![o.inbox.fuel, o.inbox.queue, o.inbox.sender].every((n) => typeof n === 'number'))) return 'inbox is {entry, fuel, queue, sender' + (senders ? ', from?}: the name of an entry, three whole numbers and, if it names its senders, a list of names' : '}: the name of an entry and three whole numbers');
+  if (senders && o.inbox !== undefined && isRecord(o.inbox) && o.inbox.draw !== undefined) {
+    if (o.inbox.draw !== true) return 'the draw of an inbox is true, or absent';
+    const { draw, ...inbox } = o.inbox;
+    return declareShape({ ...o, inbox }, senders);
+  }
+  if (o.inbox !== undefined && (!hasFields(o.inbox, ['entry', 'fuel', 'queue', 'sender']) || typeof o.inbox.entry !== 'string' || ![o.inbox.fuel, o.inbox.queue, o.inbox.sender].every((n) => typeof n === 'number'))) return 'inbox is {entry, fuel, queue, sender' + (senders ? ', from?}: the name of an entry, three whole numbers and, if it names its senders, a list of names (and draw: true, or absent)' : '}: the name of an entry and three whole numbers');
   if (o.links !== undefined && (!hasFields(o.links, ['entry', 'fuel']) || typeof o.links.entry !== 'string' || typeof o.links.fuel !== 'number')) return 'links is {entry, fuel}: the name of the entry that decides an ask, and a whole number';
   if (o.copies !== undefined && o.copies !== true) return 'copies is true, or absent (the rule is one program)';
   return '';
@@ -113,6 +122,7 @@ export function entriesAndInbox(o, reach, program, codes) {
       }
       inbox.from = Object.freeze(from);
     }
+    if (o.inbox.draw === true) inbox.draw = true;
     Object.freeze(inbox);
   }
   if (six && o.links !== undefined) {
@@ -128,7 +138,7 @@ export function entriesAndInbox(o, reach, program, codes) {
 export function declaredData({ entries = null, inbox = null, links = null, copies = null } = {}) {
   const out = {};
   if (entries) { out.entries = {}; for (const k of Object.keys(entries)) out.entries[k] = { read: [...entries[k].read], write: [...entries[k].write] }; }
-  if (inbox) out.inbox = { entry: inbox.entry, ...(inbox.from === undefined ? {} : { from: [...inbox.from] }), fuel: inbox.fuel, queue: inbox.queue, sender: inbox.sender };
+  if (inbox) out.inbox = { ...(inbox.draw === true ? { draw: true } : {}), entry: inbox.entry, ...(inbox.from === undefined ? {} : { from: [...inbox.from] }), fuel: inbox.fuel, queue: inbox.queue, sender: inbox.sender };
   if (links) out.links = { entry: links.entry, fuel: links.fuel };
   if (copies === true) out.copies = true;
   return out;

@@ -53,8 +53,8 @@
 //   await node.submit(await signOrder(alice, node.genesisHash, await node.nextSeq(alice.pub), fields))
 //   const b = await node.author(); await other.receive(b.text)       // a block, checked by the other
 // A block that draws (a proposal or a replacement that chooses among more eligible validators than
-// seats; on chain version 8 also the places in the queue of an inbox that names its senders, when more ask than fit:
-// messages.js admit) carries `draw`: its author's signature of drawText(genesis hash, height) (chain.js), which
+// seats; on chain version 8 also the places in the queue of an inbox that names its senders, when more ask than fit, and the lot of
+// a message whose receiver's inbox says `draw`: messages.js admit, lotOf) carries `draw`: its author's signature of drawText(genesis hash, height) (chain.js), which
 // a node checks before running the block; a block with a draw that nothing in it made, or one that
 // draws and carries none, is refused ('draw').
 //
@@ -136,9 +136,17 @@ import { hostOf, admit, messagesRecord, waitingOf, fateOf, settle } from './mess
 import { linkOf, linksOfProgram } from './links.js';
 import { GROUPS } from './limits.js';
 
-/** What an order of a block is given of the block: its height, its draw (null: none) when it asks for it, the chain's params, and what the block's start (rules.js) left: the count of the active and, on chain version 6, the groups' budgets. */
-function drawContext(height, draw, params, start) {
-  return { height, params, active: start === null ? 0 : start.active, meter: start === null ? null : start.meter, uses: 0, seed() { if (draw === null) throw new NoDraw(); this.uses++; return draw; } };
+/** What a block's start and its orders are given of the block: its height, its draw (null: none) when they ask for it, the chain's params, and what the block's start (rules.js) leaves (started): the count of the active and, on chain version 6, the groups' budgets. */
+function drawContext(height, draw, params) {
+  return { height, params, active: 0, meter: null, uses: 0, seed() { if (draw === null) throw new NoDraw(); this.uses++; return draw; } };
+}
+
+/** The chain's own work at the start of a block (rules.js blockStart), given ctx and told to it; null on chain version 1. On version 8 it may ask for the draw: an inbox that says so (messages.js lotOf). */
+function started(ctx, state, registry) {
+  if (!ctx.params.rules) return null;
+  const start = blockStart(state, registry, ctx.params, ctx.height, ctx.params.version >= CHAIN.senders ? () => ctx.seed() : null);
+  ctx.active = start.active; ctx.meter = start.meter;
+  return start;
 }
 
 /** The author of every block is one fixed participant. */
@@ -389,8 +397,7 @@ export class Node {
   #take(height, draw, turns) {
     const state = this.#state, P = this.#params, orders = [], receipts = [], gone = new Set(), dropped = [], events = [], served = [];
     // version 2: the chain's own work at the start of the block, before its orders
-    const start = P.rules ? blockStart(state, this.#registry, P, height) : null;
-    const ctx = drawContext(height, draw, P, start);
+    const ctx = drawContext(height, draw, P), start = started(ctx, state, this.#registry);
     const line = turns ? this.#inTurns(height, start.meter) : this.#queue;
     // chain version 6: the signers with an order that waits for its group's next budget (their later orders wait with
     // it), the groups with no more room, and what is known of the orders held
@@ -518,11 +525,15 @@ export class Node {
     state.begin();
     try {
       let fuel = 0, refused = null;
-      const start = P.rules ? blockStart(state, this.#registry, P, height) : null;
+      const ctx = drawContext(height, b.draw === undefined ? null : b.draw, P);
+      let start = null;
+      try { start = started(ctx, state, this.#registry); } catch (e) {
+        if (!(e instanceof NoDraw)) throw e;
+        refused = refuse('draw', { text: 'a message applied in this block is given a lot and the block carries no draw' });
+      }
       if (start !== null && canon(start.ran.length ? start.ran : null) !== canon(b.rules === undefined ? null : b.rules)) {
         refused = refuse('rules', { text: 'the record of the rules that ran by themselves differs', expected: canon(b.rules === undefined ? [] : b.rules), got: canon(start.ran) });
       }
-      const ctx = drawContext(height, b.draw === undefined ? null : b.draw, P, start);
       for (let i = 0; i < b.orders.length && refused === null; i++) {
         const o = b.orders[i], last = lastSeq(state, o.signer);
         if (o.seq !== last + 1) { refused = refuse('order', { index: i, text: o.seq <= last ? 'a replay' : 'a gap', expected: last + 1, got: o.seq }); break; }

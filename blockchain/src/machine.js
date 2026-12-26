@@ -6,7 +6,7 @@
 
 import { LIMITS } from './limits.js';
 import { ENDING, REASON, REASON_V2 } from './codes.js';
-import { stringFuel, lookupFuel as lookupFuelV1, lookupFuel4, moveFuel, copyFuel, listMemory, recordMemory, PRICES, PRICES_V4 } from './prices.js';
+import { stringFuel, lookupFuel as lookupFuelV1, lookupFuel4, moveFuel, copyFuel, listMemory, recordMemory, stringMemory, whoFuel, PRICES, PRICES_V4 } from './prices.js';
 import { Rec, find, Stop, newArray } from './values.js';
 import { isArray, Int32, copyArray } from './capture.js';
 import { checkDecimals, fcmp, fadd, fsub } from './doubles.js';
@@ -45,6 +45,18 @@ const BOOL_KINDS = 'and / or need booleans';
 const DEPTH = LIMITS.depth, ITEM = PRICES.item, FIELD = PRICES.field;
 /** Strings shorter than this compare with no extra fuel (stringFuel is 0 for them). */
 const STRING_FREE = 1 << PRICES.stringShift;
+
+/** Fuel and memory of the 64 characters of a lot, and of the record that has it. */
+const LOT_FUEL = whoFuel(64) - whoFuel(0), LOT_MEM = recordMemory(5) + stringMemory(64) - recordMemory(4);
+/** stamp() of a message whose receiver's inbox says `draw` (chain version 8, messages.js lotOf): its `draw` beside the rest. s: what stampNow gave, which says the sender of the message being applied alone. */
+function lotted(w, s) {
+  const d = w.stamp === null || s.v[1] === null ? undefined : w.stamp.draw;
+  if (d === undefined) return s;
+  w.charge(LOT_FUEL); w.alloc(LOT_MEM);
+  const k = newArray(5), v = newArray(5);
+  k[0] = 'block'; k[1] = 'draw'; k[2] = 'from'; k[3] = 'number'; k[4] = 'payer'; v[0] = s.v[0]; v[1] = d; v[2] = s.v[1]; v[3] = s.v[2]; v[4] = s.v[3];
+  return new Rec(k, v);
+}
 
 /**
  * Runs program p (the parts compileSource returned) on the box value `input`.
@@ -755,7 +767,7 @@ export function execute(p, input, fuel, memory, memoryBudget, w = null, fn = p.m
         }
         case 95: { // STAMP
           inWorld = true; w.fuel = fuel; w.mem = mem;
-          R[base + a] = w.stampNow();
+          R[base + a] = lotted(w, w.stampNow());
           fuel = w.fuel; mem = w.mem; inWorld = false; break;
         }
         // ---- Era version 6: live links between programs, the block's number (state.js)
