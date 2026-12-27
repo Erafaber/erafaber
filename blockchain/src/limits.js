@@ -226,3 +226,111 @@ export const GROUPS = Object.freeze({
   patience: 8, // blocks an author holds back an order that is the first of its group and still finds too little left, before it lets it end
   tries: 2, // orders of one group an author finds do not fit before it leaves the group's others for the next block
 });
+
+/**
+ * Who writes the blocks (keepers.js, branches.js, past.js, node.js; chain version 9, blockchain/CONTRACT.md row 12c2). The first
+ * group is what every node checks: a change of any of it is a new version of the chain. The second is what a node keeps and
+ * how it chooses between branches.
+ */
+export const KEEPERS = Object.freeze({
+  chain: 9, // the version of the chain from which lands write the blocks by turns
+  term: 60, // blocks a writer writes before the lot's first takes over
+  awake: 90, // the lot of a term: the lands with an order in this many blocks before it (a term and a half: keepers.js)
+  silence: 3, // seconds without a block after which another land may write; one more for each before it in line
+  nobody: 10, // seconds after which anyone may write while nobody holds a land; and, when somebody does, after the last land's place: the genesis's author, then anyone
+  milestone: 30, // every so many blocks lands sign what they hold
+  lands: 256, // keys of the lands' register read, at most: a World's lands are 24
+  prefix: 128, // characters of the beginning of those keys
+  ahead: 60, // seconds a block may be ahead of a node's clock
+
+  close: 60, // two branches whose ends lie within so many seconds of each other are compared up to the last second both reach
+  back: 1200, // blocks a node goes back for a better branch by itself
+  kept: 3600, // blocks a node's storage holds
+  keptChars: 67108864, // and their characters, whichever is less
+  point: 60, // every so many blocks the state is kept whole, in memory and in the storage (a multiple of `milestone`)
+  line: 8, // copies of the World its line names (shelf.js), and points of its own chain a state names
+  above: 120, // blocks a chain may be written above the newest copy it holds, and a copy lie above the one it goes on from
+  contest: 120, // seconds, by the shelf's clock, in which the place of the copies after another can be taken by one that goes on from it too
+  depth: 120, // blocks below the last copy from which on nobody goes back behind the line (branches.js)
+  far: 600, // and of those in the storage, the ones at every so many blocks stay as long as a branch may begin there
+  undo: 64, // blocks whose changes are kept to be undone
+  undoChars: 33554432, // and the characters of what they changed
+  texts: 64, // blocks whose text stays in memory
+  textChars: 8388608, // and their characters
+  compiled: 512, // programs a node keeps compiled
+  verified: 16384, // orders whose signature a node remembers having checked
+  own: 1024, // of its signer's own orders in blocks, whose hashes a node remembers
+  marks: 40, // milestones whose marks a node keeps, the last ones (as far as it goes back): a branch is weighed, and a copy given to the shelf, with them
+});
+
+/** The numbers of the driver that makes a node live (keeper.js). None of them is the chain's: two nodes with others of them agree all the same. */
+export const LIVE = Object.freeze({
+  step: 250, // ms between two looks at the clock
+  listen: 8000, // ms a node that comes back listens before it may write
+  frozen: 30000, // ms its timers stood still after which it counts as coming back
+  hello: 2000, // ms between two calls of who comes back
+  resend: 3000, // ms after which an order no block holds is sent again
+  resave: 5000, // and one the storage did not keep is written again
+  steady: 60000, // ms without a failure of the storage, everything written, after which it is said to be right again
+  trouble: 600000, // ms after which a trouble that goes on is said again
+  mark: 6000, // and a mark no block holds, `marks` times in all
+  marks: 3,
+  loosen: 300, // ms a block that does not follow may wait for the ones before it, before they are asked for
+  answer: 5000, // ms a question may take
+  pull: 10000, // ms all the answers of one branch may keep this node waiting while somebody else could be asked; twice as long each time the same sender was too slow
+  pullBlock: 25, // and ms more for each block that came, when nobody else can be
+  pullChars: 65536, // or a second for so many characters
+  heard: 60000, // ms a land counts as heard
+  offs: 180000, // ms the last thing heard of a land's clock counts, from the last word of that land
+  stone: 15000, // ms after a milestone within which a mark of it can say that the two clocks agree
+  claim: 5000, // ms between two blocks of one land beyond this node's clock whose signature is looked at
+  slack: 5, // s the clocks and the way of a block may add to a silence read from the chain's seconds
+  rewrite: 10, // s more before a node writes a height it wrote before on a branch it left
+  lead: 55, // s ahead of its clock beyond which a node does not write
+  wrong: 60, // s between a clock and what is heard for the clock to be called wrong
+  page: 64, // blocks of an answer
+  pageChars: 1048576, // and their characters (one block at least)
+  run: 32, // blocks run in one piece of work
+  asks: 64, // blocks a question names
+  block: 8388608, // characters of a block that is sent
+  orders: 4194304, // characters of the orders of a block this node writes
+  order: 1048576, // characters of an order that is passed on
+  own: 512, // of the player's own last orders that are kept, to be sent again when the blocks that held them are left behind
+  ownChars: 4194304, // and their characters
+  perLand: 64, // orders of one participant in the queue
+  strangers: 64, // orders in the queue of participants with no land, all together
+  queue: 4096, // orders in the queue
+  perLandChars: 4194304, // characters of the orders of one participant in the queue
+  strangersChars: 4194304, // of those of all who hold no land
+  queueChars: 67108864, // and of all
+  early: 8, // orders of a participant kept while the one before them is on its way
+  earlyOwn: 2097152, // and their characters
+  earlyChars: 16777216, // those of all lands together
+  earlyStrangers: 2097152, // and of all who hold no land
+  peers: 32, // senders without a land that are remembered
+  loose: 16, // blocks kept while the one before them is on its way
+  looseChars: 16777216, // and their characters; of one sender, half of them
+  inbox: 1024, // messages waiting to be looked at
+  inboxChars: 33554432,
+  burst: 80, // messages of one sender at once (all who hold no land count as one)
+  rate: 30, // and a second
+  charsBurst: 16777216, // the same of their characters
+  charsRate: 2097152,
+  answers: 8, // questions of one sender answered at once
+  answerRate: 4, // and a second
+  allAnswers: 48, // of all together at once
+  allAnswerRate: 24, // and a second
+  ban: 60000, // ms a sender of a branch that failed is not asked again; twice as long each time
+  banMost: 3600000,
+  fresh: 3000, // ms a head this node does not know may still be on its way as blocks
+  poll: 10000, // ms between two readings of the shelf's line
+  read: 10000, // ms a reading of it may take, after which another is asked for
+  copy: 20000, // ms a copy may take to go to the shelf or to come from it, after which it is given or asked for again
+  away: 25000, // ms without a word of the shelf after which it is said to be away, once this node may not write any more
+  stay: 90000, // ms a living node goes on beside a last copy its chain does not hold, before it goes to it
+  put: 5000, // ms between the places of those who may put a copy, and between two tries of one
+  gather: 3000, // ms marks are waited for before a copy is put with fewer than all
+  give: 8000, // ms without one more block on the way to a copy after which the copy itself is taken
+  giveMost: 20000, // ms that way may take in all, but for the running of blocks that lead there
+  broken: 60000, // ms a copy that was not whole counts as none
+});

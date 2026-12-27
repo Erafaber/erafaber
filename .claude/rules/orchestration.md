@@ -112,14 +112,16 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     - Several test files go in one `node --test A B` call and several scenarios in one
       `--only a,b,c` call: both run in parallel, with no lower `--test-concurrency` (it leaves cores idle). Not the chain's tests that measure time or memory
       (`blockchain/test/*price.test.js`, `*memory.test.js`): load beside them makes them
-      fail falsely, so they run last, with `--test-concurrency=1` and nothing beside them. Nor a `node --test` call
+      fail falsely, so they run last, with `--test-concurrency=1` and nothing beside them. Nor the
+      `keepers*` files beside the other chain files: their long simulated lives reach their time bounds on
+      full cores, so `test:chain` gives them a stage of their own. Nor a `node --test` call
       of the chain's files beside its scenarios: each fills the cores with threads, and together they reach
       their time bounds, so they run one after the other. Other independent commands share one Bash call
       (`A > a.log 2>&1 & B > b.log 2>&1; wait`).
     - Commands run in the foreground (one Bash call, `timeout: 600000`) with their output in a
       file that is read again, never in the background with a `sleep`, `until` or `pgrep` poll.
     - Measurement scripts (`blockchain/test/engines.mjs`, `blockchain/game/measure.mjs`,
-      `measure-regions.mjs`, `measure-lands.mjs`) are tests too: one engine, `--quick` or `--fuel`, on the changed cases while
+      `measure-regions.mjs`, `measure-lands.mjs`, `blockchain/test/keepers-measure.mjs`) are tests too: one engine, with the script's own short form (`--quick`, `--fuel`, `--no-live`), on the changed cases while
       tuning, and the full run once after the last change, by the builder (who first reads its own diff
       against the brief, since a later edit repeats the run and the recorded heads), and by the fixer only if
       it changes what they measure. Two measurements never run at the same time.

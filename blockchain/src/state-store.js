@@ -17,7 +17,8 @@
 //   apply(writes)                           [[key, value | null], ...]: recorded in the journal when one is open
 //   begin(), commit(), rollback()           a journal around a block: rollback undoes every apply since begin
 //                                           (the journal keeps a key's value before the block once,
-//                                           however often the block writes it)
+//                                           however often the block writes it); commit gives the journal back,
+//                                           [[key, value before | undefined], ...]: what undoes the block (past.js)
 //   keepPrevious()                          from now on, `previous`: the store as it was before the open journal (as the
 //                                           last block left it; with none open, as it is), kept whole beside this one:
 //                                           get and scan cost what they cost here whatever the block changed (chain version 5)
@@ -109,8 +110,9 @@ export class StateStore {
   commit() {
     const j = this.#journal, p = this.#previous;
     this.#journal = null; this.#journaled = null;
-    if (p === null || j === null) return;
+    if (p === null || j === null) return j;
     for (let i = 0; i < j.length; i++) { const v = this.#store.get(j[i][0]); if (v === undefined) p.delete(j[i][0]); else p.put(j[i][0], v); }
+    return j;
   }
   #undoing = false; // a rollback: the previous store has none of what it undoes
   rollback() {

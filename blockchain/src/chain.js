@@ -140,12 +140,19 @@
 //            a program it does not name does moves nothing of it
 //   messageFuel  has two parts (row 9d3; messages.js THE TWO PARTS): half goes first to the rules of all and their copies, the other half at
 //            least to all other programs. A genesis names at least what holds the dearest message in each
+//
+// WHO WRITES THE BLOCKS: chain version 9 (row 12c2; keepers.js has the rules). It is version 8 (Era version 6 alone, every price and limit) with:
+//   the genesis {..., chain: 9, era: 6, keepers, t0}, the fields of version 8 and: t0, milliseconds since 1970, from which the chain counts
+//            its seconds; keepers, the beginning of the keys that name who holds a land (what follows it is the participant)
+//   a block  {..., at, marks?}: at, whole seconds since t0, greater than the last block's; marks, a list of 1 to KEEPERS.lands [{land, sig}] in
+//            the order of the lands: the last milestone signed (keepers.js markText) by lands that hold it. The hash covers both
+//   its author   whose turn it is, by the state the last block left: a block out of turn is refused by every node
 
 import { run, digestOf2, LIMITS_V2, ENDING, REASON_TEXT_V2 } from './box.js';
 import { canon, parseCanon, hasFields, isRecord } from './canon.js';
 import { hash, isParticipant, isHash, isSignature } from './crypto.js';
 import { Registry, KEY, CHAIN_REASON, CHAIN_REASON_TEXT, HIDDEN, SEED_OWNER, installFuel, parseName, copyName, seedsShape, isLocalName, erasOf } from './registry.js';
-import { JUDGE, RULES, REVIEW, UPGRADE, MESSAGES, GROUPS, PARTS } from './limits.js';
+import { JUDGE, RULES, REVIEW, UPGRADE, MESSAGES, GROUPS, PARTS, KEEPERS } from './limits.js';
 import { declareShape, besideFields } from './declare.js';
 import { hostOf, collect, costOf, costOf6, isMessagesRecord } from './messages.js';
 import { isLinksRecord, linkState } from './links.js';
@@ -156,18 +163,19 @@ import { JUDGE_FUEL, enrol, delegate, revoke, propose, vote, replace, deposit, w
 import { proposeAll, ballot, activityWrites, activeAt, actOf, isRuleRecord } from './rules.js';
 import { hasFaber, faberShape, amountsShape, startWrites, FABER_NAME, FABER_THING } from './faber.js';
 import { review, cancel, voteAny } from './review.js';
+import { marksShape } from './keepers.js';
 
 /** The fixed constants of the chain. A change of any of them is a new version of the chain. */
 export const CHAIN = Object.freeze({
-  version: 8, // the newest version; a genesis names the one its chain runs (versions)
-  versions: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8]),
+  version: 9, // the newest version; a genesis names the one its chain runs (versions)
+  versions: Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9]),
   copies: 7, // the version from which a rule may have a copy for each participant
   senders: 8, // the version from which an inbox may name the programs whose messages it takes
   era: 2, // the language version a genesis of chain version 1 or 2 names
   era3: 3, // and one of version 3 (version 2 with Era version 3: the path search built into the box; registry.js erasOf)
   era4: 4, // and one of version 4 (version 2 with Era versions 3 and 4: fuel(), the decimals, the long-key price)
   era5: 5, // and one of version 5 (version 4 with Era version 5 alone: programs that meet by reading and by message)
-  era6: 6, // and one of version 6 (version 5 with Era version 6 alone: live links, groups with a budget, slots), 7 or 8
+  era6: 6, // and one of version 6 (version 5 with Era version 6 alone: live links, groups with a budget, slots), 7, 8 or 9
   blockFuel: 20000000, // the fuel of one block: two calls at the call's limit, about 0.3 to 0.6 s of ordinary work
   orderFuel: 1000, // every order: its signature, its sequence, its receipt
   orderShift: 2, // and its canonical text, a unit for 4 characters (read, hashed, checked, kept): so a block's size is bounded by its fuel
@@ -209,9 +217,10 @@ export const reasonText = (r) => CHAIN_REASON_TEXT[r] || REASON_TEXT_V2[r] || ''
  * genesis and its hash) or 2 (a rule of all), whose genesis also holds opts.day (the blocks of a day,
  * RULES.day by default: a test chain takes a short one) and opts.charter (the charter's text, required);
  * with the seed FABER (faber.js: the currency), which grants nothing (opts.grants is refused). Version 5: messageFuel
- * too, the fuel of a block for messages (MESSAGES.fuel by default), and by default a blockFuel that holds it besides.
+ * too, the fuel of a block for messages (MESSAGES.fuel by default), and by default a blockFuel that holds it besides. Version 9:
+ * t0 (0 by default) and keepers, the beginning of the keys that name who holds a land, required.
  */
-export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.day, charter = null, grants = null, messageFuel = MESSAGES.fuel, ruleFuel = RULES.fuel, blockFuel = chain >= 5 ? CHAIN.blockFuel - RULES.fuel + ruleFuel + messageFuel : CHAIN.blockFuel, ruleShare = RULES.share, programFuel = GROUPS.own, groupFuel = GROUPS.fuel } = {}) {
+export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.day, charter = null, grants = null, messageFuel = MESSAGES.fuel, ruleFuel = RULES.fuel, blockFuel = chain >= 5 ? CHAIN.blockFuel - RULES.fuel + ruleFuel + messageFuel : CHAIN.blockFuel, ruleShare = RULES.share, programFuel = GROUPS.own, groupFuel = GROUPS.fuel, t0 = 0, keepers = null } = {}) {
   const why = seedsShape(seeds, erasOf(chain), chain >= CHAIN.copies, chain >= CHAIN.senders);
   if (why) throw new Error('the genesis: ' + why);
   if (grants !== null) throw new Error('the genesis: a genesis grants nothing: proposals are free while the World is young');
@@ -227,8 +236,10 @@ export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.d
   // written only when one of them is not the chain's constant, so every genesis made before keeps its text and hash
   if (chain < 5 && messageFuel !== MESSAGES.fuel) throw new Error('the genesis: the fuel for messages is a parameter of chain version 5');
   if (chain < 6 && (programFuel !== GROUPS.own || groupFuel !== GROUPS.fuel)) throw new Error('the genesis: the budgets of a program and of a group are parameters of chain version 6');
+  if (chain < KEEPERS.chain && (t0 !== 0 || keepers !== null)) throw new Error('the genesis: t0 and keepers are parameters of chain version ' + KEEPERS.chain);
+  const turns = chain >= KEEPERS.chain ? { keepers, t0 } : {};
   const fuel = chain >= 6 ? { groupFuel, messageFuel, programFuel, ruleFuel, ruleShare } : chain >= 5 ? { messageFuel, ruleFuel, ruleShare } : fuelGiven ? { ruleFuel, ruleShare } : {};
-  const g = Object.freeze({ author, blockFuel, chain, charter, day, era: eraOf(chain), name, ...fuel, seeds: Object.freeze([...seeds]) });
+  const g = Object.freeze({ author, blockFuel, chain, charter, day, era: eraOf(chain), name, ...fuel, ...turns, seeds: Object.freeze([...seeds]) });
   const bad = genesisShape(g);
   if (bad) throw new Error('the genesis: ' + bad);
   return g;
@@ -237,10 +248,11 @@ export function makeGenesis(name, author, seeds = [], { chain = 1, day = RULES.d
 const eraOf = (version) => (version >= 6 ? CHAIN.era6 : version >= 5 ? CHAIN.era5 : version >= 4 ? CHAIN.era4 : version >= 3 ? CHAIN.era3 : CHAIN.era);
 /** Is g a genesis this version of the chain runs? '' when it is, else why not. */
 export function genesisShape(g) {
-  const v6 = isRecord(g) && (g.chain === 6 || g.chain === 7 || g.chain === 8), v5 = v6 || (isRecord(g) && g.chain === 5), v2 = isRecord(g) && (g.chain === 2 || g.chain === 3 || g.chain === 4 || v5);
+  const v6 = isRecord(g) && (g.chain === 6 || g.chain === 7 || g.chain === 8 || g.chain === 9), v5 = v6 || (isRecord(g) && g.chain === 5), v2 = isRecord(g) && (g.chain === 2 || g.chain === 3 || g.chain === 4 || v5);
   const fields = v2 ? ['author', 'blockFuel', 'chain', 'charter', 'day', 'era', 'name', 'seeds'] : ['author', 'blockFuel', 'chain', 'era', 'name', 'seeds'];
   if (v5) fields.push('messageFuel', 'ruleFuel', 'ruleShare');
   if (v6) fields.push('groupFuel', 'programFuel');
+  if (v6 && g.chain >= KEEPERS.chain) fields.push('keepers', 't0');
   if (!isRecord(g) || !hasFields(g, fields, v2 && !v5 ? ['ruleFuel', 'ruleShare'] : [])) return 'a genesis has ' + fields.join(', ');
   if (!CHAIN.versions.includes(g.chain) || g.era !== eraOf(g.chain) || (!v2 && g.blockFuel !== CHAIN.blockFuel) || !isParticipant(g.author) || typeof g.name !== 'string') return 'a genesis of another version of the chain';
   if (v2) {
@@ -248,6 +260,10 @@ export function genesisShape(g) {
     if (!isCharterText(g.charter)) return 'a genesis\'s charter is a text of 1 to ' + RULES.charter + ' characters, with no control character but newline and tab';
     const why = fuelShape(g);
     if (why) return why;
+  }
+  if (g.chain >= KEEPERS.chain) {
+    if (typeof g.t0 !== 'number' || g.t0 % 1 !== 0 || g.t0 < 0 || g.t0 > 9007199254740991) return 'a genesis\'s t0 is a whole number of milliseconds since 1970';
+    if (typeof g.keepers !== 'string' || g.keepers.length < 1 || g.keepers.length > KEEPERS.prefix || !/^[ -}]+$/.test(g.keepers)) return 'a genesis\'s keepers is the beginning of the keys that name who holds a land: 1 to ' + KEEPERS.prefix + ' characters, none of them ' + HIDDEN;
   }
   return seedsShape(g.seeds, erasOf(g.chain), g.chain >= CHAIN.copies, g.chain >= CHAIN.senders) || faberShape(g);
 }
@@ -301,6 +317,7 @@ export function chainParams(g) {
   const more = g.chain >= 5 ? { messageFuel: g.messageFuel } : {}; // of a block, for applying messages
   if (g.chain >= 6) { more.programFuel = g.programFuel; more.groupFuel = g.groupFuel; } // what a program brings to its group's budget; the ceiling of that
   if (g.chain >= CHAIN.copies) more.copies = true; // a rule may have a copy for each participant
+  if (g.chain >= KEEPERS.chain) { more.author = g.author; more.keepers = g.keepers; more.t0 = g.t0; } // who writes the blocks (keepers.js)
   return Object.freeze({
     ...more,
     version: g.chain, rules: v2, day, window: RULES.activeDays * day, vote: RULES.voteDays * day, delay: RULES.delayDays * day,
@@ -686,6 +703,8 @@ const unsignedBlock = (b) => {
   if (b.rules !== undefined) u.rules = b.rules; // version 2: the rules that ran by themselves at its start
   if (b.messages !== undefined) u.messages = b.messages; // version 5: the messages applied, lost and refused (messages.js)
   if (b.links !== undefined) u.links = b.links; // version 6: the asks decided, the links closed, refused, begun and waiting (links.js)
+  if (b.at !== undefined) u.at = b.at; // version 9: its second since t0 (keepers.js)
+  if (b.marks !== undefined) u.marks = b.marks; // version 9: the last milestone's marks (keepers.js)
   return u;
 };
 /** The hash of a block: SHA-256 of its canonical text without the signature. */
@@ -695,12 +714,18 @@ export const blockSigText = (h) => SIG_HEAD + h;
 /** The canonical text of a block (what nodes exchange and keep). */
 export const blockText = (b) => canon(b);
 
-/** A block read from its text: the block, or {bad: why}. Only a canonical text is a block. */
-export function readBlock(text) {
+/** A block read from its text: the block, or {bad: why}. Only a canonical text is a block. version: the chain's (from 9 on a block has `at` and perhaps `marks`). */
+export function readBlock(text, version = 1) {
   if (typeof text !== 'string') return { bad: 'a block is a text' };
   const b = parseCanon(text);
   if (b === null) return { bad: 'not the canonical text of a block' };
-  if (!hasFields(b, BLOCK_FIELDS, ['draw', 'links', 'messages', 'rules'])) return { bad: 'a block has ' + BLOCK_FIELDS.join(', ') + ' and perhaps draw, links, messages and rules' };
+  const turns = version >= KEEPERS.chain;
+  if (turns) {
+    if (!hasFields(b, ['at', ...BLOCK_FIELDS], ['draw', 'links', 'marks', 'messages', 'rules'])) return { bad: 'a block has at, ' + BLOCK_FIELDS.join(', ') + ' and perhaps draw, links, marks, messages and rules' };
+    if (!isSeq(b.at)) return { bad: 'at is a whole number of seconds from 1' };
+    const why = b.marks === undefined ? '' : marksShape(b.marks);
+    if (why) return { bad: why };
+  } else if (!hasFields(b, BLOCK_FIELDS, ['draw', 'links', 'messages', 'rules'])) return { bad: 'a block has ' + BLOCK_FIELDS.join(', ') + ' and perhaps draw, links, messages and rules' };
   if (b.links !== undefined && !isLinksRecord(b.links)) return { bad: 'links is {answers, closed, refused, stand, wait}: what became of the block\'s links' };
   if (b.messages !== undefined && !isMessagesRecord(b.messages)) return { bad: 'messages is {lost, refused, runs}: what became of the block\'s messages' };
   if (b.rules !== undefined && !(Array.isArray(b.rules) && b.rules.length >= 1 && b.rules.length <= RULES.every && b.rules.every((x) => isRuleRecord(x) && isHash(x.digest)))) return { bad: 'rules is a list of 1 to ' + RULES.every + ' {name, ending, reason, fuel, digest}' };

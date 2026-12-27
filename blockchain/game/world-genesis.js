@@ -3,14 +3,23 @@
 //
 //   worldSeeds({texts, seed, num})             the nine programs for makeGenesis(name, author, [faberSeed(8), ...worldSeeds(...)], {chain: 8, charter}). texts: {build, claims, land, market, plans, terrain,
 //                                              wild, works, world}, the .era files as they are; seed: 64 hexadecimal digits in small letters; num: numbers.json
+//   worldGenesis({texts, seed, num, t0, founder, charter})   the genesis of a World on chain version 9, whose lands write its blocks by turns (src/keepers.js): $FABER, the charter and those nine
+//                                              programs. t0: milliseconds since 1970, the moment its seconds are counted from; founder: a public key, who writes while nobody holds a land;
+//                                              charter: blockchain/CHARTER.md. The same arguments give the same genesis, to the character
 //   terrainText({text, seed, num, lands, wild, ticks})   the source of chain.terrain: the same for the same seed and numbers, whatever the order of their fields
 import { seed as seedOf } from '../src/registry.js';
+import { makeGenesis } from '../src/chain.js';
+import { faberSeed } from '../src/faber.js';
 import { sortStrings } from '../src/canon.js';
 import { LAND_NUMBERS, WILD_NUMBERS } from './lands-numbers.js';
 import * as L from './lands.js';
 
 /** The ticks of a block: ten a second, a block a second. */
 export const TICKS = 10;
+/** The blocks of a day, one a second: what the chain counts its votes, reviews and absences by. */
+export const DAY = 86400;
+/** The beginning of the keys that name who holds a land: chain.claims writes one for each (claims.era), and the chain reads them to know who writes its blocks. */
+export const KEEPERS_AT = L.CLAIMS + '/of/';
 
 /** A value as the language writes it: fields in order, a string's `"`, `\` and end of line escaped and every other character as it is (Era has no other escape). */
 export function literal(v) {
@@ -36,6 +45,10 @@ export function terrainText({ text, seed, num, lands = LAND_NUMBERS, wild = WILD
 export function worldSeeds({ texts, seed, num, lands, wild, ticks }) {
   const made = { ...texts, terrain: terrainText({ text: texts.terrain, seed, num, lands, wild, ticks }) };
   return Object.entries(PROGRAMS).map(([name, [reach, more]]) => seedOf(name, made[name], reach, L.ERA, more));
+}
+/** The genesis of a World. name, day, lands and wild: others than the game's, for tests. */
+export function worldGenesis({ texts, seed, num, t0, founder, charter, name = 'erafaber', day = DAY, lands, wild }) {
+  return makeGenesis(name, founder, [faberSeed(9), ...worldSeeds({ texts, seed, num, lands, wild })], { chain: 9, charter, day, keepers: KEEPERS_AT, t0 });
 }
 /** What each declares beside its text. `every`: the chain runs it at the start of every block; until its part of the World is made that is what makes it. */
 const PROGRAMS = Object.freeze({

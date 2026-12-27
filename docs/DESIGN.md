@@ -451,7 +451,13 @@ WebRTC is not used, and the build fails if it appears. Every message goes throug
 **Who does see an IP.** Someone on the path always does; the choice is who. The site is
 served by Cloudflare, which sees every visitor's address anyway, so messages pass through
 a serverless function on Cloudflare: no new party sees it. The function only forwards
-messages; it holds no game state and decides nothing. If it is down or blocked, the game
+messages and decides nothing. When the game moves onto the chain it also keeps the last copy of
+the World, signed by the players, and the World goes on from that copy alone, so that two groups
+never play on in two Worlds; it runs the blocks of a copy before it takes it, so that no false
+World takes the place of the true one, but chooses nothing. Without the function the World then
+waits, and is not played on over the public relays (decided by the maintainer on 2026-12-27;
+before, it held no game state). In the
+published game of stage 2, if it is down or blocked, the game
 falls back to public relays run by volunteers (the Nostr network) and tells the player
 that those operators then see the address. Other players can still see a land's public key
 and when it is active.

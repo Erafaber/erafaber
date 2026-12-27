@@ -39,9 +39,9 @@ test('the recorded scenario of review, planted judgements, the cut and cancelled
   assert.ok(r.checks.length >= 47 && B.genesis.chain === 8);
 });
 
-test('chain version 8 is the newest: version 7, its language, prices and limits, with inboxes that name their senders; a genesis of version 7 is as it was', () => {
+test('chain version 8 is version 7, its language, prices and limits, with inboxes that name their senders; a genesis of version 7 is as it was', () => {
   const of = (chain) => makeGenesis('x', 'd'.repeat(64), [faberSeed(6)], { chain, day: 2, charter: 'c' }), seven = of(7), eight = of(8);
-  assert.deepEqual([CHAIN.version, CHAIN.versions.at(-1), CHAIN.senders], [8, 8, 8]);
+  assert.deepEqual([CHAIN.version, CHAIN.versions.at(-1), CHAIN.versions.includes(8), CHAIN.senders], [9, 9, true, 8]);
   assert.deepEqual({ ...seven, chain: 8 }, eight);
   const { version, ...rest } = chainParams(eight), { version: v7, ...was } = chainParams(seven);
   assert.deepEqual([version, v7, rest], [8, 7, was]);

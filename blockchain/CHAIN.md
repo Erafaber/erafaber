@@ -1,6 +1,6 @@
 # On the chain: orders, new things, votes, rules of all, $FABER, review (what an AI needs beside Era)
 
-The language of the programs is LANGUAGE.md; this is the newest chain version, 8 (older: OLDER CHAINS). TO START (paths from blockchain/):
+The language of the programs is LANGUAGE.md; this is chain version 8 (9: the same; older: OLDER CHAINS). TO START (paths from blockchain/):
     import { ed25519 } from './src/crypto.js'; import { makeGenesis, genesisHash, signOrder } from './src/chain.js';
     import { Node } from './src/node.js'; import { faberSeed } from './src/faber.js'; import fs from 'node:fs';
     const me = await ed25519.generate(), charter = fs.readFileSync('CHARTER.md', 'utf8');

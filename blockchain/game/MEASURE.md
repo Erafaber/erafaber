@@ -23,6 +23,25 @@ a unit of fuel. The numbers are of 2026-12-22, on today's programs (the game's s
   **With the market** (row 11b, 2026-12-25): a land that has nothing there pays under 1 % more; the dearest request costs its land 73,897 fuel and the keeper 8,978 to 21,027 of the 24,000 a message has.
 - **Not measured yet:** Firefox (no node of the World on the chain).
 
+## Who writes the blocks (delivery chain-keepers, 2026-12-27)
+
+Row 12c2 (`blockchain/CONTRACT.md`). A World of `worldGenesis` whose 24 lands all take a turn in every block and gather, real signatures, one thread of Node 26 on an AMD Ryzen 9 5900X (`node --expose-gc blockchain/test/keepers-measure.mjs`, with `--no-live` for all but the last line; times by wall clock, one run):
+
+| What | measured |
+|---|---|
+| checking a block on chain version 8, and the same orders on version 9 | 29.7 ms and 29.4 ms (29.4 and 28.8 in a run before: no difference that can be told); no fuel |
+| its text | 12,877 and 13,327 characters: two in 30 blocks carry the 24 marks, 5,113 characters when all are in one |
+| going back 1 block to a branch of 2; 5 to 5; 60 to 60; 1,200 to 1,200, from the first look to the new head | 0.15 s; 0.30 s; 2.1 s; 39 s (weighing it 4, 5, 47 and 820 ms; then 32 ms a block, the longest piece of work 84 ms, and the node goes on meanwhile) |
+| coming back after 10 minutes: 600 blocks | 17.8 s |
+| after an hour: 3,600 blocks, reckoned from those 600 | 107 s |
+| a copy of the World: its size; making it; what the shelf does to take it (`shelfTakes`: the state's digest, the block, the marks); checking and taking it in a node | 1,132,686 characters, 209,983 bytes deflated; 10 ms; 60 ms; 90 ms, then at most some 120 blocks to run |
+| the storage after 1,290 blocks | 15.4 M characters of blocks (so 43 M for the 3,600 kept), 3.36 M of states, 0.34 M beside them |
+| what the last 64 blocks changed, kept to be undone | 1.3 to 5.8 M characters |
+| marks a land receives with 24 awake | 46 messages, 13,950 characters a minute |
+
+**Why both ways of going back.** What a block changed (some 20,000 to 90,000 characters here, up to 137,000 in the recorded scenarios) is undone at once, but for 1,200 blocks it would be up to 150 MB. A whole state every 60 blocks costs only what changed between two: opening one takes 41 ms, then at most 59 of the node's own blocks are run again. So the last 64 blocks are undone, and from there on the states serve.
+**Memory does not grow**: on a cheap World the heap is 24.2, 23.6, 24.6 and 23.8 MB after 3,600, 7,200, 10,800 and 14,400 blocks; with blocks of 600,000 characters 22.4, 23.3 and 24.5 MB while 200 million characters pass (`keepers-memory.test.js`).
+
 ## A World makes itself (delivery chain-terrain, 2026-12-26)
 
 Row 12c1 (README.md, "A World makes itself"). Fuel, in the box; 3,000 Worlds of other seeds than the tests' for the runs and the blocks, 300 of them for the pieces:

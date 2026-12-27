@@ -273,7 +273,7 @@ rules. The game does not use it yet.
 |---|---|
 | `land.era` | **`chain.land`**, one rule with a copy for each participant. `chain.land.<participant>` holds one land and writes only its own keys |
 | `terrain.era` | **`chain.terrain`**, one rule without copies and without keys: the World's numbers and its ground, drawn from the World's seed ("A World makes itself"). A template: `world-genesis.js` puts the seed and the numbers in |
-| `world-genesis.js` | the nine programs of a World as its genesis lists them, from their texts and a seed (`worldSeeds`, `terrainText`); for Node and a page |
+| `world-genesis.js` | the nine programs of a World as its genesis lists them, from their texts and a seed (`worldSeeds`, `terrainText`), and the whole genesis on chain version 9 (`worldGenesis`); for Node and a page |
 | `world.era` | **`chain.world`**, one rule without copies: the World's numbers, the walk grid of the ground nobody held when it began; written once and sealed. And readings that answer what a land asks before it acts |
 | `claims.era` | **`chain.claims`**, one rule without copies: who holds which plot, how each land begins, the names; claims and their lots ("A land is claimed", "Names") |
 | `wild.era` | **`chain.wild`**, one rule without copies: the nodes (trees, rocks, bushes) of the plots nobody holds and of the wild nearest them ("The ground of nobody") |
@@ -799,11 +799,14 @@ a turn at times does not fit, or does part of a tick: 0 to 10 ticks, never three
 Row 12c1. A World's genesis says all: nine programs, of which `chain.terrain` holds the World's seed and numbers, and `chain.claims`, `chain.wild` and `chain.world` run by themselves at the start of every block (`every: true`). No order is needed and none is taken.
 
 ```js
-import { worldSeeds } from './blockchain/game/world-genesis.js';
+import { worldGenesis, worldSeeds } from './blockchain/game/world-genesis.js';
 // texts: the nine .era files by name, as they are; seed: 64 hexadecimal digits in small letters; num: numbers.json
-const genesis = makeGenesis('my-world', author.pub, [faberSeed(8), ...worldSeeds({ texts, seed, num })], { chain: 8, day, charter });
+const genesis = worldGenesis({ texts, seed, num, t0, founder: founder.pub, charter });   // chain version 9: its lands write its blocks
+makeGenesis('my-world', author.pub, [faberSeed(8), ...worldSeeds({ texts, seed, num })], { chain: 8, day, charter });   // version 8: one author writes them all
 new Lands({ ...texts, terrain: terrainText({ text: texts.terrain, seed, num }) }).begin();   // the same World in the box; -> 5
 ```
+
+On chain version 9 (row 12c2 of `blockchain/CONTRACT.md`) the lands that hold a plot write the blocks by turns, a block a second counted from `t0`. The chain knows them by the keys `chain.claims/of/<participant>` alone. Block 1 is the founder's alone; from block 2 until the first claim is taken the founder writes, and when it is silent for 10 s, anyone. When all who hold a land are away, the founder may after 13 s and one more for each land, and 10 s later anybody, so a plot can be claimed all the same. Everybody else begins from the last copy of the World that the relay keeps, the state of every 60th block. The programs are the same on both versions: the World made, its claims and its play are too (`keepers-lands.test.js`).
 
 The rules run after a block's messages and before its orders, in the order of their names, and each sees the others' keys as the last block left them:
 
@@ -928,7 +931,7 @@ a text goes when its buyer has it or holds no land. After 80 blocks of claims an
 - *Orders against a closing*: 3,264 orders of strangers to the programs it needs changed nothing: messages and the rule come before orders, from fuel no order can use. Full inboxes of the two keepers neither: `chain.claims` has places of its own beside the most that 24 lands send.
 - *Keeping somebody's turn out of blocks until the land is given up*: a participant's first waiting order goes before all that arrived later (`src/node.js`, "THE TURNS"), so the blocks must be filled by orders of **other keys that came before it**, for as long as the land may be away. By that rule and the sizes of row 9d4, reckoned and not played: for a land without buildings 33 orders of 480,000 fuel a block, some 59,000 keys, or seven of the longest text, some 12,600 keys and
   as many texts of a megabyte waiting at the author; for a built one 336 times as many. One turn that comes through begins the count again. A key costs nothing, so this stays open with the price of keys (`BACKLOG.md`).
-- *The author of a block* may leave out a participant's orders, and nobody refuses the block. One author for all blocks, as today, could have any land given up so; with authors in turns all of them in 1,800 blocks would have to. It cannot bring a closing on sooner, nor choose the plot's next holder but as said under "The lot".
+- *The author of a block* may leave out a participant's orders, and nobody refuses the block. On chain version 8 the one author of all blocks could have any land given up so; on version 9, where the lands write by turns, all who write in 1,800 blocks would have to. It cannot bring a closing on sooner, nor choose the plot's next holder but as said under "The lot".
 - *One turn in 30 minutes* keeps a plot, and seven days one with a single wall: allowed, as in the game.
 - *A land that fills its keys*, or twenty offers of every kind of goods addressed to it, makes the closing longer: 92 blocks for 24 such lands at once; about two blocks an offer with twenty kinds of goods, 56 for nineteen of them, so by that rate some 15 minutes if all 23 others have twenty each. Nobody but the plot waits for it.
 
@@ -1007,4 +1010,4 @@ that parts from the game's and fails when there is none: a blow heard a block la
 - **What a fight costs** (no row's): walking, work and blows are still stepped every tick, and a fight is what costs most: two lands of 10 at each other do 4 to 5 ticks a block, not 10 (MEASURE.md), most of it lines of fire and shots.
 - **Room**: 524 characters are left in `land.era`, 4,813 in `world.era`, 10,210 in `build.era`, 27,137 in `works.era`, 28,284 in `claims.era`, 34,939 in `market.era`, 51,317 in `plans.era`, 57,855 in `wild.era`. In `land.era` there is room for a call or two. A change of a test or a rule to a land's keys must leave `turn.rest` empty, or the next turn may be a quiet one that does not see it.
 - **Of building**: 40 parts an order, not the game's 200; drawing it is row 20.
-- **Rows 12c2 to 12c6**: the game on the chain. A World makes itself (row 12c1); who writes its blocks, and the page, are still to come.
+- **Rows 12c3 to 12c6**: the game on the chain. A World makes itself (row 12c1) and its lands write its blocks (row 12c2); the page is still to come.

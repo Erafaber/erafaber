@@ -14,7 +14,7 @@ import { scenariosFor, readChainScenarios, changedPaths, isChainFile, isDocument
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCENARIOS = fs.readdirSync(path.join(ROOT, 'scripts/verify/scenarios')).map((f) => f.replace(/\.mjs$/, ''));
-const CHAIN_SET = ['chain', 'chain-absent', 'chain-agent', 'chain-box', 'chain-building', 'chain-claims', 'chain-copies', 'chain-fights', 'chain-game', 'chain-grounds', 'chain-inbox', 'chain-lands', 'chain-links', 'chain-market', 'chain-messages', 'chain-money', 'chain-terrain', 'determinism'];
+const CHAIN_SET = ['chain', 'chain-absent', 'chain-agent', 'chain-box', 'chain-building', 'chain-claims', 'chain-copies', 'chain-fights', 'chain-game', 'chain-grounds', 'chain-inbox', 'chain-keepers', 'chain-lands', 'chain-links', 'chain-market', 'chain-messages', 'chain-money', 'chain-terrain', 'determinism'];
 
 test('only blockchain/, its scenarios, documents and the report of agents\' times: the chain scenarios and determinism', () => {
   for (const paths of [
