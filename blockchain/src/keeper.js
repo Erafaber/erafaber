@@ -8,7 +8,8 @@
 //     land     {pub, sign(text) -> Promise<sig>} (crypto.js): the player's land key; it may hold no land yet
 //     link     {send(to, text)}: to one sender by its land key, or to everybody it reaches (null). What it brings goes to
 //              keeper.take(from, text), `from` being the land key the link checked that the message comes from. A link may lose, repeat, delay
-//              and reorder; nothing else is asked of it, and the keeper knows nothing of how it works
+//              and reorder; nothing else is asked of it, and the keeper knows nothing of how it works. One that says `nobody: true` reaches nobody now (a World in one tab):
+//              then whoever comes back does not listen for others before it lives. That is all it changes
 //     shelf    the place beside the link that keeps the last copy of the World (shelf.js; from row 12c5 the relay). Each of these gives a promise that may fail, or never settle:
 //                read()        {line, number}: the last copies it took, by name, the newest first, and a number that grows with every copy taken and never goes down
 //                get(hash)     the last copy, {block, marks, state}, when it is the one of that hash; else null. How it travels (whole, deflated, in pieces) is the shelf's matter
@@ -373,7 +374,7 @@ export class Keeper {
     this.#waits = true;
     this.#say('waiting', this.#node.head.height === 0 ? 'Nothing of this World is kept yet: this computer has only its beginning, and waits.' : 'The place that keeps the World holds no copy of it: this computer waits until it holds one again.');
   }
-  #listen() { const now = this.#clock(); this.#enter('listen'); this.#going = null; this.#until = now + LIVE.listen; this.#hello = Math.min(this.#hello, now); }
+  #listen() { const now = this.#clock(); this.#enter('listen'); this.#going = null; this.#until = now + (this.#link.nobody === true ? 0 : LIVE.listen); this.#hello = Math.min(this.#hello, now); }
   /** This node leaves what it does for the copy `entry`. */
   #go(entry) {
     const now = this.#clock(), was = this.#going;

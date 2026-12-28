@@ -11,7 +11,8 @@
 //
 // WebSocketTransport: the Node development host. LocalTransport: a GameHost in a Web Worker of
 // this tab, through the host that owns the worker: a WorldHost (client/world-host.js: this browser's
-// node of the ONE World, the static site since delivery one-world) or a LocalHost
+// node of the ONE World, the static site since delivery one-world), a TabHost (client/tab-host.js: a World
+// this browser keeps alone, site mode 'chain') or a LocalHost
 // (client/host-worker.js: a solo world, no longer started by the site; kept for its tests and saves).
 
 /** The Node development host (or any WebSocket host speaking the SPEC.md protocol). */
@@ -223,6 +224,32 @@ export class WorldHost extends LocalHost {
   found() { return this._request('found'); }
   takeBack() { return this._request('takeBack'); }
   leave() { return this.status === 'ready' ? this._request('leave') : Promise.resolve(false); }
+}
+
+/** What the page's joins sign for the World this browser keeps alone (client/tab-host.js). */
+export const TAB_HOST_ID = 'local:tab';
+
+/**
+ * The World this browser keeps alone (site mode 'chain'; client/tab-host.js), in a module Web Worker; one per page.
+ * onWorld({info}): how far it is made and what the player must know; `info` keeps the latest. There is nothing to save
+ * when the page goes: every block is saved before the page hears of it.
+ */
+export class TabHost extends LocalHost {
+  constructor() {
+    super(null);
+    this.up = new Promise((resolve) => { this._up = resolve; setTimeout(resolve, 1000); });   // its worker runs (or takes long: nobody waits more)
+    this.worldId = 'tab';
+    this.hostId = TAB_HOST_ID;
+    this.info = null;
+    this.onWorld = null;
+  }
+  /** `detail` is kept: the page may start its host before it listens (client/main.js). */
+  _set(status, detail) { this.detail = detail; super._set(status, detail); }
+  _spawn() { return new Worker(new URL('./tab-host.js', import.meta.url), { type: 'module', name: 'erafaber-tab' }); }
+  _startMessage() { return { k: 'start', hostId: this.hostId }; }
+  _onWorker(m) { if (m?.k === 'up') this._up(); else super._onWorker(m); }
+  save() { return Promise.resolve(true); }
+  leave() { return Promise.resolve(true); }
 }
 
 /** A connection to the LocalHost of this tab. */

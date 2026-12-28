@@ -14,7 +14,9 @@ const J = JSON.stringify, tool = (name, args = {}) => ({ args, tool: name });
 const said = (T, s, what) => { const id = T.call(s, what); return s.had.get(id) || (T.settle(), s.had.get(id)); }, ok = (a) => { assert.ok(a.ok, a.error); return a.result; }, no = (a, re) => { assert.ok(!a.ok, J(a)); assert.match(a.error, re); return a.error; };
 
 test('from no land to a land of one\'s own, and what every call says on the way (line: claim)', () => {
-  const T = new Table(youngWorld(3), [newcomer(1), newcomer(2)]), [a, b] = T.seats; for (const what of [tool('get_land'), tool('get_world'), tool('place_parts', { parts: [box(1, 1)] }), { recipe: 'plank', t: 'craft' }]) no(said(T, a, what), /^This key has no land in this world\.$/);
+  const T = new Table(youngWorld(3), [newcomer(1), newcomer(2)]), [a, b] = T.seats; for (const what of [tool('get_land'), tool('list_blueprints'), tool('place_parts', { parts: [box(1, 1)] }), { recipe: 'plank', t: 'craft' }]) no(said(T, a, what), /^You hold no land in the World yet: claim one first \(the player does it on the page\)\.$/);
+  // what says nothing of a land of one's own is answered to who only watches
+  { const w = ok(said(T, a, tool('get_world'))); assert.deepEqual([w.you, w.foreign_units_near_you, w.lands.length, w.nodes.length > 0], [{ plotId: null }, [], 25, true]); assert.ok(ok(said(T, a, tool('get_rules'))).rules.RECIPES); assert.deepEqual(ok(said(T, a, tool('market_list'))), { offers: [] }); }
   no(said(T, a, { t: 'nothing' }), /^Unknown command\.$/); no(said(T, a, 7 && { t: 7 }), /^Unknown command\.$/);
   const id = T.call(a, { name: ' Ada\u0007  Lovelace the very first ', t: 'join' }), other = T.call(b, { name: 'Bo', t: 'join' }); assert.ok(!a.had.has(id)); T.block(); assert.ok(!a.had.has(id), 'the claim is taken, and its land not drawn yet');
   T.block(); const mine = ok(a.had.get(id)); assert.equal(mine.playerId, a.who); assert.equal(mine.name, 'Ada Lovelace the ver'); assert.equal(mine.plotId, a.seat.page.plot); no(b.had.get(other) || (T.settle(), b.had.get(other)), /Somebody else is claiming|A new land opens every/);

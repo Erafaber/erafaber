@@ -69,7 +69,7 @@
       <div class="kw-icon"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M7 14a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm5.65-4A6 6 0 1 0 12.65 14H15v3h3v-3h2v-4h-7.35z"/></svg></div>
       <div class="kw-body">
         <div class="kw-title">Save your key: it is your land</div>
-        <p>There is no account and no password. A secret key in this browser is what makes this land yours. If this browser's data is cleared or the device is lost, <b>nobody can give the land back</b>. Save the key file and keep it private.</p>
+        <p id="key-warning-text">There is no account and no password. A secret key in this browser is what makes this land yours. If this browser's data is cleared or the device is lost, <b>nobody can give the land back</b>. Save the key file and keep it private.</p>
         <div class="kw-acts">
           <button class="btn btn-accent" data-testid="export-key" data-key-action="export">Save key file</button>
           <button class="btn" data-testid="key-later" data-key-action="later">Remind me later</button>
@@ -109,11 +109,14 @@
       <button class="close" data-chain-close="chain-discarded" aria-label="Close">×</button>
     </div>
 
+    <!-- a World this browser keeps alone (site mode 'chain'): while the land is not there yet -->
+    <div id="tab-watching" class="tab-watching panel hidden" data-testid="tab-watching" role="status">You are watching the World while a plot is drawn for you. Your land is there in a few seconds.</div>
+
     <!-- Help card -->
     <div id="help-card" class="panel hidden">
       <button class="close" id="help-close" aria-label="Close">×</button>
       <h3>How to play</h3>
-      <p class="muted">You command a <b>land</b>, not a character. Your settlers gather materials; with them you craft, build and defend. Your AI (through MCP) designs and raises the buildings.</p>
+      <p class="muted" id="help-intro">You command a <b>land</b>, not a character. Your settlers gather materials; with them you craft, build and defend. Your AI (through MCP) designs and raises the buildings.</p>
       <ul>
         <li><kbd>Click</kbd> a settler to select it · <kbd>drag</kbd> to select several · <kbd>Ctrl+A</kbd> selects all</li>
         <li><kbd>Right-click</kbd> gives the right order for whatever is under the cursor:
@@ -137,7 +140,12 @@
   <div id="login" class="overlay">
     <div class="login-card">
       <div class="logo">ERA<span>FABER</span></div>
-      <p class="tagline">Command a small land: your settlers gather, your AI builds, and you trade, defend and raid.</p>
+      <p class="tagline" id="login-tagline">Command a small land: your settlers gather, your AI builds, and you trade, defend and raid.</p>
+      <!-- a World this browser keeps alone needs a Chromium browser on a computer: said before anything is made (client/site.js) -->
+      <div id="login-needs" class="login-busy hidden" data-testid="needs-browser" role="alert">
+        <b>This World needs another browser.</b>
+        <span>It opens in Chrome, Edge, Brave or Opera on a computer. Nothing was made or saved in this browser.</span>
+      </div>
       <form id="login-form">
         <label for="name-input">Your name</label>
         <input id="name-input" data-testid="join-name" maxlength="20" placeholder="e.g. Ana" autocomplete="off" required>
@@ -152,7 +160,7 @@
       </div>
       <!-- the static site: the World's test phase, readable before joining (sim/world-node.js TEST_PHASE_FACTS) -->
       <details id="login-facts" class="login-facts hidden" open>
-        <summary>The World is in its test phase: what to know</summary>
+        <summary id="login-facts-title">The World is in its test phase: what to know</summary>
         <ul id="login-facts-list" data-testid="world-facts"></ul>
       </details>
       <div id="login-error" class="error" role="status"></div>
@@ -163,10 +171,14 @@
       <div id="login-resume" class="muted"></div>
       <div class="login-foot">
         <button type="button" class="btn btn-link" data-testid="import-key" data-key-action="import">Import a key file</button>
-        <span class="muted">to play your land from another device</span>
+        <span class="muted" id="login-foot-text">to play your land from another device</span>
       </div>
     </div>
   </div>
+
+  <!-- a World this browser keeps alone (site mode 'chain'): what the player must do something about, while it lasts; and what is said once -->
+  <div id="tab-warn" class="tab-bar warn hidden" data-testid="tab-warn" role="alert"></div>
+  <div id="tab-note" class="tab-bar hidden" data-testid="tab-note" role="alert"><span id="tab-note-text"></span> <button class="close" id="tab-note-close" aria-label="Close">×</button></div>
 
   <!-- The World (static site, delivery one-world): what this tab's node says, and the player's choices (client/world-panel.js) -->
   <div id="world-panel" class="panel world-panel hidden" data-testid="world-panel">
@@ -303,7 +315,7 @@
     <div class="ai-card account-card">
       <button class="close" id="account-close" aria-label="Close">×</button>
       <h2>Your key</h2>
-      <p class="muted">Your land belongs to a secret key kept in this browser, not to a name or an account. The key file lets you play the same land on another device or browser, and get it back if this browser's data is lost. <b>A lost key cannot be recovered or reset</b>, and anyone who has the file can play your land: keep it private.</p>
+      <p class="muted" id="account-intro">Your land belongs to a secret key kept in this browser, not to a name or an account. The key file lets you play the same land on another device or browser, and get it back if this browser's data is lost. <b>A lost key cannot be recovered or reset</b>, and anyone who has the file can play your land: keep it private.</p>
       <div class="field">
         <div class="field-head"><span>Public key <span class="muted">(safe to show)</span></span><span id="acct-status" class="badge"></span></div>
         <code id="acct-pub" class="code"></code>

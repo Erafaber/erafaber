@@ -1,0 +1,38 @@
+// The build of the page on a World of one tab (blockchain/tab/build.mjs; blockchain/CONTRACT.md, "Row 12c4"): what it adds to the site, what it may not hold, and that the World opens from the files it wrote.
+// Every build here goes to a new folder of the system's temporary one.
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Browser } from './tab-lib.js';
+import { ALL_TEXTS, NUM } from './lands-terrain.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-tab-')), run = (script, ...args) => spawnSync(process.execPath, [path.join(ROOT, script), ...args], { encoding: 'utf8' });
+after(() => fs.rmSync(tmp, { force: true, recursive: true }));
+const files = (dir, base = dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name), base) : [path.relative(base, path.join(dir, e.name))])).sort();
+const read = (dir, name) => fs.readFileSync(path.join(tmp, dir, name), 'utf8'), config = async (dir) => (await import(pathToFileURL(path.join(tmp, dir, 'site-config.js')).href)).SITE;
+
+test('the build is the site as it is, and beside it the World\'s modules, texts and numbers; only site-config.js is another', async () => {
+  assert.equal(run('scripts/build-site.mjs', '--out', path.join(tmp, 'site')).status, 0); const made = run('blockchain/tab/build.mjs', '--out', path.join(tmp, 'tab')); assert.equal(made.status, 0, made.stderr);
+  const site = files(path.join(tmp, 'site')), tab = files(path.join(tmp, 'tab')); assert.deepEqual(tab.filter((f) => !f.startsWith('world/')), site);
+  for (const f of site) if (f !== 'site-config.js') assert.equal(read('tab', f), read('site', f), f);
+  const was = await config('site'), is = await config('tab'); assert.equal(was.mode, 'static'); assert.deepEqual(is, { ...was, mode: 'chain', world: { data: './world/world.json', module: './world/tab/world.js' } });
+  const data = JSON.parse(read('tab', 'world/world.json')); assert.deepEqual(data.texts, { ...ALL_TEXTS }); assert.deepEqual(data.num, NUM); assert.deepEqual(data.lands, {}); assert.equal(data.charter, fs.readFileSync(path.join(ROOT, 'blockchain/CHARTER.md'), 'utf8'));
+  // nothing of the tests: no neighbours, no question they answer
+  for (const f of tab) assert.ok(!/neighbours/.test(f) && (!f.endsWith('.js') || f.startsWith('vendor/') || !/class Beside|k: 'beside'/.test(read('tab', f))), f);
+});
+
+test('a build for tests says so, holds the neighbours and gives lands soon; one with goods gives goods', async () => {
+  const made = run('blockchain/tab/build.mjs', '--out', path.join(tmp, 'rich'), '--test', '--rich'); assert.equal(made.status, 0, made.stderr); assert.match(read('rich', 'site-config.js'), /A BUILD FOR TESTS/);
+  assert.equal((await config('rich')).world.module, './world/tab/neighbours.js'); assert.ok(files(path.join(tmp, 'rich')).includes('world/tab/neighbours.js')); const { lands, num } = JSON.parse(read('rich', 'world/world.json')); assert.equal(lands.claim.every, 1); assert.equal(lands.claim.stock.wood, 900); assert.equal(num.store.base, 3000);
+  const inside = run('blockchain/tab/build.mjs', '--out', 'blockchain/no-such-folder'); assert.notEqual(inside.status, 0); assert.match(inside.stderr, /emptied first/, 'a folder of the repository is never emptied');
+  assert.notEqual(run('blockchain/tab/build.mjs', '--out', path.join(tmp, 'x'), '--rich').status, 0, 'goods for the players of a real World'); assert.equal(fs.existsSync(path.join(tmp, 'x')), false); assert.notEqual(run('blockchain/tab/build.mjs').status, 0);
+});
+
+test('the World opens and gives a land from the files of the build alone', async () => {
+  const { openWorld } = await import(pathToFileURL(path.join(tmp, 'tab/world/tab/world.js')).href), B = new Browser({ data: JSON.parse(read('tab', 'world/world.json')) }); B.opener = openWorld; await B.open(); await B.settle('Ada');
+  assert.equal(B.world.stats().wrong, null); assert.ok((await B.tool('get_land')).ok); B.close();
+});

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-site-'));
@@ -55,6 +55,18 @@ test('build-site: client at the root, sim/, vendor files, a strict CSP; same inp
   const a = files(out), b = files(again);
   assert.deepEqual(a, b);
   for (const f of a) assert.ok(fs.readFileSync(path.join(out, f)).equals(fs.readFileSync(path.join(again, f))), `${f} is byte-identical`);
+});
+
+test('the published site holds nothing of the World that one tab keeps alone, and its mode is static', async () => {
+  if (!fs.existsSync(path.join(out, 'index.html'))) build(out);
+  const { SITE } = await import(pathToFileURL(path.join(out, 'site-config.js')).href);
+  assert.equal(SITE.mode, 'static');
+  assert.equal(SITE.world, undefined, 'no module to load a World from');
+  const all = files(out);
+  assert.deepEqual(all.filter((f) => /^world\/|\.era$|world\.json$|neighbours/.test(f)), []);
+  for (const f of all.filter((name) => /\.(js|json|html)$/.test(name) && !name.startsWith('vendor/'))) {
+    assert.ok(!/blockchain|\/world\/tab\//i.test(fs.readFileSync(path.join(out, f), 'utf8')), `${f} speaks of the chain`);
+  }
 });
 
 test('serve-site: loopback only by default, _headers applied, bad requests do not crash it', async () => {

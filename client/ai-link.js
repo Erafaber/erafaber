@@ -93,8 +93,11 @@ export class AiLink {
    * onChange(): the state changed (draw view()). makeSocket(url): a WebSocket (tests pass one).
    * ports(): the ports to scan. random: for the code (tests). codeTtlMs: a code's life (tests).
    * lastPort: {get() → port | null, set(port)}, the port that last paired (default: this browser's).
+   * hostTimeoutMs: how long a call may wait for the game's answer (a World whose blocks answer takes longer over a large
+   * call; the helper itself waits 60 s, so never as long as that).
    */
-  constructor({ send, unavailable = null, onChange = () => {}, makeSocket = (url) => new WebSocket(url), ports = null, random, now = () => Date.now(), codeTtlMs = CODE_TTL_MS, lastPort = lastPortStore }) {
+  constructor({ send, unavailable = null, onChange = () => {}, makeSocket = (url) => new WebSocket(url), ports = null, random, now = () => Date.now(), codeTtlMs = CODE_TTL_MS, lastPort = lastPortStore, hostTimeoutMs = HOST_TIMEOUT_MS }) {
+    this.hostTimeoutMs = hostTimeoutMs;
     this.send = send;
     this.unavailable = typeof unavailable === 'function' ? unavailable : () => null;
     this.onChange = onChange;
@@ -581,8 +584,8 @@ export class AiLink {
     const timer = setTimeout(() => {
       if (!this.pending.delete(hostId)) return;
       this._answered(shown);
-      this._reply(s, msg.id, { ok: false, error: `The game tab did not answer within ${HOST_TIMEOUT_MS / 1000} s. If the call changes your land it may still be applied: check (get_land) before sending it again.` });
-    }, HOST_TIMEOUT_MS);
+      this._reply(s, msg.id, { ok: false, error: `The game tab did not answer within ${this.hostTimeoutMs / 1000} s. If the call changes your land it may still be applied: check (get_land) before sending it again.` });
+    }, this.hostTimeoutMs);
     this.pending.set(hostId, { sock: s, id: msg.id, timer, shown });
     if (!this.send(call)) {
       clearTimeout(timer);

@@ -40,7 +40,9 @@ calls, and never `cat` several files whose sum is over it: what is cut costs a s
   you need (all viewports and states in one run); do not rebuild or rerun it for each viewport.
   Write the script with the `data-testid`s of `scripts/verify/README.md` and the scenarios'
   helpers (`scripts/verify/lib/`); let each phase save its screenshot and catch its own error, so
-  one run tells you every broken phase, and if one fails rerun that phase alone.
+  one run tells you every broken phase, and if one fails rerun that phase alone. A play that repeats a
+  step over many rounds (kills, reloads) takes the rounds as an argument: while fixing, only the round
+  that failed and one other; all of them once, after the last fix, since every edit voids a full run.
 - Measurements (benchmarks, price or speed runs such as `blockchain/test/engines.mjs`): while
   tuning, measure in one engine on the cases you changed (`--engines node`, `--no-price` or
   without `--speed` when that is not what you changed; the price test is most of a Node-only

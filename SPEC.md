@@ -329,7 +329,8 @@ from an old save once; see `sim/auth.js`) then any of
 `{t:'tool', id, name, args}` (one MCP tool for this player, `sim/tools.js`) → `{t:'toolResult', id, ok, result | error}`.
 A failed command answers `{t:'error', message}` (English).
 
-Server → client: `{t:'welcome', you:{id, plotId, aiSecret}, rules: RULES, world: staticState(), land, offers}`,
+Server → client: `{t:'welcome', you:{id, plotId, aiSecret, watching?}, rules: RULES, world: staticState(), land, offers}`
+(`watching: true` while the player holds no land yet and only looks: `plotId` and `land` are null, and a new `welcome` comes with the land),
 `{t:'state', ...}` at `TICK_HZ` (a delta, see `sim/state-delta.js`: `units` new or changed in full, `moves` `[id,x,z,angle,hp,state,needs?]`, `gone`, `shots`, `loot`; `full:true` replaces the set), `{t:'plot', plot}`, `{t:'nodes', nodes}`,
 `{t:'land', land}` (owner only), `{t:'market', offers}`, `{t:'event', ...evt}`,
 `{t:'error', message}`.

@@ -457,6 +457,9 @@ found while verifying go here too (see CONTRIBUTING.md).
   machine first; if it persists, widen the timing of those checks without weakening what they assert.
   It also failed whenever another heavy scenario ran beside site while every page drew its scene at every
   frame; with the scene drawn every 5 s it passes beside three (NOTES.md "The scene drawn every 5 s").
+  On 2026-12-28 a `page.reload` did not reach `load` within 8 s in `site` (beside `one-world`, `ai-world` and `relay`) and
+  within 10 s in `ai-world` (beside `one-world`, `relay` and `chain-tab`) of one full run with four jobs; alone both pass
+  (126 of 126, 188 of 188). To be steady before the maintainer publishes: the full `npm run verify` must pass then.
 
 
 - **Cloud relay: one address can hold most of the shared unread budget** (`cloud/worker.js` `out`).
@@ -1358,8 +1361,6 @@ What delivery chain-links mended holds on chain version 6; a version is never ed
 ## From the verifiers of chain-page (2026-12-27)
 
 - **The bench beside the game differs in 2 of 310 random Worlds with other seeds than its tests** (`blockchain/test/lands-beside.js` `compared`): 910704, a unit rests at its goal on the chain and some 0.3 short of it in the game, and the World is not counted as parted (cause not traced); 910905, `get_land` gives x 15 against 14.9, a tenth rounded on either side. Fix: trace the first, and count it as parting or put it on the list; allow 0.1 in answers when the unrounded places agree.
-- **Who holds no land is told "This key has no land in this world."** (`blockchain/game/orders.js` `ready`): "key" is no word for a player, and it does not say what to do. Fix: "You hold no land in the World yet: claim one first (the player does it on the page).", with the assertion in `lands-page-seat.test.js` and what compares the game's own words.
-- **`get_rules`, `get_world` and `market_list` are refused to who holds no land** (`blockchain/game/tools.js` `callTool`), though he may watch. Fix: answer them, `get_world` with `you.plotId` null; or a line in `differences.js` that says why not.
 - **While an order is out and its call not answered yet, up to 20 s, a refusal may name goods or a node that `get_land` does not show so** (`blockchain/game/seat.js` `#now`). Fix: the refusal says that an earlier order still on its way would use them; and an order is forgotten once a block holds a later one of the same seat, since its number is then used.
 - **Many `save_blueprint` at once are all signed for one block** (`blockchain/game/seat.js` `next`): only the land's program has its fuel counted, so 20 of a land of 150 parts ask 1.4 million of `chain.plans`, and the land's next turn or two wait behind them. Fix: the fuel used by program, 500,000 for another than the land's, and a case of 20 at once.
 - **An order that the new branch holds too is answered as left behind** (`blockchain/game/seat.js` `heard`): "It may still be applied" though the block that has it was told; for an offer its id is never said (9 of 12 cases). Fix: go through the branch's blocks first, with the orders already heard kept as long as a call waits, and answer as left only what none of them holds.
@@ -1422,3 +1423,13 @@ What delivery chain-links mended holds on chain version 6; a version is never ed
 - **An order told lost that enters from another computer's copy after the page was closed is not told** (`keeper.js` `#gone` is in memory only). Fix: keep those told lost in the storage beside `own/`.
 - **After opening again, going back does not take off the seats the blocks left behind had given** (`blockchain/src/past.js` `#untrail`: `seats: null`; `node.js` `goTo`): the count of participation of that node differs from another's; the chain's state does not. Fix: keep the seats in the trail, or count again from the blocks left.
 - **Of the player's own orders in a chain left behind only the last 512 are sent again or told lost one by one** (`keeper.js` `#keepOwn`, `LIVE.own`); older ones are covered by the words "What only your computer had seen is gone" alone. Fix: one event with their number.
+
+## From the verifiers of chain-tab (2026-12-28)
+
+- **For some 3 s after the land appears the page says "Welcome! This is your land..." and every order is refused** (`client/main.js`, the welcome toast; "Your land is being prepared: it begins within a few seconds"): the order is dropped and must be given again. Fix: keep the player watching (`tab-watching`) until the land has begun, or a line on the page until then and the toast only when it begins.
+- **A build with `--rich` has room for 3,000 in its programs, and the page and the tools count 190** (`blockchain/tab/build.mjs` `num.store.base`; `game/page.js` `cap`, `game/orders.js` `roomOf` use `RULES.STORAGE.BASE`): the stockpile shows 1886/190 and crafting is refused until eight crates stand. Tests only. Fix: read the store's base and a crate's room from the World's own numbers (`game/num`).
+- **The ghost of a station is green over a clay pit, reeds or a sand patch, and the World refuses it** (`client/main.js` `placementCheck`; the same in today's game): it skips nodes whose radius is 0, while the rules keep a footprint for them. Fix: the footprint of `sim/world.js` `nodeFootR` in place of `NODES[type].radius`.
+- **When the World's module fails to load, "Enter the World" is dead until a reload** (`client/main.js` `startTab` returns early when `local` exists): the raw error is shown, then "Opening the World…" for ever. Fix: on an error at the start end the worker and set `local` back to null, or say in plain words to reload the page.
+- **Some texts of the World that nobody else is in still speak of trade** (`client/index.html`, the ideas of "Connect my AI": a blueprint "to sell", "Offer 20 planks on the market"; `client/hud.js`, blueprints "can be sold here"): an offer that nobody can accept holds the goods until it is cancelled. Fix: other texts in `Hud.playAlone`, and a line in the market that nobody else is here.
+- **Every land's settlers have the same names** (`blockchain/game/notices.js` `unitName`, the number within the land alone): the player's and a neighbour's are both Rita, Seth and Tess. Fix: mix the land's number into the index.
+- **Craft, recruit and arm give no sign for 1.5 to 2 s that the order was sent** (`client/main.js`, mode 'chain'): who clicks again orders twice. Fix: a short "order sent", or the button held until the answer.

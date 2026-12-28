@@ -8,6 +8,8 @@
 //   seat.signed(key, hash)                   the order was signed and sent: under this hash (chain.js orderHash) a block brings its answer
 //   seat.heard(what, now)                    what node.listen told -> {states, messages (page.js block), answers}
 //   seat.dropped(hash, now), seat.late(now)  an order that no node will take any more; the time that goes by without a block -> answers
+//   seat.kept()                              what of the calls under way must outlive the page, as data: to be stored after next() and before its orders are signed. One order stands or does not; a call of several could be cut in between
+//   seat.again(kept, now)                    such calls go on after the page was opened anew, once no order signed before waits any more -> answers, now and later, with ids 'again 0', 'again 1', ...; a result is {text}
 //   seat.page                                the Page: its memory, its world
 //
 // EVERY CALL IS ANSWERED ONCE, by one of these. An order that was signed can be taken until its number in the row is used, so after GAME.wait seconds the answer says that it may still be applied.
@@ -15,7 +17,7 @@ import { CLAIMS, PLANS, WORLD, Asking } from './lands.js';
 import { fateOf } from '../src/messages.js';
 import { GAME } from './game-rules.js';
 import { Page } from './page.js';
-import { Refused, command } from './orders.js';
+import { Refused, again, command } from './orders.js';
 import { callTool } from './tools.js';
 import { wordsOf } from './words.js';
 
@@ -24,6 +26,8 @@ const FUEL = 118000;
 /** Turns under way at once: one a block, and one more while a block did not hold the last. A land whose owner missed so many blocks is silent. Calls that may wait. */
 const TURNS = 2, SILENT = 3, CALLS = 200, FORGET = 120;
 const LOOK = 'Look at get_land before you ask for it again.', LEFT = `The World went on from an older block, and what was done of this since then is undone. It may still be applied. ${LOOK}`, COPIED = `The World was taken over from a copy, which does not say what became of this order: it may have been applied. ${LOOK}`;
+/** What a call that went on after the page was opened anew came to, in words. */
+const DONE = { info: () => 'your land has the names and the stockpile you gave it', place: (r) => `${r.placed} parts were placed`, remove: (r) => `${r.removed} parts were removed` };
 
 export class Seat {
   #calls = []; #sent = new Map(); #keys = 0; #height = 0; #turned = 0; #used = 0; #count = 0; #asking;
@@ -42,6 +46,14 @@ export class Seat {
       const r = 'tool' in what ? callTool(this.#now(), what.tool, what.args) : command(this.#now(), what); if (!r.job) return [{ id, ok: true, result: r.answer }];
       this.#calls.push({ at: now, blocks: 0, hashes: [], id, job: r.job, last: 0, sent: null, view: r.view || ((v) => v), wait: '' }); return [];
     } catch (e) { return [{ id, ok: false, error: this.#said(e) }]; }
+  }
+  kept() { return this.#calls.filter((x) => x.sent !== null || x.blocks > 0).flatMap((x) => { const k = x.job.keep?.() ?? null; return k === null ? [] : [{ ...k, plot: this.page.plot, sent: x.sent !== null }]; }); }
+  again(kept, now) {
+    const c = this.#now(), taken = new Set();
+    return kept.flatMap((k, i) => {
+      const call = { at: now, blocks: 1, hashes: [], id: 'again ' + i, job: null, last: this.#height, sent: null, view: (r) => ({ text: DONE[k.do](r) }), wait: '' };
+      try { if (c.p === null || c.p !== k.plot) throw new Refused('The land it was for is not yours any more.'); const { answer, job } = again(c, k, taken); if (answer !== undefined) return [this.#answer(call, answer)]; call.job = job; this.#calls.push(call); return []; } catch (e) { return [this.#refuse(call, this.#said(e))]; }
+    });
   }
   #answer(call, result) { this.#calls = this.#calls.filter((x) => x !== call); return { id: call.id, ok: true, result: call.view(result) }; }
   #refuse(call, text) { this.#calls = this.#calls.filter((x) => x !== call); return { id: call.id, ok: false, error: text }; }

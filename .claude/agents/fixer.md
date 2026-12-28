@@ -36,7 +36,8 @@ You get a list of problems with severities and evidence. You may edit any projec
      at the same time. A recorded head (`blockchain/test/*-record.mjs`) that a fix moves is a fault
      unless its script's header allows recording it again; then do the comparison it asks for and record once, after the last fix. A full measurement
      that reaches that limit is a result to report, not to rerun;
-   - a random search of your own (states that pass a bound, a constant to choose): widen its generator
+   - a random search of your own (states that pass a bound, a constant to choose), or a browser play of
+     many rounds (kills, reloads; its rounds are its seeds): widen its generator
      first, keep the seed and case of every state that fails or comes nearest the bound, and after each
      edit, or for each candidate value, replay only those with a small fixed sample, the candidates in one
      call. The wide search runs again once, on the text you chose, and again only after you fixed a new

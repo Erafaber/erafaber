@@ -34,7 +34,9 @@ You are a verifier. Do NOT edit project files; only report.
    (look once with `ss -ltn`), try again once at the end of play; if it is still busy, say the
    pairing is not checked by you (the `ai-world` scenario covers it).
 3. Confirm what existed before still works (the Node development host: join, gather, the
-   Connect my AI commands), or for a chain-only delivery the chain's earlier behaviour.
+   Connect my AI commands), or for a chain-only delivery the chain's earlier behaviour. One pass in
+   one engine, without a build of the previous commit beside it unless you saw a difference to
+   explain: the gate before the commit plays the published site in both engines (scenario `site`).
 
 Other agents' servers and browsers share this machine: before you report the world running
 slow or fast, measure game time against wall time twice.

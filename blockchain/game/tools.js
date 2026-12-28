@@ -43,7 +43,7 @@ const plotAt = (x, z) => { const step = L + GAME.wild, i = Math.floor((x - GAME.
 
 /** Everything in World coordinates: the lands, whom to beware of, nodes, offers. */
 function getWorld(c) {
-  const { V } = c, all = Array.from({ length: GAME.grid ** 2 }, (_, p) => V.plot(p)), o = V.origin(c.p), { far, most, near } = GAME.defence;
+  const { V } = c, all = Array.from({ length: GAME.grid ** 2 }, (_, p) => V.plot(p)), o = c.p === null ? null : V.origin(c.p), { far, most, near } = GAME.defence;
   const lands = all.map((p) => {
     const at = V.origin(p.id), e = { id: p.id, owner: playerText(p.ownerName, T.player), name: playerText(p.name, T.land), era: p.era, truce: p.truce, origin: at, parts: p.parts.length, stations: p.stations.length }; if (!p.ownerId || p.id === c.p) return e;
     const x = at.x + p.stockpile.x, z = at.z + p.stockpile.z, round = [];
@@ -51,7 +51,7 @@ function getWorld(c) {
     for (const s of p.stations) { const d = apart(at.x + s.x - x, at.z + s.z - z); if (d <= far + 2) round.push({ d, v: { kind: 'station', id: s.id, plot_id: p.id, type: s.type, x: r1(at.x + s.x), z: r1(at.z + s.z), hp: Math.ceil(s.hp) } }); }
     round.sort((a, b) => a.d - b.d); return { ...e, stockpile_world: { x: r1(x), z: r1(z) }, defences: round.slice(0, most).map((n) => n.v), ...(round.length > most ? { defences_truncated: round.length - most } : {}) };
   });
-  const beside = (v, from) => v >= from - near && v <= from + L + near, units = [...V.owners.keys()].filter((p) => p !== c.p).flatMap((p) => V.units(p)).filter((u) => beside(u.x, o.x) && beside(u.z, o.z));
+  const beside = (v, from) => v >= from - near && v <= from + L + near, units = o === null ? [] : [...V.owners.keys()].filter((p) => p !== c.p).flatMap((p) => V.units(p)).filter((u) => beside(u.x, o.x) && beside(u.z, o.z));
   return {
     you: { plotId: c.p }, lands,
     foreign_units_near_you: units.map((u) => ({ kind: 'unit', id: u.id, unit_kind: u.kind, plot_id: u.plotId, owner: playerText(all[u.plotId].ownerName, T.player), x: r1(u.x), z: r1(u.z), hp: u.hp, maxHp: u.maxHp, weapon: u.weapon, state: u.state, on_your_land: plotAt(u.x, u.z) === c.p })),
@@ -95,12 +95,13 @@ function getLand(c, { include_parts } = {}) {
 
 const order = (o) => (o.type === 'gather' ? { type: o.type, nodeId: o.node_id } : o.type === 'raid' ? { type: o.type, plotId: o.plot_id } : o.type === 'attack' ? { type: o.type, target: { kind: o.target.kind, id: o.target.id, ...(o.target.plot_id !== undefined ? { plotId: o.target.plot_id } : {}) } } : o);
 const same = (v) => v, has = (v) => v !== undefined && v !== null;
-/** The five that read, which a land that has not begun may call too. */
+/** The five that read, which a land that has not begun may call too; and the three of them that say nothing of the caller's land, which who holds none may. */
 const READS = {
   get_land: getLand, get_rules: () => ({ rules: RULES, notes: NOTES }), get_world: getWorld, market_list: (c) => ({ offers: c.V.offers().map(offerView) }),
   // (as the game lists them, which names who holds them too)
   list_blueprints: (c) => c.V.land(c.p, c.stats).blueprints.map(({ id, name, author, partCount, cost }) => paperView({ id, name, author, ownerId: c.who, partCount, cost })),
 };
+const ANYBODY = ['get_rules', 'get_world', 'market_list'];
 /** The others: (c, args) -> [what of orders.js, its arguments, what makes the answer]. */
 const DOES = {
   place_parts: ({ parts, dry_run }) => ['placeParts', [{ parts: Array.isArray(parts) ? parts.map((p) => Object.fromEntries(Object.entries(p ?? {}).filter(([, v]) => v !== undefined))) : parts, dryRun: !!dry_run }]],
@@ -115,6 +116,6 @@ const DOES = {
 export function callTool(c, name, args) {
   if (typeof name !== 'string' || !(Object.hasOwn(READS, name) || Object.hasOwn(DOES, name))) no(`Unknown tool ${JSON.stringify(typeof name === 'string' ? name.slice(0, 40) : name)}`);
   if (args === undefined || args === null) args = {}; if (!isObj(args)) no('Tool arguments must be an object');
-  if (Object.hasOwn(READS, name)) { if (c.p === null) ready(c); return { answer: READS[name](c, args) }; }
+  if (Object.hasOwn(READS, name)) { if (c.p === null && !ANYBODY.includes(name)) ready(c); return { answer: READS[name](c, args) }; }
   ready(c); const [what, of, view = same] = DOES[name](args), r = act(c, what, of); return r.job ? { job: r.job, view } : { answer: view(r.answer) };
 }

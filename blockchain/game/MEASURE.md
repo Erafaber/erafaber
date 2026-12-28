@@ -23,6 +23,23 @@ a unit of fuel. The numbers are of 2026-12-22, on today's programs (the game's s
   **With the market** (row 11b, 2026-12-25): a land that has nothing there pays under 1 % more; the dearest request costs its land 73,897 fuel and the keeper 8,978 to 21,027 of the 24,000 a message has.
 - **Not measured yet:** Firefox (no node of the World on the chain).
 
+## The World in a tab (delivery chain-tab, 2026-12-28)
+
+Row 12c4 (`blockchain/CONTRACT.md`). Chromium 159 without a window on the same computer (AMD Ryzen 9 5900X, WSL2), a World of one land, the worker of the page; the 3D scene drawn by the processor, but only every 5 s. Wall clock, one run of each line.
+
+| | measured | bound |
+| - | - | - |
+| From the click to watching, and to the land (the first time, two Worlds) | 5.7 s, 7.7 s | 20 s |
+| From opening the page to playing, a World of 600 blocks (five times) | 1.9 to 2.3 s, of which the World 0.44 to 0.49 s | 5 s |
+| The same before the worker began ahead of the scene | 4.4 to 5.1 s | 5 s |
+| From a move ordered to the unit that moves (six orders) | 1.3 to 1.5 s | none |
+| A unit's walk of 9 m, frame by frame, six times: longest stop, longest step back | none, 1 mm (1 cm once, just after the land came) | no jump back |
+| The worker's time a block, 62 blocks from block 598: median, 95 of 100, most | 14.0, 17.7, 47.1 ms | |
+| `place_parts` of 4 parts and of 200, by the helper | 0.9 to 1.0 s, 6.3 to 7.0 s | 45 s |
+| Saved after 660 blocks | 4.2 MB | |
+
+In simulated time (`test/tab-world.test.js`): 200 parts in 5 s, a blueprint of 600 in 28 s; a call with no end is answered after 45 s. With the scene drawn at every frame by the processor, 4 frames a second, everything on the page comes up to 2 s later; a graphics card was not measured.
+
 ## The page and the player's AI (delivery chain-page, 2026-12-27)
 
 Row 12c3 (`blockchain/CONTRACT.md`). 24 lands that all take a turn in every block, 60 blocks, one thread of Node 26 on the same computer (`node blockchain/test/lands-page-measure.mjs`; wall clock, one run). The bound: reading the 24 lands after a block and making all messages of one player takes no more than a third of the block's own check, 31 to 34 ms in the median, so 10 ms.

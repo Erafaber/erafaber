@@ -12,7 +12,7 @@ export const DRAW_EVERY_MS = 5000;
 const REDRAW_MS = 3000;   // a screenshot waits this long at most for its fresh picture
 
 /** Runs in every page before its own scripts. window.__drawScene(): draws the next frame, resolves once it is drawn. */
-function calm(everyMs) {
+export function calm(everyMs) {
   let drawn = -Infinity, skip = false, waiting = [];
   for (const C of [window.WebGL2RenderingContext, window.WebGLRenderingContext]) {
     if (!C) continue;

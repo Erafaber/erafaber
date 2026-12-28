@@ -158,7 +158,7 @@ Units gather from another land's nodes and on the ground of nobody too (row 9e):
 A World makes itself from its genesis, with nobody's order (row 12c1): `chain.terrain` holds the World's seed and numbers and answers with its ground, and the rules that keep it write it down in the first five blocks (the same file, "A World makes itself"; `game/world-genesis.js`).
 **Chain version 9** (row 12c2) is version 8 whose blocks are written by the lands, by turns: a lot among the lands awake gives each 60 blocks, a silent writer is replaced after 3 s, every land marks every 30th block, and of two branches the one more lands stand behind wins. The place that joins the players (the shelf, `src/shelf.js`; the relay from row 12c5) keeps the last copy of the World, signed by them: nobody writes more than 120 blocks above it, and whoever comes back or was cut off goes on from it, so two Worlds never live side by side. A node goes back up to 1,200 blocks for it, keeps the last 3,600 in its storage and no more than a stated amount in memory (`src/keepers.js`, `branches.js`, `past.js`), and `src/keeper.js` makes it live: given a clock, timers, a link, a shelf and a land's key it writes, takes over, asks for what it missed, keeps the last copy and tells the player what happened (`CONTRACT.md`, "Row 12c2").
 The World in the shapes the page and the AI know (row 12c3): modules that make today's messages of the chain's state, today's commands and 23 tools into orders and back, and say what a land's key signs for each block (`game/README.md`, "The page and the player's AI"); a node tells whoever listens what each order it ran answered (`node.listen`).
-The game does not use any of it yet (rows 12c4 to 12c6).
+One browser plays the page of the game on such a World that it keeps alone (row 12c4): "The World in a tab", below. The published game does not use any of it yet (rows 12c5 and 12c6).
 
 ## The box (`src/`)
 
@@ -476,6 +476,34 @@ out of fuel in the middle, its own fuel as a bound, a window's memory charged on
 texts, no path in versions 1 and 2, a chain of version 2 refusing it and one of version 3 running it on three nodes; the
 price test has its adversarial grids (`price-cases.js` WORST_V3: the goal walled off on the largest window, a maze, a
 key a cell, whole rows a key, the smallest call), run in the three engines by `test/engines.mjs`.
+
+## The World in a tab
+
+The page of the game on a World of the chain that one browser keeps alone (`tab/`, `client/tab-host.js`; row 12c4 of `CONTRACT.md`). It is a build of its own: the published site (`npm run build:site`) holds nothing of it.
+
+1. `node blockchain/tab/build.mjs --out /tmp/world-in-a-tab --serve` (another port: `--port N`; without `--serve` it only builds).
+2. Open `http://127.0.0.1:4174` in Chrome, Edge, Brave or Opera on a computer, write a name and enter: the land is there within some eight seconds.
+3. Link an AI as in the game: "Connect my AI" shows the commands. The World is saved in that browser; close the tab and it stands still, open it and it goes on.
+
+**The modules.** `tab/world.js` `openWorld(options)` opens the World of a key, or makes it: node, driver, shelf, seat, the claim by the name of the join, the page's messages, the answers. It is handed `sign`, clock, stopwatch, timers, storage `{get, put, delete, list}` and `post`, and imports nothing of the game, so `test/tab*.test.js` run it whole in simulated time (`test/tab-lib.js` `Browser`). `tab/player.js` is one player on one node, `tab/store.js` the names in the storage, `tab/clock.js` the World's seconds, `tab/playback.js` what the page sees within the second of a block.
+In the storage: `world/<key>` says which World of that key is open (`n`) and which were put aside (`aside`, with why); `of/<key>/<n>/...` holds its genesis, the node's storage, the shelf, what the page counted and the calls of several blocks that are under way (`calls`): these go on when the World is opened again.
+
+**For scenarios: `--test`.** A build with `--test` opens a land at every block and can put neighbours beside the player (`tab/neighbours.js`); with `--rich` too each land begins with goods for a town (900 wood, 300 stone, 200 plank...) and room for 3,000 in its programs (the page and the tools still count the game's 190 until crates stand). Neither is ever for a player: `site-config.js` of such a build says so. No other build holds the module, and there the questions below get no answer.
+A neighbour is a whole player: its own key (the same after a reload), node, driver and seat, in the same worker. Ask from the page, in `page.evaluate`:
+
+```js
+const beside = (what) => window.__game.local._request('beside', { what });
+await beside({ do: 'make', name: 'Bea' });   // -> {i: 0, name, pub}; five at most
+await beside({ do: 'list' });                // -> [{i, name, pub, plot, begun, phase, height, hash, away, wrong}]
+await beside({ do: 'call', i: 0, what: { tool: 'get_land', args: {} } });            // -> {ok: true, result} or {ok: false, error}
+await beside({ do: 'call', i: 0, what: { t: 'order', unitIds: [...], order: {...} } });   // a command of SPEC.md
+await beside({ do: 'away', i: 0, on: true });   // its computer closed; on: false opens it again
+await window.__game.local.stats();              // the World's own figures
+```
+
+- **When it plays.** It takes the World from the shelf, whose first copy is of block 60: made earlier, it holds a land that has begun some 80 s after the player's click; made later, some 25 s after it was asked for. Wait until `list` says `begun: true`; its land is `plot` there, and `get_land` answers as it does to its AI.
+- **`stats()`**: `height` and `hash` of the last block (the same in `list` once a neighbour has it: compare at one height), `genesis`, `plot`, `phase` ('live' when it writes blocks), `holders`, `copy` (height of the last copy on the shelf), `block` `{blocks, median, most, p95}` ms of the worker a block, `page` the same for the page's messages, `openedMs`, `wrong` (null, or why the World stopped).
+- **After a reload** the neighbours come back by themselves and the World goes on in about two seconds.
 
 ## What is open
 

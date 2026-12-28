@@ -13,6 +13,9 @@
 //   job.partly()       what stands of it already, in words, '' when nothing
 //   job.stands(c)      the same after a branch or a copy, from the state and not from what was counted: {text, same: is all that was done still so?}
 //   (c in took: before, the orders of this seat that the same block took before it)
+//   job.keep()         of a job of several orders alone: what of it must outlive the page, as data, once the order that step gave is about to be signed; null when that order is all there is
+//   again(c, kept, taken) -> {job, answer?}    the same job from that data, on a state in which no order of the time before waits any more: whether the last order stood is read from the state. taken: a Set for all the jobs
+//                      of one time, of the parts that were found to be one's; throws a Refused. kept.sent (seat.js): had it an order signed? Without one nothing is in doubt
 import { CLAIMS, PLANS, heldFirst, landOrder, turnedParts } from './lands.js';
 import { GAME, MARKET, RULES } from './game-rules.js';
 import { bagOf, toolTier } from './page.js';
@@ -36,6 +39,8 @@ const goodsOf = (c) => bagOf(c.A.own(c.p, 'stock').goods);
 /** What the storage holds with the goods in open offers. */
 const total = (goods) => Object.values(goods).reduce((n, v) => n + v, 0), roomOf = (c) => { const { cap, escrow } = c.V.land(c.p, {}), held = total(escrow); return { cap, escrow: held, used: total(goodsOf(c)) + held }; };
 const land = (c) => c.A.name(c.p);
+/** The number of the last thing the land made: a part placed from now on has a higher one in its id. */
+const madeOf = (c) => (c.V.reader.own(c.p, 'made') || { i: 0 }).i, numberOf = (id) => Number(id.split('.')[1]);
 
 /** An order asked first, on the state of the head with the orders before it in this block. */
 function asked(c, order, more = {}) {
@@ -94,16 +99,30 @@ const lookOf = (p) => J([p.shape, p.material, ...[p.x, p.y, p.z, p.sx, p.sy, p.s
 const priceOf = (p) => ({ [p.material]: Math.max(1, Math.ceil(p.sx * p.sy * p.sz * SHAPES[p.shape].fill * PART.UNITS_PER_M3)) * (p.gate ? PART.GATE_HP_MULT : 1) });
 const tooDear = (missing, cost) => no(`Not enough materials: missing ${bagText(missing)} (total cost ${bagText(cost)}). Gather or craft the missing materials, or make the design thinner`);
 class Place {
-  constructor(parts, index) { this.parts = parts; this.index = index; this.pieces = null; this.ids = []; this.cost = {}; this.placed = 0; this.held = 0; this.had = new Set(); }
+  constructor(parts, index) { this.parts = parts; this.index = index; this.pieces = null; this.ids = []; this.cost = {}; this.placed = 0; this.held = 0; this.had = new Set(); this.mark = 0; }
   step(c) {
     if (this.pieces === null) { const t = tried(c, this.parts, this.index); if (t.wait) return t; const missing = lacks(goodsOf(c), t.cost); if (some(missing)) tooDear(missing, t.cost); this.pieces = t.pieces; this.had = new Set(c.V.parts(c.p).map((q) => q.id + lookOf(q))); }
-    const [first] = this.pieces, input = landOrder(c.V.reader.num, { type: 'place', parts: first.parts }), r = asked(c, { program: land(c), entry: 'build', input }, { from: first.index });
+    this.mark = madeOf(c); const [first] = this.pieces, input = landOrder(c.V.reader.num, { type: 'place', parts: first.parts }), r = asked(c, { program: land(c), entry: 'build', input }, { from: first.index });
     if (r.refused && !(r.large && first.parts.length > 1)) return this.#stop(r.refused);
     if (r.large && ++this.held > 2) this.#halve(); return r.refused ? { wait: r.refused } : r;
   }
   took(r) {
     const { index } = this.pieces.shift(); this.held = 0; r.ids.forEach((id, j) => { this.ids[index[j]] = id; }); plus(this.cost, r.cost); this.placed += r.placed;
     return this.pieces.length ? null : { answer: { placed: this.placed, cost: this.cost, missing: {}, ids: this.ids } };
+  }
+  keep() {
+    if (this.pieces === null || (this.placed === 0 && this.pieces.length < 2)) return null; const { cost, ids, index, mark, parts, placed } = this;
+    return { cost, cuts: this.pieces.map((x) => x.parts.length), do: 'place', ids, index, mark, on: this.pieces.flatMap((x) => x.parts.map((p) => p.on ?? null)), parts, placed };
+  }
+  /** (pieces are cut from the parts in their order, so those left are the last ones) */
+  static again(c, k, taken) {
+    const job = new Place(k.parts, k.index); let i = k.parts.length - k.on.length, n = 0; job.ids = k.ids.map((id) => id ?? undefined); job.cost = k.cost; job.placed = k.placed;
+    job.pieces = k.cuts.map((cut) => { const from = i; i += cut; return { index: k.index.slice(from, i), parts: k.parts.slice(from, i).map((p) => { const on = k.on[n++]; return on === null ? p : { ...p, on }; }) }; });
+    // an order places all its parts or none: one of them there, made since, says that it stood (if one was signed: else they are of another call, or of the piece before)
+    const all = c.V.parts(c.p), there = new Map(); for (const q of all) if (numberOf(q.id) > k.mark && !taken.has(q.id)) { const look = lookOf(q); there.set(look, [...(there.get(look) || []), q.id]); }
+    const { parts } = job.pieces[0], ids = parts.map((p) => (there.get(lookOf(p)) || []).shift()), stood = k.sent && ids.some(Boolean); let r = null;
+    if (stood) { const cost = {}; for (const p of parts) plus(cost, priceOf(p)); for (const id of ids) taken.add(id); r = job.took({ cost, ids, placed: parts.length }); }
+    const mine = new Set(job.ids); job.had = new Set(all.filter((q) => !mine.has(q.id)).map((q) => q.id + lookOf(q))); return { job, ...r };
   }
   /** The parts of the call that are on the land, by their looks: on another branch the same part may have another id, and its id be another part's. */
   stands(c) {
@@ -148,6 +167,8 @@ class Remove {
     for (const id of falls) if (!this.fell.includes(id)) this.fell.push(id);
     return this.left.length ? null : this.#done();
   }
+  keep() { const { all, down, fell, left, lost, n, piece, refund } = this; return down > 0 || left.length > piece.now.length ? { all, do: 'remove', down, fell, left, lost, n, piece, refund } : null; }
+  static again(c, { do: _, ...k }) { const job = Object.assign(new Remove(k.all), k), { now } = k.piece; return { job, ...(k.left.includes(now[0]) && now.every((id) => c.V.placeOf(c.p, id) < 0) ? job.took() : null) }; }
   #done() { const sel = new Set(this.all), fell = this.fell.filter((id) => !sel.has(id)); return { answer: { removed: this.all.length, collapsed: fell.length, refund: bagOf(this.refund), collapsedIds: fell, ...(some(bagOf(this.lost)) ? { lostNoStorage: bagOf(this.lost) } : {}) } }; }
   failed(r, c) { if (tooLarge(r)) { this.n = Math.ceil(this.piece.now.length / 2); if (this.piece.now.length > 1) return null; } return passing(r) ? null : this.#stop(wordsOf(r, { height: c.height })); }
   #stop(text) { const done = this.partly(); return no(done ? `${done} The rest was refused: ${text}` : text); }
@@ -261,7 +282,7 @@ function orderUnits(c, unitIds, order) {
 const rename = (input) => ({ program: CLAIMS, entry: 'rename', input });
 /** Several orders one after another, one a block, tried together first: steps [{order, says: what stands once it is done, is(c): does it?}]; done(c): the answer. */
 class Chain {
-  constructor(steps, done) { this.all = [...steps]; this.steps = steps; this.done = done; this.did = []; this.whole = steps.length < 2; }
+  constructor(steps, done, args) { this.args = args; this.all = [...steps]; this.steps = steps; this.done = done; this.did = []; this.whole = steps.length < 2; }
   step(c) {
     if (!this.whole) { const B = c.A.over(); for (const s of this.steps) { const r = asked({ ...c, A: B }, s.order); if (r.refused) no(r.refused); if (r.wait) return r; } this.whole = true; }
     const r = asked(c, this.steps[0].order); return r.refused ? this.#stop(r.refused) : r;
@@ -269,11 +290,17 @@ class Chain {
   took(r, c) { this.did.push(this.steps.shift().says); return this.steps.length ? null : { answer: this.done(c) }; }
   failed(r, c) { return passing(r) ? null : this.#stop(wordsOf(r, { height: c.height })); }
   #stop(text) { const done = this.partly(); return no(done ? `${done} The rest was refused: ${text}` : text); }
+  keep() { return this.all.length > 1 ? { args: this.args, do: 'info', says: this.all.map((s) => s.says) } : null; }
+  /** What is so already is no step any more. */
+  static again(c, k) {
+    const r = setLandInfo(c, k.args); if (!r.job) return r; const { job } = r, left = job.all.map((s) => s.says), done = k.says.filter((s) => !left.includes(s)); job.did = [...done]; job.all.unshift(...done.map((says) => ({ is: () => true, says }))); return { job };
+  }
   look() { return null; }
   partly(did = this.did) { return did.length ? `${did.length < this.all.length ? 'Only part' : 'All'} of it was done: ${did.join(' and ')}.` : ''; }
   stands(c) { const did = this.all.filter((s) => s.is(c)).map((s) => s.says); return { same: this.did.every((s) => did.includes(s)), text: this.partly(did) }; }
 }
-function setLandInfo(c, { name, description, color, stockpile } = {}) {
+function setLandInfo(c, args = {}) {
+  const { name, description, color, stockpile } = args;
   const names = {}, steps = [];
   if (given(name)) { names.name = str(name, 40, 'name'); if (!names.name) no('name must not be empty'); } if (given(description)) names.description = str(description, 300, 'description'); if (given(color)) names.color = hex(color, 'color');
   if (given(stockpile)) {
@@ -282,7 +309,7 @@ function setLandInfo(c, { name, description, color, stockpile } = {}) {
   }
   // (names that are as they were need no order, and the land's one change a minute is not spent on them)
   const named = (d) => { const is = d.V.reader.info(d.p); return Object.entries(names).every(([k, v]) => is[k] === v); }; if (!named(c)) steps.push({ is: named, order: rename(names), says: 'the names were changed' });
-  return steps.length ? { job: new Chain(steps, (d) => d.V.plot(c.p)) } : { answer: c.V.plot(c.p) };
+  return steps.length ? { job: new Chain(steps, (d) => d.V.plot(c.p), args) } : { answer: c.V.plot(c.p) };
 }
 /** A player's name as the game cleans it (sim/world.js cleanName). */
 export const cleanName = (name) => (typeof name === 'string' ? name.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, GAME.name).trimEnd() : '');
@@ -363,12 +390,14 @@ const deal = (type) => (c, id) => { const o = offered(c, id); return { job: new 
 /** What a call may do to the World: by name, (c, ...the arguments of the game's own function). */
 export const ACTIONS = { join, placeParts, removeParts, buildStation, removeStation, plant, removeNode, craft, recruit, dismiss, equip, orderUnits, setLandInfo, saveBlueprint, placeBlueprint, createOffer, acceptOffer: deal('accept'), cancelOffer: deal('cancel') };
 export const act = (c, what, args) => ACTIONS[what](c, ...args);
+const AGAIN = { info: Chain, place: Place, remove: Remove };
+export const again = (c, kept, taken) => (own(AGAIN, kept?.do) ? AGAIN[kept.do].again(c, kept, taken) : no('What was kept of it cannot be read. Look at get_land to see what stands.'));
 
 /** Has the caller a land to order? */
 export function ready(c) {
   if (c.p !== null && c.V.reader.begun(c.p)) return;
   if (c.p !== null) no('Your land is being prepared: it begins within a few seconds. Try again then.');
-  const gone = c.V.reader.gaveUp(c.who); no(gone ? `Your land was given up: it had been without you too long. ${gone.clearing ? 'You can claim another one in a minute.' : 'You can claim another one.'}` : 'This key has no land in this world.');
+  const gone = c.V.reader.gaveUp(c.who); no(gone ? `Your land was given up: it had been without you too long. ${gone.clearing ? 'You can claim another one in a minute.' : 'You can claim another one.'}` : 'You hold no land in the World yet: claim one first (the player does it on the page).');
 }
 
 const text = (v, max = 64) => (typeof v === 'string' && v.length <= max ? v : null), need = (v, what) => (v === null || v === undefined ? no(`Invalid field: ${what}.`) : v);

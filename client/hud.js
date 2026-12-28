@@ -38,45 +38,84 @@ export class Hud {
   /**
    * opts.mode: 'server' (join the page's own server: "Enter the world") or 'static' (start or
    * open the world hosted in this browser: "Start a world in this browser").
+   * opts.mode 'chain': enter the World this browser keeps alone; the texts that speak of others are replaced (playAlone).
    * opts.hasLocalWorld: this browser already has a world. opts.keyless: the key was forgotten
    * here, so entering makes a new land unless a key file is imported first.
    */
   showLogin(defaultName, hasLand, onSubmit, opts = {}) {
     const input = $('name-input');
-    const local = opts.mode === 'static';
+    const alone = opts.mode === 'chain';
+    const local = opts.mode === 'static' || alone;
     if (!input.value) input.value = defaultName || '';   // the form is there before the scripts: what was typed stays
     $('join-button').classList.toggle('hidden', local);
     $('start-local').classList.toggle('hidden', !local);
     // opts.world (the static site since delivery one-world): the one World, shared by everyone
     const world = local && !!opts.world;
-    $('start-local').textContent = world ? 'Enter the World' : local && opts.hasLocalWorld ? 'Open my world' : 'Start a world in this browser';
+    $('start-local').textContent = world || alone ? 'Enter the World' : local && opts.hasLocalWorld ? 'Open my world' : 'Start a world in this browser';
     $('local-explain').classList.toggle('hidden', !local);
     $('local-explain').textContent = world
       ? 'There is one World for everyone, kept by the players\' own tabs: this tab joins it through a relay and keeps a copy in this browser. Your land is drawn by lot.'
       : opts.hasLocalWorld
         ? 'Your world is saved in this browser and runs in this tab. Playing with other people arrives soon.'
         : 'The whole world runs in this tab and is saved in this browser. Playing with other people arrives soon.';
+    if (alone) {
+      $('local-explain').textContent = 'This World is yours alone: it runs in this tab and is saved in this browser. Your land is drawn by lot.';
+      $('login-busy').querySelector('b').textContent = 'Your World is open in another tab of this browser.';
+      $('login-busy').querySelector('span').textContent = 'One tab at a time keeps it. Switch to that tab, or close it: this tab goes on with your World as soon as it is closed.';
+    }
     if (world) {
       $('login-busy').querySelector('b').textContent = 'Your land is open in another tab of this browser.';
       $('login-busy').querySelector('span').textContent = 'One tab at a time plays a land in the World. Switch to that tab, or close it: this tab takes over as soon as it is closed.';
     }
     $('login-resume').classList.toggle('notice', !!opts.keyless);
     $('login-resume').textContent = opts.keyless
-      ? 'This browser has no key now. Import your key file to get your land back; entering without it gives you a new land.'
-      : hasLand ? (world ? 'You have been in the World with this browser: enter to pick up where you left off.' : local ? 'Your land is waiting: open the world to pick up where you left off.' : 'You already have a land saved in this browser: join to pick up where you left off.') : '';
+      ? (alone ? 'This browser has no key now. Import your key file to get your World back, which is still saved in this browser; entering without it makes a new World.' : 'This browser has no key now. Import your key file to get your land back; entering without it gives you a new land.')
+      : hasLand ? (alone ? 'Your World is saved in this browser: enter to pick up where you left off.' : world ? 'You have been in the World with this browser: enter to pick up where you left off.' : local ? 'Your land is waiting: open the world to pick up where you left off.' : 'You already have a land saved in this browser: join to pick up where you left off.') : '';
     $('login').classList.remove('hidden');
     setTimeout(() => input.focus(), 50);
     $('login-form').onsubmit = (e) => {
       e.preventDefault();
       const name = input.value.trim().slice(0, 20);
       if (!name) { this.loginError('Enter a name.'); return; }
-      this.loginError(world ? 'Opening the World…' : local ? 'Starting the world…' : 'Connecting…', 'busy');
+      this.loginError(world || alone ? 'Opening the World…' : local ? 'Starting the world…' : 'Connecting…', 'busy');
       if (this.submitted && name === this.submittedName) return;
       this.submitted = true;
       this.submittedName = name;
       onSubmit(name);
     };
   }
+  /**
+   * A World this browser keeps alone (site mode 'chain'): what the page says of others, of relays or of taking the land to
+   * another device is not true here, so it says something else. facts: the lines of the join screen.
+   */
+  playAlone(facts) {
+    this.alone = true;
+    document.body.classList.add('alone');
+    const say = (id, text) => { $(id).textContent = text; };
+    say('login-tagline', 'Command a small land: your settlers gather, your AI builds.');
+    say('login-facts-title', 'This World: what to know');
+    $('login-facts-list').innerHTML = facts.map((f) => `<li>${esc(f)}</li>`).join('');
+    $('login-facts').classList.remove('hidden');
+    say('login-foot-text', 'to play the World of another key saved in this browser');
+    $('help-intro').innerHTML = 'You command a <b>land</b>, not a character. Your settlers gather materials; with them you craft and build. Your AI (through MCP) designs and raises the buildings. An order takes effect a second or two after you give it.';
+    $('account-intro').innerHTML = 'Your World belongs to a secret key kept in this browser, not to a name or an account. Another key has another World, and each stays saved here. The key file gives this World back to you if the key is replaced or forgotten in this browser; <b>it does not carry the World to another computer</b>. A lost key cannot be recovered or reset: keep the file private.';
+    $('key-warning-text').innerHTML = 'There is no account and no password. A secret key in this browser is what makes this World yours. If the key is lost, <b>nobody can give the World back</b>. Save the key file and keep it private.';
+    $('chain-info').title = 'How long the World has run, in seconds of its own time: it moves only while this tab is open.';
+    $('tab-note-close').onclick = () => $('tab-note').classList.add('hidden');
+  }
+  /** This World does not open in this browser: said in the place of the form. */
+  needsBrowser() {
+    for (const id of ['login-form', 'login-facts', 'local-explain', 'login-resume']) $(id).classList.add('hidden');
+    document.querySelector('#login .login-foot').classList.add('hidden');
+    $('login-needs').classList.remove('hidden');
+  }
+  /** The World is still being made: {height, of}. */
+  loginMaking({ height, of }) { this.loginError(`The World is being made: ${Math.min(of, height + 1)} of ${of}…`, 'busy'); }
+  /** What the player must do something about ('' when it is over), and what is said once. */
+  tabWarn(text) { $('tab-warn').textContent = text; $('tab-warn').classList.toggle('hidden', !text); }
+  tabNote(text) { $('tab-note-text').textContent = text; $('tab-note').classList.toggle('hidden', !text); }
+  tabWatching(on) { $('tab-watching').classList.toggle('hidden', !on); }
+
   /** A line under the join form. kind: '' (error), 'busy' (in progress), 'info'. */
   loginError(msg, kind = '') {
     const el = $('login-error');
@@ -388,12 +427,12 @@ export class Hud {
     const opt = (keys, sel, withQty) => `<option value="">— item —</option>` + keys.map((k) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(itemName(k))}${withQty ? ` (${info.stock[k]})` : ''}</option>`).join('');
     const bps = this.land?.blueprints || [];
     return `<div class="sec">Open offers (${others.length})</div>
-      ${others.length ? others.map(offerHtml).join('') : '<div class="muted" style="font-size:12.5px">No offers from other players.</div>'}
+      ${others.length ? others.map(offerHtml).join('') : `<div class="muted" style="font-size:12.5px">${this.alone ? 'No offers.' : 'No offers from other players.'}</div>`}
       <div class="sec" style="margin-top:12px">Your offers (${mine.length})</div>
       ${mine.length ? mine.map(offerHtml).join('') : '<div class="muted" style="font-size:12.5px">You have no open offers.</div>'}
       <div class="sec" style="margin-top:12px">New offer</div>
       <div class="card">
-        <div class="why">Offered items leave your stockpile and are held until someone accepts or you cancel.</div>
+        <div class="why">Offered items leave your stockpile and are held until ${this.alone ? 'the offer is accepted' : 'someone accepts'} or you cancel.</div>
         <div class="row"><span class="lbl">You give</span></div>
         ${f.give.map((r, i) => `<div class="form-row"><select data-f="give" data-i="${i}">${opt(stockKeys, r.item, true)}</select><input type="number" min="1" max="100000" value="${r.n}" data-f="giveN" data-i="${i}"></div>`).join('')}
         <button class="btn btn-small" data-act="addGive">+ item</button>
@@ -401,8 +440,8 @@ export class Hud {
         <div class="row" style="margin-top:8px"><span class="lbl">You ask</span></div>
         ${f.want.map((r, i) => `<div class="form-row"><select data-f="want" data-i="${i}">${opt(allKeys, r.item, false)}</select><input type="number" min="1" max="100000" value="${r.n}" data-f="wantN" data-i="${i}"></div>`).join('')}
         <button class="btn btn-small" data-act="addWant">+ item</button>
-        <div class="row" style="margin-top:8px"><span class="lbl">Only for (optional)</span></div>
-        <input class="text-in" data-f="to" maxlength="20" placeholder="player name" value="${esc(f.to)}">
+        ${this.alone ? '' : `<div class="row" style="margin-top:8px"><span class="lbl">Only for (optional)</span></div>
+        <input class="text-in" data-f="to" maxlength="20" placeholder="player name" value="${esc(f.to)}">`}
         <div class="acts"><button class="btn btn-accent" data-act="offer">Post offer</button></div>
       </div>
       <div class="sec" style="margin-top:12px">Your blueprints (${bps.length})</div>
@@ -649,7 +688,7 @@ export class Hud {
     });
     input.addEventListener('blur', () => this.closeChat());
   }
-  openChat() { this.chatOpen = true; $('chat').classList.add('open'); $('chat-input').focus(); }
+  openChat() { if (this.alone) return; this.chatOpen = true; $('chat').classList.add('open'); $('chat-input').focus(); }
   closeChat() { this.chatOpen = false; $('chat').classList.remove('open'); $('chat-input').blur(); }
 
   // ---------- help ----------
