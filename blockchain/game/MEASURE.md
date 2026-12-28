@@ -23,6 +23,29 @@ a unit of fuel. The numbers are of 2026-12-22, on today's programs (the game's s
   **With the market** (row 11b, 2026-12-25): a land that has nothing there pays under 1 % more; the dearest request costs its land 73,897 fuel and the keeper 8,978 to 21,027 of the 24,000 a message has.
 - **Not measured yet:** Firefox (no node of the World on the chain).
 
+## The page and the player's AI (delivery chain-page, 2026-12-27)
+
+Row 12c3 (`blockchain/CONTRACT.md`). 24 lands that all take a turn in every block, 60 blocks, one thread of Node 26 on the same computer (`node blockchain/test/lands-page-measure.mjs`; wall clock, one run). The bound: reading the 24 lands after a block and making all messages of one player takes no more than a third of the block's own check, 31 to 34 ms in the median, so 10 ms.
+
+| 24 lands | turns of the block, ms, median / worst | all messages of one player | all a seat does: the same messages, and what to sign | thousand characters of messages | who comes: ms, thousand characters |
+|---|---|---|---|---|---|
+| 3 settlers each, at work | 20.36 / 50.53 | 1.92 / 4.66 | 2.03 / 4.56 | 17.7 / 27.9 | 1.65, 142.3 |
+| 12 settlers each, at work | 43.28 / 64.7 | 4.4 / 6.5 | 4.93 / 7.09 | 63.9 / 110.5 | 2.81, 211 |
+| the recorded war `busy` | 23.92 / 55.22 | 1.37 / 2.55 | 1.65 / 3.01 | 24.1 / 47.3 | 1.56, 137 |
+
+| Asking first, and what reads at once | ms, median / worst of 25 |
+|---|---|
+| `get_land` | 0.46 / 5.85 |
+| `get_world` | 0.37 / 2.36 |
+| a dry run of one part | 1.74 / 3.99 |
+| a dry run of 40 parts | 3.83 / 5.57 |
+| a dry run of 150 parts | 12.4 / 14.03 |
+| orders to three units | 0.6 / 2.1 |
+| an offer | 0.58 / 0.93 |
+| a craft | 0.51 / 2 |
+
+The messages are made in the tab's worker and go to its page, not over the net; most of them are the ten `state` of the units that walk. One who comes, or comes back after a break, is sent everything once. `get_land` and `get_world` read what the page keeps already.
+
 ## Who writes the blocks (delivery chain-keepers, 2026-12-27)
 
 Row 12c2 (`blockchain/CONTRACT.md`). A World of `worldGenesis` whose 24 lands all take a turn in every block and gather, real signatures, one thread of Node 26 on an AMD Ryzen 9 5900X (`node --expose-gc blockchain/test/keepers-measure.mjs`, with `--no-live` for all but the last line; times by wall clock, one run):

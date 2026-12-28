@@ -290,6 +290,15 @@ export class LandsReader {
   truce(p, height = this.now) { return this.begun(p) && height - this.own(p, 'pace').awake >= this.read(WORLD + '/war').truce; }
   /** The block whose state this is: the last in which a land had a turn. */
   get now() { return Math.max(0, ...[...this.owners.keys()].map((p) => (this.own(p, 'turn') || { block: 0 }).block)); }
+  /** What raiders took at the stockpile of plot p, as far as it is still written down, the oldest first: [{goods, height, q: the raider's plot, unit}]. */
+  raidsOf(p) {
+    // seized at the stockpile, not picked up from a heap or dug: where the goods were, and no node named
+    // (what raiders had of its offers stands at the market, in the frame of a plot that is none); of one raider in one block, one raid
+    const N = this.read(WORLD + '/trade'), cols = N.grid, pile = this.own(p, 'land').stockpile, x = pile[0] + (p % cols) * N.step, z = pile[1] + (Math.floor(p / cols) - Math.floor(N.plots / cols)) * N.step, raids = [];
+    const took = (q, rows, x0, z0) => { for (const r of rows || []) if (r[5] === undefined && r[3] === x0 && r[4] === z0) { const one = raids.find((e) => e.height === r[0] && e.q === q && e.unit === r[1]); if (one) for (const [k, n] of Object.entries(r[2])) one.goods[k] = (one.goods[k] || 0) + n; else raids.push({ goods: { ...r[2] }, height: r[0], q, unit: r[1] }); } };
+    for (const q of this.owners.keys()) if (q !== p) { took(q, this.own(p, 'owed/' + q), pile[0], pile[1]); took(q, this.read(MARKET + '/owed/' + q), x, z); }
+    return raids.sort((a, b) => a.height - b.height);
+  }
   /** What notices.js reads of a land, as its keys are now, null when it has not begun; height: the block they are of. */
   told(p, height = this.now) {
     if (!this.begun(p)) return null;
@@ -300,12 +309,8 @@ export class LandsReader {
       if (o.type === 'gather') { const n = (this.kept(plot) || {})[o.node]; if (n) nodes[o.node] = { amount: n.amount, kind: n.kind, own: n.own, plot }; }
       return { care: u.care.kind || '', foe: s.foe.until || 0, home: home(s), id: u.id, kind: s.kind, loaded: u.loaded, needs: needs[u.id].needs.map(double), order: { node: o.node, plot, type: o.type }, state: u.state, wait: u.wait };
     });
-    // seized at the stockpile, not picked up from a heap or dug: where the goods were, and no node named
-    // (what raiders had of its offers stands at the market, in the frame of a plot that is none); of one raider in one block, one raid
-    const N = this.read(WORLD + '/trade'), cols = N.grid, pile = land.stockpile, x = pile[0] + (p % cols) * N.step, z = pile[1] + (Math.floor(p / cols) - Math.floor(N.plots / cols)) * N.step, raids = [];
-    const took = (q, rows, x0, z0) => { for (const r of rows || []) if (r[5] === undefined && r[3] === x0 && r[4] === z0) { const one = raids.find((e) => e.height === r[0] && e.q === q && e.unit === r[1]); if (one) for (const [k, n] of Object.entries(r[2])) one.goods[k] = (one.goods[k] || 0) + n; else raids.push({ goods: { ...r[2] }, height: r[0], q, unit: r[1] }); } };
-    for (const q of this.owners.keys()) if (q !== p) { took(q, this.own(p, 'owed/' + q), pile[0], pile[1]); took(q, this.read(MARKET + '/owed/' + q), x, z); }
-    return { dead: this.own(p, 'dead') || [], goods: this.own(p, 'stock').goods, height, hit: (this.own(p, 'spent') || {}).hit || 0, nodes, plot: p, raids: raids.sort((a, b) => a.height - b.height), standing: (this.own(p, 'stations') || []).reduce((n, s) => n + s.hp, 0), t: turn.t, truce: this.truce(p, height), truces: [...this.owners.keys()].filter((q) => q !== p && this.truce(q, height)), units, water: land.water.some((w) => w.own) };
+    const raids = this.raidsOf(p);
+    return { dead: this.own(p, 'dead') || [], goods: this.own(p, 'stock').goods, height, hit: (this.own(p, 'spent') || {}).hit || 0, nodes, plot: p, raids, standing: (this.own(p, 'stations') || []).reduce((n, s) => n + s.hp, 0), t: turn.t, truce: this.truce(p, height), truces: [...this.owners.keys()].filter((q) => q !== p && this.truce(q, height)), units, water: land.water.some((w) => w.own) };
   }
   /** What `drawn` takes of a land, as its keys are now. */
   scene(p) { return Object.fromEntries(['dead', 'seen', 'track', 'turn', 'units'].map((k) => [k, this.read(this.name(p) + '/' + k)])); }
@@ -324,8 +329,9 @@ export class LandsReader {
   stations(p) { return this.own(p, 'stations'); }
   /** The nodes under a keeper's keys, those that messages took from as they left them (land.era renew). */
   #nodes(at) {
-    const all = this.read(at + 'nodes');
-    if (all !== null) for (const [id, [amount, regrow = 0, by = 0]] of Object.entries(this.read(at + 'taken') || {})) if (all[id]) Object.assign(all[id], { amount, regrow, by });
+    const kept = this.read(at + 'nodes'), taken = this.read(at + 'taken'); if (kept === null || taken === null) return kept;
+    const all = { ...kept }; // (what read() gave may be the reader's own copy: page.js keeps it)
+    for (const [id, [amount, regrow = 0, by = 0]] of Object.entries(taken)) if (all[id]) all[id] = { ...all[id], amount, regrow, by };
     return all;
   }
   /** The nodes of plot p's keeping, whoever keeps them (`keeping`): the land that holds it, once it has begun, or chain.wild. Those of a land's own ground ended with it. */
@@ -429,9 +435,12 @@ export class Lands extends LandsReader {
   // of its own, in the order of their blocks, senders and numbers. fate(m, tries): 'applied', 'refused', 'lost', or 'late' (it waits a block more).
   waiting = []; fates = new Map(); last = new Map(); applied = [];
   fate = null; miss = null; ruled = null;
-  constructor({ land, world, claims = null, wild = null, build = null, works = null, market = null, plans = null, terrain = null }) {
+  /** texts: the programs' by name, or a Lands whose compiled programs this one takes. */
+  constructor(texts) {
+    const { land, world, claims = null, wild = null, build = null, works = null, market = null, plans = null, terrain = null } = texts;
     super(null, (k) => this.state.get(k), new Map());
     this.state = new StateStore();
+    if (texts instanceof Lands) { this.#programs = texts.#programs; this.#table = texts.#table; for (const k of ['itself', 'old', 'reaches', 'wild']) this[k] = texts[k]; this.lot = (m) => sha256(`${this.height} ${m.from} ${m.number}`); this.makers = new Map(); return; }
     const made = (text, what) => { const c = compile(text, ERA); if (!c.ok) throw new Error(`${what} is refused: ${c.reason} ${c.text} (line ${c.line})`); return c.program; };
     this.#programs = Object.fromEntries(Object.entries({ land, world, claims, wild, build, works, market, plans, terrain }).filter(([, text]) => text !== null).map(([k, text]) => [RULES[k][0], made(text, k + '.era')]));
     this.wild = wild !== null; this.old = claims === null; this.itself = terrain !== null; this.makers = new Map(); const reaches = this.old ? { ...REACH, [WILD]: OLD_WILD_REACH } : REACH; this.reaches = reaches;
@@ -457,7 +466,7 @@ export class Lands extends LandsReader {
     const r = run(this.#programs[of], text, {
       version: ERA, fuel, shown, memory: LIMITS_V2.memory, store: { get, scan: (p, a, n, b) => state.scan(p, a, n, b) }, reach: this.reaches[of],
       programs: this.#table, before: this.before, signer: message ? null : who, caller: message ? message.from : who, owner: 'chain', name, own: name + '/', entry, hidden: '~', height: this.height,
-      sent: { last: this.last.get(name) || 0, known: this.last.get(name) || 0, fate: (from, n) => this.#fateOf(from, n) }, ...(message ? { deliver: [message] } : {}),
+      sent: { last: this.last.get(name) || 0, known: this.last.get(name) || 0, fate: (from, n) => this.fateOf(from, n) }, ...(message ? { deliver: [message] } : {}),
     });
     const ms = performance.now() - t0;
     if (r.ending === ENDING.ok) {
@@ -466,6 +475,8 @@ export class Lands extends LandsReader {
     }
     return { ending: r.ending, reason: r.reason, text: r.text, line: r.line, fuel: r.fuel, memory: r.memory, ms, reads, writes: r.writes || [], result: r.result ? parseCanon(r.result) : null };
   }
+  /** What became of message n of a program, as a program asks (sent()). */
+  fateOf(from, n) { return this.#fateOf(from, n); }
   #fateOf(from, n) {
     if (n < 1 || n > (this.last.get(from) || 0)) return null;
     // what was applied in this block is not known before the next
@@ -615,4 +626,35 @@ export class Lands extends LandsReader {
   lost(plot, order) { return this.call(BUILD, 'lost', { order: landOrder(this.num, order), plot }, null); }
   /** The keys and values of a land under its name, sorted. */
   pairs(plot) { const n = this.name(plot) + '/'; return [...this.state.pairs()].filter(([k]) => k.startsWith(n)).map(([k, v]) => [k.slice(n.length), v]).sort((a, b) => (a[0] < b[0] ? -1 : 1)); }
+}
+
+/** A state seen through its get(key): what is written stays in here, in two layers, that of the block at hand and those of blocks played before it. No scan: no order of a participant's needs one. */
+class Above {
+  #below; #old = new Map(); #new = new Map();
+  constructor(get) { this.#below = get; const was = (k) => { const v = this.#old.has(k) ? this.#old.get(k) : get(k); return v === null ? undefined : v; }; this.previous = { get: was, scan: this.scan }; }
+  get(k) { return this.#new.has(k) ? this.#new.get(k) ?? undefined : this.previous.get(k); }
+  scan() { throw new Error('an order that is only asked cannot look through the keys'); }
+  apply(writes) { for (const [k, v] of writes) this.#new.set(k, v); }
+  get open() { return true; }
+  settle() { for (const [k, v] of this.#new) this.#old.set(k, v); this.#new.clear(); }
+  clear() { this.#new.clear(); this.#old.clear(); }
+  mark() { return new Map(this.#new); }
+  back(kept) { this.#new = new Map(kept); }
+}
+/**
+ * ASKED FIRST (README.md, "The page and the player's AI"): the programs' own entries run on the state of a node, or of a bench, without a copy of it and without touching it. What an order would answer
+ * in the next block, it answers here, several after one another as in one block; `next()` goes on to the block after, `clear(height)` forgets it all. texts: as Lands; get(key): the state; fate(from, n): what became
+ * of a message ({reason, state} or null), of which only a claim asks.
+ */
+export class Asking extends Lands {
+  constructor(texts, get, { fate = () => null } = {}) { super(texts); this.state = new Above(get); this.fateOf = fate; this.last = { get: () => 2 ** 50, set() {} }; }
+  /** Begins anew: the next block of a state of block `height`. */
+  clear(height) { this.state.clear(); this.waiting = []; this.height = height + 1; return this.known(); }
+  /** The block after, in which the land `plot` had its turn: only the count of its blocks and what the turn finds when nobody is about are played, not its ticks. */
+  next(plot) { if (this.owners.has(plot) && this.begun(plot)) this.put(plot, 'pace', { ...this.own(plot, 'pace'), awake: this.height, careful: 0 }); this.state.settle(); this.waiting = []; this.height++; return this; }
+  goods(plot, goods, room) { this.put(plot, 'stock', { goods, room }); }
+  /** Another one that begins where this one stands, for a trial that is thrown away. */
+  over() { return new Asking(this, (k) => this.state.get(k), { fate: this.fateOf }).clear(this.height - 1); }
+  /** What the block at hand has so far; put back, an order asked since then is as if it had not been. */
+  mark() { const kept = this.state.mark(), { waiting } = this; return () => { this.state.back(kept); this.waiting = waiting; }; }
 }

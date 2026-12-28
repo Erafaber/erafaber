@@ -88,6 +88,7 @@
 // Messages between programs (chain version 5, messages.js): a block holds `messages`, the record of those applied, lost
 // and refused, checked as `rules` is (refused with why "messages"). Reads, on the state at the head:
 //   await node.messages(name)    what waits for the program: {count, first: [{block, carry, from, fuel, number, payer, value}]}
+//   node.listen(fn)              fn is told, after each block this node ran, what its orders answered, and which were left behind with a branch (listen, below); outside the chain
 //   await node.sent(name, n)     what became of its message n: {reason, state: waiting | applied | refused | lost}, or null
 // Live links and groups (chain version 6, links.js, groups.js): a block holds `links`, the record of the asks decided and of
 // the links closed, refused, begun and waiting, checked as `messages` is (why "links"); one that holds an order past its
@@ -202,6 +203,7 @@ const SNAPSHOT = 'snapshot';
 const TALLY = 'tally'; // the count of seats (participation) at the snapshot's height, beside it
 const VERIFIED_KEEP = 200000;
 const FAILED_KEEP = 1024; // chain version 9: blocks that failed when a branch was run, the last ones
+const ANSWERS_KEEP = 128; // chain version 9: blocks of a branch whose orders' answers are told when the node goes to it, the last ones
 /** The author's turns (THE TURNS, at the top): from which version of the chain, and for how many blocks after one that could not hold all that waited. */
 const TURNS = Object.freeze({ chain: 8, blocks: 8 });
 
@@ -230,6 +232,8 @@ export class Node {
   #ran = null; // of a branch being run: the hashes of the orders of its blocks
   #mine = new Map(); #me = null; // chain version 9: of this node's signer's last orders in blocks it ran, their numbers and hashes; whose they are
   #named = null; // chain version 9: {hash, points}: the points its state names, read at the head `hash`: Map(height -> hash)
+  #ear = null; // who is told what the orders of each block answered (listen)
+  #answers = null; // of a branch being run: what the orders of its last blocks answered, told when the node goes to it
   #left = null; // chain version 9: the chain left for a copy, until the line was read anew: {head, marks, mine, past, registry, seats, since, state}
   /** What this node did: blocks authored (those made twice too) and checked, blocks refused, orders dropped. */
   stats = { authored: 0, twice: 0, checked: 0, refused: 0, dropped: 0 };
@@ -285,6 +289,24 @@ export class Node {
     for (const [pub, sig, text] of orderSignatures(o, this.#genesisHash)) if (!(await this.#crypto.verify(pub, sig, text))) { ok = false; break; }
     if (ok) { if (this.#verified.size >= (this.#turned ? KEEPERS.verified : VERIFIED_KEEP)) this.#verified.clear(); this.#verified.add(h); }
     return ok;
+  }
+
+  /**
+   * Tells fn(what), once the head has moved, what the orders of the blocks this node runs answered; one listener, null for
+   * none. what is one of:
+   *   {kind: 'block', height, hash, orders}: a block made or taken, on the head there was;
+   *   {kind: 'branch', fork, left, blocks}: the node went to another branch after block `fork`: `left`, the hashes of the
+   *     orders of the blocks it left, and `blocks`, the last ANSWERS_KEEP blocks of the branch, [{height, hash, orders}, ...];
+   *   {kind: 'copy', height, hash}: its state is another one's copy: no block was run, so there are no answers.
+   * orders: [{hash, signer, ending, reason, result, text}, ...] in the order of the block. It is no part of the chain: no
+   * block, receipt or digest holds the result or the text, and the node keeps none of it. Blocks read again from the
+   * storage are not told. fn may read the state (read()); what it throws stops nothing.
+   */
+  listen(fn) { this.#ear = fn; }
+  #tell(what) {
+    if (this.#answers !== null && what.kind === 'block') { this.#answers.push({ hash: what.hash, height: what.height, orders: what.orders }); if (this.#answers.length > ANSWERS_KEEP) this.#answers.shift(); }
+    if (this.#ear === null || this.#loading) return;
+    try { this.#ear(what); } catch (e) { this.lastError = e; }
   }
 
   /** Runs fn when every operation asked before it has ended. */
@@ -459,6 +481,7 @@ export class Node {
     this.#dropFromQueue(made.gone);
     this.stats.authored++; this.stats.dropped += made.dropped.length;
     if (twice) this.stats.twice++;
+    this.#tell({ kind: 'block', height, hash: h, orders: made.answers });
     if (turn !== null) await this.#keep();
     return { ok: true, text, height, hash: h, orders: b.orders.length, left: this.#queue.length, dropped: made.dropped, fuel: b.fuel };
   }
@@ -470,7 +493,7 @@ export class Node {
    */
   #take(height, draw, turns, chars = null) {
     let written = 0; // characters of the orders taken: a block nobody can be sent is a silence (chain version 9, the caller's limit)
-    const state = this.#state, P = this.#params, orders = [], receipts = [], gone = new Set(), dropped = [], events = [], served = [];
+    const state = this.#state, P = this.#params, orders = [], receipts = [], answers = [], gone = new Set(), dropped = [], events = [], served = [];
     // version 2: the chain's own work at the start of the block, before its orders
     const ctx = drawContext(height, draw, P), start = started(ctx, state, this.#registry);
     const line = turns ? this.#inTurns(height, start.meter) : this.#queue;
@@ -511,13 +534,13 @@ export class Node {
       }
       state.apply(r.writes);
       if (r.take) r.take();
-      orders.push(o); receipts.push(r.receipt); gone.add(q.hash);
+      orders.push(o); receipts.push(r.receipt); answers.push(answerOf(q.hash, o, r)); gone.add(q.hash);
       if (r.group !== undefined) served.push(o.signer);
       events.push(...seatEvents(o, r));
       if (r.messages) start.mail.outbox.push(...r.messages);
       fuel += r.receipt.fuel;
     }
-    return { start, ctx, orders, receipts, fuel, gone, dropped, events, served, held, crowded: waits.size > 0, turns, full, seen };
+    return { start, ctx, orders, receipts, answers, fuel, gone, dropped, events, served, held, crowded: waits.size > 0, turns, full, seen };
   }
 
   /**
@@ -623,7 +646,7 @@ export class Node {
     }
     const sigs = await Promise.all(b.orders.map((o, i) => this.#checkSignature(o, hashes[i])));
     for (let i = 0; i < sigs.length; i++) if (!sigs[i]) return refuse('order', { index: i, text: 'the signature' });
-    const state = this.#state, events = [];
+    const state = this.#state, events = [], answers = [];
     let digest = null;
     state.begin();
     try {
@@ -654,6 +677,7 @@ export class Node {
         if (refused !== null) break;
         state.apply(r.writes);
         if (r.take) r.take();
+        answers.push(answerOf(hashes[i], o, r));
         events.push(...seatEvents(o, r));
         if (r.messages) start.mail.outbox.push(...r.messages);
         fuel += r.receipt.fuel;
@@ -684,6 +708,7 @@ export class Node {
     this.#count(events);
     this.#dropFromQueue(new Set(hashes));
     this.stats.checked++;
+    this.#tell({ kind: 'block', height, hash: h, orders: answers });
     if (turn !== null) await this.#keep();
     return { ok: true, height, hash: h };
   }
@@ -779,7 +804,7 @@ export class Node {
   /** A node that runs a branch of another's chain from one of its states on: it shares what never changes and keeps everything in memory. */
   #asBranch({ node, past, pairs, head }) {
     this.#genesis = node.#genesis; this.#genesisHash = node.#genesisHash; this.#params = node.#params; this.#crypto = node.#crypto;
-    this.#authority = node.#authority; this.#signer = null; this.#storage = null; this.#verified = node.#verified; this.#ran = new Set(); this.#me = node.#signer === null ? null : node.#signer.pub;
+    this.#authority = node.#authority; this.#signer = null; this.#storage = null; this.#verified = node.#verified; this.#ran = new Set(); this.#answers = []; this.#me = node.#signer === null ? null : node.#signer.pub;
     this.#state = StateStore.fromPairs(pairs);
     this.#registry = node.#registry; // for its compiled programs
     this.#registry = this.#newRegistry();
@@ -837,7 +862,7 @@ export class Node {
       const run = { fork: w.fork, hash: base.hash, node, of: list.length, ok: true, ran: 0, why: '' };
       run.step = async (n) => {
         for (let i = 0; i < n && run.ok && run.ran < list.length; i++) {
-          if (run.ran === own) node.#ran.clear(); // the orders of the branch alone
+          if (run.ran === own) { node.#ran.clear(); node.#answers = []; } // the orders of the branch alone
           const r = await node.receive(list[run.ran]);
           if (!r.ok) {
             run.ok = false; run.why = r.why + (r.text ? ': ' + r.text : '');
@@ -867,6 +892,7 @@ export class Node {
       { const last = this.#signer === null ? 0 : lastSeq(this.#state, this.#signer.pub); for (const seq of this.#mine.keys()) if (seq > last) this.#mine.delete(seq); for (const [seq, x] of other.#mine) this.#mine.set(seq, x); }
       for (const [m, x] of other.#marks) for (const [land, sig] of x.sigs) this.#heard(m, x.hash, land, sig);
       const { back, lost } = this.#requeue(left, other.#ran);
+      this.#tell({ kind: 'branch', blocks: other.#answers, fork: run.fork, left: left.map((q) => q.hash) });
       return { ok: true, back, blocks: ours.length, by: rule === 'goes' ? 'line' : r.by, fork: run.fork, lands: r.lands, lost, seconds: ours.length ? was.at - base.at : 0 };
     });
   }
@@ -917,7 +943,9 @@ export class Node {
       this.#past = past; this.#head = { hash: c.hash, height: c.height, state: digest };
       this.#seats.clear(); this.#since = c.height; this.#marks.clear(); this.#mine.clear();
       for (const m of c.marks) this.#heard(c.height, c.hash, m.land, m.sig);
-      return { ok: true, ...this.#elsewhere(), alone: from === undefined ? null : { blocks: was.height - common, seconds: was.at - from.at }, blocks: c.height - was.height, seconds: c.at - was.at };
+      const queued = this.#elsewhere();
+      this.#tell({ kind: 'copy', hash: c.hash, height: c.height });
+      return { ok: true, ...queued, alone: from === undefined ? null : { blocks: was.height - common, seconds: was.at - from.at }, blocks: c.height - was.height, seconds: c.at - was.at };
     });
   }
   /** The chain under the queue is another one, and its blocks are not known here: what others had waiting comes again from them, this node's own waits on. {back, lost}. */
@@ -935,6 +963,7 @@ export class Node {
       await w.past.again(this.#past);
       this.#state = w.state; this.#registry = w.registry; this.#past = w.past; this.#head = w.head; this.#marks = w.marks; this.#mine = w.mine; this.#seats = w.seats; this.#since = w.since;
       this.#elsewhere();
+      this.#tell({ kind: 'copy', hash: w.head.hash, height: w.head.height });
       return true;
     });
   }
@@ -1009,4 +1038,6 @@ export class Node {
     } finally { this.#loading = false; }
   }
 }
+/** What an order of a block answered, as a listener is told it. */
+const answerOf = (hash, o, r) => ({ hash, signer: o.signer, ending: r.receipt.ending, reason: r.receipt.reason, result: r.result, text: r.text });
 const SECRET = Object.freeze({});

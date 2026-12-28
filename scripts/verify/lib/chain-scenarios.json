@@ -14,6 +14,7 @@
   "chain-absent": { "timeoutS": 180, "expectedS": 37 },
   "chain-terrain": { "timeoutS": 120, "expectedS": 10 },
   "chain-keepers": { "timeoutS": 120, "expectedS": 15 },
+  "chain-page": { "timeoutS": 120, "expectedS": 15 },
   "chain-game": { "timeoutS": 240, "expectedS": 64 },
   "chain-agent": { "timeoutS": 120, "expectedS": 12 }
 }

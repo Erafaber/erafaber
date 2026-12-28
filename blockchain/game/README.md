@@ -303,6 +303,8 @@ node --test blockchain/test/lands-cut.test.js blockchain/test/lands-crowd.test.j
 node --test blockchain/test/lands-market*.test.js blockchain/test/lands-plans.test.js   # the market beside the game's, its fuel, attacks, on a chain; blueprints saved and placed
 node --test blockchain/test/lands-claims*.test.js blockchain/test/lands-names.test.js blockchain/test/lands-notices*.test.js   # lands claimed, beside the game, the hand-over, on a chain; names; notices
 node --test blockchain/test/lands-absent*.test.js   # lands given up: beside the game, every race, random play, the next holder, attacks, on a chain; what the reader says of it
+node --test blockchain/test/lands-page*.test.js blockchain/test/lands-beside*.test.js   # the page, the tools and the seat: beside the game, on a chain, random play, the words, the list
+node blockchain/test/lands-page-measure.mjs # what a page and a seat cost (MEASURE.md); --quick
 node --test blockchain/test/lands-terrain*.test.js  # a World that makes itself: beside the setup and the game, on a chain, attacks, random play
 node blockchain/test/lands-record.mjs --check   # the two recorded heads of 24 participants' lands on a chain (when they may be recorded again: its top)
 ```
@@ -979,6 +981,98 @@ walks in legs. (`lands-notices.test.js`, with scenes for what no situation shows
 
 In war (`guard-raid`, `ballista`, `dying`, `busy`) the texts are the same for the same event; who dies in `busy` differs, as "Beside the game" says, and so do 8 notices of 48 there. A page that misses blocks tells late, never falsely; one that forgets `memory` may tell once more.
 
+### The page and the player's AI
+
+Row 12c3. What a tab needs to show the World of the chain as today's page shows the game, and to play it by today's commands and 23 tools, as pure modules: the same in Node and in a browser's worker, no DOM, no clock, nothing random, nothing of `sim/`, `client/`, `server/` or `helper/`. What they need of the game's numbers and words `numbers.mjs` writes into `game-rules.js` (`--check`). They read a World by `get(key)` alone.
+
+| File | What it is |
+|---|---|
+| `page.js` | **the state as messages**. `Page`: `open()` gives `welcome`, a full `state` and `chain`; `block()` the ten `state` of a block and then `plot`, `nodes`, `hp`, `land`, `market`, `event`, `chain`, each only when something changed, as `SPEC.md` has them. `WorldView`: the same things read one by one. `Mirror`: what a client makes of the messages |
+| `orders.js` | **commands and calls as orders** of the land's key: arguments looked at as the game does, then `land` entries in the chain's units, or an answer at once, or a refusal. A call too large for one order is a job of several |
+| `tools.js` | the 23 tools by name, their answers, `INSTRUCTIONS`; what other players wrote only as `{untrusted_text}` |
+| `words.js` | what a program's refusal says to a player: one table |
+| `seat.js` | **the seat**: what the land's key signs for each block, in what order, and which answers are due |
+| `differences.js` | what is not the same as in the game: data, printed below |
+| `game-rules.js` | made by `numbers.mjs`: the game's rules, market, texts, tools and notes as they are true here |
+
+**The page shows the block it holds, never a guess.** Between two blocks a unit goes the way its land wrote down (`drawn`); all else of it changes at the block's end. A block missed, a copy or another branch gives a new `welcome` and a full state: nobody saw what happened meanwhile, so no event is made up. What the chain does not keep the page counts: the player's `stats`, the way units look, the pauses of notices. That is `page.memory`, one value to save as JSON and give back, under 20,000 characters. (What was counted in blocks that a branch then left stays counted.)
+
+**What an order answered** `src/node.js` tells whoever listens (`node.listen`): of each order of a block it ran, its own or another's, `{hash, signer, ending, reason, result, text}`; of a branch, the orders left behind and the last 128 blocks of the new one; of a copy, only that it is one. It is in no block and no digest. The page never works out from the state what an order must have answered.
+
+**Asked first.** Before anything is signed the order is run in a box that reads through the node's state and keeps what it writes to itself (`lands.js Asking`): nothing is copied. On a land of 450 parts it takes 0.5 ms for an order to units or an offer, 4 for 40 parts, 12 for 150 (MEASURE.md). A call for 200 parts is first asked whole, piece after piece, with the goods the land has. The orders under way are counted in it, so ten calls at once cannot spend the same wood ten times; an order whose call was answered, as after 20 s, is not, for it may be lost.
+
+**The seat signs, in this order**: its land's turn, which nothing that waits can hold back; what its player asked, in the order asked, as many a block as 118,000 fuel lets (a call of many pieces lets newer ones go between); then what nobody asks for and somebody must: a claim's second call, taking the blueprints that were bought, the turn of a silent land that this one fights, what still falls on a silent land. **Each call is answered once**: at once (what reads, dry runs, what the head refuses), from the block, after 20 s, or when its order was dropped or left behind, with words that say whether it may still be applied. After a branch or a copy the answer to a large call says what the state shows of it, not what was counted before. Of several orders on one offer each has the market's own answer to it.
+
+```js
+import { canon } from '../src/canon.js';
+import { orderHash, signOrder } from '../src/chain.js';
+import { Seat } from './seat.js';
+
+/** The player `me` ({pub, sign}) at a node of the World that is made. page(message) shows one, reply(answer) answers a call, now() is the second. */
+export function sit({ node, me, texts, memory, page, reply, now }) {
+  const seat = new Seat({ get: (k) => node.read(k), memory, texts, who: me.pub }), give = (answers) => answers.forEach(reply);
+  let last = Promise.resolve();
+  const sign = () => (last = last.then(async () => {
+    const { answers, orders } = seat.next(now()); give(answers);
+    for (const { key, program, entry, input } of orders) {
+      const order = await signOrder(me, node.genesisHash, await node.nextSeq(me.pub), { kind: 'call', program, entry, input: canon(input) });
+      seat.signed(key, orderHash(order)); const sent = await node.submit(order); if (!sent.ok) give(seat.dropped(key, now()));
+    }
+  }));
+  node.listen((what) => { const { states, messages, answers } = seat.heard(what, now()); [...states, ...messages].forEach((m) => m && page(m)); give(answers); sign(); });
+  seat.open({ genesis: node.genesisHash, hash: node.head.hash, height: node.head.height }).forEach(page);
+  return {
+    call(id, what) { give(seat.call(id, what, now())); return sign(); },      // {t: 'craft', recipe: 'plank'}, or {tool: 'craft', args: {recipe: 'plank'}}
+    second() { give(seat.late(now())); },                                     // once a second: a call may not wait for ever
+    memory: () => JSON.stringify(seat.page.memory),
+  };
+}
+```
+
+`texts`: the nine programs by name, as `Lands` takes them. The states are ten ticks: a page shows them a tenth of a second apart. Before the World is made (its first blocks) there is nothing to open.
+
+**What is not the same as in the game.** `lands-beside*.test.js` play a World of `sim/` behind its own host and one of the chain with the same calls and compare every answer and every message; what differs must be here (`differences.js`), and each line must be shown by a case, which `lands-page-list.test.js` holds. **Bold**: a player would call it worse.
+
+| | In the game | On the chain | Why |
+|---|---|---|---|
+| ids of units, parts, stations, nodes, offers and heaps | "u12": a letter and one count for the World | "u3.12": a letter, the plot of the land that made it, its count; an offer is "3.12", a blueprint "12" | each land counts its own |
+| `you.id`, `ownerId`, `sellerId`, `playerId` | "p1" | the public key of the participant, 64 digits | no other name of his is one that nobody else can take |
+| `you.aiSecret` | a secret for the player's AI | null | what everybody holds keeps no secret; an AI is linked to its player's tab |
+| `name` of a unit | drawn by chance | the same names, by the number in the id | a land does not keep a name for each unit |
+| where a new unit stands when no place is asked | a free place near the stockpile, by chance | a free place near the stockpile, by the unit's number | a program has no chance of its own |
+| `createdAt` of an offer | seconds of the World | the number of the block that took it | a block is a second, and the chain keeps nothing finer |
+| `angle` of a unit | the way it goes or what it strikes, kept | worked out by each page from the way it saw the unit go, 0 till then | a land does not keep where its units look |
+| `needs` in the `state` messages | small changes with the full frame every 10 s | with the block | a page is told what the block says |
+| `regrows_in_s` of a fruit bush | the seconds left, rounded up | the same, or one second off | the game counts down in fractions, a land in ticks |
+| **the way of a unit that leaves its land** | searched whole, through all lands | in legs: to the edge of what its land knows, then on. It may take another way and arrive some seconds sooner or later | a land knows the ground of its neighbours as the last block left it, and no farther |
+| `order.target.plotId` of an attack | there when it was given | always there | an order goes to the land it is against |
+| `sellerName` and `to` of an offer and `author` of a blueprint, after a player changed his name | the names when it was made | the names now, "?" for an author who holds no land | an offer and a blueprint keep the participant, not his name |
+| **`get_rules`, the INSTRUCTIONS and the descriptions of the tools** | orders at once; a truce after 60 s | what is true here: an order takes effect with the next block, a large call in several, names once in 60 blocks, a truce after 120 s without the player's tab | the rules of the chain (README.md) |
+| a command with a name nobody knows | no answer | "Unknown command." | every call has its answer |
+| the same id twice in `part_ids` of save_blueprint | the part is in the blueprint twice, and paid for twice when it is placed | once | two parts in one place serve nobody |
+| a blueprint in which a part stands before what holds it (its first support was taken away before it was saved) | refused wherever it is placed: "is not supported" | placed: what holds a part goes first | the first pieces of a large blueprint must stand by themselves, so it is put in order anyway |
+| a call with several faults | names the first part that has one | may name another part first | the land looks at what stands in the way of all parts before it asks what holds them |
+| **when a command or a tool is answered** | at once | with the block that holds its order, a second or two; after 20 s without one the answer says that it may still be applied. What reads, a dry run and what the head already refuses are answered at once | an order counts when a block has it |
+| calls that wait for their answer | no bound but the host's flood limit | 200 at most; the next is refused | a block takes as many of a land's orders as its fuel allows, and the others wait in the order given |
+| **a call for more parts than one order can take (40 on a free land, fewer in a fight)** | whole or not at all | tried whole first, then a piece a block. If something changed meanwhile and a later piece is refused, the first ones stand, and the error says which, their cost and why | a block has fuel for so many parts, and taking back what stands would cost half of it |
+| **an answer, and what the page showed, after the World went on from an older block** | does not happen | the page is told everything anew; an answer already given is not taken back, and one that waited says that its order may still be applied | two blocks may be written at once, and one of them is left |
+| **the goods of a trade** | with the answer | the buyer pays and is answered with the block; the goods come to both with their next turns, a second or two later, and to one who is away when he is back | each land writes its own stock alone |
+| **the refund of a call that removes more parts than one order can** | half of all of it, rounded once | half of each piece, each rounded | each piece is an order |
+| goods dug outside one's land, and what a node there has left | at each stroke | a block or two later, with the answer of whoever keeps the node | two lands may dig at one node, and one of them decides |
+| what rested on a thing that was destroyed | falls at once | a small one with it, a large one piece after piece over some seconds | a block has fuel for so many parts |
+| **the events `hit`** | one a blow | one a block for each unit, part or station that was struck, with all it lost | a state says what health is left, not how often it was struck |
+| **arrows and bolts on their way** | every one, tick by tick | those in the air when a block ends, and within the block those that struck a unit; one that misses, or strikes a building within its block, is not seen | a state holds what flies at its end |
+| the notice "Your land is under attack!" | pauses 20 s after each time it is said | the same pause, counted from the block that brought the blow: in a long fight one more or one less | a blow from another land is told a block after it |
+| who dies in a fight of many | units strike in the order of the World's list | each land plays its own second and then hears of the blows: another unit may die, a second sooner or later | lands play side by side, not one after another |
+| **`stats`: kills, losses, goods raided** | since the player joined | since his page first looked, kept by the page: gone with the browser's store, and nothing counts while no page is open | the chain keeps no history of a land |
+| a land given up | nothing is said | a notice when its player is back: how long it was without him, and that he can claim another | he must know what became of it |
+| **join, the first time** | a land at once, while there is one | a new land opens every ten minutes, and among those who ask one is drawn; it is ready some seconds later, and until then calls are refused with that | nobody may take many lands at once (README.md, "A land is claimed") |
+| **names, the description and the colour of a land** | changed at any time | once in 60 s, the player's name with them; a set_land_info with one of them is refused whole meanwhile | all lands read them, and a change costs every page |
+| the events `join` and `leave` | when the page connects and closes | when the land has its turns again, and after 60 s without one | the chain knows of a player only by the turns he signs |
+| **a player who is away** | his land goes on; truce after 60 s | his land stands still, unless an enemy who fights it asks for its turns; truce after 120 s | nobody else signs for a land |
+
+And 24 refusals say the same in other words (`SAID` in the same file), most because a program does not say at which place or how many.
+
 ### Beside the game
 
 `lands.test.js` runs the 24 lands of `start`, `gather`, `craft`, `hunger` and `long` beside `sim/` with `game-lockstep.js`: every tick, positions within 0.01,
@@ -1010,4 +1104,4 @@ that parts from the game's and fails when there is none: a blow heard a block la
 - **What a fight costs** (no row's): walking, work and blows are still stepped every tick, and a fight is what costs most: two lands of 10 at each other do 4 to 5 ticks a block, not 10 (MEASURE.md), most of it lines of fire and shots.
 - **Room**: 524 characters are left in `land.era`, 4,813 in `world.era`, 10,210 in `build.era`, 27,137 in `works.era`, 28,284 in `claims.era`, 34,939 in `market.era`, 51,317 in `plans.era`, 57,855 in `wild.era`. In `land.era` there is room for a call or two. A change of a test or a rule to a land's keys must leave `turn.rest` empty, or the next turn may be a quiet one that does not see it.
 - **Of building**: 40 parts an order, not the game's 200; drawing it is row 20.
-- **Rows 12c3 to 12c6**: the game on the chain. A World makes itself (row 12c1) and its lands write its blocks (row 12c2); the page is still to come.
+- **Rows 12c3 to 12c6**: the game on the chain. A World makes itself (row 12c1) and its lands write its blocks (row 12c2); what a page and an AI need of it stands in modules (row 12c3, "The page and the player's AI"); the tab that uses them is still to come.

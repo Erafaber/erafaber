@@ -686,9 +686,6 @@ first entry. The test World keeps this fault until then.
 - **On chain versions 1 to 8 a node keeps every block's text and every compiled program in memory, and its queue has no bound (`blockchain/src/node.js`).**
   Version 9 lets blocks and programs go (`past.js`), and its driver bounds the queue (`keeper.js`, `LIVE.perLand`, `strangers`, `queue`); a node of version 9 used without the driver still takes every order
   `submit` is given. No World will run on an older version, so nothing is planned.
-- **A participant has no public way to learn a receipt by order (`blockchain/src/node.js`).** `node.nextSeq(pub)`
-  exists since delivery 4, but `author()` returns a count of orders, so an AI parses the block text and counts
-  positions. Fix: `node.receiptOf(orderHash)`, or `author()` returning the order hashes with their receipts.
 - **A receipt carries no text, so a signer learns only the code of a failure (`blockchain/src/chain.js`).**
   `fail("not enough wheat")` or a 209's key never reaches the signer; only `node.view()` returns the text. Fix:
   say in LANGUAGE.md's "On the chain" that a program should be tried with a view first, or a dry run of a
@@ -1351,7 +1348,22 @@ What delivery chain-links mended holds on chain version 6; a version is never ed
 - **Somebody's turns can be kept out of blocks until the land is given up** (`blockchain/src/node.js`, "THE TURNS"; `blockchain/game/README.md`, "A land is given up", Attacks): by orders of many keys that came before, reckoned, not played: some 12,600 keys with a text of a megabyte each, or 59,000 with dear orders, for a land without buildings. (The one author of all blocks, who could leave them out, went with chain version 9: every writer of 1,800 blocks would have to.) It goes with a price for keys or orders (`blockchain/CONTRACT.md`, Open, "Delivery 6").
 - **Offers of every kind of goods addressed to a land make its closing longer** (`blockchain/game/market.era` `shut`): about two blocks for each with twenty kinds of goods; 56 blocks for nineteen, by that rate some 15 minutes when all 23 others have twenty each. Only the plot waits. Fix, if it is seen: more than one message to `chain.market` a closing at a time.
 - **What was granted to a land given up stays at the giver** (`chain.land.<participant>/owed/<plot>`, `chain.wild`) until it next grants to that plot: twelve records a pair of plots at the most seen, read by nobody. Fix: the giver's turn drops a list whose plot nobody holds; `land.era` has 524 characters left.
-- **The words of a land given up are no notice** (`blockchain/game/notices.js`): the game has none, so a page must ask `reader.gaveUp`. For row 12c, which makes the page.
+
+## From the builder of chain-page (2026-12-27)
+
+- **Recruiting at the very edge of a land ends with a fault, not a refusal** (`blockchain/game/works.era`): x or z of exactly 24 (240,000). A seat asks for 23.9999 (`orders.js`), so a player does not see it; an order written by hand is told a line of the program. Fix: the bound the placing of a station has.
+- **What a page counted in blocks that a branch then left stays in the player's `stats`** (`blockchain/game/page.js` `#blows`), and what the new branch's own blocks held is not counted, for nobody saw them one by one. Fix: keep the counts of the last 60 blocks and go back to the fork's.
+- **An arrow that misses, or that strikes a wall within its block, is not drawn** (`page.js` `#flights`): the state holds what flies at a block's end and who was struck. Fix, if the fights look poor in the tab: the land writes the shots of its turn beside its `track`; `land.era` has 524 characters left.
+
+## From the verifiers of chain-page (2026-12-27)
+
+- **The bench beside the game differs in 2 of 310 random Worlds with other seeds than its tests** (`blockchain/test/lands-beside.js` `compared`): 910704, a unit rests at its goal on the chain and some 0.3 short of it in the game, and the World is not counted as parted (cause not traced); 910905, `get_land` gives x 15 against 14.9, a tenth rounded on either side. Fix: trace the first, and count it as parting or put it on the list; allow 0.1 in answers when the unrounded places agree.
+- **Who holds no land is told "This key has no land in this world."** (`blockchain/game/orders.js` `ready`): "key" is no word for a player, and it does not say what to do. Fix: "You hold no land in the World yet: claim one first (the player does it on the page).", with the assertion in `lands-page-seat.test.js` and what compares the game's own words.
+- **`get_rules`, `get_world` and `market_list` are refused to who holds no land** (`blockchain/game/tools.js` `callTool`), though he may watch. Fix: answer them, `get_world` with `you.plotId` null; or a line in `differences.js` that says why not.
+- **While an order is out and its call not answered yet, up to 20 s, a refusal may name goods or a node that `get_land` does not show so** (`blockchain/game/seat.js` `#now`). Fix: the refusal says that an earlier order still on its way would use them; and an order is forgotten once a block holds a later one of the same seat, since its number is then used.
+- **Many `save_blueprint` at once are all signed for one block** (`blockchain/game/seat.js` `next`): only the land's program has its fuel counted, so 20 of a land of 150 parts ask 1.4 million of `chain.plans`, and the land's next turn or two wait behind them. Fix: the fuel used by program, 500,000 for another than the land's, and a case of 20 at once.
+- **An order that the new branch holds too is answered as left behind** (`blockchain/game/seat.js` `heard`): "It may still be applied" though the block that has it was told; for an offer its id is never said (9 of 12 cases). Fix: go through the branch's blocks first, with the orders already heard kept as long as a call waits, and answer as left only what none of them holds.
+- **The place and amount of a `hit` event are compared with the game nowhere**, nor `truce.on`, a raid's plots and the fields of `kill` and `destroyed` in random Worlds (`blockchain/test/lands-beside-events.test.js` `says`, `lands-beside.js` `last`). Fix: in the recorded fights the sum of the hits of each thing against the health it lost, and its place; in `last` the whole event but for what the list names.
 
 ## From the verifiers of chain-absent (2026-12-26)
 

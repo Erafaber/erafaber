@@ -25,7 +25,9 @@ pages only through `data-testid`, never visible text.
   (`npm run verify -- --only a,b`), in the foreground (no background run with a polling loop),
   in one engine (`--engine chromium`) unless the check you are working on is engine-specific.
   Reproduce a failure with a throwaway script of the failing step rather than the whole scenario
-  (the probes `scripts/verify/lib/chain-*-probe.mjs` run one part of `chain-box` in seconds). Do
+  (the probes `scripts/verify/lib/chain-*-probe.mjs` run one part of `chain-box` in seconds). A play
+  you try over many seeds runs wide only once, after your last edit of the play and its checks: until then
+  replay the seeds that failed with a small fixed sample, since every edit voids a wide run. Do
   not run a scenario or a test file before your first edit when the builder's report already gives its
   result. Several probes at once are `A > a.log 2>&1 & B > b.log 2>&1; wait`, not `( ... & )` with a loop that polls.
 - When you are done, run once more, in both engines (no `--engine`), the scenarios you added or

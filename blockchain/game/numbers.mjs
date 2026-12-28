@@ -5,14 +5,16 @@
 // test may import this file; nothing in blockchain/src does. The Era programs never hold a number of the game: setup
 // writes this record into the state (game/num) and they read it there.
 //
-//   node blockchain/game/numbers.mjs            writes blockchain/game/numbers.json and lands-numbers.js (landNumbers)
-//   node blockchain/game/numbers.mjs --check    fails unless both are what the game gives now
+//   node blockchain/game/numbers.mjs            writes blockchain/game/numbers.json, lands-numbers.js (landNumbers) and game-rules.js (gameRules)
+//   node blockchain/game/numbers.mjs --check    fails unless the three are what the game gives now
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONFIG, WORLD_SIZE, CRATER_PLOT } from '../../sim/config.js';
 import { UNITS, WEAPONS, RAID, STATIONS, PART, NEEDS, NEED_KINDS, NODES, HARVEST, MATERIALS, RECIPES, STORAGE, TRUCE, SHAPES, STRENGTH, MAX_TOP, START, WILD } from '../../sim/rules.js';
-import { RECLAIM, STOCKPILE_MOVE, TICK_DT, landColor } from '../../sim/world.js';
+import * as SIM_RULES from '../../sim/rules.js';
+import { RECLAIM, STOCKPILE_MOVE, TICK_DT, World, landColor } from '../../sim/world.js';
+import { FOOD_WARN_MIN, INSTRUCTIONS, MAX_ITEM, TEXT_MAX, TOOLS, UNTRUSTED, callTool } from '../../sim/tools.js';
 import { trimWs } from '../../sim/world-geom.js';
 import { MARKET } from '../../sim/market.js';
 import { PATH_EXPAND_BUDGET } from '../../sim/units.js';
@@ -440,16 +442,61 @@ function noticeNumbers() {
     tools: Object.fromEntries(Object.entries(MATERIALS).filter(([, m]) => m.tool).map(([k, m]) => [k, m.tool])), unitNames: { animal: names(/const DOG_NAMES = \[([^\]]+)\];/), settler: names(/const SETTLER_NAMES = \[([^\]]+)\];/) }, units: each(UNITS, (u) => u.name),
   };
 }
+/**
+ * What the player's AI is told of the game (sim/tools.js: INSTRUCTIONS, the tools' descriptions, the notes of get_rules) where it is not so on the chain: [old, new], each old text found exactly once in
+ * the text it is of or the making fails, so that a change of the game's words is looked at here. numbers: LAND_NUMBERS.
+ */
+const CHAIN_WORDS = ({ call, truce, rename, empty, built, wait }) => ({
+  INSTRUCTIONS: [
+    ['Placement is atomic: if one part is invalid or unaffordable the whole call fails and nothing is placed (up to 200 parts per call, 600 per land).', `A call is tried whole before anything is built: if one part is invalid or unaffordable the whole call fails and nothing is placed (up to 200 parts per call, 600 per land). The World takes at most ${call} parts of a land in a block, so a larger call is built a piece a second and answered after the last; if something in the way stops a later piece, the error says what stands and what does not.`],
+    ['A land whose owner has been offline for a minute is in truce (cannot be hurt or raided).', `A land lives by its player's browser tab: after ${truce} s without it the land is in truce (cannot be hurt or raided, and it stands still). After ${empty} minutes without it a land with no buildings is given up for good, and one with buildings after ${built} days.`],
+    ['market_offer escrows what you give; market_accept swaps atomically.', 'market_offer escrows what you give; market_accept swaps all or nothing; both are answered some two seconds later, when the market has decided, and what a trade brings is in stock a second after that.'],
+    ['Check get_land again.', 'Check get_land again once the last call was answered.'],
+    ['A call that changes your land is a signed order of the land, answered once the World\'s next block holds it (about a second); read-only calls answer at once.', `A call that changes your land is a signed order of the land: it takes effect with the World's next block and is answered then (about a second); read-only calls and dry runs answer at once. Orders to units are taken up a block later. If no block took a call within ${wait} s the answer says so, and whether it may still be applied: look with get_land before you repeat it.`],
+    ['The World pauses while nobody with a land has it open, and a call may then fail with the reason and when to try again: do what the error says.', 'The World pauses while nobody has it open.'],
+    ['Several calls sent at once are answered together in the next block; fewer, larger calls are better (place_parts takes 200 parts).', 'Several calls sent at once are done in the order you sent them, as many a block as the land has room for; fewer, larger calls are better (place_parts takes 200 parts).'],
+  ],
+  place_parts: [['atomically (all or nothing), up to 200 per call.', `up to 200 per call: all are tried first, and if one does not go nothing is placed.`], ['In the World the answer comes about a second later (one block); a dry run answers at once.', `The answer comes with the World's next block, about a second later, and about a second later still for each further ${call} parts: if something stops a later piece the error says what stands. A dry run answers at once.`]],
+  remove_parts: [['parts left unsupported collapse too.', 'parts left unsupported collapse too (in the seconds after).']],
+  craft: [['Craft instantly: needs', 'Craft (done with the next block): needs']],
+  order_units: [['x,z are WORLD coordinates.', 'x,z are WORLD coordinates. The units take it up a second after the answer. gather: any node get_land or get_world lists.']],
+  set_land_info: [['banner color (#rrggbb; your units wear it)', `banner color (#rrggbb; your units wear it): these three change once in ${rename} s,`]],
+  place_blueprint: [['Costs materials like any parts.', `Costs materials like any parts; more than ${call} parts are built a piece a second, as with place_parts.`]],
+  market_offer: [['which cancels the offer).', 'which cancels the offer). Answered when the market has decided, some two seconds later.']],
+  market_accept: [['Accept an open offer: atomic swap;', 'Accept an open offer: all or nothing, answered when the market has decided, some two seconds later;']],
+  get_world: [['In the World the other lands', 'The other lands']],
+  notes: {
+    truce: [['A land whose owner was offline for 60s cannot be damaged or raided.', `A land that its player's tab has not kept for ${truce}s cannot be damaged or raided, and stands still. After ${empty} minutes without it a land with no buildings is given up, one with buildings after ${built} days.`]],
+    crafting: [['Instant; needs', 'Done with the next block; needs']],
+    orders: [['idle, home,', 'Taken up a second after the answer: idle, home,']],
+    needs: [['your order interrupts eating, drinking or sleeping at once', 'your order interrupts eating, drinking or sleeping when it is taken up']],
+  },
+});
+/** The game as a page and a player's AI have it (game-rules.js): RULES, sizes, limits, the plot nobody holds, the eras, the tools' names and words. What the chain has otherwise is put in: when a truce begins, and CHAIN_WORDS. */
+function gameRules() {
+  const L = landNumbers(), hz = CONFIG.TICK_HZ, { call } = L.build, truce = L.truce, wait = 20, words = CHAIN_WORDS({ call, truce, rename: L.claim.rename, empty: L.claim.away.empty / 60, built: L.claim.away.built / 86400, wait });
+  const said = (what, text, list = []) => list.reduce((t, [a, b]) => { if (t.split(a).length !== 2) throw new Error(`the game's words have changed (${what}): ${a}`); return t.replace(a, () => b); }, text);
+  const world = new World({ storage: null }), plain = ({ id, public: p, ...plot }) => plot, tools = TOOLS.map((t) => ({ name: t.name, description: said(t.name, t.description, words[t.name]) }));
+  const notes = callTool({ players: new Map([['a', {}]]), touch() {} }, 'a', 'get_rules', {}).notes, eras = foundText('rules.js', /export function eraOf\([^)]*\) \{([\s\S]*?)\n\}/);
+  for (const [k, list] of Object.entries(words.notes)) notes[k] = said('notes.' + k, notes[k], list);
+  return {
+    ERAS: [...eras.matchAll(/'([A-Z][a-z]+(?: Age)?)'/g)].map((m) => m[1]), INSTRUCTIONS: said('INSTRUCTIONS', INSTRUCTIONS, words.INSTRUCTIONS), MARKET, NOTES: notes, RULES: { ...JSON.parse(JSON.stringify(SIM_RULES.RULES)), TRUCE: { ...TRUCE, OFFLINE_S: truce } }, TOOLS: tools,
+    GAME: { crater: CRATER_PLOT, defence: { far: found('tools.js', /const DEFENCE_R = (\d+);/), most: found('tools.js', /const DEFENCE_MAX = (\d+);/), near: found('tools.js', /const NEAR_LAND = (\d+);/) }, empty: plain(world.plots[0]), emptyCrater: plain(world.plots[CRATER_PLOT]), foodWarn: FOOD_WARN_MIN, ground: found('world.js', /const GROUND_EPS = ([\d.]+);/), grid: CONFIG.GRID, hz, item: MAX_ITEM, land: CONFIG.PLOT_SIZE, name: found('world.js', /const NAME_MAX = (\d+);/), pile: found('world.js', /const STOCKPILE_R = ([\d.]+);/), tall: Math.max(...Object.values(MAX_TOP)), texts: { ...TEXT_MAX }, untrusted: UNTRUSTED, wait, wild: CONFIG.WILD, world: WORLD_SIZE },
+  };
+}
+export const GAME_RULES_FILE = path.join(here, 'game-rules.js');
+const rulesText = () => `// Made by numbers.mjs gameRules() from sim/: the game as a page and a player's AI have it (page.js, orders.js, tools.js). A module, so that a browser's worker reads it too.\n${Object.entries(gameRules()).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `export const ${k} = ${plainText(v)};\n`).join('')}`;
 export const LAND_NUMBERS_FILE = path.join(here, 'lands-numbers.js');
 const plainText = (x) => JSON.stringify(x).replace(/[^ -~]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 const landText = () => `// Made by numbers.mjs landNumbers() from sim/: the numbers only chain.land needs. A module, so that a browser's worker reads it too.\nexport const LAND_NUMBERS = Object.freeze(${plainText(landNumbers())});\n// The nodes of the wild and of the crater (wildNumbers), of chain.terrain.\nexport const WILD_NUMBERS = Object.freeze(${plainText(wildNumbers())});\n// And what notices.js says (noticeNumbers).\nexport const NOTICES = Object.freeze(${plainText(noticeNumbers())});\n`;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const text = JSON.stringify(gameNumbers(), null, 1) + '\n', more = landText();
-  if (process.argv.includes('--check')) {
-    const old = fs.existsSync(LAND_NUMBERS_FILE) ? fs.readFileSync(LAND_NUMBERS_FILE, 'utf8') : '';
-    if (old !== more) { console.log('lands-numbers.js is not what the game gives now: run node blockchain/game/numbers.mjs'); process.exitCode = 1; }
-  } else fs.writeFileSync(LAND_NUMBERS_FILE, more);
+  const text = JSON.stringify(gameNumbers(), null, 1) + '\n';
+  for (const [file, more] of [[LAND_NUMBERS_FILE, landText()], [GAME_RULES_FILE, rulesText()]]) {
+    if (!process.argv.includes('--check')) { fs.writeFileSync(file, more); continue; }
+    const old = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+    if (old !== more) { console.log(path.basename(file) + ' is not what the game gives now: run node blockchain/game/numbers.mjs'); process.exitCode = 1; }
+  }
   if (process.argv.includes('--check')) {
     const now = fs.existsSync(NUMBERS_FILE) ? fs.readFileSync(NUMBERS_FILE, 'utf8') : '';
     if (now !== text) { console.log('numbers.json is not what the game gives now: run node blockchain/game/numbers.mjs'); process.exitCode = 1; } else console.log('numbers.json is what the game gives');

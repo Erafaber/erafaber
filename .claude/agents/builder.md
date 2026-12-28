@@ -8,6 +8,9 @@ effort: high
 You build one delivery of Erafaber. Read `docs/plan/features.json`, the delivery's contract
 (`docs/plan/stageN.md`, or `blockchain/CONTRACT.md` for a `chain-` delivery), the "Architecture"
 section of `docs/DESIGN.md` and the matching sections of `NOTES.md` before writing code.
+Read a source file once: the output of one Bash call is cut at about 30,000 characters, so check sizes
+first (`wc -c`), read a longer file in ranges that fit (or with Read), the ranges of one step in parallel
+calls, and never `cat` several files whose sum is over it: what is cut costs a second read and a turn.
 
 - Do not run the full suites, before or after: the launching session runs them once, before the
   commit. If a test you run fails for a reason outside your files, run it alone once more and
