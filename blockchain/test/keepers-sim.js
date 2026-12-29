@@ -17,7 +17,7 @@ export function dice(seed) {
 }
 // a turn of the event loop: in a browser, a message to oneself
 const port = typeof setImmediate === 'function' ? null : new MessageChannel();
-const settle = () => new Promise((r) => { if (port === null) setImmediate(r); else { port.port1.onmessage = r; port.port2.postMessage(0); } });
+export const settle = () => new Promise((r) => { if (port === null) setImmediate(r); else { port.port1.onmessage = r; port.port2.postMessage(0); } });
 
 export class Clock {
   now = T0; #heap = []; #n = 0;
@@ -63,16 +63,22 @@ export class Shelf {
   give(copy, by) {
     const p = this.#turn.then(async () => {
       const r = await shelfTakes(this.now, copy, this.second, this.on);
-      if (r.took) { if (typeof by === 'string') { this.lies.add(r.shelf.line[0].hash); if (this.S.guard) this.S.guard.lied(r.shelf.line); } this.#was.push(this.now); if (this.#was.length > 4) this.#was.shift(); this.log.push({ by, hash: r.shelf.line[0].hash, height: r.shelf.line[0].height, line: r.shelf.line, when: this.S.now - T0, why: r.why }); } else this.refused[r.why] = (this.refused[r.why] || 0) + 1;
+      if (r.took) this.took(r.shelf, by, r.why); else this.refused[r.why] = (this.refused[r.why] || 0) + 1;
       this.now = r.shelf;
       return r;
     });
     this.#turn = p.then(() => {}, () => {});
     return p;
   }
+  /** It took a copy: `now` is the shelf before, `next` after. */
+  took(next, by, why) {
+    const { line } = next, [e] = line;
+    if (typeof by === 'string') { this.lies.add(e.hash); if (this.S.guard) this.S.guard.lied(line); }
+    this.#was.push(this.now); if (this.#was.length > 4) this.#was.shift(); this.log.push({ by, hash: e.hash, height: e.height, line, when: this.S.now - T0, why });
+  }
   /** Everything on it is lost. */
   empty() { this.now = { ...EMPTY, number: this.now.number + 1 }; this.#was = []; }
-  #ask(i, work, chars = 0) {
+  ask(i, work, chars = 0) {
     const { S } = this, ms = (n) => this.delay[0] + S.rnd() * (this.delay[1] - this.delay[0]) + n / 2000, no = () => new Error('the shelf does not answer');
     return new Promise((done, fail) => {
       S.clock.add(async () => {
@@ -83,16 +89,23 @@ export class Shelf {
       }, ms(chars));
     });
   }
+  /** One of the last lines it had, now and then (`old`), or null. */
+  before() { return this.old > 0 && this.#was.length > 0 && this.S.rnd() < this.old ? this.#was[Math.floor(this.S.rnd() * this.#was.length)] : null; }
   /** What the keeper of land i is given of it. */
   of(i) {
     const said = (x = this.now) => ({ line: x.line, number: x.number });
     return {
-      get: (h) => this.#ask(i, () => (this.now.copy !== null && this.line[0].hash === h ? this.now.copy : null)),
-      put: (copy) => this.#ask(i, async () => { await this.give(copy, i); return said(); }, copy.block.length + (copy.state ?? '').length),
-      read: () => this.#ask(i, () => (this.old > 0 && this.#was.length > 0 && this.S.rnd() < this.old ? said(this.#was[Math.floor(this.S.rnd() * this.#was.length)]) : said())),
+      get: (h) => this.ask(i, () => (this.now.copy !== null && this.line[0].hash === h ? this.now.copy : null)),
+      put: (copy) => this.ask(i, async () => { await this.give(copy, i); return said(); }, copy.block.length + (copy.state ?? '').length),
+      read: () => this.ask(i, () => said(this.before() ?? this.now)),
     };
   }
 }
+
+/** A storage of names in memory, for texts and bytes. */
+export class Store { m = new Map(); async get(k) { return this.m.get(k); } async put(k, v) { this.m.set(k, v); } async delete(k) { this.m.delete(k); } async list(p) { return [...this.m.keys()].filter((k) => k.startsWith(p)).sort(); } }
+/** The shelves a simulation may have, and the one of those that do not say which: the one that counts marks, until shelf-sim.js, which needs Node, is imported: then the relay's, which runs the blocks. */
+export const SHELVES = { counts: Shelf }, SHELF = { kind: 'counts' };
 
 /**
  * What must hold at every second of a life, of the honest lands (blockchain/CONTRACT.md, "Row 12c2", "What must hold"): what does not goes to S.wrong. Two that have reached the shelf and each other since then, with clocks that let them take part, are on one chain within
@@ -184,14 +197,14 @@ export class Guard {
 }
 
 export class Sim {
-  constructor({ seed = 'one', delay = [20, 120], loss = 0, twice = 0, every = 4000, orders = true, max = Infinity, boot = false, guard = false } = {}) {
-    Object.assign(this, { boot, delay, guard, every, loss, max, orders, twice }); this.clock = new Clock(); this.rnd = dice(seed); this.live = new Map(); this.sides = null; this.given = new Map(); this.told = new Map(); this.came = new Set(); this.traffic = { chars: 0, kinds: {}, messages: 0 }; this.liars = new Map(); this.left = new Map(); this.wrong = []; this.closed = [];
+  constructor({ seed = 'one', delay = [20, 120], loss = 0, twice = 0, every = 4000, orders = true, max = Infinity, boot = false, guard = false, shelf = SHELF.kind } = {}) {
+    Object.assign(this, { boot, kind: shelf, delay, guard, every, loss, max, orders, twice }); this.clock = new Clock(); this.rnd = dice(seed); this.live = new Map(); this.sides = null; this.given = new Map(); this.told = new Map(); this.came = new Set(); this.traffic = { chars: 0, kinds: {}, messages: 0 }; this.liars = new Map(); this.left = new Map(); this.wrong = []; this.closed = [];
   }
   get now() { return this.clock.now; }
   /** The World's genesis and its first block, which holds the claims of `count` lands: nobody is in it yet. */
   async found(count, opts = {}) { this.count = count; return this.begin(await Lands9.make(count, { nodes: 0, ...opts })); }
   /** The same with a World made elsewhere: {first: [texts of its first blocks], founder, genesis, gh, index(pub), people, pub(i)}. */
-  begin(W) { this.W = W; this.clock.now = T0 + 2000; this.shelf = new Shelf(this, this.boot); if (this.guard) this.guard = new Guard(this, this.guard === true ? {} : this.guard); return this; }
+  begin(W) { this.W = W; this.clock.now = T0 + 2000; this.shelf = new SHELVES[this.kind](this, this.boot); if (this.guard) this.guard = new Guard(this, this.guard === true ? {} : this.guard); return this; }
   index(pub) { return this.W.index(pub); }
   /** Land i comes in, with the storage it had if any. off: ms its clock is wrong by; fresh: it knows only the genesis. */
   async join(i, { off = 0, storage = new MemoryStorage(), fresh = false, start = true, who = this.W.people[i], crypto = quickCrypto } = {}) {
@@ -204,7 +217,7 @@ export class Sim {
       // the claim in it was given on this computer too: it can be sent again, should that block be left behind
       if (!this.came.has(i)) for (const o of parseCanon(t).orders) if (o.signer === who.pub) await storage.put('own/' + String(o.seq).padStart(12, '0'), canon(o));
     }
-    x.keeper = new Keeper({ clock, land: who, link: { send: (to, text) => this.send(i, to, text, x) }, node: x.node, random: this.rnd, shelf: this.shelf.of(i), storage, tell: (e) => this.hearTell(x, e), timers: this.clock.timers });
+    x.keeper = new Keeper({ clock, land: who, link: { send: (to, text) => this.send(i, to, text, x) }, node: x.node, random: this.rnd, shelf: this.shelf.of(i, x, who), storage, tell: (e) => this.hearTell(x, e), timers: this.clock.timers });
     // (its own timers and what the shelf says call it too: from here on it comes back, as when its page is opened)
     x.keeper.wake = () => { x.woke = this.now; Keeper.prototype.wake.call(x.keeper); };
     this.live.set(i, x); this.came.add(i);
@@ -220,7 +233,7 @@ export class Sim {
     // nobody is told "with others" while no other is on its chain, or was when it was last heard: whoever closed its page, was cut off or left this chain in the last seconds may be told of still
     if (e.with === 'others') {
       const lately = (at) => at !== undefined && this.now - at <= 7000, on = (y, head) => (x.node.head.height < head.height ? y.node.hashAt(x.node.head.height) === x.node.head.hash : x.node.hashAt(head.height) === head.hash);
-      const same = (y) => y !== x && x.node.head.height > 0 && (y.heads ?? []).concat({ head: y.node.head, when: this.now }).some(({ head, when }) => lately(when) && head.height > 0 && on(y, head)); // (y.heads: where it was in the last seconds, which is what others know of it)
+      const same = (y) => y !== x && x.node.head.height > 0 && (y.heads ?? []).concat(y.saidAt ?? [], { head: y.node.head, when: this.now }).some(({ head, when }) => lately(when) && head.height > 0 && on(y, head)); // (y.heads, y.saidAt: where it was in the last seconds, at each of them and whenever it said something, which is what others know of it)
       if (![...this.live.values(), ...this.liars.values(), ...this.closed.filter((y) => lately(y.gone))].some((y) => y.node !== undefined && same(y) && (this.reach(x.i, y.i) || lately(this.cutAt)))) this.wrong.push('land ' + x.i + ' is told at ' + (this.now - T0) / 1000 + ' that it is with others, and is alone on its chain');
     }
     if (e.type === 'order') { const o = this.given.get(e.hash); if (o !== undefined) o.told.push(e.what); }
@@ -238,7 +251,8 @@ export class Sim {
   reach(a, b) { return this.sides === null || this.sides.get(a) === this.sides.get(b); }
   /** x: the land that lives there, when it is its keeper that sends. */
   send(from, to, text, x = null) {
-    const kind = text.slice(0, text.indexOf('\n')), pub = this.live.get(from)?.pub ?? this.liars.get(from)?.pub;
+    const kind = text.slice(0, text.indexOf('\n')), teller = this.live.get(from), pub = teller?.pub ?? this.liars.get(from)?.pub;
+    if (teller?.node !== undefined) { const was = teller.saidAt?.at(-1), { head } = teller.node; if (was?.head.hash === head.hash) was.when = this.now; else { (teller.saidAt ??= []).push({ head, when: this.now }); if (teller.saidAt.length > 16) teller.saidAt.shift(); } }
     if (kind === 'block' && to === null && this.guard) { const [, line, block] = text.split('\n'), b = parseCanon(line); if (isRecord(b) && typeof block === 'string') this.guard.wrote(x !== null && !x.liar && b.by === x.pub ? x : null, b, block); }
     for (const [i, y] of [...this.live, ...this.liars]) {
       // a gang hears what the honest twin of one of its lands says

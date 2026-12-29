@@ -10,6 +10,7 @@ import { MemoryStorage } from '../src/node.js';
 import { person } from './keepers-bench.js';
 import { say } from './keepers-liars.js';
 import { dice, settled, told, world } from './keepers-sim.js';
+import './shelf-sim.js';
 
 const MIN = 60000, call = (entry = 'add') => ({ entry, input: '1', kind: 'call', program: 'chain.register' });
 /** A storage that fails while `bad(name)` says so. */

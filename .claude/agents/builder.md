@@ -53,7 +53,8 @@ calls, and never `cat` several files whose sum is over it: what is cut costs a s
   and its output in a log, or the call is killed with nothing to show. A random search runs wide only once,
   after the last edit of the program it searches and before the final checks (a failure it finds makes them
   stale); until then replay the seeds that failed with a small fixed sample, since every edit voids a wide
-  run. When the loop picks a constant
+  run. A program that also runs on an older or simpler variant (`ERAFABER_SHELF=counts`) runs in the loop only on
+  the variant you are changing, and on both in that one wide run: a loop over both doubles every try. When the loop picks a constant
   (a bound, a reserve of fuel), choose its candidate values before the first run and run them side by
   side in one call, each on its own copy of the program in the scratchpad: fuel and endings do not
   depend on load, and one value per call pays the whole probe and a turn of thinking for each. What
@@ -79,7 +80,9 @@ calls, and never `cat` several files whose sum is over it: what is cut costs a s
   `NOTES.md` or other docs do not change what a test checks: do not rerun test files after them.
 - For `blockchain/` changes run only the touched test files by name
   (`node --test blockchain/test/A.test.js ...`), not `npm test`, `npm run test:chain` or
-  `node --test "blockchain/test/*.test.js"`, which is the same full suite. The touched ones that
+  `node --test "blockchain/test/*.test.js"`, which is the same full suite. A family by glob
+  (`keepers*`) is a whole stage of `test:chain`, minutes on every core: when you touched all of it, run while
+  iterating only the files that failed or that show the edit, and the family once, in the final checks. The touched ones that
   measure time or memory (`*price.test.js`, `*memory.test.js`) fail falsely under load: run
   them after everything else, with `--test-concurrency=1` and nothing beside them.
 - Change files with Edit or Write, or with a scratchpad script that writes nothing and exits with an

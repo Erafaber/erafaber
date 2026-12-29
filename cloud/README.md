@@ -13,6 +13,9 @@ Every connection of the World meets in ONE Durable Object (`WorldRelay`, named f
 genesis id), so rooms and limits are shared. The decisions, the limits and their reasons, the costs
 and what Cloudflare records are in `NOTES.md`, "Cloud relay".
 
+The relay of the World on the new chain (`blockchain/relay/worker.js`) is another entry with a configuration of its own. It extends
+`WorldRelay` through one line here (`c.send`), is not published yet, and nothing of it is in this Worker.
+
 | File | What it is |
 |---|---|
 | `wrangler.jsonc` | The Wrangler configuration: assets `../dist`, the Worker first only for `/relay`, the Durable Object, Workers Logs off, no preview URLs |

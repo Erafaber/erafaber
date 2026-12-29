@@ -199,6 +199,7 @@ export class MemoryStorage {
 }
 
 const blockName = (h) => 'block/' + String(h).padStart(12, '0');
+const SIGNED = '"sig":"",'.length + 128; // what the signature adds to the text of a block
 const SNAPSHOT = 'snapshot';
 const TALLY = 'tally'; // the count of seats (participation) at the snapshot's height, beside it
 const VERIFIED_KEEP = 200000;
@@ -260,6 +261,9 @@ export class Node {
   }
   /** Is this chain one whose lands write the blocks by turns (chain version 9)? */
   get #turned() { return this.#params.version >= KEEPERS.chain; }
+
+  /** The characters of an order this node takes into its queue: from chain version 9 on one that fits a block (KEEPERS.block). */
+  get #longest() { return this.#turned ? KEEPERS.order : CHAIN.orderText; }
 
   /** The registry over the node's state; on chain version 5 the state also keeps the store as the last block left it. */
   #newRegistry() {
@@ -342,7 +346,7 @@ export class Node {
   checkOrder(o) {
     return this.#inTurn(async () => {
       if (orderShape(o, this.#params.version, this.#params.faber)) return 'shape';
-      try { if (canon(o).length > CHAIN.orderText) return 'too long'; } catch { return 'shape'; }
+      try { if (canon(o).length > this.#longest) return 'too long'; } catch { return 'shape'; }
       return (await this.#checkSignature(o, orderHash(o))) ? '' : 'signature';
     });
   }
@@ -405,7 +409,7 @@ export class Node {
     if (why) return { ok: false, why: 'shape', text: why };
     let text;
     try { text = canon(o); } catch (e) { return { ok: false, why: 'shape', text: e.message }; }
-    if (text.length > CHAIN.orderText) return { ok: false, why: 'too long' };
+    if (text.length > this.#longest) return { ok: false, why: 'too long' };
     const clean = parseCanon(text);
     if (clean === null) return { ok: false, why: 'shape', text: 'no block could hold it: its lists and records nest too deep' };
     const h = orderHash(o);
@@ -436,25 +440,28 @@ export class Node {
   async #author({ at, chars = null }) {
     const height = this.#head.height + 1;
     if (this.#signer === null || (!this.#turned && this.#authority.authorOf(height) !== this.#signer.pub)) throw new Error('this node is not the author of block ' + height);
-    const state = this.#state, P = this.#params, turn = this.#turned ? this.#ownTurn(height, at) : null;
+    const state = this.#state, P = this.#params;
+    let turn = this.#turned ? this.#ownTurn(height, at) : null;
     if (turn !== null && turn.why) return { ok: false, ...turn };
     // the block's draw, signed before any order runs (it holds nothing an order chooses); kept in
     // the block only when an order taken drew
     const draws = P.version >= CHAIN.senders || this.#queue.some((q) => q.order.kind === 'propose' || q.order.kind === 'replace' || q.order.kind === 'review');
     const draw = draws ? await this.#signer.sign(drawText(this.#genesisHash, height)) : null;
     const turns = P.version >= TURNS.chain;
-    let made, full, twice = false, b, h, text;
+    let made, full, twice = false, b, h, text, room = turn === null ? chars : Math.min(chars ?? KEEPERS.block, KEEPERS.block), tries = 0;
+    const long = new Set(); // chain version 9: orders this block has no room for, not even alone (KEEPERS.block)
     state.begin();
-    try {
+    // (chain version 9: made again with fewer orders while the whole is longer than a block may be, KEEPERS.block)
+    try { for (;;) {
       if (turn !== null) state.apply(turn.writes);
-      made = this.#take(height, draw, this.#crowded || (turns && height <= this.#turnsTo), chars);
+      made = this.#take(height, draw, twice || this.#crowded || (turns && height <= this.#turnsTo), room, long);
       full = made.full;
       // chain version 8: what waits does not fit and other orders come first in turns: the block is made again, in turns
       if (turns && full && !made.turns && this.#inTurns(height, null).some((q, i) => i <= made.seen && q !== this.#queue[i])) {
         state.rollback();
         state.begin();
         if (turn !== null) state.apply(turn.writes);
-        made = this.#take(height, draw, twice = true, chars);
+        made = this.#take(height, draw, twice = true, room, long);
       }
       const { start, ctx, orders, receipts, fuel } = made, { messages: mail, links } = this.#settle(height, start, ctx);
       b = { author: this.#signer.pub, fuel, height, orders, prev: this.#head.hash, receipts, state: state.digest() };
@@ -462,12 +469,23 @@ export class Node {
       if (links !== undefined) b.links = links;
       if (ctx.uses > 0) b.draw = draw;
       if (start !== null && start.ran.length) b.rules = start.ran;
-      if (turn !== null) { b.at = turn.at; if (turn.marks !== undefined) b.marks = turn.marks; }
+      if (turn !== null) {
+        b.at = turn.at; if (turn.marks !== undefined) b.marks = turn.marks;
+        const over = blockText(b).length + SIGNED - KEEPERS.block, n = orders.length;
+        if (over > 0 && (n > 0 || b.marks !== undefined)) {
+          state.rollback(); state.begin();
+          if (n <= 1 && b.marks !== undefined) turn = this.#ownTurn(height, turn.at, false); // the marks wait for the next block
+          else if (n === 1) long.add(orderHash(orders[0]));
+          else room = tries++ === 0 ? made.written - over : made.written >> 1;
+          continue;
+        }
+      }
       h = blockHash(b);
       b.sig = await this.#signer.sign(blockSigText(h));
       text = blockText(b);
       await this.#store(height, text, h);
-    } catch (e) {
+      break;
+    } } catch (e) {
       state.rollback();
       throw e;
     }
@@ -489,9 +507,10 @@ export class Node {
   /**
    * One attempt at the orders of a block, on the open state: the block's start, then the queue, first in first out or in
    * turns, until an order finds no room in the block's fuel. It changes the open state alone, so that rolling that back
-   * undoes it whole; what the node is to remember of it comes back with the orders taken. full: an order found no room, the one after `seen` others of the line.
+   * undoes it whole; what the node is to remember of it comes back with the orders taken. full: an order found no room, the one after `seen` others of the line. long: the hashes of orders this block has no room for beside what its start did: they wait, and their signers' later ones.
+   * written: the characters of the orders taken.
    */
-  #take(height, draw, turns, chars = null) {
+  #take(height, draw, turns, chars, long) {
     let written = 0; // characters of the orders taken: a block nobody can be sent is a silence (chain version 9, the caller's limit)
     const state = this.#state, P = this.#params, orders = [], receipts = [], answers = [], gone = new Set(), dropped = [], events = [], served = [];
     // version 2: the chain's own work at the start of the block, before its orders
@@ -507,11 +526,9 @@ export class Node {
       const last = lastSeq(state, o.signer);
       if (o.seq !== last + 1) { gone.add(q.hash); dropped.push({ hash: q.hash, why: o.seq <= last ? 'replay' : 'gap' }); continue; }
       if (isViewCall(this.#registry, o)) { gone.add(q.hash); dropped.push({ hash: q.hash, why: 'view' }); continue; }
-      if (chars !== null) {
-        const n = canon(o).length;
-        if (written + n > chars && orders.length > 0) { full = true; break; }
-        written += n;
-      }
+      if (long.has(q.hash)) { waits.add(o.signer); continue; }
+      const n = chars === null ? 0 : canon(o).length;
+      if (chars !== null && written + n > chars && orders.length > 0) { full = true; break; }
       const uses = ctx.uses, group = start !== null && start.meter && o.kind === 'call' ? this.#laneOf(start.meter, o) : null, tries = spent.get(group) || 0;
       if (group !== null && tries >= GROUPS.tries) { waits.add(o.signer); continue; }
       const r = runOrder(state, this.#registry, o, ctx);
@@ -532,6 +549,7 @@ export class Node {
         full = true;
         break; // the next order would pass the block's fuel: it waits, and the block ends with it (THE TURNS)
       }
+      written += n;
       state.apply(r.writes);
       if (r.take) r.take();
       orders.push(o); receipts.push(r.receipt); answers.push(answerOf(q.hash, o, r)); gone.add(q.hash);
@@ -540,7 +558,7 @@ export class Node {
       if (r.messages) start.mail.outbox.push(...r.messages);
       fuel += r.receipt.fuel;
     }
-    return { start, ctx, orders, receipts, answers, fuel, gone, dropped, events, served, held, crowded: waits.size > 0, turns, full, seen };
+    return { start, ctx, orders, receipts, answers, fuel, gone, dropped, events, served, held, crowded: waits.size > 0, turns, full, seen, written };
   }
 
   /**
@@ -742,10 +760,10 @@ export class Node {
   block(height) { return this.#inTurn(() => (this.#past === null ? this.blockText(height) : this.#past.text(height))); }
   waitOf(pub) { const f = this.#past.head; return waitOf(f.turns, f.holders, f.height + 1, pub, this.#params.author); }
 
-  /** What this node's signer writes at the start of block `height`: {at, marks?, wait, writes}, or why it may not. */
-  #ownTurn(height, at) {
+  /** What this node's signer writes at the start of block `height`: {at, marks?, wait, writes}, or why it may not. marked: with the marks it heard. */
+  #ownTurn(height, at, marked = true) {
     const f = this.#past.head, me = this.#signer.pub, wait = this.waitOf(me), m = milestoneOf(this.#state, height, f.hash);
-    const second = at === undefined ? Math.max(f.at + wait, this.#second() || 0) : at, pool = m === null ? undefined : this.#marks.get(m.height);
+    const second = at === undefined ? Math.max(f.at + wait, this.#second() || 0) : at, pool = m === null || !marked ? undefined : this.#marks.get(m.height);
     const marks = pool === undefined || pool.hash !== m.hash ? [] : [...pool.sigs].filter(([land]) => f.holders.includes(land) && !m.by.includes(land)).map(([land, sig]) => ({ land, sig })).sort((a, b) => (a.land < b.land ? -1 : 1));
     const more = marks.length > 0 ? { marks } : {};
     return { ...openTurn(this.#state, this.#params, f.holders, { at: second, author: me, height, prev: f.hash, ...more }), at: second, ...more };

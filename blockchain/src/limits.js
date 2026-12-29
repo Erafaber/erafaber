@@ -242,7 +242,8 @@ export const KEEPERS = Object.freeze({
   lands: 256, // keys of the lands' register read, at most: a World's lands are 24
   prefix: 128, // characters of the beginning of those keys
   ahead: 60, // seconds a block may be ahead of a node's clock
-
+  block: 262144, // characters of a block's text, unless it holds no order and no mark: some three times the longest of a World of 24 lands that all build, save plans, trade and fight (83,960: game/MEASURE.md)
+  order: 196608, // characters of an order a node takes into its queue: with its receipt and what may become of the messages it can pay for (some 35,000) it fits a block
   close: 60, // two branches whose ends lie within so many seconds of each other are compared up to the last second both reach
   back: 1200, // blocks a node goes back for a better branch by itself
   kept: 3600, // blocks a node's storage holds
@@ -292,9 +293,9 @@ export const LIVE = Object.freeze({
   pageChars: 1048576, // and their characters (one block at least)
   run: 32, // blocks run in one piece of work
   asks: 64, // blocks a question names
-  block: 8388608, // characters of a block that is sent
-  orders: 4194304, // characters of the orders of a block this node writes
-  order: 1048576, // characters of an order that is passed on
+  block: 1048576, // characters of a block that is sent (one without orders and marks may pass KEEPERS.block)
+  orders: KEEPERS.block, // characters of the orders of a block this node writes; the node leaves out what makes the whole longer
+  order: KEEPERS.order, // characters of an order that is passed on
   own: 512, // of the player's own last orders that are kept, to be sent again when the blocks that held them are left behind
   ownChars: 4194304, // and their characters
   perLand: 64, // orders of one participant in the queue
@@ -329,6 +330,7 @@ export const LIVE = Object.freeze({
   away: 25000, // ms without a word of the shelf after which it is said to be away, once this node may not write any more
   stay: 90000, // ms a living node goes on beside a last copy its chain does not hold, before it goes to it
   put: 5000, // ms between the places of those who may put a copy, and between two tries of one
+  putMost: 40000, // and between two tries of one that is refused, twice as long each time
   gather: 3000, // ms marks are waited for before a copy is put with fewer than all
   give: 8000, // ms without one more block on the way to a copy after which the copy itself is taken
   giveMost: 20000, // ms that way may take in all, but for the running of blocks that lead there

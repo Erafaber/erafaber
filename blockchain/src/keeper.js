@@ -10,10 +10,11 @@
 //              keeper.take(from, text), `from` being the land key the link checked that the message comes from. A link may lose, repeat, delay
 //              and reorder; nothing else is asked of it, and the keeper knows nothing of how it works. One that says `nobody: true` reaches nobody now (a World in one tab):
 //              then whoever comes back does not listen for others before it lives. That is all it changes
-//     shelf    the place beside the link that keeps the last copy of the World (shelf.js; from row 12c5 the relay). Each of these gives a promise that may fail, or never settle:
-//                read()        {line, number}: the last copies it took, by name, the newest first, and a number that grows with every copy taken and never goes down
+//     shelf    the place beside the link that keeps the last copy of the World (shelf.js; the relay's: blockchain/relay/client.js). Each of these gives a promise that may fail, or never settle:
+//                read()        {line, number, second?}: the last copies it took, by name, the newest first, a number that grows with every copy taken and never goes down, and its own second of the World when it says it
 //                get(hash)     the last copy, {block, marks, state}, when it is the one of that hash; else null. How it travels (whole, deflated, in pieces) is the shelf's matter
 //                put(copy)     a copy given to it: what it made of it (shelf.js shelfTakes) shows in the answer, that of read() just after. state: null when the copy is in its line already and only marks are given
+//                runs          true: it runs the blocks itself, and takes them from the node: put gets no state at all
 //     clock    () -> milliseconds since 1970; timers {setTimeout(fn, ms), clearTimeout(handle)}; random () -> [0, 1), for choices alone
 //     tell     (event) -> void: what the player must know, below
 //     storage  the node's, or none: the player's last orders are kept in it (own/<number>), so that one no block holds yet outlives the page
@@ -67,10 +68,11 @@
 //   A clock is wrong when more than half of the lands that said the time say so, each by its last signed block; its mark can only say that the two agree (a block's second is its writer's). What a header
 // says counts for nothing. A land is who holds one by this node's own chain when it is counted: whom the last copy names is its maker's word. A node whose clock is wrong still writes, a minute after its silence, so nobody's word can stop the World. The last copy on the
 // shelf says it too: its second is past, so a clock that is behind it is wrong, also a newcomer's, who has no chain yet and so hears of its clock from the lands that hold one by that copy.
+//   A shelf that says its own second has the last word, whatever the lands say: by it copies are taken or are of the future, so a clock more than LIVE.wrong from it is wrong for this World, and one that agrees with it is right.
 //
 // THE SHELF: one World, by its last copy. A living node reads the line every LIVE.poll. It marks the last milestone and the last point it holds as soon as it holds them, on every branch it comes to, but never
 // the block of a copy it took and did not run. Whoever would write next puts the highest point it holds the state of, marked by others or not (its writer signed it: shelf.js), LIVE.gather after it held it (at once when all the lot marked it), and each next one in the
-// order of the turns LIVE.put later, while the line has none of it; marks the line has not counted yet are given too (#putCopy).
+// order of the turns LIVE.put later, while the line has none of it; marks the line has not counted yet are given too (#putCopy). One the shelf refused is put again after LIVE.put, twice as long each time up to LIVE.putMost; an answer that was lost is no refusal.
 //   A living node that sees a last copy its chain does not hold goes on, and goes to it when a reading asked for LIVE.stay after the first that showed one still does and none between showed otherwise; at once when its
 // chain holds no copy of the line (#onLine). It goes there (#goOn) by blocks when somebody gives them: up to KEEPERS.kept when they follow its head, or from a block it can go back to; else, when LIVE.give
 // passed without one more, by the copy. Only what came as an answer to its own question counts as one more, and all that waiting together may take LIVE.giveMost and the pace asked of answers (LIVE.pullBlock,
@@ -167,6 +169,7 @@ export class Keeper {
   #early = new Map(); // signer -> seq -> order: orders whose one before is on its way
   #offs = new Map(); // land -> how far from this clock the last block it signed was, or the last milestone it marked where the two agree
   #stone = { height: 0, when: 0 }; // the last milestone taken as it was made
+  #shelfOff = null; // {off, when}: how far the shelf's own second was from this clock when it last said it, 0 when they agree
   #wrong = 0; #wrongBy = 0; #told = 0; // seconds this clock is wrong by, how many lands say so
   stats = { messages: 0, refused: {}, written: 0, moved: 0, asked: 0, answered: 0, failed: 0, threw: 0 };
 
@@ -175,7 +178,8 @@ export class Keeper {
     this.#answers = new Budget(LIVE.allAnswers, LIVE.allAnswerRate, clock());
   }
 
-  get #second() { return Math.floor((this.#clock() - this.#node.params.t0) / 1000); }
+  get #second() { return this.#secondAt(this.#clock()); }
+  #secondAt(ms) { return Math.floor((ms - this.#node.params.t0) / 1000); }
   get #me() { return this.#land.pub; }
   /** Does it hold a land by the last copy? That is the word of whoever made it. */
   #named(k) { const last = this.#line.line[0]; return last !== undefined && last.holders.includes(k); }
@@ -216,7 +220,7 @@ export class Keeper {
   async #still(x) { const r = await x; this.#ended(); return r; }
   #begin() {
     const now = this.#clock();
-    this.#enter('line'); this.#until = now + LIVE.listen; this.#hello = now; this.#woke = now; this.#waking = null; this.#seen = now; this.#pull = null; this.#trip = null; this.#offs.clear(); this.#waits = false;
+    this.#enter('line'); this.#until = now + LIVE.listen; this.#hello = now; this.#woke = now; this.#waking = null; this.#seen = now; this.#pull = null; this.#trip = null; this.#offs.clear(); this.#shelfOff = null; this.#waits = false;
     this.#reading = null; this.#readAt = now; this.#answered = now; this.#away = false; this.#foreign = null; this.#going = null; this.#put = null; this.#point = null; this.#broken.until = 0;
     for (const o of this.#mine.values()) o.sent = 0;
     for (const m of this.#marked.values()) m.sent = Math.min(m.sent, now);
@@ -291,7 +295,7 @@ export class Keeper {
     this.#read(now);
     if (this.#mode !== 'line') { await this.#follow(); this.#ask(); }
     this.#goOn();
-    if (this.#mode === 'live' || this.#node.head.height === 0 || this.#lag > 0) this.#checkClock();
+    if (this.#mode === 'live' || this.#node.head.height === 0 || this.#lag > 0 || this.#shelfOff !== null) this.#checkClock();
     this.#lost(now);
     if (this.#mode !== 'live') return;
     await this.#write();
@@ -345,6 +349,8 @@ export class Keeper {
   async #onLine(x, asked) {
     const r = readLine(x), now = this.#clock(), N = this.#node;
     if (asked < this.#woke) return; // from before it slept
+    // (its second lies between the asking and the answer)
+    if (Number.isSafeInteger(x?.second)) { const s = x.second, from = this.#secondAt(asked), to = this.#second; this.#shelfOff = { off: s > to + LIVE.wrong ? s - to : s < from - LIVE.wrong ? s - from : 0, when: now }; }
     if (r === null || r.number < this.#line.number) { this.#readAt = Math.min(this.#readAt, now + (this.#mode === 'live' ? LIVE.put : LIVE.hello)); return; } // none, or an old one
     this.#line = r; this.#asked = asked; this.#answered = now;
     if (this.#away) {
@@ -457,7 +463,7 @@ export class Keeper {
   async #putCopy() {
     const N = this.#node, now = this.#clock(), mine = this.#copyHeld(), P = this.#put, { height } = N.head, from = mine === undefined ? 0 : mine.height;
     if (this.#away || (mine === undefined && !this.#begins) || (P !== null && P.busy && now - P.sent < LIVE.copy)) return;
-    const tried = (hash, marks) => P !== null && P.hash === hash && P.marks === marks && now - P.sent < LIVE.put;
+    const tried = (hash, marks) => P !== null && P.hash === hash && (P.marks === marks || P.times > 0) && now - P.sent < (P.marks === marks ? Math.min(LIVE.putMost, LIVE.put * 2 ** Math.max(0, P.times - 1)) : LIVE.put);
     if (from > 0) {
       const known = N.marksOf(from), more = known.filter((k) => !mine.marked.includes(k));
       if (more.length > 0 && !tried(mine.hash, known.length)) { await this.#give(from, mine.hash, known.length, false); return; }
@@ -476,10 +482,15 @@ export class Keeper {
     await this.#give(at, hash, marks.length, true);
   }
   async #give(height, hash, marks, whole) {
-    const copy = await this.#still(this.#node.copy(height, whole)), now = this.#clock(), P = { busy: true, hash, marks, sent: now };
+    const copy = await this.#still(this.#node.copy(height, whole && this.#shelf.runs !== true)), now = this.#clock(), P = { busy: true, hash, marks, sent: now, times: this.#put?.hash === hash ? this.#put.times : 0 };
     this.#put = P;
     if (copy === null) { P.busy = false; return; }
-    this.#ofShelf(() => this.#shelf.put(copy), (x) => { P.busy = false; return x === null ? undefined : this.#onLine(x, now); });
+    this.#ofShelf(() => this.#shelf.put(copy), (x) => {
+      P.busy = false;
+      if (x === null) return undefined;
+      if (whole && readLine(x)?.line.some((e) => e.hash === hash) === false) { P.times++; P.sent = this.#clock(); }
+      return this.#onLine(x, now);
+    });
   }
 
   // ---------------------------------------------------------------- messages
@@ -565,8 +576,9 @@ export class Keeper {
       p = { at: 0, blockFails: 0, blockUntil: 0, claim: -Infinity, dull: 0, fails: 0, first: now, hash: null, heard: now, height: 0, on: false, said: -Infinity, slow: 0, until: 0 };
       this.#peers.set(from, p);
     }
-    p.heard = now; if (head !== null) p.said = now;
-    if (head !== null && head.hash !== p.hash) { const on = p.hash !== null && this.#node.hashAt(p.height) === p.hash; if (on) p.on = true; if (on || p.hash === null) p.first = now; p.at = head.at; p.hash = head.hash; p.height = head.height; }
+    const before = p.said; p.heard = now; if (head !== null) p.said = now;
+    // (on: its head before this one was a block of this chain, and it said so just now: one said before a cut says nothing of where it is after it)
+    if (head !== null && head.hash !== p.hash) { const on = p.hash !== null && this.#node.hashAt(p.height) === p.hash; if (on) p.on = now - before <= 2 * LIVE.hello; if (on || p.hash === null) p.first = now; p.at = head.at; p.hash = head.hash; p.height = head.height; }
     return p;
   }
   /** The lands of this node's state it heard in the last minute. */
@@ -870,8 +882,9 @@ export class Keeper {
     const now = this.#clock();
     for (const k of this.#offs.keys()) { const p = this.#peers.get(k); if (p === undefined || now - p.heard > LIVE.offs || !this.#counts(k)) this.#offs.delete(k); }
     const all = [...this.#offs.values()].sort((a, b) => a - b), most = [all.filter((x) => x > LIVE.wrong), all.filter((x) => x < -LIVE.wrong)].find((x) => 2 * x.length > all.length) ?? [];
-    const off = most.length > 0 ? most[most.length >> 1] : this.#lag;
-    this.#wrong = off; this.#wrongBy = most.length;
+    if (this.#shelfOff !== null && now - this.#shelfOff.when > LIVE.offs) this.#shelfOff = null;
+    const said = this.#shelfOff, off = said !== null ? said.off : most.length > 0 ? most[most.length >> 1] : this.#lag;
+    this.#wrong = off; this.#wrongBy = said === null || said.off !== 0 ? most.length : 0;
     if ((off === 0) === (this.#told === 0)) return;
     this.#told = off;
     this.#say('clock', off === 0 ? 'This computer\'s clock agrees with the World again.' : 'This computer\'s clock is ' + inWords(Math.abs(off)) + (off > 0 ? ' behind' : ' ahead of') + ' the World\'s: set it right, or your land cannot take part.', { seconds: off });
@@ -883,7 +896,7 @@ export class Keeper {
     return new Promise((done) => {
       const stopped = () => resolve({ ok: false, why: 'stopped', text: 'Your computer is not in the World now: open the World again to give orders.' }), resolve = (r) => { this.#given.delete(stopped); done(r); };
       if (this.#mode === 'stopped') { stopped(); return; }
-      if (this.#away || (this.#phase === 'live' && !this.#mayWrite())) { resolve({ ok: false, why: 'offline', text: 'The World cannot go on from your computer now: the place that keeps it has not taken what was played last. Give the order again when it does.' }); return; }
+      if (this.#away || (this.#phase === 'live' && !this.#mayWrite())) { resolve({ ok: false, why: 'offline', text: this.#shelfOff !== null && this.#shelfOff.off !== 0 ? 'The World cannot go on from your computer now: its clock is ' + inWords(Math.abs(this.#shelfOff.off)) + (this.#shelfOff.off > 0 ? ' behind' : ' ahead of') + ' the World\'s. Set it right, and give the order again.' : 'The World cannot go on from your computer now: the place that keeps it has not taken what was played last. Give the order again when it does.' }); return; }
       if (this.#phase !== 'live') { resolve({ ok: false, why: 'behind', text: this.#node.head.height === 0 ? 'Your computer has no World yet: it waits for one.' : 'Your computer is catching up with the World: give the order again in a moment.' }); return; }
       this.#given.add(stopped);
       this.#do(async () => {

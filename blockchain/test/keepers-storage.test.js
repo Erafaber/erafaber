@@ -83,9 +83,9 @@ async function oneChain(W, under, chains, what) {
   return of;
 }
 
-test('a page closed after any single write or deletion of a move, of a copy taken, of the chain left for it forgotten and of the way back to it, or one of them failing alone: what is opened is one chain, every block the one before the next, and nothing of the other is left', { timeout: 100000 }, async (t) => {
-  // own: blocks alone after the fork; theirs: of the others. Forks right at, before and after a kept state
-  for (const [start, own, theirs] of [[130, 45, 40], [118, 5, 9], [119, 30, 75], [125, 3, 70]]) {
+// own: blocks alone after the fork; theirs: of the others. Forks right at, before and after a kept state
+for (const [start, own, theirs] of [[130, 45, 40], [118, 5, 9], [119, 30, 75], [125, 3, 70]]) test('fork at ' + start + ', ' + own + ' and ' + theirs + ' blocks: a page closed after any single write or deletion of a move, of a copy taken, of the chain left for it forgotten and of the way back to it, or one of them failing alone: what is opened is one chain, every block the one before the next, and nothing of the other is left', { timeout: 100000 }, async (t) => {
+  {
     const W = await Lands9.make(4, { nodes: 0 }), base = new MemoryStorage(); W.nodes = [await W.join(0, { storage: base }), await W.join(1), await W.join(2)]; await play(W, start);
     const a = W.nodes[0], pair = W.nodes.slice(1), fork = a.head.height; for (let k = 0; k < own; k++) assert.ok((await a.author()).ok);
     for (let k = 0; k < theirs; k++) { const r = await W.write(soonest(W, [1, 2], pair[0], k === 2), { to: pair }); assert.ok(r.ok); if (r.height % 30 === 0) for (const i of [1, 2, 3]) await pair[0].hear(await markOf(W.people[i], W.gh, r.height, r.hash)); }

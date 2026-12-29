@@ -1,5 +1,6 @@
 // One cut of the network and what came of it: the cases of keepers-cuts.test.js, each a job of its own on a thread (job-pool.mjs).
 import { settled, told, world } from './keepers-sim.js';
+import './shelf-sim.js';
 import { serveJobs } from './job-pool.mjs';
 
 /** reach: the number of the side that reaches the shelf while it lasts, or 'all', 'none'. */

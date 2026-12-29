@@ -2,6 +2,7 @@
 import { Node } from '../src/node.js';
 import { Gang, undone } from './keepers-liars.js';
 import { settled, world } from './keepers-sim.js';
+import './shelf-sim.js';
 import { serveJobs } from './job-pool.mjs';
 
 /**

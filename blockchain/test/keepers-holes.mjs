@@ -1,6 +1,7 @@
 // Runs of the World that stopped it, parted it or undid too much of it under one rule or another before it was as it is (blockchain/CONTRACT.md, "Row 12c2"; the small model of NOTES.md): the cases of keepers-holes.test.js, each a job
 // of its own on a thread (job-pool.mjs). At every second the guard of keepers-sim.js looks at what must hold: one chain within two minutes, 240 blocks lost at most, 120 above the last copy read, never stopped.
 import { Sim, told, world } from './keepers-sim.js';
+import './shelf-sim.js';
 import { Gang, blockLine, falseCopy, giveFalse, say } from './keepers-liars.js';
 import { forged, order, person, quickCrypto } from './keepers-bench.js';
 import { canon } from '../src/canon.js';
@@ -9,10 +10,12 @@ import { hash } from '../src/crypto.js';
 import { Node } from '../src/node.js';
 import { serveJobs } from './job-pool.mjs';
 
+/** The shelf of the case being run: 'runs' the blocks (blockchain/relay/) or only 'counts' marks. */
+let kind = 'runs';
 const secondOf = (S) => Math.round((S.now - S.W.genesis.t0) / 1000), to = (S, second) => S.run((second - secondOf(S)) * 1000);
 /** `n` lands, all in from the first second on (or `there`), and what happens to them: [second, fn] in order; until: the last second. out: what is told of it at the end. */
 async function lives(name, n, happens, until, { there = Array.from({ length: n }, (_, i) => i), still, ...opts } = {}, out = async () => ({})) {
-  const S = await new Sim({ every: 7000, guard: still === undefined ? true : { still }, seed: 'hole ' + name, ...opts }).found(n), kept = new Map(), H = { S, close: (...who) => { for (const i of who) kept.set(i, S.leave(i).storage); }, kept, open: async (...who) => { for (const i of who) await S.join(i, { storage: kept.get(i) }); } };
+  const S = await new Sim({ every: 7000, guard: still === undefined ? true : { still }, seed: 'hole ' + name, shelf: kind, ...opts }).found(n), kept = new Map(), H = { S, close: (...who) => { for (const i of who) kept.set(i, S.leave(i).storage); }, kept, open: async (...who) => { for (const i of who) await S.join(i, { storage: kept.get(i) }); } };
   await H.open(...there); for (const [second, fn] of happens(H)) { await to(S, second); await fn(); }
   await to(S, until); const xs = [...S.live.values()];
   return { heads: S.heads().map((h) => h.height), line: S.shelf.line.map((e) => e.height), one: xs.length === 0 || S.one(), phases: xs.map((x) => x.keeper.info.phase), undone: Math.max(0, ...xs.map((x) => told(x, 'branch').reduce((a, e) => Math.max(a, e.blocks), 0))), why: S.shelf.log.map((l) => l.why), worst: S.guard.worst, wrong: S.wrong, ...await out(H) };
@@ -106,4 +109,4 @@ const CASES = {
   // the page of a land given up while it was away: it is told, and may claim again
   given: () => lives('given up', 2, (H) => [[60, () => H.close(1)], [70, async () => { H.S.live.get(0).keeper.take(H.S.W.founder.pub, 'order\n' + canon(await order(await person(900), H.S.W.gh, 1, 'out', H.S.W.pub(1)))); }], [4000, () => H.open(1)], [4030, () => { H.was = H.S.live.get(1).node.last.holders.length; return H.S.live.get(1).keeper.order({ entry: 'claim', input: '0', kind: 'call', program: 'chain.register' }); }]], 4100, {}, ({ S, was }) => ({ gone: told(S.live.get(1), 'missed')[0]?.gone, holders: [was, S.live.get(1).node.last.holders.length], text: told(S.live.get(1), 'missed')[0]?.text })),
 };
-serveJobs(({ name, ...more }) => CASES[name](more));
+serveJobs(({ name, shelf = 'runs', ...more }) => { kind = shelf; return CASES[name](more); });

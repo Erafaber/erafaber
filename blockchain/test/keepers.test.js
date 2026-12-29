@@ -9,6 +9,7 @@ import { KKEY, holdersOf, waitOf } from '../src/keepers.js';
 import { MemoryStorage, Node } from '../src/node.js';
 import { KEEPERS_AT, Lands9, T0, forged, markOf, order, person, quickCrypto, registerGenesis } from './keepers-bench.js';
 import { turnFaults } from './keepers-sim.js';
+import './shelf-sim.js';
 
 const B = (t) => readBlock(t, 9).block;
 /** Writes `n` blocks, each by whoever may write without a silence, `orders` lands giving one each. */

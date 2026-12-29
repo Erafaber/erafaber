@@ -23,6 +23,33 @@ a unit of fuel. The numbers are of 2026-12-22, on today's programs (the game's s
   **With the market** (row 11b, 2026-12-25): a land that has nothing there pays under 1 % more; the dearest request costs its land 73,897 fuel and the keeper 8,978 to 21,027 of the 24,000 a message has.
 - **Not measured yet:** Firefox (no node of the World on the chain).
 
+## The relay runs the blocks (delivery chain-shelf, 2026-12-28)
+
+Row 12c5a (`blockchain/CONTRACT.md`). `node blockchain/relay/measure.mjs`: Cloudflare's own engine on this computer (`wrangler dev --local`, workerd; AMD Ryzen 9 5900X, WSL2), wall clock, one run. A copy of 60 blocks put and run; "waits": the longest a player's message took to come back meanwhile; memory: the isolate with both objects in it, after its garbage was collected.
+
+| 60 blocks of | a block | the copy | characters | waits | memory |
+| - | - | - | - | - | - |
+| 24 lands, quiet | 19 ms | 1.1 s | 0.72 M | 164 ms | 25 MB |
+| 24 lands at work | 38 ms | 2.3 s | 0.77 M | 216 ms | 29 MB |
+| 24 lands that build, save plans and trade all the time | 105 ms | 6.3 s | 3.20 M | 424 ms | 50 MB |
+| blocks as long as they may be | 37 ms | 2.2 s | 15.6 M | 138 ms | 25 MB |
+| blocks of a whole block's fuel | 131 ms | 7.8 s | 0.78 M | 278 ms | 10 MB |
+
+At rest 4 MB. With the garbage not yet collected up to 239 MB (the third line): the local engine sets no bound, so the least a check runs in was sought in Node with a smaller and smaller heap: 56 MB for lands at work, 72 for the third line. How it adds up below 128 MB: `relay/worker.js`, its header.
+The largest honest block, of 24 lands: 12,037 characters quiet, 15,348 at work, **83,960** in the third World (median 52,814); a block may have 262,144. The states: 1.10, 1.12 and 5.48 million characters. The fuel of a block, median and most: 251,000 and 353,000; 1.03 and 1.34 million; 3.02 and 3.50 million, of 24.
+
+**What a day costs** (`--day`: twenty minutes in simulated time, a player's order every 8 s, times 72; a message that comes in over a WebSocket counts as a twentieth of a request):
+
+| lands, all day | players' messages | messages to the shelf | calls between the objects | requests | rows written |
+| - | - | - | - | - | - |
+| 1 | 99,864 | 11,520 | 5,760 | 11,329 | 4,320 |
+| 10 | 223,416 | 92,088 | 5,760 | 21,535 | 4,320 |
+| 24 | 416,304 | 213,048 | 5,760 | 37,228 | 4,320 |
+
+Blocks of the real World are longer than the simulation's and take three or four more calls a copy, some 5,000 requests a day more. Computed, not measured: the relay's object is awake as long as anybody plays, 10,800 GB-s a day; the shelf's some 2.5 s for each of 1,440 copies, 450 GB-s.
+- **Free plan** (a day: 100,000 requests, 13,000 GB-s, 100,000 rows written): under half of the requests, 4 % of the rows, but **87 % of the seconds**. A second relay awake all day in the same account, such as today's, would pass them. Whether an object may compute for more than 10 ms there is not known.
+- **Paid plan** (5 dollars a month with 1 million requests, 400,000 GB-s, 50 million rows): a month of 24 lands is some 1.3 million requests (4 cents beyond), 337,500 GB-s and 130,000 rows. A second relay awake all month brings 324,000 GB-s more, some 3 dollars.
+
 ## The World in a tab (delivery chain-tab, 2026-12-28)
 
 Row 12c4 (`blockchain/CONTRACT.md`). Chromium 159 without a window on the same computer (AMD Ryzen 9 5900X, WSL2), a World of one land, the worker of the page; the 3D scene drawn by the processor, but only every 5 s. Wall clock, one run of each line.

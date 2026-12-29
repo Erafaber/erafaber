@@ -5,9 +5,11 @@
 // storage holds, all of them may be away, and somebody who holds no land comes and goes.
 // --more: lives of another kind (coming): players who know only the genesis come in at any time, also with everybody away, and claim lands, also while the network is cut; whole groups close and others open; nobody lies.
 // --lies: lives in which somebody who holds no land puts false copies at any time, several on one another where the seconds allow it, also just after all were away together.
+// The shelf is the relay's, which runs the blocks (shelf-sim.js); with ERAFABER_SHELF=counts the one that only counts marks. On the first the false copies are of two kinds: made up whole, and standing on the true blocks with one lie at the end.
 // keepers-random.test.js and keepers-coming.test.js run a few of them on every run of the suite.
-import { Sim, dice, turnFaults } from './keepers-sim.js';
-import { Gang, claimSilence, giveFalse, outOfTurn, poison, putCopy, undone, wrongBlock } from './keepers-liars.js';
+import { SHELF, Sim, dice, turnFaults } from './keepers-sim.js';
+import './shelf-sim.js';
+import { Gang, claimSilence, falseRow, giveFalse, outOfTurn, poison, putCopy, undone, wrongBlock } from './keepers-liars.js';
 import { isMainThread } from 'node:worker_threads';
 import { THREADS, runJobs, serveJobs } from './job-pool.mjs';
 import { person } from './keepers-bench.js';
@@ -47,9 +49,9 @@ async function mended(S, xs, left) {
 }
 
 /** One life: {seed, faults: [text], did: [what happened], heads, undone, blocks, worst: the guard's}. */
-export async function life(seed, minutes = 8, pace = 1, lying = false) {
+export async function life(seed, minutes = 8, pace = 1, lying = false, shelf = SHELF.kind) {
   const rnd = dice('life ' + seed), pick = (n) => Math.floor(rnd() * n), did = [], count = 3 + pick(5), liars = rnd() < 0.5 && count >= 4 ? 1 + pick(Math.floor((count - 1) / 2)) : 0;
-  const S = await new Sim({ every: 3000 + pick(9000), guard: true, seed: 'life ' + seed }).found(count), honest = Array.from({ length: count - liars }, (_, i) => i), all = Array.from({ length: count }, (_, i) => i);
+  const S = await new Sim({ every: 3000 + pick(9000), guard: true, seed: 'life ' + seed, shelf }).found(count), honest = Array.from({ length: count - liars }, (_, i) => i), all = Array.from({ length: count }, (_, i) => i);
   const kept = new Map(), say = (x) => did.push(((S.now - S.W.genesis.t0) / 1000).toFixed(0) + ' ' + x), second = () => Math.floor((S.now - S.W.genesis.t0) / 1000);
   const G = liars > 0 ? await Gang.make(S, all.slice(honest.length)) : null, thief = await person(77);
   for (const i of all) await S.join(i, { off: rnd() < 0.3 ? pick(16000) - 8000 : 0 });
@@ -58,8 +60,11 @@ export async function life(seed, minutes = 8, pace = 1, lying = false) {
   // of those who held a land at the last copy, more honest ones are there and reach the shelf than the gang has: else the gang may do what it likes (CONTRACT.md, "What it does not close")
   const outweighed = () => { const held = new Set(S.shelf.line[0].holders); return honest.filter((i) => S.live.has(i) && held.has(S.live.get(i).pub) && !S.shelf.gone(i) && S.live.get(i).keeper.info.phase === 'live').length > liars; };
   const lies = dice('lies ' + seed); // (of its own, so that the lives kept in the tests stay as they were)
-  let lied = 0, guest = null;
-  const falsely = () => { giveFalse(S, [thief], { lands: rnd() < 0.5 ? [thief.pub] : null, only: () => !S.mended && outweighed(), ...(lies() < 0.5 ? {} : { copies: 2 + Math.floor(3 * lies()), up: lies() < 0.7 ? 120 : 60 }) }); say('a false copy as soon as one can be, and perhaps more on it'); };
+  let lied = 0, guest = null; const rows = [];
+  const falsely = () => { giveFalse(S, [thief], { lands: rnd() < 0.5 ? [thief.pub] : null, only: () => !S.mended && outweighed(), ...(lies() < 0.5 ? {} : { copies: 2 + Math.floor(3 * lies()), up: lies() < 0.7 ? 120 : 60 }) }); say('a false copy as soon as one can be, and perhaps more on it');
+    // and on the shelf that runs the blocks one that stands on the true ones, with one lie at its end
+    if (S.kind === 'runs') { const lie = ['state', 'receipt', 'order'][Math.floor(3 * lies())], go = async (n) => { if (n === 0 || S.mended || !outweighed()) return; const c = S.shelf.line.length === 0 ? null : await falseRow(S, [thief], { lands: lies() < 0.5 ? [thief.pub] : null, lie }); if (c === null) { S.clock.add(() => go(n - 1), 5000); return; } rows.push((await S.shelf.give(c, 'a liar')).why); }; S.clock.add(() => go(20), 1); }
+  };
   while (S.now < end) {
     if (lying && lies() < 0.1) { const on = [...S.live.keys()]; for (const k of on) kept.set(k, S.leave(k).storage); await S.run(30000 + Math.floor(600000 * lies())); for (const k of on) await S.join(k, { storage: kept.get(k) }); say('all were away'); await S.run(Math.floor(30000 * lies())); }
     if (lying && lies() < 0.4 && outweighed()) falsely();
@@ -90,19 +95,19 @@ export async function life(seed, minutes = 8, pace = 1, lying = false) {
     }
     if (G !== null && G.again) G.again();
     await S.run(pace * (3000 + pick(25000)));
-    if (S.guard.open) return { blocks: 0, copies: S.shelf.lies.size, did, falsely: S.guard.falsely, faults: S.wrong, heads: [], lands: count, liars, open: true, seed, took: 0, undone: 0, worst: S.guard.worst };
+    if (S.guard.open) return { blocks: 0, copies: S.shelf.lies.size, did, falsely: S.guard.falsely, faults: S.wrong, heads: [], lands: count, liars, open: true, rows, seed, took: 0, undone: 0, worst: S.guard.worst };
   }
   // and all is well again
   S.heal(); S.loss = 0; S.twice = 0; S.delay = [20, 120]; S.liars.clear(); shelfWell(S); if (S.live.has(50)) S.live.get(50).off = 0;
   for (const i of all) { if (!S.live.has(i)) await S.join(i, { storage: kept.get(i) }); S.live.get(i).off = 0; }
   say('all are there: ' + S.heads().map((h) => h.height));
   const xs = [...S.live.values()], { faults, took } = await mended(S, xs, false);
-  return { blocks: xs[0].node.head.height, copies: S.shelf.lies.size, did, falsely: S.guard.falsely, faults, heads: S.heads().map((h) => h.height), lands: count, liars, open: S.guard.open, seed, took, undone: undone(S).seconds, worst: S.guard.worst };
+  return { blocks: xs[0].node.head.height, copies: S.shelf.lies.size, did, falsely: S.guard.falsely, faults, heads: S.heads().map((h) => h.height), lands: count, liars, open: S.guard.open, rows, seed, took, undone: undone(S).seconds, worst: S.guard.worst };
 }
 
 /** One life of comings and goings: as life(). */
-export async function coming(seed, minutes, pace) {
-  const rnd = dice('coming ' + seed), pick = (n) => Math.floor(rnd() * n), did = [], count = 1 + pick(4), S = await new Sim({ every: 5000 + pick(9000), guard: true, seed: 'coming ' + seed }).found(count), kept = new Map(), people = new Map(), names = Array.from({ length: count }, (_, i) => i);
+export async function coming(seed, minutes, pace, lying = false, shelf = SHELF.kind) {
+  const rnd = dice('coming ' + seed), pick = (n) => Math.floor(rnd() * n), did = [], count = 1 + pick(4), S = await new Sim({ every: 5000 + pick(9000), guard: true, seed: 'coming ' + seed, shelf }).found(count), kept = new Map(), people = new Map(), names = Array.from({ length: count }, (_, i) => i);
   const say = (x) => did.push(((S.now - S.W.genesis.t0) / 1000).toFixed(0) + ' ' + x), call = (entry) => ({ entry, input: '0', kind: 'call', program: 'chain.register' }), who = async (i) => people.get(i) ?? person(i);
   const sides = () => { if (S.sides !== null) for (const i of names) if (!S.sides.has(i)) S.sides.set(i, pick(2)); }, open = async (i) => { sides(); await S.join(i, i < count ? { storage: kept.get(i) } : { fresh: !kept.has(i), storage: kept.get(i), who: await who(i) }); S.live.get(i).quiet = i >= 200; }, close = (i) => { kept.set(i, S.leave(i).storage); };
   people.set(200, S.W.founder); for (let i = 0; i < count; i++) await S.join(i); await S.run(60000);
@@ -126,7 +131,7 @@ export async function coming(seed, minutes, pace) {
   return { blocks: xs[0].node.head.height, copies: 0, did, falsely: S.guard.falsely, faults, heads: S.heads().map((h) => h.height), lands: xs[0].node.last.holders.length, liars: 0, seed, took, undone: 0, worst: S.guard.worst };
 }
 
-if (!isMainThread) serveJobs(({ lying = false, minutes, more = false, pace, seed }) => (more ? coming : life)(seed, minutes, pace, lying).catch((e) => { throw new Error('seed ' + seed + ': ' + ((e && e.stack) || e)); }));
+if (!isMainThread) serveJobs(({ lying = false, minutes, more = false, pace, seed, shelf }) => (more ? coming : life)(seed, minutes, pace, lying, shelf).catch((e) => { throw new Error('seed ' + seed + ': ' + ((e && e.stack) || e)); }));
 /** The worst of many lives, for the log. */
 export const worstOf = (r) => Object.fromEntries(['above', 'apart', 'left', 'lost', 'still', 'turned'].map((k) => { const x = r.reduce((a, b) => (b.worst[k] > a.worst[k] ? b : a)); return [k, [x.worst[k], x.seed]]; }));
 const [, file, ...args] = process.argv;
@@ -134,5 +139,5 @@ if (isMainThread && file !== undefined && import.meta.url.endsWith('/' + file.sp
   const of = (name, d) => (args.includes(name) ? Number(args[args.indexOf(name) + 1]) : d), n = of('--seeds', 100), first = of('--first', 1), t = performance.now();
   const r = await runJobs(new URL(import.meta.url), Array.from({ length: n }, (_, i) => ({ lying: args.includes('--lies'), minutes: of('--minutes', 8), more: args.includes('--more'), pace: of('--pace', 1), seed: first + i })), { threads: of('--threads', THREADS) }), bad = r.filter((x) => x.faults.length > 0);
   for (const x of bad) { console.log('SEED ' + x.seed + ' lands ' + x.lands + ' liars ' + x.liars + ' heads ' + x.heads.join() + '\n  ' + x.faults.join('\n  ')); if (!args.includes('--quiet')) console.log('  did: ' + x.did.join('; ')); }
-  console.log(JSON.stringify({ blocks: r.reduce((a, x) => a + x.blocks, 0), copies: r.reduce((a, x) => a + x.copies, 0), failed: bad.map((x) => x.seed), falsely: r.reduce((a, x) => a + x.falsely, 0), liars: r.filter((x) => x.liars > 0).length, open: r.filter((x) => x.open).map((x) => x.seed), ran: r.length, seconds: Math.round((performance.now() - t) / 1000), slowest: Math.max(...r.map((x) => x.took)), worst: worstOf(r) }));
+  console.log(JSON.stringify({ blocks: r.reduce((a, x) => a + x.blocks, 0), copies: r.reduce((a, x) => a + x.copies, 0), failed: bad.map((x) => x.seed), falsely: r.reduce((a, x) => a + x.falsely, 0), liars: r.filter((x) => x.liars > 0).length, open: r.filter((x) => x.open).map((x) => x.seed), ran: r.length, rows: r.flatMap((x) => x.rows ?? []).reduce((a, w) => ({ ...a, [w]: (a[w] ?? 0) + 1 }), {}), seconds: Math.round((performance.now() - t) / 1000), slowest: Math.max(...r.map((x) => x.took)), worst: worstOf(r) }));
 }

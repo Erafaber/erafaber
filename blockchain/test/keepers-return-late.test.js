@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { settled, told, world } from './keepers-sim.js';
+import './shelf-sim.js';
 
 const MIN = 60000;
 const good = async (S, most) => { const r = await settled(S, most); assert.deepEqual(r.faults, []); return r; };

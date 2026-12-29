@@ -5267,6 +5267,30 @@ The checks ask at every second what the contract asks, in its numbers. Of the wi
 
 **The grids and what the suite runs of them.** Of the parted groups 106 combinations, and 64 cuts, were run once in full and hold; the suite runs 44 and 44 of them, and the largest cases of the 496 of a secret branch, so that all `keepers*` files side by side take about two minutes on 24 threads. Their pools use four threads each: with eight, files of one thread ran into their bounds.
 
+
+## Blockchain: the relay runs the blocks (`blockchain/relay/`, `blockchain/src/{shelf,keeper,limits,chain,node}.js`, `blockchain/test/{shelf,keepers}*`, `cloud/{worker.js,dev.mjs}`; delivery `chain-shelf`, 2026-12-28)
+
+Row 12c5a of `blockchain/CONTRACT.md`, which has the rules, what was changed in them and the bounds; how to run it: `blockchain/README.md`, "The World's relay"; figures in `blockchain/game/MEASURE.md`.
+
+- **Three parts**: the desk (who and when), the back (what is kept, one write that says it), the check (one put). The desk is beside the players' connections and the other two in an object of their own; on Node and in simulated time all three are in one place, the same code.
+- **One write names everything**: `shelf` holds the line, its number, the marks and which states are kept; a state is written before it and what it no longer names is deleted after it. Killed before and after each of the 16 writes of a life, it opens as the one before or the one after.
+- **A number for a line that is lost** is the clock's second since 1970, not the World's: above any number a line can have reached, for it grows by one a copy.
+- **The time others lost is what orders the lands**, not a count of faults: a land that lies once with a long check and one that lies often with short ones are treated by what they cost. The first version gave a liar its 20 s at each lie; the second gave them back to whoever put a true copy, so a liar put one between two lies. Now only the time of a cut check is given back, when that very copy is taken; faults stay for the hour.
+- **Keys without a land take turns by connection, in the order they came.** They first had eight places by lot, one place to gather bounded for each piece alone, and one rest for all: a key that sent a piece every 9 s kept out a visitor's true copy, the only one of a World whose lands were all away. A key is free and a connection is bounded (96 on Cloudflare), so there is a place for each. The price: a flood is no longer slowed as a whole while no land puts anything.
+- **A gathering is left for another who puts the same copy**, not only for want of room: whoever put the true hash first and sent slowly held everybody's.
+- **A group's bytes are bounded by its characters** (`wire.js` `packedMost`), and its pieces go straight into its row: one group of 28 MB was held twice, and handed over whole.
+- **The storage names its World**: the README's command, started for a World founded anew on the old folder, gave the old World's copy as its own, and new blocks were built on it.
+- **A mark of the writer counted twice before the run** (once as the writer, once by its mark): a copy with one mark beside one with one passed the first look, was gathered and run, and was then refused, each time it was put. Found because the lives on this shelf took 1.7 times as long as on the other; `early` counts each land once.
+- **`with: 'others'` was said of somebody heard before a cut** (`keeper.js` `#heard`): that a sender's last head was a block of this chain counted however long ago it was said. It counts for 4 s now. In the driver since row 12c2; other dice showed it (seed 83121). The check that found it looked where a land stood once a second and missed one that passed many blocks in one (83102); it now also takes the head it had whenever it said something.
+- **The shelf's second has the last word on the clock**, over what the lands say. It lies between the asking and the answer, so a slow answer calls no clock wrong.
+- **A refused copy** is put again after 5 s, 10, 20 and 40; new marks make it anew after 5. An answer that was lost is no refusal.
+- **The pieces are 49,152 bytes in base64**, not binary frames: the relay beside it speaks text, and a message of the shelf is told from a player's by its first small letter.
+- **Signatures and hashes of the simulated lives are those of `quickCrypto`**; real ones are in `shelf-socket.test.js` and `test/real/chain-shelf.test.js`.
+- **Which lives run on which shelf**: all on the relay's, a fixed sample on the one that counts (its list: `blockchain/README.md`). `keepers-sim.js` by itself has the shelf that counts, for it also runs in a browser; `shelf-sim.js` puts the relay's in its place.
+- **The longest `keepers*` tests are two tests each now**, with every case: side by side they passed their 110 s, for the relay's shelf runs each block once more. All together: 145 s on 24 threads, the longest test 86 s. The false copies of the lives are made from the copy they stand on and not from block 1.
+- **Lives run once more than the suite does**, on both shelves: 1,000 with players who come (seeds 1 to 1000), 600 with false copies all along, of which the relay's shelf took none; after the last change of the program, on the relay's, 350 with players who come (3000 to 3349), 300 ordinary ones (20000 to 20299) and 400 with false copies (83000 to 83399): none failed. Seed 3029 had two chains for 121 s before the last changes and holds since; the suite runs it on both shelves (`BACKLOG.md`).
+- **`cloud/worker.js` has one line more**, `c.send = send`: an entry that extends `WorldRelay` answers through the same bounds as the relay. `cloud/dev.mjs` can start another configuration; without that option nothing is different.
+
 ## Blockchain: the page and the player's AI (`blockchain/game/{page,orders,tools,words,seat,differences,game-rules}.js`, `numbers.mjs`, `lands.js`, `blockchain/src/node.js`, `blockchain/test/lands-{page,beside}*`; delivery `chain-page`, 2026-12-27)
 
 Row 12c3 of `blockchain/CONTRACT.md`; how a tab uses it: `blockchain/game/README.md`, "The page and the player's AI".

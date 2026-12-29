@@ -2,14 +2,15 @@
 import { person } from './keepers-bench.js';
 import { Gang, falseCopy, putCopy, undone } from './keepers-liars.js';
 import { settled, told, world } from './keepers-sim.js';
+import './shelf-sim.js';
 import { serveJobs } from './job-pool.mjs';
 
 /**
  * Three lands play two minutes, `stay` of them go on. For five minutes `keys` people without a land put a false copy, marked by all of them, in the first second there can be one: nobody but they hold a land in it, or (`names`) all are
  * the same as before. {took: copies of theirs the shelf took, gone: the most seconds one was the last, missed: how often a land that lives went to one, height: blocks the World grew in those minutes, faults}.
  */
-async function keysAlone({ keys, names = false, stay }) {
-  const S = await world(3, { every: 8000, guard: true, ms: 121000, seed: ['keys', keys, names, stay].join(' ') }), who = await Promise.all(Array.from({ length: keys }, (_, i) => person(300 + i))); for (let i = stay; i < 3; i++) S.leave(i);
+async function keysAlone({ keys, names = false, shelf = 'runs', stay }) {
+  const S = await world(3, { shelf, every: 8000, guard: true, ms: 121000, seed: ['keys', keys, names, stay].join(' ') }), who = await Promise.all(Array.from({ length: keys }, (_, i) => person(300 + i))); for (let i = stay; i < 3; i++) S.leave(i);
   const from = S.live.get(0).node.head.height, lie = () => S.shelf.lies.has(S.shelf.line[0].hash); let took = 0, since = null, gone = 0;
   for (let k = 0; k < 300; k++) {
     if (!lie()) { if (since !== null) gone = Math.max(gone, (S.now - since) / 1000); since = null; const c = await falseCopy(S, who, { lands: names ? null : who.map((p) => p.pub) }); if (c !== null && (await S.shelf.give(c, 'keys')).took) { took++; since = S.now; } }

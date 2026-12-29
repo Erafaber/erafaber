@@ -112,6 +112,39 @@ export async function falseCopy(S, who, { base = S.shelf.line[0], early = false,
   const block = await forged(from.block, () => ({ at, height, orders: [], prev: hash('nobody'), receipts: [], state: StateStore.fromPairs(state).digest() }), who[0]), h = blockHash(readBlock(block, 9).block);
   return { block, hash: h, height, marks: (await Promise.all(marks.map((p) => markOf(p, S.W.gh, height, h)))).map(({ land, sig }) => ({ land, sig })).sort((x, y) => (x.land < y.land ? -1 : 1)), state: canon(state) };
 }
+/**
+ * A false copy that stands on the true blocks: those of the World up to the one before it, as far as anybody has them, then `who`'s own, each in the first second the turns let that key write; and a last one with a lie in it. lie: 'state' (its state is another: those
+ * of `lands` hold the land, and nobody else; null: the same as before, and the counts are gone), 'receipt' (an order of its own ended otherwise than it says) or 'order' (another land gives up its land, badly signed). Whole in all that can be seen without running a
+ * block, so the shelf that only counts marks takes it. null while its key may not have written so much. {..., chain: the block's texts under it, lie, turn: whether the last one is in its turn}.
+ */
+export async function falseRow(S, who, { base = S.shelf.line[0], lands = null, lie = 'state', marks = who, up = KEEPERS.point } = {}) {
+  const has = [...S.live.values(), ...S.liars.values(), ...S.closed].map((x) => x.node).filter((n) => n?.hashAt?.(base.height) === base.hash), src = has.reduce((a, b) => (a === null || b.head.height > a.head.height ? b : a), null), height = base.height + up, [me] = who;
+  if (src === null) return null;
+  const L = await Node.create({ crypto: quickCrypto, genesis: S.W.genesis, signer: me }), chain = [];
+  // from the state of the copy it goes on from, when it is still there
+  const under = base.height > 0 && src.keeps(base.height) ? await src.copy(base.height) : null, c = under === null ? null : await L.copyOf({ ...under, marks: [] }), whole = c !== null && c.ok; if (whole) { await L.takeCopy(c); await L.settle({ hash: c.hash, height: c.height }); chain.length = base.height; }
+  for (let h = whole ? base.height + 1 : 1; h < height && h <= src.head.height; h++) { const t = await src.block(h); if (t === undefined || !(await L.receive(t)).ok) return null; chain.push(t); }
+  while (L.head.height < height - 1) { const at = L.last.at + (L.waitOf(me.pub) ?? 1e9); if (at > S.shelf.second) return null; const r = await L.author({ at }); if (!r.ok) return null; chain.push(r.text); }
+  const at = L.last.at + (L.waitOf(me.pub) ?? 1e9), turn = at <= S.shelf.second, bad = lie === 'order' ? { ...await order(me, S.W.gh, 1, 'leave'), signer: base.holders.find((p) => p !== me.pub) ?? me.pub } : null;
+  if (lie === 'receipt') await L.submit(await order(me, S.W.gh, await L.nextSeq(me.pub), 'add', 1));
+  let text, state;
+  if (turn) { const r = await L.author({ at }); if (!r.ok) return null; text = r.text; state = parseCanon((await L.copy(height)).state); } else {
+    // not in its turn: the block it would like to have written
+    const f = L.last, second = Math.max(f.at + 1, S.shelf.second - 1), names = [[base.height, base.hash]]; if (second > S.shelf.second) return null;
+    for (const [h, x] of parseCanon(L.read(KKEY.line) ?? '[]')) if (h < base.height && names.length < KEEPERS.line) names.push([h, x]);
+    if (up > KEEPERS.point) names.unshift([base.height + KEEPERS.point, L.hashAt(base.height + KEEPERS.point)]);
+    const kept = await L.copy(base.height); if (kept === null) return null; state = parseCanon(kept.state).filter(([k]) => !k.startsWith('~keep/'));
+    state.push([KKEY.now, canon({ at: second, by: me.pub })], [KKEY.term, canon({ first: height, lot: [me.pub], seed: f.hash })], [KKEY.mark, canon({ by: [], hash: L.hashAt(height - KEEPERS.milestone), height: height - KEEPERS.milestone })], [KKEY.line, canon(names)]);
+    const { draw, marks: without, ...plain } = parseCanon(chain.at(-1)); void draw; void without;
+    text = await forged(canon(plain), () => ({ at: second, fuel: 0, height, orders: [], prev: f.hash, receipts: [] }), me);
+  }
+  if (lie === 'state') { state = state.filter(([k]) => !(lands === null ? k.startsWith('chain.register/n/') : k.startsWith('chain.register/of/'))); for (const p of lands ?? []) state.push(['chain.register/of/' + p, '1']); }
+  if (lie === 'order') state = state.filter(([k]) => k !== 'chain.register/of/' + bad.signer);
+  state.sort((x, y) => (x[0] < y[0] ? -1 : 1));
+  const receipt = { digest: hash('0'), ending: 0, fuel: 1, reason: 0 }, digest = StateStore.fromPairs(state).digest();
+  const block = await forged(text, (b) => ({ ...(lie === 'order' ? { orders: [bad], receipts: [receipt] } : lie === 'receipt' ? { receipts: b.receipts.map((r) => ({ ...r, digest: hash('something else') })) } : {}), state: digest }), me), h = blockHash(readBlock(block, 9).block);
+  return { block, chain, hash: h, height, lie, marks: (await Promise.all(marks.map((p) => markOf(p, S.W.gh, height, h)))).map(({ land, sig }) => ({ land, sig })).sort((x, y) => (x.land < y.land ? -1 : 1)), state: canon(state), turn };
+}
 /** Such a copy given to the shelf in the first second it can be, for two minutes at most, while `only` says so; and `copies` in all, each on the one before in the same instant. what: {why} of the first, {all: [why, ...]} once they were given. */
 export function giveFalse(S, who, { copies = 1, only = () => true, tries = 120, ...opts } = {}) {
   const what = { all: [] }, go = async (n) => {

@@ -7,6 +7,7 @@ import { KEEPERS, LIVE } from '../src/limits.js';
 import { Gang, say } from './keepers-liars.js';
 import { quickCrypto } from './keepers-bench.js';
 import { Sim, settled } from './keepers-sim.js';
+import './shelf-sim.js';
 
 const counting = () => { const c = { n: 0, signer: quickCrypto.signer, verify: async (...a) => { c.n++; return quickCrypto.verify(...a); } }; return c; };
 /** Land 0's work in `seconds` while `flood(k)` gives [from, text] pairs, all at once, every 100 ms. */
@@ -34,13 +35,13 @@ test('a land sends good orders without end, orders with gaps, and orders badly s
   t.diagnostic(JSON.stringify({ given: r.given, checks: r.checks, queue: r.x.node.queueLength, ...r.why })); assert.ok(r.blocks >= 18); assert.ok(r.checks < 20 * (LIVE.rate + 25) + LIVE.burst, String(r.checks)); assert.ok(r.x.keeper.remembered.early <= KEEPERS.lands * LIVE.early); await r.end();
 });
 
-test('orders of a megabyte whose one before never comes, of forty signers that hold no land and of one that does, well signed and not, and blocks of megabytes that follow nothing: what is kept of them stays within its characters', { timeout: 60000 }, async (t) => {
-  const { order, person } = await import('./keepers-bench.js'), S = await new Sim({ orders: false, seed: 'megabytes' }).found(3), x = await S.join(0), y = await S.join(1); await S.run(20000); const pad = 'x'.repeat(1040000), from = (await person(99)).pub, most = { earlyChars: 0, looseChars: 0 };
+test('orders as long as may be passed on whose one before never comes, of forty signers that hold no land and of one that does, well signed and not, and blocks of megabytes that follow nothing: what is kept of them stays within its characters', { timeout: 60000 }, async (t) => {
+  const { order, person } = await import('./keepers-bench.js'), S = await new Sim({ orders: false, seed: 'megabytes' }).found(3), x = await S.join(0), y = await S.join(1); await S.run(20000); const pad = 'x'.repeat(LIVE.order - 600), from = (await person(99)).pub, most = { earlyChars: 0, looseChars: 0 };
   const give = async (who, text) => { x.keeper.take(who, text); await S.run(260); const r = x.keeper.remembered; for (const k of Object.keys(most)) most[k] = Math.max(most[k], r[k]); };
   for (let s = 0; s < 40; s++) { const who = await person(200 + s); for (const seq of [2, 3]) { const o = await order(who, S.W.gh, seq, 'note', pad); await give(from, 'order\n' + JSON.stringify(o)); await give(from, 'order\n' + JSON.stringify({ ...o, seq: seq + 3 })); await give(from, 'order\n' + JSON.stringify({ pad, seq, signer: hash('nobody ' + s) })); } }
   assert.ok(most.earlyChars > 1000000 && most.earlyChars <= LIVE.earlyStrangers, JSON.stringify(most)); const strangers = x.keeper.remembered.early; assert.ok(strangers >= 1);
   for (let seq = 3; seq < 11; seq++) await give(S.W.pub(1), 'order\n' + JSON.stringify(await order(S.W.people[1], S.W.gh, seq, 'note', pad))); assert.ok(x.keeper.remembered.early - strangers >= 1); assert.ok(most.earlyChars <= LIVE.earlyStrangers + LIVE.earlyOwn, JSON.stringify(most));
-  const at = Math.floor((S.now - S.W.genesis.t0) / 1000), long = 'y'.repeat(4000000); for (let k = 0; k < 24; k++) { const who = k % 2 ? from : S.W.pub(1); await give(who, say('block', { at, by: who, hash: hash('b' + k), height: x.node.head.height + 3, prev: hash('p' + k) }, long)); await S.run(4000); }
+  const at = Math.floor((S.now - S.W.genesis.t0) / 1000), long = 'y'.repeat(LIVE.block - 1000); for (let k = 0; k < 24; k++) { const who = k % 2 ? from : S.W.pub(1); await give(who, say('block', { at, by: who, hash: hash('b' + k), height: x.node.head.height + 3, prev: hash('p' + k) }, long)); await S.run(240); } await S.run(20000);
   t.diagnostic(JSON.stringify(most)); assert.ok(most.looseChars >= 4000000 && most.looseChars <= LIVE.looseChars); assert.ok(y.node.head.height > 100 && S.one()); assert.deepEqual((await settled(S)).faults, []);
 });
 

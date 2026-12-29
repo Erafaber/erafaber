@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MemoryStorage } from '../src/node.js';
 import { settled, told, world } from './keepers-sim.js';
+import './shelf-sim.js';
 
 const call = (entry = 'add') => ({ entry, input: '1', kind: 'call', program: 'chain.register' }), own = async (s) => { const out = {}; for (const n of await s.list('own/')) out[n] = await s.get(n); return JSON.stringify(out); };
 /** A storage that says what it is asked before it does it. */

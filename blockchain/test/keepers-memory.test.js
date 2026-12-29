@@ -30,12 +30,12 @@ test('14,400 blocks: four times what a storage keeps; the heap and the storage s
   assert.equal(n.held.to - n.held.from + 1, last.blocks);
 });
 
-test('blocks of 600,000 characters: 200 million characters pass through a storage that keeps 64 Mi, and through a memory that keeps 8 Mi of them', { timeout: 115000 }, async (t) => {
+test('blocks of 240,000 characters: 200 million characters pass through a storage that keeps 64 Mi, and through a memory that keeps 8 Mi of them', { timeout: 115000 }, async (t) => {
   const W = await Lands9.make(3, { nodes: 0 }), disk = new Disk(); W.nodes = [await W.join(0, { storage: disk })]; const n = W.nodes[0]; let passed = 0; const seqs = [2, 2, 2], rows = [];
-  for (let k = 0; k < 330; k++) {
-    for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) { const r = await n.submit(await order(W.people[i], W.gh, seqs[i]++, 'add', String.fromCharCode(97 + (k % 26)).repeat(50000))); assert.ok(r.ok, JSON.stringify(r)); }
+  for (let k = 0; k < 825; k++) {
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) { const r = await n.submit(await order(W.people[i], W.gh, seqs[i]++, 'add', String.fromCharCode(97 + (k % 26)).repeat(40000))); assert.ok(r.ok, JSON.stringify(r)); }
     const r = await n.author(); assert.ok(r.ok); passed += r.text.length;
-    if (k % 110 === 109) rows.push({ heap: await heap(), chars: disk.chars('block/'), ...n.sizes });
+    if (k % 275 === 274) rows.push({ heap: await heap(), chars: disk.chars('block/'), ...n.sizes });
   }
   t.diagnostic(JSON.stringify({ passed, rows: rows.map((r) => ({ MB: (r.heap / 1048576).toFixed(1), chars: r.chars, blocks: r.blocks, textChars: r.textChars })) }));
   assert.ok(passed > 2.8 * KEEPERS.keptChars); for (const r of rows) assert.ok(r.textChars <= KEEPERS.textChars && r.chars <= KEEPERS.keptChars * 1.27, JSON.stringify(r));

@@ -7,6 +7,7 @@ import { MemoryStorage, Node } from '../src/node.js';
 import { forged, person } from './keepers-bench.js';
 import { say } from './keepers-liars.js';
 import { Sim, settled, told, world } from './keepers-sim.js';
+import './shelf-sim.js';
 
 const MIN = 60000, good = async (S, most) => { S.liars.clear(); const r = await settled(S, most); assert.deepEqual(r.faults, []); return r; };
 const secondOf = (S) => Math.floor((S.now - S.W.genesis.t0) / 1000);

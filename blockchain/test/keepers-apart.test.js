@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { runJobs } from './job-pool.mjs';
 import { person } from './keepers-bench.js';
 import { Sim, settled, told, world } from './keepers-sim.js';
+import './shelf-sim.js';
 
 const MIN = 60000, good = async (S, most) => { const r = await settled(S, most); assert.deepEqual(r.faults, []); return r; };
 const call = (entry, x = 0) => ({ entry, input: JSON.stringify(x), kind: 'call', program: 'chain.register' });

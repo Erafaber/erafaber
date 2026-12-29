@@ -1,5 +1,6 @@
 // Two sides that played at different times, never together: the cases of keepers-apart.test.js, each a job of its own on a thread (job-pool.mjs).
 import { settled, told, world } from './keepers-sim.js';
+import './shelf-sim.js';
 import { serveJobs } from './job-pool.mjs';
 
 /** All play two minutes; then side 0 alone for min[0] minutes, closes; side 1 alone for min[1], and stays; side 0 opens again. The most blocks anybody left is of the guard, as is what must hold all along (keepers-sim.js). */

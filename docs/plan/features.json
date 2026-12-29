@@ -52,7 +52,8 @@
     { "id": "chain-keepers", "title": "Blockchain: who writes the blocks; the author by lot among the lands awake, a silent one replaced, one of two branches chosen, blocks no longer needed let go, a block a second, the return after an absence (blockchain/CONTRACT.md, row 12c2)", "dependsOn": ["chain-absent"], "passes": true },
     { "id": "chain-page", "title": "The World of the chain in the shapes the page and the AI know; the state as the messages of SPEC.md, every command and tool as signed orders, refusals in words (blockchain/CONTRACT.md, row 12c3)", "dependsOn": ["chain-absent"], "passes": true },
     { "id": "chain-tab", "title": "The game playable in one tab on the chain, with an AI linked, saved and opened again, in Chromium (blockchain/CONTRACT.md, row 12c4)", "dependsOn": ["chain-terrain", "chain-page"], "passes": true },
-    { "id": "chain-world", "title": "The World among several tabs on the chain, through the relay: join, claim, leave, come back, sleep, in Chromium (blockchain/CONTRACT.md, row 12c5)", "dependsOn": ["chain-keepers", "chain-tab"], "passes": false },
+    { "id": "chain-shelf", "title": "Blockchain: the relay keeps the last copy of the World and runs its blocks before it takes one; no false state, whoever signs it and at whatever hour; stopped and started again it loses nothing (blockchain/CONTRACT.md, row 12c5a)", "dependsOn": ["chain-keepers"], "passes": true },
+    { "id": "chain-world", "title": "The World among several tabs on the chain, through the relay: join, claim, leave, come back, sleep, in Chromium (blockchain/CONTRACT.md, row 12c5b)", "dependsOn": ["chain-shelf", "chain-tab"], "passes": false },
     { "id": "chain-move", "title": "The game moves onto the chain; today's rules and chain leave the site and every scenario of the game runs on the new one (blockchain/CONTRACT.md, row 12c6)", "dependsOn": ["chain-world"], "passes": false }
   ]
 }

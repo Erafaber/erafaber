@@ -11,4 +11,8 @@ const run = async (t, jobs) => {
 };
 
 test('6 lives of 30 minutes in which players come, claim, go in groups and are cut apart', { timeout: 110000 }, (t) => run(t, Array.from({ length: 6 }, (_, i) => ({ minutes: 30, pace: 6, seed: 71000 + i }))));
-test('seeds that failed, under the rules before and under these: a page opened again whose states do not go back to where two chains parted, two Worlds founded apart, a branch that no blocks lead to', { timeout: 110000 }, (t) => run(t, [108, 143, 40, 16, 59, 1167, 3029].map((seed) => ({ minutes: 30, pace: 6, seed }))));
+test('seeds that failed, under the rules before and under these: a page opened again whose states do not go back to where two chains parted, two Worlds founded apart, a branch that no blocks lead to', { timeout: 110000 }, async (t) => {
+  await run(t, [108, 1167, 3029].map((seed) => ({ minutes: 30, pace: 6, seed, shelf: 'counts' })));
+  // (3029 is a life with a shelf that loses a third of its answers and takes 3 s for each: 1 s over the bound at one stage of the relay's shelf. NOTES.md)
+  await run(t, [108, 143, 40, 16, 59, 1167, 3029].map((seed) => ({ minutes: 30, pace: 6, seed, shelf: 'runs' })));
+});

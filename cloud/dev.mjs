@@ -14,7 +14,7 @@
 // Telemetry of wrangler is switched off (WRANGLER_SEND_METRICS=false); local state goes to a
 // temporary folder (the relay stores nothing, but Miniflare keeps its Durable Object files there).
 //
-// As a module: const dev = await startCloudDev({ port, test, build, siteDir, buildArgs }) → {url, port, close(), log()}
+// As a module: const dev = await startCloudDev({ port, test, build, siteDir, buildArgs, worker }) → {url, port, close(), log()}
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -35,9 +35,9 @@ export function freePort() {
 }
 
 /** The command line of wrangler in local mode (never a command that talks to the account). */
-export function devArgs({ port, test = false, persistTo, config = path.join(ROOT, 'cloud', 'wrangler.jsonc') }) {
+export function devArgs({ port, test = false, persistTo, config = path.join(ROOT, 'cloud', 'wrangler.jsonc'), inspector = 0 }) {
   return [WRANGLER, 'dev', '--local', '--config', config, '--ip', '127.0.0.1', '--port', String(port),
-    '--inspector-port', '0', '--show-interactive-dev-session=false', '--persist-to', persistTo, '--log-level', 'warn',
+    '--inspector-port', String(inspector), '--show-interactive-dev-session=false', '--persist-to', persistTo, '--log-level', 'warn',
     ...(test ? ['--var', 'ERAFABER_TEST:1'] : [])];
 }
 
@@ -59,17 +59,27 @@ export function readConfig(file = path.join(ROOT, 'cloud', 'wrangler.jsonc')) {
  * siteDir: build the site there (with buildArgs) instead of dist/, and run the Worker on it through
  * a copy of cloud/wrangler.jsonc that differs only in the paths (the tests: their own build, with
  * their own proof-of-work difficulty, never the dist/ a developer may be rebuilding).
+ * worker: another entry than cloud/worker.js, with no site: {config: its wrangler.jsonc, alias: {name: file} in
+ * place of the config's own, state: a folder that is kept when it stops (default: a temporary one), inspector:
+ * a port for its inspector}. Nothing is built then, and it is ready when it answers at all.
  */
-export async function startCloudDev({ port = 0, test = false, build = true, siteDir = null, buildArgs = [], readyMs = 60000, quiet = true } = {}) {
+export async function startCloudDev({ port = 0, test = false, build = true, siteDir = null, buildArgs = [], readyMs = 60000, quiet = true, worker = null } = {}) {
   if (!fs.existsSync(WRANGLER)) throw new Error('wrangler is not installed (npm install)');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-cloud-dev-'));
-  const persistTo = path.join(tmp, 'state');
+  const persistTo = worker?.state ?? path.join(tmp, 'state');
   let config = path.join(ROOT, 'cloud', 'wrangler.jsonc');
-  if (build) {
+  if (worker) {
+    const cfg = readConfig(worker.config), at = path.dirname(path.resolve(worker.config));
+    cfg.main = path.resolve(at, cfg.main);
+    cfg.alias = Object.fromEntries(Object.entries({ ...cfg.alias, ...worker.alias }).map(([name, file]) => [name, path.resolve(at, file)]));
+    delete cfg.$schema;
+    config = path.join(tmp, 'wrangler.json');
+    fs.writeFileSync(config, JSON.stringify(cfg, null, 2));
+  } else if (build) {
     const b = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'build-site.mjs'), ...(siteDir ? ['--out', siteDir] : []), ...buildArgs], { encoding: 'utf8' });
     if (b.status !== 0) { fs.rmSync(tmp, { recursive: true, force: true }); throw new Error(`build-site failed: ${b.stderr || b.stdout}`); }
   }
-  if (siteDir) {
+  if (siteDir && !worker) {
     const cfg = readConfig();
     cfg.main = path.join(ROOT, 'cloud', cfg.main);
     cfg.assets.directory = path.resolve(siteDir);
@@ -80,7 +90,7 @@ export async function startCloudDev({ port = 0, test = false, build = true, site
   }
   const p = port || await freePort();
   const env = { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_HIDE_BANNER: 'true', NO_COLOR: '1', FORCE_COLOR: '0' };
-  const child = spawn(process.execPath, devArgs({ port: p, test, persistTo, config }), { cwd: path.dirname(config), env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, devArgs({ port: p, test, persistTo, config, inspector: worker?.inspector ?? 0 }), { cwd: path.dirname(config), env, stdio: ['ignore', 'pipe', 'pipe'] });
   // never leave a local Worker behind when this process ends without close()
   const reap = () => { if (child.exitCode === null) child.kill('SIGTERM'); fs.rmSync(tmp, { recursive: true, force: true }); };
   process.once('exit', reap);
@@ -93,7 +103,7 @@ export async function startCloudDev({ port = 0, test = false, build = true, site
   while (Date.now() < end && child.exitCode === null) {
     try {
       const r = await fetch(`${url}/site-config.js`);
-      if (r.ok) { ready = true; break; }
+      if (r.ok || worker) { ready = true; break; }
     } catch { /* not yet */ }
     await new Promise((r) => setTimeout(r, 200));
   }

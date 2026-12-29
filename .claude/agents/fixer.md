@@ -40,7 +40,7 @@ You get a list of problems with severities and evidence. You may edit any projec
      many rounds (kills, reloads; its rounds are its seeds): widen its generator
      first, keep the seed and case of every state that fails or comes nearest the bound, and after each
      edit, or for each candidate value, replay only those with a small fixed sample, the candidates in one
-     call. The wide search runs again once, on the text you chose, and again only after you fixed a new
+     call, on the variant you are changing (`ERAFABER_SHELF`), not on both. The wide search runs again once, on both variants, on the text you chose, and again only after you fixed a new
      failure it found: it is what proves the fix, but one per attempt costs more than the rest of the work.
    The final checks go in one Bash call: for `blockchain/` one after the other
    (`A > a.log 2>&1 && B > b.log 2>&1`, scenarios first, then test files, then measurements, since an

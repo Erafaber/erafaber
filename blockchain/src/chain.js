@@ -144,6 +144,7 @@
 // WHO WRITES THE BLOCKS: chain version 9 (row 12c2; keepers.js has the rules). It is version 8 (Era version 6 alone, every price and limit) with:
 //   the genesis {..., chain: 9, era: 6, keepers, t0}, the fields of version 8 and: t0, milliseconds since 1970, from which the chain counts
 //            its seconds; keepers, the beginning of the keys that name who holds a land (what follows it is the participant)
+//   (from version 9 on a block's text is at most KEEPERS.block characters, unless it holds no order and no mark: what is left then is what its state asks for, nothing its writer chose, and a block nobody could write would stop the chain)
 //   a block  {..., at, marks?}: at, whole seconds since t0, greater than the last block's; marks, a list of 1 to KEEPERS.lands [{land, sig}] in
 //            the order of the lands: the last milestone signed (keepers.js markText) by lands that hold it. The hash covers both
 //   its author   whose turn it is, by the state the last block left: a block out of turn is refused by every node
@@ -725,6 +726,7 @@ export function readBlock(text, version = 1) {
     if (!isSeq(b.at)) return { bad: 'at is a whole number of seconds from 1' };
     const why = b.marks === undefined ? '' : marksShape(b.marks);
     if (why) return { bad: why };
+    if (text.length > KEEPERS.block && (b.marks !== undefined || (Array.isArray(b.orders) && b.orders.length > 0))) return { bad: 'a block is at most ' + KEEPERS.block + ' characters' };
   } else if (!hasFields(b, BLOCK_FIELDS, ['draw', 'links', 'messages', 'rules'])) return { bad: 'a block has ' + BLOCK_FIELDS.join(', ') + ' and perhaps draw, links, messages and rules' };
   if (b.links !== undefined && !isLinksRecord(b.links)) return { bad: 'links is {answers, closed, refused, stand, wait}: what became of the block\'s links' };
   if (b.messages !== undefined && !isMessagesRecord(b.messages)) return { bad: 'messages is {lost, refused, runs}: what became of the block\'s messages' };

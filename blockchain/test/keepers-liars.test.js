@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Gang, claimSilence, copyOf, earlyBlock, outOfTurn, poison, say, twoFaces, undone, wrongBlock } from './keepers-liars.js';
 import { settled, told, world } from './keepers-sim.js';
+import './shelf-sim.js';
 
 /** `n` honest lands and `k` that lie; twins: the liars' lands also live as anybody. After 100 s. */
 async function liars(n, k, seed, { alive = true, twins = false, ...opts } = {}) {
@@ -29,9 +30,9 @@ test('a block from the future: beyond 60 s it is not looked at; within them it i
   for (let k = 0; k < 20; k++) { const x = await wrongBlock(G, 0, { at: now() + 300 }); S.send(4, null, say('block', x.line, x.text)); await S.run(1000); }
   assert.ok(heights(S) >= was + 19);
   // the liar's own term: 5 blocks, each at the last second the others take
-  let t = 0; while (G.node.waitOf(S.W.pub(4)) !== 1 && t++ < 3000) await S.run(200);
+  let t = 0; while (G.node.waitOf(S.W.pub(4)) !== 1 && t++ < 9000) await S.run(200);
   for (let k = 0; k < 5; k++) { const prev = G.node.last, r = await G.node.author({ at: Math.max(prev.at + 1, now() + 55) }); S.send(4, null, say('block', { at: G.node.last.at, by: S.W.pub(4), hash: r.hash, height: r.height, prev: prev.hash }, r.text)); await S.run(1000); }
-  assert.ok(t < 3000); const ahead = honest(S)[0].node.last.at - now(); assert.ok(ahead > 40, String(ahead)); const h0 = heights(S); await S.run(60000); assert.ok(heights(S) - h0 >= 22, 'blocks go on: ' + (heights(S) - h0)); await S.run(60000); assert.ok(honest(S)[0].node.last.at - now() < 2); await good(S);
+  assert.ok(t < 9000); const ahead = honest(S)[0].node.last.at - now(); assert.ok(ahead > 40, String(ahead)); const h0 = heights(S); await S.run(60000); assert.ok(heights(S) - h0 >= 22, 'blocks go on: ' + (heights(S) - h0)); await S.run(60000); assert.ok(honest(S)[0].node.last.at - now() < 2); await good(S);
 });
 
 test('a silence claimed that nobody saw: the block waits until the clock of whoever reads it has seen it, so the writer\'s own next block comes first; nothing is undone', async (t) => {
@@ -48,7 +49,7 @@ test('two blocks for every height of its term, one to each half: the halves are 
 
 test('a writer that keeps the blocks of its own term back for 10, 20 and 40 s and then shows them all: another took over after 3 s, and at most what was written since its term began is undone', { timeout: 60000 }, async (t) => {
   for (const ms of [10000, 20000, 40000]) {
-    const { G, S, now } = await liars(4, 1, 'kept back ' + ms); let k = 0; while (!(G.node.waitOf(S.W.pub(4)) === 1 && G.node.last.author !== S.W.pub(4)) && k++ < 4000) await S.run(200); assert.ok(k < 4000);
+    const { G, S, now } = await liars(4, 1, 'kept back ' + ms); let k = 0; while (!(G.node.waitOf(S.W.pub(4)) === 1 && G.node.last.author !== S.W.pub(4)) && k++ < 9000) await S.run(200); assert.ok(k < 9000);
     const at = S.now - S.W.genesis.t0; G.part(); await S.run(ms); await G.build(now()); await G.show(); await S.run(15000); const u = undone(S, at); t.diagnostic(JSON.stringify({ ms, ...u })); assert.ok(u.seconds <= Math.min(31, ms / 1000)); if (ms === 40000) assert.equal(u.blocks, 0); await good(S);
   }
 });

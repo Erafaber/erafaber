@@ -12,6 +12,7 @@ import { ALL_TEXTS, LAND_NUMBERS, NUM, keysOf, madeOf, seedOf, unlike } from './
 import { keysAt } from './lands-terrain-bench.js';
 import { T0, person, quickCrypto } from './keepers-bench.js';
 import { Sim, told, turnFaults } from './keepers-sim.js';
+import './shelf-sim.js';
 import { Node } from '../src/node.js';
 
 const charter = fs.readFileSync(new URL('../CHARTER.md', import.meta.url), 'utf8');

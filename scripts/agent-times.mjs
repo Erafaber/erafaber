@@ -2,12 +2,12 @@
 // Where the time of a multi-agent run went: per agent, its wall time, the time inside tools and
 // its slowest commands, plus how often the test suites were run and what that cost.
 //
-//   node scripts/agent-times.mjs [DIR] [--top N] [--min SECONDS] [--json]
+//   node scripts/agent-times.mjs [DIR] [--top N] [--min SECONDS] [--width N] [--json]
 //
 // DIR: a folder of agent transcripts (agent-*.jsonl, as Claude Code writes them for a workflow run
 // or for a session's subagents). Default: the newest workflow run of this project found under
 // ~/.claude/projects/<this folder>/*/subagents/workflows/. Read-only; prints commands truncated
-// to 140 characters, without heredoc bodies and a leading "S=...; cd DIR &&", and no tool output. A command run in the background shows only the time until
+// to 140 characters (--width), without heredoc bodies and a leading "S=...; cd DIR &&", and no tool output. A command run in the background shows only the time until
 // it was put there (the transcript does not hold its end): such commands are marked "(bg)".
 // "#N" before a slow command is its place among the agent's calls, to tell what ran before what.
 // Calls of one message overlap: "in tools" counts each second once, "by tool" adds up the calls of
@@ -21,6 +21,7 @@ const argv = process.argv.slice(2);
 const flag = (n, d) => { const i = argv.indexOf(n); if (i < 0) return d; const v = argv[i + 1]; argv.splice(i, 2); return v; };
 const top = Number(flag('--top', 8));
 const min = Number(flag('--min', 20));
+const width = Number(flag('--width', 140));
 const asJson = argv.includes('--json') && argv.splice(argv.indexOf('--json'), 1).length > 0;
 
 function newestRun() {
@@ -61,18 +62,22 @@ const SUITES = [
   ['npm run test:chain (all)', /^npm run test:chain\b|^node --test\b[^|;&]*\s(\.\/)?blockchain\/test\/(\*\.test\.js)?(\s|$)/],
   ['npm run test:real (all)', /^npm run test:real\b|^node --test\b[^|;&]*\s(\.\/)?test\/real\/(\*\.test\.js)?(\s|$)/],
   ['npm test (all)', /^npm (run )?test(?![:\w-])(?!.*--test-name-pattern)|^node --test\b[^|;&]*\s(\.\/)?test\/(\*\.test\.js)?(\s|$)/],
-  ['verify (all)', /^npm run verify\b(?![^|;&]*--only)|^node scripts\/verify\/run\.mjs(?![^|;&]*--only)/],
-  ['verify --only', /^npm run verify\b[^|;&]*--only|^node scripts\/verify\/run\.mjs[^|;&]*--only/],
+  ['verify --changed', /^npm run (-s |--silent )?verify\b[^|;&]*--changed|^node scripts\/verify\/run\.mjs[^|;&]*--changed/],
+  ['verify (all)', /^npm run (-s |--silent )?verify\b(?![^|;&]*--only)|^node scripts\/verify\/run\.mjs(?![^|;&]*--only)/],
+  ['verify --only', /^npm run (-s |--silent )?verify\b[^|;&]*--only|^node scripts\/verify\/run\.mjs[^|;&]*--only/],
+  ['keepers family (glob)', /^node --test\b[^|;&]*keepers-?[*?]/],
   ['node --test (part)', /^node --test\b/],
+  ['random search', /^node\b[^|;&]*\bkeepers-random\.mjs\b/],
+  ['measurement', /^node\b[^|;&]*\/(measure|keepers-measure)[\w-]*\.mjs\b/],
 ];
 // A call that ran into the 600 s Bash limit, or that polls or sleeps, is waste to look at first.
 const flagOf = (c) => c.s >= 590 ? 'LIMIT' : c.tool === 'Bash' && /\bpgrep -f\b|\bsleep\s+([3-9]\d|\d{3,})\b|\b(until|while)\b[^;]*;\s*do\b[^;]*\bsleep\b/.test(c.what) ? 'POLL' : '';
 const segments = (cmd) => cmd.replace(/"([^"]*)"|'([^']*)'/g, (m, a, b) => /[|;&\n]/.test(a ?? b) ? 'Q' : (a ?? b)).split(/&&|\|\||(?<![>&])&(?![&>\d])|[;|\n]/).map((s) => s.trim()
   .replace(/^(?:(?:\(|time\b|timeout\s+\S+|[A-Za-z_][A-Za-z0-9_]*=\S*)\s*)+/, ''));
-const suiteOf = (cmd) => {
-  for (const seg of segments(cmd)) for (const [name, re] of SUITES) if (re.test(seg)) return name;
-  return null;
-};
+// Every kind of run in the command, in order. The call's time goes to the first one: the transcript
+// holds no time for each, so the others are counted with "sharing a call".
+const suitesOf = (cmd) => [...new Set(segments(cmd).filter((s) => !/\s--(help|list)\b/.test(s))
+  .map((s) => (SUITES.find(([, re]) => re.test(s)) || [])[0]).filter(Boolean))];
 
 // A Bash command on one line: heredoc bodies left out (they hide the command that follows), line
 // breaks kept as ";" so that the commands of later lines are still told apart.
@@ -80,7 +85,7 @@ const oneLine = (cmd) => cmd.replace(/\\\n/g, ' ')
   .replace(/(<<-?\s*(['"]?)([A-Za-z_]\w*)\2[^\n]*)\n(?:[\s\S]*?\n)??[ \t]*\3[ \t]*(?=\n|$)/g, '$1')
   .split('\n').map((l) => l.trim()).filter(Boolean).join('; ').replace(/\s+/g, ' ').trim();
 // What is printed: without the leading "S=...;" and "cd DIR &&", which say nothing about the time.
-const head = (what) => (what.replace(/^(?:(?:[A-Za-z_]\w*=[^\s;&|]*|cd [^\s;&|]+)\s*(?:;|&&)\s*)+/, '') || what).slice(0, 140);
+const head = (what) => (what.replace(/^(?:(?:[A-Za-z_]\w*=[^\s;&|]*|cd [^\s;&|]+)\s*(?:;|&&)\s*)+/, '') || what).slice(0, width);
 
 // Seconds covered by at least one of the calls.
 const covered = (calls) => {
@@ -137,9 +142,10 @@ for (const f of fs.readdirSync(dir).filter((n) => /^agent-.*\.jsonl$/.test(n)).s
   const suites = {};
   for (const c of calls) {
     if (c.tool !== 'Bash') continue;
-    const s = suiteOf(c.what); if (!s) continue;
-    suites[s] = suites[s] || { runs: 0, s: 0, bg: 0 };
-    suites[s].runs += 1; suites[s].s += c.s; if (c.bg) suites[s].bg += 1;
+    for (const [i, s] of suitesOf(c.what).entries()) {
+      suites[s] = suites[s] || { runs: 0, s: 0, bg: 0, shared: 0 };
+      suites[s].runs += 1; if (i === 0) suites[s].s += c.s; else suites[s].shared += 1; if (c.bg) suites[s].bg += 1;
+    }
   }
   const toolS = covered(calls);
   agents.push({
@@ -160,7 +166,7 @@ for (const a of agents) {
   const tools = Object.entries(a.byTool).sort((x, y) => y[1] - x[1]).slice(0, 5).map(([n, s]) => `${n} ${mm(s)}`).join(', ');
   if (tools) console.log(`  by tool: ${tools}`);
   for (const [n, v] of Object.entries(a.suites)) {
-    console.log(`  ${n}: ${v.runs} run(s), ${mm(v.s)}${v.bg ? ` (${v.bg} in the background, time not counted)` : ''}`);
+    console.log(`  ${n}: ${v.runs} run(s), ${mm(v.s)}${v.bg ? ` (${v.bg} in the background, time not counted)` : ''}${v.shared ? ` (${v.shared} sharing a call, time under its first run)` : ''}`);
     total[n] = total[n] || { runs: 0, s: 0 }; total[n].runs += v.runs; total[n].s += v.s;
   }
   for (const c of a.slow) console.log(`  ${String(c.s).padStart(5)} s  #${String(c.n).padEnd(3)} ${c.tool}${c.batch > 1 ? ` x${c.batch}` : ''}${c.bg ? ' (bg)' : ''}${c.flag ? ` [${c.flag}]` : ''}  ${c.what}`);

@@ -1,6 +1,6 @@
 // What the shelf takes (blockchain/CONTRACT.md, "Row 12c2"; chain version 9). The shelf is a place always there, beside the link that joins the
 // players. It keeps the last copy of the World, signed by them, so that two Worlds never come to be: it runs nothing and decides nothing of the
-// game. Plain ES module with no clock, no storage and nothing from outside this folder: the tests, a node and, from row 12c5, the relay run the same.
+// game. Plain ES module with no clock, no storage and nothing from outside this folder: the tests, a node and the relay (row 12c5a) run the same.
 //
 // A COPY is {block, marks, state}: the text of a block whose height is a multiple of KEEPERS.point, marks of it [{land, sig}, ...] in the order of
 // the lands, and the state it left, the canonical text of [[key, value], ...] in the order of the keys.
@@ -22,6 +22,10 @@
 //   the first       with nothing in the line: marked by the genesis's author.
 // A copy that is in the line already changes nothing but the marks counted for it: those it brings are added; its state is not looked at, and may be null.
 // Anything else is refused, and what the block alone shows before the state is read. Nothing a sender gives makes any of this throw.
+//
+// THE SHELF THAT RUNS THE BLOCKS (row 12c5a; blockchain/relay/): it is given no state. Whoever puts a copy says which copy B of the line its chain goes on from and gives the texts of the blocks after B; the shelf runs them from the
+// state of B it made itself, and judges what came out by the same rules (judge). What that put says of itself is judged before a block is run (early): of a true one nothing is refused later that could have been then. A put that came in time to
+// contest does not come too late by waiting for its turn (came). contestable names the copies whose states such a shelf keeps.
 //
 // ONE AT A TIME: shelfTakes works out the next shelf from the one it is given, and waits for signatures on the way. Whoever keeps the shelf calls it again only when the last
 // call has answered, with the shelf that gave; of two calls side by side one copy would be lost, though both were told that theirs was taken.
@@ -92,8 +96,8 @@ export async function readCopy(copy, on, read = null) {
   } catch { return no('unreadable'); }
 }
 
-/** Is a whole copy taken into the line (TAKEN, above)? c: {at, hash, height, holders, marked, names}; second: the shelf's; author: the genesis's. {why, line}: the line after it, or null when it is refused. */
-export function judge(line, c, second, author) {
+/** Is a whole copy taken into the line (TAKEN, above)? c: {at, hash, height, holders, marked, names}; second: the shelf's; author: the genesis's; came: the second in which it was put. {why, line}: the line after it, or null when it is refused. */
+export function judge(line, c, second, author, came = second) {
   const no = (why) => ({ line: null, why }), entry = { at: c.at, hash: c.hash, height: c.height, holders: c.holders, marked: c.marked, taken: second };
   if (c.at > second) return no('future');
   if (line.length === 0) return c.marked.includes(author) ? { line: [entry], why: 'first' } : no('author');
@@ -105,12 +109,25 @@ export function judge(line, c, second, author) {
   if (c.height - from.height > KEEPERS.above) return no('too high');
   for (let j = i; j + 1 < line.length; j++) if (c.height - (line[j + 1].height + KEEPERS.above) > second - line[j].taken) return no('too soon');
   if (i > 0) {
-    if (second - line[i - 1].taken > KEEPERS.contest) return no('too late');
+    if (came - line[i - 1].taken > KEEPERS.contest) return no('too late');
     const held = new Set(from.holders), count = (list) => list.filter((x) => held.has(x)).length;
     if (count(c.marked) <= Math.max(...line.slice(0, i).map((e) => count(e.marked)))) return no('fewer marks');
   }
   return { line: [entry, ...line.slice(i)].slice(0, KEEPERS.line), why: i === 0 ? 'follows' : 'contests' };
 }
+
+/** Why a copy whose blocks are given is refused before any of them is run, or ''. c: what the put says of it, {at, from: [height, hash] of the copy it goes on from (the genesis's when nothing is in the line), hash, height}; marked: its writer and the lands whose good marks came with it, in any order, each once or more. */
+export function early(line, { at, from, hash, height }, marked, second, { chain, params }, came = second) {
+  if (height === 0 || height % KEEPERS.point !== 0) return 'point';
+  if (line.length === 0 && (from[0] !== 0 || from[1] !== chain)) return 'names none';
+  if (height <= from[0]) return 'not higher';
+  if (height - from[0] > KEEPERS.above) return 'too high';
+  const j = judge(line, { at, hash, height, holders: [], marked: [...new Set(marked)], names: [from] }, second, params.author, came);
+  return j.line === null ? j.why : '';
+}
+
+/** The copies of a line another may still go on from at the shelf's second `second`: the last one, and each whose place after it can still be contested. */
+export const contestable = (line, second) => line.filter((e, i) => i === 0 || second - line[i - 1].taken <= KEEPERS.contest);
 
 /** Why a copy of the block `b`, whose hash is `h`, is not taken whatever its state holds, or ''. */
 async function refused(line, b, h, marks, second, on) {

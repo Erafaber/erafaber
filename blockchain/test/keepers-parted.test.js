@@ -13,8 +13,8 @@ const run = async (t, jobs) => {
 };
 const groups = [[2, 3], [2, 2], [1, 2], [1, 1]], news = [[0, 0], [2, 0], [0, 2], [1, 3]];
 
-test('parted for 25 minutes, two and three, two and two, one and two, one and one, the shelf there for one side only, whichever: with nobody new, with newcomers on one side and on both: that side goes on and undoes nothing, the other loses two minutes', { timeout: 110000 }, async (t) => {
-  const jobs = groups.flatMap(([a, b]) => news.map(([x, y], k) => ({ a, b, min: 25, reach: (k + a + b) % 2 ? 'a' : 'b', x, y }))), r = await run(t, jobs);
+for (const [part, name] of [[groups.slice(0, 2), 'two and three, two and two'], [groups.slice(2), 'one and two, one and one']]) test('parted for 25 minutes, ' + name + ', the shelf there for one side only, whichever: with nobody new, with newcomers on one side and on both: that side goes on and undoes nothing, the other loses two minutes', { timeout: 110000 }, async (t) => {
+  const jobs = part.flatMap(([a, b]) => news.map(([x, y], k) => ({ a, b, min: 25, reach: (k + a + b) % 2 ? 'a' : 'b', x, y }))), r = await run(t, jobs);
   for (const [i, x] of r.entries()) { const k = jobs[i].reach === 'a' ? 0 : 1, what = JSON.stringify([jobs[i], x]); assert.ok(x.apart && x.undone[k] === 0 && x.undone[1 - k] <= 121, what); assert.ok(x.long[k] > x.long[1 - k] + 1300, what); }
 });
 test('parted for 40 minutes, and the side that goes on gave the lands of the other up after 31: they go to that World, are told that their land is gone, and nothing is asked of anybody', { timeout: 110000 }, async (t) => {

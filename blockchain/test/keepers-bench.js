@@ -25,7 +25,7 @@ export const quickCrypto = Object.freeze({
   signer: async (s) => { const { pub } = await ed25519.signer(s); return Object.freeze({ pub, sign: async (text) => quickSig(pub, text) }); },
   verify: async (pub, sig, text) => sig === quickSig(pub, text),
 });
-function quickSig(pub, text) { const h = hash('quick\n' + pub + '\n' + text); return h + h; }
+export function quickSig(pub, text) { const h = hash('quick\n' + pub + '\n' + text); return h + h; }
 
 const keys = new Map();
 /** The i-th participant of the tests: a real key; its signatures by `crypto`. */

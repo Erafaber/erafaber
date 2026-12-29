@@ -181,6 +181,7 @@ export class WorldRelay extends DurableObject {
       this._held(server, c);
     };
     const send = (t) => { if (opts.delayMs > 0) setTimeout(() => out(t), opts.delayMs); else out(t); };
+    c.send = send;   // for an entry that extends this class: what it sends keeps the same bounds
     // RelayCore closes a connection that sends too many invalid events (after telling it why)
     c.id = core.open(send, () => this._drop(server, 1008, 'too many invalid events', opts.delayMs > 0 ? opts.delayMs + 50 : 0), { source });
     this.conns.set(server, c);

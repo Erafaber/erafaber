@@ -1,5 +1,6 @@
 // Two groups of lands that parted and meet again: the cases of keepers-parted.test.js, each a job of its own on a thread (job-pool.mjs).
 import { settled, told, world } from './keepers-sim.js';
+import './shelf-sim.js';
 import { canon } from '../src/canon.js';
 import { order, person } from './keepers-bench.js';
 import { serveJobs } from './job-pool.mjs';
