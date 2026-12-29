@@ -35,7 +35,8 @@ test('three lands live on the relay\'s shelf over WebSockets: copies are taken, 
     const yes = await fill('--relay', relay.url, '--genesis', genesis, '--key', key, '--storage', kept); assert.equal(yes.code, 0, yes.text); assert.match(yes.text, /The shelf holds block \d+/); assert.ok(!yes.text.includes(seed) && !no.text.includes(hash('erafaber keeper 0'))); const from = top(); assert.ok(from >= h);
     const again = await fill('--relay', relay.url, '--genesis', genesis, '--key', key, '--storage', kept); assert.equal(again.code, 1); assert.match(again.text, /not empty/);
     await until('they go on from it', () => top() > from, 40000); t.diagnostic(JSON.stringify({ last: top(), stats: relay.desk.stats }));
-    // and from the folder of a node
+    // and from the folder of a node, once it holds that copy
+    await until('the node with a folder is as far', () => L.lands.get(1).node.head.height >= from);
     L.close(); await relay.close(); fs.rmSync(dir, { recursive: true }); relay = await startShelfRelay({ clock: L.now, genesis: W.genesis, port, storage: new FileStore(dir) }); const node = await fill('--relay', relay.url, '--genesis', genesis, '--key', key, '--storage', path.join(tmp, 'node')); assert.equal(node.code, 0, node.text); assert.ok(top() >= from);
   } finally { L.close(); await relay.close(); }
 });

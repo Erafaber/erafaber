@@ -39,6 +39,8 @@ export const SHELF = Object.freeze({
   burst: 120, // questions at once
   rate: 30, // and a second
   putCost: 10, // questions a put counts as
+  there: 25000, // ms after its last question (one every LIVE.poll) in which a land counts as there: a connection may stay open when the computer behind it sleeps
+  who: 64, // keys that `who` names, at most
   over: 600, // questions, and pieces nobody asked for, beyond what it may, after which it is closed
   // of a check
   step: 1000, // ms of one piece of work, and the block it is in

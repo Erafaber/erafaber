@@ -49,7 +49,7 @@ calls, and never `cat` several files whose sum is over it: what is cut costs a s
   `--no-chain` run); run the full multi-engine measurement once, after your last change, and do
   not rerun an identical command to average out noise
   (one run decides). For a tuning loop or a search probe, set the cases, the bound and when to stop first: run one case
-  alone, then loop, with the loop's own bound under the Bash call's `timeout` (120 s when not given)
+  (of a search, a few seeds) alone and choose from its time a number that ends inside the bound, then loop, with the loop's own bound under the Bash call's `timeout` (120 s when not given)
   and its output in a log, or the call is killed with nothing to show. A random search runs wide only once,
   after the last edit of the program it searches and before the final checks (a failure it finds makes them
   stale); until then replay the seeds that failed with a small fixed sample, since every edit voids a wide
@@ -61,6 +61,9 @@ calls, and never `cat` several files whose sum is over it: what is cut costs a s
   is timed still runs alone. Settle
   open design questions from the contract and `docs/DESIGN.md` and write each answer in `NOTES.md`
   once; a question they do not settle goes into your report as a deviation.
+  A measurement you write that lives in real time (pages, a relay, seconds away) takes its size and its
+  parts as arguments, and the loop uses the smallest that shows the change (`blockchain/test/shared-measure.mjs
+  --lands 4 --away 10`): its waits cannot be simulated, so every full run costs the same minutes again.
   A tuning run in two engines is the final run's job, not the loop's. Before the final checks,
   read your own diff against the brief and make every edit it asks for: an edit to the measured or
   recorded code after them repeats them all. A recorded head (`blockchain/test/*-record.mjs`) that

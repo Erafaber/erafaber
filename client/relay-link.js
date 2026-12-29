@@ -31,7 +31,7 @@
 import { RELAY_PROTO, isHex64, isRoomId, matchAny, tagValue, eventShapeProblem, eventIdBytes, toHex as toHexId, bucket, take, waitFor, sha256Hex, plainEvent } from '../sim/relay-proto.js';
 import { relayMessageBytes, relayHeaderProblem, verifyRelayMessage } from '../sim/auth.js';
 import { WORK, checkStamp, stampTag, landCommit, workWindow, solveWork } from '../sim/relay-work.js';
-import { roomFromName, signEvent, verifyEventSig, seal, unseal } from './relay-crypto.js';
+import { newTransportKey, roomFromName, signEvent, transportKeyFrom, verifyEventSig, seal, unseal } from './relay-crypto.js';
 
 /**
  * The relays a page uses when site-config.js names none, as on the Node development host
@@ -170,6 +170,7 @@ export const RELAY_TIMING = Object.freeze({
   ownSteadyMs: 30000,     // an own relay serving again for this long: the reserve is left
   queueMs: 5000,          // an event waiting for a relay (connecting, rate-limited) is dropped after this
   tickMs: 250,
+  openAgainMs: 0,         // an open-room event the relay refused for its pace (many players behind one address) goes again when the relay says, for so long, and holds nothing else up; 0: it is dropped, and the relay is left alone meanwhile
 });
 
 /**
@@ -193,7 +194,7 @@ export function relayProvider({ own = [], reserve = [], WebSocket: WS = globalTh
     url, role, ws: null, state: 'off', wanted: false, subId: null, subscribed: false, attempts: 0, retry: null, openedAt: 0,
     connectStart: 0, connectMs: null, accepted: 0, refused: 0, rateLimited: 0, noAnswer: 0, received: 0, notices: 0, reconnects: 0,
     subRefused: 0, authAsked: false, lastRefusal: null, lastNotice: null, echo: [], sentAt: new Map(), pendingOk: new Map(),
-    queue: [], pausedUntil: 0, everOpen: false, dropped: 0, nextAt: 0, spread: [], spreadT: null,
+    queue: [], opened: new Map(), pausedUntil: 0, everOpen: false, dropped: 0, nextAt: 0, spread: [], spreadT: null,
   }));
 
   const send = (r, msg) => { try { r.ws.send(JSON.stringify(msg)); return true; } catch { return false; } };
@@ -234,6 +235,7 @@ export function relayProvider({ own = [], reserve = [], WebSocket: WS = globalTh
     r.subscribed = false;
     try { ws?.close(); } catch { /* already closed */ }
     r.pendingOk.clear();
+    for (const [id, x] of r.opened) if (!x.later) r.opened.delete(id);   // no answer to it comes any more
     if (!r.wanted || closed) { r.state = 'off'; h?.change?.(); return; }
     r.state = 'backoff';
     if (wasOpen && now() - r.openedAt > 10000) r.attempts = 0;   // it served a while: start the back-off again
@@ -268,9 +270,19 @@ export function relayProvider({ own = [], reserve = [], WebSocket: WS = globalTh
       case 'OK': {
         const id = m[1];
         if (!r.pendingOk.delete(id)) return;
-        if (m[2] === true) { r.accepted++; return; }
+        const waits = r.opened.get(id);
+        if (m[2] === true) { r.accepted++; r.opened.delete(id); return; }
         r.refused++;
         r.lastRefusal = String(m[3] ?? '').slice(0, 200);
+        if (waits && /^rate-limited: too many (open-room events|new keys)/.test(r.lastRefusal) && t - waits.at < T.openAgainMs) {
+          r.rateLimited++;
+          const ms = Number.parseInt(m[4], 10);
+          waits.refused = true;
+          waits.later = true;
+          later(() => { waits.later = false; if (r.state === 'open') sendEvent(r, waits.ev); else r.opened.delete(id); }, (ms > 0 ? Math.min(ms, 30000) : 1000) + random() * 500);
+          return;
+        }
+        r.opened.delete(id);
         if (r.lastRefusal.startsWith('rate-limited')) {
           r.rateLimited++;
           const ms = Number.parseInt(m[4], 10);
@@ -300,6 +312,10 @@ export function relayProvider({ own = [], reserve = [], WebSocket: WS = globalTh
     if (send(r, ['EVENT', ev])) {
       r.sentAt.set(ev.id, t);
       r.pendingOk.set(ev.id, t);
+      if (T.openAgainMs > 0 && tagValue(ev, WORK.TAG) !== undefined && !r.opened.has(ev.id)) {
+        r.opened.set(ev.id, { at: t, ev });
+        if (r.opened.size > 32) r.opened.delete(r.opened.keys().next().value);
+      }
     }
   }
   function flush(r) {
@@ -355,7 +371,7 @@ export function relayProvider({ own = [], reserve = [], WebSocket: WS = globalTh
     const t = now();
     for (const r of R) {
       if (r.state === 'connecting' && t - r.connectStart > T.connectTimeoutMs) failed(r, r.ws);
-      for (const [id, at] of r.pendingOk) if (t - at > T.okTimeoutMs) { r.pendingOk.delete(id); r.noAnswer++; }
+      for (const [id, at] of r.pendingOk) if (t - at > T.okTimeoutMs) { r.pendingOk.delete(id); r.opened.delete(id); r.noAnswer++; }
       for (const [id, at] of r.sentAt) if (t - at > 30000) r.sentAt.delete(id); else break;
       while (r.queue.length && t - r.queue[0].at > T.queueMs) { r.queue.shift(); r.dropped++; }
       flush(r);
@@ -393,6 +409,7 @@ export function relayProvider({ own = [], reserve = [], WebSocket: WS = globalTh
         accepted: r.accepted, refused: r.refused, rateLimited: r.rateLimited, noAnswer: r.noAnswer, dropped: r.dropped,
         received: r.received, notices: r.notices, reconnects: r.reconnects, subRefused: r.subRefused, authAsked: r.authAsked,
         lastRefusal: r.lastRefusal, lastNotice: r.lastNotice,
+        waiting: [...r.opened.values()].filter((x) => x.refused).length,   // refused for their pace, and going again (openAgainMs)
       }));
     },
     usingReserve() { return reserveOn; },
@@ -471,7 +488,7 @@ export const defaultSolver = () => (typeof document !== 'undefined' && typeof Wo
  */
 export class RelayLink {
   constructor({ provider, genesis, land, transport, accept = [], limits = {}, now = nowMs, onMessage = null, onIncomplete = null,
-    onDrop = null, onChange = null, solveWork: solver = null, seqs = null }) {
+    onDrop = null, onChange = null, solveWork: solver = null, seqs = null, windowPerTransport = false }) {
     if (!provider || typeof provider.publish !== 'function') throw new Error('RelayLink: provider required');
     if (!isHex64(genesis)) throw new Error('RelayLink: bad genesis id');
     if (!land || !isHex64(land.pub) || typeof land.sign !== 'function') throw new Error('RelayLink: bad land signer');
@@ -493,6 +510,10 @@ export class RelayLink {
     // one as a replay (the World's node: its primary link and the keeper's bridge to the reserve).
     if (seqs !== null && !(seqs instanceof Map)) throw new Error('RelayLink: seqs must be a Map');
     this.seqShared = seqs;
+    // windowPerTransport (optional): a replay window for each (land, transport) and not for each land: where
+    // one land key may be open on two computers, whose clocks (and so whose numbers) differ, the messages of
+    // the one whose clock is behind are not taken for replays of the other's
+    this.windowPerTransport = windowPerTransport === true;
     this.rooms = new Map();       // room id -> {id, name, key, seq}
     this.names = new Map();       // name -> room id
     this.accepted = new Map();    // transport key -> land key
@@ -539,13 +560,15 @@ export class RelayLink {
    * Joins a room by name (only its hash leaves the tab). Resolves to the room id. open: the room
    * also hears keys outside `accept` (first contact: a newcomer's claim, the answer to it), under the
    * stranger limits (LINK_LIMITS.stranger*); its messages from them have `stranger: true`.
+   * listen: false: the room is only sent to, and no relay is asked for what others say in it.
    */
-  async join(name, { open = false } = {}) {
+  async join(name, { listen = true, open = false } = {}) {
     if (this.names.has(name)) return this.names.get(name);
     const room = await roomFromName(name);
     if (this.closed) throw new Error('link closed');
     if (this.names.has(name)) return this.names.get(name);
     room.open = !!open;
+    room.listen = listen !== false;
     if (room.open) {
       room.lc = landCommit(this.genesis, room.id, this.land.pub);
       room.stamp = null;
@@ -617,10 +640,10 @@ export class RelayLink {
   }
 
   _filters() {
-    if (!this.rooms.size) return null;
+    if (![...this.rooms.values()].some((r) => r.listen)) return null;
     const authors = [...new Set([...this.accepted.keys(), this.transport.pub])].sort();
-    const closed = [...this.rooms.values()].filter((r) => !r.open).map((r) => r.id).sort();
-    const open = [...this.rooms.values()].filter((r) => r.open).map((r) => r.id).sort();
+    const closed = [...this.rooms.values()].filter((r) => !r.open && r.listen).map((r) => r.id).sort();
+    const open = [...this.rooms.values()].filter((r) => r.open && r.listen).map((r) => r.id).sort();
     const f = [];
     if (closed.length) f.push({ kinds: [RELAY_PROTO.KIND], [`#${RELAY_PROTO.TAG}`]: closed, authors, limit: 0 });
     if (open.length) f.push({ kinds: [RELAY_PROTO.KIND], [`#${RELAY_PROTO.TAG}`]: open, limit: 0 });   // no authors: anyone
@@ -794,7 +817,8 @@ export class RelayLink {
       if (this.L.verifyTransport && !(await verifyEventSig(ev))) return this._drop('badTransportSig', ev, url, landKey);
       if (this.closed || !this.rooms.has(room.id)) return;
       // a replay costs nobody's budget
-      if (this._replayed(room.id, landKey, head.seq, !known)) return this._drop('replay', ev, url, landKey);
+      const sender = this.windowPerTransport ? `${landKey}:${ev.pubkey}` : landKey;
+      if (this._replayed(room.id, sender, head.seq, !known)) return this._drop('replay', ev, url, landKey);
       // budgets, only for events the land key really signed (nobody else can spend a sender's)
       const t = this.now();
       if (known) {
@@ -815,7 +839,7 @@ export class RelayLink {
         this.strangerKeys.set(landKey, kb);
         if (!takeAll([[kb, 1], [this.strangerBucket, 1]], t)) return this._drop('tooFast', ev, url, landKey);
       }
-      this._fresh(room.id, landKey, head.seq, !known);
+      this._fresh(room.id, sender, head.seq, !known);
       this._remember(ev.id);
       if (head.n === 1) return this._deliver(room, landKey, ev.pubkey, head.seq, 1, piece, url, !known);
       this._piece(room, landKey, ev.pubkey, head, piece, url, ev, !known);
@@ -956,6 +980,32 @@ export class RelayLink {
     this.provider.setFilter(null);
     this.provider.close();
   }
+}
+
+/**
+ * The players' rooms of a World that several people share (client/tab-host.js), as that
+ * World's module asks for them: → async ({WebSocket, genesis, me: {pub}, onChange, onMessage({data, land, stranger, transport}),
+ * secret, url}) → {transport, secret, up, stats, join, leave, send, setAccepted, close}. One relay, the one at `url`, over a
+ * socket of the class handed in, and no other. secret: this computer's transport key as it was kept, or null: a new one.
+ * sign(pub, bytes): the player's signature; limits: siteWork(SITE).
+ */
+export function sharedRooms({ limits = {}, sign, solveWork: solver = null }) {
+  return async ({ WebSocket, genesis, me, onChange, onMessage, secret, url }) => {
+    const transport = secret === null ? await newTransportKey() : await transportKeyFrom(secret);
+    const provider = relayProvider({ own: [url], reserve: [], WebSocket, timing: { openAgainMs: 45000, spreadMs: 0 } });
+    const link = new RelayLink({ provider, genesis, land: { pub: me.pub, sign: (bytes) => sign(me.pub, bytes) }, transport, limits, windowPerTransport: true, solveWork: solver, onChange,
+      onMessage: (m) => onMessage({ data: m.data, land: m.land, stranger: m.stranger, transport: m.transport }) });
+    // joined to the others: the relay said so on this connection, and at most a moment ago (whom it is to pass on is said to it anew at each change)
+    let heardAt = -Infinity;
+    return {
+      transport: transport.pub, secret: transport.secret,
+      get up() { const r = provider.relays()[0]; if (r.state !== 'open') heardAt = -Infinity; else if (r.subscribed) heardAt = nowMs(); return nowMs() - heardAt < 5000; },
+      get stats() { return link.stats(); },
+      // messages for an open room that the relay refused for its pace, and that go again
+      get waiting() { return provider.relays()[0].waiting; },
+      join: (name, o) => link.join(name, o), leave: (name) => link.leave(name), send: (name, data) => link.send(name, data), setAccepted: (list) => link.setAccepted(list), close: () => link.close(),
+    };
+  };
 }
 
 export { isRoomId, RELAY_PROTO, WORK };

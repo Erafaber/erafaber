@@ -13,7 +13,7 @@ import { WebSocketTransport, LocalTransport, TabHost, WorldHost } from './transp
 import { WorldPanel } from './world-panel.js';
 import { TEST_PHASE_FACTS, callRefusal } from '../sim/world-node.js';
 import * as identity from './identity.js';
-import { chromiumOnComputer, detectMode, keepsWorld } from './site.js';
+import { chromiumOnComputer, detectMode, keepsWorld, keptName, SHARED } from './site.js';
 import { SITE } from './site-config.js';
 import { AiLink, savedPort, loopbackPermission } from './ai-link.js';
 import { relayStatus } from './relay-link.js';
@@ -24,6 +24,7 @@ import { GEO, GAME_NAME, setWorldGeometry, setRules, rules, plotOrigin, yawFromR
 
 // a World this browser keeps alone and already plays (mode 'chain'): its worker opens it while this page still builds its scene
 const keeps = SITE?.mode === 'chain' && chromiumOnComputer() && await identity.storedPublicKey().then(keepsWorld).catch(() => false);
+if (keeps && !storage.name) storage.name = await identity.storedPublicKey().then(keptName).catch(() => '');
 const early = keeps && storage.name ? new TabHost() : null;
 if (early) {
   early.start();
@@ -102,9 +103,11 @@ function send(obj) {
 // while it has none. The solo world is no longer offered on the static site (NOTES.md "One World on
 // the site": a solo save stays in this browser, untouched, and can be downloaded).
 // 'chain': a build of its own, whose World this browser keeps alone in a worker of this tab (client/tab-host.js): the
-// player joins it, watches for the seconds in which his land is drawn, and plays.
+// player joins it, watches for the seconds in which his land is drawn, and plays. Built with a World that several people
+// share (SITE.world.shared), the same worker plays that one with the others.
 const MODE = await detectMode();
 const ALONE = MODE === 'chain';
+const TOGETHER = ALONE && SHARED !== null;   // the same page on the one World that several people share, over /relay on this origin
 let back = ALONE;   // this World gave its land before this page opened
 let local = null;   // the WorldHost of this tab (static mode), or its TabHost (chain mode)
 let watching = false;          // connected as a watcher of the World (no land)
@@ -168,11 +171,21 @@ function startTab() {
   local.onWorld = ({ info }) => {
     if (!joined && info.making) hud.loginMaking(info.making);
     hud.tabWarn(info.warn);
+    if (info.shared) together(info.shared);
     if (info.note && info.note !== noted) hud.tabNote(noted = info.note);   // said once: it comes with every message
   };
   if (local.status === 'idle') { local.start(); return; }
   if (local.info) local.onWorld({ info: local.info });   // what it said before anyone listened
   local.onStatus(local.status, local.detail);
+}
+
+/** What a World that several people share tells of itself: how far this page has got, whether the others can be reached, whether the land is played elsewhere. */
+function together(s) {
+  if (!joined && s.coming) hud.loginComing(s.coming, s.share);
+  hud.sharedAway(s.away || (joined ? s.coming : ''));
+  hud.sharedElsewhere(joined && s.elsewhere);
+  hud.sharedOthers(s.away || s.elsewhere ? null : s.others);   // it hears nobody, or the page that has the land counts them
+  if (watching) hud.tabWatching(true, s.land);
 }
 
 /** Plays the land when the World holds one for this key, watches while it does not, nothing while it is not here. */
@@ -264,14 +277,14 @@ const net = new Net({
       if (watching) w3d.lookAt(96, 96, true);
     }
     if (MODE === 'static') storage.flag('worldJoined', true);
-    if (ALONE) { if (watching) back = false; hud.tabWatching(watching); }
+    if (ALONE) { if (watching) back = false; hud.tabWatching(watching, local.info?.shared?.land); if (local.info?.shared) together(local.info.shared); }
     if (watching) return;
     if (!homed) {
       homed = true;
       hud.helpOnce();   // a spectator who now plays its land: "How to play" (it was not shown while watching)
       w3d.zoom = w3d.zoomTarget = 32;
       goHome(true);
-      if (back) hud.toast('Welcome back! Your World goes on from where it stood.');
+      if (back) hud.toast(TOGETHER ? 'Welcome back to your land!' : 'Welcome back! Your World goes on from where it stood.');
       else hud.toast(MODE === 'static' ? 'Welcome to the World! This is your land. Select your settlers and right-click a tree to gather.' : 'Welcome! This is your land. Select your settlers and right-click a tree to gather.');
     }
     storage.flag('keyless', false);
@@ -380,7 +393,7 @@ const account = new Account({
     if (ALONE) {
       const has = await keepsWorld(pub).catch(() => false);
       hud.showLogin(storage.name, has, onJoin, { ...loginOpts(), keyless: false });
-      hud.loginError(`Key imported (${pub.slice(0, 8)}…). ${has ? 'Its World is saved in this browser: enter to play it.' : 'This browser holds no World of that key: entering makes a new one.'}`, 'info');
+      hud.loginError(`Key imported (${pub.slice(0, 8)}…). ${TOGETHER ? 'Enter the World to play its land.' : has ? 'Its World is saved in this browser: enter to play it.' : 'This browser holds no World of that key: entering makes a new one.'}`, 'info');
       return;
     }
     hud.showLogin(storage.name, false, onJoin, { ...loginOpts(), keyless: false });
@@ -397,7 +410,7 @@ const account = new Account({
     location.reload();
   },
 });
-if (ALONE) {
+if (ALONE && !TOGETHER) {
   // what the account panel says of the World and of other devices (client/account.js) is not true of a World kept here alone
   const confirm = account.confirm.bind(account);
   account.confirm = (o) => confirm({ ...o, text: o.text.replace('Your land stays in the world. To play it again, here or on another device,', 'Your World stays saved in this browser. To play it again here,') });
@@ -433,7 +446,7 @@ async function onJoin(name) {
   }
   net.connect(name);
 }
-const loginOpts = () => ({ mode: MODE, world: MODE === 'static', hasLocalWorld: false, keyless: storage.flag('keyless') });
+const loginOpts = () => ({ mode: MODE, world: MODE === 'static', hasLocalWorld: false, shared: TOGETHER, keyless: storage.flag('keyless') });
 // the static site: the test phase's facts, readable before joining; a solo world of an earlier version, kept
 if (MODE === 'static') {
   $id('login-facts-list').innerHTML = TEST_PHASE_FACTS.map((f) => `<li>${esc(f)}</li>`).join('');
@@ -451,7 +464,19 @@ const TAB_FACTS = [
   'It belongs to the key in this browser: another key has another World.',
   'In a World where other people play, one person may hold several lands.',
 ];
-if (ALONE) hud.playAlone(TAB_FACTS);
+// the one World that several people share: the same, before joining
+const SHARED_FACTS = [
+  'There is one World for everyone. The people who are in it keep it going together; nobody owns it.',
+  'When everybody has left, the World stands still until somebody comes back.',
+  'Closing the page loses nothing you saw done. Your land stands still while you are away, and from two minutes after you left nobody can raid or attack it.',
+  'Orders take effect two or three seconds after you give them. An order given in the last seconds before you close the page may be lost.',
+  'Other players see your name, your land, your key\'s public part and when you are here. Whoever runs this site also sees your network address.',
+  'One person may hold several lands.',
+  'Your land belongs to the key in this browser: save the key file.',
+];
+if (TOGETHER) hud.playShared(SHARED_FACTS);
+else if (ALONE) hud.playAlone(TAB_FACTS);
+hud.onPlayHere = () => local?.again();
 const fits = !ALONE || chromiumOnComputer();
 // a World kept here alone is looked for where it is saved: what localStorage was told last may be missing after a crash
 const resumed = ALONE ? keeps : MODE === 'server' ? storage.joined : storage.flag('worldJoined');

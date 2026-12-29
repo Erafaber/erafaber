@@ -243,6 +243,8 @@ export class TabHost extends LocalHost {
     this.info = null;
     this.onWorld = null;
   }
+  /** A shared World: this page takes the land back from another computer that plays it with the same key. */
+  again() { return this._request('again'); }
   /** `detail` is kept: the page may start its host before it listens (client/main.js). */
   _set(status, detail) { this.detail = detail; super._set(status, detail); }
   _spawn() { return new Worker(new URL('./tab-host.js', import.meta.url), { type: 'module', name: 'erafaber-tab' }); }

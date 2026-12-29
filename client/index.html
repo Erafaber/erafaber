@@ -90,13 +90,15 @@
     <!-- Event feed + chat -->
     <div id="chat">
       <div id="chat-log" data-testid="event-feed"></div>
-      <input id="chat-input" maxlength="200" placeholder="Press Enter to chat…" autocomplete="off">
+      <input id="chat-input" data-testid="chat-input" maxlength="200" placeholder="Press Enter to chat…" autocomplete="off">
     </div>
 
     <div id="minimap-wrap" class="panel">
       <canvas id="minimap" width="360" height="360" data-testid="minimap"></canvas>
       <!-- the chain of this world (sim/chain.js): read only -->
       <div id="chain-info" class="chain-info hidden" data-testid="chain-height" title="How long the World has run, in seconds of its own time: it moves only while a player's tab runs it.">World time <span id="chain-height" class="mono">0</span> s</div>
+      <!-- a World that several people share (site mode 'chain'): who was heard in the last minute -->
+      <div id="shared-others" class="chain-info hidden" data-testid="shared-others"></div>
     </div>
 
     <!-- chain notices: the state hash alarm, and the play discarded by a move to another branch (plain words: live-cleanup) -->
@@ -163,7 +165,8 @@
         <summary id="login-facts-title">The World is in its test phase: what to know</summary>
         <ul id="login-facts-list" data-testid="world-facts"></ul>
       </details>
-      <div id="login-error" class="error" role="status"></div>
+      <div id="login-error" class="error" role="status" data-testid="login-message"></div>
+      <progress id="login-progress" class="login-progress hidden" max="1" value="0" data-testid="shared-progress" aria-label="How much of what was missed is here"></progress>
       <div id="login-busy" class="login-busy hidden" data-testid="single-host" role="alert">
         <b>This world is open in another tab.</b>
         <span>One tab at a time can run a world. Switch to that tab, or close it: this tab takes over as soon as it is closed.</span>
@@ -177,7 +180,12 @@
   </div>
 
   <!-- a World this browser keeps alone (site mode 'chain'): what the player must do something about, while it lasts; and what is said once -->
-  <div id="tab-warn" class="tab-bar warn hidden" data-testid="tab-warn" role="alert"></div>
+  <div class="tab-bars">
+    <div id="tab-warn" class="tab-bar warn hidden" data-testid="tab-warn" role="alert"></div>
+    <!-- a World that several people share: the others cannot be reached, or the same key plays on another computer -->
+    <div id="shared-away" class="tab-bar warn hidden" data-testid="shared-away" role="alert"></div>
+    <div id="shared-elsewhere" class="tab-bar warn hidden" data-testid="shared-elsewhere" role="alert"><span>Your land is being played on another computer, or in another browser. This page only watches until you take the land back.</span> <button type="button" class="btn btn-accent btn-small" id="shared-play-here" data-testid="shared-play-here">Play here</button></div>
+  </div>
   <div id="tab-note" class="tab-bar hidden" data-testid="tab-note" role="alert"><span id="tab-note-text"></span> <button class="close" id="tab-note-close" aria-label="Close">×</button></div>
 
   <!-- The World (static site, delivery one-world): what this tab's node says, and the player's choices (client/world-panel.js) -->

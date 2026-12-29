@@ -45,7 +45,8 @@ test('a World on the chain\'s relay: founded, copies taken, a false one refused,
     // stopped and started: the same line, the same copy, and it goes on
     const { line, number } = await A.shelf.read(); for (const l of links) l.close(); links.clear(); await stop(dev); dev = await start(W.genesis, state); const C = link(W.people[2]), again = await ready(C); assert.deepEqual([again.line, again.number], [line, number]); assert.deepEqual(await C.shelf.get(node.hashAt(120)), copy);
     const three = await C.shelf.give(putOf(W, texts, 120, 180)); assert.deepEqual([three.why, three.line[0].height, three.number], [undefined, 180, number + 1]);
-    // lost, and filled by the statement of the genesis's author
+    // lost, some seconds after it began (a shelf's number is its clock's second, and one more for each write since), and filled by the statement of the genesis's author
+    await until('a later second', () => Date.now() / 1000 > three.number + 1);
     for (const l of links) l.close(); links.clear(); await stop(dev); dev = await start(W.genesis, path.join(tmp, 'other')); const G = link(W.founder), empty = await ready(G); assert.deepEqual(empty.line, []); assert.ok(empty.number > three.number); const full = await node.copy(240);
     assert.match((await fillShelf({ copy: full, genesis: W.genesis, shelf: G.shelf, signer: W.people[1] })).why, /not that of the author/); const filled = await fillShelf({ copy: full, genesis: W.genesis, shelf: G.shelf, signer: W.founder }); assert.deepEqual([filled.why, filled.height], [undefined, 240]); assert.equal((await G.shelf.get(node.hashAt(240))).state, full.state);
     assert.equal((await G.shelf.give(putOf(W, texts, 240, 300))).line[0].height, 300);

@@ -39,18 +39,19 @@ export class Hud {
    * opts.mode: 'server' (join the page's own server: "Enter the world") or 'static' (start or
    * open the world hosted in this browser: "Start a world in this browser").
    * opts.mode 'chain': enter the World this browser keeps alone; the texts that speak of others are replaced (playAlone).
+   * With opts.shared: the one World that several people share (playShared).
    * opts.hasLocalWorld: this browser already has a world. opts.keyless: the key was forgotten
    * here, so entering makes a new land unless a key file is imported first.
    */
   showLogin(defaultName, hasLand, onSubmit, opts = {}) {
     const input = $('name-input');
-    const alone = opts.mode === 'chain';
-    const local = opts.mode === 'static' || alone;
+    const alone = opts.mode === 'chain' && !opts.shared;
+    const local = opts.mode === 'static' || opts.mode === 'chain';
     if (!input.value) input.value = defaultName || '';   // the form is there before the scripts: what was typed stays
     $('join-button').classList.toggle('hidden', local);
     $('start-local').classList.toggle('hidden', !local);
     // opts.world (the static site since delivery one-world): the one World, shared by everyone
-    const world = local && !!opts.world;
+    const world = local && (!!opts.world || !!opts.shared);
     $('start-local').textContent = world || alone ? 'Enter the World' : local && opts.hasLocalWorld ? 'Open my world' : 'Start a world in this browser';
     $('local-explain').classList.toggle('hidden', !local);
     $('local-explain').textContent = world
@@ -67,6 +68,7 @@ export class Hud {
       $('login-busy').querySelector('b').textContent = 'Your land is open in another tab of this browser.';
       $('login-busy').querySelector('span').textContent = 'One tab at a time plays a land in the World. Switch to that tab, or close it: this tab takes over as soon as it is closed.';
     }
+    if (opts.shared) $('local-explain').textContent = 'There is one World for everyone. Your land is drawn by lot, and this page keeps the World going together with the pages of the others.';
     $('login-resume').classList.toggle('notice', !!opts.keyless);
     $('login-resume').textContent = opts.keyless
       ? (alone ? 'This browser has no key now. Import your key file to get your World back, which is still saved in this browser; entering without it makes a new World.' : 'This browser has no key now. Import your key file to get your land back; entering without it gives you a new land.')
@@ -103,6 +105,23 @@ export class Hud {
     $('chain-info').title = 'How long the World has run, in seconds of its own time: it moves only while this tab is open.';
     $('tab-note-close').onclick = () => $('tab-note').classList.add('hidden');
   }
+  /** The one World that several people share (site mode 'chain' with a World pinned). facts: the lines of the join screen. */
+  playShared(facts) {
+    $('login-facts-title').textContent = 'This World: what to know';
+    $('login-facts-list').innerHTML = facts.map((f) => `<li>${esc(f)}</li>`).join('');
+    $('login-facts').classList.remove('hidden');
+    $('help-intro').innerHTML = 'You command a <b>land</b>, not a character. Your settlers gather materials; with them you craft, build and defend. Your AI (through MCP) designs and raises the buildings. An order takes effect two or three seconds after you give it. <kbd>Enter</kbd> talks to whoever is in the World now.';
+    $('chain-info').title = 'How long the World has run, in seconds of its own time: it moves only while somebody is in it.';
+    $('tab-note-close').onclick = () => $('tab-note').classList.add('hidden');
+    $('shared-play-here').onclick = () => { $('shared-play-here').disabled = true; this.onPlayHere?.(); };
+  }
+  /** How far this page has got on the way into the World (share: 0..1 of what it missed, or null). */
+  loginComing(text, share) { this.loginError(text, 'busy'); $('login-progress').classList.toggle('hidden', share === null); $('login-progress').value = share ?? 0; }
+  /** The others cannot be reached, or not all of them, and what that means now ('' when all is well). */
+  sharedAway(text) { $('shared-away').textContent = text; $('shared-away').classList.toggle('hidden', !text); }
+  /** The same key plays on another computer: nothing is done here until the player asks for the land back. */
+  sharedElsewhere(on) { $('shared-elsewhere').classList.toggle('hidden', !on); if (!on) $('shared-play-here').disabled = false; }
+  sharedOthers(n) { $('shared-others').classList.toggle('hidden', n === null); $('shared-others').textContent = n === 0 ? 'No other land is played now' : n === 1 ? '1 other land is played now' : `${n} other lands are played now`; }
   /** This World does not open in this browser: said in the place of the form. */
   needsBrowser() {
     for (const id of ['login-form', 'login-facts', 'local-explain', 'login-resume']) $(id).classList.add('hidden');
@@ -114,7 +133,7 @@ export class Hud {
   /** What the player must do something about ('' when it is over), and what is said once. */
   tabWarn(text) { $('tab-warn').textContent = text; $('tab-warn').classList.toggle('hidden', !text); }
   tabNote(text) { $('tab-note-text').textContent = text; $('tab-note').classList.toggle('hidden', !text); }
-  tabWatching(on) { $('tab-watching').classList.toggle('hidden', !on); }
+  tabWatching(on, why = '') { $('tab-watching').textContent = why ? `You are watching the World. ${why}` : 'You are watching the World while a plot is drawn for you. Your land is there in a few seconds.'; $('tab-watching').classList.toggle('hidden', !on); }
 
   /** A line under the join form. kind: '' (error), 'busy' (in progress), 'info'. */
   loginError(msg, kind = '') {
@@ -133,6 +152,7 @@ export class Hud {
   hideLogin({ watching = false } = {}) {
     $('login').classList.add('hidden');
     $('login-error').textContent = '';
+    $('login-progress').classList.add('hidden');
     this.loginBusy(false);
     $('hud').classList.remove('hidden');
     if (!watching) this.helpOnce();

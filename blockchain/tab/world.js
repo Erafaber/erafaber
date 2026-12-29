@@ -10,6 +10,7 @@
 //     post      (message): one of SPEC.md for the page that joined
 //     tell      (event): {type: 'making', height, of} while the World is being made; {type: 'made'}; {type: 'aside', why, text}: the one kept before could not go on, a new one began; {type: 'warn', text}: what the player must
 //               do something about, '' when it is over
+//     shared    a World that several people share, and how they are reached (shared.js): then nothing is made here, the clock is this computer's own, and what is said below of a World kept alone (its shelf, its founding, what is put aside) does not hold
 //   world.join(name)      a page comes: welcome, state, chain, and from then on what every block changed. Who holds no land watches, and a land is claimed under that name as soon as one can be had
 //   world.leave()         it goes; the World goes on
 //   world.take(message)   a command or a tool of SPEC.md, of the page that joined
@@ -26,12 +27,12 @@ import { KEEPERS, LIVE } from '../src/limits.js';
 import { Node } from '../src/node.js';
 import { inWords } from '../src/keeper.js';
 import { watched } from '../src/past.js';
-import { LAND_NUMBERS } from '../game/lands-numbers.js';
 import { cleanName } from '../game/orders.js';
-import { terrainText, worldGenesis } from '../game/world-genesis.js';
 import { WorldClock } from './clock.js';
+import { begins } from './pin.js';
 import { Playback } from './playback.js';
 import { Player } from './player.js';
+import { openShared } from './shared.js';
 import { TabShelf, parsed, readRecord, under } from './store.js';
 
 /** The blocks in which a World is made (game/README.md, "A World makes itself"). */
@@ -51,14 +52,10 @@ const WHY = Object.freeze({
   unreadable: 'What this browser had saved of your World cannot be read. It was put aside, not deleted, and a new World begins.',
 });
 
-/** The World's programs by name, as game/lands.js takes them, and its genesis. */
-function begins({ data, founder, seed, t0 }) {
-  const { charter, num, texts } = data, lands = { ...LAND_NUMBERS, ...data.lands };
-  return { genesis: worldGenesis({ charter, founder, lands, num, seed, t0, texts }), texts: { ...texts, terrain: terrainText({ lands, num, seed, text: texts.terrain }) } };
-}
-
 export async function openWorld(o) {
-  const storage = watched(o.storage), { me, crypto = ed25519 } = o, { pub } = me, record = await readRecord(storage, pub), aside = [...record.aside], time = new WorldClock(o), put = (n) => under(storage, `of/${pub}/${n}/`), common = { clock: time.now, crypto, signer: me };
+  const storage = watched(o.storage), { me, crypto = ed25519 } = o, { pub } = me;
+  if (o.shared !== undefined) { const kept = await openShared(o, storage, crypto), world = new TabWorld(o, kept, crypto, kept.with.time); await world.begin(); if (kept.why !== null) world.tell({ type: 'aside', ...kept.why }); return world; }
+  const record = await readRecord(storage, pub), aside = [...record.aside], time = new WorldClock(o), put = (n) => under(storage, `of/${pub}/${n}/`), common = { clock: time.now, crypto, signer: me };
   let kept = null, why = aside.length > 0 && record.n === null ? 'record' : null, n = record.n;
   if (n !== null) {
     const own = put(n);
@@ -88,14 +85,17 @@ export async function openWorld(o) {
 
 export class TabWorld {
   #o; #own; #me; #player; #play; #timers; #time; #opened; #lagged = false; #news = []; #out = Promise.resolve(); #timer = null; #kept = ''; #name = ''; #asked = ''; #memory;
+  #with; #dirty = false; // what a shared World has in the place of what is kept here (shared.js), or null; blocks went by that the page was not told of
   #joined = false; #calls = new Map(); #ids = 0; #claim = null; #said = ''; #warnings = new Map(); #warned = ''; #stopwatch; #took = { block: [], page: [] };
-  constructor(o, { genesis, node, own, texts }, crypto, time) {
-    this.#o = o; this.#own = own; this.#me = o.me; this.#time = time; this.clock = time.now; this.#timers = o.timers; this.#stopwatch = o.stopwatch; this.#opened = o.stopwatch(); this.node = node; this.genesis = genesis; this.texts = texts;
+  constructor(o, { genesis, node, own, texts, with: shared = null }, crypto, time) {
+    this.#o = o; this.#with = shared; this.#own = own; this.#me = o.me; this.#time = time; this.clock = time.now; this.#timers = o.timers; this.#stopwatch = o.stopwatch; this.#opened = o.stopwatch(); this.node = node; this.genesis = genesis; this.texts = texts;
     this.#play = new Playback({ clock: o.stopwatch, post: (m) => { if (this.#joined) o.post(m); }, timers: o.timers });
-    this.shelf = new TabShelf({ on: { chain: genesisHash(genesis), crypto, params: chainParams(genesis) }, second: () => this.second, storage: own });
-    this.link = o.link?.(this) ?? NOBODY;
+    this.shelf = shared?.shelf ?? new TabShelf({ on: { chain: genesisHash(genesis), crypto, params: chainParams(genesis) }, second: () => this.second, storage: own });
+    this.link = shared?.link ?? o.link?.(this) ?? NOBODY;
     // what a block takes this computer, with its storage
     const author = node.author.bind(node); node.author = async (x) => { const from = this.#stopwatch(), r = await author(x); if (r.ok) this.#lasted('block', from); return r; };
+    // (and in a shared World those of the others)
+    if (shared !== null) { const receive = node.receive.bind(node); node.receive = async (...a) => { const from = this.#stopwatch(), r = await receive(...a); if (r.ok) this.#lasted('block', from); return r; }; }
   }
   get second() { return Math.floor((this.clock() - this.node.params.t0) / 1000); }
   /** Seconds by which this computer's clock stands before the World's last block. */
@@ -107,18 +107,20 @@ export class TabWorld {
   async begin() {
     const { node } = this, text = await this.#own.get('memory'), memory = (text === undefined ? null : parsed(text)) ?? {};
     this.#kept = text ?? ''; this.#memory = memory.page ?? null; this.#asked = typeof memory.name === 'string' ? memory.name : '';
-    await this.shelf.open();
-    this.#lagged = this.#lag > LIVE.lead;
-    // a World played while this computer's clock ran ahead goes on from its own last second, and does not wait until the clock is there
-    this.#time.atLeast(node.params.t0 + 1000 * Math.max(node.last.at, this.shelf.now.line[0]?.at ?? 0));
-    if (this.shelf.now.line.length === 0) await this.#fill();
+    if (this.#with === null) {
+      await this.shelf.open();
+      this.#lagged = this.#lag > LIVE.lead;
+      // a World played while this computer's clock ran ahead goes on from its own last second, and does not wait until the clock is there
+      this.#time.atLeast(node.params.t0 + 1000 * Math.max(node.last.at, this.shelf.now.line[0]?.at ?? 0));
+      if (this.shelf.now.line.length === 0) await this.#fill();
+    }
     const calls = parsed(await this.#own.get('calls') ?? '');
     this.#player = new Player({
       calls: Array.isArray(calls) ? calls : [], clock: this.clock, keep: (text) => this.#own.put('calls', text), link: this.link, me: this.#me, memory: this.#memory, node, random: this.#o.random, shelf: this.shelf, storage: under(this.#own, 'node/'), texts: this.texts, timers: this.#timers,
-      on: { answered: (list) => this.#answered(list), made: () => { this.tell({ type: 'made' }); this.#welcome(); this.#want(); }, said: (what) => this.#saw(what), told: (e) => this.#told(e) },
+      on: { answered: (list) => this.#answered(list), made: () => { if (this.#with === null) this.tell({ type: 'made' }); this.#welcome(); this.#want(); }, said: (what) => this.#saw(what), told: (e) => this.#told(e) },
     });
     if (this.#player.seat === null) this.#making();
-    this.#player.start(); this.#tick();
+    this.#with?.begin(this); this.#player.start(); this.#with?.second(); this.#tick();
   }
   /** A shelf that is lost beside a node that is whole gets the node's last point again; without it nobody could write on (src/keeper.js mayWrite). */
   async #fill() {
@@ -126,7 +128,7 @@ export class TabWorld {
     if (at === 0) return;
     await node.mark(at); const copy = await node.copy(at); if (copy !== null) await this.shelf.put(copy);
   }
-  #making() { this.tell({ height: Math.min(MAKING, this.node.head.height), of: MAKING, type: 'making' }); }
+  #making() { if (this.#with === null) this.tell({ height: Math.min(MAKING, this.node.head.height), of: MAKING, type: 'making' }); }
   /** Once a second: who waits too long, a clock that stands before the World's. */
   #tick() {
     this.#timer = this.#timers.setTimeout(() => {
@@ -135,15 +137,31 @@ export class TabWorld {
       this.#player.second();
       for (const [id, c] of this.#calls) if (c.tool !== undefined && now - c.at >= 1000 * MOST) { this.#calls.delete(id); this.#say({ error: LONG, id: c.tool, ok: false, t: 'toolResult' }); }
       this.#warn('back', this.#lagged && lag > LIVE.lead && this.#stopwatch() - this.#opened < LAG ? `This computer's clock is ${inWords(lag)} behind the World's: it is wrong now, or it ran ahead when you last played. The World goes on all the same. If the clock is wrong, set it right.` : '');
-      this.#want(); this.#tick();
+      this.#with?.second(); this.#want(); this.#tick();
     }, 1000);
   }
-  stop() { if (this.#timer !== null) this.#timers.clearTimeout(this.#timer); this.#timer = null; this.#play.stop(); this.#player.stop(); }
+  stop() { if (this.#timer !== null) this.#timers.clearTimeout(this.#timer); this.#timer = null; this.#play.stop(); this.#player.stop(); this.#with?.stop(); }
+
+  // ---------------------------------------------------------------- for shared.js
+
+  warn(what, text) { this.#warn(what, text); }
+  /** Something that happened, once, when a page is there to hear it. */
+  news(text) { this.#news.push(text); if (this.#news.length > 20) this.#news.shift(); this.#tellNews(); }
+  say(m) { this.#say(m); }
+  /** The page is told everything anew: what went by meanwhile it was not told of. */
+  show() { this.#dirty = false; this.#welcome(); this.#want(); }
+  /** The name of who holds a land with this key, or null. */
+  nameOf(key) { const { seat } = this.#player; return seat === null ? null : seat.page.world.look(this.node.head.height).reader.playerOf(key) || null; }
+  /** This page only watches from here on (until the player's start); whoever waits for an answer has one. */
+  halt(text) { this.#player.watch(); this.#claim = null; for (const [id, c] of this.#calls) { this.#calls.delete(id); this.#answer(c, { error: text + ' What was under way may still be applied: look at get_land.', ok: false }); } }
+  /** This page takes the land back from another of the same key. */
+  again() { this.#with?.again(); }
 
   // ---------------------------------------------------------------- what the player is told of this computer
 
   /** What the driver tells that asks something of the player, in his words; the rest is no matter of his: that nobody else is here he knows, and what becomes of an order its answer says. */
   #told(e) {
+    if (this.#with !== null && e.type !== 'trouble') { this.#with.told(e); this.last = e; this.#o.watch?.(e); return; }
     if (e.type === 'clock') this.#warn('clock', e.seconds === 0 ? '' : `This computer's clock is ${inWords(Math.abs(e.seconds))} ${e.seconds > 0 ? 'behind' : 'ahead of'} the World's. Set it right.`);
     if (e.type === 'trouble') this.#warn('trouble', e.over ? '' : e.error?.name === 'QuotaExceededError' ? 'This browser has no room left to save the World. Free some space on this computer: the World waits until it can be saved.' : `This browser cannot save the World now (${e.error?.message ?? e.error}). It tries again; if this stays, free some space on this computer or open the page anew.`);
     if (e.type === 'offline') this.#warn('offline', e.over ? '' : 'This browser cannot save the World now, so the World stands still. Free some space on this computer or open the page anew.');
@@ -163,8 +181,8 @@ export class TabWorld {
   #say(m) { this.#then(() => { if (this.#joined) this.#o.post(m); }); }
   /** Who has no land is told that he watches (SPEC.md, `welcome`). */
   #shown(m) { return m.t === 'welcome' && m.you.plotId === null ? { ...m, you: { ...m.you, watching: true } } : m; }
-  #saw({ states, messages }) { const from = this.#stopwatch(), list = messages.map((m) => this.#shown(m)); this.#then(() => this.#play.block(states, list)); this.#lasted('page', from); this.#want(); }
-  #welcome() { if (!this.#joined || this.#player.seat === null) return; const list = this.#player.open().map((m) => this.#shown(m)); this.#then(() => this.#play.block([], list)); }
+  #saw({ states, messages }) { if (this.#with?.hold) { this.#dirty = true; return; } const from = this.#stopwatch(), list = messages.map((m) => this.#shown(m)); this.#then(() => this.#play.block(states, list)); this.#lasted('page', from); this.#want(); }
+  #welcome() { if (!this.#joined || this.#player.seat === null || this.#with?.hold) return; const list = this.#player.open().map((m) => this.#shown(m)); this.#then(() => this.#play.block([], list)); }
 
   join(name) {
     this.#name = cleanName(name) || 'Player'; this.#joined = true; this.#calls.clear(); this.#said = ''; this.#welcome(); this.#tellNews();
@@ -173,11 +191,14 @@ export class TabWorld {
   leave() { this.#joined = false; this.#calls.clear(); this.#play.stop(); }
 
   take(m) {
+    if (this.#with !== null && m.t === 'chat') { const no = this.#with.chat(m.text); if (no !== '') this.#say({ message: no, t: 'error' }); return; }
     if (m.t !== 'tool') { const { tool, ...what } = m; this.#call(what, {}); return; }
     const id = (typeof m.id === 'string' && m.id.length <= 64) || Number.isFinite(m.id) ? m.id : null;
     this.#call({ args: m.args, tool: m.name }, { tool: id });
   }
   #call(what, whose) {
+    const no = this.#with?.refusal(what) ?? ''; if (no !== '') { this.#answer(whose, { error: no, ok: false }); return; }
+    if (this.#with?.hold) { this.#answer(whose, { error: 'This page is still coming to the World: nothing was done. Ask again in a few seconds.', ok: false }); return; }
     if (this.#player.seat === null) { this.#answer(whose, { error: 'The World is still being made: nothing was done. Ask again in a few seconds.', ok: false }); return; }
     const id = ++this.#ids; this.#calls.set(id, { at: this.clock(), ...whose }); this.#player.call(id, what);
   }
@@ -203,15 +224,16 @@ export class TabWorld {
     this.#asked = this.#name; this.#claim = ++this.#ids; this.#player.call(this.#claim, { name: this.#name, t: 'join' });
   }
   #claimed(a) {
-    this.#claim = null;
-    if (a.ok || a.error === this.#said) return;
-    this.#said = a.error;
+    this.#claim = null; const { plot } = this.#player.seat.page; if (this.#with !== null) { const why = this.#with.land(a.ok || plot !== null || /^The World is not open yet/.test(a.error) ? '' : a.error); if (why !== '') a = { ...a, error: why }; }
+    // (of a shared World the page shows why there is none, and keeps showing it; the seconds until the next one opens are not said one by one)
+    const said = a.ok || this.#with === null ? a.error : a.error.replace(/\d+ s\b/, ''); if (a.ok || said === this.#said) return;
+    this.#said = said;
     // (the World opens within the blocks in which it is made: nothing to say of that)
     if (!/^The World is not open yet/.test(a.error)) this.#say({ kind: 'notice', playerId: this.#me.pub, t: 'event', text: this.#player.seat.page.plot === null ? `No land for you yet: ${a.error}` : `Your name was not changed: ${a.error}` });
   }
 
   stats() {
     const f = this.node.last, of = (list) => { const s = [...list].sort((a, b) => a - b); return s.length === 0 ? null : { blocks: s.length, median: s[s.length >> 1], most: s[s.length - 1], p95: s[Math.floor(0.95 * (s.length - 1))] }; };
-    return { at: f.at, block: of(this.#took.block), copy: this.shelf.now.line[0]?.height ?? null, genesis: this.node.genesisHash, hash: f.hash, height: f.height, holders: f.holders.length, last: this.last ?? null, page: of(this.#took.page), phase: this.#player.keeper.info.phase, plot: this.#player.seat?.page.plot ?? null, second: this.second, waiting: this.#calls.size, wrong: String(this.lastError ?? this.#player.lastError ?? this.#player.seat?.lastError ?? '') || null };
+    return { at: f.at, block: of(this.#took.block), copy: this.shelf.now.line[0]?.height ?? null, genesis: this.node.genesisHash, hash: f.hash, height: f.height, holders: f.holders.length, last: this.last ?? null, page: of(this.#took.page), phase: this.#player.keeper.info.phase, ...(this.#with === null ? {} : { shared: this.#with.stats() }), plot: this.#player.seat?.page.plot ?? null, second: this.second, waiting: this.#calls.size, wrong: String(this.lastError ?? this.#player.lastError ?? this.#player.seat?.lastError ?? '') || null };
   }
 }

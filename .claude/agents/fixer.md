@@ -18,20 +18,21 @@ You get a list of problems with severities and evidence. You may edit any projec
      `node --test blockchain/test/X.test.js`), several in one `node --test A B` call, which runs them in
      parallel, with no `--test-concurrency` limit: a lower one leaves cores idle (a `for` loop over the files takes several times as long; only `blockchain/test/*price.test.js`
      and `*memory.test.js`, which measure time or memory and fail falsely under load, run
-     after the rest with `--test-concurrency=1` and nothing beside them), and the matching `test/real/` file when you touch
+     after the rest with `--test-concurrency=1` and nothing beside them, and `blockchain/test/keepers*.test.js`, which reach their own time bounds beside other files, run in a call of their own), and the matching `test/real/` file when you touch
      relay, cloud or helper code. A failing test in a slow file reruns alone with
      `--test-name-pattern "its name"` until it passes, and the whole file runs once, in the final
      checks. The test files you added or changed run first, together, under
      `timeout 180 node --test --test-timeout=120000 FILE...`; a run that reaches the bound is a hang
      to find in its log, not a reason to raise the bound;
    - the scenarios that exercise them, in one `npm run verify -- --only a,b` call (it runs them in
-     parallel), with `--engine chromium` unless the failing check is engine-specific: the
+     parallel), once every fix they exercise is in: until then run the failing step from a throwaway script, since a
+     scenario takes minutes and the next fix makes its result stale. Use `--engine chromium` unless the failing check is engine-specific: the
      launching session's `npm run verify` before the commit runs both engines;
    - for `blockchain/` fixes, only the changed vectors in one engine while fixing, then
      `blockchain/test/engines.mjs` once, after the last fix. Use `blockchain/game/measure.mjs
      --quick` or `--fuel` while fixing (`--engines node` is no quick check); run the full `measure.mjs` only
      if the fix changes `game.era`, `measure*.js` or the box, and `measure-regions.mjs` or
-     `measure-lands.mjs` (or another `*measure*.mjs`, such as `blockchain/test/keepers-measure.mjs`) only if it changes the code that one measures: once, after the last fix, node and then the browsers in
+     `measure-lands.mjs` (or another `*measure*.mjs`, such as `blockchain/test/keepers-measure.mjs`, or `shared-measure.mjs`, real time: `--lands 4 --away 10` while fixing) only if it changes the code that one measures: once, after the last fix, node and then the browsers in
      two calls under `timeout 590` (`measure-lands.mjs` takes 3 to 4 minutes: one call, both engines; while fixing use its `--quick`, fuel only, in seconds), never two measurements
      at the same time. A recorded head (`blockchain/test/*-record.mjs`) that a fix moves is a fault
      unless its script's header allows recording it again; then do the comparison it asks for and record once, after the last fix. A full measurement
@@ -40,7 +41,7 @@ You get a list of problems with severities and evidence. You may edit any projec
      many rounds (kills, reloads; its rounds are its seeds): widen its generator
      first, keep the seed and case of every state that fails or comes nearest the bound, and after each
      edit, or for each candidate value, replay only those with a small fixed sample, the candidates in one
-     call, on the variant you are changing (`ERAFABER_SHELF`), not on both. The wide search runs again once, on both variants, on the text you chose, and again only after you fixed a new
+     call, on the variant you are changing (`ERAFABER_SHELF`), not on both. The wide search runs again once, on both variants, on the text you chose (time a few seeds first: the variants run one after the other, each on every core, and together must end inside the Bash call's 600 s), and again only after you fixed a new
      failure it found: it is what proves the fix, but one per attempt costs more than the rest of the work.
    The final checks go in one Bash call: for `blockchain/` one after the other
    (`A > a.log 2>&1 && B > b.log 2>&1`, scenarios first, then test files, then measurements, since an

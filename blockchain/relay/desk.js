@@ -1,10 +1,12 @@
 // The desk of the relay's shelf (blockchain/CONTRACT.md, "Row 12c5a"): who asks and who puts, what each may make it hold or do, and whose copy is run next. It holds the line and the last copy packed, answers readings by itself, gathers the blocks of a put within
 // bounds, and hands them to what checks and keeps them (back.js), one check at a time, a piece of work at a time. Plain ES module: clock, timers, chance and the way to answer are handed in; the same in simulated time, in the Node relay and on Cloudflare.
-//   const D = new Desk({back, clock, crypto, genesis, random: () => 0..1, timers, token: () => a text never given before, bounds}); await D.open()
+//   const D = new Desk({back, clock, crypto, genesis, random: () => 0..1, timers, token: () => a text never given before, bounds, note}); await D.open()
+//   note(e): what whoever runs the relay should know: {type: 'took', height, hash}, {type: 'refused', height, hash, why}, {type: 'filled', height, hash}, {type: 'storage', error} (what keeps the copies failed), {type: 'well'} (it answers again)
 //   const guest = D.guest((text) => ..., shut)     a connection; guest.hear(text) what came over it (wire.js); guest.gone(). shut(): it asks and sends far more than it may: it is to be closed
 //
 // WHOSE TURN IT IS. A put is signed by its key over a number given to that connection, so nobody puts in another's name. First come the lands that hold one at the copy it goes on from, and the genesis's author; then all other keys, the writer of the copy's own block
-// among them: a key costs nothing, and anybody can write and sign a false block with one.
+// among them: a key costs nothing, and anybody can write and sign a false block with one. A land that was at fault, or whose turn was cut, stands with those keys until SHELF.forgive has gone by (or its copy was taken after all): there a land and a key take turns,
+// so that neither keeps the other waiting for more than one gathering and one check. A gathering of a land is cut after SHELF.gather for a key that has no room for its own: a land alone with a key could else hold all the room for as long as it liked.
 //   Keys without a land take turns by connection, not by key: one put of each connection waits, and they go in the order they came (SHELF.strangers places: as many as there are connections). One of them gathers at a time, for SHELF.gather in all
 // when another waits, however its pieces come; what was cut goes behind those who wait. After a copy that is refused that connection rests, and the others do not. So one waits for a turn of each connection that came before it, and for none that came later.
 //   Among lands: those whose blocks were never refused nor their check cut lately first, by the time they lost others so far; then who came first. One put of each key waits: a new one takes its place. The same copy put by several is one put, gathered
@@ -17,30 +19,41 @@
 // were said to be are the fault of the one who sent them; the next who put the same copy is asked. No fault: what is refused only by the line as it is by now.
 import { isRecord } from '../src/canon.js';
 import { blockSigText, chainParams, genesisHash } from '../src/chain.js';
-import { isHash, isSignature } from '../src/crypto.js';
+import { isHash, isParticipant, isSignature } from '../src/crypto.js';
 import { early } from '../src/shelf.js';
 import { Back } from './back.js';
 import { SHELF } from './bounds.js';
-import { Gathered, bytesOfHead, fillText, fromBase64, headShape, isMarks, isNumber, isStatement, pieceAt, piecesOf, putText, toBase64 } from './wire.js';
+import { Gathered, NICK, bytesOfHead, fillText, fromBase64, headShape, isMarks, isNumber, isStated, isStatement, pieceAt, piecesOf, putText, thereText, toBase64 } from './wire.js';
 
 const LAND = 0, KEY = 1;
-const before = (a, b) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i]; return false; };
+/** Two places, [with whom it stands: 0 before all others, had its kind the last turn there, ms others lost by it, when it came]. */
+const before = (a, b) => { for (let i = 0; i < 4; i++) if (a.at[i] !== b.at[i]) return a.at[i] < b.at[i]; return false; };
+const LAST = Object.freeze({ at: [2, 0, 0, Infinity], land: false, lost: 0 });
 
 export class Desk {
   #back; #clock; #crypto; #random; #timers; #token; #bounds; #on;
   #line = []; #number = 0; #copy = null; // {body, hash, marks}
   #jobs = new Map(); // hash -> {came, cuts, gathered, givers: [{by, g, head, id, n, rank, slow: times it was cut as it sent}], hash, marks, paid: land -> ms it was charged for checks of it, sender, since, state: 'waits' | 'gathers' | 'ready' | 'runs'}
   #lands = new Map(); // key -> {at, fails, lost: ms others lost by it, until}
-  #false = new Set(); #running = null; #n = 0; #timer = null; #fill = null; #over = false; #work = null;
+  #false = new Set(); #running = null; #n = 0; #timer = null; #fill = null; #over = false; #work = null; #note; #turned = null; #unsure = false; #asks = null; // turned: LAND or KEY, whose turn the last one was among those who take turns; unsure: what is kept may be other than the line here says (an answer was lost)
+  #guests = new Set(); #began;
   stats = { checks: 0, cut: 0, refused: 0, took: 0 };
-  constructor({ back, bounds = SHELF, clock, crypto, genesis, random, timers, token }) {
-    this.#back = back; this.#bounds = bounds; this.#clock = clock; this.#crypto = crypto; this.#random = random; this.#timers = timers; this.#token = token;
-    this.#on = { chain: genesisHash(genesis), crypto, params: chainParams(genesis) };
+  constructor({ back, bounds = SHELF, clock, crypto, genesis, random, timers, token, note = () => {} }) {
+    this.#back = back; this.#note = note; this.#bounds = bounds; this.#clock = clock; this.#crypto = crypto; this.#random = random; this.#timers = timers; this.#token = token;
+    this.#on = { chain: genesisHash(genesis), crypto, params: chainParams(genesis) }; this.#began = clock();
   }
   /** The relay is being closed: nothing more begins, and the check that runs is left. */
   async stop() { this.#over = true; this.#timers.clearTimeout(this.#timer); await this.#work; }
   async open() { const x = await this.#back.open(); this.#now(x); this.#copy = x.copy; return this; }
   #now({ line, number }) { this.#line = line; this.#number = number; }
+  /** The last copy of the line is not the one held here, or what keeps them gave no answer: it is asked what it holds, once at a time. */
+  async #again() {
+    const top = this.#line[0]; if (top !== undefined && top.height > 0 && this.#copy?.hash !== top.hash) this.#unsure = true;
+    if (!this.#unsure || this.#over) return;
+    this.#asks ??= this.open().then(() => { this.#unsure = false; this.#note({ type: 'well' }); }, (e) => { this.#fails(e); }).finally(() => { this.#asks = null; });
+    await this.#asks;
+  }
+  #fails(e) { this.lastError = e; this.#unsure = true; this.#note({ error: e, type: 'storage' }); }
   get second() { return Math.floor((this.#clock() - this.#on.params.t0) / 1000); }
   /** For whoever looks after it, and the tests. */
   get info() { return { copy: this.#copy?.hash ?? null, line: this.#line, number: this.#number, waiting: [...this.#jobs.values()].map((j) => ({ givers: j.givers.length, hash: j.hash, state: j.state })) }; }
@@ -50,10 +63,10 @@ export class Desk {
   // ---------------------------------------------------------------- a connection
 
   guest(send, shut = () => {}) {
-    const g = { at: this.#clock(), left: this.#bounds.burst, nonce: null, on: true, over: 0, rest: 0, shut, send: (x) => { if (g.on) send(JSON.stringify(x)); } };
+    const g = { at: this.#clock(), land: null, left: this.#bounds.burst, nonce: null, on: true, over: 0, part: -Infinity, rest: 0, shut, stated: null, you: this.#token(), send: (x) => { if (g.on) send(JSON.stringify(x)); } }; this.#guests.add(g);
     return Object.freeze({
       hear: (text) => this.#hear(g, text),
-      gone: () => { g.on = false; if (this.#fill?.g === g) this.#fill = null; for (const j of [...this.#jobs.values()]) for (const p of j.givers.filter((x) => x.g === g)) this.#leaves(j, p); this.#turn(); },
+      gone: () => { g.on = false; this.#guests.delete(g); if (this.#fill?.g === g) this.#fill = null; for (const j of [...this.#jobs.values()]) for (const p of j.givers.filter((x) => x.g === g)) this.#leaves(j, p); this.#turn(); },
     });
   }
   #may(g, cost) {
@@ -61,7 +74,13 @@ export class Desk {
     if (g.left < cost) { if (++g.over > this.#bounds.over) { g.over = 0; g.shut(); } return false; }
     g.left -= cost; return true;
   }
-  #said(g) { g.nonce ??= this.#token(); return { line: this.#line, nonce: g.nonce, number: this.#number, second: this.second }; }
+  #said(g) { g.nonce ??= this.#token(); return { genesis: this.#on.chain, line: this.#line, nonce: g.nonce, number: this.#number, others: this.#others(g).filter((x) => x.holds && x.g.land !== g.land).length, second: this.second, up: Math.max(0, Math.floor((this.#clock() - this.#began) / 1000)), who: this.#others(g).map((x) => x.g.stated[2].slice(0, NICK)).join(''), you: g.you }; }
+  /** The others that take part now, [{g: the connection, holds: by the last copy, or by nothing yet when that names no land: the World has just begun}]: each proved its key on its connection, and of two of one key the one that says the later time. Whoever comes hears of them here, whatever became of his words in the open room; only of those
+   *  who hold a land are there so many that somebody waits for them (src/keeper.js #unmet), and those come first. */
+  #others(g) {
+    const now = this.#clock(), holders = this.#line[0]?.holders ?? [], all = new Map(); for (const x of this.#guests) if (x !== g && x.land !== null && x.stated !== null && now - x.part <= this.#bounds.there && !(all.get(x.land)?.g.stated[1] > x.stated[1])) all.set(x.land, { g: x, holds: holders.length === 0 || holders.includes(x.land) });
+    return [...all.values()].sort((a, b) => Number(b.holds) - Number(a.holds)).slice(0, this.#bounds.who);
+  }
   async #hear(g, text) {
     let id = null;
     try {
@@ -71,7 +90,10 @@ export class Desk {
       const [what, , ...x] = m; id = m[1];
       if (what === 'piece') { this.#piece(g, id, x[0], x[1]); return; }
       if (!this.#may(g, what === 'read' || what === 'get' ? 1 : this.#bounds.putCost)) { g.send(['no', id, 'too many', null]); return; } // (a line is long: it is not said for nothing)
-      if (what === 'read') g.send(['line', id, this.#said(g)]);
+      if (this.#unsure) await this.#again();
+      if (what === 'read') { g.part = x[0] === 1 ? this.#clock() : -Infinity; g.send(['line', id, this.#said(g)]); }
+      else if (what === 'here') { if (isParticipant(x[0]) && isSignature(x[1]) && (await this.#crypto.verify(x[0], x[1], thereText(this.#on.chain, g.you)))) { g.land = x[0]; g.stated = isStated(x[2]) ? x[2] : null; g.part = this.#clock(); } g.send(['line', id, this.#said(g)]); }
+      else if (what === 'who') g.send(['who', id, this.#others(g).map((x) => [x.g.land, ...x.g.stated])]);
       else if (what === 'get') this.#get(g, id, ...x);
       else if (what === 'marks') await this.#marks(g, id, x[0], x[1]);
       else if (what === 'put') await this.#put(g, id, x[0], x[1]);
@@ -88,7 +110,7 @@ export class Desk {
   async #marks(g, id, hash, marks) {
     const e = this.#line.find((x) => x.hash === hash), more = e === undefined || !isMarks(marks) ? [] : marks.filter((m) => e.holders.includes(m.land) && !e.marked.includes(m.land));
     const good = more.length === 0 ? [] : await Back.good(more, e.height, hash, this.#on);
-    if (good.length > 0) { const r = await this.#back.marks(hash, good); this.#now(r); if (this.#copy?.hash === hash && r.marks !== undefined && this.#line[0]?.hash === hash) this.#copy = { ...this.#copy, marks: r.marks }; }
+    if (good.length > 0) { let r; try { r = await this.#back.marks(hash, good); } catch (e) { this.#fails(e); await this.#again(); g.send(['no', id, 'storage', this.#said(g)]); return; } this.#now(r); if (this.#copy?.hash === hash && r.marks !== undefined && this.#line[0]?.hash === hash) this.#copy = { ...this.#copy, marks: r.marks }; }
     g.send(['line', id, this.#said(g)]);
   }
 
@@ -104,19 +126,22 @@ export class Desk {
     if (shape !== '' || !isSignature(sig)) { no(shape || 'shape'); return; }
     if (g.nonce === null || head.nonce !== g.nonce) { no('nonce'); return; }
     g.nonce = null;
-    if (!(await crypto.verify(head.by, sig, putText(chain, head)))) { no('signature'); return; }
-    const known = this.#line.find((e) => e.hash === head.hash);
-    if (known !== undefined) { await this.#marks(g, id, head.hash, head.marks); return; }
-    const from = this.#line.find((e) => e.hash === head.from[1]), land = head.by === params.author || (from?.holders.includes(head.by) ?? false);
-    if (!(await crypto.verify(head.writer, head.written, blockSigText(head.hash)))) { no('writer'); return; }
-    const rank = land ? LAND : KEY;
+    if (this.#line.some((e) => e.hash === head.hash)) { await this.#marks(g, id, head.hash, head.marks); return; }
+    const from = this.#line.find((e) => e.hash === head.from[1]), land = head.by === params.author || (from?.holders.includes(head.by) ?? false), rank = land ? LAND : KEY;
+    // first what costs nothing to say, then the signatures: were every mark that can count a good one, would it be taken? What is said here is said to whoever asks, and nothing is remembered of it
     // an empty line begins with what the genesis's author puts itself: nobody else brings an old first copy back
     if (this.#line.length === 0 && head.by !== params.author) { no('author'); return; }
-    const marks = await Back.good(land ? head.marks : head.marks.slice(0, this.#bounds.strangerMarks), head.height, head.hash, this.#on), came = this.second;
-    const why = early(this.#line, head, [head.writer, ...marks.map((m) => m.land), ...(this.#jobs.get(head.hash)?.marks.keys() ?? [])], came, this.#on);
-    if (why !== '') { no(why); return; }
     if (this.#false.has(head.hash)) { no('false'); return; }
     if (land && (this.#standing(head.by)?.until ?? 0) > this.#clock()) { no('wait'); return; }
+    // the marks that can count: of the lands of the copy it goes on from and of the others in the line, of the writer and of the genesis's author. Whoever claimed a land since gives its mark once the copy is in the line
+    const may = new Set([head.writer, params.author, ...this.#line.flatMap((e) => e.holders)]), had = [...(this.#jobs.get(head.hash)?.marks.keys() ?? [])], told = head.marks.filter((m) => may.has(m.land) && !had.includes(m.land)).slice(0, land ? this.#bounds.marks : this.#bounds.strangerMarks), came = this.second;
+    const judged = (marks) => early(this.#line, head, [head.writer, ...marks.map((m) => m.land), ...had], came, this.#on);
+    let why = judged(told); if (why !== '') { no(why); return; }
+    if (!(await crypto.verify(head.by, sig, putText(chain, head)))) { no('signature'); return; }
+    if (!(await crypto.verify(head.writer, head.written, blockSigText(head.hash)))) { no('writer'); return; }
+    const marks = await Back.good(told, head.height, head.hash, this.#on);
+    why = judged(marks); if (why !== '') { no(why); return; }
+    if (this.#false.has(head.hash)) { no('false'); return; } // (refused while the signatures were looked at)
     if (!g.on) return;
     // one put of a key waits, and of a connection's keys without a land; the new one stands where the old one stood, unless that one was being gathered: its time would begin again
     let n = Infinity, slow = 0;
@@ -124,7 +149,7 @@ export class Desk {
     let job = this.#jobs.get(head.hash);
     if (job === undefined) {
       if (rank !== LAND) {
-        const others = [...this.#jobs.values()].filter((j) => j.state !== 'runs' && this.#rank(j)[0] !== LAND);
+        const others = [...this.#jobs.values()].filter((j) => j.state !== 'runs' && !this.#rank(j).land);
         if (others.length >= this.#bounds.strangers) this.#ends(others[Math.floor(this.#random() * others.length)], 'too many');
       }
       job = { came, cuts: 0, gathered: null, givers: [], hash: head.hash, marks: new Map(), paid: new Map(), sender: null, since: 0, state: 'waits' };
@@ -140,11 +165,14 @@ export class Desk {
     if (j.sender === p && j.state === 'gathers') { j.sender = null; j.gathered = null; j.state = 'waits'; }
     if (j.givers.length === 0 && !again && j.state !== 'runs') this.#jobs.delete(j.hash);
   }
-  /** What one waits by: whose put it is, what others lost by it, when it came. */
-  #of(p) { return [p.rank, p.rank === LAND ? (this.#standing(p.by)?.lost ?? 0) : 0, p.n]; }
+  /** What one waits by (before, above): a land that was never at fault nor cut before all others; beyond them a land and a key by turns; of lands the one others lost least by; then who came first. */
+  #of(p) {
+    const s = p.rank === LAND ? this.#standing(p.by) : undefined, land = p.rank === LAND, lost = s?.lost ?? 0, apart = !land || s !== undefined;
+    return { at: [apart ? 1 : 0, apart && this.#turned === p.rank ? 1 : 0, lost, p.n], land, lost };
+  }
   /** Of all who put a copy, the best by that; of those who may be asked for it now, and are not `but`: or null. */
   #best(j, but = null) { const now = this.#clock(); let best = null; for (const p of j.givers) if (p !== but && p.g.rest <= now && (best === null || before(this.#of(p), this.#of(best)))) best = p; return best; }
-  #rank(j) { let best = [KEY, 0, Infinity]; for (const p of j.givers) { const r = this.#of(p); if (before(r, best)) best = r; } return best; }
+  #rank(j) { let best = LAST; for (const p of j.givers) { const r = this.#of(p); if (before(r, best)) best = r; } return best; }
   #ends(j, why) { this.#jobs.delete(j.hash); for (const p of j.givers) p.g.send(why === null ? ['line', p.id, this.#said(p.g)] : ['no', p.id, why, this.#said(p.g)]); }
   /** Others lost `ms` by what this one put; fault: its blocks were refused. */
   #charge(p, ms, fault) {
@@ -161,29 +189,32 @@ export class Desk {
   #turn() {
     if (this.#over) return;
     const now = this.#clock(), B = this.#bounds, held = (j) => j.state === 'gathers' || j.state === 'ready';
-    // has `p`, whose put stands at `rank`, had its time since `since`, for one who waits by `r`?
-    const long = (rank, p, since, r) => (rank !== r[0] ? rank > r[0] : now - since >= (rank === LAND ? r[1] + B.gather * 2 ** Math.min(10, p.slow) - this.#of(p)[1] : B.gather));
-    const cut = (j, rank) => { const p = j.sender; j.sender = null; j.gathered = null; j.state = 'waits'; this.stats.cut++; if (p.rank !== rank) return; p.slow++; if (rank === LAND) this.#charge(p, now - j.since, false); else p.n = this.#n++; };
+    // has `p`, who has sent since `since`, had its time, for one who waits by `r`?
+    const long = (p, since, r) => { const own = p.rank === LAND ? B.gather * 2 ** Math.min(10, p.slow) : B.gather; return p.rank === KEY && r.at[0] === 0 ? true : now - since >= (p.rank === LAND && r.land ? r.lost + own - this.#of(p).lost : own); };
+    const cut = (j, r) => { const p = j.sender; j.sender = null; j.gathered = null; j.state = 'waits'; this.stats.cut++; if (p.rank === KEY && r.at[0] === 0) return; p.slow++; if (p.rank === LAND) this.#charge(p, now - j.since, false); else p.n = this.#n++; this.#turned = p.rank; };
     for (const j of [...this.#jobs.values()]) {
       if (j.state !== 'gathers') continue;
       const p = j.sender, q = this.#best(j, p);
-      if (now - j.heard > B.stall) { this.#charge(p, now - j.since, true); this.#leaves(j, p); p.g.send(['no', p.id, 'too slow', this.#said(p.g)]); } else if (q !== null && long(p.rank, p, j.since, this.#of(q))) cut(j, q.rank);
+      if (now - j.heard > B.stall) { this.#charge(p, now - j.since, true); this.#leaves(j, p); p.g.send(['no', p.id, 'too slow', this.#said(p.g)]); } else if (q !== null && long(p, j.since, this.#of(q))) cut(j, this.#of(q));
     }
     const all = [...this.#jobs.values()].map((j) => ({ j, r: this.#rank(j) })).sort((a, b) => (before(a.r, b.r) ? -1 : 1)), at = all.filter(({ j }) => held(j));
     let room = B.room - (this.#running?.bytes ?? 0) - (this.#fill === null ? 0 : B.bytes), places = B.gathers; for (const { j } of at) { room -= j.bytes; places--; }
     for (const { j, r } of all) {
       if (j.state !== 'waits' || !this.#jobs.has(j.hash) || j.givers.length === 0) continue;
       const p = this.#best(j); if (p === null) continue;
-      const bytes = bytesOfHead(p.head), free = (o) => { room += o.j.bytes; places++; cut(o.j, r[0]); };
-      if (r[0] !== LAND) {
-        // one gathers at a time; what is gathered is run in its turn
-        const o = at.find((x) => x.r[0] !== LAND && held(x.j));
-        if (o !== undefined && (o.j.state === 'ready' || !long(o.r[0], o.j.sender, o.j.since, r) || bytes > room + o.j.bytes)) continue;
+      const bytes = bytesOfHead(p.head), free = (o) => { room += o.j.bytes; places++; cut(o.j, r); };
+      if (!r.land) {
+        // of keys without a land one gathers at a time; what is gathered is run in its turn
+        const o = at.find((x) => !x.r.land && held(x.j));
+        if (o !== undefined && (o.j.state === 'ready' || !long(o.j.sender, o.j.since, r))) continue;
+        const takes = [...at].reverse().filter((x) => x !== o && x.r.land && x.j.state === 'gathers' && long(x.j.sender, x.j.since, r)), all = takes.reduce((n, x) => n + x.j.bytes, 0);
+        if (bytes > room + (o?.j.bytes ?? 0) + all) continue;
         if (o !== undefined) free(o);
+        for (const x of takes) { if (bytes <= room && places > 0) break; free(x); }
       } else if (bytes > room || places <= 0) for (const o of [...at].reverse()) {
         // no room: whoever stands behind it goes, and who took it for too long
         if (bytes <= room && places > 0) break;
-        if (held(o.j) && long(o.r[0], o.j.sender, o.j.since, r)) free(o);
+        if (held(o.j) && long(o.j.sender, o.j.since, r)) free(o);
       }
       if (bytes > room || places <= 0) continue;
       room -= bytes; places--;
@@ -215,8 +246,8 @@ export class Desk {
   }
   /** Is the check that runs to be left for another? */
   #yields(j, since) {
-    const mine = this.#rank(j), waits = [...this.#jobs.values()].filter((x) => x.state === 'ready').map((x) => this.#rank(x));
-    return waits.some((r) => r[0] === LAND ? mine[0] !== LAND || mine[1] + this.#clock() - since > r[1] + this.#bounds.check * 2 ** Math.min(10, j.cuts) : mine[0] !== LAND && this.#clock() - since > this.#bounds.check * 2 ** Math.min(10, j.cuts));
+    const mine = this.#rank(j), waits = [...this.#jobs.values()].filter((x) => x.state === 'ready').map((x) => this.#rank(x)), ran = this.#clock() - since, most = this.#bounds.check * 2 ** Math.min(10, j.cuts);
+    return waits.some((r) => (r.land && mine.land ? mine.lost + ran > r.lost + most : r.at[0] === 0 || (mine.at[0] !== 0 && ran > most)));
   }
   async #run(j) {
     const p = j.sender, since = this.#clock(), groups = p.head.groups.length, spent = () => this.#clock() - since;
@@ -231,14 +262,16 @@ export class Desk {
         if (r.lost || r.done) break;
         if (this.#over || this.#yields(j, since)) { cut = true; await this.#back.drop(); break; }
       }
-    } catch (e) { this.lastError = e; r = { error: true }; }
-    this.#running = null; j.sender = null; j.gathered = null;
+    } catch (e) { this.#fails(e); r = { error: true }; }
+    // (after an error, or when the line names a last copy that is not here: what is kept is read again, before anybody is told or another check begins)
     if (r.done && r.line !== undefined) this.#now(r);
-    if (r.took) { this.#copy = r.copy; this.stats.took++; for (const [key, ms] of j.paid) { const s = this.#standing(key); if (s !== undefined) { s.lost = Math.max(0, s.lost - ms); if (s.lost === 0 && s.fails === 0) this.#lands.delete(key); } } }
+    if (r.took) { this.#copy = r.copy; this.stats.took++; this.#note({ hash: j.hash, height: this.#line[0].height, type: 'took' }); for (const [key, ms] of j.paid) { const s = this.#standing(key); if (s !== undefined) { s.lost = Math.max(0, s.lost - ms); if (s.lost === 0 && s.fails === 0) this.#lands.delete(key); } } }
+    if (!cut && !r.lost) await this.#again();
+    this.#running = null; j.sender = null; j.gathered = null; if (this.#of(p).at[0] !== 0) this.#turned = p.rank;
     if (cut || r.lost) {
       j.state = 'waits'; j.cuts++; this.stats.cut++;
       // (r.ran: its blocks were read, and are those of that hash)
-      if (cut && this.#rank(j)[0] === LAND) { const ms = Math.max(1, spent()); for (const x of j.givers) { this.#charge(x, ms, false); if (x.rank === LAND && r.ran > 0) j.paid.set(x.by, (j.paid.get(x.by) ?? 0) + ms); } } else if (cut && spent() > this.#bounds.check) for (const x of j.givers) x.n = this.#n++;
+      if (cut && this.#rank(j).land) { const ms = Math.max(1, spent()); for (const x of j.givers) { this.#charge(x, ms, false); if (x.rank === LAND && r.ran > 0) j.paid.set(x.by, (j.paid.get(x.by) ?? 0) + ms); } } else if (cut && spent() > this.#bounds.check) for (const x of j.givers) x.n = this.#n++;
       if (j.givers.length === 0) this.#jobs.delete(j.hash); else if (j.cuts > 12) this.#ends(j, 'too long');
     } else if (r.error) this.#ends(j, 'storage');
     else if (r.bad && r.fault === 'giver') {
@@ -246,7 +279,7 @@ export class Desk {
       if (j.givers.includes(p)) { this.#leaves(j, p, true); p.g.send(['no', p.id, 'blocks', this.#said(p.g)]); }
       if (j.givers.length === 0) this.#jobs.delete(j.hash);
     } else if (r.bad) {
-      this.stats.refused++; this.lastRefusal = { hash: j.hash, height: r.height, why: r.bad };
+      this.stats.refused++; this.lastRefusal = { hash: j.hash, height: r.height, why: r.bad }; this.#note({ hash: j.hash, height: r.height ?? null, type: 'refused', why: r.bad });
       this.#false.add(j.hash); if (this.#false.size > this.#bounds.false) this.#false.delete(this.#false.values().next().value);
       for (const x of j.givers.includes(p) ? j.givers : [p, ...j.givers]) this.#charge(x, spent(), true);
       this.#ends(j, 'false');
@@ -271,7 +304,7 @@ export class Desk {
     this.#fill = null;
     try {
       const r = await this.#back.fill(f.statement, f.sig, f.gathered.take(0)); this.#now(r);
-      if (r.why === '') { this.#copy = r.copy; f.g.send(['line', f.id, this.#said(f.g)]); } else f.g.send(['no', f.id, r.why, this.#said(f.g)]);
-    } catch (e) { this.lastError = e; f.g.send(['no', f.id, 'storage', this.#said(f.g)]); }
+      if (r.why === '') { this.#copy = r.copy; this.#note({ hash: this.#line[0].hash, height: this.#line[0].height, type: 'filled' }); f.g.send(['line', f.id, this.#said(f.g)]); } else f.g.send(['no', f.id, r.why, this.#said(f.g)]);
+    } catch (e) { this.#fails(e); await this.#again(); f.g.send(['no', f.id, 'storage', this.#said(f.g)]); }
   }
 }

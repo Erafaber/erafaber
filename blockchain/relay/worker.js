@@ -7,16 +7,20 @@
 // gathered in the first object, then handed over to the second), and one group on its way twice (2 MB: a group has 1.3 at most, as its characters do); what is said of the puts that wait, one of each connection, with its marks (2 MB): 51 MB. The check itself, with the code, runs in a heap of 56 MB for a World of 24 lands at work and of 72 for one in which all of them build, save plans and trade all
 // the time (a state of 5.5 million characters): 107 and 123 MB. A state larger than that does not fit beside all the rest at once: game/MEASURE.md.
 import { DurableObject } from 'cloudflare:workers';
+import { schnorr } from '@noble/secp256k1';
 import { GENESIS } from 'erafaber-chain-genesis';
 import { CLOUD, WORKER_HEADERS } from '../../cloud/relay-config.js';
 import relay, { WorldRelay } from '../../cloud/worker.js';
+import { RelayCore } from '../../sim/relay-proto.js';
 import { genesisHash } from '../src/chain.js';
 import { ed25519 } from '../src/crypto.js';
 import { Back } from './back.js';
 import { codec } from './codec-web.js';
 import { Desk } from './desk.js';
+import { playersLimits } from './limits.js';
 import { isAsked } from './wire.js';
 
+const schnorrVerify = async (sig, msg, pub) => { try { return (await schnorr.verifyAsync(sig, msg, pub)) === true; } catch { return false; } };
 const MB = 1048576, PART = 1000000; // bytes of a row, at most
 export const BOUNDS = Object.freeze({ ...CLOUD, maxConnections: 96, maxPendingBytes: MB, maxPendingTotal: 4 * MB, maxUnreadTotal: 4 * MB, unreadAlways: 32768 });
 
@@ -26,6 +30,8 @@ export default {
 
 export class ChainRelay extends WorldRelay {
   constructor(ctx, env) { super(ctx, env); this.bounds = { ...BOUNDS }; this.desk = null; }
+  /** The players' messages, under the limits of this World: its stamps are made for its own genesis. */
+  async _core() { if (this.core === null || this.core === undefined) { const limits = await playersLimits(genesisHash(GENESIS)); this.core ??= new RelayCore({ limits, now: () => Date.now(), schnorrVerify }); } return this.core; }
   /** The desk, once the shelf has said what it holds; one that could not is asked again by the next message. */
   _desk() {
     if (this.desk === null) {

@@ -26,7 +26,7 @@ export function chromiumPath() {
  * window.__told(k, m) (exposed by the scenario) gets the answers and the heights at once, so that they outlive the page.
  * window.__jumps: frames in which an own unit was drawn off the way that the World told, or earlier on it than the frame before.
  */
-function eyes() {
+export function eyes() {
   // the browser's own frames: with calm()'s, what only looks would take the page's turn to draw (it draws one callback every 5 s)
   const raf = window.__raf = window.requestAnimationFrame.bind(window);
   try { localStorage.setItem('erafaber.helpSeen', '1'); } catch { /* about:blank */ }
@@ -42,7 +42,7 @@ function eyes() {
     }
     // whether (x, z) of the land is clear of its nodes: the page's own check lets a station stand on reeds, clay and sand, which the World refuses as the game does
     window.__clear = (x, z) => { const plot = g.hud.plots.get(g.me.plotId), pile = g.lands.stockpileWorld(g.me.plotId); return [...g.nodes.nodes.values()].every((n) => Math.hypot(n.x - pile.x + plot.stockpile.x - x, n.z - pile.z + plot.stockpile.z - z) > (n.type === 'pond' ? 5.5 : 2.3)); };
-    addEventListener('pointerdown', (e) => { window.__met = { button: e.button, on: e.target.dataset?.testid || e.target.id || e.target.tagName, selected: g.units.selected.size }; }, true);
+    addEventListener('pointerdown', (e) => { window.__met = { at: Date.now(), button: e.button, on: e.target.dataset?.testid || e.target.id || e.target.tagName, selected: g.units.selected.size }; }, true);
     // the way of each own unit as the World told it, state after state, and how far along it the page has drawn it
     const ways = new Map(), push = g.units.push.bind(g.units), reset = g.units.reset.bind(g.units);
     g.units.reset = () => { ways.clear(); reset(); };
@@ -73,12 +73,12 @@ function eyes() {
   } });
 }
 
-/** A Chromium on the profile `dir`. → {context, kill(): its whole process group at once, close()} */
-export async function startChromium({ exe, dir, told }) {
-  const child = spawn(exe, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', '--user-data-dir=' + dir, ...GL_ARGS, '--window-size=1400,1000', 'about:blank'], { detached: true, stdio: ['ignore', 'ignore', 'pipe'] });
+/** A Chromium on the profile `dir`; apart: in a process group of its own, which kill() ends whole (without it the runner's own kill of a scenario that takes too long ends it too). → {browser, context, kill(): its whole process group at once, close()} */
+export async function startChromium({ apart = true, dir, exe, told }) {
+  const child = spawn(exe, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--remote-debugging-port=0', '--user-data-dir=' + dir, ...GL_ARGS, '--window-size=1400,1000', 'about:blank'], { detached: apart, stdio: ['ignore', 'ignore', 'pipe'] });
   let gone = false;
   const ended = new Promise((done) => child.once('exit', () => { gone = true; done(); }));
-  const kill = async () => { if (!gone) { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* gone */ } } await ended; };
+  const kill = async () => { if (!gone) { try { process.kill(apart ? -child.pid : child.pid, 'SIGKILL'); } catch { /* gone */ } } await ended; };
   try {
     const url = await new Promise((resolve, reject) => {
       let text = '';
@@ -90,7 +90,7 @@ export async function startChromium({ exe, dir, told }) {
     await context.addInitScript(eyes);   // first: see there
     await context.addInitScript(calm, DRAW_EVERY_MS);
     await context.exposeFunction('__told', told);
-    return { context, kill: async () => { await kill(); await browser.close().catch(() => {}); }, close: async () => { await browser.close().catch(() => {}); await kill(); } };
+    return { browser, context, kill: async () => { await kill(); await browser.close().catch(() => {}); }, close: async () => { await browser.close().catch(() => {}); await kill(); } };
   } catch (e) { await kill(); throw e; }
 }
 

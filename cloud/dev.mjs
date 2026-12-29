@@ -16,6 +16,7 @@
 //
 // As a module: const dev = await startCloudDev({ port, test, build, siteDir, buildArgs, worker }) → {url, port, close(), log()}
 import { spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,14 +26,24 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WRANGLER = path.join(ROOT, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
 
-/** A free TCP port on 127.0.0.1. */
-export function freePort() {
-  return new Promise((resolve, reject) => {
-    const s = net.createServer();
-    s.once('error', reject);
-    s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
-  });
+/**
+ * A free TCP port on 127.0.0.1, below those the system gives out by itself (from 32768 or 49152 on):
+ * one of those can be given to another program in the seconds until wrangler listens on it, and
+ * while a Worker is stopped and started again on its port.
+ */
+export async function freePort() {
+  for (let tries = 0; tries < 50; tries++) {
+    const port = 20000 + crypto.randomInt(12000);
+    if (await isFree(port)) return port;
+  }
+  throw new Error('no free port');
 }
+
+const isFree = (port) => new Promise((resolve) => {
+  const s = net.createServer();
+  s.once('error', () => resolve(false));
+  s.listen(port, '127.0.0.1', () => s.close(() => resolve(true)));
+});
 
 /** The command line of wrangler in local mode (never a command that talks to the account). */
 export function devArgs({ port, test = false, persistTo, config = path.join(ROOT, 'cloud', 'wrangler.jsonc'), inspector = 0 }) {
@@ -62,8 +73,17 @@ export function readConfig(file = path.join(ROOT, 'cloud', 'wrangler.jsonc')) {
  * worker: another entry than cloud/worker.js, with no site: {config: its wrangler.jsonc, alias: {name: file} in
  * place of the config's own, state: a folder that is kept when it stops (default: a temporary one), inspector:
  * a port for its inspector}. Nothing is built then, and it is ready when it answers at all.
+ * With no port given, one that another program took first is not the end: another is tried.
  */
-export async function startCloudDev({ port = 0, test = false, build = true, siteDir = null, buildArgs = [], readyMs = 60000, quiet = true, worker = null } = {}) {
+export async function startCloudDev(options = {}) {
+  for (let tries = 0; ; tries++) {
+    try { return await startOnce(options); } catch (e) { if (options.port || !e.taken || tries >= 3) throw e; }
+  }
+}
+
+const TAKEN = /Address already in use/i;
+
+async function startOnce({ port = 0, test = false, build = true, siteDir = null, buildArgs = [], readyMs = 60000, quiet = true, worker = null } = {}) {
   if (!fs.existsSync(WRANGLER)) throw new Error('wrangler is not installed (npm install)');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-cloud-dev-'));
   const persistTo = worker?.state ?? path.join(tmp, 'state');
@@ -89,6 +109,11 @@ export async function startCloudDev({ port = 0, test = false, build = true, site
     fs.writeFileSync(config, JSON.stringify(cfg, null, 2));
   }
   const p = port || await freePort();
+  // whoever holds the port would answer in place of this Worker (the one stopped just now lets go of it soon)
+  for (let tries = 0; !await isFree(p); tries++) {
+    if (tries >= 25) { fs.rmSync(tmp, { recursive: true, force: true }); throw Object.assign(new Error(`port ${p} is taken by another program`), { taken: true }); }
+    await new Promise((r) => setTimeout(r, 200));
+  }
   const env = { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_HIDE_BANNER: 'true', NO_COLOR: '1', FORCE_COLOR: '0' };
   const child = spawn(process.execPath, devArgs({ port: p, test, persistTo, config, inspector: worker?.inspector ?? 0 }), { cwd: path.dirname(config), env, stdio: ['ignore', 'pipe', 'pipe'] });
   // never leave a local Worker behind when this process ends without close()
@@ -100,10 +125,11 @@ export async function startCloudDev({ port = 0, test = false, build = true, site
   const url = `http://127.0.0.1:${p}`;
   const end = Date.now() + readyMs;
   let ready = false;
-  while (Date.now() < end && child.exitCode === null) {
+  while (Date.now() < end && child.exitCode === null && !TAKEN.test(out)) {
     try {
       const r = await fetch(`${url}/site-config.js`);
-      if (r.ok || worker) { ready = true; break; }
+      // (an answer can be another program's, when this one found the port taken)
+      if (r.ok || worker) { await new Promise((done) => setTimeout(done, 300)); ready = child.exitCode === null && !TAKEN.test(out); break; }
     } catch { /* not yet */ }
     await new Promise((r) => setTimeout(r, 200));
   }
@@ -115,7 +141,7 @@ export async function startCloudDev({ port = 0, test = false, build = true, site
   });
   if (!ready) {
     await close();
-    throw new Error(`wrangler dev did not start within ${readyMs} ms (exit ${child.exitCode}):\n${out.slice(-4000)}`);
+    throw Object.assign(new Error(`wrangler dev did not start within ${readyMs} ms (exit ${child.exitCode}):\n${out.slice(-4000)}`), { taken: TAKEN.test(out) });
   }
   return { url, port: p, pid: child.pid, close, log: () => out };
 }

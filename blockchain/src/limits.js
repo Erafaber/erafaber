@@ -278,6 +278,7 @@ export const LIVE = Object.freeze({
   marks: 3,
   loosen: 300, // ms a block that does not follow may wait for the ones before it, before they are asked for
   answer: 5000, // ms a question may take
+  unasked: 40000, // ms the next page of an answer may wait for a link that lets this node say little (the open room lets a key without a land say one thing in 31 s)
   pull: 10000, // ms all the answers of one branch may keep this node waiting while somebody else could be asked; twice as long each time the same sender was too slow
   pullBlock: 25, // and ms more for each block that came, when nobody else can be
   pullChars: 65536, // or a second for so many characters
@@ -328,6 +329,12 @@ export const LIVE = Object.freeze({
   read: 10000, // ms a reading of it may take, after which another is asked for
   copy: 20000, // ms a copy may take to go to the shelf or to come from it, after which it is given or asked for again
   away: 25000, // ms without a word of the shelf after which it is said to be away, once this node may not write any more
+  alone: 150000, // ms who comes waits, when the shelf says that other lands are there and none of them is heard, before it goes on alone
+  young: 45000, // the same while the last copy names no land: any key counts there, and costs nothing
+  back: 45, // s after the shelf began in which those who were there before may not have found it again (a page tries every 30 s at most, and reads every `poll`)
+  weighed: 35000, // ms after another branch was looked at in which nobody has to wait for whoever holds it (it is asked for again every 30 s at most)
+  recent: 900, // s since the last copy after which nobody who was there before is waited for: 120 blocks above it, and an outage of some ten minutes
+  unheard: 20000, // ms a living node hears none of the lands that are there before that is said
   stay: 90000, // ms a living node goes on beside a last copy its chain does not hold, before it goes to it
   put: 5000, // ms between the places of those who may put a copy, and between two tries of one
   putMost: 40000, // and between two tries of one that is refused, twice as long each time

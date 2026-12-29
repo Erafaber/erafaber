@@ -8,14 +8,18 @@
 //   come partly from the player's AI, so they are bounded all the same;
 // - the storage: texts by name in an IndexedDB database of its own (client/site.js TAB_DB). A put is answered when its transaction is complete, and not before: the World shows nothing that is not saved.
 //
-// Page → worker: {k:'start', hostId} | {k:'open', c} | {k:'recv', c, data} | {k:'close', c} | {k:'stats', id} | {k:'stall', id, ms} (test hook: blocks the worker for ms)
+// A World that several people share (SITE.world.shared, the pin of that World): the same worker, module and page, and here besides what belongs to the network, which the World's module is handed and does not know:
+// - one WebSocket, to /relay on the page's own origin and nowhere else, whatever relays the site lists: its class and its address;
+// - the players' rooms (client/relay-link.js): sealed, signed by the player's key, over a WebSocket of the class it is given, which is that one connection.
+//
+// Page → worker: {k:'start', hostId} | {k:'open', c} | {k:'recv', c, data} | {k:'close', c} | {k:'stats', id} | {k:'again', id}: the player takes his land back from another computer | {k:'stall', id, ms} (test hook: blocks the worker for ms)
 // Worker → page: {k:'up'}: it runs | {k:'busy'} | {k:'ready', created} | {k:'error', message} | {k:'world', info} | {k:'msg', c, data (JSON text)} | {k:'close', c, code, reason} | {k:'reply', id, value}
-//   info: {making: null or {height, of}: how far the World is made, warn: what the player must do something about or '', note: said once, or ''}
+//   info: {making: null or {height, of}: how far the World is made, warn: what the player must do something about or '', note: said once, or '', shared: null, or of a shared World what it tells of itself {away, coming, elsewhere, land, others, share}}
 import { REMOVED_RTC, noWebRTC } from './no-webrtc.js';   // first: no WebRTC in this worker either
 import { createAuth } from '../sim/auth.js';
 import { DEFAULT_LIMITS as L, retryWait } from '../sim/host.js';
 import { signAs, storedPublicKey } from './identity.js';
-import { TAB_DB, TAB_TEXTS as STORE } from './site.js';
+import { SHARED, TAB_DB, TAB_TEXTS as STORE } from './site.js';
 import { SITE } from './site-config.js';
 
 const LOCK = 'erafaber:tab-world';
@@ -25,7 +29,7 @@ let started = false, hostId = '', pub = null, world = null, joined = null, opene
 const conns = new Map();   // the page's connection number -> what is known of it
 const joins = [];          // seconds of the last joins (each sends the whole World)
 const bucket = { at: 0, tokens: L.toolBurst };
-const info = { making: null, note: '', warn: '' };
+const info = { making: null, note: '', shared: null, warn: '' };
 const auth = createAuth();
 
 self.onmessage = (ev) => {
@@ -38,6 +42,7 @@ self.onmessage = (ev) => {
       case 'recv': { const c = conns.get(m.c); if (c) receive(c, typeof m.data === 'string' ? m.data : ''); break; }
       case 'close': { const c = conns.get(m.c); if (c) gone(c); break; }
       case 'stats': post({ k: 'reply', id: m.id, value: { ...(world ? world.stats() : {}), openedMs, webrtc: { removed: REMOVED_RTC, gone: noWebRTC() } } }); break;
+      case 'again': world?.again?.(); post({ k: 'reply', id: m.id, value: !!world }); break;
       case 'chain': post({ k: 'reply', id: m.id, value: null }); break;   // the World of the other host is exported here; this one is not
       case 'stall': {
         const until = performance.now() + Math.min(120000, Math.max(0, Number(m.ms) || 0));
@@ -101,6 +106,16 @@ const storage = {
   list: (prefix) => run('readonly', (s) => s.getAllKeys(IDBKeyRange.bound(prefix, prefix + '\uffff'))),
 };
 
+// ---------- a shared World: the relay and the players' rooms ----------
+
+async function sharedParts() {
+  const { sharedRooms, siteWork, workerSolver } = await import('./relay-link.js');
+  const at = new URL('/relay', self.location.href), url = `${at.protocol === 'https:' ? 'wss' : 'ws'}://${at.host}/relay`, text = new TextEncoder();
+  // what goes into the rooms is signed by the player's key in this browser, as every order is
+  const rooms = sharedRooms({ limits: siteWork(SITE), sign: (pub, bytes) => signAs(pub, typeof bytes === 'string' ? text.encode(bytes) : bytes), solveWork: workerSolver() });
+  return { pin: SHARED, rooms, socket: { WebSocket: self.WebSocket, url } };
+}
+
 // ---------- start ----------
 
 const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -114,8 +129,9 @@ async function start() {
   if (!pub) throw new Error('This browser has no key now. Reload the page.');
   const at = (path) => new URL(path, import.meta.url).href;
   const [{ openWorld }, data] = await Promise.all([import(at(SITE.world.module)), fetch(at(SITE.world.data)).then((r) => { if (!r.ok) throw new Error(`The World's programs could not be loaded (${r.status}). Reload the page.`); return r.json(); })]);
-  const text = new TextEncoder();
+  const text = new TextEncoder(), shared = SHARED ? { shared: await sharedParts() } : {};
   world = await openWorld({
+    ...shared,
     me: { pub, sign: (what) => signAs(pub, text.encode(what)) },
     data, storage, tell,
     clock: () => Date.now(),
@@ -138,6 +154,7 @@ function tell(e) {
   else if (e.type === 'made') info.making = null;
   else if (e.type === 'warn') info.warn = e.text;
   else if (e.type === 'aside') info.note = e.text;
+  else if (e.type === 'shared') { const { type, ...what } = e; info.shared = what; }
   post({ k: 'world', info: { ...info } });
 }
 

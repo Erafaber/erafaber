@@ -13,8 +13,9 @@
 //
 // IN THE STORAGE (texts by name; a node made without one keeps the same blocks in memory, and no states)
 //   chain                                {chain, points: [{hash, height}, ...], tip: {hash, height}}: which of the rest counts, written last
-//   point/<height>-<hash>                the state at that block (node.js snapshotText): the last one, and those at every KEEPERS.far-th
-//                                        block from which a branch might begin
+//   point/<height>-<hash>                the state at that block (node.js snapshotText): the last one, those of the KEEPERS.above blocks before it, and those at every KEEPERS.far-th
+//                                        block from which a branch might begin. (The copy of the World this chain stands on lies no farther back, and a branch the line leaves open begins at it or after it:
+//                                        with the last state alone a node opened again just after a point could not run the better branch of the others, and played on beside them)
 //   trail/<height>-<hash>                the facts up to the last point, so that a node opened again judges a branch that begins before it
 //   block/<height>-<hash>-<prev>-<length>   a block's text: the last KEEPERS.kept, or KEEPERS.keptChars characters; prev: the hash of the block before it
 // A name holds the block's hash, so two branches never write over each other, and moving to a branch is one change: its blocks (the last one
@@ -153,8 +154,8 @@ export class Past {
   async save(text) { await this.#name(text, this.head, this.#saved, this); }
   async #name(text, head, saved, past) {
     const p = { hash: head.hash, height: head.height }, points = [...saved.filter((x) => x.height < p.height), p], S = this.#storage;
-    // the last one, those at every KEEPERS.far-th block, and none a branch can no longer begin after
-    const stay = points.filter((x) => x === p || (x.height % KEEPERS.far === 0 && x.height > p.height - KEEPERS.back - KEEPERS.far));
+    // the last ones, those at every KEEPERS.far-th block, and none a branch can no longer begin after
+    const stay = points.filter((x) => x.height >= p.height - KEEPERS.above || (x.height % KEEPERS.far === 0 && x.height > p.height - KEEPERS.back - KEEPERS.far));
     await S.put(pointName(p), text);
     await S.put(trailName(p), past.#trail());
     await S.put('chain', canon({ chain: this.#chain, points: stay, tip: p }));

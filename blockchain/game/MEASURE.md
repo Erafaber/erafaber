@@ -23,6 +23,30 @@ a unit of fuel. The numbers are of 2026-12-22, on today's programs (the game's s
   **With the market** (row 11b, 2026-12-25): a land that has nothing there pays under 1 % more; the dearest request costs its land 73,897 fuel and the keeper 8,978 to 21,027 of the 24,000 a message has.
 - **Not measured yet:** Firefox (no node of the World on the chain).
 
+## Several people in one World (delivery chain-world, 2026-12-29)
+
+Row 12c5b (`blockchain/CONTRACT.md`). `node blockchain/test/shared-measure.mjs --out DIR --away 60,200`: two pages in Chromium without a window and 22 more players as nodes without a page, all on one computer (AMD Ryzen 9 5900X, WSL2) with the Node relay; 24 lands at work, every one ordering; stamps of 8 bits; the scene drawn by the processor. Wall clock, one run (the brackets: another run of the same day).
+
+| | measured | bound |
+| - | - | - |
+| From the click to the World on the screen, two pages | 5.1 and 7.2 s (4.3 and 5.0) | 20 s |
+| From the click to a land of one's own | 11.3 and 14.2 s (11.5 and 11.8) | none |
+| From an order to its effect in another page, ten orders: median, most | 0.83 s, 1.18 s | 3 s |
+| Back after 60 s, from opening the page to the World on the screen | 9.0 s | 10 s |
+| Back after 200 s | **14.8 s** (10.7) | 10 s |
+| Back after an hour (computed: 3,600 blocks at 50 ms) | **some 3 minutes** | 10 s |
+| The worker's time a block: median, 95 of 100, most | 50, 73, 107 ms | |
+| The worker's memory, before and after its garbage was collected | 50 and 25 MB | |
+| One page: characters a minute in and out, of the players | 3.27 and 0.12 million | |
+| The same of the shelf | 52 and 0.1 thousand; the page whose copy is taken sends it, some 0.2 MB | |
+| 22 people who come at once: all have a land after | 119 s (95) | none |
+
+**The bound that does not hold** is coming back within the hour: whoever was away for less runs each block it missed, which is what makes its state its own and not the word of others. It holds to somewhat over a minute away; the page says how far it is. In a World of four lands a block takes 7.6 ms, and an hour some half a minute (computed). The WebAssembly engine (row 13) is what changes it.
+**With real stamps** (21 bits, a World of players, three pages): shown after 2.7 to 4.5 s, the first land after 20 s; the relay killed: told after 4.5 s; started again: all as one within 40 s.
+**On Cloudflare's local engine** (`test/real/chain-world.test.js`, nodes without a page): shown in 4 to 12 s, a land after 11 to 31 s, an order at another node in 0.2 s, the relay stopped: told in 4.6 to 4.9 s, back 9.5 to 10.8 s after it started.
+**What a newcomer is given** (`test/shared-long.test.js`, by the paces of the link and the relay): the last 120 blocks of 24 lands at work are 1.84 million characters and take 1.8 s; of lands that build and trade all the time 6.3 million, 9.9 s; were every block as long as one may be, 31.5 million, 55 s.
+**What a day costs is more than the table below says**: there a land sends an order every 8 s; a page signs its land's turn in every block. 22 lands with pages sent 1,425 messages a minute through the relay (simulated), so 24 all day are some 2.2 million messages, with the shelf's some 130,000 requests: **over the Free plan's 100,000**. About 17 lands all day fit; on the Paid plan a month of 24 is some 4 million requests, 45 cents beyond what it includes.
+
 ## The relay runs the blocks (delivery chain-shelf, 2026-12-28)
 
 Row 12c5a (`blockchain/CONTRACT.md`). `node blockchain/relay/measure.mjs`: Cloudflare's own engine on this computer (`wrangler dev --local`, workerd; AMD Ryzen 9 5900X, WSL2), wall clock, one run. A copy of 60 blocks put and run; "waits": the longest a player's message took to come back meanwhile; memory: the isolate with both objects in it, after its garbage was collected.

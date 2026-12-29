@@ -161,7 +161,7 @@ Units gather from another land's nodes and on the ground of nobody too (row 9e):
 A World makes itself from its genesis, with nobody's order (row 12c1): `chain.terrain` holds the World's seed and numbers and answers with its ground, and the rules that keep it write it down in the first five blocks (the same file, "A World makes itself"; `game/world-genesis.js`).
 **Chain version 9** (row 12c2) is version 8 whose blocks are written by the lands, by turns: a lot among the lands awake gives each 60 blocks, a silent writer is replaced after 3 s, every land marks every 30th block, and of two branches the one more lands stand behind wins. The place that joins the players (the shelf, `src/shelf.js`; the relay from row 12c5) keeps the last copy of the World, signed by them: nobody writes more than 120 blocks above it, and whoever comes back or was cut off goes on from it, so two Worlds never live side by side. A node goes back up to 1,200 blocks for it, keeps the last 3,600 in its storage and no more than a stated amount in memory (`src/keepers.js`, `branches.js`, `past.js`), and `src/keeper.js` makes it live: given a clock, timers, a link, a shelf and a land's key it writes, takes over, asks for what it missed, keeps the last copy and tells the player what happened (`CONTRACT.md`, "Row 12c2").
 The World in the shapes the page and the AI know (row 12c3): modules that make today's messages of the chain's state, today's commands and 23 tools into orders and back, and say what a land's key signs for each block (`game/README.md`, "The page and the player's AI"); a node tells whoever listens what each order it ran answered (`node.listen`).
-One browser plays the page of the game on such a World that it keeps alone (row 12c4): "The World in a tab", below. The relay that keeps the last copy and runs its blocks (row 12c5a): "The World's relay", below. The published game does not use any of it yet (rows 12c5b and 12c6).
+One browser plays the page of the game on such a World that it keeps alone (row 12c4): "The World in a tab", below. The relay that keeps the last copy and runs its blocks (row 12c5a): "The World's relay", below. Several people play one World together through that relay (row 12c5b): "Several people in one World", below. The published game does not use any of it yet (row 12c6).
 
 ## The box (`src/`)
 
@@ -291,7 +291,7 @@ npm run chain:demo                                           # see it work: a ch
 ## Tests (`test/`)
 
 ```bash
-npm run test:chain                          # Node: unit tests, vectors (both orders), the chain's proof; then the lands that write the blocks (names that begin with keepers, but for the one of memory: ~2 min); then, one file at a time, those that measure time or memory: names that end in price or memory, and the validator agent (~125 s)
+npm run test:chain                          # Node: unit tests, vectors (both orders), the chain's proof; then several people in one World (names that begin with shared: ~1 min), beside nothing else, for they and the lands fill the cores; then the lands that write the blocks (names that begin with keepers, but for the one of memory: ~2 min); then, one file at a time, those that measure time or memory: names that end in price or memory, and the validator agent (~125 s)
 node blockchain/test/engines.mjs            # every vector, the price test, the chain's 1,000 blocks, the scenarios of proposals and validators, of a rule of all and of $FABER in Node and Chromium (in a worker; --engines firefox only when named: not a node of the World) (~65 s; --no-price: 15 s)
 node blockchain/test/engines.mjs --speed    # also calls a second of the samples and of a trade
 node blockchain/test/engines.mjs --chain-only --chain-speed   # the chain alone, and the blocks a second a node authors and checks
@@ -378,7 +378,8 @@ The proof of who writes the blocks (delivery `chain-keepers`, chain version 9): 
 Then lands that live, in simulated time (`keepers-sim.js`): `keepers-live.test.js`, `keepers-return.test.js` and `keepers-return-late.test.js`, `keepers-cuts.test.js`, `keepers-noise.test.js`, `keepers-apart.test.js` (players who are not there together, a World where nobody orders, holds a land or is there), `keepers-parted.test.js` and `keepers-meeting.test.js` (sides that part and meet while others claim), `keepers-holes.test.js` (the shelf away, slow, emptied, with an old line or a false copy; pages closed at the worst moments), `keepers-rules.test.js` (single rules of the driver, and the guard that watches these lives), `keepers-stop.test.js` (stopped in the middle of each thing it waits for), `keepers-random.test.js` and `keepers-coming.test.js` (random lives, in the second with players who come and claim at any time; `node blockchain/test/keepers-random.mjs --seeds N`, with `--more` for those and `--lies` for many false copies, runs more), those that lie (`keepers-liars.test.js`, `keepers-strangers.test.js`, `keepers-secret.test.js`, `keepers-gang.test.js`: false copies and gangs of lands, `keepers-flood.test.js`) and a World of the game's programs (`keepers-lands.test.js`). `keepers-engines.mjs` plays one of them in Node and in Chromium and compares; `keepers-measure.mjs` measures.
 
 The proof of the relay's shelf (delivery `chain-shelf`): the lives above are on it (`shelf-sim.js`; `ERAFABER_SHELF=counts` puts them on the shelf that only counts marks, on which a fixed sample runs each time: eight lives of `keepers-random-false.test.js`, three seeds of `keepers-coming.test.js`, and the cases that need a false copy taken). `keepers-secret-gang.test.js` has the gangs of `keepers-secret.test.js`.
-`shelf-false.test.js` (each false state of "What it does not close", refused here and taken by the shelf that counts), `shelf-desk.test.js` (bounds, turns, how long an honest copy waits), `shelf-stop.test.js` (killed at every write; the statement), `shelf-block.test.js` (the length of a block), `shelf-dear.test.js` (the dearest blocks), `shelf-keeper.test.js` (wrong clocks, refused copies), `shelf-socket.test.js` (real nodes over WebSockets), and `test/real/chain-shelf.test.js` (Cloudflare's local engine).
+`shelf-false.test.js` (each false state of "What it does not close", refused here and taken by the shelf that counts), `shelf-desk.test.js` (bounds, turns, how long an honest copy waits), `shelf-stop.test.js` (killed at every write; the statement), `shelf-block.test.js` (the length of a block), `shelf-dear.test.js` (the dearest blocks), `shelf-keeper.test.js` (wrong clocks, refused copies), `shelf-socket.test.js` (real nodes over WebSockets), and `test/real/chain-shelf.test.js` (Cloudflare's local engine). What players met (delivery `chain-world`): `shelf-turns.test.js` (who is next, and marks that count for nothing), `shelf-said.test.js` (an empty shelf, a wrong clock, a storage that fails), `shelf-folder.test.js` (one relay a folder, what it prints), `shelf-found.test.js` (founding a World, by its commands), `keepers-newcomer.test.js` (a newcomer beside forty keys that never stop).
+The proof of several people in one World (delivery `chain-world`), pages whole in simulated time with their relay: `shared-join.test.js` (coming in, leaving, coming back, the World asleep, another World pinned), `shared-relay.test.js` (the relay away, killed, emptied; a page alone), `shared-stranger.test.js` (floods, false blocks and copies), `shared-twice.test.js` (one key on two computers), `shared-wait.test.js` (who comes and does not hear the others waits), `shared-back.test.js` (the relay begins again: who waits for whom), `shared-many.test.js` (ten at once), `shared-long.test.js` (the longest answers, and the paces), `shared-link.test.js` (the page's own rooms over real sockets) and `shared-random.test.js` (random lives; more: `node blockchain/test/shared-random.mjs`). `test/real/chain-world.test.js`: three nodes, the relay for Cloudflare on its local engine stopped and started, a newcomer. `test/shared-measure.mjs`: the figures, in Chromium.
 
 The proof of a land given up (delivery `chain-absent`, chain version 8): a seed that says `every` in `chain8.test.js`; `lands-absent.test.js` (the same absences free the same lands as in `sim/`; each thing that can be under way when a land is given up), `lands-absent-play.test.js` (random play with every node and good counted at every block, messages refused, lost and late, blocks in which the rule has no room) and `lands-absent-faults.test.js` (eleven planted faults it sees),
 `lands-absent-siege.test.js` (the same with walls and stations under attack), `lands-absent-next.test.js` (the next holder's World beside one in which nobody held the plot, key by key for 1,000 ticks), `lands-absent-rounds.test.js` (what the state keeps), `lands-absent-attacks.test.js`, `lands-absent-chain.test.js` (three nodes, a replay, a snapshot in the middle of a closing) and `lands-absent-reader.test.js` (what the reader says).
@@ -511,9 +512,24 @@ await window.__game.local.stats();              // the World's own figures
 - **`stats()`**: `height` and `hash` of the last block (the same in `list` once a neighbour has it: compare at one height), `genesis`, `plot`, `phase` ('live' when it writes blocks), `holders`, `copy` (height of the last copy on the shelf), `block` `{blocks, median, most, p95}` ms of the worker a block, `page` the same for the page's messages, `openedMs`, `wrong` (null, or why the World stopped).
 - **After a reload** the neighbours come back by themselves and the World goes on in about two seconds.
 
+## Several people in one World
+
+The same page on the one World that everybody shares (row 12c5b of `CONTRACT.md`): each page is a node, and all meet at `/relay` on the page's own origin, where the last copy is kept too. No other relay is ever asked, and nothing of this is published. To try it on one computer:
+
+1. `node blockchain/tab/build.mjs --out /tmp/shared-world --shared --serve --test` founds a World in that folder when there is none, and serves the page and its relay on port 4174 (another: `--port N`).
+2. Open the address it prints in Chrome, Edge, Brave or Opera, write a name and enter: the first land is there within half a minute, while nobody else is there.
+3. Open the same address in another profile of the browser (or a private window), with another name: that land is there within some twelve seconds, and each sees the other build; Enter opens the chat.
+4. Ctrl+C stops it and the pages say so; the same command goes on with the same World.
+
+Without `--test` it is the World as players would have it: a new land opens only every ten minutes, so whoever comes second watches first. The folder holds `world.json` (which World: no secret), `founder.key` (keep it from others), `shelf/` (what the relay keeps) and `site/` (the page).
+
+**The page of a World founded before**: `node blockchain/tab/build.mjs --out DIR --shared FILE`, FILE as `relay/found.mjs` wrote it. The build stops when these programs do not give that World, and a page that was built with others opens nothing and says why.
+
+**The modules.** `tab/shared.js`: what `openWorld` needs for it in the place of what a World kept alone has, and what the player is told. `tab/players.js`: who is listened to and how they reach one another, over rooms that are handed in (`client/relay-link.js` `sharedRooms`). `tab/socket.js`: the one connection for both. `tab/pin.js`: which World. `tab/serve.mjs`: the page and the relay on one port. `test/shared*.test.js` run it whole in simulated time (`test/shared-lib.js`), and `test/shared-live.js` on real sockets.
+
 ## The World's relay
 
-The place that joins the players keeps the last copy of the World and runs its blocks before it takes one (`relay/`; row 12c5a of `CONTRACT.md`). It passes the players' messages as the relay of today does. **Not published**: `relay/genesis.js` names no World yet, and publishing is the maintainer's (`cloud/README.md`).
+The place that joins the players keeps the last copy of the World and runs its blocks before it takes one (`relay/`; row 12c5a of `CONTRACT.md`). It passes the players' messages as the relay of today does. **Not published**: `relay/genesis.js` names no World yet, and publishing is the maintainer's (`cloud/README.md`). The pages that use it: "Several people in one World", above.
 
 | File | What it is |
 |---|---|
@@ -524,10 +540,22 @@ The place that joins the players keeps the last copy of the World and runs its b
 | `codec-node.js`, `codec-web.js` | deflate, in Node and in a browser or Worker |
 | `node-relay.mjs`, `files.js` | the relay in Node over `ws`, kept in a folder |
 | `worker.js`, `site.js`, `genesis.js`, `wrangler.jsonc` | the relay on Cloudflare: two Durable Objects, one for the connections and one for the shelf |
+| `found.mjs` | founds a World, once, and gives a relay its first copy |
+| `worker-dev.mjs` | the relay for Cloudflare on this computer |
+| `limits.js` | what the players' messages may take, as on Cloudflare |
 | `fill.mjs` | fills a lost shelf again |
 | `measure.mjs` | what it costs on Cloudflare's local engine (`game/MEASURE.md`) |
 
-**On this computer**: `node blockchain/relay/node-relay.mjs --genesis FILE --dir FOLDER [--port 7787]`. The genesis is JSON; the folder is made when it is not there. **One folder for each World**: a relay does not start on the folder of another, and changes nothing in it. On Cloudflare's local engine: `test/real/chain-shelf.test.js` starts one, with a genesis of its own.
+**Found a World and start a relay**, all on this computer:
+
+```bash
+node blockchain/relay/found.mjs --out world.json --new-key founder.key          # once: which World, and its founder's key (mode 600, never printed)
+node blockchain/relay/node-relay.mjs --genesis world.json --dir shelf           # the relay in Node, at ws://127.0.0.1:7787
+node blockchain/relay/worker-dev.mjs --genesis world.json --state shelf-worker  # or the one for Cloudflare, on its local engine, at ws://127.0.0.1:8788/relay
+node blockchain/relay/found.mjs --world world.json --key founder.key --relay ws://127.0.0.1:7787   # the first copy, of block 60: then the World is open
+```
+
+`world.json` holds no secret. **Keep `founder.key`**: only it can bring the first copy, and fill a shelf that lost everything. The folder is made when it is not there. **One folder for each World and one relay for each folder**: a relay does not start on the folder of another World, nor while another relay runs on it (the file `lock` holds its process number; one that was killed is taken over). The Node relay prints the copies it takes, those it refuses and why, and each new error of its storage.
 
 **When the shelf was lost** everybody stops within some ten seconds and waits (when the relay is only away, they write up to 120 blocks on). The copy given may be older than where they stopped. Whoever has the key of the genesis's author gives it a copy:
 
@@ -535,7 +563,7 @@ The place that joins the players keeps the last copy of the World and runs its b
 node blockchain/relay/fill.mjs --relay ws://127.0.0.1:7787 --genesis FILE --key KEYFILE --storage FOLDER   # or --copy FILE, JSON {block, state}
 ```
 
-The folder is that of a node or of a shelf that still has a copy. The key file holds the seed, 64 hex digits, and only its owner may be able to read it; it is neither printed nor sent. The statement names the copy and the number the empty shelf has then, so it is good once, and a shelf that holds a copy refuses it.
+The folder is that of a node or of a shelf that still has a copy: a copy of the relay's own `--dir` folder made while it was stopped is the backup to keep, and `--copy` takes what `node.copy(height)` (`src/node.js`) gives, written as JSON. A page keeps its World in its browser, from which no command takes it yet. The key file holds the seed, 64 hex digits, and only its owner may be able to read it; it is neither printed nor sent. The statement names the copy and the number the empty shelf has then, so it is good once, and a shelf that holds a copy refuses it.
 
 ## What is open
 

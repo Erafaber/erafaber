@@ -32,6 +32,18 @@ test('a build for tests says so, holds the neighbours and gives lands soon; one 
   assert.notEqual(run('blockchain/tab/build.mjs', '--out', path.join(tmp, 'x'), '--rich').status, 0, 'goods for the players of a real World'); assert.equal(fs.existsSync(path.join(tmp, 'x')), false); assert.notEqual(run('blockchain/tab/build.mjs').status, 0);
 });
 
+test('the page of the World that several people share: the same site with that World pinned, one relay on its own origin, nothing of the tests; and served beside its relay, with the site\'s headers', async () => {
+  const { founding } = await import('../relay/found.mjs'), { serveShared } = await import('../tab/serve.mjs'), { MemoryStorage } = await import('../src/node.js'), { pin, genesis } = founding({ founder: 'c'.repeat(64) }); fs.writeFileSync(path.join(tmp, 'pin.json'), JSON.stringify(pin));
+  const made = run('blockchain/tab/build.mjs', '--out', path.join(tmp, 'shared'), '--shared', path.join(tmp, 'pin.json')); assert.equal(made.status, 0, made.stderr); assert.deepEqual(files(path.join(tmp, 'shared')), files(path.join(tmp, 'tab')));
+  for (const f of files(path.join(tmp, 'tab'))) if (f !== 'site-config.js') assert.equal(read('shared', f), read('tab', f), f);
+  const was = await config('tab'); assert.deepEqual(await config('shared'), { ...was, relays: { own: ['/relay'], reserve: [] }, world: { ...was.world, shared: pin } }); assert.equal(read('tab', 'site-config.js').includes('shared'), false);
+  const tests = run('blockchain/tab/build.mjs', '--out', path.join(tmp, 'z'), '--shared', path.join(tmp, 'pin.json'), '--test'); assert.notEqual(tests.status, 0); assert.match(tests.stderr, /founded for players/); assert.equal(fs.existsSync(path.join(tmp, 'z')), false); assert.notEqual(run('blockchain/tab/build.mjs', '--out', path.join(tmp, 'z'), '--shared').status, 0);
+  const s = await serveShared({ bits: 8, dir: path.join(tmp, 'shared'), genesis, storage: new MemoryStorage() }); try {
+    const page = await fetch(s.url); assert.equal(page.status, 200); assert.match(page.headers.get('content-security-policy'), /default-src|script-src/); assert.match(page.headers.get('content-type'), /text\/html/); assert.equal((await fetch(s.url + 'world/world.json')).status, 200);
+    for (const no of ['_headers', '..%2fpin.json', 'world', '%', 'nothing.js']) assert.ok([400, 404].includes((await fetch(s.url + no)).status), no);
+  } finally { await s.close(); }
+});
+
 test('the World opens and gives a land from the files of the build alone', async () => {
   const { openWorld } = await import(pathToFileURL(path.join(tmp, 'tab/world/tab/world.js')).href), B = new Browser({ data: JSON.parse(read('tab', 'world/world.json')) }); B.opener = openWorld; await B.open(); await B.settle('Ada');
   assert.equal(B.world.stats().wrong, null); assert.ok((await B.tool('get_land')).ok); B.close();

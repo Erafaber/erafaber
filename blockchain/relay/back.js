@@ -54,10 +54,9 @@ export class Back {
     const body = await this.#storage.get('copy/' + hash), text = body === undefined || typeof body === 'string' ? null : await this.#codec.unpack(body, this.#bounds.copyChars), cut = text === null ? -1 : text.indexOf('\n');
     return cut < 0 ? null : { block: text.slice(0, cut), body, state: text.slice(cut + 1) };
   }
-  /** The shelf from here on: a new copy's bytes first, if any, then what names it. */
+  /** The shelf from here on: a new copy's bytes first, if any, then what names it. A write that fails may be there all the same: the storage is read again before anything else is done. */
   async #write(next, body = null) {
-    if (body !== null) await this.#storage.put('copy/' + next.line[0].hash, body);
-    await this.#storage.put('shelf', canon(next));
+    try { if (body !== null) await this.#storage.put('copy/' + next.line[0].hash, body); await this.#storage.put('shelf', canon(next)); } catch (e) { this.#opened = null; throw e; }
     const was = this.#now; this.#now = next;
     for (const hash of was.kept) if (!next.kept.includes(hash)) await this.#gone(hash);
   }

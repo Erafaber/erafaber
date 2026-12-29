@@ -16,12 +16,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocket as WsClient } from 'ws';
-import { readConfig } from '../../cloud/dev.mjs';
+import { freePort, readConfig, startCloudDev } from '../../cloud/dev.mjs';
 import { RELAY_PATH, cloudLimits, worldOpenRooms, siteBits, WORKER_HEADERS } from '../../cloud/relay-config.js';
 import { RELAY_PROTO, RELAY_LIMITS } from '../../sim/relay-proto.js';
 import { WORK, stampTag, workBits } from '../../sim/relay-work.js';
@@ -35,6 +36,14 @@ const BITS = 12;
 const W = cloudWorker({ bits: BITS });
 const { tmp, sockets, client, oks, answer, state, worldGenesis, stamp } = W;
 const SITE_DIR = W.siteDir;
+
+// ---------- the port ----------
+
+test('a port on which another program answers is not taken for the Worker', async () => {
+  const port = await freePort(), other = http.createServer((q, r) => r.end('somebody else'));
+  await new Promise((done) => other.listen(port, '127.0.0.1', done));
+  try { await assert.rejects(startCloudDev({ port, build: false }), /taken by another program/); } finally { other.close(); }
+});
 
 // ---------- the configuration ----------
 

@@ -6,6 +6,7 @@
 //     calls, keep(text) -> Promise: the calls of several orders that were under way when the page closed (what keep was given last, read), and the place that keeps them: written before the orders they are about are signed. Without
 //       keep nothing outlives the page. They go on by themselves; their answers have ids that begin with 'again'
 //     on: { said({states, messages}), answered([{id, ok, result | error}, ...]), told(event of the driver), made() }: each may be missing
+//   p.watch()                             it only watches from here on, until p.start(): what others play is shown, and nothing is signed
 //   p.start(), p.stop(), p.second()       second(): once a second, for calls that wait
 //   p.open()                              everything the page must know, as messages (seat.open); null while the World is being made
 //   p.call(id, what)                      a call of the player's; its answer comes to on.answered, once
@@ -17,9 +18,12 @@ import { Seat } from '../game/seat.js';
 
 /** Blocks within which the orders of the time before have entered, or something is wrong with them. */
 const ENTER = 10;
+/** What a land asks for by itself (game/seat.js). */
+const AUTO = new Set(['again', 'collapse', 'take', 'turn']);
 const STUCK = 'The last order of it has not entered the World and may still be applied. Look at get_land to see what stands before you ask for the rest.';
 
 export class Player {
+  #orders = new Set(); // hashes of the last orders of the player's calls
   #on; #clock; #texts; #memory; #signing = Promise.resolve(); #asked = false; #keep; #left; #kept; #by = null;
   seat = null; lastError = null;
   constructor({ node, me, link, shelf, clock, timers, random, storage = null, texts, memory = null, calls = [], keep = null, on = {} }) {
@@ -31,6 +35,7 @@ export class Player {
   /** The World's own seconds do not matter to a call: only how long it waits. */
   get #now() { return Math.floor(this.#clock() / 1000); }
   start() { this.keeper.start(); }
+  watch() { this.keeper.start(true); }
   stop() { this.keeper.stop(); }
   second() { if (this.seat !== null) this.#answer(this.seat.late(this.#now)); this.#sign(); }
   open() { return this.seat === null ? null : this.seat.open(this.#head); }
@@ -47,7 +52,11 @@ export class Player {
     const { states, messages, answers } = this.seat.heard(what, this.#now);
     this.#on.said?.({ messages, states }); this.#answer(answers); this.#sign();
   }
-  #told(e) { if (e.type === 'order' && e.what === 'lost' && this.seat !== null) this.#answer(this.seat.dropped(e.hash, this.#now)); this.#on.told?.(e); }
+  /** An order given up: whoever waits for it is answered. answered: it was one of a call's that had its answer already, so whoever asked thinks that it was done. */
+  #told(e) {
+    let answered = false; if (e.type === 'order' && e.what === 'lost' && this.seat !== null) { const list = this.seat.dropped(e.hash, this.#now); answered = this.#orders.has(e.hash) && !list.some((a) => !a.ok && /was dropped before a block held it/.test(a.error)); this.#answer(list); }
+    this.#on.told?.(answered ? { ...e, answered } : e);
+  }
   #answer(list) { if (list.length > 0) this.#on.answered?.(list); }
   call(id, what) { this.#answer(this.seat.call(id, what, this.#now)); this.#sign(); }
   /** The calls the page was closed on. Their last orders are kept by the driver and enter first: only then does the state say how far each came. */
@@ -70,7 +79,7 @@ export class Player {
       const { orders, answers } = this.seat.next(this.#now); this.#answer(answers); if (!await this.#keeps(orders)) return;
       for (const { key, program, entry, input } of orders) {
         const r = await this.keeper.order({ entry, input: canon(input), kind: 'call', program });
-        if (r.ok) this.seat.signed(key, r.hash); else this.#answer(this.seat.dropped(key, this.#now));
+        if (r.ok) { if (AUTO.has(entry) === false) { this.#orders.add(r.hash); if (this.#orders.size > 256) this.#orders.delete(this.#orders.values().next().value); } this.seat.signed(key, r.hash); } else this.#answer(this.seat.dropped(key, this.#now));
       }
     }).catch((e) => { this.lastError = e; });
   }
