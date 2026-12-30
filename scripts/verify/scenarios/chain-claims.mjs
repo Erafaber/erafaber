@@ -1,7 +1,7 @@
 // (chain-claims) A land is claimed, names and notices (delivery "chain-claims", blockchain/CONTRACT.md row 12a: blockchain/game/claims.era and notices.js, and the lot of a message,
 // chain version 8). What is run is in lib/chain-claims-probe.mjs (its header lists the parts), the same code in Node (threads) and in workers of Chromium, which share the parts; its
 // inputs are built in Node (lib/chain-claims-input.mjs) and no code of the game goes to the browser; what is asked, with its thresholds, is in lib/chain-claims-checks.mjs, which plays the
-// real game (sim/) beside it for names, refusals, the starting land and the texts of notices:
+// old game (its recordings, blockchain/test/tape.js) beside it for names, refusals, the starting land and the texts of notices:
 //   - three nodes, a World that begins with no land: seven participants claim, one land every five blocks (the game's 600, shortened by the World's number), each plot the one that the
 //     block's draw gives; who is refused and why; a block with its draw taken out, another's, or one it does not need is refused; a replay and a node from a snapshot while a claim waits;
 //   - how a land begins, by the game's rules; one that comes late for the nodes of the wild, and one that never comes; settlers of the land beside at those nodes while they change keeper;
@@ -16,7 +16,7 @@ import path from 'node:path';
 import { Worker as NodeWorker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { Report, engineOn } from '../lib/check.mjs';
-import { launch } from './browser.mjs';
+import { launch } from '../lib/chain-chromium.mjs';
 import { claimsInputs } from '../lib/chain-claims-input.mjs';
 import { claimsChecks, gameSays, playChecks } from '../lib/chain-claims-checks.mjs';
 

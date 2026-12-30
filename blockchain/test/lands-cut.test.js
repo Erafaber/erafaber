@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { BUILD_TEXTS, Pair, dice, drawnOrder, falling, gameWorld } from './lands-build.js';
 import { TEXTS, tell } from './lands-war.js';
+import { refusal } from './tape.js';
 import { LAND_NUMBERS } from '../game/lands-numbers.js';
 
 const BEFORE = '4843430', J = JSON.stringify;
@@ -56,7 +57,7 @@ test('random orders, plans, blows, falls and a settler come by itself: every ans
         if (at(2)) { const [x, y] = both((g) => g.plan(p, order)); same('plan ' + J(order), says(x), says(y)); count.plans++; }
         const [x, y] = both((g) => g.build(p, order)); same(J(order), says(x), says(y)); count.orders++; if (x.ending) count.refused++; kinds[o.type] = (kinds[o.type] || 0) + 1;
         // the game's World has it too, so that what is drawn next fits what stands
-        if (!y.ending) try { b.give = null; if (o.type === 'place') { const r = b.world.placeParts(b.owner(p), o.parts); r.ids.forEach((id, i) => b.map.set(id, y.result.ids[i])); } if (o.type === 'station') { const r = b.world.buildStation(b.owner(p), { type: o.kind, x: o.x, z: o.z, rot: o.rot }); b.map.set(r.id, y.result.id); } } catch { /* the game's own stock and places differ by now */ }
+        if (!y.ending) try { b.give = null; if (o.type === 'place') { const r = b.world.placeParts(b.owner(p), o.parts); r.ids.forEach((id, i) => b.map.set(id, y.result.ids[i])); } if (o.type === 'station') { const r = b.world.buildStation(b.owner(p), { type: o.kind, x: o.x, z: o.z, rot: o.rot }); b.map.set(r.id, y.result.id); } } catch (e) { refusal(e); /* the game's own stock and places differ by now */ }
       }
       if (at(4) === 0) {
         const p = plots[at(3)], q = plots.find((e) => e !== p), parts = (b.g.own(p, 'parts') || []).map((e, i) => [i, e]).filter(([, e]) => e[7] > 0);

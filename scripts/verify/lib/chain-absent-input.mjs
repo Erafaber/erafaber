@@ -1,4 +1,4 @@
-// What chain-absent.mjs gives lib/chain-absent-probe.mjs, in Node and in Chromium's workers: plain data, built in Node from the real game (sim/, through
+// What chain-absent.mjs gives lib/chain-absent-probe.mjs, in Node and in Chromium's workers: plain data, built in Node from the old game's recordings (blockchain/test/tape.js, through
 // blockchain/game/situations.mjs) and the programs' texts. No code of the game goes to a browser.
 //
 //   absentInputs() -> {texts, world, bare, few, next}

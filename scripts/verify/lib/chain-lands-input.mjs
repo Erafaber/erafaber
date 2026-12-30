@@ -1,5 +1,5 @@
 // What chain-lands.mjs gives lib/chain-lands-probe.mjs, in Node and in Chromium's workers: plain data, built in Node from the
-// real game (sim/, through blockchain/game/situations.mjs) and the programs' texts. No code of the game goes to a browser.
+// old game's recordings (blockchain/test/tape.js, through blockchain/game/situations.mjs) and the programs' texts. No code of the game goes to a browser.
 //
 //   landsInputs() -> {texts, old, recorded, war, day, crowd, quiet, track, fight}
 //   texts      the programs by name, each blockchain/game/<name>.era (LAND_TEXTS of lands-record.mjs)
@@ -17,11 +17,10 @@
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { situation, setupOf, crowd, eraOrder, LANDS, NUM } from '../../../blockchain/game/situations.mjs';
+import { refusal } from '../../../blockchain/test/tape.js';
 import { countDown, toD } from '../../../blockchain/game/numbers.mjs';
 import { landsInput, warInput } from '../../../blockchain/test/lands-record.mjs';
-import { storageCap, NEEDS } from '../../../sim/rules.js';
-import { plotOrigin } from '../../../sim/config.js';
-import { TICK_DT } from '../../../sim/world.js';
+import { NEEDS, ORIGINS, TICK_DT } from '../../../blockchain/game/rules.js';
 import { QUIET, TRACK } from './chain-lands-needs-probe.mjs';
 
 const text = (name) => fs.readFileSync(new URL(`../../../blockchain/game/${name}.era`, import.meta.url), 'utf8');
@@ -57,8 +56,7 @@ function day() {
   }
   // the game's limit of 16 path searches a tick is one of all lands together; a land as a program has its own: lifted here, as
   // blockchain/test/game-lockstep.js does
-  const paths = W._processPaths;
-  W._processPaths = function () { do paths.call(this); while (this._pathQueue.length); };
+  W.lift();
   const setup = setupOf(W, s.owners, 1, undefined, { work: true }), base = setup.tick;
   const given = (t) => {
     const out = [...s.orders(W, t)];
@@ -66,7 +64,7 @@ function day() {
       const us = of(plot);
       if (t === 0 && plot !== CRAFTS) ['tree', 'rock', 'bush'].forEach((k, i) => { const n = nearest(W, plot, k, SECOND.includes(plot) ? 1 : 0); if (us[i] && n) out.push({ plot, units: [us[i].id], order: { type: 'gather', nodeId: n.id } }); });
       if (t === 150 && plot % 2 === 0 && us[0]) out.push({ plot, units: [us[0].id], order: { type: 'home' } });
-      if (t === 200 && plot % 3 === 0 && us[1]) { const o = plotOrigin(plot); out.push({ plot, units: [us[1].id], order: { type: 'move', x: o.x + 4, z: o.z + 20 } }); }
+      if (t === 200 && plot % 3 === 0 && us[1]) { const o = ORIGINS[plot]; out.push({ plot, units: [us[1].id], order: { type: 'move', x: o.x + 4, z: o.z + 20 } }); }
     }
     return out;
   };
@@ -77,7 +75,7 @@ function day() {
       const pl = [...W.players.values()].find((x) => x.plotId === plot);
       at[plot] = {
         units: Object.fromEntries(of(plot).map((u) => [u.id, [Math.round(u.x * D), Math.round(u.z * D), u.hp, NEED.filter((k) => k in u.needs).map((k) => u.needs[k]), clean(u.carry), u._care ? u._care.kind : null, u.state, u.weapon || null, u.order.type]])),
-        stock: clean(pl.stock), room: storageCap(W.plots[plot].stations),
+        stock: clean(pl.stock), room: pl.cap,
       };
     }
     // goods left, and the tick a node run out grows again
@@ -92,7 +90,7 @@ function day() {
     const how = () => new Map([...W.units.values()].map((u) => [u.id, u._care && (u._care.kind === 'collapse' || u._care.kind === 'sleep' && u._care.acting) ? (u._care.bedId ? 3 : 2) : NEEDS_WORK.includes(u.state) ? 1 : 0])), was = how();
     const give = (o) => {
       const owner = W.plots[o.plot].ownerId;
-      try { if (o.craft) W.craft(owner, o.craft.recipe, o.craft.times); else if (o.equip) W.equipUnit(owner, o.equip.unit, o.equip.weapon); else W.orderUnits(owner, o.units, o.order); return true; } catch { return false; }
+      try { if (o.craft) W.craft(owner, o.craft.recipe, o.craft.times); else if (o.equip) W.equipUnit(owner, o.equip.unit, o.equip.weapon); else W.orderUnits(owner, o.units, o.order); return true; } catch (e) { refusal(e); return false; }
     };
     const now = list.filter((o) => !o.units).map((o) => ({ ...o, ok: give(o) }));
     if (t % TURN === 0) look();

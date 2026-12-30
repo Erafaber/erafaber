@@ -2,7 +2,7 @@
 // what follows it: its own walkers, raiders under way, a wall on the new spot.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { plotOrigin } from '../../sim/config.js';
+import { ORIGINS } from '../game/rules.js';
 import { Pair, dice, drawnOrder, gameWorld, orderTie, TIE } from './lands-build.js';
 import { place, tell } from './lands-war.js';
 import { frameOf } from '../game/load.js';
@@ -19,7 +19,7 @@ class Yard extends Pair {
   blocks(n) { for (let i = 0; i < n; i++) { this.world.tick(TEN); const r = this.g.tick(); assert.equal(r.ending, 0, r.text); } this.g.block(); }
   /** Units of q stand at these places of p's ground (units, from its corner), needing nothing, in both. */
   put(q, p, spots) {
-    const g = this.g, f = frameOf(g.num, q), O = plotOrigin(p), own = plotOrigin(q), us = g.own(q, 'units');
+    const g = this.g, f = frameOf(g.num, q), O = ORIGINS[p], own = ORIGINS[q], us = g.own(q, 'units');
     place(g, q, us.map((u, i) => { const s = spots[i], x = s ? O.x + s[0] : own.x + 5 + i, z = s ? O.z + s[1] : own.z + 5, e = this.world.units.get(u.id); e.x = x; e.z = z; e.order = { type: 'idle' }; for (const k of Object.keys(e.needs)) e.needs[k] = 100;
       return { ...u, x: Math.round(x * 1e4) - f.x, z: Math.round(z * 1e4) - f.z, order: { type: 'idle' }, state: 'idle', care: {}, needs: u.needs.map(() => toD(100)), path: [], goal: [] }; }));
     g.block();

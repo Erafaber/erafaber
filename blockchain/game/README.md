@@ -15,15 +15,16 @@ end. All before it is about the programs of row 9, which stay as the reference.
 |---|---|
 | `game.era` | three programs, split at the lines `// ==== chain.region` and `// ==== chain.land` (`load.js programsOf`): a source holds at most 65,536 characters. **`chain.game`**: the rule of all that runs at every block (`main`: the groups of each tick, a call of `chain.region` each), the groups planned for a node that runs the regions apart (`entry plan`), whether an order fits the ceiling (`view fits`), the integer maths and the decimals for the tests (`view math`). **`chain.region`**: the tick of a group of regions (`entry tick`), a path as the tick plans it (`entry route`). **`chain.land`**: a land's order (`order`), its craft (`craft`), its weapons (`equip`), the World written in three steps (`setup`, `region`, `seal`), the most an item of a group's tick may count (`view most`). All of Era version 4 (the box's `path`, `fuel()`, the decimals `fcmp`, `fadd`, `fsub`). The functions two of them need are the same text in both. |
 | `move.era` | the move order written as an event (`chain.move`): ordered, arriving, asked where it is; for the measurement |
-| `numbers.json` | every number of the game the programs read. `numbers.mjs` generates it from `sim/rules.js` and `sim/config.js`, and from the private constants of `sim/units.js`, `sim/needs.js`, `sim/nav.js` and `sim/world.js`, each read from its source by a pattern that must match; and the chain's own (`ERA`, `FUEL`, `REGION`: the ceiling, the radii of the joining) |
+| `numbers.json` | every number of the game the programs read. `numbers.mjs` generates it from `rules.js`, and the chain's own (`ERA`, `FUEL`, `REGION`: the ceiling, the radii of the joining) |
+| `rules.js` | the one home of the game's numbers and texts, as plain data: the tables of materials, parts, nodes, units, needs, stations and recipes, the bounds of the World, of trade, of claims and of absence, the notices, the names, the tools and their texts. A number is changed here and nowhere else; `numbers.mjs` then writes `numbers.json`, `lands-numbers.js` and `game-rules.js`. While `sim/` is there, `blockchain/test/rules-old.test.js` says that the two agree |
 | `load.js` | the programs run in the box exactly as the chain runs them (`GameWorld`: a node that runs the regions apart, or the rule's one run; the chain's state store and digest); the setup split into the regions' frames (`setupSteps`); the state read in world coordinates (`GameReader`), a region's digest and the World's; no game import |
 | `chain-game.js` | the same on nodes of the chain: a genesis whose seeds are the three programs, the rule's version that runs at every block put in force by a vote of all |
-| `situations.mjs`, `record.mjs` | the situations built in the real game, headless, and the tool that records them: the first part's six as fixtures in `blockchain/test/game/`, the second part's six recorded again when a test needs them, with their digests in `blockchain/test/game/work.json`. These two files import the game; nothing else here does |
+| `situations.mjs`, `record.mjs` | the situations, built in Worlds of the old game as it was recorded (`blockchain/test/tape.js`; `blockchain/README.md`, "The recordings"), and the tool that writes them down: the first part's six as fixtures in `blockchain/test/game/`, the second part's six recorded again when a test needs them, with their digests in `blockchain/test/game/work.json`. No file here imports `sim/` |
 | `record-regions.mjs` | the regions' references of `busy` and `start` (`blockchain/test/game/*-regions.json`), recorded once from the programs ("The reference") |
 | `measure.mjs`, `measure-core.js`, `measure-worker.js`, `measure-fuel.mjs`, `measure-regions.mjs` | the measurement (`npm run chain:measure`, `--fuel`, `--quick`; `npm run chain:measure-regions`) in Node and Chromium; `measure-fuel.mjs` its parts that are fuel alone, on threads |
 
 ```bash
-node blockchain/game/numbers.mjs            # numbers.json from the game (--check: fails unless it is what the game gives)
+node blockchain/game/numbers.mjs            # numbers.json from rules.js (--check: fails unless it is what rules.js gives)
 node blockchain/game/record.mjs             # the fixtures and digests of the situations (never rewritten; --check; --out DIR)
 node blockchain/game/record-regions.mjs     # the regions' references of busy and start (never rewritten; --check)
 npm run chain:measure                       # the tables of MEASURE.md (~8 min); --fuel: fuel alone, no times (~2 min); --quick: Node, a few ticks
@@ -283,7 +284,7 @@ rules. The game does not use it yet.
 | `plans.era` | **`chain.plans`**, one rule with a copy for each participant: its blueprints ("Blueprints") |
 | `notices.js` | what a player is told, read out of a land's keys; the names of units ("Notices") |
 | `lands.js` | the nine in the box as the chain runs them, messages too (`Lands`; `begin()`: a World that makes itself), what lands hold in world coordinates (`LandsReader`), the setup of the tests as calls (`worldSteps`, `claimSteps`, `wildSteps`) |
-| `lands-numbers.js` | the numbers only the lands need (the truce, all of building, the bounds of trade) and those of the wild (`WILD_NUMBERS`), made from `sim/` by `numbers.mjs`. Apart from `numbers.json`, whose digest is in row 9's records |
+| `lands-numbers.js` | the numbers only the lands need (the truce, all of building, the bounds of trade) and those of the wild (`WILD_NUMBERS`), made from `rules.js` by `numbers.mjs`. Apart from `numbers.json`, whose digest is in row 9's records |
 | `measure-lands.mjs`, `lands-core.js`, `lands-worker.js`, `lands-measure-jobs.mjs`, `lands-war-cases.mjs` | the measurement ([MEASURE.md](MEASURE.md), "Lands at war" and "A land as a program") |
 
 ```bash
@@ -888,7 +889,7 @@ wild since the setup are put into its walk grid; its own are read by neighbours 
 
 ### A land is given up
 
-Row 12b. The rule is the game's (`sim/world.js` `RECLAIM`, whose numbers `numbers.mjs` takes): who stays away longer than **1,800 blocks (30 minutes)** loses a land on which no station stands and no part has health, **604,800 blocks (7 days)** one with any. `chain.claims` looks once in 60 blocks, by itself: its seed says `every: true` (`CHAIN.md`),
+Row 12b. The rule is the game's (`rules.js` `AWAY`): who stays away longer than **1,800 blocks (30 minutes)** loses a land on which no station stands and no part has health, **604,800 blocks (7 days)** one with any. `chain.claims` looks once in 60 blocks, by itself: its seed says `every: true` (`CHAIN.md`),
 so no order brings it on and none keeps it off. Absence is counted from the last block in which the participant's **own** turn was done (`pace.awake`); of a land that never began, from the block of its claim or of its last call for a turn; of a land of the setup never before the World was sealed (`open`). An enemy's turn and refused orders do not count.
 A turn in the block of the decision comes too late: the rule runs before the orders. A full World frees nobody sooner.
 
@@ -966,7 +967,7 @@ const before = reader.told(plot);
 const r = noticesOf({ memory, before, after: reader.told(plot), orders });   // r.list: [{key, text, tick}]; memory = r.memory
 ```
 
-`orders`: its own of that block, [{entry, input, result, lost}]. Texts, pauses and names are taken from `sim/` by `numbers.mjs`. On the 13 recorded situations of work and of gathering abroad 237 of the game's 238 notices are here with the same text, at most 17 ticks later at ten ticks a block, some up to 6 sooner, since a load or a raider
+`orders`: its own of that block, [{entry, input, result, lost}]. Texts, pauses and names are those of `rules.js`. On the 13 recorded situations of work and of gathering abroad 237 of the game's 238 notices are here with the same text, at most 17 ticks later at ten ticks a block, some up to 6 sooner, since a load or a raider
 walks in legs. (`lands-notices.test.js`, with scenes for what no situation shows; `lands-notices-work` and `lands-notices-long`, the situations.) An order of any form is passed over when it tells nothing.
 
 | Notice of the game | Here | Not here, or otherwise |
@@ -1031,7 +1032,7 @@ export function sit({ node, me, texts, memory, page, reply, now }) {
 
 `texts`: the nine programs by name, as `Lands` takes them. The states are ten ticks: a page shows them a tenth of a second apart. Before the World is made (its first blocks) there is nothing to open.
 
-**What is not the same as in the game.** `lands-beside*.test.js` play a World of `sim/` behind its own host and one of the chain with the same calls and compare every answer and every message; what differs must be here (`differences.js`), and each line must be shown by a case, which `lands-page-list.test.js` holds. **Bold**: a player would call it worse.
+**What is not the same as in the game.** `lands-beside*.test.js` play a World of the old game (as it was recorded) behind its own host and one of the chain with the same calls and compare every answer and every message; what differs must be here (`differences.js`), and each line must be shown by a case, which `lands-page-list.test.js` holds. **Bold**: a player would call it worse.
 
 | | In the game | On the chain | Why |
 |---|---|---|---|
@@ -1075,7 +1076,7 @@ And 24 refusals say the same in other words (`SAID` in the same file), most beca
 
 ### Beside the game
 
-`lands.test.js` runs the 24 lands of `start`, `gather`, `craft`, `hunger` and `long` beside `sim/` with `game-lockstep.js`: every tick, positions within 0.01,
+`lands.test.js` runs the 24 lands of `start`, `gather`, `craft`, `hunger` and `long` beside the old game (as it was recorded) with `game-lockstep.js`: every tick, positions within 0.01,
 all else equal. The limit of 16 searches a tick, which the game shares among all lands, is lifted there and each land's own
 stays. A land that parts is dropped from its tick on, and the test checks the cause for the unit that differs:
 

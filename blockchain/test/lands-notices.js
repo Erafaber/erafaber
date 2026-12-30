@@ -1,6 +1,7 @@
 // The game and lands side by side, and the notices of both (blockchain/CONTRACT.md row 12a): the game's as it says them, the lands' read out of their keys block by block (game/notices.js).
 import assert from 'node:assert/strict';
 import { SITUATIONS, WORK_SITUATIONS, eraOrder, groundSituation, setupOf, situation } from '../game/situations.mjs';
+import { refusal } from './tape.js';
 import { Lands } from '../game/lands.js';
 import { noticesOf } from '../game/notices.js';
 import { heldBy } from './lands-grounds.js';
@@ -22,15 +23,15 @@ export class Watch {
 export function toldOf(name, { T = 10, s = null } = {}) {
   s = s || ([...SITUATIONS, ...WORK_SITUATIONS].includes(name) ? situation(name) : groundSituation(name)); const W = s.world, g = new Lands(TEXTS), game = [], lands = [], all = setupOf(W, s.owners, 1, undefined, { work: true, build: !!s.build });
   const su = g.setup(s.lands ? heldBy(all, s.lands) : all, { ticks: T, lands: { truce: TRUCE } }); if (su.ending !== 0) throw new Error(su.text); g.begunAt(g.height);
-  const plots = [...g.owners.keys()], names = new Map([...W.units.values()].map((u) => [u.id, u.name])), watch = new Watch(g, (id, kind) => names.get(id) || kind + '?'), notice = W._notice;
-  W._notice = function (id, key, text, pause = 20) { const n = this._noticeAt.get(id + ':' + key), p = [...this.players.values()].find((x) => x.id === id); if (p && plots.includes(p.plotId) && !(n !== undefined && this.time < n)) game.push([p.plotId, key, text, this.tickCount]); return notice.call(this, id, key, text, pause); };
+  const plots = [...g.owners.keys()], names = new Map([...W.units.values()].map((u) => [u.id, u.name])), watch = new Watch(g, (id, kind) => names.get(id) || kind + '?');
+  W.watch('_notice', ({ args: [id, key, text], said, tick }) => { const p = W.players.get(id); if (p && plots.includes(p.plotId) && said) game.push([p.plotId, key, text, tick]); });
   for (let t = 0; t < s.ticks; t += T) {
     const away = s.truce && t >= s.truce.from ? s.truce.plot : -1;
     for (let k = t; k < t + T; k++) {
       if (s.both) s.both(k, W, g, watch);
       for (const o of s.orders(W, k)) {
         const who = W.plots[o.plot].ownerId, x = o.order && eraOrder(o.order, s.lands ? W : null);
-        try { if (o.craft) W.craft(who, o.craft.recipe, o.craft.times); else if (o.equip) W.equipUnit(who, o.equip.unit, o.equip.weapon); else W.orderUnits(who, o.units, o.order); } catch { /* refused in both, or the lands' own rules say otherwise: other tests */ }
+        try { if (o.craft) W.craft(who, o.craft.recipe, o.craft.times); else if (o.equip) W.equipUnit(who, o.equip.unit, o.equip.weapon); else W.orderUnits(who, o.units, o.order); } catch (e) { refusal(e); /* refused in both, or the lands' own rules say otherwise: other tests */ }
         if (o.craft) g.craft(o.plot, o.craft.recipe, o.craft.times); else if (o.equip) g.equip(o.plot, o.equip.unit, o.equip.weapon); else watch.orders(o.plot, 'order', { order: x, units: o.units }, g.order(o.plot, o.units, x));
       }
       if (s.truce && k === s.truce.from + (TRUCE - 1) * T) { const p = W.players.get(W.plots[s.truce.plot].ownerId); W.setOnline(p.id, false); p.offlineAt = -1e6; }

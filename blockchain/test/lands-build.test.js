@@ -1,11 +1,11 @@
-// Building as programs beside the game (blockchain/CONTRACT.md row 11a): chain.build decides, chain.land writes, sim/world.js is asked the same. What stands, its health, what it cost
-// and gave back, what fell, the walk grid and every unit are the game's; what differs is a tie of rounding, told apart by how near it was to the edge (lands-build.js `tieOf`, `orderTie`, `restTie`: TIE is its width).
+// Building as programs beside the game (blockchain/CONTRACT.md row 11a): chain.build decides, chain.land writes, the old game (tape.js) is asked the same. What stands, its health, what it cost
+// and gave back, what fell, the walk grid and every unit are the game's; what differs is a tie of rounding, told apart by how near it was to the edge (lands-build.js `orderTie`, `restTie`: TIE is its width).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runJobs } from './job-pool.mjs';
 import { BUILD_TEXTS, Pair, blows, combs, crowds, dice, drawnPart, gameWorld, shot, toppled, village } from './lands-build.js';
-import { partCost, partMaxHp } from '../../sim/rules.js';
-import { CONFIG } from '../../sim/config.js';
+import { asked as game } from './tape.js';
+import { CONFIG } from '../game/rules.js';
 
 const J = JSON.stringify, JOBS = new URL('./lands-build-jobs.mjs', import.meta.url);
 const runs = (run, list) => runJobs(JOBS, list.map((args) => ({ run, args })));
@@ -45,10 +45,10 @@ test('cost and health are exact: where the game\'s doubles give another number, 
   for (let i = 0; i < 1500; i++) {
     const q = { ...drawnPart(at), y: 0, rot: 0 }; if (at(2)) for (const k of ['sx', 'sy', 'sz']) q[k] = (1 + at(30)) / 10;
     const r = P.g.plan(p, { type: 'place', parts: [q] }); if (r.ending !== 0) continue;
-    n++; const mine = r.result.cost[q.material], theirs = partCost(q); if (mine === theirs) continue;
-    more++; assert.equal(theirs, mine + (q.gate ? partCost({ ...q, gate: true }) / partCost({ ...q, gate: false }) : 1), J(q));
+    n++; const mine = r.result.cost[q.material], theirs = game('partCost', q); if (mine === theirs) continue;
+    more++; assert.equal(theirs, mine + (q.gate ? game('partCost', { ...q, gate: true }) / game('partCost', { ...q, gate: false }) : 1), J(q));
   }
-  assert.ok(n > 300 && more < n / 100, `${more} of ${n}`); assert.ok(partMaxHp({ shape: 'box', material: 'wood', sx: 1, sy: 1, sz: 1 }) > 0);
+  assert.ok(n > 300 && more < n / 100, `${more} of ${n}`); assert.ok(game('partMaxHp', { shape: 'box', material: 'wood', sx: 1, sy: 1, sz: 1 }) > 0);
 });
 
 test('parts shot down one after the other: what rested on them falls with no refund, by turns within a few blocks, and by messages alone when the owner is gone', { timeout: 120000 }, async (t) => {
@@ -71,14 +71,13 @@ test('a line over a village meets the wall it meets in the game: in 1,080 of a c
   const add = '\nview fn lines(x) { let w = open(); let out = []; for q in x { w.left = fuel() - 20000; let n = q[4]; let r = 0; for i in range(1, n) { if solidAt(w, q[0] + rdiv((q[2] - q[0]) * i, n), q[1] + rdiv((q[3] - q[1]) * i, n), [-1, -1]) { r = i; break; } } push(out, r); } return out; }\n';
   const texts = { ...BUILD_TEXTS, land: BUILD_TEXTS.land + add }, seen = { lines: 0, met: 0, passed: 0 }, bad = [];
   for (const [seed, n] of [[1, 60], [1, 120], [2, 120], [1, 250], [2, 250], [3, 560]]) {
-    const { w, P: p } = village(seed, n), g = new Pair({ ...w, texts }).g, W = w.world, o = W.origins[p], at = dice(9), side = CONFIG.PLOT_SIZE * 10000, e = g.own(p, 'land').edge; g.block();
+    const { w, P: p } = village(seed, n), g = new Pair({ ...w, texts }).g, W = w.world, at = dice(9), side = CONFIG.PLOT_SIZE * 10000, e = g.own(p, 'land').edge; g.block();
     for (let k = 0; k < 30; k++) {
       const asked = [], want = [];
       while (asked.length < 6) {
         const x1 = 5000 + at(side - 10000), z1 = 5000 + at(side - 10000), x2 = x1 - 80000 + at(160001), z2 = z1 - 80000 + at(160001), d = Math.sqrt((x2 - x1) ** 2 + (z2 - z1) ** 2) / 10000, m = Math.ceil(d / 0.25);
         if (d < 3 || d > 11 || Math.min(x2, z2) < 0 || Math.max(x2, z2) > side) continue;
-        let hit = 0; for (let i = 1; i < m && !hit; i++) if (W._solidPartAt(o.x + (x1 + ((x2 - x1) * i) / m) / 10000, o.z + (z1 + ((z2 - z1) * i) / m) / 10000)) hit = i;
-        want.push(hit); asked.push([x1 + e, z1 + e, x2 + e, z2 + e, m]);
+        want.push(W.ask('firstWall', p, [x1, z1, x2, z2], m)); asked.push([x1 + e, z1 + e, x2 + e, z2 + e, m]);
       }
       const r = g.call(g.name(p), 'lines', asked, g.owners.get(p)); assert.equal(r.ending, 0, r.text);
       r.result.forEach((v, j) => { seen.lines++; if (want[j]) seen.met++; if (v !== want[j]) { if (v === 0 || (want[j] && v > want[j])) seen.passed++; else bad.push([seed, n, v, want[j]]); } });

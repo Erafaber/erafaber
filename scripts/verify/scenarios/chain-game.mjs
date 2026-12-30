@@ -11,7 +11,7 @@
 // (2) A short working day (delivery chain-game-work; lib/chain-work-probe.mjs): the world of the `craft` situation
 //     (blockchain/game/situations.mjs: land 13 with a workbench, a kiln and a furnace, its settlers gathering at a rock
 //     and a tree and hauling home, a chain of crafts, crafts refused, a bow equipped) with three settlers made hungry
-//     (two of land 13, one of land 14: they eat from their stock), 300 ticks. Node runs the real game (sim/) on it for
+//     (two of land 13, one of land 14: they eat from their stock), 300 ticks. Node runs the old game (blockchain/test/tape.js) on it for
 //     the reference and records the orders it took or refused; the Era programs replay the same orders on a chain of
 //     two nodes, a block a tick, in Node and in each browser's worker: the game's stocks of every land, its units
 //     alive, each unit's position (within the first part's 0.01), health and needs (the game's doubles, exactly), load,
@@ -57,6 +57,9 @@
 //     taken at the start of the first tick its group fits again. What the tick itself joins (searches, chases, shots) is
 //     not bounded by the ceiling in this delivery (row 17; the largest group of each situation is in the metrics).
 // (9) Node: a craft of land 13 changes region 13's digest and the World's, no other region's.
+// (10) Node (delivery chain-records, row 12c6a): no module of blockchain/ and of the chain's scenarios reaches a rule of the old game in sim/ (lib/chain-reach.mjs says what is not followed until row 12c6b, and finds a
+//     path that is put into a file on purpose); and the recording that the working day is compared with is no ornament: one recorded need one unit in its last place higher, or one good more in a stock (blockchain/test/
+//     recorded/, changed in memory), fails the working day's own comparison (workChecks), which names the unit or the land, and that comparison alone.
 // The chain runs on Chromium-family browsers only since delivery chain-era-v4 (blockchain/CONTRACT.md, "The World in
 // regions"): the browser part runs in Chromium, never Firefox. The Chromium worker runs beside the Node parts.
 // No interface: no data-testid.
@@ -70,7 +73,7 @@ import { spawn } from 'node:child_process';
 import { Worker as NodeWorker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { Report, engineOn, stable } from '../lib/check.mjs';
-import { launch } from './browser.mjs';
+import { launch } from '../lib/chain-chromium.mjs';
 import { battleProbe, landSeed } from '../lib/chain-game-probe.mjs';
 import { workProbe } from '../lib/chain-work-probe.mjs';
 import { situation, setupOf, crowd, LANDS, SITUATIONS, unreachableOrders, eraOrder, GAME_SHARE, NUM } from '../../../blockchain/game/situations.mjs';
@@ -84,7 +87,9 @@ import { ed25519, hash } from '../../../blockchain/src/crypto.js';
 import { canon, parseCanon } from '../../../blockchain/src/canon.js';
 import { ENDING, LIMITS_V2 } from '../../../blockchain/src/box.js';
 import { RULES } from '../../../blockchain/src/limits.js';
-import { NEEDS } from '../../../sim/rules.js';
+import { NEEDS } from '../../../blockchain/game/rules.js';
+import { indexOf, reelOf, withReel, refusal } from '../../../blockchain/test/tape.js';
+import { oldRules, plantedPaths, reachOf } from '../lib/chain-reach.mjs';
 
 export const name = 'chain-game';
 export const description = 'The game as programs (blockchain/game, delivery 7 first and second part, by region since chain-game-regions): the recorded guard-raid battle and a short working day (gathering, hauling, eating, crafting) on two-node game chains, to the same head, heads, fuel and region digests in Node and Chromium (Era version 4 on chain version 4, Chromium-family only), the units alive and (the working day) the stocks, positions, health and needs the real game gives; the quick measurement with identical fuel in both engines and the start under the tests\' fuel bounds as stated; every recorded situation replayed by region to its fixture (busy and start to their regions\' references) with identical fuel and digests in both engines, each region\'s digest from its keys alone and changing only with its region, no key of another region, no World-wide grid, positions local to the frame; the probe raid sent as a plain move and the recorded raid equal to the one World; the ceiling of 9 regions an order may join (an order past it waits); the battles on exactly the floor share (a region\'s, and the rule\'s on one chain) with heavy orders every block: every run ok within its share, the tick carried on; milliseconds printed, not checked';
@@ -188,13 +193,35 @@ function workJob(owners) {
         if (o.craft) W.craft(owner, o.craft.recipe, o.craft.times);
         else if (o.equip) W.equipUnit(owner, o.equip.unit, o.equip.weapon);
         else W.orderUnits(owner, o.units, o.order);
-      } catch { ok = false; }
+      } catch (e) { refusal(e); ok = false; }
       if (o.craft) crafts[ok ? 'ok' : 'refused']++;
       orders.push(o.craft || o.equip ? { ...o, ok } : { ...o, order: eraOrder(o.order), ok });
     }
     if (t % WORK_SNAP === 0) look(t);
   }
   return { setup, work: { ticks: WORK_TICKS, n: WORK_N, orders, snapTicks: snaps.map((x) => x.tick), foreign: { by: WORK_B, plot: WORK_A, recipe: 'plank' } }, ref: { snaps, seen, crafts } };
+}
+
+/** The least double above v. */
+const nextUp = (v) => { const f = new Float64Array([v]), i = new BigInt64Array(f.buffer); i[0] += v < 0 ? -1n : 1n; return f[0]; };
+/** (10) One value of the recording changed, in the way through it that the working day plays: [column, kind of column, how a row's numbers stand (tape.js), the change]. */
+const TAPE_FAULTS = {
+  'a need one unit in its last place higher': { table: 'units', field: 'needs.hunger', put(row) { for (let i = 1; i < row.length; i += row[i + 1] === -1 ? 3 : 2) if (row[i + 1] === -1) { const was = row[i + 2]; row[i + 2] = nextUp(was); return [was, row[i + 2]]; } return null; } },
+  'one good more in a stock': { table: 'players', field: 'stock.wood', put(row) { if (row.length < 3) return null; const was = row.at(-1); row[row.length - 1] = was + 1; return [was, was + 1]; } },
+};
+/** (10) The working day played on the recording with that one value changed: {id, was, now, job}, of the first way and row whose change the day reads; null when none is. */
+function faultyDay(owners, wj, { table, field, put }) {
+  const { seed } = situation(WORK_BASE).world, key = Object.values(indexOf().files).flatMap((f) => f.holds).find((k) => k === `World {"seed":${seed}}`), runs = reelOf(key).runs.length;
+  for (let n = 0; n < runs; n++) {
+    const rows = (reel) => (reel.runs[n].cols || []).filter((c) => c[0] === table && c[1] === field).flatMap((c) => c[3]);
+    for (let k = 0; k < rows(reelOf(key)).length; k++) {
+      const reel = reelOf(key), row = rows(reel)[k], put1 = put(row); if (!put1) continue;
+      const job = withReel(key, reel, () => workJob(owners));
+      if (stable(job.ref.snaps) !== stable(wj.ref.snaps)) return { id: row[0], was: put1[0], now: put1[1], job };
+      break; // (another way: this one is not the day's, or nothing it shows changed)
+    }
+  }
+  return null;
 }
 
 /** (6) Every recorded situation as the regions probe takes it, and its reference (busy and start: their regions'). */
@@ -735,6 +762,28 @@ export async function run(ctx) {
   } catch (e) {
     r.ok('Node: the ceiling and the craft\'s digest ran to the end', false, err(e));
   }
+
+  // ---------------------------------------------------------------- (10) nothing reaches the old game, and its recordings are what is compared
+  try {
+    const got = reachOf(), planted = plantedPaths();
+    r.metric('reach', { files: got.files, looked: got.looked, notFollowed: got.through });
+    r.ok(`(10) none of the ${got.files} modules of blockchain/ and of the chain's scenarios reaches a rule of the old game (${oldRules().length} files of sim/), and a path to one put into a file is found`,
+      got.files >= 600 && got.looked >= got.files && got.bad.length === 0 && planted.length === 3 && planted.every((p) => p.found), short({ bad: got.bad.slice(0, 4), files: got.files, looked: got.looked, planted }));
+  } catch (e) { r.ok('(10) what the chain reaches was looked at to the end', false, err(e)); }
+  // (record-game.mjs plays this scenario on the live game, where no recording is read, and counts what it reads of either: only there this part is left out, and says so)
+  if (process.env.ERAFABER_OLD_GAME || process.env.ERAFABER_OLD_COUNT) r.metric('changedRecording', 'left out: started by record-game.mjs');
+  else try {
+    const from = performance.now(), asked = (job) => { const s = new Report(); workChecks(s, 'Node', node.work, job, null); return s.result().checks.filter((c) => !c.pass); };
+    const seen = [['as it is recorded', asked(wj).map((c) => c.name)]];
+    for (const [what, fault] of Object.entries(TAPE_FAULTS)) {
+      const day = faultyDay(owners, wj, fault); if (!day) { seen.push([what, 'nothing the day reads was changed']); continue; }
+      const land = fault.table === 'players' ? situation(WORK_BASE).world.players.get(day.id).plotId : null;
+      const same = stable([day.job.setup, day.job.work]) === stable([wj.setup, wj.work]), bad = asked(day.job); // (the day's setup and orders are the same: only what is compared differs)
+      seen.push([what, same && bad.length === 1 && bad[0].name.includes(land === null ? 'health and needs exactly' : 'every land\'s stock') && bad[0].detail.includes(land === null ? `"${day.id}",["needs"]` : `,${land},{`) ? 'found' : { bad, day: [day.id, day.was, day.now], same }]);
+    }
+    r.equal('(10) the working day against its recording: no difference as it is recorded; one recorded value changed by one is found, by the check of its field alone, and named', seen, [['as it is recorded', []], ...Object.keys(TAPE_FAULTS).map((k) => [k, 'found'])]);
+    ms.changedRecording = Math.round(performance.now() - from);
+  } catch (e) { r.ok('(10) the working day was played on a changed recording to the end', false, err(e)); }
 
   // ---------------------------------------------------------------- (6) the situations by region in Node (worker thread)
   const nr = await regionsDone;

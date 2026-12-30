@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { LAND, Lands, LandsReader, heldFirst, landOrder, placing, plansParts, turnedParts } from '../game/lands.js';
 import { TIE, Pair, crowded, dice, drawnPart, gameWorld, orderTie, reasonOf } from './lands-build.js';
 import { TEXTS } from './lands-war.js';
+import { refusal } from './tape.js';
 
 const J = JSON.stringify, RICH = Object.fromEntries(['wood', 'plank', 'stone', 'brick', 'glass', 'fiber', 'clay', 'iron', 'gold', 'crystal', 'food', 'rope'].map((k) => [k, 90000]));
 /** Two lands without trees, side by side with the game. */
@@ -15,7 +16,7 @@ export function scratch(g) { const s = new Lands(TEXTS); s.state.apply([...g.sta
 test('a building saved from a land and placed elsewhere, turned each way: the parts, their places and the price are the game\'s, or both refuse; the price and the first refusal are known before', { timeout: 100000 }, (t) => {
   const seen = { placed: 0, refused: 0, reasons: {}, orders: 0, tied: 0, halves: 0 }, at = dice(77);
   for (const seed of [1, 2, 3]) {
-    const { P, g, W, p, q } = yard(seed), parts = [];
+    const { P, g, W, p, q } = yard(seed), parts = []; let game; W.watch('placeParts', ({ args: [, list] }) => { game = list; });
     // what stands is drawn part by part, each on the ground or on another, in a corner of p
     for (let i = 0; i < 400 && parts.length < 45; i++) { const d = drawnPart(at), o = { type: 'place', parts: [{ ...d, x: 1 + d.x / 3, z: 1 + d.z / 3 }] }; if (orderTie(W, p, o) <= TIE) continue; const r = P.give(p, o); assert.equal(!r.here.refused, !r.game.refused, J([o, r.here, r.game])); if (!r.here.refused) parts.push(r.here.ids[0]); g.block(); }
     const all = W.saveBlueprint(P.owner(p), 'all'), r = g.plans(p, 'save', { name: 'all' }); assert.equal(r.ending, 0, r.text); assert.deepEqual([r.result.parts, r.result.cost], [all.partCount, Object.fromEntries(Object.entries(all.cost).sort())]);
@@ -23,9 +24,9 @@ test('a building saved from a land and placed elsewhere, turned each way: the pa
     const own = g.own(p, 'parts').map((a, i) => [i, a[0]]), few = own.slice(3, 9), gone = g.plans(p, 'save', { name: 'x', places: [[2, 'p9.99']] }); assert.match(gone.text, /p9\.99 is not on your land/);
     const back = new Map([...P.map].map(([a, b]) => [b, a])), some = W.saveBlueprint(P.owner(p), 'few', few.map(([, id]) => back.get(id))), r2 = g.plans(p, 'save', { name: 'few', places: few }); assert.equal(r2.ending, 0, r2.text); assert.deepEqual([r2.result.parts, r2.result.cost], [6, Object.fromEntries(Object.entries(some.cost).sort())]); g.block();
     for (const [id, theirs] of [[r.result.id, all], [r2.result.id, some]]) for (const rot of [0, 90, 180, 270]) {
-      const bp = g.blueprint(p, id), [x, z] = [at(16001) / 1000, at(16001) / 1000], mine = turnedParts(bp, { x, z, rot }), stood = W.plots[p].parts.length, before = new Set(W.plots[p].parts.map((e) => e.id)); let game, error = '';
+      const bp = g.blueprint(p, id), [x, z] = [at(16001) / 1000, at(16001) / 1000], mine = turnedParts(bp, { x, z, rot }), stood = W.plots[p].parts.length, before = new Set(W.plots[p].parts.map((e) => e.id)); let error = ''; game = undefined;
       // the game's own list, as it gives it to place_parts
-      const place = W.placeParts; W.placeParts = function (who, list, more) { game = list; return place.call(this, who, list, more); }; try { W.placeBlueprint(P.owner(p), theirs.id, { x, z, rot }); } catch (e) { error = e.message; } W.placeParts = place;
+      try { W.placeBlueprint(P.owner(p), theirs.id, { x, z, rot }); } catch (e) { error = refusal(e); }
       // (a place exactly between two thousandths falls to either in the game's doubles: 0.001 at most, and only in x and z)
       if (game) { const A = plansParts(mine), B = plansParts(game), rest = (e) => [e[0], e[1], e[3], ...e.slice(5, 8), e[8] % 360000, ...e.slice(9)]; assert.deepEqual(A.map(rest), B.map(rest)); for (const [i, e] of A.entries()) for (const k of [2, 4]) { const d = Math.abs(e[k] - B[i][k]); assert.ok(d === 0 || d === 10, J([e, B[i]])); if (d) seen.halves++; } }
       // for what the land lets stand, as one by one the parts were drawn on ties: that one is left out

@@ -1,6 +1,6 @@
 // A short working day of delivery `chain-game-work` (blockchain/game/README.md: gathering, hauling, eating, crafting)
 // on a chain of two nodes, shared by scenarios/chain-game.mjs (Node) and lib/chain-game-worker.mjs (a worker of
-// Chromium). Node builds everything from the real game (sim/) and runs the game itself for the reference; here only the
+// Chromium). Node builds everything from the old game's recordings (blockchain/test/tape.js), which are the reference too; here only the
 // Era programs run: a genesis of chain version 4 seeding game.era's three programs, the setup in block 1 (the World's
 // own, a region at a time, the seal), the rule put in force by a vote of all, then the recorded orders (unit orders,
 // crafts, weapons), each signed by its land's key, and a block a run of the rule (`work.n` ticks a block). The state is

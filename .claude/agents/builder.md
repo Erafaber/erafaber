@@ -64,6 +64,11 @@ calls, and never `cat` several files whose sum is over it: what is cut costs a s
   A measurement you write that lives in real time (pages, a relay, seconds away) takes its size and its
   parts as arguments, and the loop uses the smallest that shows the change (`blockchain/test/shared-measure.mjs
   --lands 4 --away 10`): its waits cannot be simulated, so every full run costs the same minutes again.
+  So does a script that runs every test file or scenario (a recording, a count, a comparison): it takes
+  the programs to run as an argument and prints each result as it ends. Try it on the few shortest programs and
+  one scenario until its output is right; the full pass comes once, after your last edit, with nothing beside it, in
+  parts that each end inside one foreground call. After a failure or a later edit only the programs that
+  failed or that the edit reaches run again: the others' results stand.
   A tuning run in two engines is the final run's job, not the loop's. Before the final checks,
   read your own diff against the brief and make every edit it asks for: an edit to the measured or
   recorded code after them repeats them all. A recorded head (`blockchain/test/*-record.mjs`) that
@@ -84,8 +89,9 @@ calls, and never `cat` several files whose sum is over it: what is cut costs a s
 - For `blockchain/` changes run only the touched test files by name
   (`node --test blockchain/test/A.test.js ...`), not `npm test`, `npm run test:chain` or
   `node --test "blockchain/test/*.test.js"`, which is the same full suite. A family by glob
-  (`keepers*`) is a whole stage of `test:chain`, minutes on every core: when you touched all of it, run while
-  iterating only the files that failed or that show the edit, and the family once, in the final checks. The touched ones that
+  (`keepers*`) is a whole stage of `test:chain`, minutes on every core, and so is a delivery that touches most
+  of the test files: run while iterating only the files that failed or that show the edit, and the
+  whole set once, in the final checks. The touched ones that
   measure time or memory (`*price.test.js`, `*memory.test.js`) fail falsely under load: run
   them after everything else, with `--test-concurrency=1` and nothing beside them.
 - Change files with Edit or Write, or with a scratchpad script that writes nothing and exits with an

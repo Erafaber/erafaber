@@ -1,25 +1,20 @@
-// What chain-terrain.mjs asks of what lib/chain-terrain-probe.mjs found (Node only: it reads the real game, sim/). The ground is read from the keys of chain.wild and chain.world, never asked of chain.terrain;
-// the game's counts, margins, amounts and radii are the game's own exports and methods, and the walk grid is worked out here from the nodes.
-import fs from 'node:fs';
-import { CONFIG, CRATER_PLOT, plotOrigin } from '../../../sim/config.js';
-import { NODES, UNITS, WILD } from '../../../sim/rules.js';
-import { World } from '../../../sim/world.js';
+// What chain-terrain.mjs asks of what lib/chain-terrain-probe.mjs found (Node only: it reads what the old game was, blockchain/game/rules.js and blockchain/test/tape.js). The ground is read from the keys of chain.wild and chain.world, never asked of chain.terrain;
+// the game's counts, margins, amounts and radii are the game's own, and the walk grid is worked out here from the nodes.
+import { CONFIG, CRATER_PLOT, NODES, ORIGINS, SCATTER, UNITS, WILD } from '../../../blockchain/game/rules.js';
+import { given } from '../../../blockchain/test/tape.js';
 import { BLOCKS, HALF, PLAYERS, SEEDS, TRIED } from './chain-terrain-probe.mjs';
 
 const D = 1e4, fx = (v) => Math.round(v * D), J = JSON.stringify, PLOTS = CONFIG.GRID ** 2, STEP = fx(CONFIG.PLOT_SIZE + CONFIG.WILD), HALF_WILD = fx(CONFIG.WILD) / 2, FRAME = fx(CONFIG.PLOT_SIZE + 2 * CONFIG.WILD);
 /** What the documents say (blockchain/game/README.md, "A World makes itself"): the block of each seal, the most fuel of a run of the making, and what the three cost together when nothing is due. */
 export const SAID = { seals: { 'chain.wild': 3, 'chain.world': 4, 'chain.claims': 5 }, run: 440000, idle: 1200 };
 const CLOSED = 'The World is not open yet.', FAILED = 214;
-/** The least distance between two nodes, which the game does not export. */
-function spacing() {
-  const found = /^const NODE_SPACING = ([\d.]+);$/m.exec(fs.readFileSync(new URL('../../../sim/world.js', import.meta.url), 'utf8')); if (!found) throw new Error('sim/world.js has no NODE_SPACING any more');
-  return fx(Number(found[1]));
-}
+/** The least distance between two nodes. */
+const spacing = () => fx(SCATTER.SPACING);
 /** The rectangles in which the game puts the nodes of each strip of the wild, and at the end those of the crater. */
 function rects() {
-  const w = new World({ seed: 1 }); return [...w._wildStrips().map((r) => [r, WILD.PER_STRIP]), [w._craterRect(), WILD.CRATER]].map(([r, counts], i, all) => ({ x0: fx(r.x0), x1: fx(r.x1), z0: fx(r.z0), z1: fx(r.z1), counts, crater: i === all.length - 1 }));
+  return given('strips').map((r, i, all) => [r, i === all.length - 1 ? WILD.CRATER : WILD.PER_STRIP]).map(([r, counts], i, all) => ({ x0: fx(r.x0), x1: fx(r.x1), z0: fx(r.z0), z1: fx(r.z1), counts, crater: i === all.length - 1 }));
 }
-const corner = (p) => { const o = plotOrigin(p); return { x: fx(o.x - CONFIG.WILD), z: fx(o.z - CONFIG.WILD) }; };
+const corner = (p) => { const o = ORIGINS[p]; return { x: fx(o.x - CONFIG.WILD), z: fx(o.z - CONFIG.WILD) }; };
 /** The nodes of all keepers, in places of the World, from the keys. */
 function nodesOf(keys) {
   const out = [];

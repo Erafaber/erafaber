@@ -10,11 +10,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { dhypot } from '../../sim/dmath.js';
-import { cosSinDeg } from '../../sim/world-geom.js';
-import { UNITS, WEAPONS, STATIONS, RAID } from '../../sim/rules.js';
-import { CONFIG, WORLD_SIZE, plotOrigin } from '../../sim/config.js';
-import { gameNumbers, privateNumbers, countDown } from '../game/numbers.mjs';
+import { CONFIG, INNER, ORIGINS, RAID, STATIONS, UNITS, WEAPONS, WORLD_SIZE } from '../game/rules.js';
+import { asked } from './tape.js';
+import { gameNumbers, countDown } from '../game/numbers.mjs';
 import { situation, setupOf, record, SITUATIONS, LANDS, ownerName } from '../game/situations.mjs';
 import { fixtureText, fixtureFile } from '../game/record.mjs';
 import { REGIONED, regionsFile } from '../game/record-regions.mjs';
@@ -63,8 +61,8 @@ export function ranWithin(r, where) {
 }
 
 test('the numbers the programs read are generated from the game, and equal its own', () => {
-  assert.deepEqual(gameNumbers(), NUM, 'numbers.json is what blockchain/game/numbers.mjs makes from sim/ now');
-  const P = privateNumbers();
+  assert.deepEqual(gameNumbers(), NUM, 'numbers.json is what blockchain/game/numbers.mjs makes from rules.js now');
+  const P = INNER;
   for (const k of ['settler', 'animal', 'ballista']) {
     assert.equal(NUM.units[k].hp, UNITS[k].hp * NUM.scale.hp);
     assert.equal(NUM.units[k].step * CONFIG.TICK_HZ, UNITS[k].speed * D);
@@ -107,9 +105,11 @@ test('the integer maths against the game\'s floats (dmath.js), within the stated
   r.result.forEach((v, i) => assert.equal(v, exact(ns[i]), 'isqrt ' + ns[i]));
   // a distance: below the game's dhypot by less than one unit of the scale (1/10,000)
   let worstD = 0;
+  const apart = []; for (let i = 0; i < ns.length; i += 7) apart.push([(ns[i] % 1920000) - 960000, (ns[(i + 3) % ns.length] % 1920000) - 960000]);
+  const theirs = asked('dhypot', apart.map(([dx, dz]) => [dx / D, dz / D]));
   for (let i = 0; i < ns.length; i += 7) {
     const dx = (ns[i] % 1920000) - 960000, dz = (ns[(i + 3) % ns.length] % 1920000) - 960000;
-    const era = exact(dx * dx + dz * dz), game = dhypot(dx / D, dz / D) * D;
+    const era = exact(dx * dx + dz * dz), game = theirs[i / 7] * D;
     worstD = Math.max(worstD, game - era);
     assert.ok(game - era >= -1e-6 && game - era < 1, `distance ${dx}, ${dz}`);
   }
@@ -119,9 +119,9 @@ test('the integer maths against the game\'s floats (dmath.js), within the stated
   for (const a of [0, 90000, 180000, 270000, 360000, -90000, 44999, 45000, 45001, 89999, 1, 359999, 12345]) md.push(a);
   const s = g.view('math', { op: 'sincos', args: md });
   assert.equal(s.ending, 0, s.text);
-  let worst = 0;
+  let worst = 0; const turned = asked('cosSinDeg', md.map((a) => a / 1000));
   s.result.forEach(([c, sn], i) => {
-    const e = cosSinDeg(md[i] / 1000);
+    const e = turned[i];
     worst = Math.max(worst, Math.abs(c / 1e8 - e.c), Math.abs(sn / 1e8 - e.s));
     if (md[i] % 90000 === 0) assert.deepEqual([c / 1e8, sn / 1e8], [e.c, e.s], 'exact at ' + md[i]);
   });
@@ -213,15 +213,8 @@ for (const name of SITUATIONS) {
 }
 
 const differing = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; };
-/** The game's own grid (sim/nav.js), coded the same way. */
-function gameGrid(world) {
-  const nav = world.nav, out = new Uint8Array(nav.n * nav.n);
-  for (let i = 0; i < out.length; i++) {
-    if (nav.solid[i]) out[i] = 1;
-    else if (nav.gate[i]) for (const [k, by] of nav.gateBy) if (by[i]) out[i] = 2 + Number(k);
-  }
-  return out;
-}
+/** The game's own grid, coded the same way: a digit of base 36 a cell. */
+const gameGrid = (world) => Uint8Array.from(world.ask('cells').join(''), (c) => parseInt(c, 36));
 
 test('the walk grid the regions make is the game\'s, cell for cell, at setup and after a wall falls', () => {
   for (const name of SITUATIONS) {
@@ -286,7 +279,7 @@ test('a unit obeys only its own land', () => {
 });
 
 /** A point inside plot 8's walled enclosure in the gate situation: no other land's unit can reach it. */
-const enclosed = () => { const o = plotOrigin(8); return { x: Math.round((o.x + 12) * D), z: Math.round((o.z + 9) * D) }; };
+const enclosed = () => { const o = ORIGINS[8]; return { x: Math.round((o.x + 12) * D), z: Math.round((o.z + 9) * D) }; };
 
 /**
  * The share of a region's run in the recorded worlds with walls (ballista, gate): since delivery chain-game-regions a

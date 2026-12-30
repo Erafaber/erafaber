@@ -40,7 +40,7 @@ async function started({ bits, bounds = SHELF, clock = () => Date.now(), crypto 
   });
   // (a page is some eighty files: a connection kept for the next one is not closed under a request)
   server.keepAliveTimeout = 65000; await new Promise((done, fail) => { server.once('error', fail); server.listen(port, host, done); });
-  return { back, core, desk, dropClients: () => { for (const ws of sockets) ws.terminate(); }, port: server.address().port, url: `ws://${host.includes(':') ? `[${host}]` : host}:${server.address().port}`, close: async () => { for (const ws of sockets) ws.terminate(); wss.close(); await new Promise((done) => { server.close(() => done()); server.closeAllConnections(); }); await desk.stop(); await back.idle(); await release(); } };
+  return { back, core, desk, dropClients: () => { for (const ws of sockets) ws.terminate(); }, port: server.address().port, url: `ws://${host.includes(':') ? `[${host}]` : host}:${server.address().port}`, close: async () => { for (const ws of sockets) ws.terminate(); wss.close(); await new Promise((done) => { server.close(() => done()); server.closeAllConnections(); }); await desk.stop(); await back.stop(); await release(); } };
 }
 /** What the desk says, in lines for whoever runs the relay: an error of the storage once, until it is another or all is well again. */
 export function noted(print, clock = () => new Date()) {

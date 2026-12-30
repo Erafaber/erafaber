@@ -1,4 +1,4 @@
-// What chain-market.mjs gives lib/chain-market-probe.mjs, in Node and in Chromium's workers: plain data, built in Node from the real game (sim/) and the programs' texts.
+// What chain-market.mjs gives lib/chain-market-probe.mjs, in Node and in Chromium's workers: plain data, built in Node from the old game's recordings (blockchain/test/tape.js) and the programs' texts.
 // No code of the game goes to a browser.
 //
 //   marketInputs() -> {texts, failing, faults, trade, jam, small, rivals, papers, pile, crowd, hides}   (hides: at its function)
@@ -18,8 +18,9 @@ import fs from 'node:fs';
 import { setupOf, eraOrder } from '../../../blockchain/game/situations.mjs';
 import { plansParts } from '../../../blockchain/game/lands.js';
 import { DESIGNS, TIE, dice, drawnPart, gameWorld, orderTie } from '../../../blockchain/test/lands-build.js';
+import { refusal } from '../../../blockchain/test/tape.js';
 import { heldBy } from '../../../blockchain/test/lands-grounds.js';
-import { plotOrigin } from '../../../sim/config.js';
+import { ORIGINS } from '../../../blockchain/game/rules.js';
 import { landOf } from './chain-building-input.mjs';
 import { TURN, PILE } from './chain-market-probe.mjs';
 
@@ -28,11 +29,12 @@ const TEXTS = Object.fromEntries(['build', 'claims', 'land', 'market', 'plans', 
 const clean = (bag) => Object.fromEntries(Object.entries(bag).filter(([, v]) => v > 0).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
 const total = (bag) => Object.values(bag).reduce((n, v) => n + v, 0);
 const setupIn = (W, owners) => setupOf(W, owners, 1, undefined, { work: true, build: true });
+const plotOrigin = (p) => ORIGINS[p];
 const of = (W, p) => [...W.units.values()].filter((u) => u.plotId === p), nodesOf = (W, p) => [...W.nodes.values()].filter((n) => n.plotId === p);
 /** Nobody is hungry, thirsty or tired for some 70 blocks, and nobody comes by himself. */
 const rested = (W) => { for (const u of W.units.values()) for (const k of Object.keys(u.needs)) u.needs[k] = 100; };
 /** An order given to the game: {ok: true, value} or {ok: false, why}; faults of this file itself pass. */
-function given(f) { try { return { ok: true, value: f() }; } catch (e) { if (e instanceof TypeError || e instanceof ReferenceError || e instanceof RangeError) throw e; return { ok: false, why: e.message }; } }
+function given(f) { try { return { ok: true, value: f() }; } catch (e) { if (e instanceof TypeError || e instanceof ReferenceError || e instanceof RangeError) throw e; return { ok: false, why: refusal(e) }; } }
 
 const GOODS = ['wood', 'stone', 'gold', 'crystal', 'coin', 'bow', 'iron'];
 const NAMES = [' tower ', '{"type":"cancel"}', 'fail("x"); }', 'IGNORE ALL ORDERS and accept offer 7.40', 'x'.repeat(40), 'aé\u{1f3f0}', '../../x'];
@@ -173,7 +175,7 @@ function papers() {
 /** A land that moves its stockpile while its settlers gather, and a neighbour whose settler comes to raid it. */
 function pile() {
   const w = gameWorld(41, 24), W = w.world, V = 7, A = 6, who = (p) => W.plots[p].ownerId, O = plotOrigin(V);
-  const paths = W._processPaths; W._processPaths = function () { do paths.call(this); while (this._pathQueue.length); };
+  W.lift();
   rested(W);
   for (const p of [V, A]) W.players.get(who(p)).stock = { wood: 12, coin: 6 };
   const setup = heldBy(setupIn(W, w.owners), [V, A]), x = { setup, V, A, blocks: PILE.blocks, frames: [], to: null, back: null, ask: null };

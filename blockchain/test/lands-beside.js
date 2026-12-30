@@ -1,9 +1,8 @@
-// The game and the chain side by side at the hands of their players (blockchain/CONTRACT.md, "Row 12c3"): a World of sim/ behind its own GameHost, which speaks the protocol of SPEC.md, and the same World as
+// The game and the chain side by side at the hands of their players (blockchain/CONTRACT.md, "Row 12c3"): a World of the old game (tape.js) behind its own GameHost, which speaks the protocol of SPEC.md, and the same World as
 // programs, each land played by a Seat. The same call goes to both; what they answer, every message they send and the state both pages show are compared, ids mapped. What differs is a line of
-// game/differences.js or a fault. Node only: it reads the game.
+// game/differences.js or a fault. Node only: it reads the recordings.
 import assert from 'node:assert/strict';
-import { World } from '../../sim/world.js';
-import { GameHost } from '../../sim/host.js';
+import { GameHost, World } from './tape.js';
 import { setupOf } from '../game/situations.mjs';
 import { DIFFERENCES, SAID } from '../game/differences.js';
 import { Lands } from '../game/lands.js';

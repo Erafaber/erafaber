@@ -8,13 +8,13 @@ import fs from 'node:fs';
 import { situation, setupOf, eraOrder } from '../game/situations.mjs';
 import { Lands } from '../game/lands.js';
 import { doubleOf, frameOf } from '../game/load.js';
-import { plotOrigin } from '../../sim/config.js';
+import { ORIGINS } from '../game/rules.js';
 import { scaled } from './game-lockstep.js';
 
 const text = (name) => fs.readFileSync(new URL(`../game/${name}.era`, import.meta.url), 'utf8');
 
 test('settlers with bow and crossbow, a dog and a ballista defend their land as the game\'s do, behind walls too', { timeout: 60000 }, () => {
-  const s = situation('ballista'), W = s.world, A = 6, owner = W.plots[A].ownerId, stock = W.players.get(owner).stock, o = plotOrigin(A);
+  const s = situation('ballista'), W = s.world, A = 6, owner = W.plots[A].ownerId, stock = W.players.get(owner).stock, o = ORIGINS[A];
   const at = (x, z) => ({ x: o.x + x, z: o.z + z }), mine = () => [...W.units.values()].filter((u) => u.plotId === A), ids = mine().filter((u) => u.kind === 'settler').map((u) => u.id);
   Object.assign(stock, { food: 100, plank: 20, rope: 10, iron: 10, bow: 1, crossbow: 1 });
   W.recruit(owner, 'animal', { x: 10, z: 20 });

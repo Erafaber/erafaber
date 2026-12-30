@@ -2,8 +2,8 @@
 // the game's does, and others beside it that nothing changes. The hand-over of the nodes near the plot: lands-claims-hand.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World } from '../../sim/world.js';
-import { NODES, START, STORAGE } from '../../sim/rules.js';
+import { World } from './tape.js';
+import { NODES, START, STORAGE } from '../game/rules.js';
 import { CLAIMS, CLAIMS_INBOX } from '../game/lands.js';
 import { LAND_NUMBERS } from '../game/lands-numbers.js';
 import { doubleOf } from '../game/load.js';

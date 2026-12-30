@@ -36,7 +36,9 @@ You get a list of problems with severities and evidence. You may edit any projec
      two calls under `timeout 590` (`measure-lands.mjs` takes 3 to 4 minutes: one call, both engines; while fixing use its `--quick`, fuel only, in seconds), never two measurements
      at the same time. A recorded head (`blockchain/test/*-record.mjs`) that a fix moves is a fault
      unless its script's header allows recording it again; then do the comparison it asks for and record once, after the last fix. A full measurement
-     that reaches that limit is a result to report, not to rerun;
+     that reaches that limit is a result to report, not to rerun. A script that runs every test file or
+     scenario (a recording, a count) runs only for the programs your fix reaches, by its `--only` (read in its header which of its forms
+     take one: a form that ignores it runs everything), in a call of its own;
    - a random search of your own (states that pass a bound, a constant to choose), or a browser play of
      many rounds (kills, reloads; its rounds are its seeds): widen its generator
      first, keep the seed and case of every state that fails or comes nearest the bound, and after each

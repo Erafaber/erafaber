@@ -2,11 +2,12 @@
 // the blows (each said once is applied once, for the health it is worth), the count of all goods of all lands, and a seeded generator.
 import fs from 'node:fs';
 import { crowd, situation, setupOf, eraOrder } from '../game/situations.mjs';
+import { refusal } from './tape.js';
 import { toD } from '../game/numbers.mjs';
 import { canon } from '../src/canon.js';
 import { Lands, LAND_INBOX, CLAIMS, MARKET, WORLD, WILD, buildCalls, claimSteps, worldSteps, wildSteps } from '../game/lands.js';
 import { doubleOf, frameOf } from '../game/load.js';
-import { plotOrigin } from '../../sim/config.js';
+import { ORIGINS } from '../game/rules.js';
 
 export const text = (name) => fs.readFileSync(new URL(`../game/${name}.era`, import.meta.url), 'utf8');
 export const TEXTS = { build: text('build'), claims: text('claims'), land: text('land'), market: text('market'), plans: text('plans'), wild: text('wild'), works: text('works'), world: text('world') };
@@ -96,8 +97,8 @@ export function beside(name, { T = 1, texts = TEXTS, ticks = null, moreFor = 0 }
   const s = situation(name), W = s.world, g = new Lands(texts), out = { name, kills: [[], []], broken: [[], []], seized: [[], []], parted: new Map(), refused: [], late: 0, worst: 0, g, W };
   const su = g.setup(setupOf(W, s.owners, 1, undefined, { work: true }), { ticks: T });
   if (su.ending !== 0) throw new Error(su.text);
-  const ledger = new Ledger(g), hits = [], hurt = W._damageUnit, waited = new Map(), end = ticks || s.ticks;
-  W._damageUnit = function (t, amount, by, p) { hits.push([W.tickCount, t.id, amount]); return hurt.call(this, t, amount, by, p); };
+  const ledger = new Ledger(g), hits = [], waited = new Map(), end = ticks || s.ticks;
+  W.watch('_damageUnit', ({ args: [id, amount], tick }) => { hits.push([tick, id, amount]); });
   W.on('event', (e) => {
     if (e.kind === 'kill') out.kills[0].push([e.unitId, e.byPlotId, W.tickCount]);
     if (e.kind === 'destroyed') out.broken[0].push([e.plotId, e.what, W.tickCount]);
@@ -122,7 +123,7 @@ export function beside(name, { T = 1, texts = TEXTS, ticks = null, moreFor = 0 }
       for (const o of s.orders(W, k)) {
         const owner = W.plots[o.plot].ownerId;
         let why = null, r;
-        try { if (o.craft) W.craft(owner, o.craft.recipe, o.craft.times); else if (o.equip) W.equipUnit(owner, o.equip.unit, o.equip.weapon); else W.orderUnits(owner, o.units, o.order); } catch (e) { why = e.message; }
+        try { if (o.craft) W.craft(owner, o.craft.recipe, o.craft.times); else if (o.equip) W.equipUnit(owner, o.equip.unit, o.equip.weapon); else W.orderUnits(owner, o.units, o.order); } catch (e) { why = refusal(e); }
         if (o.craft) r = g.craft(o.plot, o.craft.recipe, o.craft.times); else if (o.equip) r = g.equip(o.plot, o.equip.unit, o.equip.weapon); else r = g.order(o.plot, o.units, eraOrder(o.order));
         if ((why === null) !== (r.ending === 0)) out.refused.push([k, o.plot, o.order.type, why, r.text]);
       }
@@ -174,7 +175,7 @@ function causeOf(out, u, e, far, hp, t, hits, waited) {
   const beyond = (x, z) => x < f.x || z < f.z || x >= f.x + side || z >= f.z + side;
   if (e.g.length && (beyond(...e.g) || beyond(e.x, e.z))) return 'way';
   if (order.type === 'attack' && order.target.kind === 'unit') return 'way';
-  const home = plotOrigin(u.plotId), size = g.num.world.plot / 1e4;
+  const home = ORIGINS[u.plotId], size = g.num.world.plot / 1e4;
   const near = [...W.units.values()].filter((v) => v.plotId !== u.plotId && (Math.hypot(v.x - u.x, v.z - u.z) <= sight || (v.x >= home.x && v.z >= home.z && v.x < home.x + size && v.z < home.z + size)));
   if (near.some((v) => parted.has(v.id) || waited.get(v.id)?.[0] !== v.x || waited.get(v.id)?.[1] !== v.z)) return 'foe';
   return 'none';

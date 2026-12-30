@@ -1,4 +1,4 @@
-// Every refusal of the game, in the game and on the chain (blockchain/CONTRACT.md, "Row 12c3"): each `throw` of sim/ that a call can reach is reached here by a call that goes to both, and both refuse it, in the
+// Every refusal of the game, in the game and on the chain (blockchain/CONTRACT.md, "Row 12c3"): each `throw` of the old game (sim/) that a call can reach is reached here by a call that goes to both, and both refuse it, in the
 // same words or in those of a line of game/differences.js. The throws are read from the sources (lands-refusals.js): one that no case reaches and no reason excuses fails the test.
 import test from 'node:test';
 import assert from 'node:assert/strict';

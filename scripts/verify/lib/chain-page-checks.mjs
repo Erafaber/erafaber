@@ -1,8 +1,7 @@
 // What chain-page.mjs asks of what lib/chain-page-probe.mjs found in a World of the chain, of the same play in the game (lib/chain-page-game.mjs), and of the random plays. The game's rules, tools and recipes come from
-// sim/, the list of what may differ from blockchain/game/differences.js; the thresholds are here.
-import { RULES } from '../../../sim/rules.js';
-import { TOOLS } from '../../../sim/tools.js';
-import { COMMANDS } from '../../../sim/commands.js';
+// blockchain/game/rules.js and the recordings (blockchain/test/tape.js), the list of what may differ from blockchain/game/differences.js; the thresholds are here.
+import { TOOLS } from '../../../blockchain/game/rules.js';
+import { given } from '../../../blockchain/test/tape.js';
 import { DIFFERENCES, SAID } from '../../../blockchain/game/differences.js';
 import { RENAME, TRUCE } from './chain-page-input.mjs';
 import { PLAYERS } from './chain-page-play.mjs';
@@ -44,8 +43,8 @@ export function pageChecks(r, p, g) {
   r.ok('the play of four players goes to its end on the chain', !p.stopped, p.stopped || ''); r.equal('faults: of the seat, a refused turn, an order the node\'s queue refuses, the turn not first', p.faults, []);
   r.atLeast('blocks of the play', p.blocks, BLOCKS); r.ok('both nodes end on the same head', p.same, p.head);
   // ---- calls and answers
-  const names = (log) => [...new Set(log.filter((l) => l.ok).map((l) => l.name))].sort(), wanted = [...TOOLS.map((t) => t.name), ...Object.keys(COMMANDS).map((c) => '/' + c)].sort();
-  r.equal('tools', TOOLS.length, 23); r.equal('tools and commands of sim/ that were not taken on the chain at least once', wanted.filter((n) => !names(p.log).includes(n)), []); r.equal('the same in the game', wanted.filter((n) => !names(g.log).includes(n)), []); r.ok('all four claim a land by the join command', p.log.filter((l) => l.step === 'join' && l.ok).length === PLAYERS, p.log.filter((l) => l.step === 'join').map((l) => l.error));
+  const names = (log) => [...new Set(log.filter((l) => l.ok).map((l) => l.name))].sort(), wanted = [...TOOLS.map((t) => t.name), ...given('commands').map((c) => '/' + c)].sort();
+  r.equal('tools', TOOLS.length, 23); r.equal('tools and commands of the old game that were not taken on the chain at least once', wanted.filter((n) => !names(p.log).includes(n)), []); r.equal('the same in the game', wanted.filter((n) => !names(g.log).includes(n)), []); r.ok('all four claim a land by the join command', p.log.filter((l) => l.step === 'join' && l.ok).length === PLAYERS, p.log.filter((l) => l.step === 'join').map((l) => l.error));
   r.equal('calls answered twice, or never', [p.twice, p.late], [[], []]);
   const at = (step) => p.log.find((l) => l.step === step) || {}, many = p.pieces.filter(([, i, n]) => i === p.roles?.A && n > 3);
   r.equal('what reads, dry runs and what the head refuses are answered with no block', p.log.filter((l) => l.blocks > 0 && (/^(get_|list_|market_list)/.test(l.name) || /dry/.test(l.step) || /^(refused|no land|not begun|too soon)/.test(l.step))).map((l) => l.step), []);
@@ -61,7 +60,7 @@ export function pageChecks(r, p, g) {
   // ---- beside the game
   r.ok('the same play goes to its end in the game', !!g.roles, g.stopped || ''); const lines = new Set(); r.equal('fields and kinds of all messages and answers that are not the game\'s, but for the list of differences', shapesApart(p.shapes, g.shapes, lines).slice(0, 8), []); r.atLeast('fields compared', Object.keys(g.shapes).length, 300);
   r.ok('the lines of the list that were needed are there', [...lines, 'rules', 'unknown', 'rename'].every((id) => DIFFERENCES.some((d) => d.id === id)), [...lines]);
-  r.equal('rules of `welcome` and of get_rules that are not sim/\'s (line "rules")', [apart(p.rules.welcome, JSON.parse(JSON.stringify(RULES))), apart(p.rules.answer.rules, g.rules.answer.rules)], [['TRUCE.OFFLINE_S'], ['TRUCE.OFFLINE_S']]); r.equal('the notes of get_rules by name', Object.keys(p.rules.answer.notes), Object.keys(g.rules.answer.notes));
+  r.equal('rules of `welcome` and of get_rules that are not the old game\'s (line "rules")', [apart(p.rules.welcome, given('rules')), apart(p.rules.answer.rules, g.rules.answer.rules)], [['TRUCE.OFFLINE_S'], ['TRUCE.OFFLINE_S']]); r.equal('the notes of get_rules by name', Object.keys(p.rules.answer.notes), Object.keys(g.rules.answer.notes));
   const steps = new Map(g.log.map((l) => [l.step, l])), both = p.log.filter((l) => steps.has(l.step) && !/^(both at once|pillar|gather again|attack a unit|raid$|home)/.test(l.step));
   r.equal('calls that one takes and the other refuses', both.filter((l) => l.ok !== steps.get(l.step).ok).map((l) => [l.step, l.error, steps.get(l.step).error]), []);
   const one = ['cancel', 'accept'].map((k) => at('both at once: ' + k)); r.ok('an offer cancelled and accepted in the same block: one of the two has it, and the other is told so in words', one.filter((l) => l.ok).length === 1 && one.some((l) => /accepted|cancelled/.test(l.error || '')), one.map((l) => l.error));

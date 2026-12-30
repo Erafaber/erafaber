@@ -17,7 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { Worker as NodeWorker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { Report, engineOn } from '../lib/check.mjs';
-import { launch } from './browser.mjs';
+import { launch } from '../lib/chain-chromium.mjs';
 import { keepersInputs } from '../lib/chain-keepers-input.mjs';
 import { keepersChecks } from '../lib/chain-keepers-checks.mjs';
 

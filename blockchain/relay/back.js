@@ -26,7 +26,7 @@ import { fillText, isMarks, isNumber, isStatement } from './wire.js';
 const byLand = (a, b) => (a.land < b.land ? -1 : 1), sorted = (list) => [...new Set(list)].sort();
 
 export class Back {
-  #clock; #codec; #crypto; #genesis; #pause; #storage; #bounds; #on; #turn = Promise.resolve(); #opened = null;
+  #clock; #codec; #crypto; #genesis; #pause; #storage; #bounds; #on; #turn = Promise.resolve(); #opened = null; #stopped = false;
   #now = null; // {kept, line, marks, number}
   #check = null; // {came, check, head, marks, phase}
   constructor({ bounds = SHELF, clock, codec, crypto, genesis, pause = async () => {}, storage }) {
@@ -35,7 +35,7 @@ export class Back {
   }
   get second() { return Math.floor((this.#clock() - this.#on.params.t0) / 1000); }
   /** One thing at a time, each after the storage was read. */
-  #inTurn(fn) { const p = this.#turn.then(async () => { this.#opened ??= this.#read(); try { await this.#opened; } catch (e) { this.#opened = null; throw e; } return fn(); }); this.#turn = p.then(() => {}, () => {}); return p; }
+  #inTurn(fn) { if (this.#stopped) return Promise.reject(new Error('the relay was stopped')); const p = this.#turn.then(async () => { this.#opened ??= this.#read(); try { await this.#opened; } catch (e) { this.#opened = null; throw e; } return fn(); }); this.#turn = p.then(() => {}, () => {}); return p; }
 
   // ---------------------------------------------------------------- the storage
 
@@ -64,8 +64,8 @@ export class Back {
   #kept(line, wanted) { const open = contestable(line, this.second).map((e) => e.hash), had = [...this.#now.kept, line[0].hash]; return line.filter((e) => e.height > 0 && had.includes(e.hash) && (open.includes(e.hash) || wanted.includes(e.hash))).map((e) => e.hash); }
   #said() { return { line: this.#now.line, number: this.#now.number }; }
 
-  /** When all that was asked of it is done and written. */
-  idle() { return this.#turn; }
+  /** What was asked of it is done and written, and nothing after this is: the storage may be another relay's from here on. */
+  stop() { this.#stopped = true; return this.#turn; }
   open() { return this.#inTurn(async () => { const { line, marks } = this.#now, c = line.length === 0 || line[0].height === 0 ? null : await this.#storage.get('copy/' + line[0].hash); return { copy: c === null ? null : { body: c, hash: line[0].hash, marks }, ...this.#said() }; }); }
 
   // ---------------------------------------------------------------- the check

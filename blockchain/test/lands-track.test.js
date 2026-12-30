@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Lands, drawn } from '../game/lands.js';
 import { LANDS, eraOrder, setupOf, situation } from '../game/situations.mjs';
+import { refusal } from './tape.js';
 import { toD } from '../game/numbers.mjs';
 import { TEXTS, besieged, dice, place, sent, withFault } from './lands-war.js';
 
@@ -30,13 +31,13 @@ function shape(out, d, after, height) {
 function alone(name, blocks, only, texts = TEXTS) {
   const s = situation(name), W = s.world, input = setupOf(W, s.owners, 1, undefined, { work: true }); input.owners = input.owners.map((o, p) => (only.includes(p) ? o : ''));
   const [ten, tick] = [T, 1].map((ticks) => { const g = new Lands(ticks === T ? texts : TEXTS), r = g.setup(input, { ticks }); assert.equal(r.ending, 0, r.text); return g; });
-  const paths = W._processPaths; W._processPaths = function () { do paths.call(this); while (this._pathQueue.length); };
+  W.lift();
   const out = { tick: seen(), game: seen(), states: new Set() };
   for (let b = 0; b < blocks; b++) {
     const orders = Array.from({ length: T }, (_, i) => s.orders(W, b * T + i)).flat().filter((o) => only.includes(o.plot));
     // an order is taken with the first tick of a later block
     for (const o of orders) {
-      const owner = W.plots[o.plot].ownerId; try { if (o.craft) W.craft(owner, o.craft.recipe, o.craft.times); else if (o.equip) W.equipUnit(owner, o.equip.unit, o.equip.weapon); else W.orderUnits(owner, o.units, o.order); } catch { /* the lands refuse it too */ }
+      const owner = W.plots[o.plot].ownerId; try { if (o.craft) W.craft(owner, o.craft.recipe, o.craft.times); else if (o.equip) W.equipUnit(owner, o.equip.unit, o.equip.weapon); else W.orderUnits(owner, o.units, o.order); } catch (e) { refusal(e); /* the lands refuse it too */ }
       for (const g of [ten, tick]) { if (o.craft) g.craft(o.plot, o.craft.recipe, o.craft.times); else if (o.equip) g.equip(o.plot, o.equip.unit, o.equip.weapon); else g.order(o.plot, o.units, eraOrder(o.order)); }
     }
     ten.block(); tick.block();

@@ -1,8 +1,7 @@
 // A land given up (blockchain/CONTRACT.md row 12b): who is away and when, beside the game's own rule; what a participant that comes back is told; and each thing that can be under way when a land is given up.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RECLAIM } from '../../sim/world.js';
-import { CONFIG } from '../../sim/config.js';
+import { AWAY as RECLAIM } from '../game/rules.js';
 import { LAND_NUMBERS } from '../game/lands-numbers.js';
 import { AWAY, CLAIMS, LAND, MARKET, PLANS, WILD, away, begins, claimed, dice, drawOf, leftOf, newcomer, plotOf, sated, untilFree, worldOf } from './lands-absent.js';
 import { Pair, gameWorld } from './lands-build.js';
@@ -22,7 +21,7 @@ const landName = (who) => LAND + '.' + who;
 function until(g, others, f, most = 200) { for (let n = 0; n < most; n++) { g.block(); if (f()) return n; for (const q of others()) if (g.owners.has(q)) ok(g.turn(q)); } throw new Error('it never came'); }
 
 test('the numbers are the game\'s, in blocks of a second', () => {
-  assert.deepEqual([AWAY.empty, AWAY.built, AWAY.every], [RECLAIM.EMPTY_MS / 1000, RECLAIM.BUILT_MS / 1000, RECLAIM.EVERY_TICKS / CONFIG.TICK_HZ]);
+  assert.deepEqual([AWAY.empty, AWAY.built, AWAY.every], [RECLAIM.EMPTY_S, RECLAIM.BUILT_S, RECLAIM.EVERY_S]);
   assert.deepEqual([AWAY.empty, AWAY.built, AWAY.every, AWAY.stay], [1800, 604800, 60, 20]);
 });
 

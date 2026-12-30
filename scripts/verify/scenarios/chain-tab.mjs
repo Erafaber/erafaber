@@ -18,10 +18,8 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Report, engineOn } from '../lib/check.mjs';
 import { RANGE, impostor, scanSettled, spawnHelper, waitRangeFree } from '../lib/ai-helper.mjs';
-import { act, beside, chromiumPath, closePanel, follow, freePlaces, hasLand, isVisible, landOf, logOf, pickUnit, placeStation, startChromium, stats, straightWay, treeInView, until, visible } from '../lib/chain-tab-browser.mjs';
-import { serveSite } from './site.mjs';
-import { RECIPES, STATIONS } from '../../../sim/rules.js';
-import { TOOLS } from '../../../sim/tools.js';
+import { act, beside, chromiumPath, closePanel, follow, freePlaces, hasLand, isVisible, landOf, logOf, pickUnit, placeStation, serveSite, startChromium, stats, straightWay, treeInView, until, visible } from '../lib/chain-tab-browser.mjs';
+import { RECIPES, STATIONS, TOOLS } from '../../../blockchain/game/rules.js';
 
 export const name = 'chain-tab';
 export const description = 'The game playable in one tab on the chain (blockchain, row 12c4), the real page in Chromium: join and a land, gather, craft, build and arm by the page\'s controls, the AI helper linked by code, a second tab, the browser killed in the middle of orders, a raid, a fight and a trade with neighbours of the test build, a reload; what the builds hold';

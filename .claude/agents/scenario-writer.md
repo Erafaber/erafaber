@@ -38,7 +38,8 @@ pages only through `data-testid`, never visible text.
   change, when you did not change that scenario or what it runs. That call must finish in one
   foreground Bash call (`timeout: 600000`): if the set would take every scenario, or would not
   fit, run only the scenarios you added or changed and name the others for the launching session's
-  full run.
+  full run. A proof in a changed copy of the tree (files taken out) runs there with `--engine chromium`;
+  in the tree itself still run only your own: the others there are the launching session's run.
 - Do not run the full `npm run verify`, `npm test`, `npm run test:chain` or `npm run test:real`:
   the launching session runs each once before the commit and it is the final gate for `passes`.
 - A scenario waits on conditions, never on fixed sleeps, and no longer than what it checks needs.

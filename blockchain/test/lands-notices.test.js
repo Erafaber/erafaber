@@ -4,10 +4,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { GROUND_SITUATIONS, SITUATIONS, WORK_SITUATIONS } from '../game/situations.mjs';
-import { STATIONS, STORAGE } from '../../sim/rules.js';
+import { STATIONS, STORAGE } from '../game/rules.js';
 import { NOTICES } from '../game/lands-numbers.js';
 import { goodsText, noticesOf, unitName } from '../game/notices.js';
-import { bagNames } from '../../sim/units.js';
+import { asked, given } from './tape.js';
 import { Lands } from '../game/lands.js';
 import { toD } from '../game/numbers.mjs';
 import { gameWorld } from './lands-build.js';
@@ -77,8 +77,8 @@ test('who is recruited is no wanderer, a turn not looked at makes a notice late 
 
 test('its texts are the game\'s and it needs neither Node nor a page; names of units and goods are from the game\'s lists', () => {
   const text = fs.readFileSync(new URL('../game/notices.js', import.meta.url), 'utf8'); assert.deepEqual([...text.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]), ['./lands-numbers.js']); assert.doesNotMatch(text.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, ''), /\b(document|window|process|Date|Math\.random|fetch)\b/);
-  const sim = ['needs', 'units', 'world'].map((f) => fs.readFileSync(new URL(`../../sim/${f}.js`, import.meta.url), 'utf8')).join('\n'); for (const [k, t] of Object.entries(NOTICES.texts)) assert.ok(sim.includes(t), k);
-  // every notice of the game's source is known here
-  const keys = [...sim.matchAll(/_notice\([\w.]+, (?:'([\w-]+)'|`([\w-]+):)/g)].map((m) => m[1] || m[2]).concat([...sim.matchAll(/giveUp\((?:'([\w-]+)'|`([\w-]+):)/g)].map((m) => m[1] || m[2])), known = Object.keys(NOTICES.texts).map((k) => k.replace(/^dying-.*/, 'dying')); for (const k of new Set(keys)) assert.ok(known.includes(k), k); assert.equal(new Set(keys).size, 14);
-  const bag = { iron_ore: 2, wood: 10, gold: 1 }; assert.equal(goodsText(bag), bagNames(bag)); assert.deepEqual([unitName('u7.312'), unitName('u312'), unitName('u3.5', 'ballista')], [NOTICES.unitNames.settler[312 % NOTICES.unitNames.settler.length], unitName('u7.312'), 'Ballista']);
+  // what its source said of each, and every notice of it is known here
+  const { keys, texts } = given('notices'); for (const [k, t] of Object.entries(NOTICES.texts)) assert.ok(texts.includes(t), k);
+  const known = Object.keys(NOTICES.texts).map((k) => k.replace(/^dying-.*/, 'dying')); for (const k of new Set(keys)) assert.ok(known.includes(k), k); assert.equal(new Set(keys).size, 14);
+  const bag = { iron_ore: 2, wood: 10, gold: 1 }; assert.equal(goodsText(bag), asked('bagNames', bag)); assert.deepEqual([unitName('u7.312'), unitName('u312'), unitName('u3.5', 'ballista')], [NOTICES.unitNames.settler[312 % NOTICES.unitNames.settler.length], unitName('u7.312'), 'Ballista']);
 });

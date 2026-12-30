@@ -2,8 +2,9 @@
 // when nothing solid is; with 23 lands of 12 round the very spot it is decided rightly or refused for the true reason. And what a refusal for want of fuel says.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { plotOrigin } from '../../sim/config.js';
+import { ORIGINS } from '../game/rules.js';
 import { crowd } from '../game/situations.mjs';
+import { refusal } from './tape.js';
 import { frameOf } from '../game/load.js';
 import { Pair, bare, dice } from './lands-build.js';
 import { tell } from './lands-war.js';
@@ -11,14 +12,14 @@ import { tell } from './lands-war.js';
 const J = JSON.stringify, RICH = Object.fromEntries(['wood', 'plank', 'stone', 'brick', 'glass', 'fiber', 'clay', 'iron', 'gold', 'crystal', 'food', 'rope'].map((k) => [k, 9000]));
 /** 24 lands of twelve; `scatter` puts the units of n of them on one land's ground, in `box`, but none within r of `hole`; each at work with goods in its hands and heaps of its own beside. */
 function camp(seed) {
-  const { world, owners } = crowd(12, { work: true }), P = new Pair({ world, owners }), g = P.g, plots = [...g.owners.keys()], p = plots[7], O = plotOrigin(p), at = dice(seed);
+  const { world, owners } = crowd(12, { work: true }), P = new Pair({ world, owners }), g = P.g, plots = [...g.owners.keys()], p = plots[7], O = ORIGINS[p], at = dice(seed);
   for (const q of plots) assert.equal(g.turn(q).ending, 0); 
   // no trees where the walls go
   for (const nd of [...world.nodes.values()]) if (nd.plotId === p) world.nodes.delete(nd.id); world._rebuildNodeNav(); g.put(p, 'nodes', {}); g.block(); P.stock(p, RICH);
   const scatter = (n, [x0, x1, z0, z1], [hx, hz, r]) => {
     const some = plots.filter((q) => q !== p).slice(0, n), here = [];
     for (const q of plots.filter((k) => k !== p)) {
-      const f = frameOf(g.num, q), own = plotOrigin(q), squares = new Set(), us = g.own(q, 'units').map((u, i) => {
+      const f = frameOf(g.num, q), own = ORIGINS[q], squares = new Set(), us = g.own(q, 'units').map((u, i) => {
         let x = own.x + 3 + i, z = own.z + 3; if (some.includes(q)) { do { x = x0 + at((x1 - x0) * 1000) / 1000; z = z0 + at((z1 - z0) * 1000) / 1000; } while (Math.hypot(x - hx, z - hz) < r); here.push([x, z]); x += O.x; z += O.z; }
         const X = Math.round(x * 1e4), Z = Math.round(z * 1e4); if (some.includes(q)) squares.add(Math.floor(Z / 120000) * 16 + Math.floor(X / 120000));
         const w = world.units.get(u.id); w.x = x; w.z = z; return { ...u, x: X - f.x, z: Z - f.z, carry: { gold: 3, crystal: 3, coin: 4 }, foe: { id: 'u1234567', plot: p, until: 99999 } };
@@ -42,7 +43,7 @@ test('23 lands of 12 on the ground: elsewhere they stop nothing; round the very 
     const spots = scatter(23, [0, 12, 0, 12], [5, 4.6, 0.9]); assert.equal(spots.length, 276);
     for (const o of [wall(5, 4.6), { type: 'station', kind: 'campfire', x: 5, z: 4.6, rot: 0 }, wall(1 + i * 0.6, 8.2)]) {
       const r = note(o.type, g.plan(p, o)); if (/not the 240000|no fuel/.test(r.text || '')) assert.fail(r.text);
-      let game = ''; try { if (o.type === 'place') P.world._checkParts(P.world.plots[p], [{ ...o.parts[0], gate: false, color: null }]); else P.world.buildStation(P.owner(p), { type: o.kind, x: o.x, z: o.z, rot: 0 }); } catch (e) { game = e.message; }
+      let game = ''; try { if (o.type === 'place') P.world._checkParts(P.world.plots[p], [{ ...o.parts[0], gate: false, color: null }]); else P.world.buildStation(P.owner(p), { type: o.kind, x: o.x, z: o.z, rot: 0 }); } catch (e) { game = refusal(e); }
       if (o.type === 'station' && !game) { const w = P.world.plots[p]; w.stations.pop(); P.world._plotChanged(p); P.world._rebuildNav?.(p); }
       const unit = /unit/.test(game); if (!game || unit) { assert.equal(r.ending !== 0, unit, J([i, o.type, r.text, game])); if (unit) refused++; else taken++; }
     }

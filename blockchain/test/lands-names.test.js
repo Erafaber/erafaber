@@ -1,8 +1,8 @@
-// Names (blockchain/CONTRACT.md row 12a): a player's as sim/world.js cleans it and makes it the only one, a land's name, description and colour with the refusals of setLandInfo; that they are data whatever they
+// Names (blockchain/CONTRACT.md row 12a): a player's as the old game (tape.js) cleans it and makes it the only one, a land's name, description and colour with the refusals of setLandInfo; that they are data whatever they
 // hold; and what a reader tells by them: offers, blueprints' authors, settlers' names.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World } from '../../sim/world.js';
+import { World, refusal } from './tape.js';
 import { CLAIMS } from '../game/lands.js';
 import { unitName } from '../game/notices.js';
 import { LAND_NUMBERS, NOTICES } from '../game/lands-numbers.js';
@@ -39,7 +39,7 @@ test('a land\'s name, description and colour: taken, cut and refused with the ga
   for (let i = 0; i < 120; i++) cases.push({ ...(at(2) ? { name: drawn(at, 12) } : {}), ...(at(2) ? { description: drawn(at, 40) } : { color: '#0' + drawn(at, 3) }) });
   let refused = 0;
   for (const x of cases) {
-    let want = ''; try { W.setLandInfo(pl.id, x); } catch (e) { want = e.message; } const r = g.rename(p, x), q = W.plots[pl.plotId], i = (g.block(), g.info(p));
+    let want = ''; try { W.setLandInfo(pl.id, x); } catch (e) { want = refusal(e); } const r = g.rename(p, x), q = W.plots[pl.plotId], i = (g.block(), g.info(p));
     if (want.startsWith('color')) assert.match(r.text, /^color must be a colour like "#ff8800" \(got "/); else assert.equal(r.text, want, J(x)); if (want) refused++;
     assert.deepEqual([i.name, i.description, i.color], [q.name, q.description || '', q.color], J(x));
   }

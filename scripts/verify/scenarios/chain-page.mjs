@@ -2,7 +2,7 @@
 // version 9). What is played is in lib/chain-page-play.mjs (its header lists the steps), what is noted of it in lib/chain-page-probe.mjs, the same code in Node (a thread) and in a worker of Chromium; its inputs are built
 // in Node (lib/chain-page-input.mjs) and no code of the game goes to the browser; what is asked, with its thresholds, is in lib/chain-page-checks.mjs:
 //   - four players claim a land and play by the page's commands and the AI's tools alone, on two nodes with signed orders and blocks, one of which only takes the blocks;
-//   - the same play on the real game (lib/chain-page-game.mjs, sim/world.js and sim/host.js): the shapes of all messages and answers, what is taken, the words of the refusals;
+//   - the same play on the old game (lib/chain-page-game.mjs, its recordings: blockchain/test/tape.js): the shapes of all messages and answers, what is taken, the words of the refusals;
 //   - random Worlds of blockchain/test/'s own benches, with other seeds (Node alone).
 // Chromium gives the digest Node gives. Firefox is no node of the World (chain-money.mjs).
 import fs from 'node:fs';
@@ -11,7 +11,7 @@ import path from 'node:path';
 import { Worker as NodeWorker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { Report, engineOn } from '../lib/check.mjs';
-import { launch } from './browser.mjs';
+import { launch } from '../lib/chain-chromium.mjs';
 import { pageChecks, playChecks } from '../lib/chain-page-checks.mjs';
 import { gamePlay } from '../lib/chain-page-game.mjs';
 import { STOCK, pageInputs } from '../lib/chain-page-input.mjs';

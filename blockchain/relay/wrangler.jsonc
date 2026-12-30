@@ -7,7 +7,8 @@
   "compatibility_date": "2026-12-01",
   "workers_dev": false,
   "preview_urls": false,
-  "alias": { "erafaber-chain-genesis": "./genesis.js", "erafaber-site-config": "./site.js" },
+  // (old-chain.js in the place of the one function that cloud/worker.js takes of the old chain)
+  "alias": { "../sim/chain.js": "./old-chain.js", "erafaber-chain-genesis": "./genesis.js", "erafaber-site-config": "./site.js" },
   // the relay (every player's connection, the desk) and the shelf (the storage, the check): two objects, so that no block that is run holds up a message
   "durable_objects": {
     "bindings": [{ "name": "WORLD_RELAY", "class_name": "ChainRelay" }, { "name": "CHAIN_SHELF", "class_name": "ChainShelf" }]

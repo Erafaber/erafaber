@@ -53,7 +53,7 @@ export class Desk {
     this.#asks ??= this.open().then(() => { this.#unsure = false; this.#note({ type: 'well' }); }, (e) => { this.#fails(e); }).finally(() => { this.#asks = null; });
     await this.#asks;
   }
-  #fails(e) { this.lastError = e; this.#unsure = true; this.#note({ error: e, type: 'storage' }); }
+  #fails(e) { if (this.#over) return; this.lastError = e; this.#unsure = true; this.#note({ error: e, type: 'storage' }); }
   get second() { return Math.floor((this.#clock() - this.#on.params.t0) / 1000); }
   /** For whoever looks after it, and the tests. */
   get info() { return { copy: this.#copy?.hash ?? null, line: this.#line, number: this.#number, waiting: [...this.#jobs.values()].map((j) => ({ givers: j.givers.length, hash: j.hash, state: j.state })) }; }

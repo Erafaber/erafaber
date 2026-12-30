@@ -25,7 +25,7 @@ import { execFileSync } from 'node:child_process';
 import { Worker as NodeWorker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { Report, engineOn } from '../lib/check.mjs';
-import { launch } from './browser.mjs';
+import { launch } from '../lib/chain-chromium.mjs';
 import { landsInputs, OLD } from '../lib/chain-lands-input.mjs';
 import { landsChecks } from '../lib/chain-lands-checks.mjs';
 

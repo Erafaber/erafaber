@@ -10,10 +10,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NEEDS, NODES, HARVEST, RECIPES, MATERIALS, STORAGE, UNITS, WEAPONS } from '../../sim/rules.js';
-import { ORDER_HOLD_S } from '../../sim/needs.js';
-import { TICK_DT } from '../../sim/world.js';
-import { countDown, toD, fromD, privateNumbers } from '../game/numbers.mjs';
+import { HARVEST, INNER, MATERIALS, NEEDS, NODES, RECIPES, STORAGE, TICK_DT, UNITS, WEAPONS } from '../game/rules.js';
+import { countDown, toD, fromD } from '../game/numbers.mjs';
 import { situation, setupOf, ownerName, WORK_SITUATIONS, LANDS, GAME_SHARE } from '../game/situations.mjs';
 import { workRecording, workDigests } from '../game/record.mjs';
 import { GameWorld } from '../game/load.js';
@@ -34,7 +32,7 @@ const NEED = ['hunger', 'thirst', 'energy'];
 export const PARTED = { gather: 2, craft: 0 };
 
 test('the numbers of work and needs the programs read are the game\'s', () => {
-  const P = privateNumbers();
+  const P = INNER;
   NEED.forEach((n, j) => {
     assert.equal(fromD(NUM.need.dec[j][0]), NEEDS[n].decayPerS * 1 * TICK_DT, n + ' decay');
     assert.equal(fromD(NUM.need.dec[j][1]), NEEDS[n].decayPerS * NEEDS.WORK_MULT * TICK_DT, n + ' decay at work');
@@ -49,7 +47,7 @@ test('the numbers of work and needs the programs read are the game\'s', () => {
   assert.equal(fromD(NUM.need.zero[1]), NEEDS.thirst.zeroDamagePerS * TICK_DT);
   assert.deepEqual(NUM.need.order, P.careOrder.map((n) => NEED.indexOf(n)));
   assert.equal(NUM.need.retry, countDown(P.careRetryS));
-  assert.equal(NUM.need.hold, countDown(ORDER_HOLD_S), 'an order holds care in the game\'s ticks');
+  assert.equal(NUM.need.hold, countDown(INNER.orderHoldS), 'an order holds care in the game\'s ticks');
   for (const [k, u] of Object.entries(UNITS).filter(([, v]) => v && v.hp)) {
     assert.equal(fromD(NUM.units[k].hd), u.hp);
     assert.equal(NUM.units[k].sj[0], Math.round(u.speed * TICK_DT * NUM.scale.pos), k + ' a step with no need low');
@@ -60,7 +58,7 @@ test('the numbers of work and needs the programs read are the game\'s', () => {
     assert.deepEqual([NUM.nt[t].a, NUM.nt[t].g, NUM.nt[t].tl, NUM.nt[t].wa], [n.amount, n.gives || '', n.tool, !!n.water], t);
     assert.equal(NUM.nt[t].rg, n.regrowS > 0 ? countDown(n.regrowS) : 0, t + ' grows again in the game\'s ticks');
   }
-  [0, 1, 2].forEach((d) => assert.equal(fromD(NUM.hv.iv[d]), HARVEST.intervalS(d, 0), 'a harvest ' + d + ' tools above'));
+  [0, 1, 2].forEach((d) => assert.equal(fromD(NUM.hv.iv[d]), HARVEST.BASE_INTERVAL_S / (1 + HARVEST.FASTER * d), 'a harvest ' + d + ' tools above'));
   assert.equal(fromD(NUM.hv.inc[0]), TICK_DT);
   for (const [k, r] of Object.entries(RECIPES)) assert.deepEqual(NUM.rec[k], { i: r.in, o: r.out, s: r.station || '' }, k);
   for (const [k, m] of Object.entries(MATERIALS)) assert.deepEqual(NUM.mat[k], [m.tier, m.tool || 0, m.weapon || 0], k);

@@ -1,4 +1,4 @@
-// What chain-building.mjs gives lib/chain-building-probe.mjs, in Node and in Chromium's workers: plain data, built in Node from the real game (sim/) and the
+// What chain-building.mjs gives lib/chain-building-probe.mjs, in Node and in Chromium's workers: plain data, built in Node from the old game (blockchain/test/tape.js) and the
 // programs' texts. No code of the game goes to a browser.
 //
 //   buildingInputs() -> {texts, work, asked, floor, tower, siege, lone}
@@ -17,11 +17,12 @@ import fs from 'node:fs';
 import { setupOf, eraOrder } from '../../../blockchain/game/situations.mjs';
 import { countDown } from '../../../blockchain/game/numbers.mjs';
 import { heldBy } from '../../../blockchain/test/lands-grounds.js';
-import { DESIGNS, TIE, dice, drawnOrder, gameWorld, orderTie, tieOf } from '../../../blockchain/test/lands-build.js';
-import { CONFIG, plotOrigin } from '../../../sim/config.js';
-import { MAX_TOP, NODES, STATIONS, UNITS, storageCap } from '../../../sim/rules.js';
+import { DESIGNS, TIE, dice, drawnOrder, gameWorld, orderTie } from '../../../blockchain/test/lands-build.js';
+import { refusal } from '../../../blockchain/test/tape.js';
+import { MAX_TOP, ORIGINS, STATIONS, UNITS } from '../../../blockchain/game/rules.js';
 import { TURN, SAPLING_S } from './chain-building-probe.mjs';
 
+const plotOrigin = (p) => ORIGINS[p];
 const text = (name) => fs.readFileSync(new URL(`../../../blockchain/game/${name}.era`, import.meta.url), 'utf8');
 const fx = (v) => Math.round(v * 1e4), clean = (bag) => Object.fromEntries(Object.entries(bag).filter(([, v]) => v > 0).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
 const setupIn = (W, owners) => setupOf(W, owners, 1, undefined, { work: true, build: true });
@@ -46,7 +47,7 @@ function given(W, p, o) {
     const has = W.players.get(who).stock, cost = {};
     for (const k of new Set([...Object.keys(had), ...Object.keys(has)])) cost[k] = (had[k] || 0) - (has[k] || 0);
     return { ok: true, cost: Object.fromEntries(Object.entries(cost).filter(([, v]) => v !== 0)), ids, gone };
-  } catch (e) { if (e instanceof TypeError || e instanceof ReferenceError) throw e; return { ok: false, why: e.message }; }
+  } catch (e) { if (e instanceof TypeError || e instanceof ReferenceError) throw e; return { ok: false, why: refusal(e) }; }
 }
 
 /** What land p holds in the game, in the lands' own numbers; ids are the game's. grid: a character a cell of its ground, row by row: 0 free, 1 blocked, 2 its gate, ? a tie of rounding (TIE). */
@@ -59,21 +60,17 @@ export function landOf(W, p, kept) {
   // the grid changes only with what stands: reckoned again when that did
   const stands = JSON.stringify([Object.keys(parts), Object.keys(stations), nodesOf(W, p).map((n) => [n.id, n.amount > 0])]);
   if (kept.stands !== stands) {
-    kept.stands = stands; kept.grid = '';
-    const C = CONFIG.NAV_CELL, n = CONFIG.PLOT_SIZE / C;
-    for (let cz = 0; cz < n; cz++) for (let cx = 0; cx < n; cx++) {
-      const x = O.x + (cx + 0.5) * C, z = O.z + (cz + 0.5) * C;
-      kept.grid += tieOf(W, p, cx, cz) <= TIE ? '?' : W.nav.isBlocked(x, z, p) ? '1' : W.nav.isBlocked(x, z) ? '2' : '0';
-    }
+    const { rows, ties } = W.ask('grid', p), cells = rows.map((row) => [...row]); for (const [cx, cz, near] of ties) if (near <= TIE) cells[cz][cx] = '?';
+    kept.stands = stands; kept.grid = cells.flat().join('');
   }
-  return { stock: clean(stock), room: storageCap(plot.stations), parts, stations, nodes, units, grid: kept.grid };
+  return { stock: clean(stock), room: W.players.get(plot.ownerId).cap, parts, stations, nodes, units, grid: kept.grid };
 }
 
 /** `blocks` blocks of ten ticks of the game; plan(p, block) -> an order to build with what is said of it, or null; send(p, block) -> [{units, order}]. */
 function played({ world: W, owners, plots }, blocks, plan, send = () => []) {
   // the game's limit of 16 path searches a tick is one of all lands together; a land as a program has its own: lifted here, as in chain-lands-input.mjs
-  const paths = W._processPaths, kept = new Map(plots.map((p) => [p, {}]));
-  W._processPaths = function () { do paths.call(this); while (this._pathQueue.length); };
+  const kept = new Map(plots.map((p) => [p, {}]));
+  W.lift();
   const out = { setup: setupIn(W, owners), plots, blocks, frames: [] };
   for (let b = 0; b < blocks; b++) {
     const row = { orders: [], units: [], after: {} };
@@ -165,7 +162,7 @@ function asked() {
 
   const A = (say, make) => (p) => ({ say, ...firstPlace(W, p, make, die.get(p)) }), one = (...parts) => ({ type: 'place', parts });
   /** An order that is refused wherever it is given: at a place where make(x, z, true), the same within the limit, is taken by a dry run. */
-  const R = (say, why, make) => (p) => { for (let i = 0; i < 4000; i++) { const x = 1.5 + die.get(p)(21001) / 1000, z = 1.5 + die.get(p)(21001) / 1000; try { W.placeParts(who(p), make(x, z, true).parts, { dryRun: true }); } catch { continue; } return { say, why, order: make(x, z, false) }; } throw new Error('no place to refuse: ' + say); };
+  const R = (say, why, make) => (p) => { for (let i = 0; i < 4000; i++) { const x = 1.5 + die.get(p)(21001) / 1000, z = 1.5 + die.get(p)(21001) / 1000; try { W.placeParts(who(p), make(x, z, true).parts, { dryRun: true }); } catch (e) { refusal(e); continue; } return { say, why, order: make(x, z, false) }; } throw new Error('no place to refuse: ' + say); };
   const S = (say, why, order, more = {}) => (p) => ({ say, why, order: typeof order === 'function' ? order(p) : order, ...more }), own = { own: true };
   const top = (m) => [A(`${m} up to its highest`, (x, z) => one(box(x, 0, z, 0.3, MAX_TOP[m], 0.3, m))), R(`${m} a thousandth above`, 'too tall', (x, z, ok) => one(box(x, 0, z, 0.3, MAX_TOP[m] + (ok ? 0 : 0.001), 0.3, m)))];
   const on = (shape, dx) => (x, z) => one({ ...box(x, 0, z, 1, 1, 1, 'stone'), shape }, box(x + dx, 1, z, 0.4, 0.3, 0.4, 'stone'));
@@ -276,7 +273,7 @@ function siege() {
   for (const p of [V, ...foes]) for (const n of nodesOf(W, p)) if (n.type !== 'pond') W.nodes.delete(n.id);
   W._rebuildNodeNav();
   const all = Object.values(DESIGNS);
-  for (let i = 0; i < 30000 && W.plots[V].parts.length < 600; i++) { const d = all[at(4)](2 + at(20001) / 1000, 2 + at(20001) / 1000).slice(0, 600 - W.plots[V].parts.length); try { W.placeParts(who, d); } catch { /* no room there */ } }
+  for (let i = 0; i < 30000 && W.plots[V].parts.length < 600; i++) { const d = all[at(4)](2 + at(20001) / 1000, 2 + at(20001) / 1000).slice(0, 600 - W.plots[V].parts.length); try { W.placeParts(who, d); } catch (e) { refusal(e); /* no room there */ } }
   const spots = { 5: (i) => [O.x - 3, O.z + 6 + 5 * i], 7: (i) => [O.x + 27, O.z + 6 + 5 * i], 11: (i) => [O.x + 6 + 5 * i, O.z + 27] };
   for (const p of foes) of(W, p).forEach((u, i) => { [u.x, u.z] = spots[p](i); u.weapon = 'crossbow'; });
   for (const u of W.units.values()) for (const k of Object.keys(u.needs)) u.needs[k] = 100;

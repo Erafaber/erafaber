@@ -1,5 +1,5 @@
 // What chain-fights.mjs gives lib/chain-fights-probe.mjs, in Node and in Chromium's workers: plain data, built in Node from the
-// real game (sim/, through blockchain/game/situations.mjs) and the programs' texts. No code of the game goes to a browser.
+// old game's recordings (blockchain/test/tape.js, through blockchain/game/situations.mjs) and the programs' texts. No code of the game goes to a browser.
 //
 //   fightsInputs() -> {texts, war, busy, situations, crowds}
 //   texts       the programs by name, each blockchain/game/<name>.era (LAND_TEXTS of lands-record.mjs)
@@ -12,6 +12,7 @@
 //   crowds      {3, 10, 12}: the setup of 24 lands of that many settlers (situations.mjs crowd), every need full
 import fs from 'node:fs';
 import { situation, setupOf, crowd, eraOrder } from '../../../blockchain/game/situations.mjs';
+import { refusal } from '../../../blockchain/test/tape.js';
 import { toD } from '../../../blockchain/game/numbers.mjs';
 import { warInput } from '../../../blockchain/test/lands-record.mjs';
 
@@ -35,7 +36,7 @@ function played(name, plots = null) {
     const list = s.orders(W, t).map((o) => {
       const owner = W.plots[o.plot].ownerId;
       let ok = true;
-      try { if (o.craft) W.craft(owner, o.craft.recipe, o.craft.times); else if (o.equip) W.equipUnit(owner, o.equip.unit, o.equip.weapon); else W.orderUnits(owner, o.units, o.order); } catch { ok = false; }
+      try { if (o.craft) W.craft(owner, o.craft.recipe, o.craft.times); else if (o.equip) W.equipUnit(owner, o.equip.unit, o.equip.weapon); else W.orderUnits(owner, o.units, o.order); } catch (e) { refusal(e); ok = false; }
       return { plot: o.plot, ok, ...(o.craft ? { craft: o.craft } : o.equip ? { equip: o.equip } : { units: o.units, order: eraOrder(o.order) }) };
     }).filter((o) => plots === null || plots.includes(o.plot));
     if (list.length && t % 10 !== 0) throw new Error(`${name}: an order at tick ${t} is not at a block's border`);

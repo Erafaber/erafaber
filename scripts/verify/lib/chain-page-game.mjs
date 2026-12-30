@@ -1,8 +1,7 @@
-// The play of chain-page-play.mjs in the game of today: a World of sim/ behind its own GameHost, ten ticks a block (chain-page.mjs, Node alone). What it sends is what the chain's messages and answers are compared with.
+// The play of chain-page-play.mjs in the old game (blockchain/test/tape.js): a World of it behind its own GameHost, ten ticks a block (chain-page.mjs, Node alone). What it sends is what the chain's messages and answers are compared with.
 //
 //   gamePlay(stock) -> {log, marks, rules, shapes, tops}   stock: the goods each land begins with, as the chain's lands do. The fields are chain-page-probe.mjs's
-import { World } from '../../../sim/world.js';
-import { GameHost } from '../../../sim/host.js';
+import { GameHost, World } from '../../../blockchain/test/tape.js';
 import { NAMES, PLAYERS, Shapes, Shown, pagePlay, strangers } from './chain-page-play.mjs';
 
 const copy = (v) => (v === undefined ? null : JSON.parse(JSON.stringify(v))), NO_LIMITS = { floodPerSecond: 1e9, joinsPerMinutePerKey: 1e9, maxMsgPerSecond: 1e9, toolBurst: 1e9 };

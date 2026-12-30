@@ -1,5 +1,5 @@
 // node blockchain/game/record.mjs [name ...] [--check] [--out DIR]
-// Records the game's own behaviour on the situations of situations.mjs (the real game, sim/, headless): the reference
+// Records the game's own behaviour on the situations of situations.mjs (the old game, as blockchain/test/tape.js plays it back): the reference
 // the replays of blockchain/test/game.test.js and game-work.test.js compare with. Each recording holds the orders given
 // (as the Era entries take them), the units at every snapshot ([id, x, z, hp, state, order, the unit that hit it
 // last], in the scale of README.md; the second part's also the health and needs as the game's doubles, what the unit

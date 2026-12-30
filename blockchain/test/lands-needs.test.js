@@ -3,9 +3,7 @@
 // lands.js; and the first tick at which a need is looked at again beside a land that looks at every tick. Each count sees a fault put in the text on purpose.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NEEDS } from '../../sim/rules.js';
-import { CRATER_PLOT } from '../../sim/config.js';
-import { TICK_DT } from '../../sim/world.js';
+import { CRATER_PLOT, NEEDS, TICK_DT } from '../game/rules.js';
 import { Lands, WORLD, later } from '../game/lands.js';
 import { LANDS, NUM } from '../game/situations.mjs';
 import { fromD, toD } from '../game/numbers.mjs';
@@ -14,7 +12,7 @@ import { settled } from './lands-programs.js';
 import { TEXTS, besieged, dice, place, tell, withFault } from './lands-war.js';
 
 const J = JSON.stringify, KINDS = ['hunger', 'thirst', 'energy'], LAST = 20000;
-/** The game's own steps (sim/needs.js _tickNeeds, _tickCare), a tick each. */
+/** The game's own steps in its doubles, a tick each. */
 const falls = [1, NEEDS.WORK_MULT].flatMap((mult) => KINDS.map((k) => ({ c: NEEDS[k].decayPerS * mult * TICK_DT, up: false, step: (v) => Math.max(0, v - NEEDS[k].decayPerS * mult * TICK_DT) })));
 const rises = [NEEDS.energy.groundRecoverPerS, NEEDS.energy.bedRecoverPerS].map((r) => ({ c: r * TICK_DT, up: true, step: (v) => v + r * TICK_DT }));
 /** Texts of land.era and of world.era with a view that answers a list of jumps: [x, c, n, up, c2, n2, up2]. */

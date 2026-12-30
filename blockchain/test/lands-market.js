@@ -1,8 +1,9 @@
-// The market beside the game (blockchain/CONTRACT.md row 11b), shared by the lands-market*.test.js: the offers, gifts, accepts, cancels, raids and blueprints of a World of the real game (sim/) and
+// The market beside the game (blockchain/CONTRACT.md row 11b), shared by the lands-market*.test.js: the offers, gifts, accepts, cancels, raids and blueprints of a World of the old game (tape.js) and
 // of the same one as programs, orders given to both and what each land has afterwards compared. Node only: it reads the game.
-import { CONFIG } from '../../sim/config.js';
+import { CONFIG } from '../game/rules.js';
 import { Pair, bare, dice, drawnPart, gameWorld } from './lands-build.js';
 import { goodsOf, tell } from './lands-war.js';
+import { refusal } from './tape.js';
 import { toD } from '../game/numbers.mjs';
 import { canon } from '../src/canon.js';
 import { frameOf } from '../game/load.js';
@@ -19,7 +20,7 @@ const REASONS = [
 ];
 export const kindOf = (text) => (REASONS.find(([, r]) => r.test(text)) || ['?' + text])[0];
 /** Both ends of a trade in plain words, or what the game's error says; faults of a test itself pass. */
-function asked(f) { try { return { ok: f() }; } catch (e) { if (e instanceof TypeError || e instanceof ReferenceError || e instanceof RangeError) throw e; return { refused: kindOf(e.message), text: e.message }; } }
+function asked(f) { try { return { ok: f() }; } catch (e) { if (e instanceof TypeError || e instanceof ReferenceError || e instanceof RangeError) throw e; const text = refusal(e); return { refused: kindOf(text), text }; } }
 
 export class Trading extends Pair {
   /** n lands, each with a stock of its own drawn by `seed`. */

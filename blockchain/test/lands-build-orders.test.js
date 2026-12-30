@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import { runJobs } from './job-pool.mjs';
 import { BUILD_TEXTS, DESIGNS, Pair, blows, crowded, crowds, dice, drawnPart, falling, gameWorld, overlapped, settling, struck, tall, village } from './lands-build.js';
 import { besieged, goodsOf, sent, tell, withFault } from './lands-war.js';
+import { refusal } from './tape.js';
 import { frameOf } from '../game/load.js';
-import { STATIONS, NODES, START, UNITS, PART } from '../../sim/rules.js';
+import { STATIONS, NODES, START, UNITS, PART } from '../game/rules.js';
 
 const J = JSON.stringify, slab = (x, y, z, sx, sy, sz, material = 'stone', more = {}) => ({ shape: 'box', material, x, y, z, sx, sy, sz, ...more });
 const RICH = Object.fromEntries(['wood', 'plank', 'stone', 'brick', 'glass', 'fiber', 'clay', 'iron', 'gold', 'crystal', 'food', 'rope'].map((k) => [k, 5000]));
@@ -155,7 +156,7 @@ test('the most of each kind, the last water, and the texts of what is refused', 
 
 test('the dearest orders: 25 parts on a land of 575, what falls, stations and units, all within what one block has beside a turn', (t) => {
   // the densest rubble a land can hold, part upon part by chance: five more at once are always taken
-  for (const seed of [5, 6, 7, 8]) { const c = crowded(seed, PART.MAX_PER_PLOT - 25), C = new Pair(c.w), five = [], own = c.w.world.plots[c.P].ownerId; for (let i = 0; i < 60000 && five.length < 5; i++) { const q = drawnPart(c.at); try { c.w.world.placeParts(own, [q], { dryRun: true }); five.push(q); } catch { /* not there */ } } awake(C.g, [c.P]); C.g.block(); const five5 = C.g.build(c.P, { type: 'place', parts: five }); assert.equal(five5.ending, 0, five5.text); }
+  for (const seed of [5, 6, 7, 8]) { const c = crowded(seed, PART.MAX_PER_PLOT - 25), C = new Pair(c.w), five = [], own = c.w.world.plots[c.P].ownerId; for (let i = 0; i < 60000 && five.length < 5; i++) { const q = drawnPart(c.at); try { c.w.world.placeParts(own, [q], { dryRun: true }); five.push(q); } catch (e) { refusal(e); /* not there */ } } awake(C.g, [c.P]); C.g.block(); const five5 = C.g.build(c.P, { type: 'place', parts: five }); assert.equal(five5.ending, 0, five5.text); }
   const { w, P: p, at: roll, more: parts } = village(1, PART.MAX_PER_PLOT - 25), P = new Pair(w), g = P.g, most = {}, n0 = w.world.plots[p].parts.length; assert.ok(n0 >= 570 && parts.length === 25, n0 + ' ' + parts.length);
   awake(g, [p]); g.block(); const r = P.give(p, { type: 'place', parts }); assert.ok(!r.here.refused, J(r.here)); assert.equal(r.here.placed, 25); most.place = r.run.fuel; assert.ok(r.run.fuel < 251000);
   const turn = g.turn(p); assert.equal(turn.ending, 0, turn.text); assert.ok(turn.result.ticks >= 1 && r.run.fuel + turn.fuel <= 500000, `${r.run.fuel} + ${turn.fuel}`); most.turn = turn.fuel;

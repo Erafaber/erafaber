@@ -1,5 +1,5 @@
 // What chain-terrain.mjs gives lib/chain-terrain-probe.mjs, in Node and in Chromium's workers: plain data, built in Node from the programs' texts, the game's numbers and, for the
-// strangers' orders, a World the game made (sim/, through blockchain/game/situations.mjs). No code of the game goes to a browser.
+// strangers' orders, a World the old game made (recorded: blockchain/test/tape.js, through blockchain/game/situations.mjs). No code of the game goes to a browser.
 //
 //   terrainInputs() -> {texts, num, foreign}
 //   texts     {build, claims, land, market, plans, terrain, wild, works, world}: the nine programs, chain.terrain's as its file is (a template)

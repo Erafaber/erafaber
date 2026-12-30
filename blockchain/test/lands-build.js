@@ -1,9 +1,7 @@
-// Building beside the game (blockchain/CONTRACT.md row 11a), shared by the lands-build*.test.js: a World of the real game (sim/) and the same one as programs, orders given to both,
-// ids mapped, and what stands on a land compared: goods, parts, stations, nodes, units, the walk grid. Node only: it reads the game.
-import { World, isSolidPart, isSolidStation } from '../../sim/world.js';
-import { closestOnBox, partBox, stationBox, toLocal } from '../../sim/world-geom.js';
-import { CONFIG, plotOrigin } from '../../sim/config.js';
-import { PART, SHAPES, MAX_TOP, STATIONS, NODES, UNITS, STORAGE } from '../../sim/rules.js';
+// Building beside the game (blockchain/CONTRACT.md row 11a), shared by the lands-build*.test.js: a World of the old game (tape.js) and the same one as programs, orders given to both,
+// ids mapped, and what stands on a land compared: goods, parts, stations, nodes, units, the walk grid. Node only: it reads the recordings.
+import { World, refusal } from './tape.js';
+import { CONFIG, MAX_TOP, NODES, ORIGINS, PART, SHAPES, STATIONS, STORAGE, UNITS } from '../game/rules.js';
 import { setupOf, eraOrder } from '../game/situations.mjs';
 import { Lands, tickOf } from '../game/lands.js';
 import { frameOf, doubleOf } from '../game/load.js';
@@ -13,11 +11,12 @@ import { TEXTS, dice, goodsOf, tell } from './lands-war.js';
 export const BUILD_TEXTS = TEXTS;
 /** The width of a tie, in units: cosines and sines are kept to 1e-8, and a cell's centre is at most 17 units from the centre of what covers it. */
 export const TIE = 3e-7;
-const fx = (v) => Math.round(v * 1e4);
+const fx = (v) => Math.round(v * 1e4), plotOrigin = (p) => ORIGINS[p];
 
 /** The game's World with `n` lands held, their owners at play, as it begins; stock: what each holds. plots: which. */
-export function gameWorld(seed, n, { stock = null } = {}) {
-  const world = new World({ seed }), owners = Array(CONFIG.GRID ** 2).fill('');
+/** scene: a name of its own for what is played in it, under which it is recorded (tape.js): for the many Worlds of one seed whose calls fill megabytes. */
+export function gameWorld(seed, n, { scene, stock = null } = {}) {
+  const world = new World({ seed, scene }), owners = Array(CONFIG.GRID ** 2).fill('');
   const plots = Array.from({ length: n }, (_, i) => { const p = world.join('Land ' + i, 'key-of-land-' + i); world.setOnline(p.id, true); if (stock) p.stock = { ...stock }; owners[p.plotId] = 'land' + p.plotId; return p.plotId; });
   return { world, owners, plots };
 }
@@ -55,7 +54,7 @@ export class Pair {
       else if (o.type === 'recruit') game = W.recruit(who, o.kind, o.x === undefined ? {} : { x: o.x, z: o.z });
       else if (o.type === 'dismiss') game = W.dismissUnit(who, o.id);
       else if (o.type === 'pile') game = W.setLandInfo(who, { stockpile: { x: o.x, z: o.z } }).stockpile;
-    } catch (e) { if (e instanceof TypeError || e instanceof ReferenceError) throw e; game = { refused: e.message }; }
+    } catch (e) { if (e instanceof TypeError || e instanceof ReferenceError) throw e; game = { refused: refusal(e) }; }
     if (o.type === 'remove' && !game.refused) { const now = new Set(plot.parts.map((x) => x.id)); gone = [...before].filter((x) => !now.has(x)).map((x) => this.id(x)); }
     const run = this.g.build(p, order), here = run.ending === 0 ? run.result : { refused: run.text };
     if (!here.refused && !game.refused) {
@@ -84,13 +83,12 @@ const now = g.own(p, 'turn').t;
     eq('room', g.own(p, 'stock').room, STORAGE.BASE + STORAGE.PER_CRATE * plot.stations.filter((s) => s.type === 'crate').length);
     if (units) bad.push(...this.apart(p).map((x) => JSON.stringify(x)));
     if (grid) {
-      const wrong = []; const C = CONFIG.NAV_CELL, from = CONFIG.WILD / C, n = CONFIG.PLOT_SIZE / C;
+      const wrong = []; const C = CONFIG.NAV_CELL, from = CONFIG.WILD / C, n = CONFIG.PLOT_SIZE / C, G = W.ask('grid', p), tied = new Map(G.ties.map(([x, z, d]) => [`${x} ${z}`, d])); // (tied: how near a cell is to the edge of what covers it, where that is a hair)
       for (let cz = 0; cz < n; cz++) {
         const row = g.own(p, 'grid/' + (cz + from)) || [0, 0, 0, 0];
         for (let cx = 0; cx < n; cx++) {
-          const v = Math.floor(row[Math.floor((cx + from) / 24)] / 4 ** ((cx + from) % 24)) % 4, x = O.x + (cx + 0.5) * C, z = O.z + (cz + 0.5) * C;
-          const want = W.nav.isBlocked(x, z, p) ? 1 : W.nav.isBlocked(x, z) ? 2 : 0;
-          if (v !== want) { const tie = tieOf(W, p, cx, cz); if (tie <= TIE) this.ties.set(`${cx} ${cz}`, tie); else wrong.push([cx, cz, v, want, tie]); }
+          const v = Math.floor(row[Math.floor((cx + from) / 24)] / 4 ** ((cx + from) % 24)) % 4, want = Number(G.rows[cz][cx]);
+          if (v !== want) { const tie = tied.get(`${cx} ${cz}`) ?? Infinity; if (tie <= TIE) this.ties.set(`${cx} ${cz}`, tie); else wrong.push([cx, cz, v, want, tie]); }
         }
       }
       if (wrong.length) bad.push(`${wrong.length} cells of the walk grid [x, z, here, in the game]: ${JSON.stringify(wrong.slice(0, 6))}`);
@@ -137,48 +135,11 @@ export function drawnPart(at, { flat = 3 } = {}) {
 }
 export { PART, STATIONS, NODES, UNITS, dice, tickOf };
 
-/**
- * How near a cell of the walk grid is to a tie: the least distance, in units, between its centre and the edge of what a solid part or station of the land covers (its box grown by a unit's girth), as
- * the game's doubles have it. The game compares doubles, the lands integers of 1/10,000: a centre that lies on the edge falls to one side or the other.
- */
-export function tieOf(world, p, cx, cz) {
-  const x = (cx + 0.5) * CONFIG.NAV_CELL, z = (cz + 0.5) * CONFIG.NAV_CELL;
-  let best = Infinity;
-  const plot = world.plots[p];
-  for (const b of [...plot.parts.filter(isSolidPart).map((q) => partBox(q)), ...plot.stations.filter((q) => isSolidStation(q)).map((q) => stationBox(q, STATIONS[q.type].size))]) {
-    const l = toLocal(x, z, b), ax = b.hx + 0.3, az = b.hz + 0.3, dx = Math.abs(l.x) - ax, dz = Math.abs(l.z) - az;
-    // on one edge, and within the other or on it
-    if (dz <= 1e-6) best = Math.min(best, Math.abs(dx)); if (dx <= 1e-6) best = Math.min(best, Math.abs(dz));
-  }
-  return best;
-}
-
-/** How deep box b reaches into box a, in units (sim/world-geom.js boxesOverlap: they overlap when it is more than a thousandth). */
-function depth(a, b) {
-  let least = Infinity;
-  for (const deg of [a.rot, a.rot + 90, b.rot, b.rot + 90]) {
-    const t = (deg * Math.PI) / 180, x = Math.cos(t), z = -Math.sin(t), half = (q) => { const u = (q.rot * Math.PI) / 180; return q.hx * Math.abs(Math.cos(u) * x - Math.sin(u) * z) + q.hz * Math.abs(Math.sin(u) * x + Math.cos(u) * z); };
-    least = Math.min(least, half(a) + half(b) - Math.abs((a.x - b.x) * x + (a.z - b.z) * z));
-  }
-  return least;
-}
-const TOUCH = 1e-3;   // boxesOverlap's own margin
-/** How near a part is to a tie about resting on one of `others`: one that is just deep enough under it, or just near enough to its foot. */
-export const restTie = (q, others) => Math.min(Infinity, ...others.filter((s) => s !== q && Math.abs(s.y + s.sy - q.y) <= PART.SUPPORT_GAP + TIE).map((s) => Math.min(Math.abs(depth(partBox(s), partBox(q)) - TOUCH), Math.abs(Math.abs(s.y + s.sy - q.y) - PART.SUPPORT_GAP))));
-/**
- * How near an order of parts or of a station is to a tie, in units: the least that divides one of its boxes from touching a node, the stockpile or a unit just so (the game asks distance < radius of
- * doubles: 0.35 may be a hair less than 0.35), from overlapping what stands by just a thousandth, or a part from resting on what is under it.
- */
-export function orderTie(world, p, o) {
-  const plot = world.plots[p], O = plotOrigin(p), boxes = o.type === 'place' ? o.parts.filter(isSolidPart).map((q) => partBox({ rot: 0, ...q })) : o.type === 'station' ? [stationBox(o, STATIONS[o.kind].size)] : o.type === 'plant' ? [{ x: o.x, z: o.z, hx: NODES[o.kind].radius, hz: NODES[o.kind].radius, rot: 0 }] : [];
-  const round = [[plot.stockpile.x, plot.stockpile.z, 1.5], ...[...world.nodes.values()].filter((n) => n.plotId === p).map((n) => [n.x - O.x, n.z - O.z, Math.max(0.35, NODES[n.type].radius || 0, (NODES[n.type].size || 0) / 2)]), ...[...world.units.values()].map((u) => [u.x - O.x, u.z - O.z, UNITS[u.kind].radius])];
-  let best = Infinity;
-  for (const b of boxes) for (const [x, z, q] of round) best = Math.min(best, Math.abs(closestOnBox(x, z, b).dist - q));
-  const solid = [...plot.stations.map((q) => stationBox(q, STATIONS[q.type].size)), ...(o.type === 'station' ? plot.parts.filter(isSolidPart).map((q) => partBox(q)) : [])];
-  for (const b of boxes) for (const c of o.type === 'plant' ? [] : solid) best = Math.min(best, Math.abs(depth(b, c) - TOUCH));
-  if (o.type === 'place') { const all = o.parts.map((q) => ({ rot: 0, ...q })); for (const a of all) if (a.y > 0.05) best = Math.min(best, restTie(a, [...plot.parts, ...all])); }
-  return best;
-}
+// How near the game is to a tie, in units, as its doubles have it (old-game.mjs, where they are): of a cell of the walk grid with the edge of what covers it (the third of each of `ties` in the answer to 'grid'), and
+/** of a part with resting on one of `others`: one that is just deep enough under it, or just near enough to its foot; */
+export const restTie = (world, q, others) => world.ask('restTie', { ...q }, others.filter((s) => s !== q).map((s) => ({ ...s }))) ?? Infinity;
+/** of an order of parts or of a station with touching a node, the stockpile or a unit just so, with overlapping what stands by just a thousandth, or with a part's resting on what is under it. */
+export const orderTie = (world, p, o) => world.ask('orderTie', p, o) ?? Infinity;
 
 const box = (x, y, z, sx, sy, sz, material, more = {}) => ({ shape: 'box', material, x, y, z, sx, sy, sz, ...more });
 /** What the players' AIs build, at (x, z): a house of four walls, a gate and a roof, a tower of thin floors on a pillar, a wall with a wedge on it, a stair of slabs. */
@@ -210,7 +171,7 @@ export function drawnOrder(W, p, at) {
  */
 export function working(seed, { lands = 24, only = null, ticks = 1500, every = 12, texts = BUILD_TEXTS, needs = true, grid = 5, make = (input) => new Pair(input) } = {}) {
   const stock = Object.fromEntries(['wood', 'plank', 'stone', 'brick', 'glass', 'fiber', 'clay', 'iron', 'gold', 'crystal', 'rope'].map((k) => [k, 60])), w = gameWorld(seed, lands, { stock: { ...stock, wood: 90, plank: 90, stone: 90, food: 25 } }), W = w.world;
-  const paths = W._processPaths; W._processPaths = function () { do paths.call(this); while (this._pathQueue.length); };
+  W.lift();
   const first = dice(seed * 7 + 1); for (const u of W.units.values()) { u._wanderT = 0; if (needs) for (const k of Object.keys(u.needs)) u.needs[k] = 22 + first(700) / 10; }
   const plots = only ? w.plots.filter((_, i) => only.includes(i)) : w.plots, input = { ...w, owners: w.owners.map((o, p) => (plots.includes(p) ? o : '')), texts };
   const P = make(input), out = { parted: [], bad: [], ordersTied: [], count: {}, compared: 0, states: new Set(), cares: new Set(), wanderers: 0, falling: 0, fell: 0, most: 0, grown: 0 }, dies = new Map(plots.map((p) => [p, dice(seed * 1000 + p)])), left = new Set(plots);
@@ -233,7 +194,7 @@ export function working(seed, { lands = 24, only = null, ticks = 1500, every = 1
       const at = dies.get(p);
       for (const u of ours) if (u.order.type === 'idle' && u.kind === 'settler' && at(4) === 0) {
         const all = [...W.nodes.values()].filter((n) => n.plotId === p && NODES[n.type].gives && n.amount > 0); if (!all.length) continue; const n = pick(at, all);
-        let ok = true; try { W.orderUnits(P.owner(p), [u.id], { type: 'gather', nodeId: n.id }); } catch { ok = false; }
+        let ok = true; try { W.orderUnits(P.owner(p), [u.id], { type: 'gather', nodeId: n.id }); } catch (e) { refusal(e); ok = false; }
         const r = P.g.order(p, [P.id(u.id)], eraOrder({ type: 'gather', nodeId: P.id(n.id) })); if (ok !== (r.ending === 0)) out.bad.push([t, p, 'gather', r.text]);
       }
       if (at(every) === 0) {
@@ -255,8 +216,8 @@ export function working(seed, { lands = 24, only = null, ticks = 1500, every = 1
  * -> {bad, count, trips, blocked: raiders that found a wall across their way, crossed: orders decided otherwise for a raider seen elsewhere, whose lands leave the comparison, goods}
  */
 export function raided(seed, { lands = 12, ticks = 900, every = 15, texts = BUILD_TEXTS } = {}) {
-  const w = gameWorld(seed, lands, { stock: Object.fromEntries(['wood', 'plank', 'stone', 'brick', 'fiber', 'clay', 'iron', 'rope', 'food'].map((k) => [k, 5000])) }), W = w.world, at = dice(seed * 31), paths = W._processPaths;
-  W._processPaths = function () { do paths.call(this); while (this._pathQueue.length); };
+  const w = gameWorld(seed, lands, { stock: Object.fromEntries(['wood', 'plank', 'stone', 'brick', 'fiber', 'clay', 'iron', 'rope', 'food'].map((k) => [k, 5000])) }), W = w.world, at = dice(seed * 31);
+  W.lift();
   const far = (a, b) => Math.hypot(a % CONFIG.GRID - b % CONFIG.GRID, Math.floor(a / CONFIG.GRID) - Math.floor(b / CONFIG.GRID)), pairs = [], free = [...w.plots];
   while (free.length > 1) { const p = free.shift(), q = free.reduce((a, b) => (far(p, b) < far(p, a) ? b : a)); free.splice(free.indexOf(q), 1); pairs.push([p, q]); }
   // a full stockpile takes nothing: whoever raids begins with none, and brings its spoil home again and again
@@ -288,20 +249,20 @@ export function raided(seed, { lands = 12, ticks = 900, every = 15, texts = BUIL
 const PLENTY = Object.fromEntries(['wood', 'plank', 'stone', 'brick', 'glass', 'fiber', 'clay', 'iron', 'gold', 'crystal', 'food', 'rope'].map((k) => [k, 30000]));
 /** One land with up to `n` parts drawn by chance, as the game took them, and no node but its water. -> {w, P, at: the dice} */
 export function crowded(seed, n, { flat = 3, tries = 20000 } = {}) {
-  const at = dice(seed), w = gameWorld(3, 1, { stock: PLENTY }), P = w.plots[0], W = w.world, who = W.plots[P].ownerId;
+  const at = dice(seed), w = gameWorld(3, 1, { scene: `crowd ${seed} ${n}`, stock: PLENTY }), P = w.plots[0], W = w.world, who = W.plots[P].ownerId;
   for (const nd of [...W.nodes.values()]) if (nd.plotId === P && nd.type !== 'pond') W.nodes.delete(nd.id);
   W._rebuildNodeNav();
-  for (let i = 0; i < tries && W.plots[P].parts.length < n; i++) { try { W.placeParts(who, [drawnPart(at, { flat })]); } catch { /* the game refuses this one */ } }
+  for (let i = 0; i < tries && W.plots[P].parts.length < n; i++) { try { W.placeParts(who, [drawnPart(at, { flat })]); } catch (e) { refusal(e); /* the game refuses this one */ } }
   return { w, P, at };
 }
 
 /** One land built up as players build, to `n` parts at the most: houses, towers, walls and stairs, one through the other. -> {w, P, at, more: parts of the same kinds the game takes in one order} */
 export function village(seed, n, more = 25) {
-  const at = dice(seed), w = gameWorld(3, 1, { stock: PLENTY }), P = w.plots[0], W = w.world, who = W.plots[P].ownerId, one = () => pick(at, Object.values(DESIGNS))(2 + at(20001) / 1000, 2 + at(20001) / 1000), parts = [];
+  const at = dice(seed), w = gameWorld(3, 1, { scene: `village ${seed} ${n}`, stock: PLENTY }), P = w.plots[0], W = w.world, who = W.plots[P].ownerId, one = () => pick(at, Object.values(DESIGNS))(2 + at(20001) / 1000, 2 + at(20001) / 1000), parts = [];
   for (const nd of [...W.nodes.values()]) if (nd.plotId === P && nd.type !== 'pond') W.nodes.delete(nd.id);
   W._rebuildNodeNav();
-  for (let i = 0; i < 30000 && W.plots[P].parts.length < n; i++) { const d = one(); if (W.plots[P].parts.length + d.length > n) continue; try { W.placeParts(who, d); } catch { /* no room there */ } }
-  for (let i = 0; i < 9000 && parts.length < more; i++) { const d = one().slice(0, more - parts.length); try { W.placeParts(who, [...parts, ...d], { dryRun: true }); parts.push(...d); } catch { /* no room there */ } }
+  for (let i = 0; i < 30000 && W.plots[P].parts.length < n; i++) { const d = one(); if (W.plots[P].parts.length + d.length > n) continue; try { W.placeParts(who, d); } catch (e) { refusal(e); /* no room there */ } }
+  for (let i = 0; i < 9000 && parts.length < more; i++) { const d = one().slice(0, more - parts.length); try { W.placeParts(who, [...parts, ...d], { dryRun: true }); parts.push(...d); } catch (e) { refusal(e); /* no room there */ } }
   return { w, P, at, more: parts };
 }
 
@@ -359,7 +320,7 @@ export function crowds(seed, { n = 400, parts = 300, kinds = 'parts', texts = BU
     // what the rest of a fall gives back comes with it
     if (r.gone && turns) { const d = P.differs(p, { grid: false }).filter((x) => x.startsWith('goods')); if (d.length) say(d); }
     // a part that fell in one and not in the other, for it lay a thousandth deep on what held it
-    if (r.gone) { const mine = new Set(P.g.own(p, 'parts').filter((a) => a[7] > 0).map((a) => a[0])), odd = [...stood].filter((q) => !mine.has(P.id(q.id)) !== r.gone.includes(P.id(q.id))); if (odd.length && odd.some((q) => restTie(q, stood) <= TIE)) { out.tied++; out.bad.splice(was); break; } }
+    if (r.gone) { const mine = new Set(P.g.own(p, 'parts').filter((a) => a[7] > 0).map((a) => a[0])), odd = [...stood].filter((q) => !mine.has(P.id(q.id)) !== r.gone.includes(P.id(q.id))); if (odd.length && odd.some((q) => restTie(W, q, stood) <= TIE)) { out.tied++; out.bad.splice(was); break; } }
     if (kinds === 'all' && at(3) === 0) P.tick(1);
     if (i % 10 === 0 || i === n - 1) { const d = P.differs(p, { units: kinds === 'all' }); if (d.length) say(d.slice(0, 3)); }
   }
@@ -401,7 +362,7 @@ export function toppled(name, how, { texts = BUILD_TEXTS } = {}) {
 /** `n` parts of a crowded land destroyed by a blow one after the other, by chance, beside the game; each fall waited for with the owner's turns, or by messages alone. */
 export function blows(seed, { n = 120, parts = 300, alone = false, texts = BUILD_TEXTS } = {}) {
   const { w, P: p, at } = crowded(seed, parts), W = w.world, who = W.plots[p].ownerId, plot = W.plots[p], out = { bad: [], blows: 0, fell: 0, blocks: 0, most: 0, ties: 0 };
-  for (let i = 0; i < 40 && plot.parts.length < 540; i++) try { W.placeParts(who, pick(at, Object.values(DESIGNS))(2 + at(20001) / 1000, 2 + at(20001) / 1000)); } catch { /* no room for this one */ }
+  for (let i = 0; i < 40 && plot.parts.length < 540; i++) try { W.placeParts(who, pick(at, Object.values(DESIGNS))(2 + at(20001) / 1000, 2 + at(20001) / 1000)); } catch (e) { refusal(e); /* no room for this one */ }
   const P = new Pair({ ...w, texts }), g = P.g, from = 'chain.land.' + 'ab'.repeat(32); g.state.apply([['chain.claims/of/' + 'ab'.repeat(32), '0']]); let num = 0;
   for (let i = 0; i < n && plot.parts.length && !out.bad.length; i++) {
     g.block(); g.put(p, 'pace', { ...g.own(p, 'pace'), awake: g.height });
@@ -420,8 +381,8 @@ export function blows(seed, { n = 120, parts = 300, alone = false, texts = BUILD
  * owner is at play, 'foe' only the shooters' owner asks for the turns, 'gone' nobody does. -> {bad: what differs once all have done and all is settled, fell, left}
  */
 export function shot(seed, kind, how, { texts = BUILD_TEXTS, ticks = 900 } = {}) {
-  const w = gameWorld(seed, 6, { stock: PLENTY }), W = w.world, [P, Q] = w.plots.flatMap((p) => w.plots.filter((q) => q === p + 1 && p % CONFIG.GRID < CONFIG.GRID - 1).map((q) => [p, q]))[0], who = W.plots[P].ownerId, paths = W._processPaths;
-  W._processPaths = function () { do paths.call(this); while (this._pathQueue.length); };
+  const w = gameWorld(seed, 6, { stock: PLENTY }), W = w.world, [P, Q] = w.plots.flatMap((p) => w.plots.filter((q) => q === p + 1 && p % CONFIG.GRID < CONFIG.GRID - 1).map((q) => [p, q]))[0], who = W.plots[P].ownerId;
+  W.lift();
   for (const n of [...W.nodes.values()]) if ((n.plotId === P || n.plotId === Q) && n.type !== 'pond') W.nodes.delete(n.id); W._rebuildNodeNav();
   // a ballista never moves, and its bolt goes as far as the strip between two lands is wide: a pillar at the very edge, floors on it, one on the other
   const pillar = (x, z) => [box(23.5, 0, z, 1, 2, 1, 'stone'), box(22.5, 2, z, 3, 0.2, 2, 'plank'), box(21.5, 2.2, z, 1, 1, 1, 'plank'), box(20.6, 2.1, z, 1.5, 0.2, 2, 'plank')], far = kind === 'ballista';

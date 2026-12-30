@@ -124,7 +124,9 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
       `measure-regions.mjs`, `measure-lands.mjs`, `blockchain/test/keepers-measure.mjs`, `blockchain/test/shared-measure.mjs`, `blockchain/relay/measure.mjs`) are tests too: one engine, with the script's own short form (`--quick`, `--fuel`, `--no-live`, `--cases A`, `--lands 4 --away 10`), on the changed cases while
       tuning, and the full run once after the last change, by the builder (who first reads its own diff
       against the brief, since a later edit repeats the run and the recorded heads), and by the fixer only if
-      it changes what they measure. Two measurements never run at the same time.
+      it changes what they measure. Two measurements never run at the same time. A script that runs every test
+      file or scenario (a recording, a count) counts as one: it takes the programs as an argument, and after its
+      one full pass only those that failed or that an edit reaches run again.
       What is fuel, endings or digests goes on threads (`blockchain/test/job-pool.mjs`); what is timed never does.
     - New or changed test files run first, several in one call, under `timeout 180` and `--test-timeout=120000`,
       so a hang costs 3 minutes and is found in its log, not waited out.

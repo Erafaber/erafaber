@@ -1,32 +1,11 @@
-// Every refusal of the game and of the programs, read out of their sources (blockchain/CONTRACT.md, "Row 12c3"): what a `throw` or a `fail` says as a pattern, so that a refusal which nobody thought of is found.
+// Every refusal of the old game, as it was recorded (tape.js), and of the programs, read out of their sources (blockchain/CONTRACT.md, "Row 12c3"): what a `throw` or a `fail` says as a pattern, so that a refusal which nobody thought of is found.
 import fs from 'node:fs';
+import { given } from './tape.js';
 
-/** The text of an expression of literals from `at` (just after its opening bracket) to where the bracket closes, with \u0001 for whatever is worked out: 'Unit "\u0001" is not one of your units'. */
-function textAt(src, at, era) {
-  let out = '', depth = 0, any = false, i = at; const hole = () => { if (!out.endsWith('\u0001')) out += '\u0001'; };
-  const literal = (q) => {
-    any = true; i++;
-    while (src[i] !== q) {
-      if (src[i] === '\\') { out += src[i + 1] === 'n' ? '\n' : src[i + 1]; i += 2; continue; }
-      if (q === '`' && src[i] === '$' && src[i + 1] === '{') { hole(); let d = 1; i += 2; while (d > 0) { const c = src[i]; if (c === '{') d++; else if (c === '}') d--; else if (c === '\'' || c === '`' || c === '"') { const kept = out; literal(c); out = kept; continue; } i++; } continue; }
-      out += src[i++];
-    }
-    i++;
-  };
-  for (; i < src.length;) {
-    const c = src[i]; if (depth === 0 && (c === ')' || (c === ',' && !era))) break;
-    if (depth === 0 && (c === '`' || c === '"' || c === '\'')) { literal(c); continue; }
-    if (c === '(' || c === '[' || c === '{') depth++; if (c === ')' || c === ']' || c === '}') depth--;
-    if (c === '`' || c === '"' || c === '\'') { const kept = out; literal(c); out = kept; hole(); continue; }
-    if (!/[\s+]/.test(c)) hole(); i++;
-  }
-  return any ? out : null;
-}
 const patternOf = (text) => new RegExp('^' + text.split('\u0001').map((s) => s.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')).join('.*') + '$', 's');
-function from(file, src, calls, era) { const out = []; for (const m of src.matchAll(calls)) { const text = textAt(src, m.index + m[0].length, era); if (text !== null) out.push({ file, line: src.slice(0, m.index).split('\n').length, re: patternOf(text), text: text.replaceAll('\u0001', '...') }); } return out; }
 const read = (path) => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
-/** What the game throws at a player: [{file, line, re, text}]. */
-export const GAME_THROWS = ['world', 'market', 'units', 'tools', 'commands', 'rules'].flatMap((f) => from(f + '.js', read(`../../sim/${f}.js`), /(?<![\w.])(?:fail|new Error)\(/g, false));
+/** What the game throws at a player: [{file, line, re, text}], out of its sources (old-game.mjs GIVEN.throws). */
+export const GAME_THROWS = given('throws').map(({ file, line, text }) => ({ file, line, re: patternOf(text), text: text.replaceAll('\u0001', '...') }));
 
 /** The same of a program: literals, and the calls join([...], ""), cat(a, b) and at(i, text) that put them together; the arguments from `at` on, a list of texts. */
 function eraArgs(src, at) {

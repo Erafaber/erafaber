@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { inputSchema, TOOL_SCHEMAS } from '../../server/tool-schemas.js';
+import { TOOLS as OLD } from '../game/rules.js';
+import { asked } from './tape.js';
 import { DIFFERENCES, SAID } from '../game/differences.js';
 import { INSTRUCTIONS, TOOLS } from '../game/tools.js';
 import { worldGenesis } from '../game/world-genesis.js';
@@ -52,8 +53,8 @@ test('half of what each piece cost comes back (line: refund)', () => {
   assert.ok(r.ok, r.error); const x = ask({ args: { ids: r.result.ids }, tool: 'remove_parts' }).result; assert.equal(x.removed, 130); assert.deepEqual([r.result.cost, x.refund], [{ stone: 2, wood: 128 }, { wood: 63 }], 'the game gives 64 of wood and 1 of stone');
 });
 test('the 23 tools by name, and their arguments by the schemas of the server', async () => {
-  assert.deepEqual(TOOLS.map((x) => x.name), Object.keys(TOOL_SCHEMAS)); assert.equal(TOOLS.length, 23); for (const x of TOOLS) assert.ok(x.description.length > 20); assert.ok(/next block/.test(INSTRUCTIONS) && /untrusted_text/.test(INSTRUCTIONS));
-  const T = seated(5, 2), rnd = dice(9), well = new Map(); for (let i = 0; i < 700; i++) { const [a] = T.seats, what = drawnCall(rnd, a.seat, ['Player 1']); if (!('tool' in what)) continue; const fits = inputSchema(what.tool).safeParse(what.args).success, id = T.call(a, what); T.settle(); const x = a.had.get(id); if (fits) { const n = well.get(what.tool) || [0, 0]; n[x.ok ? 0 : 1]++; well.set(what.tool, n); } else assert.ok(!x.ok, `the server would not let this by, and the chain takes it: ${JSON.stringify(what)}`); }
+  assert.deepEqual(TOOLS.map((x) => x.name), OLD.map((x) => x.name)); assert.equal(TOOLS.length, 23); for (const x of TOOLS) assert.ok(x.description.length > 20); assert.ok(/next block/.test(INSTRUCTIONS) && /untrusted_text/.test(INSTRUCTIONS));
+  const T = seated(5, 2), rnd = dice(9), well = new Map(); for (let i = 0; i < 700; i++) { const [a] = T.seats, what = drawnCall(rnd, a.seat, ['Player 1']); if (!('tool' in what)) continue; const fits = asked('fits', what.tool, what.args), id = T.call(a, what); T.settle(); const x = a.had.get(id); if (fits) { const n = well.get(what.tool) || [0, 0]; n[x.ok ? 0 : 1]++; well.set(what.tool, n); } else assert.ok(!x.ok, `the server would not let this by, and the chain takes it: ${JSON.stringify(what)}`); }
   assert.deepEqual([...well.keys()].sort(), TOOLS.map((x) => x.name).sort());
 });
 test('the modules are pure: nothing of the game, no clock, no chance, no page', () => {

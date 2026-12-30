@@ -1,11 +1,10 @@
 // The checks of chain-absent.mjs on what lib/chain-absent-probe.mjs gives, in Node and in Chromium's workers.
 //   absentChecks(r, E, x, node, inputs, game)   r: the Report; E: the engine's name; x: the probe's answer; node: Node's answer to compare with (null in Node); inputs:
 //                                               lib/chain-absent-input.mjs absentInputs(); game: gameSays(...) of Node's answer
-//   gameSays(x)                                 what the real game (sim/) does with the same absences, and with a settler at a tree beside a land that is freed: Node only
-import { CONFIG } from '../../../sim/config.js';
-import { START, STORAGE } from '../../../sim/rules.js';
-import { RECLAIM } from '../../../sim/world.js';
+//   gameSays(x)                                 what the old game (blockchain/test/tape.js) does with the same absences, and with a settler at a tree beside a land that is freed: Node only
+import { AWAY, CONFIG, START, STORAGE } from '../../../blockchain/game/rules.js';
 import { gameWorld } from '../../../blockchain/test/lands-build.js';
+import { refusal } from '../../../blockchain/test/tape.js';
 import { PARTS, PEOPLE, TIMES, TURN } from './chain-absent-probe.mjs';
 import { stable } from './check.mjs';
 
@@ -21,7 +20,7 @@ const due = (last, limit, every) => { let h = last + limit + 1; while (h % every
 /** The real game with the absences of the part `world`: {freed: who -> the block, stays: is the one that came back in time still there?, dig}. x: Node's answer. */
 export function gameSays(x) {
   const o = x.world, { world: W } = gameWorld(8, PEOPLE.held), id = Object.fromEntries(Object.entries(o.plots).map(([k, p]) => [k, W.plots[p].ownerId])), freed = {}, from = o.start.height;
-  for (let k = 0; k < 40 && W.plots[o.plots.BUILT].parts.length === 0; k++) try { W.placeParts(id.BUILT, [{ shape: 'box', material: 'wood', x: 2 + (k % 20), y: 0, z: 2 + 3 * Math.floor(k / 20), sx: 1, sy: 0.3, sz: 1, rot: 0 }]); } catch { /* a node stands there */ }
+  for (let k = 0; k < 40 && W.plots[o.plots.BUILT].parts.length === 0; k++) try { W.placeParts(id.BUILT, [{ shape: 'box', material: 'wood', x: 2 + (k % 20), y: 0, z: 2 + 3 * Math.floor(k / 20), sx: 1, sy: 0.3, sz: 1, rot: 0 }]); } catch (e) { refusal(e); /* a node stands there */ }
   const seen = (k) => { W.setOnline(id[k], true); W.setOnline(id[k], false); }, last = { EMPTY: o.fates.EMPTY.last, BUILT: o.fates.BUILT.last };
   for (let h = from + 1; h <= o.head.height; h++) {
     W.tick(CONFIG.TICK_HZ);
@@ -111,7 +110,7 @@ export function absentChecks(r, E, x, node, inputs, game) {
 
   part('times', (o) => {
     const T = `${E}: the game's own times`, A = o.numbers;
-    r.equal(`${T}: 30 minutes, 7 days and a look a minute, as sim/ has them, in blocks of ${TURN} ticks`, [A.empty, A.built, A.every], [RECLAIM.EMPTY_MS / 1000, RECLAIM.BUILT_MS / 1000, RECLAIM.EVERY_TICKS / TURN]);
+    r.equal(`${T}: 30 minutes, 7 days and a look a minute, as the old game has them, in blocks of ${TURN} ticks`, [A.empty, A.built, A.every], [AWAY.EMPTY_S, AWAY.BUILT_S, AWAY.EVERY_S * CONFIG.TICK_HZ / TURN]);
     r.equal(`${T}: two empty lands and two built ones, their last turns a block apart: each at the first look after more than its time, the later of each a minute after the other`, o.seen, [[0, A.empty], [1, A.empty], [2, A.built], [3, A.built]].map(([which, limit]) => { const last = o.start - 1 + (which % 2), height = due(last, limit, A.every); return { which, height, last, away: height - last }; }));
     r.equal(`${T}: only the empty ones were gone after half an hour, and cleared a minute later`, [o.half, o.cleared], [2, 0]);
     r.atMost(`${T}: fuel of the dearest run`, Math.max(...o.quiet, ...o.looks), SHARE);

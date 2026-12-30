@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { plotOrigin } from '../../sim/config.js';
+import { ORIGINS } from '../game/rules.js';
 import { situation, setupOf, ownerName, LANDS } from '../game/situations.mjs';
 import { GameWorld } from '../game/load.js';
 import { RULES } from '../src/limits.js';
@@ -124,7 +124,7 @@ test('no new order makes a run end out of fuel or stops the world: far and unrea
   // on one chain on the rule's floor at 10 ticks a block (ticks go on across runs); a region at 10 ticks a block on ten
   // times the default share
   const s = situation('gate'), floor = floorOf(s, 1), rule = floorOf(s, 10, true);
-  const o = plotOrigin(8), enclosed = { x: Math.round((o.x + 12) * NUM.scale.pos), z: Math.round((o.z + 9) * NUM.scale.pos) };
+  const o = ORIGINS[8], enclosed = { x: Math.round((o.x + 12) * NUM.scale.pos), z: Math.round((o.z + 9) * NUM.scale.pos) };
   stress(s, 1, floor, 60, enclosed);
   const onFloor = stress(situation('gate'), 10, 10 * RULES.share, 12, enclosed, rule);
   assert.ok(onFloor.split > 0, `on the rule's floor (${rule}) ticks go on across runs`);

@@ -1,27 +1,20 @@
-// The numbers of the game that the programs need, as integers of the scale of blockchain/game/README.md, generated
-// from the game itself: sim/rules.js and sim/config.js (imported), and the few constants of sim/units.js,
-// sim/needs.js, sim/nav.js and sim/world.js that those modules keep to themselves (read from their source text, each
-// by a pattern that must match exactly; a change of the game that moves one fails here, never silently). A tool and a
-// test may import this file; nothing in blockchain/src does. The Era programs never hold a number of the game: setup
-// writes this record into the state (game/num) and they read it there.
+// The numbers of the game that the programs need, as integers of the scale of blockchain/game/README.md, made of rules.js,
+// the one home of the game's numbers and texts, and of what the chain itself adds here (ERA, REGION, FUEL, BUILD, TRADE,
+// CLAIM, AWAY, CHAIN_WORDS). A tool and a test may import this file; nothing in blockchain/src does. The Era programs never
+// hold a number of the game: setup writes this record into the state (game/num) and they read it there. (The words "from
+// sim/" in the texts it writes are of the time when it read the old game: they are bytes of files that hashes stand on.)
 //
 //   node blockchain/game/numbers.mjs            writes blockchain/game/numbers.json, lands-numbers.js (landNumbers) and game-rules.js (gameRules)
-//   node blockchain/game/numbers.mjs --check    fails unless the three are what the game gives now
+//   node blockchain/game/numbers.mjs --check    fails unless the three are what rules.js gives
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CONFIG, WORLD_SIZE, CRATER_PLOT } from '../../sim/config.js';
-import { UNITS, WEAPONS, RAID, STATIONS, PART, NEEDS, NEED_KINDS, NODES, HARVEST, MATERIALS, RECIPES, STORAGE, TRUCE, SHAPES, STRENGTH, MAX_TOP, START, WILD } from '../../sim/rules.js';
-import * as SIM_RULES from '../../sim/rules.js';
-import { RECLAIM, STOCKPILE_MOVE, TICK_DT, World, landColor } from '../../sim/world.js';
-import { FOOD_WARN_MIN, INSTRUCTIONS, MAX_ITEM, TEXT_MAX, TOOLS, UNTRUSTED, callTool } from '../../sim/tools.js';
-import { trimWs } from '../../sim/world-geom.js';
-import { MARKET } from '../../sim/market.js';
-import { PATH_EXPAND_BUDGET } from '../../sim/units.js';
-import { ORDER_HOLD_S } from '../../sim/needs.js';
+import {
+  AWAY as LEFT, BUILDING, CLAIM as BEGIN, CONFIG, CRATER_PLOT, DEFENCE, EMPTY_CRATER, EMPTY_PLOT, ERAS, FOOD_WARN_MIN, HARVEST, INNER, INSTRUCTIONS, LAND_COLORS, MARKET, MATERIALS, MAX_ITEM, MAX_TOP, NAMES, NEEDS, NEED_KINDS, NODES, NOTES,
+  NOTICE_S, NOTICE_TEXTS, PART, PART_MATERIALS, RAID, RECIPES, SCATTER, SHAPES, START, STATIONS, STOCKPILE_MOVE, STORAGE, STRENGTH, TEXT_MAX, TICK_DT, TOOLS, TRUCE, UNIT_NAMES, UNITS, UNTRUSTED, WEAPONS, WILD, WORLD_SIZE,
+} from './rules.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SIM = path.join(here, '..', '..', 'sim');
 export const NUMBERS_FILE = path.join(here, 'numbers.json');
 
 /** The scale of every quantity (README.md): positions and lengths, health, cos and sin, path costs. */
@@ -103,61 +96,8 @@ export const FUEL = Object.freeze({
   drop: 300, leave: 3000, wt: 150, wtI: 50,
 });
 
-const source = (file) => fs.readFileSync(path.join(SIM, file), 'utf8');
-/** The number a pattern finds in a module's source: every match must give the same one, and there must be one. */
-function found(file, re) {
-  const text = source(file), all = [...text.matchAll(new RegExp(re, 'g'))];
-  if (all.length === 0) throw new Error(`numbers: ${file} no longer has ${re}`);
-  const vals = [...new Set(all.map((m) => m[1]))];
-  if (vals.length !== 1) throw new Error(`numbers: ${file} gives ${vals.join(', ')} for ${re}`);
-  return Number(vals[0]);
-}
-/** The text a pattern finds (once or always the same). */
-function foundText(file, re) {
-  const text = source(file), all = [...text.matchAll(new RegExp(re, 'g'))];
-  if (all.length === 0) throw new Error(`numbers: ${file} no longer has ${re}`);
-  const vals = [...new Set(all.map((m) => m[1]))];
-  if (vals.length !== 1) throw new Error(`numbers: ${file} gives several for ${re}`);
-  return vals[0];
-}
-/** The game's private constants and inline numbers that the programs use. */
-export function privateNumbers() {
-  return {
-    pathsPerTick: found('units.js', /const PATHS_PER_TICK = (\d+);/),
-    pathMaxExpand: found('units.js', /const PATH_MAX_EXPAND = (\d+);/),
-    repathS: found('units.js', /const REPATH_S = ([\d.]+);/),
-    stuckS: found('units.js', /const STUCK_RETRY_S = ([\d.]+);/),
-    goalSlack: found('units.js', /const GOAL_SLACK = ([\d.]+);/),
-    retaliateS: found('units.js', /const RETALIATE_S = ([\d.]+);/),
-    shotStep: found('units.js', /const SHOT_STEP = ([\d.]+);/),
-    moveNear: found('units.js', /case 'move': \{\s*const r = this\._moveToward\(u, o\.x, o\.z, ([\d.]+), dt\);/),
-    guardAt: found('units.js', /if \(dist\(u\.x, u\.z, o\.x, o\.z\) <= ([\d.]+) \|\| UNITS\[u\.kind\]\.speed <= 0\) \{ u\.state = 'guarding'/),
-    guardNear: found('units.js', /const r = this\._moveToward\(u, o\.x, o\.z, ([\d.]+), dt\);\s*u\.state = r === 'stuck' \? 'blocked' : r === 'arrived' \? 'guarding'/),
-    deliverLess: found('units.js', /this\._moveToward\(u, sp\.x, sp\.z, RAID\.REACH - ([\d.]+), dt\)/),
-    harvestLess: found('units.js', /this\._moveToward\(u, node\.x, node\.z, HARVEST\.REACH - ([\d.]+), dt\)/),
-    hitPad: found('units.js', /UNITS\[f\.kind\]\.radius \+ ([\d.]+)\)/),
-    boxPad: found('units.js', /pointInBox\(s\.x, s\.z, this\._targetBox\(t\), ([\d.]+)\)/),
-    lifeExtra: found('units.js', /_left: w\.range \+ ([\d.]+) \+ flee/),
-    fleeExtra: found('units.js', /UNITS\[t\.unit\.kind\]\.speed \* \(w\.range \+ ([\d.]+)\)\) \/ w\.speed/),
-    ballistaReach: found('units.js', /u\.kind === 'ballista' \? this\._weaponOf\(u\)\.range \+ ([\d.]+) : Infinity/),
-    lootPick: found('units.js', /const LOOT_PICK_R = ([\d.]+);/),
-    replaceNode: found('units.js', /const REPLACE_NODE_R = ([\d.]+);/),
-    inflate: found('nav.js', /setGroup\(groupId, shapes, inflate = ([\d.]+)\)/),
-    w: found('nav.js', /const W = ([\d.]+);/),
-    solidGrid: found('world.js', /const SOLID_GRID = (\d+);/),
-    craftMax: found('world.js', /times < 1 \|\| times > (\d+)\) fail\('times must be an integer/),
-    eatUntil: found('needs.js', /const EAT_UNTIL = ([\d.]+);/),
-    careMaxS: found('needs.js', /const CARE_MAX_S = ([\d.]+);/),
-    careRetryS: found('needs.js', /const CARE_RETRY_S = ([\d.]+);/),
-    careStuckS: found('needs.js', /const CARE_STUCK_S = ([\d.]+);/),
-    noFoodS: found('needs.js', /const NO_FOOD_RETRY_S = ([\d.]+);/),
-    bedReach: found('needs.js', /const BED_REACH = ([\d.]+);/),
-    groundMore: found('needs.js', /const GROUND_REACH = RAID\.REACH \+ ([\d.]+);/),
-    careLess: found('needs.js', /Math\.max\(0, c\.reach - ([\d.]+)\)/),
-    careOrder: JSON.parse(foundText('needs.js', /const CARE_ORDER = (\[[^\]]*\]);/).replace(/'/g, '"')),
-    workStates: JSON.parse(foundText('needs.js', /const WORK_STATES = new Set\((\[[^\]]*\])\);/).replace(/'/g, '"')),
-  };
-}
+/** Seconds a unit of a node takes with a tool `above` tiers better than the node needs. */
+const harvestS = (above) => HARVEST.BASE_INTERVAL_S / (1 + HARVEST.FASTER * above);
 
 /** v times scale, which must be a whole number (else the scale cannot hold the game's number exactly). */
 function exact(v, scale, what) {
@@ -215,14 +155,14 @@ function regionNumbers(units, P, D) {
 
 /** The record setup writes into game/num. */
 export function gameNumbers() {
-  const P = privateNumbers(), D = SCALE.pos, H = SCALE.hp, hz = CONFIG.TICK_HZ, dt = TICK_DT;
+  const P = INNER, D = SCALE.pos, H = SCALE.hp, hz = CONFIG.TICK_HZ, dt = TICK_DT;
   const cells = Math.ceil(WORLD_SIZE / CONFIG.NAV_CELL - 1e-9);
   if (cells % ERA.tile !== 0 || ERA.tile % ERA.perInt !== 0) throw new Error('numbers: the walk grid does not divide into tiles');
   const perTick = (speed, what) => exact(speed / hz, D, what);
   const kinds = ['settler', 'animal', 'ballista'];
   const NEED = ['hunger', 'thirst', 'energy'];
   for (const k of kinds) if (NEED_KINDS[k].some((n, i) => n !== NEED[i])) throw new Error('numbers: the needs of a kind are not the first of hunger, thirst, energy');
-  // the multipliers of low needs (sim/needs.js _needMult): repeated products, as the game makes them
+  // the multipliers of low needs: repeated products, as the game makes them
   const speedOf = [1], workOf = [1];
   for (let j = 1; j <= NEED.length; j++) { speedOf.push(speedOf[j - 1] * NEEDS.LOW_SPEED); workOf.push(workOf[j - 1] * NEEDS.LOW_WORK); }
   // attack profiles: 0..2 a settler's weapon by tier, 3 the guard dog, 4 the ballista
@@ -281,12 +221,12 @@ export function gameNumbers() {
     craftMax: P.craftMax,
     dbl: { p2: Array.from({ length: 53 }, (_, i) => 2 ** i) },
     fuel: { ...FUEL },
-    hv: { inc: workOf.map((w) => toD(dt * w)), iv: [0, 1, 2].map((d) => toD(HARVEST.intervalS(d, 0))), near: fx(HARVEST.REACH - P.harvestLess), reach: fx(HARVEST.REACH) },
+    hv: { inc: workOf.map((w) => toD(dt * w)), iv: [0, 1, 2].map((d) => toD(harvestS(d))), near: fx(HARVEST.REACH - P.harvestLess), reach: fx(HARVEST.REACH) },
     loot: { drop: exact(UNITS.DEATH_DROP, 1000, 'DEATH_DROP'), pick: fx(P.lootPick), ttl: countDown(UNITS.LOOT_TTL_S) },
     mat,
     maxUnits: UNITS.MAX_PER_LAND,
     nav: {
-      budget: PATH_EXPAND_BUDGET, callFuel: ERA.callFuel, cap: ERA.cap, cell: exact(CONFIG.NAV_CELL, D, 'NAV_CELL'), cells, d2: Math.round((Math.SQRT2 - 1) * SCALE.cost),
+      budget: P.pathBudget, callFuel: ERA.callFuel, cap: ERA.cap, cell: exact(CONFIG.NAV_CELL, D, 'NAV_CELL'), cells, d2: Math.round((Math.SQRT2 - 1) * SCALE.cost),
       diag: Math.round(Math.SQRT2 * SCALE.cost), freeFuel: ERA.freeFuel, inflate: exact(P.inflate, D, 'inflate'), keep: ERA.keep, margin: ERA.margin, max: P.pathMaxExpand,
       pathMin: ERA.pathMin, pathPart: ERA.pathPart, per: ERA.perInt, perTick: P.pathsPerTick, searchFuel: ERA.searchFuel, tile: ERA.tile, unit: SCALE.cost, w: exact(P.w, 1000, 'W'),
     },
@@ -299,7 +239,7 @@ export function gameNumbers() {
       ab: NEED.map((n) => toD(NEEDS[n].abroadAt)), bed: toD(NEEDS.energy.bedRecoverPerS * dt),
       dec: NEED.map((n) => [toD(NEEDS[n].decayPerS * 1 * dt), toD(NEEDS[n].decayPerS * NEEDS.WORK_MULT * dt)]),
       drink: countReach(NEEDS.thirst.drinkS), dt: toD(dt), eat: toD(NEEDS.hunger.eatS), fall: countReach(NEEDS.energy.zeroSleepS), food: toD(NEEDS.hunger.perFood),
-      full: toD(100), gnd: toD(NEEDS.energy.groundRecoverPerS * dt), heal, hold: countDown(ORDER_HOLD_S), low: toD(NEEDS.LOW_AT),
+      full: toD(100), gnd: toD(NEEDS.energy.groundRecoverPerS * dt), heal, hold: countDown(P.orderHoldS), low: toD(NEEDS.LOW_AT),
       maxT: countUp(P.careMaxS), nofood: countDown(P.noFoodS), nr, order, rc, retry: countDown(P.careRetryS),
       seek: NEED.map((n) => toD(NEEDS[n].seekAt)), start: toD(NEEDS.START), stuck: countUp(P.careStuckS), until: toD(P.eatUntil), wake: toD(NEEDS.energy.wakeAt),
       work: [...P.workStates].sort(), zero: ['hunger', 'thirst'].map((n) => toD(NEEDS[n].zeroDamagePerS * dt)), zr: ['hunger', 'thirst'].map((n) => exact(NEEDS[n].zeroDamagePerS, 1000, n + ' zero damage')),
@@ -327,7 +267,7 @@ export function gameNumbers() {
 /**
  * The numbers only the lands of row 9d need (land.era), apart from numbers.json, whose text row 9's recorded digests hold whole.
  * truce: the blocks (one a second) without a turn asked by its participant after which a land is in truce, the game's own two waits
- * one after the other: a silent land goes offline (world-chain.js OFFLINE_TICKS), and offline it enters truce (rules.js TRUCE.OFFLINE_S).
+ * one after the other: a silent land goes offline (rules.js AWAY.OFFLINE_S), and offline it enters truce (TRUCE.OFFLINE_S).
  */
 export function landNumbers() {
   const all = buildNumbers(), only = (keys) => Object.fromEntries(keys.map((k) => [k, all[k]]));
@@ -335,7 +275,7 @@ export function landNumbers() {
   const fall = ['cell', 'edge', 'gap', 'gate', 'girth', 'ground', 'per', 'point', 'refund', 'ridge', 'shape', 'side', 'square', 'squares'];
   const place = ['cells', 'call', 'eps', 'foot', 'gone', 'highest', 'lands', 'least', 'longest', 'parts', 'pile', 'radius', 'settle', 'solidFrom', 'solidTo', 'step', 'strength', 'top'];
   const kinds = ['crate', 'crew', 'grow', 'house', 'near', 'nodes', 'pileHit', 'pileNear', 'pileWait', 'plant', 'rad', 'rim', 'space', 'st', 'start', 'ttl', 'units', 'weapons', 'wet', 'words'];
-  return { build: only([...fall, ...place]), claim: claimNumbers(), fall: only(fall), kinds: only(kinds), names: nameNumbers(), trade: tradeNumbers(), truce: Math.ceil(found('world-chain.js', /OFFLINE_TICKS: (\d+) \* HZ,/) + TRUCE.OFFLINE_S), wander: all.wander };
+  return { build: only([...fall, ...place]), claim: claimNumbers(), fall: only(fall), kinds: only(kinds), names: nameNumbers(), trade: tradeNumbers(), truce: Math.ceil(LEFT.OFFLINE_S + TRUCE.OFFLINE_S), wander: all.wander };
 }
 /**
  * The bounds of an order to build (blockchain/game/README.md, "Building"), the chain's own: `settle` what of its fuel (land.era `build`) may go into what fell before; `call` and `gone` the parts one order places and takes down; `cells` the
@@ -352,7 +292,7 @@ export const BUILD = Object.freeze({ settle: 60000, call: 40, gone: 60, cells: 1
 export const TRADE = Object.freeze({ ask: Object.freeze({ accept: 14300, cancel: 9200, offer: 3200 }), asks: 4, drop: 150, gift: 600, kind: 30, line: 36, look: 3000, more: 24000, order: 76000, other: 8500, owe: 220, raid: 5500, rest: 2500, seat: 3000, untaken: 6 });
 /** What chain.market and chain.plans need of the game (chain.world/trade): how many offers and blueprints, and how large. `each`: the most of one kind in a bag. */
 function tradeNumbers() {
-  const M = MARKET, step = CONFIG.PLOT_SIZE + CONFIG.WILD, each = found('rules.js', /export function bagValidate\(bag, \{ max = (\d+),/);
+  const M = MARKET, step = CONFIG.PLOT_SIZE + CONFIG.WILD, each = MAX_ITEM;
   return { ...TRADE, each, grid: CONFIG.GRID, step: exact(step, SCALE.pos, 'plot step'), plots: CONFIG.GRID ** 2, name: M.NAME_MAX, offer: M.MAX_BLUEPRINTS_PER_OFFER, offers: M.MAX_OFFERS_PER_PLAYER, one: PART.MAX_PER_PLOT, parts: M.MAX_STORED_PARTS, plans: M.MAX_BLUEPRINTS_PER_PLAYER };
 }
 /**
@@ -363,87 +303,70 @@ function tradeNumbers() {
  */
 export const CLAIM = Object.freeze({ all: 90, patience: 20, rename: 60, window: 5 });
 export const AWAY = Object.freeze({ sends: 4, stay: 20 });
-/** How a claimed land begins (sim/world.js _claim, _scatter; sim/units.js _spawnUnit) and when one opens (sim/world-chain.js claimProblem), chain.world/claim: lengths in 1/10,000. */
+/** How a claimed land begins and when one opens, chain.world/claim: lengths in 1/10,000. */
 function claimNumbers() {
-  const D = SCALE.pos, world = 'world.js', units = 'units.js', chain = 'world-chain.js', half = CONFIG.PLOT_SIZE / 2;
-  if (foundText(world, /const placed = this\._scatter\(START\.NODES, \{ (x0: o\.x \+ [\d.]+, x1: o\.x \+ PS - [\d.]+, z0: o\.z \+ [\d.]+, z1: o\.z \+ PS - [\d.]+) \}/) !== 'x0: o.x + 1.5, x1: o.x + PS - 1.5, z0: o.z + 1.5, z1: o.z + PS - 1.5') throw new Error('numbers: where a claimed land has its nodes has changed');
+  const D = SCALE.pos, half = CONFIG.PLOT_SIZE / 2;
   // a settler of claims.era whose place a node covers stands at the least distance from the stockpile, where none may be (the game looks for the nearest free place)
-  const clear = found(world, /dist\(x, z, sp\.x, sp\.z\) < ([\d.]+)\);/), out = found(units, /const a = this\.rng\.next\(\) \* TAU, r = ([\d.]+) \+ this\.rng\.next\(\);/), wide = Math.max(...Object.keys(START.NODES).map((k) => NODES[k].radius || 0));
-  if (out + wide + found('nav.js', /setGroup\(groupId, shapes, inflate = ([\d.]+)\)/) + CONFIG.NAV_CELL * Math.SQRT1_2 > clear) throw new Error('numbers: a new settler could stand on a node');
+  const clear = BEGIN.CLEAR, out = BEGIN.SETTLER_OUT, wide = Math.max(...Object.keys(START.NODES).map((k) => NODES[k].radius || 0));
+  if (out + wide + INNER.inflate + CONFIG.NAV_CELL * Math.SQRT1_2 > clear) throw new Error('numbers: a new settler could stand on a node');
   return {
-    // a land given up (sim/world.js RECLAIM), in blocks of a second: without a turn for more than `empty` when nothing is built on it, `built` when something is; looked at once in `every`
-    ...CLAIM, away: { ...AWAY, built: RECLAIM.BUILT_MS / 1000, empty: RECLAIM.EMPTY_MS / 1000, every: RECLAIM.EVERY_TICKS / CONFIG.TICK_HZ },
-    clear: exact(clear, D, 'how far from the stockpile'), colors: Array.from({ length: CONFIG.GRID ** 2 }, (_, p) => landColor(p)), crater: CRATER_PLOT,
-    every: found(chain, /LAND_INTERVAL_TICKS: (\d+) \* HZ,/), hp: toD(UNITS.settler.hp), lands: CONFIG.GRID ** 2 - 1, margin: exact(found(world, /START\.NODES, \{ x0: o\.x \+ ([\d.]+), x1/), D, 'margin'), needs: NEED_KINDS.settler.map(() => toD(NEEDS.START)),
+    // a land given up (rules.js AWAY), in blocks of a second: without a turn for more than `empty` when nothing is built on it, `built` when something is; looked at once in `every`
+    ...CLAIM, away: { ...AWAY, built: LEFT.BUILT_S, empty: LEFT.EMPTY_S, every: LEFT.EVERY_S },
+    clear: exact(clear, D, 'how far from the stockpile'), colors: Array.from({ length: CONFIG.GRID ** 2 }, (_, p) => LAND_COLORS[(p > CRATER_PLOT ? p - 1 : p) % LAND_COLORS.length]), crater: CRATER_PLOT,
+    every: BEGIN.EVERY_S, hp: toD(UNITS.settler.hp), lands: CONFIG.GRID ** 2 - 1, margin: exact(BEGIN.MARGIN, D, 'margin'), needs: NEED_KINDS.settler.map(() => toD(NEEDS.START)),
     // [kind, how many, how much each holds, the radius that blocks the way, is it water?]
     nodes: Object.entries(START.NODES).map(([k, n]) => [k, n, NODES[k].amount || 0, exact(NODES[k].radius || 0, D, k + ' radius'), !!NODES[k].water]),
     out: [exact(out, D, 'the least a new settler stands from the stockpile'), D], pile: exact(half, D, 'stockpile'),
-    settlers: START.SETTLERS, spacing: exact(found(world, /const NODE_SPACING = ([\d.]+);/), D, 'NODE_SPACING'), stock: { ...START.STOCK }, tries: found(world, /attempt < (\d+); attempt\+\+/),
+    settlers: START.SETTLERS, spacing: exact(SCATTER.SPACING, D, 'SPACING'), stock: { ...START.STOCK }, tries: SCATTER.TRIES,
   };
 }
-/** The nodes of the wild and of the crater (sim/world.js _generateWild, _wildStrips, _craterRect, _scatter), of chain.terrain: lengths in 1/10,000; nodes as claimNumbers has them. */
+/** The nodes of the wild and of the crater, of chain.terrain: lengths in 1/10,000; nodes as claimNumbers has them. */
 function wildNumbers() {
-  const D = SCALE.pos, world = 'world.js', lines = (o) => Object.entries(o).map(([k, n]) => [k, n, NODES[k].amount || 0, exact(NODES[k].radius || 0, D, k + ' radius'), !!NODES[k].water]);
-  const crater = foundText(world, /_craterRect\(\) \{\s*const o = this\.origins\[CRATER_PLOT\];\s*return \{ (.*) \};/), e = found(world, /return \{ x0: o\.x \+ ([\d.]+), x1: o\.x \+ PS - [\d.]+, z0/);
-  if (crater !== `x0: o.x + ${e}, x1: o.x + PS - ${e}, z0: o.z + ${e}, z1: o.z + PS - ${e}`) throw new Error('numbers: where the crater has its nodes has changed');
-  const strips = foundText(world, /_wildStrips\(\) \{([\s\S]*?)\n {2}\}/).match(/out\.push\((.*)\);/g) || [];
-  if (strips.join('\n') !== 'out.push({ x0: a * step + m, x1: a * step + W - m, z0: W + b * step + m, z1: W + b * step + PS - m });\nout.push({ x0: W + b * step + m, x1: W + b * step + PS - m, z0: a * step + m, z1: a * step + W - m });') throw new Error('numbers: where the strips of the wild lie has changed');
-  const spacing = found(world, /const NODE_SPACING = ([\d.]+);/), margin = found(world, /const W = CONFIG\.WILD, step = PS \+ W, m = ([\d.]+), out = \[\];/);
+  const D = SCALE.pos, lines = (o) => Object.entries(o).map(([k, n]) => [k, n, NODES[k].amount || 0, exact(NODES[k].radius || 0, D, k + ' radius'), !!NODES[k].water]);
+  const e = SCATTER.CRATER_MARGIN, spacing = SCATTER.SPACING, margin = SCATTER.STRIP_MARGIN;
   // (what chain.terrain rests on: no strip reaches another, nor the crater, and what blocks the way in one reaches no other plot's frame)
-  const wide = Math.max(...Object.values(NODES).map((n) => n.radius || 0)) + found('nav.js', /setGroup\(groupId, shapes, inflate = ([\d.]+)\)/);
+  const wide = Math.max(...Object.values(NODES).map((n) => n.radius || 0)) + INNER.inflate;
   if (2 * margin * Math.SQRT2 < spacing || margin + e < spacing || Math.min(margin, e) < wide) throw new Error('numbers: the strips of the wild and the crater lie too near each other');
-  return { crater: { margin: exact(e, D, 'the margin of the crater'), nodes: lines(WILD.CRATER) }, spacing: exact(spacing, D, 'NODE_SPACING'), strip: { margin: exact(margin, D, 'the margin of a strip'), nodes: lines(WILD.PER_STRIP) }, tries: found(world, /attempt < (\d+); attempt\+\+/) };
+  return { crater: { margin: exact(e, D, 'the margin of the crater'), nodes: lines(WILD.CRATER) }, spacing: exact(spacing, D, 'SPACING'), strip: { margin: exact(margin, D, 'the margin of a strip'), nodes: lines(WILD.PER_STRIP) }, tries: SCATTER.TRIES };
 }
-/** What names are (sim/world.js cleanName, _uniqueName, setLandInfo), chain.world/names: the characters it leaves out, those it takes for a space, and the lengths. */
-function nameNumbers() {
-  const world = 'world.js', all = Array.from({ length: 65536 }, (_, i) => String.fromCharCode(i)), control = (c) => /[\u0000-\u001f\u007f]/.test(c); // eslint-disable-line no-control-regex
-  const same = [...new Set([...source(world).matchAll(/\/\[(\\u0000-\\u001f\\u007f)\]\/g/g)].map((m) => m[1]))];
-  if (same.length !== 1) throw new Error('numbers: the characters a name may not have are written otherwise');
-  return { blank: all.filter((c) => trimWs(c) === '').join(''), control: all.filter(control).join(''), description: found(world, /str\(description, (\d+), 'description'\)/), land: found(world, /str\(name, (\d+), 'name'\)/), max: found(world, /const NAME_MAX = (\d+);/), raw: found('world-chain.js', /a\.name\.length > (\d+)/), stem: found(world, /Math\.min\((\d+), NAME_MAX - suffix\.length\)/) };
-}
+/** What names are, chain.world/names: the characters it leaves out, those it takes for a space, and the lengths. */
+function nameNumbers() { return { blank: NAMES.BLANK, control: NAMES.CONTROL, description: NAMES.DESCRIPTION, land: NAMES.LAND, max: NAMES.PLAYER, raw: NAMES.RAW, stem: NAMES.STEM }; }
 /** What chain.build needs of the game (blockchain/game/build.era; chain.world/build), lengths in 1/10,000, health in thousandths. */
 function buildNumbers() {
-  const D = SCALE.pos, H = SCALE.hp, world = 'world.js', hz = CONFIG.TICK_HZ, each = (o, f) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v, k)]));
-  const shapes = { cone: 2, pyramid: 2, sphere: 2, wedge: 1 }, footMin = found(world, /const NODE_MIN_R = ([\d.]+);/), grid = found(world, /const SOLID_GRID = (\d+);/);
-  if (foundText(world, /if \((s\.shape === 'cone' \|\| s\.shape === 'pyramid' \|\| s\.shape === 'sphere')\)/) === '') throw new Error('numbers: what holds a part has changed');
+  const D = SCALE.pos, H = SCALE.hp, B = BUILDING, hz = CONFIG.TICK_HZ, each = (o, f) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v, k)]));
+  const shapes = { cone: 2, pyramid: 2, sphere: 2, wedge: 1 }, grid = INNER.solidGrid; // what holds on its tip alone (2), and along its high edge (1)
   return {
     ...BUILD,
-    cell: exact(CONFIG.NAV_CELL, D, 'NAV_CELL'), crate: STORAGE.PER_CRATE, crew: UNITS.MAX_PER_LAND, edge: exact(CONFIG.WILD, D, 'WILD'), eps: exact(found(world, /const GROUND_EPS = ([\d.]+);/), D, 'GROUND_EPS'),
-    foot: each(NODES, (n, k) => exact(Math.max(footMin, n.radius || 0, (n.size || 0) / 2), D, k + ' foot')), gap: exact(PART.SUPPORT_GAP, D, 'SUPPORT_GAP'), gate: PART.GATE_HP_MULT,
-    girth: exact(found('nav.js', /setGroup\(groupId, shapes, inflate = ([\d.]+)\)/), D, 'inflate'), ground: exact(CONFIG.PLOT_SIZE, D, 'PLOT_SIZE'),
+    cell: exact(CONFIG.NAV_CELL, D, 'NAV_CELL'), crate: STORAGE.PER_CRATE, crew: UNITS.MAX_PER_LAND, edge: exact(CONFIG.WILD, D, 'WILD'), eps: exact(B.GROUND_EPS, D, 'GROUND_EPS'),
+    foot: each(NODES, (n, k) => exact(Math.max(B.NODE_FOOT, n.radius || 0, (n.size || 0) / 2), D, k + ' foot')), gap: exact(PART.SUPPORT_GAP, D, 'SUPPORT_GAP'), gate: PART.GATE_HP_MULT,
+    girth: exact(INNER.inflate, D, 'inflate'), ground: exact(CONFIG.PLOT_SIZE, D, 'PLOT_SIZE'),
     grow: { bush: [countDown(NODES.bush.regrowS), NODES.bush.amount], tree: [countDown(NODES.tree.regrowS), NODES.tree.amount] }, highest: exact(Math.max(...Object.values(MAX_TOP)), D, 'MAX_Y'), house: UNITS.BASE_HOUSING,
-    lands: CONFIG.GRID, least: exact(PART.MIN_SIZE, D, 'MIN_SIZE'), longest: exact(PART.MAX_SIZE, D, 'MAX_SIZE'), near: exact(found(world, /d < Math\.max\(([\d.]+), nodeFootR/), D, 'the nearest a plant stands'), nodes: START.MAX_NODES_PER_PLOT,
-    parts: PART.MAX_PER_PLOT, per: PART.UNITS_PER_M3, pile: exact(found(world, /const STOCKPILE_R = ([\d.]+);/), D, 'STOCKPILE_R'),
+    lands: CONFIG.GRID, least: exact(PART.MIN_SIZE, D, 'MIN_SIZE'), longest: exact(PART.MAX_SIZE, D, 'MAX_SIZE'), near: exact(B.PLANT_NEAR, D, 'the nearest a plant stands'), nodes: START.MAX_NODES_PER_PLOT,
+    parts: PART.MAX_PER_PLOT, per: PART.UNITS_PER_M3, pile: exact(B.STOCKPILE_R, D, 'STOCKPILE_R'),
     pileHit: STOCKPILE_MOVE.AFTER_ATTACK_S * hz, pileNear: exact(STOCKPILE_MOVE.FOREIGN_NEAR, D, 'FOREIGN_NEAR'), pileWait: STOCKPILE_MOVE.COOLDOWN_S * hz, radius: Object.fromEntries(['animal', 'ballista', 'settler'].map((k) => [k, exact(UNITS[k].radius, D, k + ' radius')])), plant: { bush: START.PLANT_BUSH_COST, tree: START.PLANT_TREE_COST },
-    point: exact(found(world, /const POINT_SUPPORT_R = ([\d.]+);/), D, 'POINT_SUPPORT_R'), rad: each(NODES, (n, k) => exact(n.radius || 0, D, k + ' radius')), refund: exact(PART.REFUND, 1000, 'REFUND'),
-    ridge: exact(found(world, /const WEDGE_RIDGE = ([\d.]+);/), D, 'WEDGE_RIDGE'), rim: exact(found(world, /num\(x, ([\d.]+), PS - [\d.]+, 'x'\);/), D, 'how far from the edge a plant stands'),
+    point: exact(B.POINT_SUPPORT_R, D, 'POINT_SUPPORT_R'), rad: each(NODES, (n, k) => exact(n.radius || 0, D, k + ' radius')), refund: exact(PART.REFUND, 1000, 'REFUND'),
+    ridge: exact(B.WEDGE_RIDGE, D, 'WEDGE_RIDGE'), rim: exact(B.PLANT_RIM, D, 'how far from the edge a plant stands'),
     shape: each(SHAPES, (s, k) => [exact(s.fill, 1000, k + ' fill'), shapes[k] || 0]), side: Math.round((CONFIG.PLOT_SIZE + 2 * CONFIG.WILD) / CONFIG.NAV_CELL), solidFrom: exact(PART.SOLID_MIN_Y, D, 'SOLID_MIN_Y'), solidTo: exact(PART.SOLID_MAX_Y, D, 'SOLID_MAX_Y'),
-    space: exact(2 * (NODES.tree.radius + found(world, /PLANT_SPACING = 2 \* \(NODES\.tree\.radius \+ ([\d.]+)\)/)) + found(world, /PLANT_SPACING = 2 \* \(NODES\.tree\.radius \+ [\d.]+\) \+ ([\d.]+);/), D, 'PLANT_SPACING'),
+    space: exact(2 * (NODES.tree.radius + B.PLANT_GIRTH) + B.PLANT_WAY, D, 'PLANT_WAY'),
     square: exact(grid, D, 'SOLID_GRID'), squares: Math.ceil(CONFIG.PLOT_SIZE / grid),
     st: each(STATIONS, (s, k) => ({ cost: s.cost, hl: s.heal ? [exact(s.heal.radius, D, k + ' heal radius')] : [], hp: exact(s.hp, H, k + ' hp'), max: s.max, so: s.solid !== false, sx: exact(s.size[0], D, k + ' size'), sz: exact(s.size[2], D, k + ' size'), tr: s.trap ? [exact(s.trap.damage, H, k + ' trap damage'), countDown(s.trap.cooldownS), toD(s.trap.damage)] : [], wa: !!s.water })),
     start: toD(NEEDS.START), step: exact(CONFIG.PLOT_SIZE + CONFIG.WILD, D, 'plot step'), strength: { ...STRENGTH }, top: each(MAX_TOP, (v, k) => exact(v, D, k + ' top')), ttl: countDown(UNITS.LOOT_TTL_S),
     units: each(Object.fromEntries(['animal', 'ballista', 'settler'].map((k) => [k, UNITS[k]])), (u, k) => ({ cost: u.cost, hd: toD(u.hp), nk: NEED_KINDS[k].length, r: exact(u.radius, D, k + ' radius'), step: Math.ceil(u.speed / hz * D) })),
-    wander: countReach(UNITS.WANDERER_S), weapons: ['', ...WEAPONS.slice(1).map((w) => w.id)], wet: each(NODES, (n) => !!n.water), words: found(world, /st\.text = given\(text\) \? str\(text, (\d+), 'text'\)/),
+    wander: countReach(UNITS.WANDERER_S), weapons: ['', ...WEAPONS.slice(1).map((w) => w.id)], wet: each(NODES, (n) => !!n.water), words: B.SIGN_TEXT,
   };
 }
-/** What notices.js says and when (sim/world.js _notice, sim/needs.js, sim/units.js): the game's texts with their `${}`, the pauses in ticks, and the names they hold. No program reads any of it. */
+/** What notices.js says and when (rules.js NOTICE_TEXTS): the game's texts with their `${}`, the pauses in ticks, and the names they hold. No program reads any of it. */
 function noticeNumbers() {
-  const hz = CONFIG.TICK_HZ, needs = 'needs.js', units = 'units.js', world = 'world.js', lower = (t) => t.charAt(0).toLowerCase() + t.slice(1), each = (o, f) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v, k)]));
-  const names = (re) => foundText(units, re).split(',').map((s) => s.trim().replace(/^'|'$/g, '')).filter(Boolean), plain = (file, key) => foundText(file, new RegExp(`'${key}', '([^']+)'`));
+  const hz = CONFIG.TICK_HZ, lower = (t) => t.charAt(0).toLowerCase() + t.slice(1), each = (o, f) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v, k)]));
   return {
     goods: each(MATERIALS, (m) => lower(m.name)), harm: ['hunger', 'thirst'].map((k) => NEEDS[k].zeroDamagePerS), needs: each(NODES, (n) => n.tool || 0), nodes: each(NODES, (n) => n.name), nofood: gameNumbers().need.nofood,
-    pause: { land: found(needs, /const NOTICE_S = (\d+);/) * hz, short: found(world, /'refund-full', '[^']+', (\d+)\)/) * hz, unit: found(needs, /const DYING_NOTICE_S = (\d+);/) * hz, usual: found(world, /_notice\(playerId, key, text, cooldownS = (\d+)\)/) * hz },
-    texts: {
-      'advice-hunger': foundText(units, /const advice = cause === 'hunger' \? '([^']+)'/), 'advice-thirst': foundText(units, /const advice = .* : cause === 'thirst' \? '([^']+)'/), attacked: plain(units, 'attacked'), collapse: foundText(needs, /`collapse:\$\{u\.id\}`, `([^`]+)`/),
-      death: foundText(units, /`death:\$\{u\.id\}`, `([^`]+)`/), 'dying-hunger': foundText(needs, /`dying:\$\{u\.id\}`, cause === 'thirst' \? `[^`]+` : `([^`]+)`/), 'dying-thirst': foundText(needs, /`dying:\$\{u\.id\}`, cause === 'thirst' \? `([^`]+)`/), full: plain(units, 'full'),
-      'how-hunger': foundText(units, /const how = cause === 'hunger' \? '([^']+)'/), 'how-thirst': foundText(units, /const how = .* : cause === 'thirst' \? '([^']+)'/), 'no-food': plain(needs, 'no-food'), 'no-water': plain(needs, 'no-water'), raided: foundText(units, /'raided', `([^`]+)`, 5\)/), 'refund-full': plain(world, 'refund-full'),
-      tool: foundText(units, /`tool:\$\{node\.type\}`, `([^`]+)`/), 'truce-node': plain(units, 'truce-node'), 'truce-raid': plain(units, 'truce-raid'), 'truce-target': plain(units, 'truce-target'), wanderer: foundText(units, /`wanderer:\$\{u\.id\}`, `([^`]+)`/),
-    },
-    tools: Object.fromEntries(Object.entries(MATERIALS).filter(([, m]) => m.tool).map(([k, m]) => [k, m.tool])), unitNames: { animal: names(/const DOG_NAMES = \[([^\]]+)\];/), settler: names(/const SETTLER_NAMES = \[([^\]]+)\];/) }, units: each(UNITS, (u) => u.name),
+    pause: { land: NOTICE_S.land * hz, short: NOTICE_S.short * hz, unit: NOTICE_S.unit * hz, usual: NOTICE_S.usual * hz },
+    texts: { ...NOTICE_TEXTS },
+    tools: Object.fromEntries(Object.entries(MATERIALS).filter(([, m]) => m.tool).map(([k, m]) => [k, m.tool])), unitNames: { animal: UNIT_NAMES.animal, settler: UNIT_NAMES.settler }, units: each(UNITS, (u) => u.name),
   };
 }
 /**
- * What the player's AI is told of the game (sim/tools.js: INSTRUCTIONS, the tools' descriptions, the notes of get_rules) where it is not so on the chain: [old, new], each old text found exactly once in
+ * What the player's AI is told of the game (rules.js: INSTRUCTIONS, the tools' descriptions, NOTES) where it is not so on the chain: [old, new], each old text found exactly once in
  * the text it is of or the making fails, so that a change of the game's words is looked at here. numbers: LAND_NUMBERS.
  */
 const CHAIN_WORDS = ({ call, truce, rename, empty, built, wait }) => ({
@@ -476,12 +399,13 @@ const CHAIN_WORDS = ({ call, truce, rename, empty, built, wait }) => ({
 function gameRules() {
   const L = landNumbers(), hz = CONFIG.TICK_HZ, { call } = L.build, truce = L.truce, wait = 20, words = CHAIN_WORDS({ call, truce, rename: L.claim.rename, empty: L.claim.away.empty / 60, built: L.claim.away.built / 86400, wait });
   const said = (what, text, list = []) => list.reduce((t, [a, b]) => { if (t.split(a).length !== 2) throw new Error(`the game's words have changed (${what}): ${a}`); return t.replace(a, () => b); }, text);
-  const world = new World({ storage: null }), plain = ({ id, public: p, ...plot }) => plot, tools = TOOLS.map((t) => ({ name: t.name, description: said(t.name, t.description, words[t.name]) }));
-  const notes = callTool({ players: new Map([['a', {}]]), touch() {} }, 'a', 'get_rules', {}).notes, eras = foundText('rules.js', /export function eraOf\([^)]*\) \{([\s\S]*?)\n\}/);
+  const tools = TOOLS.map((t) => ({ name: t.name, description: said(t.name, t.description, words[t.name]) }));
+  const notes = { ...NOTES }, { FASTER, ...harvest } = HARVEST;
+  const RULES = { MATERIALS, PART_MATERIALS, SHAPES, PART, STRENGTH, MAX_TOP, NODES, HARVEST: harvest, START, WILD, UNITS, RAID, TRUCE: { ...TRUCE, OFFLINE_S: truce }, STATIONS, STORAGE, RECIPES, WEAPONS, NEEDS, NEED_KINDS };
   for (const [k, list] of Object.entries(words.notes)) notes[k] = said('notes.' + k, notes[k], list);
   return {
-    ERAS: [...eras.matchAll(/'([A-Z][a-z]+(?: Age)?)'/g)].map((m) => m[1]), INSTRUCTIONS: said('INSTRUCTIONS', INSTRUCTIONS, words.INSTRUCTIONS), MARKET, NOTES: notes, RULES: { ...JSON.parse(JSON.stringify(SIM_RULES.RULES)), TRUCE: { ...TRUCE, OFFLINE_S: truce } }, TOOLS: tools,
-    GAME: { crater: CRATER_PLOT, defence: { far: found('tools.js', /const DEFENCE_R = (\d+);/), most: found('tools.js', /const DEFENCE_MAX = (\d+);/), near: found('tools.js', /const NEAR_LAND = (\d+);/) }, empty: plain(world.plots[0]), emptyCrater: plain(world.plots[CRATER_PLOT]), foodWarn: FOOD_WARN_MIN, ground: found('world.js', /const GROUND_EPS = ([\d.]+);/), grid: CONFIG.GRID, hz, item: MAX_ITEM, land: CONFIG.PLOT_SIZE, name: found('world.js', /const NAME_MAX = (\d+);/), pile: found('world.js', /const STOCKPILE_R = ([\d.]+);/), tall: Math.max(...Object.values(MAX_TOP)), texts: { ...TEXT_MAX }, untrusted: UNTRUSTED, wait, wild: CONFIG.WILD, world: WORLD_SIZE },
+    ERAS, INSTRUCTIONS: said('INSTRUCTIONS', INSTRUCTIONS, words.INSTRUCTIONS), MARKET, NOTES: notes, RULES, TOOLS: tools,
+    GAME: { crater: CRATER_PLOT, defence: { far: DEFENCE.FAR, most: DEFENCE.MOST, near: DEFENCE.NEAR_LAND }, empty: EMPTY_PLOT, emptyCrater: EMPTY_CRATER, foodWarn: FOOD_WARN_MIN, ground: BUILDING.GROUND_EPS, grid: CONFIG.GRID, hz, item: MAX_ITEM, land: CONFIG.PLOT_SIZE, name: NAMES.PLAYER, pile: BUILDING.STOCKPILE_R, tall: Math.max(...Object.values(MAX_TOP)), texts: { ...TEXT_MAX }, untrusted: UNTRUSTED, wait, wild: CONFIG.WILD, world: WORLD_SIZE },
   };
 }
 export const GAME_RULES_FILE = path.join(here, 'game-rules.js');
@@ -495,10 +419,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   for (const [file, more] of [[LAND_NUMBERS_FILE, landText()], [GAME_RULES_FILE, rulesText()]]) {
     if (!process.argv.includes('--check')) { fs.writeFileSync(file, more); continue; }
     const old = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-    if (old !== more) { console.log(path.basename(file) + ' is not what the game gives now: run node blockchain/game/numbers.mjs'); process.exitCode = 1; }
+    if (old !== more) { console.log(path.basename(file) + ' is not what rules.js gives: run node blockchain/game/numbers.mjs'); process.exitCode = 1; }
   }
   if (process.argv.includes('--check')) {
     const now = fs.existsSync(NUMBERS_FILE) ? fs.readFileSync(NUMBERS_FILE, 'utf8') : '';
-    if (now !== text) { console.log('numbers.json is not what the game gives now: run node blockchain/game/numbers.mjs'); process.exitCode = 1; } else console.log('numbers.json is what the game gives');
+    if (now !== text) { console.log('numbers.json is not what rules.js gives: run node blockchain/game/numbers.mjs'); process.exitCode = 1; } else console.log('numbers.json is what rules.js gives');
   } else { fs.writeFileSync(NUMBERS_FILE, text); console.log('wrote ' + NUMBERS_FILE); }
 }

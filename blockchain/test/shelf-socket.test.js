@@ -1,4 +1,5 @@
 // The relay's shelf in Node, over real sockets (blockchain/relay/node-relay.mjs, client.js, fill.mjs; blockchain/CONTRACT.md, "Row 12c5a"): Keepers live with it, it is stopped and started on the same folder, lost, and filled again by the command.
+import { canon } from '../src/canon.js';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -52,6 +53,19 @@ test('a folder is one World\'s: a relay of another World does not start on it, s
     relay = await startShelfRelay({ genesis: B.genesis, storage: new FileStore(path.join(tmp, 'fourth')) }); const no = await fill('--relay', relay.url, '--genesis', genesis, '--key', key, '--storage', dir); assert.equal(no.code, 1); assert.match(no.text, /another World/); assert.deepEqual(relay.desk.info.line, []); await relay.close();
     relay = await startShelfRelay({ clock: L.now, genesis: A.genesis, storage: new FileStore(dir) }); assert.deepEqual(relay.desk.info.line, line);
   } finally { L.close(); await relay?.close(); }
+});
+
+test('a relay that was closed writes nothing more, also when it was still looking at marks then: the folder may be another relay\'s by now', { timeout: 60000 }, async () => {
+  const W = await founded(2, { crypto: ed25519, t0: T0 }), dir = path.join(tmp, 'closed'), file = path.join(dir, 'shelf.txt'), L = new Live(W, '', { crypto: ed25519, pace: PACE }); let relay = await startShelfRelay({ clock: L.now, genesis: W.genesis, storage: new FileStore(dir) }), open = () => {}, looks = 0;
+  try {
+    L.url = relay.url; for (const i of [0, 1, 2]) await L.join(i); await until('a copy with two marks', () => { const x = JSON.parse(fs.readFileSync(file, 'utf8')); return x.line.length > 0 && x.marks.length > 1; }); L.close(); await relay.close();
+    // one of its marks is taken away and comes again: a relay that looks at it for as long as the test will
+    const x = JSON.parse(fs.readFileSync(file, 'utf8')), [one, ...others] = x.marks, gate = new Promise((done) => { open = done; }); fs.writeFileSync(file, canon({ ...x, line: x.line.map((e, i) => (i === 0 ? { ...e, marked: e.marked.filter((l) => l !== one.land) } : e)), marks: others }));
+    relay = await startShelfRelay({ clock: L.now, crypto: { ...ed25519, verify: async (...a) => { looks++; await gate; return ed25519.verify(...a); } }, genesis: W.genesis, storage: new FileStore(dir) }); const heard = relay.desk.guest(() => {}, () => {}).hear(JSON.stringify(['marks', 1, x.line[0].hash, [one]])); await until('it looks at the mark', () => looks > 0);
+    await relay.close(); const was = fs.readdirSync(dir).map((name) => [name, fs.readFileSync(path.join(dir, name)).toString('hex')]); open(); await heard; await new Promise((done) => { setTimeout(done, 200); }); assert.deepEqual(fs.readdirSync(dir).map((name) => [name, fs.readFileSync(path.join(dir, name)).toString('hex')]), was);
+    // the same without closing it: the mark is written
+    relay = await startShelfRelay({ clock: L.now, genesis: W.genesis, storage: new FileStore(dir) }); await relay.desk.guest(() => {}, () => {}).hear(JSON.stringify(['marks', 1, x.line[0].hash, [one]])); await until('the mark is there', () => JSON.parse(fs.readFileSync(file, 'utf8')).marks.length === x.marks.length);
+  } finally { open(); L.close(); await relay.close(); }
 });
 
 test('over a socket: a false copy is refused and the true one taken; a relay that goes away fails what was asked, and is asked again', { timeout: 60000 }, async () => {

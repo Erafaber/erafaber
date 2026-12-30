@@ -6,8 +6,7 @@ import { sha256 } from '../src/sha256.js';
 import { LAND_NUMBERS } from '../game/lands-numbers.js';
 import { toD } from '../game/numbers.mjs';
 import { CLAIMS, Lands, WILD } from '../game/lands.js';
-import { NODES } from '../../sim/rules.js';
-import { plotOrigin } from '../../sim/config.js';
+import { NODES, ORIGINS } from '../game/rules.js';
 import { Pair, gameWorld } from './lands-build.js';
 import { TEXTS, bagOf, destroyed, dice, goodsOf, less, plus } from './lands-war.js';
 import { NodeCount, abroadInput } from './lands-grounds.js';
@@ -69,7 +68,7 @@ export function claimedPair({ world, owners, texts = TEXTS }) {
   for (const [i, p] of plots.entries()) { g.lot = (m) => drawOf(g, p, sha256(m.number + ' ' + p).slice(12)); if (claimed(g, newcomer(i)) !== p) throw new Error('another plot than ' + p); g.block(); }
   for (const last of [false, true]) { for (const p of plots) { const r = g.turn(p); if (r.ending !== 0 || r.result.begun !== last) throw new Error(r.text || J(r.result)); } g.block(); }
   for (const p of plots) {
-    const O = plotOrigin(p), e = g.num.world.wild, nodes = Object.entries(g.own(p, 'nodes')).filter(([, n]) => n.own).sort((a, b) => a[1].n - b[1].n), theirs = [...world.nodes.values()].filter((n) => n.plotId === p);
+    const O = ORIGINS[p], e = g.num.world.wild, nodes = Object.entries(g.own(p, 'nodes')).filter(([, n]) => n.own).sort((a, b) => a[1].n - b[1].n), theirs = [...world.nodes.values()].filter((n) => n.plotId === p);
     if (J(theirs.map((n) => [n.type, n.amount])) !== J(nodes.map(([, n]) => [n.kind, n.amount]))) throw new Error('other nodes than the game\'s: ' + J(nodes.map(([, n]) => n.kind)));
     theirs.forEach((n, i) => { const [id, m] = nodes[i]; P.map.set(n.id, id); n.x = O.x + (m.x - e) / 1e4; n.z = O.z + (m.z - e) / 1e4; });
     const mine = g.own(p, 'units'), us = [...world.units.values()].filter((u) => u.plotId === p); if (us.length !== mine.length) throw new Error('other settlers');

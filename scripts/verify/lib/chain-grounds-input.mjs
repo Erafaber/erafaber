@@ -1,5 +1,5 @@
 // What chain-grounds.mjs gives lib/chain-grounds-probe.mjs, in Node and in Chromium's workers: plain data, built in Node from the
-// real game (sim/, through blockchain/game/situations.mjs) and the programs' texts. No code of the game goes to a browser.
+// old game's recordings (blockchain/test/tape.js, through blockchain/game/situations.mjs) and the programs' texts. No code of the game goes to a browser.
 //
 //   groundsInputs() -> {texts, before, wide, situations, crowd, vein, busy, rivals, pairs, bushes}
 //   texts       the programs by name, each blockchain/game/<name>.era (LAND_TEXTS of lands-record.mjs)
@@ -17,7 +17,7 @@
 //   grove       {setup, matches, before}: a keeper's grove and a visitor in it (`grove`)
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { NODES } from '../../../sim/rules.js';
+import { NODES } from '../../../blockchain/game/rules.js';
 import { groundSituation, situation, setupOf, eraOrder, crowd as crowdOf } from '../../../blockchain/game/situations.mjs';
 import { regionOf } from '../../../blockchain/game/load.js';
 import { toD } from '../../../blockchain/game/numbers.mjs';

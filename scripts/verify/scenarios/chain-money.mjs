@@ -68,7 +68,7 @@ import * as reviewScenarioMod from '../../../blockchain/test/review-scenario.js'
 import * as upgradeScenarioMod from '../../../blockchain/test/upgrade-scenario.js';
 import { reviewProbe, SNAP_AT, YOUNG_COPY } from '../lib/chain-review-probe.mjs';
 import { upgradeProbe, SNAP_AT as U_SNAP_AT, BOUND, OLD_RULE } from '../lib/chain-upgrade-probe.mjs';
-import { launch } from './browser.mjs';
+import { launch } from '../lib/chain-chromium.mjs';
 
 export const name = 'chain-money';
 export const description = 'Review, the cut and planted proposals (blockchain, delivery 6 second half), and improving what exists (chain-upgrades): the recorded review scenario on a short-day chain with no grant (free then paid proposals, reviews that keep, retire and change a number, juries of two, a refused review, cuts once, larger than a deposit and of a part asked back, planted judgements right, wrong and unanswered, plant 0 by a vote, a cancelled proposal) to the recorded head with the same balances, cuts and totals in Node and Chromium (Chromium-family only since chain-era-v4); created - destroyed - cut = every balance after every block, each block\'s creation, destruction and cuts against a model from the block texts; what the World has earned; a late node mid-review; a node with young changed refused; the recorded upgrade scenario (same-behaviour versions checked on their cases, refused at once for a differing result, key, ending, not cheaper, bounds, reach, a case outside; view-only changes of a thing, a rule and a seed judged by a jury, false ones refused; a review nobody decides) to its head with the same versions, fuel per case and balances in every engine; nodes with the old young rule and a bound changed refused';

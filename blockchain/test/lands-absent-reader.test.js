@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { CLAIMS, LAND, LandsReader, WILD } from '../game/lands.js';
 import { noticesOf } from '../game/notices.js';
 import { LAND_NUMBERS } from '../game/lands-numbers.js';
-import { START } from '../../sim/rules.js';
+import { START } from '../game/rules.js';
 import { away, claimed, drawOf, newcomer, sated, untilFree, worldOf } from './lands-absent.js';
 
 const J = JSON.stringify, ok = (r) => { assert.equal(r.ending, 0, `${r.text} (line ${r.line})`); return r.result; };

@@ -5,11 +5,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { calm, DRAW_EVERY_MS } from './calm-scene.mjs';
 
 const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
-const START_MS = 20000;
+const START_MS = 20000, ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 
 /** The Chromium on disk, as browser.mjs launch() looks for it: ERAFABER_CHROMIUM, Playwright's own, a cached headless shell. */
 export function chromiumPath() {
@@ -19,6 +20,23 @@ export function chromiumPath() {
   const found = tries.find((p) => p && fs.existsSync(p));
   if (!found) throw new Error('no usable Chromium');
   return found;
+}
+
+/** Serves a built site: {child, base}. (That of scenarios/site.mjs, which starts the old game's server with it.) */
+export function serveSite(dir, port = 0, args = []) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [path.join(ROOT, 'scripts/serve-site.mjs'), '--port', String(port), '--dir', dir, ...args], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    const t = setTimeout(() => { child.kill(); reject(new Error(`serve-site did not start: ${out}`)); }, 10000);
+    const on = (d) => {
+      out += d;
+      const m = /http:\/\/127\.0\.0\.1:(\d+)\//.exec(out);
+      if (m) { clearTimeout(t); resolve({ child, base: `http://127.0.0.1:${m[1]}` }); }
+    };
+    child.stdout.on('data', on);
+    child.stderr.on('data', on);
+    child.on('exit', (code) => { clearTimeout(t); reject(new Error(`serve-site exited (${code}): ${out}`)); });
+  });
 }
 
 /**

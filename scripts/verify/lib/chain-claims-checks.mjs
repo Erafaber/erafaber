@@ -1,9 +1,9 @@
 // The checks of chain-claims.mjs on what lib/chain-claims-probe.mjs gives, in Node and in Chromium's workers.
 //   claimsChecks(r, E, x, node, inputs, game)   r: the Report; E: the engine's name; x: the probe's answer; node: Node's answer to compare with (null in Node); inputs:
 //                                               lib/chain-claims-input.mjs claimsInputs(); game: gameSays(...) of Node's answer
-//   gameSays(x)                                 what the real game (sim/) makes of the same names, land and events: Node only
-import { World } from '../../../sim/world.js';
-import { NODES, START, STORAGE } from '../../../sim/rules.js';
+//   gameSays(x)                                 what the old game (blockchain/test/tape.js) makes of the same names, land and events: Node only
+import { World, refusal } from '../../../blockchain/test/tape.js';
+import { NODES, START, STORAGE } from '../../../blockchain/game/rules.js';
 import { NAMES, PARTS, PEOPLE, RAID, TURN, WORLD } from './chain-claims-probe.mjs';
 import { stable } from './check.mjs';
 
@@ -21,12 +21,12 @@ export function gameSays(x) {
     if (/^Names change once/.test(text)) continue;   // the chain's own pause: checked apart
     const { player, ...land } = y, p = of.get(i), plot = W.plots[p.plotId]; let why = '';
     if (player !== undefined) { if (player.trim() === '') why = 'Invalid name.'; else W.join(player, key(i)); }
-    if (!why && Object.keys(land).length) try { W.setLandInfo(p.id, land); } catch (e) { why = e.message; }
+    if (!why && Object.keys(land).length) try { W.setLandInfo(p.id, land); } catch (e) { why = refusal(e); }
     out.renames.push({ why, player: p.name, name: plot.name, description: plot.description || '', color: 'color' in land && !why ? plot.color : null });
   }
   // a land raided, and one hungry with nothing to eat: what the game tells their players
-  const { food, ...stock } = START.STOCK, G = new World({ seed: 8 }), [a, b] = ['Ana', 'Ben'].map((n, i) => { const p = G.join(n, key(i)); p.stock = { ...stock }; return p; }), said = [], notice = G._notice;
-  G._notice = function (id, k, text, pause = 20) { const n = this._noticeAt.get(id + ':' + k); if (!(n !== undefined && this.time < n)) said.push([id === a.id ? 0 : 1, k, text]); return notice.call(this, id, k, text, pause); };
+  const { food, ...stock } = START.STOCK, G = new World({ seed: 8 }), [a, b] = ['Ana', 'Ben'].map((n, i) => { const p = G.join(n, key(i)); p.stock = { ...stock }; return p; }), said = [];
+  G.watch('_notice', ({ args: [id, k, text], said: now }) => { if (now) said.push([id === a.id ? 0 : 1, k, text]); });
   for (const u of G.units.values()) u.needs.hunger = RAID.hunger;
   G.orderUnits(a.id, [...G.units.values()].filter((u) => u.plotId === a.plotId).map((u) => u.id), { type: 'raid', plotId: b.plotId });
   for (let t = 0; t < 3000 && !(said.some((n) => n[1] === 'raided') && said.some((n) => n[1] === 'no-food')); t++) G.tick(1);

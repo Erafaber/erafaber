@@ -5,7 +5,8 @@
 // go to the same two nodes of each plot (row 9e2): units of several lands share them, the keeper's own among them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { partCost, STATIONS, UNITS } from '../../sim/rules.js';
+import { STATIONS, UNITS } from '../game/rules.js';
+import { asked } from './tape.js';
 import { DESIGNS } from './lands-build.js';
 import { situation, setupOf } from '../game/situations.mjs';
 import { toD } from '../game/numbers.mjs';
@@ -51,7 +52,7 @@ function gathering(seed, { texts = TEXTS, fate = [0, 0, 0], blocks = 90, some = 
     return bad.length ? J({ block: g.height, bad }) : null;
   };
   const near = (p) => { const x = p % 5, z = Math.floor(p / 5), l = Array.from({ length: num.world.plots }, (_, q) => q).filter((q) => Math.abs((q % 5) - x) + Math.abs(Math.floor(q / 5) - z) <= 1); return l[roll(l.length)]; };
-  /** An order of building of land p: what it must cost and give back is taken from `want`, by the prices of sim/rules.js; '' or what is wrong. */
+  /** An order of building of land p: what it must cost and give back is taken from `want`, by the prices of the old game; '' or what is wrong. */
   const builds = (p) => {
     const at = () => 1 + roll(22001) / 1000, name = (l) => l[roll(l.length)], here = () => g.own(p, 'parts').map((a, i) => ({ a, i, f: g.own(p, 'form/' + Math.floor(i / 5))[i % 5] })).filter(({ a }) => a[7] > 0), parts = here(), stations = g.own(p, 'stations'), nodes = Object.entries(g.own(p, 'nodes')).filter(([, n]) => n.own), us = g.own(p, 'units'), k = roll(12);
     let o = { type: 'place', parts: name(Object.values(DESIGNS))(at(), at()) };
@@ -63,7 +64,7 @@ function gathering(seed, { texts = TEXTS, fate = [0, 0, 0], blocks = 90, some = 
     if (k === 8) o = { type: 'recruit', kind: name(['settler', 'animal']) };
     if (k === 9 && us.length > 2) o = { type: 'dismiss', id: name(us).id };
     const r = g.build(p, o), bill = {}; if (r.ending !== 0) { seen.no++; return ''; } seen.built[o.type] = (seen.built[o.type] || 0) + 1;
-    if (o.type === 'place') for (const q of o.parts) plus(bill, { [q.material]: partCost(q) }, -1);
+    if (o.type === 'place') for (const q of o.parts) plus(bill, { [q.material]: asked('partCost', q) }, -1);
     if (o.type === 'station') plus(bill, STATIONS[o.kind].cost, -1);
     if (o.type === 'plant') { plus(bill, r.result.cost, -1); changed.add(r.result.id); }
     if (o.type === 'recruit') plus(bill, UNITS[o.kind].cost, -1);
@@ -72,7 +73,7 @@ function gathering(seed, { texts = TEXTS, fate = [0, 0, 0], blocks = 90, some = 
     if (o.type === 'unstation') half(STATIONS[stations.find((s) => s.id === o.id).type].cost);
     if (o.type === 'remove') {
       const left = new Set(here().map((q) => q.a[0])), cost = {}; if (!r.result.settled) return 'a fall that one order did not settle: ' + J(o);
-      for (const { a, f } of parts) if (!left.has(a[0])) { seen.parts++; plus(cost, { [f[3]]: partCost({ shape: f[2], sx: a[3] * 2 / 1e4, sz: a[4] * 2 / 1e4, sy: f[1] / 1e4, gate: a[9] }) }); }
+      for (const { a, f } of parts) if (!left.has(a[0])) { seen.parts++; plus(cost, { [f[3]]: asked('partCost', { shape: f[2], sx: a[3] * 2 / 1e4, sz: a[4] * 2 / 1e4, sy: f[1] / 1e4, gate: a[9] }) }); }
       half(cost);
     }
     want = Object.fromEntries(Object.entries(plus({ ...want }, bill)).filter(([, v]) => v !== 0).sort()); return '';

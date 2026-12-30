@@ -1,16 +1,14 @@
-// The situations the game is recorded on (blockchain/game/README.md, "The reference"), built in the real game
-// (sim/), headless, and what the Era programs are given to start from. A tool and the tests import this file
-// (it reads the game); nothing in blockchain/src does.
+// The situations the chain was compared with the old game on (blockchain/game/README.md, "The reference"), built with its
+// calls, which test/tape.js answers from the recordings, and what the Era programs are given to start from. A tool and the
+// tests import this file; nothing in blockchain/src does.
 //
 //   situation(name)          {world, owners, ticks, snap, orders(world, tick) -> [{tick, plot, units, order}], work?}
 //   setupOf(world, owners, n, share, {work, build})  the input of the Era setup entry: the world as integers of the scale
 //   record(name)             runs the game: {name, ticks, setup digest, orders given, snapshots, kills, destroyed}
 //   SITUATIONS               the first part's six (movement and combat), recorded into fixtures
 //   WORK_SITUATIONS          the second part's six (work and needs), recorded when the tests run (record.mjs)
-import { World } from '../../sim/world.js';
-import { CONFIG, plotOrigin, CRATER_PLOT } from '../../sim/config.js';
-import { NODES } from '../../sim/rules.js';
-import { partBox } from '../../sim/world-geom.js';
+import { World, refusal } from '../test/tape.js';
+import { CONFIG, CRATER_PLOT, NODES, ORIGINS } from './rules.js';
 import { createHash } from 'node:crypto';
 import { GAME_FUEL } from './chain-game.js';
 import { toD, countDown } from './numbers.mjs';
@@ -32,7 +30,7 @@ export const ownerName = (plot) => 'land' + plot;
 /** The rule's share of fuel a run on the game's test chain (chain-game.js GAME_FUEL), the default of setupOf. */
 export const GAME_SHARE = GAME_FUEL.ruleShare;
 const fx = (v) => Math.round(v * D);
-const nodeBlocks = (world, n) => world._nodeBlocks(n);
+const plotOrigin = (p) => ORIGINS[p];
 const NEED = ['hunger', 'thirst', 'energy'];
 /**
  * The input of the setup entry (game.era): the numbers, the land owners (plot -> participant, "" for none), the
@@ -50,7 +48,7 @@ export function setupOf(world, owners, n = 1, share = GAME_SHARE, { work = false
   const plots = [];
   for (const plot of world.plots) {
     if (!plot.parts.length && !plot.stations.length) continue;
-    const o = plotOrigin(plot.id), on = build ? restingOn(world, plot.parts) : [];
+    const o = plotOrigin(plot.id), on = build && plot.parts.length ? restingOn(world, plot.id) : [];
     plots.push({
       p: plot.id,
       pa: plot.parts.map((p, i) => [p.id, fx(o.x + p.x), fx(o.z + p.z), fx(p.sx), fx(p.sz), fx(p.y), fx(p.sy), Math.round(p.rot * 1000), Math.round(p.hp * H), Math.round(p.maxHp * H), !!p.gate, ...(build ? [p.shape, p.material, p.color || '', on[i]] : [])]),
@@ -60,7 +58,7 @@ export function setupOf(world, owners, n = 1, share = GAME_SHARE, { work = false
   const units = [...world.units.values()].map((u) => {
     const row = [u.id, Number(u.id.slice(1)), u.kind, u.plotId, fx(u.x), fx(u.z), Math.round(u.hp * H), u.weapon === 'crossbow' ? 2 : u.weapon === 'bow' ? 1 : 0];
     if (work) {
-      if (u._care || u._careHold > 0 || Object.keys(u._careCd).length || u._phase || u._harvestT) throw new Error('setupOf: a unit is set up fresh (no care, timer, phase or harvest under way)');
+      if (!u.fresh) throw new Error('setupOf: a unit is set up fresh (no care, timer, phase or harvest under way)');
       row.push(toD(u.hp), NEED.filter((k) => k in u.needs).map((k) => toD(u.needs[k])), { ...u.carry });
     }
     return row;
@@ -68,7 +66,7 @@ export function setupOf(world, owners, n = 1, share = GAME_SHARE, { work = false
   units.sort((a, b) => a[1] - b[1]);
   const out = {
     n, num: NUM, share,
-    nodes: [...world.nodes.values()].filter((nd) => nodeBlocks(world, nd)).map((nd) => [fx(nd.x), fx(nd.z), fx(NODES[nd.type].radius)]),
+    nodes: [...world.nodes.values()].filter((nd) => nd.blocks).map((nd) => [fx(nd.x), fx(nd.z), fx(NODES[nd.type].radius)]),
     owners: world.plots.map((p) => (p.ownerId ? owners[p.id] : '')),
     plots,
     sp: world.plots.map((p) => { const o = plotOrigin(p.id); return [fx(o.x + p.stockpile.x), fx(o.z + p.stockpile.z)]; }),
@@ -86,10 +84,9 @@ export function setupOf(world, owners, n = 1, share = GAME_SHARE, { work = false
   if (build) out.signs = Object.fromEntries(world.plots.flatMap((p) => p.stations.filter((s) => s.type === 'sign').map((s) => [s.id, s.text])));
   return out;
 }
-/** What each part rests on, as the game finds what stands (sim/world.js _unsupported): 0 the ground, else 1 + the place of the part that was found to hold it. */
-function restingOn(world, parts) {
-  const boxes = parts.map((p) => partBox(p)), on = parts.map((p) => (p.y <= 0.05 ? 0 : -1)), queue = on.flatMap((v, i) => (v === 0 ? [i] : []));
-  for (let k = 0; k < queue.length; k++) { const j = queue[k]; for (let i = 0; i < parts.length; i++) if (on[i] < 0 && world._restsOn(parts[i], boxes[i], parts[j], boxes[j])) { on[i] = j + 1; queue.push(i); } }
+/** What each part of a plot rests on, as the game finds what stands: 0 the ground, else 1 + the place of the part that was found to hold it. */
+function restingOn(world, plot) {
+  const on = world.ask('resting', plot);
   if (on.includes(-1)) throw new Error('setupOf: a part hangs in the air');
   return on;
 }
@@ -589,15 +586,15 @@ export function record(name) {
       const owner = world.plots[o.plot].ownerId;
       if (o.craft) {
         let ok = 1;
-        try { world.craft(owner, o.craft.recipe, o.craft.times); } catch { ok = 0; }
+        try { world.craft(owner, o.craft.recipe, o.craft.times); } catch (e) { refusal(e); ok = 0; }
         given.push({ ...o, ok });
       } else if (o.equip) {
         let ok = 1;
-        try { world.equipUnit(owner, o.equip.unit, o.equip.weapon); } catch { ok = 0; }
+        try { world.equipUnit(owner, o.equip.unit, o.equip.weapon); } catch (e) { refusal(e); ok = 0; }
         given.push({ ...o, ok });
       } else {
         let r;
-        try { r = world.orderUnits(owner, o.units, o.order); } catch (e) { r = { error: e.message }; }
+        try { r = world.orderUnits(owner, o.units, o.order); } catch (e) { r = { error: refusal(e) }; }
         given.push({ ...o, order: eraOrder(o.order), ordered: r.error ? 0 : r.ordered });
       }
     }

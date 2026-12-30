@@ -1,5 +1,5 @@
 // The game's working cases of the study, built in the real game as blockchain/game/measure-regions.mjs builds them
-// (Node only: situations.mjs reads sim/): one land of 10 settlers working (w(b) cut to land 0), w(b) (24 lands of 10
+// (Node only: situations.mjs reads the recordings of the old game, blockchain/test/tape.js): one land of 10 settlers working (w(b) cut to land 0), w(b) (24 lands of 10
 // working), guard-raid (the recorded battle, a tick a block: its lands 2 and 7 are joined while they fight).
 import fs from 'node:fs';
 import path from 'node:path';

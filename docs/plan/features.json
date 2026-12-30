@@ -54,6 +54,8 @@
     { "id": "chain-tab", "title": "The game playable in one tab on the chain, with an AI linked, saved and opened again, in Chromium (blockchain/CONTRACT.md, row 12c4)", "dependsOn": ["chain-terrain", "chain-page"], "passes": true },
     { "id": "chain-shelf", "title": "Blockchain: the relay keeps the last copy of the World and runs its blocks before it takes one; no false state, whoever signs it and at whatever hour; stopped and started again it loses nothing (blockchain/CONTRACT.md, row 12c5a)", "dependsOn": ["chain-keepers"], "passes": true },
     { "id": "chain-world", "title": "The World among several tabs on the chain, through the relay: join, claim, leave, come back, sleep, in Chromium (blockchain/CONTRACT.md, row 12c5b)", "dependsOn": ["chain-shelf", "chain-tab"], "passes": true },
-    { "id": "chain-move", "title": "The game moves onto the chain; today's rules and chain leave the site and every scenario of the game runs on the new one (blockchain/CONTRACT.md, row 12c6)", "dependsOn": ["chain-world"], "passes": false }
+    { "id": "chain-records", "title": "The chain stands without the game; its numbers have their home in blockchain/game and its tests, tools and scenarios compare with results recorded from the game (blockchain/CONTRACT.md, row 12c6a)", "dependsOn": ["chain-world"], "passes": true },
+    { "id": "chain-site", "title": "The site, the development host, the Worker and the helper on the new chain; every scenario of the game runs on it, in Chromium (blockchain/CONTRACT.md, row 12c6b)", "dependsOn": ["chain-records"], "passes": false },
+    { "id": "chain-move", "title": "The game has moved onto the chain; today's rules and chain are deleted, and the documents speak of what is (blockchain/CONTRACT.md, row 12c6c)", "dependsOn": ["chain-site"], "passes": false }
   ]
 }

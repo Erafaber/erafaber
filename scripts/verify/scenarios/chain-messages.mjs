@@ -21,7 +21,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { Report, engineOn } from '../lib/check.mjs';
-import { launch } from './browser.mjs';
+import { launch } from '../lib/chain-chromium.mjs';
 import * as box from '../../../blockchain/src/box.js';
 import * as chain from '../../../blockchain/src/chain.js';
 import * as canon from '../../../blockchain/src/canon.js';

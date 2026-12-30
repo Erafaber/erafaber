@@ -1,9 +1,9 @@
-// The ground a World makes of its seed beside the game's own kind of ground (blockchain/CONTRACT.md row 12c1; sim/world.js _generateWild): the same rules over as many Worlds of each, places as even as the
+// The ground a World makes of its seed beside the game's own kind of ground (blockchain/CONTRACT.md row 12c1), as it was recorded (tape.js): the same rules over as many Worlds of each, places as even as the
 // game's, and the walk grid that of the game's nav on the same nodes. The places themselves are other ones: nothing here copies a World the game made.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NODES, WILD as RULES } from '../../sim/rules.js';
-import { World } from '../../sim/world.js';
+import { NODES, WILD as RULES } from '../game/rules.js';
+import { World, asked, given } from './tape.js';
 import { Lands } from '../game/lands.js';
 import { frameOf, regionOf } from '../game/load.js';
 import { NUM, WILD_NUMBERS, WORLD, groundOf, madeOf, seedOf, stripOf, textsOf } from './lands-terrain.js';
@@ -13,9 +13,7 @@ const ground = (i) => groundOf(new Lands(textsOf(seedOf(i))));
 /** The nodes of a World the game made, as groundOf gives ours. */
 const games = (i) => [...new World({ seed: 7000 + i }).nodes.values()].map((n) => ({ amount: n.amount, id: n.id, kind: n.type, max: n.max, own: n.plotId === W.crater, strip: stripOf(Math.round(n.x * D), Math.round(n.z * D)), x: Math.round(n.x * D), z: Math.round(n.z * D) }));
 /** The corner and the sides of the rectangle in which strip i, or the crater, has its nodes. */
-const rects = (() => {
-  const w = new World({ seed: 1 }), all = [...w._wildStrips(), w._craterRect()]; return all.map((r) => ({ x: Math.round(r.x0 * D), z: Math.round(r.z0 * D), wide: Math.round((r.x1 - r.x0) * D), deep: Math.round((r.z1 - r.z0) * D) }));
-})();
+const rects = given('strips').map((r) => ({ x: Math.round(r.x0 * D), z: Math.round(r.z0 * D), wide: Math.round((r.x1 - r.x0) * D), deep: Math.round((r.z1 - r.z0) * D) }));
 const count = (list, of) => { const out = {}; for (const x of list) { const k = of(x); out[k] = (out[k] || 0) + 1; } return out; };
 let kept = null; const both = () => (kept ||= [Array.from({ length: WORLDS }, (_, i) => ground(i)), Array.from({ length: WORLDS }, (_, i) => games(i))]);
 
@@ -71,11 +69,11 @@ test('each strip is drawn apart from the others, and from the same strip of anot
 test('the walk grid of every plot\'s frame is that of the game\'s nav on the same nodes, and its ponds are those of the wild there', { timeout: 60000 }, (t) => {
   const C = NUM.nav.cell, side = (W.plot + 2 * W.wild) / C, reach = NUM.nav.inflate; let shut = 0, ties = 0;
   for (let i = 0; i < 24; i++) {
-    const g = madeOf(seedOf(i)), nodes = groundOf(g), w = new World({ seed: 1 }); w.nodes = new Map(nodes.map((n) => [n.id, { amount: n.amount, id: n.id, max: n.max, planted: false, plotId: n.own ? W.crater : null, type: n.kind, x: n.x / D, z: n.z / D }])); w._rebuildNodeNav();
+    const g = madeOf(seedOf(i)), nodes = groundOf(g), shutAt = asked('shutBy', nodes.map((n) => [n.kind, n.x / D, n.z / D, n.own ? W.crater : null]));
     for (let p = 0; p < W.plots; p++) {
       const f = frameOf(NUM, p);
       for (let cz = 0; cz < side; cz++) { const row = g.read(`${WORLD}/grid/${p}/${cz}`) || [0, 0, 0, 0]; for (let cx = 0; cx < side; cx++) {
-        const here = Math.floor(row[Math.floor(cx / 24)] / 4 ** (cx % 24)) % 4, x = f.x + cx * C + C / 2, z = f.z + cz * C + C / 2, want = w.nav.isBlocked(x / D, z / D) ? 1 : 0; shut += want; if (here === want) continue;
+        const here = Math.floor(row[Math.floor(cx / 24)] / 4 ** (cx % 24)) % 4, x = f.x + cx * C + C / 2, z = f.z + cz * C + C / 2, want = Number(shutAt[(z - C / 2) / C][(x - C / 2) / C]); shut += want; if (here === want) continue;
         // (a centre that lies on the very edge of a circle: the game reckons with fractions)
         assert.ok(nodes.some((n) => (n.x - x) ** 2 + (n.z - z) ** 2 === (Math.round(NODES[n.kind].radius * D) + reach) ** 2), `World ${i}, plot ${p}, cell ${cx} ${cz}: ${here} for ${want}`); ties++;
       } }

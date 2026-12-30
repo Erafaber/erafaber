@@ -1,4 +1,4 @@
-// The second part's replays (blockchain/game/README.md, "The reference"): the game (sim/, headless) and the Era
+// The second part's replays (blockchain/game/README.md, "The reference"): the old game (tape.js) and the Era
 // programs run side by side on the same situation and the same orders, compared at every tick. Every land is compared
 // in full (its units alive, each unit's position within POSITION_ERROR, state, order, care, what it carries, its
 // needs and health as the game's doubles, exactly, the unit that hit it last, its path and its goal; the land's stock,
@@ -9,9 +9,9 @@
 // of the land, at the game's position at the tick before, stood within POSITION_ERROR of a distance the game decides
 // at (an arrival, a reach). Any other first difference fails. What parted, when and why is returned.
 import { GameWorld, doubleOf, regionOf } from '../game/load.js';
-import { CRATER_PLOT } from '../../sim/config.js';
+import { CRATER_PLOT } from '../game/rules.js';
 import { situation, setupOf, ownerName, GAME_SHARE, eraOrder, NUM, LANDS } from '../game/situations.mjs';
-import { storageCap } from '../../sim/rules.js';
+import { refusal } from './tape.js';
 export { sx as scaled, clean };
 
 /** The stated error of a position (README.md, "The scale"): 0.01 of a world unit, in the scale. */
@@ -36,7 +36,7 @@ function targetsOf(W, u) {
   if (o.type === 'raid') out.push(W._stockpileWorld(o.plotId));
   if (o.type === 'gather' && W.nodes.get(o.nodeId)) out.push(W.nodes.get(o.nodeId));
   if (u._goal) out.push(u._goal);
-  if (u._care) { const gl = W._careGoal(u, u._care); if (gl) out.push(gl); }
+  if (u._careAt) out.push(u._careAt);
   for (const l of W.loot) out.push(l);
   return out;
 }
@@ -44,16 +44,17 @@ const nearThreshold = (gx, gz, pts) => pts.some((p) => { const d = Math.hypot(gx
 
 /**
  * Runs the situation `name` in the game and in the programs (the text of game.era) side by side.
+ * besides(t): orders of tick t that the situation has not (recorded.test.js).
  * → {parted: [[tick, land, cause, what differed]], ticks, fuel: [a run's fuel], counted, worst, kills, states, cares,
  *    crafts: {ok, refused}, orders: {ok, refused}, compared: unit-ticks compared}
  */
-export function lockstep(name, { game, share = GAME_SHARE, one = false, make = () => new GameWorld({ game, share }), lifted = false, only = LANDS, fail = (m) => { throw new Error(m); } } = {}) {
+export function lockstep(name, { game, share = GAME_SHARE, one = false, make = () => new GameWorld({ game, share }), lifted = false, only = LANDS, besides = null, fail = (m) => { throw new Error(m); } } = {}) {
   const s = situation(name), W = s.world;
   // make: the World beside the game, the programs of row 9 or others that answer the same (game/lands.js). lifted: the
   // game's own limit of path searches a tick lifted (each land has its own). only: the lands the World beside the game has
   // (the game always has them all), so that threads may share a long situation
   const g = make();
-  if (lifted) { const paths = W._processPaths; W._processPaths = function () { do paths.call(this); while (this._pathQueue.length); }; }
+  if (lifted) W.lift();
   // one: the whole World run as one group (its limit of path searches a tick the World's, as the game's): for the
   // situations where more than 16 units of the World ask for a path in one tick (game-regions.test.js shows the regions
   // give the one group's results with that limit lifted on both sides)
@@ -126,8 +127,8 @@ export function lockstep(name, { game, share = GAME_SHARE, one = false, make = (
       const player = [...W.players.values()].find((x) => x.plotId === p);
       const er = g.stock(p), es = er.s;
       if (!same(clean(es), clean(player.stock))) diffs.push(['stock', es, clean(player.stock)]);
-      // the storage: the game's storageCap of the land's stations as they are now (a crate destroyed lowers it)
-      if (er.c !== storageCap(W.plots[p].stations)) diffs.push(['storage', er.c, storageCap(W.plots[p].stations)]);
+      // the storage: the game's own count of the land's stations as they are now (a crate destroyed lowers it)
+      if (er.c !== player.cap) diffs.push(['storage', er.c, player.cap]);
       const est = g.stations(p).map((x) => x.id).sort(), gst = W.plots[p].stations.map((x) => x.id).sort();
       if (!same(est, gst)) diffs.push(['stations', est, gst]);
       if (diffs.length) {
@@ -165,23 +166,23 @@ export function lockstep(name, { game, share = GAME_SHARE, one = false, make = (
     gameKills = [];
     if (t === s.ticks) break;
     // the orders of the tick, given to both: each refused or taken alike
-    for (const o of s.orders(W, t)) {
+    for (const o of [...s.orders(W, t), ...(besides ? besides(t) : [])]) {
       const owner = W.plots[o.plot].ownerId, who = ownerName(o.plot);
       if (!only.includes(o.plot)) {
-        try { if (o.craft) W.craft(owner, o.craft.recipe, o.craft.times); else if (o.equip) W.equipUnit(owner, o.equip.unit, o.equip.weapon); else W.orderUnits(owner, o.units, o.order); } catch { /* refused by the game */ }
+        try { if (o.craft) W.craft(owner, o.craft.recipe, o.craft.times); else if (o.equip) W.equipUnit(owner, o.equip.unit, o.equip.weapon); else W.orderUnits(owner, o.units, o.order); } catch (e) { refusal(e); /* refused by the game */ }
         continue;
       }
       let okGame = true, r;
       if (o.craft) {
-        try { W.craft(owner, o.craft.recipe, o.craft.times); } catch { okGame = false; }
+        try { W.craft(owner, o.craft.recipe, o.craft.times); } catch (e) { refusal(e); okGame = false; }
         r = g.craft(o.plot, o.craft.recipe, o.craft.times, who);
         out.crafts[okGame ? 'ok' : 'refused']++;
       } else if (o.equip) {
-        try { W.equipUnit(owner, o.equip.unit, o.equip.weapon); } catch { okGame = false; }
+        try { W.equipUnit(owner, o.equip.unit, o.equip.weapon); } catch (e) { refusal(e); okGame = false; }
         r = g.equip(o.plot, o.equip.unit, o.equip.weapon, who);
       } else {
         let gr;
-        try { gr = W.orderUnits(owner, o.units, o.order); } catch { okGame = false; }
+        try { gr = W.orderUnits(owner, o.units, o.order); } catch (e) { refusal(e); okGame = false; }
         r = g.order(o.plot, o.units, eraOrder(o.order), who);
         if (okGame && r.ending === 0 && r.result.ordered !== gr.ordered) fail(`${name} order at ${t}: ${r.result.ordered} units took it, the game ${gr.ordered}`);
         out.orders[okGame ? 'ok' : 'refused']++;

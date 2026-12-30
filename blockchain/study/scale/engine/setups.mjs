@@ -1,5 +1,5 @@
 // The situations of blockchain/game/MEASURE.md the study runs: w(a) and w(b), 24 lands of 3 and of 10 settlers
-// working. Node only (situations.mjs builds them from sim/, read only); the browsers get them as data.
+// working. Node only (situations.mjs builds them from the recordings of the old game); the browsers get them as data.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

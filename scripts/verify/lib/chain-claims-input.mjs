@@ -1,4 +1,4 @@
-// What chain-claims.mjs gives lib/chain-claims-probe.mjs, in Node and in Chromium's workers: plain data, built in Node from the real game (sim/, through
+// What chain-claims.mjs gives lib/chain-claims-probe.mjs, in Node and in Chromium's workers: plain data, built in Node from the old game's recordings (blockchain/test/tape.js, through
 // blockchain/game/situations.mjs) and the programs' texts. No code of the game goes to a browser.
 //
 //   await claimsInputs() -> {texts, setup, soon, names}

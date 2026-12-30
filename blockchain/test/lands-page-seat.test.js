@@ -6,7 +6,7 @@ import { GAME } from '../game/game-rules.js';
 import { CLAIMS } from '../game/lands.js';
 import { LAND_NUMBERS } from '../game/lands-numbers.js';
 import { Seat } from '../game/seat.js';
-import { partCost } from '../../sim/rules.js';
+import { asked } from './tape.js';
 import { newcomer } from './lands-claims.js';
 import { NAME_TRICKS, Table, enrich, many, seated, youngWorld, woodBox as box } from './lands-seat.js';
 
@@ -64,7 +64,7 @@ test('after a branch or a copy the answer says what is on the land, not what was
     const id = T.call(a, kind === 'place' ? tool('place_parts', { parts: wall }) : kind === 'remove' ? tool('remove_parts', { ids }) : tool('set_land_info', { name: 'North ' + seed, stockpile: pile })), heard = a.seat.heard.bind(a.seat);
     a.seat.heard = (what, now) => {
       const r = heard(what, now), x = r.answers.find((v) => v.id === id); if (what.kind !== 'branch' || !x || x.ok) return r; const parts = V.parts(p);
-      if (kind === 'place') { const m = /^(?:Only|All) (\d+)(?: of 114)? parts were placed and stand, at a cost of (.*?) \(ids: ([^)]*)\)/.exec(x.error), mine = parts.filter((v) => v.id !== twin), cost = {}; for (const v of mine) cost[v.material] = (cost[v.material] || 0) + partCost(v); if (m) { seen.place++; assert.deepEqual(m[3].split(', ').sort(), mine.map((v) => v.id).sort()); assert.equal(Number(m[1]), mine.length); assert.deepEqual(m[2].split(', ').sort(), Object.entries(cost).map(([k, n]) => `${n} ${k}`).sort()); } else { seen.none++; assert.equal(mine.length, 0, x.error); } }
+      if (kind === 'place') { const m = /^(?:Only|All) (\d+)(?: of 114)? parts were placed and stand, at a cost of (.*?) \(ids: ([^)]*)\)/.exec(x.error), mine = parts.filter((v) => v.id !== twin), cost = {}; for (const v of mine) cost[v.material] = (cost[v.material] || 0) + asked('partCost', v); if (m) { seen.place++; assert.deepEqual(m[3].split(', ').sort(), mine.map((v) => v.id).sort()); assert.equal(Number(m[1]), mine.length); assert.deepEqual(m[2].split(', ').sort(), Object.entries(cost).map(([k, n]) => `${n} ${k}`).sort()); } else { seen.none++; assert.equal(mine.length, 0, x.error); } }
       else if (kind === 'remove') { const m = /^(\d+) of the 114 parts are not on your land now\./.exec(x.error); seen.remove++; assert.equal(m ? Number(m[1]) : 0, 114 - parts.length, x.error); }
       else { seen.info++; const now = V.plot(p); assert.equal(/the stockpile was moved/.test(x.error), now.stockpile.x === 11, x.error); assert.equal(/the names were changed/.test(x.error), now.name === 'North ' + seed, x.error); } return r;
     };

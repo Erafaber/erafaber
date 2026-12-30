@@ -1,11 +1,12 @@
 // The recorded situations of blockchain/game replayed for the study (Node only): the real game tick by tick (the
-// reference: sim/ is read through blockchain/game/situations.mjs, never changed) and the Era programs as the chain runs
+// reference: as it is recorded, through blockchain/game/situations.mjs) and the Era programs as the chain runs
 // them (blockchain/game/load.js GameWorld), a tick a block or N ticks a block, with every state kept.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GameWorld } from '../../../game/load.js';
 import { situation, setupOf, eraOrder, NUM } from '../../../game/situations.mjs';
+import { refusal } from '../../../test/tape.js';
 
 export const here = path.dirname(fileURLToPath(import.meta.url));
 export const GAME = fs.readFileSync(path.join(here, '..', '..', '..', 'game', 'game.era'), 'utf8');
@@ -28,7 +29,7 @@ export function gameTicks(name) {
       if (o.craft || o.equip) throw new Error('replay: only orders of units are replayed here');
       const owner = world.plots[o.plot].ownerId;
       let r;
-      try { r = world.orderUnits(owner, o.units, o.order); } catch (e) { r = { error: e.message }; }
+      try { r = world.orderUnits(owner, o.units, o.order); } catch (e) { r = { error: refusal(e) }; }
       if (!r.error) orders.push({ tick, plot: o.plot, units: o.units, order: eraOrder(o.order) });
     }
   }
