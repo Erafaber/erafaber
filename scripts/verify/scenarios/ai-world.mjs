@@ -905,7 +905,7 @@ export async function run(ctx) {
     x.reserve.url = x.reserve.srv.url;
     // the scenario's site: a copy of the sources with a test World's seed and the test speed-ups (as one-world)
     x.copy = path.join(tmp, 'src');
-    for (const d of ['client', 'sim', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(x.copy, d), { recursive: true, filter: (s) => !s.includes(`${path.sep}verify${path.sep}`) });
+    for (const d of ['client', 'net', 'sim', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(x.copy, d), { recursive: true, filter: (s) => !s.includes(`${path.sep}verify${path.sep}`) });
     fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(x.copy, 'node_modules'), 'dir');
     const cfgFile = path.join(x.copy, 'client/site-config.js');
     const cfg = fs.readFileSync(cfgFile, 'utf8');
@@ -923,7 +923,7 @@ export async function run(ctx) {
     r.ok('the founding site builds (--dev-founding, the local reserve, the test seed)', bF.status === 0 && sF?.worldFounding === true && sF?.genesis?.seed === TEST_SEED, bF.stderr.slice(0, 300));
     if (bF.status !== 0) return r.result();
     let port = 0;
-    x.startWorker = async (siteDir) => { x.dev = await startCloudDev({ port, build: false, siteDir, readyMs: START_MS }); port = x.dev.port; x.ownWs = `${x.dev.url.replace(/^http/, 'ws')}${RELAY_PATH}`; };
+    x.startWorker = async (siteDir) => { x.dev = await startCloudDev({ old: true, port, build: false, siteDir, readyMs: START_MS }); port = x.dev.port; x.ownWs = `${x.dev.url.replace(/^http/, 'ws')}${RELAY_PATH}`; };
     x.stopWorker = async () => { const d = x.dev; await d.close(); x.dev = { ...d, stopped: true }; };
     try { await x.startWorker(x.siteF); } catch (e) { r.ok('the local Worker starts', false, String(e.message || e).slice(0, 1500)); return r.result(); }
     // the Node host's answers for the same calls

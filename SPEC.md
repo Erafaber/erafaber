@@ -1,7 +1,10 @@
 # Erafaber spec — land control (contract between modules)
 
-This file describes what the code does today. Where the game is going (serverless, ledger,
-inventions) is in `docs/DESIGN.md` and `ROADMAP.md`; none of that is built yet.
+**What the player and the AI meet now is the World on the chain** (delivery `chain-site`): the site, `npm start` and the Worker
+are built from `blockchain/` (its README and CONTRACT), whose programs are the game. This file goes on being the contract of the
+shapes both share: the page's messages, the tools and their inputs, the marking of players' text, the client. Its rules,
+modules and hosts of `sim/` and `server/` are those of **the old game**, which starts by name (`npm run start:old`,
+`build-site.mjs --old`) until row 12c6d deletes it. Where the new World answers otherwise: `blockchain/game/differences.js`.
 
 A browser open-world strategy game. Each player **controls a land**, not a character: a
 small fixed plot with natural resources and a few settlers. The player gives orders to
@@ -33,7 +36,8 @@ simplest option and append one line to `NOTES.md`.
   notices and errors shown to players, MCP descriptions, comments, tests and docs.
 - No concept of the old block-and-avatar version survives: blocks, avatars, player HP,
   triggers, NPC defs.
-- Port `process.env.PORT || 3000`. Data file `process.env.DATA_FILE || data/world.json`
+- `npm start` (`scripts/dev-host.mjs`): port `process.env.PORT || 3000`, the World's folder `process.env.DATA_DIR || data/world`.
+  The old server (`npm run start:old`): the same port, data file `process.env.DATA_FILE || data/world.json`
   (format `version: 2`; a version 1 file is renamed to `*.v1.bak` and ignored).
 
 ## Determinism and portability
@@ -58,6 +62,10 @@ are in `NOTES.md` ("Determinism"); `test/determinism.test.js` enforces them. In 
 | File | Content |
 |---|---|
 | `sim/rules.js`, `sim/config.js` | Written. Rules data + pure helpers; world constants. |
+| `net/auth.js`, `net/relay-proto.js`, `net/relay-work.js`, `net/limits.js` | What page, relay and helper share: signed joins and messages, the relay's protocol, the proof of work, the bounds of a page's messages. The files of the same names in `sim/` pass them on. |
+| `helper/tool-schemas.js` | The tools' names, words and inputs (zod), made of `blockchain/game/rules.js` and `game-rules.js`. `server/tool-schemas.js` passes them on. |
+| `scripts/build-site.mjs`, `blockchain/tab/site.mjs` | The site of one World (`cloud/world.json`). `--old`: `scripts/build-old-site.mjs`. |
+| `client/old-page.js`, `client/old-*.js`, `client/old-page.css` | What the page does only for the old game: one `import()` of `main.js`, never in the new site. (`client/old-world.js` is the new page's: who was there before is told.) |
 | `sim/nav.js` | `NavGrid`: obstacle grid + A* pathfinding. Pure, no game knowledge. |
 | `sim/dmath.js` | Deterministic `dsin`, `dcos`, `datan2`, `dhypot`, `PI`, `TAU` (only exactly specified operations). |
 | `sim/emitter.js` | `Emitter`: the subset of `node:events` the simulation uses (`on`, `off`, `once`, `emit`). |
@@ -321,7 +329,7 @@ Spoken by `GameHost` (`sim/host.js`) to any connection. Server → client first:
 Client → server: `{t:'join', name, pub, sig, host, legacyToken?}` (Ed25519, `sig` signs
 `"erafaber-join:" + host + ":" + nonce`, `host` = the host of the URL the client opened, which
 must be one of the server's names; `legacyToken` = a stage 1 browser's old token, claims its land
-from an old save once; see `sim/auth.js`) then any of
+from an old save once; see `net/auth.js`) then any of
 `{t:'order', unitIds, order}`, `{t:'craft', recipe, times}`, `{t:'recruit', kind}`,
 `{t:'equip', unitId, weapon}`, `{t:'station', type, x, z, rot, text?}`,
 `{t:'removeStation', id}`, `{t:'dismiss', unitId}`,
@@ -468,7 +476,7 @@ hex), keys Ed25519 raw public keys (64 hex), signatures Ed25519 (128 hex), all t
 
 ## HTTP (`server/index.js`)
 
-Static `client/`; `/vendor/three/*` → `node_modules/three/build/`; `/vendor/three-addons/*`
+The old game's host. Static `client/` and `/net/*`; `/vendor/three/*` → `node_modules/three/build/`; `/vendor/three-addons/*`
 → `node_modules/three/examples/jsm/`; `/sim/*` → `sim/`; `POST /mcp` (AI secret checked before the body is parsed)
 → `handleMcpRequest`; `GET /api/health` → `{ok, players, landsFree}`. Export
 `startServer({port, dataFile})` → `{server, world, close()}`; auto-start only as entry point.
@@ -479,6 +487,7 @@ once per game minute. Save every 10 s and on SIGINT/SIGTERM.
 
 ## MCP (`server/mcp.js`)
 
+The old game's host; in the new World the helper (`helper/mcp.js`) serves the same 23 tools with the World's own words.
 Stateless Streamable HTTP built from `sim/tools.js` and `server/tool-schemas.js`; `Authorization: Bearer <aiSecret>` or `?token=<aiSecret>`; every call
 does `world.touch(playerId)`. World errors become `isError` results. The `instructions`
 teach the AI the game: it manages one land for its human; coordinates; it must call
@@ -540,4 +549,7 @@ Three.js by importmap, no bundler. A polished top-down 3D strategy view:
   attributes (`join-name`, `join-button`, `game-canvas`, `stock-panel`, `btn-next-steps`,
   `btn-craft`, `btn-recruit`, `btn-stations`, `btn-market`, `btn-connect-ai`, `btn-help`,
   `panel`, `selection-panel`, `minimap`, `event-feed`), never by visible text.
-- Token and name in `localStorage` (keys `erafaber.*`); auto-reconnect.
+- Name and flags in `localStorage` (keys `erafaber.*`), the key in IndexedDB `erafaber`; auto-reconnect.
+- **Who was there before** (`client/old-world.js`): a browser with the old World's databases (`erafaber-world`, `erafaber-worlds`) or
+  flags (`worldJoined`, `localWorld`, `token`) is told once (`old-world`; told: `erafaber.oldWorldTold`) that a new World has begun, that
+  the key is the same and that the old land is not carried over. `old-world-delete` deletes those databases and flags; the key never.

@@ -8,7 +8,7 @@ import { storage } from './net.js';
 
 const TABS = { steps: 'Next steps', craft: 'Craft', recruit: 'Recruit', stations: 'Stations', market: 'Market' };
 const KIND_ICON = { settler: 'C', animal: 'G', ballista: 'B' };
-// Same limit as MARKET.MAX_BLUEPRINTS_PER_OFFER in sim/market.js (the server checks it too).
+// Same limit as MARKET.MAX_BLUEPRINTS_PER_OFFER of the game's rules (the host checks it too).
 const MAX_BLUEPRINTS_PER_OFFER = 3;
 
 export class Hud {
@@ -29,6 +29,7 @@ export class Hud {
     this._drawerKey = '';
     this._selKey = '';
     this._setupAiPanel();
+    this._fillAiPanel();
     this._setupToolbar();
     this._setupHelp();
     this._setupMinimap();
@@ -36,55 +37,35 @@ export class Hud {
 
   // ---------- login ----------
   /**
-   * opts.mode: 'server' (join the page's own server: "Enter the world") or 'static' (start or
-   * open the world hosted in this browser: "Start a world in this browser").
-   * opts.mode 'chain': enter the World this browser keeps alone; the texts that speak of others are replaced (playAlone).
-   * With opts.shared: the one World that several people share (playShared).
-   * opts.hasLocalWorld: this browser already has a world. opts.keyless: the key was forgotten
-   * here, so entering makes a new land unless a key file is imported first.
+   * What it says is this.words, set before by playShared, playAlone or the old game's page: {enter: the button, explain, busy: [title, text] while another tab plays, keyless, opening, resume}.
+   * opts.keyless: the key was forgotten here, so entering makes a new land unless a key file is imported first.
    */
   showLogin(defaultName, hasLand, onSubmit, opts = {}) {
-    const input = $('name-input');
-    const alone = opts.mode === 'chain' && !opts.shared;
-    const local = opts.mode === 'static' || opts.mode === 'chain';
+    const input = $('name-input'), { busy, enter, explain, keyless, opening, resume } = this.words;
     if (!input.value) input.value = defaultName || '';   // the form is there before the scripts: what was typed stays
-    $('join-button').classList.toggle('hidden', local);
-    $('start-local').classList.toggle('hidden', !local);
-    // opts.world (the static site since delivery one-world): the one World, shared by everyone
-    const world = local && (!!opts.world || !!opts.shared);
-    $('start-local').textContent = world || alone ? 'Enter the World' : local && opts.hasLocalWorld ? 'Open my world' : 'Start a world in this browser';
-    $('local-explain').classList.toggle('hidden', !local);
-    $('local-explain').textContent = world
-      ? 'There is one World for everyone, kept by the players\' own tabs: this tab joins it through a relay and keeps a copy in this browser. Your land is drawn by lot.'
-      : opts.hasLocalWorld
-        ? 'Your world is saved in this browser and runs in this tab. Playing with other people arrives soon.'
-        : 'The whole world runs in this tab and is saved in this browser. Playing with other people arrives soon.';
-    if (alone) {
-      $('local-explain').textContent = 'This World is yours alone: it runs in this tab and is saved in this browser. Your land is drawn by lot.';
-      $('login-busy').querySelector('b').textContent = 'Your World is open in another tab of this browser.';
-      $('login-busy').querySelector('span').textContent = 'One tab at a time keeps it. Switch to that tab, or close it: this tab goes on with your World as soon as it is closed.';
+    $('local-explain').classList.toggle('hidden', !explain);
+    $('local-explain').textContent = explain;
+    if (busy) {
+      $('login-busy').querySelector('b').textContent = busy[0];
+      $('login-busy').querySelector('span').textContent = busy[1];
     }
-    if (world) {
-      $('login-busy').querySelector('b').textContent = 'Your land is open in another tab of this browser.';
-      $('login-busy').querySelector('span').textContent = 'One tab at a time plays a land in the World. Switch to that tab, or close it: this tab takes over as soon as it is closed.';
-    }
-    if (opts.shared) $('local-explain').textContent = 'There is one World for everyone. Your land is drawn by lot, and this page keeps the World going together with the pages of the others.';
     $('login-resume').classList.toggle('notice', !!opts.keyless);
-    $('login-resume').textContent = opts.keyless
-      ? (alone ? 'This browser has no key now. Import your key file to get your World back, which is still saved in this browser; entering without it makes a new World.' : 'This browser has no key now. Import your key file to get your land back; entering without it gives you a new land.')
-      : hasLand ? (alone ? 'Your World is saved in this browser: enter to pick up where you left off.' : world ? 'You have been in the World with this browser: enter to pick up where you left off.' : local ? 'Your land is waiting: open the world to pick up where you left off.' : 'You already have a land saved in this browser: join to pick up where you left off.') : '';
+    $('login-resume').textContent = opts.keyless ? keyless : hasLand ? resume : '';
     $('login').classList.remove('hidden');
     setTimeout(() => input.focus(), 50);
     $('login-form').onsubmit = (e) => {
       e.preventDefault();
       const name = input.value.trim().slice(0, 20);
       if (!name) { this.loginError('Enter a name.'); return; }
-      this.loginError(world || alone ? 'Opening the World…' : local ? 'Starting the world…' : 'Connecting…', 'busy');
+      this.loginError(opening, 'busy');
       if (this.submitted && name === this.submittedName) return;
       this.submitted = true;
       this.submittedName = name;
       onSubmit(name);
     };
+    // shown once it is listened to: a click before that would go nowhere
+    if (enter) $('start-local').textContent = enter;
+    $('start-local').classList.toggle('hidden', !enter);
   }
   /**
    * A World this browser keeps alone (site mode 'chain'): what the page says of others, of relays or of taking the land to
@@ -92,6 +73,12 @@ export class Hud {
    */
   playAlone(facts) {
     this.alone = true;
+    this.words = {
+      busy: ['Your World is open in another tab of this browser.', 'One tab at a time keeps it. Switch to that tab, or close it: this tab goes on with your World as soon as it is closed.'],
+      enter: 'Enter the World', explain: 'This World is yours alone: it runs in this tab and is saved in this browser. Your land is drawn by lot.', opening: 'Opening the World…',
+      keyless: 'This browser has no key now. Import your key file to get your World back, which is still saved in this browser; entering without it makes a new World.',
+      resume: 'Your World is saved in this browser: enter to pick up where you left off.',
+    };
     document.body.classList.add('alone');
     const say = (id, text) => { $(id).textContent = text; };
     say('login-tagline', 'Command a small land: your settlers gather, your AI builds.');
@@ -107,6 +94,12 @@ export class Hud {
   }
   /** The one World that several people share (site mode 'chain' with a World pinned). facts: the lines of the join screen. */
   playShared(facts) {
+    this.words = {
+      busy: ['Your land is open in another tab of this browser.', 'One tab at a time plays a land in the World. Switch to that tab, or close it: this tab takes over as soon as it is closed.'],
+      enter: 'Enter the World', explain: 'There is one World for everyone. Your land is drawn by lot, and this page keeps the World going together with the pages of the others.', opening: 'Opening the World…',
+      keyless: 'This browser has no key now. Import your key file to get your land back; entering without it gives you a new land.',
+      resume: 'You have been in the World with this browser: enter to pick up where you left off.',
+    };
     $('login-facts-title').textContent = 'This World: what to know';
     $('login-facts-list').innerHTML = facts.map((f) => `<li>${esc(f)}</li>`).join('');
     $('login-facts').classList.remove('hidden');
@@ -133,7 +126,7 @@ export class Hud {
   /** What the player must do something about ('' when it is over), and what is said once. */
   tabWarn(text) { $('tab-warn').textContent = text; $('tab-warn').classList.toggle('hidden', !text); }
   tabNote(text) { $('tab-note-text').textContent = text; $('tab-note').classList.toggle('hidden', !text); }
-  tabWatching(on, why = '') { $('tab-watching').textContent = why ? `You are watching the World. ${why}` : 'You are watching the World while a plot is drawn for you. Your land is there in a few seconds.'; $('tab-watching').classList.toggle('hidden', !on); }
+  tabWatching(on, why = '') { $('tab-watching').textContent = why ? `You are watching the World. ${why}` : 'You are watching the World while a plot is drawn for you. Your land is there in a few seconds, or in a minute or two when nobody else is here.'; $('tab-watching').classList.toggle('hidden', !on); }
 
   /** A line under the join form. kind: '' (error), 'busy' (in progress), 'info'. */
   loginError(msg, kind = '') {
@@ -167,19 +160,6 @@ export class Hud {
   setChain(height) {
     $('chain-height').textContent = String(height);
     $('chain-info').classList.remove('hidden');
-  }
-  /** The state hash alarm: this tab computed another world than the one its chain records. */
-  chainAlarm(text) {
-    $('chain-alarm-text').textContent = text;
-    $('chain-alarm').classList.remove('hidden');
-  }
-  /** The world moved to another branch of its chain: what this player saw last was discarded ("Two versions of the World met"). */
-  chainDiscarded(text) {
-    $('chain-discarded-text').textContent = text;
-    $('chain-discarded').classList.remove('hidden');
-  }
-  bindChainNotices() {
-    for (const b of document.querySelectorAll('[data-chain-close]')) b.addEventListener('click', () => $(b.dataset.chainClose).classList.add('hidden'));
   }
   showBanner(text) { $('conn').textContent = text; $('conn').classList.remove('hidden'); }
 
@@ -811,7 +791,6 @@ export class Hud {
     $('btn-ai').onclick = () => this.toggleAi(true);
     $('ai-close').onclick = () => this.toggleAi(false);
     $('ai-panel').addEventListener('mousedown', (e) => { if (e.target.id === 'ai-panel') this.toggleAi(false); });
-    $('token-toggle').onclick = () => { this.tokenRevealed = !this.tokenRevealed; this._fillAiPanel(); };
     for (const btn of document.querySelectorAll('[data-copy]')) {
       btn.onclick = async () => {
         const text = this.copyTexts?.[btn.dataset.copy] || '';
@@ -828,13 +807,6 @@ export class Hud {
         setTimeout(() => { btn.textContent = old; btn.classList.remove('copied'); }, 1400);
       };
     }
-  }
-  /** 'server': the HTTP MCP endpoint of the Node host; 'local': the world runs in this tab (the stdio helper). */
-  setAiMode(mode) {
-    this.aiMode = mode;
-    $('ai-local').classList.toggle('hidden', mode !== 'local');
-    $('ai-server').classList.toggle('hidden', mode === 'local');
-    this._fillAiPanel();
   }
   /** Wires the "Link my AI" block (client/ai-link.js): actions { start(), unlink(), setPort(n | null), port }. */
   bindAiLink(actions) {
@@ -915,47 +887,27 @@ export class Hud {
   /** A line about the browser's permission to reach the helper (null = none). */
   setAiBlocked(text) { this.aiBlocked = text; if (this._aiView) this.renderAiLink(this._aiView); }
   _fillAiPanel() {
-    if (this.aiMode === 'local') {
-      // the helper runs from a clone of the repository until it is published (then: npx)
-      const helper = '"$PWD/helper/index.js"';
-      // a game served from this computer (serve:site, development) needs --dev-origins: the helper
-      // accepts only the published site's pages unless told otherwise
-      const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
-      const dev = local ? ' --dev-origins' : '';
-      this.copyTexts = {
-        clone: 'git clone https://github.com/Erafaber/erafaber.git\ncd erafaber\nnpm install',
-        claude: `claude mcp add erafaber -- node ${helper}${dev}`,
-        codex: `codex mcp add erafaber -- node ${helper}${dev}`,
-        json: JSON.stringify({ mcpServers: { erafaber: { command: 'node', args: ['/path/to/erafaber/helper/index.js', ...(local ? ['--dev-origins'] : [])] } } }, null, 2),
-      };
-      $('cmd-local-clone').textContent = this.copyTexts.clone;
-      $('cmd-local-claude').textContent = this.copyTexts.claude;
-      $('cmd-local-codex').textContent = this.copyTexts.codex;
-      $('cmd-local-json').textContent = this.copyTexts.json;
-      return;
-    }
-    const url = `${window.location.origin}/mcp`;
-    const real = this.me.aiSecret || '';
-    // the token stays masked in every block until "Show"; Copy always copies the real value
-    const build = (token) => ({
-      token,
-      claude: `claude mcp add --transport http erafaber ${url} --header "Authorization: Bearer ${token}"`,
-      codex: `export ERAFABER_TOKEN="${token}"\ncodex mcp add erafaber --url ${url} --bearer-token-env-var ERAFABER_TOKEN`,
-      json: JSON.stringify({ mcpServers: { 'erafaber': { type: 'http', url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2),
-      urlToken: `${url}?token=${token}`,
-    });
-    this.copyTexts = build(real);
-    const shown = this.tokenRevealed || !real ? this.copyTexts : build(`${real.slice(0, 4)}${'•'.repeat(12)}`);
-    $('ai-token').textContent = shown.token;
-    $('cmd-claude').textContent = shown.claude;
-    $('cmd-codex').textContent = shown.codex;
-    $('cmd-json').textContent = shown.json;
-    $('url-token').textContent = shown.urlToken;
-    $('token-toggle').textContent = this.tokenRevealed ? 'Hide' : 'Show';
+    if (this.fillAi) { this.fillAi(); return; }   // the old game's Node host: its own commands
+    // the helper runs from a clone of the repository until it is published (then: npx)
+    const helper = '"$PWD/helper/index.js"';
+    // a game served from this computer (serve:site, development) needs --dev-origins: the helper
+    // accepts only the published site's pages unless told otherwise
+    const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname);
+    const dev = local ? ' --dev-origins' : '';
+    this.copyTexts = {
+      clone: 'git clone https://github.com/Erafaber/erafaber.git\ncd erafaber\nnpm install',
+      claude: `claude mcp add erafaber -- node ${helper}${dev}`,
+      codex: `codex mcp add erafaber -- node ${helper}${dev}`,
+      json: JSON.stringify({ mcpServers: { erafaber: { command: 'node', args: ['/path/to/erafaber/helper/index.js', ...(local ? ['--dev-origins'] : [])] } } }, null, 2),
+    };
+    $('cmd-local-clone').textContent = this.copyTexts.clone;
+    $('cmd-local-claude').textContent = this.copyTexts.claude;
+    $('cmd-local-codex').textContent = this.copyTexts.codex;
+    $('cmd-local-json').textContent = this.copyTexts.json;
   }
   toggleAi(show) {
     // once an AI has been linked from this browser, the one-time setup step starts folded
-    if (show && this.aiMode === 'local') $('ai-setup').open = !storage.flag('aiLinkedOnce');
+    if (show) $('ai-setup').open = !storage.flag('aiLinkedOnce');
     $('ai-panel').classList.toggle('hidden', !show);
     markPanel(document.querySelector('#ai-panel .ai-card'), show);
   }

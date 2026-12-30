@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { founding } from '../relay/found.mjs';
 import { sha256 } from '../src/sha256.js';
+import { LAND_NUMBERS } from '../game/lands-numbers.js';
 import { DATA, Group, RICH, Page, Place } from './shared-lib.js';
 
 const J = JSON.stringify;
@@ -61,8 +62,8 @@ test('whose clock differs from the others\' by 8 s or by 30 s sees the World as 
     const G = await Group.make({ seed: 'clocks' + skew }), a = await G.open(1), b = G.page(2); b.skew = skew; await G.settle(a, 'Ada'); await b.open(); await G.settle(b, 'Bob'); await G.run(30000);
     for (const p of [a, b]) { p.close(); await G.run(20000); await p.open(); await shown(G, p, 'P' + p.key); assert.equal(p.warned, ''); await G.run(3000); assert.ok(p.of('welcome').at(-1).you.plotId !== null); } G.close();
   }
-  // with the game's own numbers the next land opens ten minutes after the last
-  const G = await Group.make({ data: DATA, seed: 'no land' }), a = await G.open(1); await G.settle(a, 'Ada', 90); await G.run(20000); const c = G.page(2); c.skew = 30000; await c.open(); await shown(G, c, 'Cleo'); await G.run(20000); assert.equal(c.plot, null); assert.equal(c.of('welcome')[0].you.watching, true); assert.notEqual(c.shared.land, ''); await G.same(); G.close();
+  // in a World whose numbers have a wait of ten minutes between two new lands (the game's have none)
+  const G = await Group.make({ data: { ...DATA, lands: { claim: { ...LAND_NUMBERS.claim, every: 600 } } }, seed: 'no land' }), a = await G.open(1); await G.settle(a, 'Ada', 90); await G.run(20000); const c = G.page(2); c.skew = 30000; await c.open(); await shown(G, c, 'Cleo'); await G.run(20000); assert.equal(c.plot, null); assert.equal(c.of('welcome')[0].you.watching, true); assert.notEqual(c.shared.land, ''); await G.same(); G.close();
 });
 
 test('another genesis pinned, or programs that were changed, join nothing: the page is told in plain words, nothing is stored and nobody is asked', async () => {

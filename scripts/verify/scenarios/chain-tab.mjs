@@ -54,8 +54,8 @@ async function builds(r, dirs) {
   r.equal('the site\'s own build: mode', (await config(dirs.site)).mode, 'static');
   r.equal('the site\'s own build: a World\'s module', (await config(dirs.site)).world ?? null, null);
   r.equal('files of the site\'s own build that hold something of the chain', site.filter((f) => /^world\/|\.era$|CHARTER|neighbours/.test(f) || (own(f) && /blockchain|world\/tab|chain\.(claims|region|plans|works)\b/i.test(text(dirs.site, f)))), []);
-  r.equal('the World\'s build without its folder: the site\'s files', tab.filter((f) => !f.startsWith('world/')), site);
-  r.equal('... of which others than the site\'s', site.filter((f) => text(dirs.tab, f) !== text(dirs.site, f)), ['site-config.js']);
+  r.equal('the World\'s build without its folder: files that the old site does not have, or has otherwise', tab.filter((f) => !f.startsWith('world/') && (!site.includes(f) || text(dirs.tab, f) !== text(dirs.site, f))), ['_headers', 'site-config.js']);
+  r.equal('... and files of the old game in it', tab.filter((f) => /^sim\/|^(host-worker|idb-storage|old-page|old-relays|old-transport|world-host|world-panel|world-store)\./.test(f)), []);
   const is = await config(dirs.tab), was = await config(dirs.test);
   r.equal('the build without --test: mode and module', [is.mode, is.world?.module], ['chain', './world/tab/world.js']);
   r.equal('files of the build without --test that hold the neighbours or their question', tab.filter((f) => /neighbours/.test(f) || (own(f) && /class Beside|=== 'beside'/.test(text(dirs.tab, f)))), []);
@@ -272,8 +272,8 @@ export async function play(r, { outDir, servers, tmp }) {
       await closePanel(page); const t0 = Date.now(); let now = await her(); while (now.rope !== (hers.rope ?? 0) + 6 && Date.now() - t0 < EFFECT_MS) { await page.waitForTimeout(200); now = await her(); }
       r.equal('... and there', [now.glass ?? 0, now.rope ?? 0], [(hers.glass ?? 0) - 4, (hers.rope ?? 0) + 6]); r.equal('offers left', await page.evaluate(() => window.__game.hud.offers.length), 0);
       // the raid arrives: seen, told, fought
-      const t1 = Date.now(), events = async () => (await logOf(page, 'event')).map((e) => e), fought = await until(page, ([me, foe]) => { const l = window.__log.filter((x) => x.k === 'event').map((x) => x.m); return l.some((e) => e.kind === 'notice') && l.some((e) => e.kind === 'hit') && l.some((e) => e.kind === 'kill' && e.plotId === foe && e.byPlotId === me); }, [mine.plotId, foe.plot], FIGHT_MS); m.fightMs = Date.now() - t1; const ev = await events(); m.events = [...new Set(ev.map((e) => e.kind))];
-      r.ok('blows are told, a notice comes, and a raider falls to the armed settlers', fought, ev.filter((e) => e.kind !== 'hit').slice(-8)); await shot(page, 'fight');
+      const t1 = Date.now(), events = async () => (await logOf(page, 'event')).map((e) => e), fought = await until(page, ([me, foe]) => { const l = window.__log.filter((x) => x.k === 'event').map((x) => x.m); return l.some((e) => e.kind === 'notice' && /attack|raid/i.test(e.text)) && l.some((e) => e.kind === 'hit') && l.some((e) => e.kind === 'kill' && e.plotId === foe && e.byPlotId === me); }, [mine.plotId, foe.plot], FIGHT_MS); m.fightMs = Date.now() - t1; const ev = await events(); m.events = [...new Set(ev.map((e) => e.kind))];
+      r.ok('blows are told, a notice of the attack comes, and a raider falls to the armed settlers', fought, ev.filter((e) => e.kind !== 'hit').slice(-8)); await shot(page, 'fight');
       const fell = ev.find((e) => e.kind === 'kill' && e.plotId === foe.plot); r.ok('the page\'s feed names who fell', !!fell && (await page.getByTestId('event-feed').innerText()).includes(fell.unitName), fell); m.notices = ev.filter((e) => e.kind === 'notice').map((e) => e.text);
       r.ok('the notice says that the land was attacked or raided', m.notices.some((x) => /attack|raid/i.test(x)), m.notices);
       if (fell) r.ok('the dead one is gone from the page and from his land', await until(page, (id) => !window.__game.units.latest.units.has(id), fell.unitId ?? '', EFFECT_MS) && (await call(i, { args: {}, tool: 'get_land' })).result.units.length < land.result.units.length);
@@ -319,7 +319,7 @@ export async function run(ctx) {
   const r = new Report(), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-chain-tab-')), dirs = { site: path.join(tmp, 'site'), tab: path.join(tmp, 'tab'), test: path.join(tmp, 'test') }, up = [];
   try {
     // one after another: the heavy scenarios that start beside this one load their pages in the same seconds
-    await node('scripts/build-site.mjs', '--out', dirs.site); await node('blockchain/tab/build.mjs', '--out', dirs.tab); await node('blockchain/tab/build.mjs', '--out', dirs.test, '--test', '--rich');
+    await node('scripts/build-site.mjs', '--old', '--out', dirs.site); await node('blockchain/tab/build.mjs', '--out', dirs.tab); await node('blockchain/tab/build.mjs', '--out', dirs.test, '--test', '--rich');
     await builds(r, dirs);
     if (ctx.browser === false) return r.result();
     const servers = {}; for (const k of ['tab', 'test']) { const s = await serveSite(dirs[k]); up.push(s.child); servers[k] = s.base; }

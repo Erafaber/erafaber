@@ -26,13 +26,14 @@ work on it does not wait for, or block, the game.
   and knows nothing about lands, settlers or maps: it speaks of participants, programs, calls,
   proposals and votes. The game will use it; it does not use the game.
 - `game/` and `test/` need nothing of the game's rules (row 12c6a): their numbers and texts are in `game/rules.js`, and what the
-  old game answered is recorded ("The recordings"). Three files read `sim/`, and go with it in row 12c6c: `test/old-game.mjs`,
-  `test/record-game.mjs` and `test/rules-old.test.js`. `test/recorded.test.js` walks the imports.
+  old game answered is recorded ("The recordings"). Three files read `sim/`, and go with it in row 12c6d: `test/old-game.mjs`,
+  `test/record-game.mjs` and `test/rules-old.test.js`. `test/recorded.test.js` walks the imports. What the page, the relay and this folder
+  share of the network is in `net/`.
 - Plain JavaScript ES modules that run unchanged in Node and in a browser; deterministic (no
   wall clock, no `Math.random`); no runtime dependency.
 - `relay/` (row 12c5a) has files of two kinds: the shelf's own modules import `src/` alone, and those that join them to
-  Cloudflare or to `ws` (`worker.js`, `site.js`, `node-relay.mjs`, `measure.mjs`) also `cloud/`, `sim/relay-proto.js` and `sim/relay-work.js`. The
-  published site and Worker hold nothing of it.
+  Cloudflare or to `ws` (`worker.js`, `node-relay.mjs`, `measure.mjs`) also `cloud/` and `net/`. `tab/site.mjs` builds the site with
+  `scripts/site-graph.mjs`. The project's site and Worker are made of `tab/` and `relay/` (row 12c6b).
 - A validator's AI is behind an interface, so the tests use scripted validators and never call
   a real AI.
 - The validator agent (`agent/`) is a Node program outside the box: it may use files, child
@@ -335,7 +336,7 @@ they do so without that game: what it showed and answered lies in `test/recorded
 - **They were made once**, by `node blockchain/test/record-game.mjs` out of `sim/`: it runs every test, scenario and tool that
   reads the old game on the live one, writes their calls down and plays them alone. It makes only files that are missing.
   `--check`: is each what the game gives now? `--count`: how many values of the old game each program reads, live and recorded.
-- **They are never made again after row 12c6c**, when `sim/` and this command go, and never from the chain. When a rule of the
+- **They are never made again after row 12c6d**, when `sim/` and this command go, and never from the chain. When a rule of the
   World is changed on purpose, the comparison ends to hold where the change is: the test then names the change and what differs,
   as `game/differences.js` does. A new test of a new rule needs no recording.
 
@@ -514,7 +515,7 @@ key a cell, whole rows a key, the smallest call), run in the three engines by `t
 
 ## The World in a tab
 
-The page of the game on a World of the chain that one browser keeps alone (`tab/`, `client/tab-host.js`; row 12c4 of `CONTRACT.md`). It is a build of its own: the published site (`npm run build:site`) holds nothing of it.
+The page of the game on a World of the chain that one browser keeps alone (`tab/`, `client/tab-host.js`; row 12c4 of `CONTRACT.md`). It is a build to try things in: the site of the project is that of "Several people in one World", below, made by the same code (`tab/site.mjs`).
 
 1. `node blockchain/tab/build.mjs --out /tmp/world-in-a-tab --serve` (another port: `--port N`; without `--serve` it only builds).
 2. Open `http://127.0.0.1:4174` in Chrome, Edge, Brave or Opera on a computer, write a name and enter: the land is there within some eight seconds.
@@ -542,14 +543,14 @@ await window.__game.local.stats();              // the World's own figures
 
 ## Several people in one World
 
-The same page on the one World that everybody shares (row 12c5b of `CONTRACT.md`): each page is a node, and all meet at `/relay` on the page's own origin, where the last copy is kept too. No other relay is ever asked, and nothing of this is published. To try it on one computer:
+The same page on the one World that everybody shares (row 12c5b of `CONTRACT.md`): each page is a node, and all meet at `/relay` on the page's own origin, where the last copy is kept too. No other relay is ever asked. This is the site of the project (row 12c6b): `npm run build:site` builds it for the World of `cloud/world.json`, `npm start` serves it here with a World of its own (`scripts/dev-host.mjs`), and `cloud/README.md` publishes it. The same by the command of this folder:
 
 1. `node blockchain/tab/build.mjs --out /tmp/shared-world --shared --serve --test` founds a World in that folder when there is none, and serves the page and its relay on port 4174 (another: `--port N`).
 2. Open the address it prints in Chrome, Edge, Brave or Opera, write a name and enter: the first land is there within half a minute, while nobody else is there.
 3. Open the same address in another profile of the browser (or a private window), with another name: that land is there within some twelve seconds, and each sees the other build; Enter opens the chat.
 4. Ctrl+C stops it and the pages say so; the same command goes on with the same World.
 
-Without `--test` it is the World as players would have it: a new land opens only every ten minutes, so whoever comes second watches first. The folder holds `world.json` (which World: no secret), `founder.key` (keep it from others), `shelf/` (what the relay keeps) and `site/` (the page).
+Without `--test` it is the World as players would have it: a key without a land does the full work for each message, so whoever comes waits some seconds more. The folder holds `world.json` (which World: no secret), `founder.key` (keep it from others), `shelf/` (what the relay keeps) and `site/` (the page).
 
 **The page of a World founded before**: `node blockchain/tab/build.mjs --out DIR --shared FILE`, FILE as `relay/found.mjs` wrote it. The build stops when these programs do not give that World, and a page that was built with others opens nothing and says why.
 
@@ -557,7 +558,7 @@ Without `--test` it is the World as players would have it: a new land opens only
 
 ## The World's relay
 
-The place that joins the players keeps the last copy of the World and runs its blocks before it takes one (`relay/`; row 12c5a of `CONTRACT.md`). It passes the players' messages as the relay of today does. **Not published**: `relay/genesis.js` names no World yet, and publishing is the maintainer's (`cloud/README.md`). The pages that use it: "Several people in one World", above.
+The place that joins the players keeps the last copy of the World and runs its blocks before it takes one (`relay/`; row 12c5a of `CONTRACT.md`). It passes the players' messages with the bounds of `cloud/relay.js`. On Cloudflare it is the project's Worker (`cloud/worker.js`, `cloud/wrangler.jsonc`), and its genesis comes with the site's build (`dist/genesis.js`); publishing is the maintainer's (`cloud/README.md`). The pages that use it: "Several people in one World", above.
 
 | File | What it is |
 |---|---|
@@ -567,7 +568,7 @@ The place that joins the players keeps the last copy of the World and runs its b
 | `client.js` | the shelf as `src/keeper.js` asks for it, over any socket |
 | `codec-node.js`, `codec-web.js` | deflate, in Node and in a browser or Worker |
 | `node-relay.mjs`, `files.js` | the relay in Node over `ws`, kept in a folder |
-| `worker.js`, `site.js`, `genesis.js`, `old-chain.js`, `wrangler.jsonc` | the relay on Cloudflare: two Durable Objects, one for the connections and one for the shelf |
+| `worker.js` | the relay on Cloudflare: two Durable Objects, one for the connections and one for the shelf; `cloud/worker.js` publishes them |
 | `found.mjs` | founds a World, once, and gives a relay its first copy |
 | `worker-dev.mjs` | the relay for Cloudflare on this computer |
 | `limits.js` | what the players' messages may take, as on Cloudflare |

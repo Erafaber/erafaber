@@ -62,7 +62,7 @@ import { launch } from './browser.mjs';
 import { startDevRelay } from '../../dev-relay.mjs';
 import { startCloudDev } from '../../../cloud/dev.mjs';
 import { RELAY_PATH } from '../../../cloud/relay-config.js';
-import { DEFAULT_RELAYS } from '../../../client/relay-link.js';
+import { DEFAULT_RELAYS } from '../../../client/old-relays.js';
 import { SITE as SOURCE_SITE } from '../../../client/site-config.js';
 import { TEST_PHASE_FACTS, TEST_PHASE_DETAILS, branchNotice, WAITING_WHY, NOT_FOUNDED_WHY, WORLD_NODE, worldGenesis } from '../../../sim/world-node.js';
 import { worldPolicy, drawPlot } from '../../../sim/world-chain.js';
@@ -122,7 +122,7 @@ const headersCsp = (dir) => (/Content-Security-Policy:\s*(.*)/.exec(fs.readFileS
 export function build(out, args = [], root = ROOT) {
   const env = { ...process.env };
   for (const k of ['ERAFABER_OWN_RELAYS', 'ERAFABER_RESERVE_RELAYS', 'ERAFABER_WORK_BITS', 'ERAFABER_DEV_FOUNDING']) delete env[k];
-  const res = spawnSync(process.execPath, [path.join(root, 'scripts/build-site.mjs'), '--out', out, ...args], { cwd: root, env, encoding: 'utf8' });
+  const res = spawnSync(process.execPath, [path.join(root, 'scripts/build-site.mjs'), '--old', '--out', out, ...args], { cwd: root, env, encoding: 'utf8' });
   return { status: res.status, stderr: res.stderr || '', stdout: res.stdout || '' };
 }
 export const siteOf = async (dir) => (await import(`${pathToFileURL(path.join(dir, 'site-config.js')).href}?v=${Date.now()}`)).SITE;
@@ -369,7 +369,8 @@ async function playWorld(r, engine, browser, x) {
     page.on('websocket', (ws) => network.push({ page: k, kind: 'ws', url: ws.url(), at: Date.now() }));
     const t0 = Date.now();
     await page.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: LOAD_MS });
-    await page.getByTestId('join-name').waitFor({ state: 'attached', timeout: LOAD_MS });
+    // the button shows when the join screen is ready: the old game's part of the page is fetched after the document
+    await page.getByTestId('start-local-world').waitFor({ state: 'visible', timeout: LOAD_MS });
     (m.loadMs ||= {})[k] = Date.now() - t0;
     c.page = page;
     return page;
@@ -1077,7 +1078,7 @@ export async function run(ctx) {
 
     // ---- the scenario's site: a copy of the sources with a test World's seed and test speed-ups ----
     x.copy = path.join(tmp, 'src');
-    for (const d of ['client', 'sim', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(x.copy, d), { recursive: true, filter: (s) => !s.includes(`${path.sep}verify${path.sep}`) });
+    for (const d of ['client', 'net', 'sim', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(x.copy, d), { recursive: true, filter: (s) => !s.includes(`${path.sep}verify${path.sep}`) });
     fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(x.copy, 'node_modules'), 'dir');
     const cfgFile = path.join(x.copy, 'client/site-config.js');
     const cfg = fs.readFileSync(cfgFile, 'utf8');
@@ -1104,7 +1105,7 @@ export async function run(ctx) {
 
     // ---- the Worker, local mode, on the founding site ----
     let port = 0;
-    x.startWorker = async (siteDir) => { x.dev = await startCloudDev({ port, build: false, siteDir, readyMs: START_MS }); port = x.dev.port; x.ownWs = `${x.dev.url.replace(/^http/, 'ws')}${RELAY_PATH}`; };
+    x.startWorker = async (siteDir) => { x.dev = await startCloudDev({ old: true, port, build: false, siteDir, readyMs: START_MS }); port = x.dev.port; x.ownWs = `${x.dev.url.replace(/^http/, 'ws')}${RELAY_PATH}`; };
     x.stopWorker = async () => { const d = x.dev; await d.close(); x.dev = { ...d, stopped: true }; };
     try { await x.startWorker(x.siteF); } catch (e) {
       r.ok('the local Worker starts (cloud/dev.mjs on the published cloud/wrangler.jsonc)', false, String(e.message || e).slice(0, 1500));

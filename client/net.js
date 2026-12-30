@@ -4,9 +4,9 @@
 // {t:'join', name, pub, sig, host} with the player's key pair (client/identity.js), sig signing
 // "erafaber-join:" + host + ":" + nonce, where host is the transport's hostId: a name we know on
 // our own (the host part of the URL we opened, or our local world's id), never a name the host
-// sent (see sim/auth.js).
+// sent (see net/auth.js).
 import * as identity from './identity.js';
-import { joinText } from '../sim/auth.js';
+import { joinText } from '../net/auth.js';
 
 const NAME_KEY = 'erafaber.name';
 const JOINED_KEY = 'erafaber.joined';
@@ -22,7 +22,7 @@ export const storage = {
   set joined(v) { try { v ? localStorage.setItem(JOINED_KEY, '1') : localStorage.removeItem(JOINED_KEY); } catch {} },
   get name() { try { return localStorage.getItem(NAME_KEY) || ''; } catch { return ''; } },
   set name(v) { try { localStorage.setItem(NAME_KEY, v); } catch {} },
-  /** Id of the world hosted in this browser (static site), or ''. */
+  /** Id of the solo world of an earlier version of the game in this browser, or ''. */
   get localWorld() { try { return localStorage.getItem(LOCAL_WORLD_KEY) || ''; } catch { return ''; } },
   set localWorld(v) { try { v ? localStorage.setItem(LOCAL_WORLD_KEY, v) : localStorage.removeItem(LOCAL_WORLD_KEY); } catch {} },
   flag(key, v) {

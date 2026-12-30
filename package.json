@@ -6,8 +6,9 @@
     "erafaber-helper": "helper/index.js"
   },
   "scripts": {
-    "start": "node server/index.js",
-    "dev": "node --watch server/index.js",
+    "start": "node scripts/dev-host.mjs",
+    "start:old": "node server/index.js",
+    "dev:old": "node --watch server/index.js",
     "test": "node --test --test-timeout=120000 \"test/*.test.js\"",
     "test:real": "node --test --test-timeout=120000 \"test/real/*.test.js\"",
     "test:chain": "node --test --test-timeout=120000 \"blockchain/test/!(*price|*memory|agent|keepers*|shared*).test.js\" && node --test --test-timeout=120000 \"blockchain/test/shared*.test.js\" && node --test --test-timeout=120000 \"blockchain/test/keepers?(-!(memory)).test.js\" && node --test --test-timeout=120000 --test-concurrency=1 \"blockchain/test/@(*price|*memory|agent).test.js\"",

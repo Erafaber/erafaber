@@ -5,7 +5,7 @@
 //
 // The private CryptoKey is stored extractable (the export needs its PKCS8 bytes); it never
 // leaves this module except through exportToFile().
-import { toHex, fromHex, isPublicKeyHex } from '../sim/auth.js';
+import { toHex, fromHex, isPublicKeyHex } from '../net/auth.js';
 
 const DB = 'erafaber';
 const STORE = 'identity';

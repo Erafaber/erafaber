@@ -1,10 +1,8 @@
-// The MCP server of the helper: `pair` plus every game tool of the Node host's HTTP endpoint
-// (server/mcp.js), with the same names, descriptions (sim/tools.js TOOLS) and input schemas
-// (server/tool-schemas.js). Each game call goes through TabLink.callTool to the paired tab.
+// The MCP server of the helper: `pair` plus every tool of the game, with the names, descriptions
+// and instructions of the World and their input schemas (tool-schemas.js). Each game call goes through TabLink.callTool to the paired tab.
 import * as z from 'zod/v4';
 import { McpServer } from '@modelcontextprotocol/server';
-import { TOOLS, INSTRUCTIONS } from '../sim/tools.js';
-import { inputSchema } from '../server/tool-schemas.js';
+import { INSTRUCTIONS, TOOLS, inputSchema } from './tool-schemas.js';
 import { HELPER_VERSION, CODE_LENGTH } from './link.js';
 
 const text = (obj) => ({ content: [{ type: 'text', text: JSON.stringify(obj) }] });

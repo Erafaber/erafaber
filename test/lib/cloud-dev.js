@@ -33,7 +33,7 @@ export function cloudWorker({ bits }) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-cloud-test-'));
   const W = { tmp, siteDir: path.join(tmp, 'site'), dev: null, url: null, sockets: [], bits };
   before(async () => {
-    W.dev = await startCloudDev({ test: true, siteDir: W.siteDir, buildArgs: ['--work-bits', String(bits)] });
+    W.dev = await startCloudDev({ old: true, test: true, siteDir: W.siteDir, buildArgs: ['--work-bits', String(bits)] });
     W.url = W.dev.url;
   });
   after(async () => {

@@ -37,7 +37,7 @@ const ELSEWHERE = 'Your land is being played on another computer (or in another 
 /** Phases of a driver that has come to where the World is. */
 const LIVES = new Set(['live', 'watching']);
 const UNMET = Object.freeze({ before: 'The place that joins the players has just started again. This page waits for those who were in the World before, less than a minute, so that you do not play on alone and lose what you did.', there: 'Others are in the World now, but this page does not hear them yet. It waits until it does, two or three minutes at most, so that you do not play on alone and lose what you did.' });
-const SLOW = /^(No block has held|Your claim is on its way)/;
+const SLOW = /^(No block has held|Your claim (is on its way|was taken))/;
 const cleanLine = (text) => (typeof text === 'string' ? text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, ' ').trim().slice(0, CHAT.chars) : '');
 
 /** {genesis, node, own, texts, why, with}: what world.js goes on from. */
@@ -113,7 +113,7 @@ class Shared {
     }
   }
   /** Why the player has no land; '' when he has one. While nobody who holds one is here, whoever writes in their place has to wait for them at every block. */
-  land(text) { this.#land = SLOW.test(text) && this.#world.player.keeper.info.heard.length === 0 ? 'Nobody who holds a land is here now, so the World goes on slowly until yours is there: that takes a minute or two.' : text; return this.#land; }
+  land(text) { this.#land = !SLOW.test(text) ? text : this.#world.player.keeper.info.heard.length === 0 ? 'Nobody who holds a land is here now, so the World goes on slowly until yours is there: that takes a minute or two.' : 'Your land is still being drawn: it takes a little longer than usual.'; return this.#land; }
 
   /** The relay answers after a time without it. The World went on without this page when the last copy is none of its chain's: then this page comes back as one that was closed does, and does not play on for a while beside the others. */
   #cutOff(last) { if (last !== undefined && this.#node.head.height > 0 && this.#node.hashAt(last.height) !== last.hash && LIVES.has(this.#world?.player.keeper.info.phase)) { const { keeper } = this.#world.player; this.#o.timers.setTimeout(() => keeper.wake(), 1); } }

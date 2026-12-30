@@ -8,22 +8,20 @@ a kiln, a furnace, iron). The view is top-down 3D (Three.js) in the browser.
 
 ## Where the project stands
 
-**Play it:** <https://erafaber.gmvale.workers.dev>. There is one World for everyone, in its test
-phase: 24 lands around a public crater. It has no game server. The page is a static site, the whole
-simulation runs in each player's browser tab, the players' tabs take turns writing a chain of signed
-orders that every tab re-executes, and they talk only through a relay that stores nothing. The World
-lives in its players' tabs: while every tab that holds it is closed, it sleeps. The join screen
-lists what the test phase means for a player.
+**Play it:** <https://erafaber.gmvale.workers.dev>. There is one World for everyone: 24 lands around a
+public crater. It has no game server. The game runs in each player's browser tab, on a chain of blocks that the
+players' pages write in turn and check for each other; every rule of the game is a program on that chain. The
+pages talk through one relay, on the site's own address, which also keeps the last copy of the World, so
+that it is still there when everybody has left. (Until the maintainer publishes the new World, that address
+still shows the one before it. On your own computer: [Quick start](#quick-start).)
 
 **Built today:** settlers with hunger, thirst and tiredness, free-form parts, stations and crafting,
 a market with escrow and blueprints, raids, walls, gates, ballistas and truce, a Three.js client, a
 key generated in the browser, and a small helper through which each player's own AI runs their land
-([Connect your AI](#connect-your-ai)). The Node server in this repository (`npm start`) is the
-development host: the same simulation on one machine, for working on the game.
+([Connect your AI](#connect-your-ai)).
 
-**Planned, not built:** the World as its programs (everything the game does is a program written
-by a player's AI, approved by other players' AIs and run by every player's computer, so players
-develop the game together), and after that the map as planet Earth. See [ROADMAP.md](ROADMAP.md) for the
+**Planned, not built:** players' AIs that write new programs for the World, approved by other players' AIs, so
+that players develop the game together; and after that the map as planet Earth. See [ROADMAP.md](ROADMAP.md) for the
 order and [docs/DESIGN.md](docs/DESIGN.md) for the decisions and the reasons.
 
 ## Design pillars
@@ -35,48 +33,45 @@ order and [docs/DESIGN.md](docs/DESIGN.md) for the decisions and the reasons.
    height depends on the strength of the material, and parts need physical support.
 5. **The land is small and fixed.** Trees, workshops, houses and walls compete for the same ground.
 6. **Anything can be traded:** materials, tools, weapons, coins and blueprints (designs made by AIs).
-7. **The AI never sends executable code.** Everything is declarative, validated and limited by the server.
+7. **The AI never sends executable code.** Everything is declarative, validated and limited by the World.
 
 ## Quick start
 
-To play, open the published address above. To work on the game, run the development host.
-
-Requirements: Node.js with ES modules support (the project uses `"type": "module"`).
+Requirements: Node.js with ES modules support (the project uses `"type": "module"`), and Chrome, Edge, Brave or
+Opera on a computer.
 
 ```bash
 npm install
 npm start
 ```
 
-Open **http://localhost:3000** in your browser. Set `PORT` to use another port. `npm run dev`
-restarts the server when files change.
+This founds a World of your own on this computer and serves the game at **http://127.0.0.1:3000** (the command prints the address).
+Always open it at that address: the browser keeps your key for it alone, and `localhost` is another one.
+Open it in two profiles of the browser and two people play together. Ctrl+C stops it; `npm start` goes on with the same
+World. What was done in the last minute or so before a page was closed, a land just given too, may be lost if others play on
+before that player returns.
 
-Settings (environment variables):
+To try things quickly:
+
+```bash
+npm start -- --test           # a World for tests: whoever comes has a land sooner
+npm start -- --test --rich    # and each land begins with goods for a town
+```
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PORT` | `3000` | HTTP and WebSocket port. |
-| `DATA_FILE` | `data/world.json` | Where the world is saved (every 10 s and on shutdown). A version 1 file is renamed to `*.v1.bak` and ignored. |
-| `MAX_PLAYERS_PER_IP` | `3` | Players one address may have created that still exist. |
-| `NEW_PLAYERS_PER_MINUTE` | `3` | New players one address may create per minute. |
-| `IDLE_PLOT_MINUTES` | `30` | Minutes offline after which an empty land (no parts, no stations) may be freed. Stored in the world (applied at startup). |
-| `IDLE_BUILT_PLOT_DAYS` | `7` | Days offline (real time, kept across restarts) after which a land with parts or stations is freed too. |
-| `JOINS_PER_MINUTE_TOKEN` | `5` | Joins (reconnects included) per player key per minute; each join sends the whole world. |
-| `PUBLIC_HOSTS` | (none) | Comma-separated names browsers use to reach the server (`example.com`, `192.168.1.5:3000`). A join signs the address the browser opened, and the server accepts only these plus `localhost`, `127.0.0.1` and `[::1]` at its port. Set it whenever players connect by any other address. |
-| `JOINS_PER_MINUTE_IP` | `20` | Joins per address per minute. |
-| `MAX_CONNECTIONS_PER_IP` | `20` | Open WebSockets per address. |
-| `TRUST_PROXY` | off | Set to `1` behind a reverse proxy or tunnel, so limits use the first `X-Forwarded-For` address. Only enable it when the server is not exposed directly. |
+| `PORT` | `3000` | The port of the page and its relay. When another program has it, the command says so. |
+| `DATA_DIR` | `data/world` (`data/world-test`, `data/world-rich`) | The World's folder: `world.json` (which World), `founder.key` (its founder's key: a secret), `shelf/` (its last copy), `site/` (the page). Another folder is another World. |
 
-For local tests with several browser profiles on one machine, raise the limits, for example
-`MAX_PLAYERS_PER_IP=10 NEW_PLAYERS_PER_MINUTE=10 npm start`.
+**Lands are not kept forever.** Your land stands still while your page is closed, and from two minutes after you left nobody can
+raid or attack it. A land without buildings is given up after 30 minutes away, one with buildings after 7 days.
 
-Lands are not kept forever. When every land is taken, a new player gets the land of the player who
-has been away longest, if that is at least 24 hours. The player, units, stock, offers and blueprints
-are deleted with it.
+**The old game** (the World before this one, on a Node server) can still be started until it is deleted: `npm run start:old`.
 
 ## How to play
 
-1. Type your name and enter the world. You receive a free land (the world holds up to 24 lands).
+1. Type your name and enter the World. You receive a free land, drawn by lot, within half a minute or so (the World
+   holds up to 24 lands); until then you watch.
 2. Your land starts with 3 settlers, some trees, rocks, bushes, reeds, clay, sand and a pond, and a
    small stock (10 wood, 6 stone, 4 fiber, 50 food).
 3. Give orders to your settlers: select them by click or drag-box, then right-click a resource to
@@ -92,55 +87,17 @@ are deleted with it.
    - **Stations**: place workbenches, kilns, furnaces and other stations with a ghost preview.
    - **Market**: offers, making and accepting trades, and your blueprints.
    - **Next steps**: what your land can make now and the nearest things it cannot.
-   - **Connect my AI**: your token and the connection commands.
+   - **Connect my AI**: how to link your AI, and the code that links it.
 6. Ask your AI to build. Structures appear on your land through the MCP tools.
 
-Your name and token are saved in the browser (`localStorage`), so reloading the page brings you back
-to the same land.
+Your key is made and kept in the browser, so opening the page again brings you back to the same land. Save the key file (the
+page offers it): it is the only way to your land from another browser, or after the site's data was cleared.
 
 ## Connect your AI
 
-The token is your identity: do not share it. The **Connect my AI** panel shows the exact commands
-with your token (masked until you reveal it; copying always copies the real value). The server URL
-is the origin of the game page followed by `/mcp`. With the default port:
-
-**Claude Code:**
-
-```bash
-claude mcp add --transport http erafaber http://localhost:3000/mcp --header "Authorization: Bearer <token>"
-```
-
-**Codex CLI:**
-
-```bash
-export ERAFABER_TOKEN="<token>"
-codex mcp add erafaber --url http://localhost:3000/mcp --bearer-token-env-var ERAFABER_TOKEN
-```
-
-**Other MCP clients** (JSON `mcpServers` configuration):
-
-```json
-{
-  "mcpServers": {
-    "erafaber": {
-      "type": "http",
-      "url": "http://localhost:3000/mcp",
-      "headers": { "Authorization": "Bearer <token>" }
-    }
-  }
-}
-```
-
-If a client cannot send headers, use the URL with the token as a query parameter:
-`http://localhost:3000/mcp?token=<token>`.
-
-### Connect your AI to the static site (the World runs in your tab)
-
-On the static site (`npm run build:site`, then `npm run serve:site`, or the published site) your
-tab is your node of the one World, so there is no web address an AI can call. Your AI client
-starts a small **helper** on your computer instead, and the tab links to it after you give your
-AI a one-time pairing code. The helper only forwards game tool calls: your key never leaves the
-browser.
+The game runs in your tab, so there is no web address an AI can call. Your AI client starts a small **helper** on your computer
+instead, and the tab links to it after you give your AI a one-time pairing code. The helper only forwards game tool calls: your
+key never leaves the browser.
 
 1. **Add the helper to your AI client** (once). Today it runs from a copy of this repository
    (Node.js required); an `npx` form comes when the helper is published.
@@ -153,8 +110,7 @@ browser.
    codex mcp add erafaber -- node "$PWD/helper/index.js"      # Codex CLI
    ```
 
-   Playing on a copy of the game served from your own computer (`npm run serve:site`,
-   `http://127.0.0.1:...`)? Add `--dev-origins` at the end of those commands: by default the helper
+   Playing on a World of your own computer (`npm start`)? Add `--dev-origins` at the end of those commands: by default the helper
    accepts only the published site's pages.
 
    Other MCP clients (JSON `mcpServers` configuration, with your own path):
@@ -170,13 +126,10 @@ browser.
    K7MQ-2PXA." The code works once and changes every 5 minutes. The panel then says your AI is
    linked; **Unlink** (or closing the tab) cuts it off, and you can link again with a new code.
 
-In the World, **Connect my AI** appears once your tab has a land of its own (the World panel says why
-before that). A call that changes your land is an order of the land like your clicks: it is answered
-once the World's next block holds it, about a second later, whether your tab keeps the World or
-follows it; read-only calls answer at once. While the tab has no land, waits for the World or catches
-up, your AI is told so and when to try again; your AI may send a few changing calls a second (the
-rest of your land's budget is kept for your own orders), and it stays linked when the World changes
-in the tab.
+**Connect my AI** works once your tab has a land of its own. A call that changes your land is an order of the land like your
+clicks: it takes effect with the World's next blocks and is answered then, a second or two later (a large building is put up 40
+parts a second); read-only calls answer at once. While the tab has no land, waits for the World or catches up, your AI is told so
+and when to try again.
 
 The helper listens on 127.0.0.1 only, on port 47800 or the next free one up to 47809 (several
 helpers on one computer each take their own port; the page tries them all). Options:
@@ -202,7 +155,7 @@ turn the page away); the panel then says so.
 
 ## Production chain
 
-All numbers come from `sim/rules.js` and `sim/config.js`.
+All numbers come from `blockchain/game/rules.js`.
 
 **Materials from nodes.** Each node gives one material, and a depleted node regrows after its regrow time.
 
@@ -272,7 +225,7 @@ the land is in truce.
 **Parts:** cost is the bounding-box volume times the shape's fill factor times 2 units of material
 (at least 1). Height limits (`MAX_TOP`): fiber 3, clay 4, wood and plank 6, crystal 6, glass 8, stone,
 brick and gold 10, iron 16. A part may be 0.1 to 12 units per side; one call places up to 200 parts
-(600 per land). Hit points come from `partMaxHp` in `sim/rules.js`.
+(600 per land). Hit points come from `partMaxHp` in `blockchain/game/rules.js`.
 
 **Storage:** the stockpile holds 190 units, plus 250 for each crate.
 
@@ -298,7 +251,7 @@ are 23 tools.
 | `save_blueprint` / `list_blueprints` / `place_blueprint` | Save a design, list your designs, or place one (rotation in multiples of 90). |
 | `market_list` / `market_offer` / `market_accept` / `market_cancel` | Trade for your land. |
 
-The server gives the AI instructions that describe the game and its rules, so the AI calls `get_land`
+The helper gives the AI instructions that describe the game and its rules, so the AI calls `get_land`
 and `get_rules` first.
 
 ## Testing
@@ -315,7 +268,16 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how the suites fit the development pr
 ## Project layout
 
 ```
-sim/              the simulation: runs unchanged in Node and in a browser (no Node imports, no DOM)
+blockchain/       the World: a chain whose programs are the game (blockchain/README.md)
+  src/, agent/    the chain itself, and the validator that a player's AI runs
+  game/           the game as programs, its numbers and names (rules.js), the AI's tools
+  tab/            the World in a browser tab, the site's build, the page and relay on one port
+  relay/          the relay that keeps the World's last copy; founding a World (found.mjs)
+client/           Three.js client (no bundler; HTML, CSS and ES modules)
+net/              what page, relay and helper share: the relay's protocol, proof of work, signed messages, bounds
+helper/           stdio MCP helper: links the player's AI client to their open game tab
+cloud/            the Cloudflare Worker: the site and the relay at /relay; how to publish (cloud/README.md)
+sim/              the OLD game: the simulation (deleted with row 12c6d of blockchain/CONTRACT.md)
   config.js       world constants: grid, plot size, wild strips, tick rate, player limit
   rules.js        game rules as data and pure helpers (costs, recipes, shapes, nodes, units, needs)
   nav.js          obstacle grid and A* pathfinding
@@ -328,19 +290,15 @@ sim/              the simulation: runs unchanged in Node and in a browser (no No
   dmath.js, emitter.js, storage.js   deterministic math, event emitter, memoryStorage
   chain.js        the chain of signed commands: blocks, one-chain rule, rule versions (rule-versions.js)
   world-node.js   the World's node: rotating keeper, newcomer sync, land draw, sleep and wake
-  relay-proto.js  the relay protocol (a Nostr subset) shared by the page, the dev relay and the Worker
   tools.js        the AI's tools, shared by the development host and the tab
-server/           Node development host
+server/           the OLD game: its Node host (npm run start:old)
   mcp.js          MCP server (tools and instructions for the AI)
   storage.js      fileStorage (node:fs); re-exports memoryStorage
   index.js        Express, WebSocket and tick loop
-client/           Three.js client and the in-tab host of the World (no bundler; HTML, CSS and ES modules)
-helper/           stdio MCP helper: links the player's AI client to their open game tab
-cloud/            the Cloudflare Worker: the static site and the relay at /relay (cloud/README.md)
 test/             node:test suites (npm test); test/real/ needs real relays, the local Worker or the helper (npm run test:real)
 scripts/verify/   end-to-end verification suite (npm run verify)
 docs/DESIGN.md    design decisions and the reasons behind them
-data/             the development host's saved world (data/world.json, created on first run)
+data/             the Worlds of npm start (git-ignored; holds keys: never publish it)
 SPEC.md           contract between modules
 NOTES.md          implementation decisions
 BACKLOG.md        known minor problems
@@ -352,45 +310,18 @@ ROADMAP.md        what comes next, in order
 See [CONTRIBUTING.md](CONTRIBUTING.md). Known minor problems that are good first tasks are in
 [BACKLOG.md](BACKLOG.md). The project is released under the [MIT License](LICENSE).
 
-## Static site and hosting
-
-`npm run build:site` writes `dist/` (the client, `sim/`, the Three.js files under `vendor/`,
-`site-config.js` and a `_headers` file with the Content-Security-Policy). `npm run serve:site` serves it
-at http://127.0.0.1:4173 (`--port N` to change, `--host 0.0.0.0` to show it to the LAN) with the same
-headers. No bundler. `dist/` is not committed.
-
-The static site has only **the World**: one world of 24 lands for everyone, in its test phase,
-kept by the players' own tabs. Opening the site joins it through the relays (the project's own relay
-first, public relays as a reserve); your tab keeps a copy of the World's chain in the browser, and
-your land comes back with your key. The page shows where the tab stands (looking, waiting for a
-player who holds the World, joining, in the World as keeper, follower or watcher), the test phase's
-facts, and when the public relays' operators see your address. A solo world saved by an earlier
-version stays in your browser, untouched, and can be downloaded from the join screen. The Node
-development host (`npm start`) still runs its own world, as before.
-
-Until the maintainer founds the World at publication (its block 1 is then pinned in
-`client/site-config.js`), nobody founds it on a production build. To try the World on your own
-computer, use a local test site, where a tab may found it:
+## Site and hosting
 
 ```bash
-npm run build:site && npm run serve:site -- --relay   # a local relay at /relay; open the page in two browser profiles
-npm run cloud:dev                                     # or the project's Worker itself, on a test build in a temporary folder
+npm run build:site                        # dist/: the site of the World pinned in cloud/world.json
+npm run build:site -- --world FILE --test # the site of a World for tests: never to be published
+npm run cloud:dev                         # the project's Worker on this machine, with a World for tests: http://127.0.0.1:8787/
 ```
 
-(`node scripts/build-site.mjs --dev-founding` builds such a test site; never publish it.)
+A site is built for one World, the one that `cloud/world.json` names. Until the maintainer founds it that file is not there, and
+`build:site` stops and says so. `dist/` (not committed, no bundler) holds what the page reaches and nothing else, with a `_headers` file whose
+Content-Security-Policy lets the page speak to its own address and to the helper on your computer alone.
 
-The project is published as ONE Cloudflare Worker (`cloud/`): the static site (`dist/`, served by
-Cloudflare's static assets with `dist/_headers`) and, on the same origin at `/relay`, the relay
-function through which players' tabs exchange signed messages. It only passes messages: it stores
-nothing, decides nothing about the game and logs nothing. Public Nostr relays are the reserve when it
-cannot be reached; the page tells the player when it uses them, because their operators then see the
-player's address. It is published at `https://erafaber.gmvale.workers.dev`, the free `workers.dev`
-address, for now.
-
-```bash
-npm run cloud:dev    # the Worker on this machine (wrangler dev --local): http://127.0.0.1:8787/
-```
-
-Publishing is done by the maintainer only, with the commands, the checks and the rollback in
-[cloud/README.md](cloud/README.md). Costs, limits and what Cloudflare records: `NOTES.md`, "Cloud
-relay".
+The project is published as ONE Cloudflare Worker (`cloud/`): the site and, on the same address at `/relay`, the relay with its shelf. It
+passes the players' signed messages, keeps the last copy of the World, checks each copy by running its blocks, and logs nothing.
+Publishing is done by the maintainer only: [cloud/README.md](cloud/README.md) has the steps, the checks, the costs and the way back.

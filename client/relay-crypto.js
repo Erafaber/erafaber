@@ -5,10 +5,10 @@
 //
 // The library is loaded on first use: in a browser from /vendor/noble-secp256k1/index.js (copied
 // into dist/ by scripts/build-site.mjs), in Node from node_modules. It is used only for the
-// transport layer: the land signature inside every event (Ed25519, WebCrypto, sim/auth.js) is
+// transport layer: the land signature inside every event (Ed25519, WebCrypto, net/auth.js) is
 // what the game trusts, so a flaw in it could let a relay accept or a link pass on an event that
 // the land check then drops, never make a forged game message valid.
-import { RELAY_PROTO, eventIdBytes, toHex, fromHex, sha256Hex, isHex64, verifyEvent } from '../sim/relay-proto.js';
+import { RELAY_PROTO, eventIdBytes, toHex, fromHex, sha256Hex, isHex64, verifyEvent } from '../net/relay-proto.js';
 
 const NODE_SPEC = '@noble/secp256k1';   // a variable: the site build follows only literal imports
 let libPromise = null;
@@ -53,7 +53,7 @@ export async function signEvent({ created_at, tags, content, kind = RELAY_PROTO.
   return { id: toHex(id), ...ev, sig: toHex(sig) };
 }
 
-/** schnorrVerify(sig, msg, pub) for sim/relay-proto.js verifyEvent / RelayCore. Never throws. */
+/** schnorrVerify(sig, msg, pub) for net/relay-proto.js verifyEvent / RelayCore. Never throws. */
 export async function schnorrVerify(sig, msg, pub) {
   try {
     const { schnorr } = await secp();

@@ -68,7 +68,7 @@ const server = http.createServer((req, res) => {
 let relayNote = '';
 if (process.argv.includes('--relay')) {
   const { WebSocketServer } = await import('ws');
-  const { RelayCore, RELAY_LIMITS } = await import('../sim/relay-proto.js');
+  const { RelayCore, RELAY_LIMITS } = await import('../net/relay-proto.js');
   const { schnorrVerify } = await import('./dev-relay.mjs');
   const core = new RelayCore({ schnorrVerify, now: () => Date.now() });
   const wss = new WebSocketServer({ noServer: true, maxPayload: RELAY_LIMITS.maxMessageBytes + 1024 });

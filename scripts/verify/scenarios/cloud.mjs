@@ -52,7 +52,8 @@ import { launch } from './browser.mjs';
 import { startDevRelay } from '../../dev-relay.mjs';
 import { startCloudDev } from '../../../cloud/dev.mjs';
 import { RELAY_PATH, CLOUD, cloudLimits, WORKER_HEADERS } from '../../../cloud/relay-config.js';
-import { DEFAULT_RELAYS, RELAY_TIMING } from '../../../client/relay-link.js';
+import { RELAY_TIMING } from '../../../client/relay-link.js';
+import { DEFAULT_RELAYS } from '../../../client/old-relays.js';
 import { newTransportKey, signEvent, roomFromName } from '../../../client/relay-crypto.js';
 import { RELAY_PROTO } from '../../../sim/relay-proto.js';
 import { WORK, workWindow, workBits, landCommit, solveWork, stampTag } from '../../../sim/relay-work.js';
@@ -98,7 +99,7 @@ const hex = (n) => crypto.randomBytes(n).toString('hex');
 function build(out, args = [], root = ROOT) {
   const env = { ...process.env };
   for (const k of ['ERAFABER_OWN_RELAYS', 'ERAFABER_RESERVE_RELAYS', 'ERAFABER_WORK_BITS']) delete env[k];
-  const res = spawnSync(process.execPath, [path.join(root, 'scripts/build-site.mjs'), '--out', out, ...args], { cwd: root, env, encoding: 'utf8' });
+  const res = spawnSync(process.execPath, [path.join(root, 'scripts/build-site.mjs'), '--old', '--out', out, ...args], { cwd: root, env, encoding: 'utf8' });
   return { status: res.status, stderr: res.stderr || '', stdout: res.stdout || '' };
 }
 
@@ -213,7 +214,7 @@ async function playCloud(r, engine, browser, x) {
   }
 
   const prepare = (page) => page.evaluate(async (g) => {
-    const rl = await import('/relay-link.js');
+    const rl = { ...(await import('/relay-link.js')), ...(await import('/old-relays.js')) };
     const rc = await import('/relay-crypto.js');
     const id = await import('/identity.js');
     const { SITE } = await import('/site-config.js');
@@ -623,7 +624,7 @@ export async function run(ctx) {
     }
     // the scenario's site: a copy of the sources whose site-config.js names an open room
     const copy = path.join(tmp, 'src');
-    for (const d of ['client', 'sim', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(copy, d), { recursive: true, filter: (s) => !s.includes(`${path.sep}verify${path.sep}`) });
+    for (const d of ['client', 'net', 'sim', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(copy, d), { recursive: true, filter: (s) => !s.includes(`${path.sep}verify${path.sep}`) });
     fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(copy, 'node_modules'), 'dir');
     const cfgFile = path.join(copy, 'client/site-config.js');
     const cfgSrc = fs.readFileSync(cfgFile, 'utf8');
@@ -646,7 +647,7 @@ export async function run(ctx) {
 
     // ---- the Worker, local mode ----
     let port = 0;
-    x.startWorker = async () => { x.dev = await startCloudDev({ port, build: false, siteDir, readyMs: START_MS }); port = x.dev.port; };
+    x.startWorker = async () => { x.dev = await startCloudDev({ old: true, port, build: false, siteDir, readyMs: START_MS }); port = x.dev.port; };
     x.stopWorker = async () => { const d = x.dev; x.dev = { ...d, url: d.url }; await d.close(); x.dev.stopped = true; };
     const t = Date.now();
     try { await x.startWorker(); } catch (e) {

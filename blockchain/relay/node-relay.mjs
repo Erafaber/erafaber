@@ -1,4 +1,4 @@
-// The chain's relay in Node, over ws (blockchain/CONTRACT.md, "Row 12c5a"): the same desk and shelf as on Cloudflare (worker.js), kept in a folder, and beside it the relay that passes the players' messages (sim/relay-proto.js). For tests, and for a World on
+// The chain's relay in Node, over ws (blockchain/CONTRACT.md, "Row 12c5a"): the same desk and shelf as on Cloudflare (worker.js), kept in a folder, and beside it the relay that passes the players' messages (net/relay-proto.js). For tests, and for a World on
 // one's own computer. One of the files here that join the shelf to the outside; desk.js and what it uses import `../src/` alone.
 //
 //   node blockchain/relay/node-relay.mjs --genesis FILE --dir FOLDER [--port 7787] [--host 127.0.0.1]     FILE: the World, as found.mjs wrote it (or its whole genesis, JSON); FOLDER: where the shelf is kept, one for each World
@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { schnorr } from '@noble/secp256k1';
 import { WebSocketServer } from 'ws';
-import { RelayCore } from '../../sim/relay-proto.js';
+import { RelayCore } from '../../net/relay-proto.js';
 import { genesisHash } from '../src/chain.js';
 import { ed25519, hash } from '../src/crypto.js';
 import { Back } from './back.js';
@@ -23,6 +23,9 @@ import { isAsked } from './wire.js';
 
 const schnorrVerify = async (sig, msg, pub) => { try { return (await schnorr.verifyAsync(sig, msg, pub)) === true; } catch { return false; } };
 
+/** A browser says which page opens the socket: a page of another site, open in the same browser, is refused, as on Cloudflare (cloud/relay.js). Programs say no origin and are let in. */
+export const ofThisSite = ({ host, origin }) => origin === undefined || origin === `http://${host}`;
+
 export async function startShelfRelay({ note, storage, ...o }) {
   const release = await storage.lock?.();
   try { return await started({ note, release: release ?? (async () => {}), storage, ...o }); } catch (e) { await release?.(); throw e; }
@@ -31,7 +34,7 @@ async function started({ bits, bounds = SHELF, clock = () => Date.now(), crypto 
   const salt = globalThis.crypto.randomUUID();
   const back = new Back({ bounds, clock, codec, crypto, genesis, pause: () => new Promise((r) => setImmediate(r)), storage }), timers = { clearTimeout, setTimeout: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; } };
   const desk = await new Desk({ back, bounds, clock, crypto, genesis, note, random: Math.random, timers, token: () => globalThis.crypto.randomUUID() }).open(), core = new RelayCore({ limits: { ...await playersLimits(genesisHash(genesis), bits), ...limits }, now: clock, schnorrVerify }), sockets = new Set();
-  const server = http.createServer((req, res) => { if (page !== null) { page(req, res); return; } res.writeHead(426, { 'content-type': 'text/plain' }); res.end('This is a relay: connect with a WebSocket.\n'); }), wss = new WebSocketServer({ maxPayload: SHELF.message + 1024, server, ...(at === null ? {} : { path: at }) });
+  const server = http.createServer((req, res) => { if (page !== null) { page(req, res); return; } res.writeHead(426, { 'content-type': 'text/plain' }); res.end('This is a relay: connect with a WebSocket.\n'); }), wss = new WebSocketServer({ maxPayload: SHELF.message + 1024, server, verifyClient: ({ req }) => ofThisSite(req.headers), ...(at === null ? {} : { path: at }) });
   wss.on('connection', (ws, req) => {
     sockets.add(ws); const send = (text) => { if (ws.readyState === 1) ws.send(text); }, shut = (why) => ws.close(1008, why);
     const id = core.open(send, () => shut('too many invalid events'), { source: hash(salt + ' ' + String(req.socket.remoteAddress ?? 'unknown')) }), guest = desk.guest(send, () => shut('too many questions'));
@@ -39,6 +42,7 @@ async function started({ bits, bounds = SHELF, clock = () => Date.now(), crypto 
     ws.on('close', () => { sockets.delete(ws); core.closed(id); guest.gone(); }); ws.on('error', () => {});
   });
   // (a page is some eighty files: a connection kept for the next one is not closed under a request)
+  wss.on('error', () => {});   // the server's own, told again: whoever starts the relay is told by the promise below
   server.keepAliveTimeout = 65000; await new Promise((done, fail) => { server.once('error', fail); server.listen(port, host, done); });
   return { back, core, desk, dropClients: () => { for (const ws of sockets) ws.terminate(); }, port: server.address().port, url: `ws://${host.includes(':') ? `[${host}]` : host}:${server.address().port}`, close: async () => { for (const ws of sockets) ws.terminate(); wss.close(); await new Promise((done) => { server.close(() => done()); server.closeAllConnections(); }); await desk.stop(); await back.stop(); await release(); } };
 }

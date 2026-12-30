@@ -200,10 +200,6 @@ kbd { font: 600 11px var(--mono); padding: 1px 5px; border-radius: 4px; backgrou
 
 #minimap-wrap { position: absolute; right: 14px; bottom: 14px; padding: 5px; }
 .chain-info { font-size: 11px; color: var(--muted, #8a97ad); text-align: right; padding: 3px 4px 0; letter-spacing: .02em; }
-.chain-notice { position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%); display: flex; gap: 10px; align-items: flex-start; max-width: 520px; padding: 10px 12px 10px 14px; z-index: 5; font-size: 13px; line-height: 1.4; }
-#chain-alarm { border-color: rgba(255,120,100,.6); }
-#chain-discarded { border-color: rgba(255,179,71,.55); bottom: 128px; }
-.chain-notice .close { position: static; flex: none; }
 #minimap { display: block; width: 180px; height: 180px; border-radius: 8px; cursor: pointer; }
 
 #help-card { position: absolute; right: 14px; top: 64px; width: 430px; padding: 16px 18px; z-index: 4; animation: popIn .25s ease-out; }
@@ -349,8 +345,20 @@ body.watching .tab-bars { top: 88px; }
 #shared-play-here { flex: none; }
 .login-progress { width: 100%; height: 6px; margin-top: 8px; accent-color: var(--accent); }
 .tab-bar .close { position: static; margin-left: 6px; }
+#old-world:not(.hidden) { display: flex; gap: 12px; align-items: center; }
+#old-world .tab-bar-acts { display: flex; flex: none; gap: 8px; }
+#old-world:not(.hidden) ~ #tab-note { bottom: 96px; }
+/* in the World it stands under the toolbar, with the other bars below it: never over the feed, where the player reads why there is no land yet */
+body:has(#hud:not(.hidden)) #old-world:not(.hidden) { left: 50%; top: 62px; bottom: auto; transform: translateX(-50%); width: min(620px, 92vw); max-width: none; flex-flow: row wrap; }
+@media (min-width: 1140px) { body:has(#hud:not(.hidden)) #old-world:not(.hidden) { left: 300px; transform: none; width: min(620px, calc(100vw - 760px)); } }
+body.watching:has(#hud:not(.hidden)) #old-world:not(.hidden) { top: 88px; }
+body:has(#hud:not(.hidden)):has(#old-world:not(.hidden)) .tab-bars { top: 212px; }
+body:has(#hud:not(.hidden)):has(#old-world:not(.hidden)) #toasts { top: 252px; }
+/* it never covers the join screen: beside the card where there is room, under it where there is not */
+@media (min-width: 1140px) { #old-world:not(.hidden) { left: 18px; bottom: 18px; transform: none; width: 340px; flex-direction: column; align-items: flex-start; } #old-world:not(.hidden) ~ #tab-note { bottom: 18px; } }
+@media (max-width: 1139px) { body:has(#old-world:not(.hidden)) #login { padding-bottom: 150px; } body:has(#old-world:not(.hidden)) .login-card { max-height: calc(100vh - 175px); } #old-world:not(.hidden) { width: min(620px, 94vw); max-width: none; flex-wrap: wrap; } }
 
-/* join screen: static site (a world in this tab) */
+/* join screen */
 .login-note { font-size: 12.5px; line-height: 1.5; color: var(--muted); margin: 12px 0 0; }
 .login-busy { margin-top: 12px; padding: 11px 13px; border-radius: 10px; font-size: 13px; line-height: 1.45; background: rgba(255,179,71,.1); border: 1px solid rgba(255,179,71,.45); color: #ffe6c4; }
 .login-busy b { display: block; color: #fff1d9; margin-bottom: 3px; }
@@ -360,8 +368,7 @@ body.watching .tab-bars { top: 88px; }
 #login-error:empty { min-height: 0; margin-top: 0; }
 #login-resume.notice { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.45; color: #ffe6c4; background: rgba(255,179,71,.1); border: 1px solid rgba(255,179,71,.4); }
 
-/* "Connect my AI" on a world in this tab: the helper is not there yet */
-/* "Connect my AI" on the static site: the helper steps, the link state and the pairing code */
+/* "Connect my AI": the helper steps, the link state and the pairing code */
 .ai-step { display: flex; gap: 12px; margin-top: 16px; }
 .ai-step > div, .ai-step > details { flex: 1; min-width: 0; }
 .ai-step summary.ai-step-title { cursor: pointer; }
@@ -382,41 +389,13 @@ body.watching .tab-bars { top: 88px; }
 .ai-port input { margin-top: 6px; width: 110px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--panel-border); background: rgba(0,0,0,.35); color: var(--text); font: 13px var(--mono); }
 #btn-ai.linked { background: linear-gradient(135deg, var(--ok), #2bb3f0); }
 
-/* ---------- the World (static site, delivery one-world; client/world-panel.js) ---------- */
+/* ---------- the join screen's facts, and who only watches ---------- */
 .login-card { max-height: 94vh; overflow: auto; }
 .login-facts { margin-top: 14px; font-size: 12px; line-height: 1.45; color: var(--muted); }
 .login-facts summary { cursor: pointer; color: var(--text); font-weight: 600; font-size: 12.5px; }
-.login-facts ul, #wp-facts { margin: 6px 0 0; padding-left: 18px; }
-.login-facts li, #wp-facts li { margin: 3px 0; }
-#solo-kept { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; color: #ffe6c4; background: rgba(255,179,71,.1); border: 1px solid rgba(255,179,71,.4); }
-/* compact: under the land card on the left (client/main.js places it there as the card grows), over the game */
-.world-panel { position: absolute; left: 14px; top: 14px; width: 272px; max-height: calc(100vh - 300px); overflow: auto; padding: 9px 11px; z-index: 3; font-size: 12px; line-height: 1.42; }
-.world-panel.big { position: fixed; left: 50% !important; top: 50% !important; transform: translate(-50%, -50%); width: min(480px, 92vw); max-height: 88vh; padding: 20px 22px; font-size: 13.5px; z-index: 9; background: var(--panel-solid); border-radius: 18px; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
-.wp-head { display: flex; align-items: flex-start; gap: 8px; font-weight: 700; }
-.world-panel.big .wp-head { font-size: 15px; }
-.wp-dot { flex: none; width: 9px; height: 9px; margin-top: 5px; border-radius: 50%; background: var(--muted); }
-.wp-dot.live { background: var(--ok); box-shadow: 0 0 8px rgba(107,227,143,.7); }
-.wp-dot.wait { background: var(--warn); }
-.wp-dot.busy { background: var(--accent); animation: wpPulse 1.2s ease-in-out infinite; }
-@keyframes wpPulse { 50% { opacity: .35; } }
-.wp-line { margin-top: 5px; }
-.wp-note { margin-top: 8px; padding: 7px 9px; border-radius: 8px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1); }
-.wp-note.warn { color: #ffe6c4; background: rgba(255,179,71,.1); border-color: rgba(255,179,71,.4); }
-.wp-note .close { position: static; float: right; font-size: 18px; line-height: 1; }
-.wp-note .btn { margin-top: 6px; }
-.wp-heard { margin: 4px 0 0; padding-left: 18px; font-family: var(--mono); font-size: 11.5px; }
-.wp-acts { display: flex; gap: 6px; margin-top: 8px; }
-.wp-acts:empty { display: none; }
-#wp-found { margin-top: 8px; }
-.wp-result { margin-top: 6px; font-size: 12px; color: var(--muted); }
-.wp-result[data-ok="true"] { color: var(--ok); }
-.wp-result[data-ok="false"] { color: #ffb0a0; }
-.wp-more { margin-top: 8px; }
-.wp-more > summary, #wp-details > summary { cursor: pointer; color: var(--muted); font-size: 12px; }
-#wp-block1 { font-size: 11px; word-break: break-all; }
-#wp-diag { max-height: 260px; overflow: auto; font-size: 10.5px; white-space: pre-wrap; word-break: break-all; user-select: text; }
+.login-facts ul { margin: 6px 0 0; padding-left: 18px; }
+.login-facts li { margin: 3px 0; }
 body.watching #land-card, body.watching #toolbar, body.watching #key-warning { display: none !important; }
-body.ai-off #btn-ai, body.ai-off #ai-activity, body.ai-off #ai-quick-unlink { display: none !important; }
 .ai-activity { font: 500 12px var(--font); color: var(--muted, #b9c2cc); padding: 0 6px; white-space: nowrap; max-width: 210px; overflow: hidden; text-overflow: ellipsis; }
 .ai-activity b { color: var(--text); font-weight: 600; }
 .ai-activity.fresh b { color: #bff8ea; }

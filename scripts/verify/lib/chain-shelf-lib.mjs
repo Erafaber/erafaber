@@ -3,12 +3,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { schnorr } from '@noble/secp256k1';
 import { startCloudDev } from '../../../cloud/dev.mjs';
 import { RELAY_PATH } from '../../../cloud/relay-config.js';
-import { sha256Hex, toHex } from '../../../sim/relay-proto.js';
+import { sha256Hex, toHex } from '../../../net/relay-proto.js';
 import { canon, parseCanon } from '../../../blockchain/src/canon.js';
 import { blockHash, readBlock, signOrder } from '../../../blockchain/src/chain.js';
 import { ed25519 } from '../../../blockchain/src/crypto.js';
@@ -24,7 +23,6 @@ import { putText } from '../../../blockchain/relay/wire.js';
 import { KEEPERS_AT, Lands9, forged, markOf, order, person, registerGenesis, registerSeed } from '../../../blockchain/test/keepers-bench.js';
 import { sleep } from './check.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const PIECE = 49152;          // bytes of a piece (relay/bounds.js; the wire's own number)
 export const hashOf = (text) => blockHash(readBlock(text, 9).block);
 export const digestOf = (state) => StateStore.fromPairs(parseCanon(state)).digest();
@@ -123,7 +121,7 @@ export class Workers {
   constructor(tmp, genesis) { this.file = path.join(tmp, 'genesis.js'); this.tmp = tmp; fs.writeFileSync(this.file, 'export const GENESIS = ' + JSON.stringify(genesis) + ';\n'); }
   /** The Worker on the storage folder `name`, kept when it stops. */
   async start(name) {
-    const from = Date.now(), dev = await startCloudDev({ worker: { alias: { 'erafaber-chain-genesis': this.file }, config: path.join(ROOT, 'blockchain/relay/wrangler.jsonc'), state: path.join(this.tmp, name) } });
+    const from = Date.now(), dev = await startCloudDev({ worker: { genesis: this.file, state: path.join(this.tmp, name) } });
     const w = { dev, http: dev.url + RELAY_PATH, ms: Date.now() - from, pids: family(dev.pid).map((p) => p.pid), url: dev.url.replace('http:', 'ws:') + RELAY_PATH }; this.up.add(w); return w;
   }
   /** Bytes in memory of its engine (workerd). */

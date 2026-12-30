@@ -14,12 +14,12 @@
 //   link.setAccepted([{ land, transport }, ...]) // whom the link listens to
 //   link.stats() / link.close()
 //
-// What travels: a Nostr event (sim/relay-proto.js) of one ephemeral kind, tagged with the room
+// What travels: a Nostr event (net/relay-proto.js) of one ephemeral kind, tagged with the room
 // id, signed by the sender's TRANSPORT key (secp256k1, per world, client/relay-crypto.js); its
 // content is sealed with the room key and holds a header signed by the sender's LAND key
-// (Ed25519, sim/auth.js relayMessageBytes: genesis, room, transport key, sequence number, time,
+// (Ed25519, net/auth.js relayMessageBytes: genesis, room, transport key, sequence number, time,
 // piece numbers, payload hash) followed by up to RELAY_PROTO.PIECE_BYTES of the payload. In an
-// open room, every event also carries a proof of work (sim/relay-work.js) at the site's fixed
+// open room, every event also carries a proof of work (net/relay-work.js) at the site's fixed
 // difficulty, which receivers require of every key they do not know before they spend anything on
 // its event but one hash.
 //
@@ -28,32 +28,10 @@
 //                relays() → [per-relay report], usingReserve() → bool, close() }
 //   broadcastProvider(): BroadcastChannel between tabs of one browser (tests, the verification
 //     suite; no network). relayProvider({own, reserve}): WebSocket to relays that speak the subset.
-import { RELAY_PROTO, isHex64, isRoomId, matchAny, tagValue, eventShapeProblem, eventIdBytes, toHex as toHexId, bucket, take, waitFor, sha256Hex, plainEvent } from '../sim/relay-proto.js';
-import { relayMessageBytes, relayHeaderProblem, verifyRelayMessage } from '../sim/auth.js';
-import { WORK, checkStamp, stampTag, landCommit, workWindow, solveWork } from '../sim/relay-work.js';
+import { RELAY_PROTO, isHex64, isRoomId, matchAny, tagValue, eventShapeProblem, eventIdBytes, toHex as toHexId, bucket, take, waitFor, sha256Hex, plainEvent } from '../net/relay-proto.js';
+import { relayMessageBytes, relayHeaderProblem, verifyRelayMessage } from '../net/auth.js';
+import { WORK, checkStamp, stampTag, landCommit, workWindow, solveWork } from '../net/relay-work.js';
 import { newTransportKey, roomFromName, signEvent, transportKeyFrom, verifyEventSig, seal, unseal } from './relay-crypto.js';
-
-/**
- * The relays a page uses when site-config.js names none, as on the Node development host
- * (scripts/build-site.mjs writes the site's list into dist/site-config.js, the project's relay
- * "/relay" on the site's own origin first, and the CSP's connect-src from it). own: none here (the
- * Node host runs no relay function; the static site's is cloud/worker.js). reserve: public Nostr
- * relays, used only while no own relay answers; their operators then see the player's IP address
- * (the page says so).
- * Chosen by scripts/measure-relays.mjs (NOTES.md "Relay link").
- */
-export const DEFAULT_RELAYS = Object.freeze({
-  own: Object.freeze([]),
-  // measured 2026-12-13 (NOTES.md "Relay link"): each took 4 commands and a 4 KB block a second
-  // and a 1.4 MB snapshot with no refusal; relay.damus.io, relay.nostr.net and offchain.pub refused
-  // (rate limits, web of trust), relay.nostr.band did not answer
-  reserve: Object.freeze([
-    'wss://relay.primal.net',
-    'wss://nos.lol',
-    'wss://relay.snort.social',
-    'wss://nostr.mom',
-  ]),
-});
 
 /** What one link accepts from one sender (land), and how fast it sends itself. */
 export const LINK_LIMITS = Object.freeze({
@@ -71,7 +49,7 @@ export const LINK_LIMITS = Object.freeze({
   // the checks (NOTES.md "Proof of work"). Per relay, before anything that costs (at most one
   // SHA-256 each, about 3 µs): all strangers' events together
   strangerPrecheckBurst: 2000, strangerPrecheckPerSecond: 1000,
-  // the proof of work (sim/relay-work.js): the difficulty, fixed by the site (siteWork(SITE)) and the
+  // the proof of work (net/relay-work.js): the difficulty, fixed by the site (siteWork(SITE)) and the
   // same for every sender and receiver, and how long the search may take before it gives up
   workBits: WORK.BITS, workMaxMs: 600000,
   // once the land signature verified: per stranger land key, a short session (a claim, its retries
@@ -174,7 +152,7 @@ export const RELAY_TIMING = Object.freeze({
 });
 
 /**
- * WebSocket to relays that speak the subset (sim/relay-proto.js). Publishes every event to every
+ * WebSocket to relays that speak the subset (net/relay-proto.js). Publishes every event to every
  * relay in use (each after a small random delay), subscribes on each, reconnects with back-off,
  * and measures each relay: connected, connect time, the latency of our own events' echo, accepted
  * and refused events. `own` relays are used always; `reserve` relays only while no own relay is
@@ -421,28 +399,6 @@ export function relayProvider({ own = [], reserve = [], WebSocket: WS = globalTh
   };
 }
 
-/**
- * The relays of this site: SITE.relays (dist/site-config.js) when it lists any, else DEFAULT_RELAYS.
- * An entry that is a path ("/relay": the project's relay function on the site's own origin,
- * cloud/worker.js) becomes a WebSocket URL on `base` (the page's own address: wss:// on an https
- * page, ws:// on http); without a base (Node) such entries are left out.
- */
-export function siteRelays(site, base = globalThis.location?.href) {
-  const s = site && site.relays;
-  const ok = (a) => Array.isArray(a) && a.every((u) => typeof u === 'string');
-  if (s && ok(s.own) && ok(s.reserve) && s.own.length + s.reserve.length > 0) {
-    const abs = (list) => list.flatMap((u) => {
-      if (!u.startsWith('/') || u.startsWith('//')) return [u];
-      if (!base) return [];
-      const url = new URL(u, base);
-      return url.protocol === 'https:' || url.protocol === 'http:' ? [`${url.protocol === 'https:' ? 'wss' : 'ws'}://${url.host}${url.pathname}`] : [];
-    });
-    const own = abs(s.own), reserve = abs(s.reserve);
-    if (own.length + reserve.length > 0) return { own, reserve };
-  }
-  return { own: [...DEFAULT_RELAYS.own], reserve: [...DEFAULT_RELAYS.reserve] };
-}
-
 /** The link limits of this site's proof of work: SITE.relayWork {bits} when given, else none (the default, WORK.BITS). */
 export function siteWork(site) {
   const w = site && site.relayWork;
@@ -591,7 +547,7 @@ export class RelayLink {
   }
 
   /**
-   * The proof of work for an open room (sim/relay-work.js) at the site's difficulty, searched now if
+   * The proof of work for an open room (net/relay-work.js) at the site's difficulty, searched now if
    * the link holds none that is still valid: a newcomer calls it once it has joined (send() does it
    * anyway). Every send to the room, a retry included, reuses it while its window is valid.
    * → {lc, window, nonce, bits, ms, tries}.

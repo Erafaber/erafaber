@@ -845,7 +845,7 @@ A participant without a land is answered so, and nothing is written.
 
 ### A land is claimed
 
-Row 12a. The rules are the game's (`sim/world-chain.js` `claimProblem`, `sim/world.js` `_claim`): one land a participant, 24 at most, never the crater, a new land every 600 blocks. `lands.js`: `reader.claims()` says {next: the block from which one may be claimed, waits: the claim whose lot is not drawn yet}.
+Row 12a. The rules are the game's (`sim/world-chain.js` `claimProblem`, `sim/world.js` `_claim`): one land a participant, 24 at most, never the crater; but no wait between two new lands, where the game had ten minutes (the maintainer, 2026-12-30: friends who begin together play at once, and one person with many keys may take many lands at once). The programs still know a wait, for a World whose numbers have one (`claim.every`). `lands.js`: `reader.claims()` says {next: the block from which one may be claimed, waits: the claim whose lot is not drawn yet}.
 
 ```js
 node.view('chain.claims', 'plan', JSON.stringify({ name: 'Ada', who }));   // {name: as it would be now, next, why: '' when it can}: costs nothing
@@ -862,7 +862,7 @@ node.view('chain.claims', 'plan', JSON.stringify({ name: 'Ada', who }));   // {n
 | The World is full (24 lands): ... | no plot is free |
 | Your claim waits for its lot: ... | it is on its way |
 | Another claim waits for its lot: ask again in a few blocks. | one waits at a time, for 20 blocks at most once its message was refused or lost |
-| A new land opens every 600 blocks; the next at block N. | |
+| A new land opens every E blocks; the next at block N. | only in a World whose numbers have a wait (`claim.every`): not the game's |
 | Invalid name. | more than 40 characters before cleaning; what is left is cut at 20 |
 
 **The lot.** The order draws nothing: it writes `wait` and sends `chain.claims` a message. When that is applied, in a later block, `stamp().draw` is a lot of the chain (`CHAIN.md`, an inbox with `draw`): the plot, the places of the nodes and those of the settlers come from its digits and from nothing the claimant
@@ -1067,7 +1067,7 @@ export function sit({ node, me, texts, memory, page, reply, now }) {
 | who dies in a fight of many | units strike in the order of the World's list | each land plays its own second and then hears of the blows: another unit may die, a second sooner or later | lands play side by side, not one after another |
 | **`stats`: kills, losses, goods raided** | since the player joined | since his page first looked, kept by the page: gone with the browser's store, and nothing counts while no page is open | the chain keeps no history of a land |
 | a land given up | nothing is said | a notice when its player is back: how long it was without him, and that he can claim another | he must know what became of it |
-| **join, the first time** | a land at once, while there is one | a new land opens every ten minutes, and among those who ask one is drawn; it is ready some seconds later, and until then calls are refused with that | nobody may take many lands at once (README.md, "A land is claimed") |
+| **join, the first time** | a land at once, while there is one | those who ask get theirs one after another, each plot drawn by lot; a land is ready some seconds later, and until then calls are refused with that | a plot is drawn by a number nobody knows when he asks (README.md, "A land is claimed") |
 | **names, the description and the colour of a land** | changed at any time | once in 60 s, the player's name with them; a set_land_info with one of them is refused whole meanwhile | all lands read them, and a change costs every page |
 | the events `join` and `leave` | when the page connects and closes | when the land has its turns again, and after 60 s without one | the chain knows of a player only by the turns he signs |
 | **a player who is away** | his land goes on; truce after 60 s | his land stands still, unless an enemy who fights it asks for its turns; truce after 120 s | nobody else signs for a land |

@@ -110,14 +110,15 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
       `npm run verify` scenario only to confirm something it saw while playing, and no test file the
       builder reported.
     - Several test files go in one `node --test A B` call and several scenarios in one
-      `--only a,b,c` call: both run in parallel, with no lower `--test-concurrency` (it leaves cores idle). Not the chain's tests that measure time or memory
+      `--only a,b,c` call: both run in parallel, with no lower `--test-concurrency` (it leaves cores idle) and
+      no `--jobs` (it switches off the runner's limit of busy threads: pages then miss their time bounds, a false failure). Not the chain's tests that measure time or memory
       (`blockchain/test/*price.test.js`, `*memory.test.js`): load beside them makes them
       fail falsely, so they run last, with `--test-concurrency=1` and nothing beside them. Nor the
       `keepers*` files beside the other chain files: their long simulated lives reach their time bounds on
       full cores, so `test:chain` gives them a stage of their own. Nor a `node --test` call
       of the chain's files beside its scenarios: each fills the cores with threads, and together they reach
       their time bounds, so they run one after the other. Other independent commands share one Bash call
-      (`A > a.log 2>&1 & B > b.log 2>&1; wait`).
+      (`A > a.log 2>&1 & B > b.log 2>&1; wait`): separate Bash calls in one message run one after the other.
     - Commands run in the foreground (one Bash call, `timeout: 600000`) with their output in a
       file that is read again, never in the background with a `sleep`, `until` or `pgrep` poll.
     - Measurement scripts (`blockchain/test/engines.mjs`, `blockchain/game/measure.mjs`,

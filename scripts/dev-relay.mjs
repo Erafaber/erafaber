@@ -1,5 +1,5 @@
 // A small local relay speaking the project's subset of the Nostr relay protocol
-// (sim/relay-proto.js RelayCore: ephemeral events only, nothing stored, authors and tag filters,
+// (net/relay-proto.js RelayCore: ephemeral events only, nothing stored, authors and tag filters,
 // size and rate limits, Schnorr signature checks). For the tests, the verification suite and
 // development; the reference for the relay function on Cloudflare (delivery cloud-relay).
 //
@@ -7,7 +7,7 @@
 //                              [--genesis <64 hex> --work-bits 21] [--open-room <room id>]...
 //                              [--world-new-keys <burst>,<per second>]
 //
-// Open-room events (those with the game's proof of work, sim/relay-work.js, or in an --open-room) are
+// Open-room events (those with the game's proof of work, net/relay-work.js, or in an --open-room) are
 // charged to a budget per SOURCE: here the socket's remote address, so every connection from one
 // address shares it (RELAY_LIMITS.openBurst / openPerSecond); the cloud relay does the same with the
 // client's address (docs/plan/stage2.md, delivery cloud-relay). With --genesis the relay also checks
@@ -29,8 +29,8 @@ import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { schnorr } from '@noble/secp256k1';
-import { RelayCore, RELAY_LIMITS } from '../sim/relay-proto.js';
-import { WORK } from '../sim/relay-work.js';
+import { RelayCore, RELAY_LIMITS } from '../net/relay-proto.js';
+import { WORK } from '../net/relay-work.js';
 
 export const schnorrVerify = async (sig, msg, pub) => {
   try { return (await schnorr.verifyAsync(sig, msg, pub)) === true; } catch { return false; }

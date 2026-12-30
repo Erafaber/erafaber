@@ -4,7 +4,7 @@
 // Here is what belongs to the browser and the page:
 // - one tab at a time keeps the World: this worker holds a Web Lock for its whole life. A second tab is told 'busy' and waits; when the first closes it goes on from what is saved;
 // - the player's key (client/identity.js signAs) signs for the World, and never leaves that module;
-// - the join of SPEC.md ("WebSocket protocol"): hello with a nonce, a signed join, and the limits of today's host for sizes and rates (sim/host.js DEFAULT_LIMITS). A page is answered by this worker alone, but its messages
+// - the join of SPEC.md ("WebSocket protocol"): hello with a nonce, a signed join, and the limits of today's host for sizes and rates (net/limits.js DEFAULT_LIMITS). A page is answered by this worker alone, but its messages
 //   come partly from the player's AI, so they are bounded all the same;
 // - the storage: texts by name in an IndexedDB database of its own (client/site.js TAB_DB). A put is answered when its transaction is complete, and not before: the World shows nothing that is not saved.
 //
@@ -16,8 +16,8 @@
 // Worker → page: {k:'up'}: it runs | {k:'busy'} | {k:'ready', created} | {k:'error', message} | {k:'world', info} | {k:'msg', c, data (JSON text)} | {k:'close', c, code, reason} | {k:'reply', id, value}
 //   info: {making: null or {height, of}: how far the World is made, warn: what the player must do something about or '', note: said once, or '', shared: null, or of a shared World what it tells of itself {away, coming, elsewhere, land, others, share}}
 import { REMOVED_RTC, noWebRTC } from './no-webrtc.js';   // first: no WebRTC in this worker either
-import { createAuth } from '../sim/auth.js';
-import { DEFAULT_LIMITS as L, retryWait } from '../sim/host.js';
+import { createAuth } from '../net/auth.js';
+import { DEFAULT_LIMITS as L, retryWait } from '../net/limits.js';
 import { signAs, storedPublicKey } from './identity.js';
 import { SHARED, TAB_DB, TAB_TEXTS as STORE } from './site.js';
 import { SITE } from './site-config.js';

@@ -44,7 +44,7 @@ const text = (dir, f) => fs.readFileSync(path.join(dir, f), 'utf8'), configOf = 
 async function builds(r, { player, seeds, site, test }) {
   const own = (f) => /\.(js|json|html)$/.test(f) && !f.startsWith('vendor/'), [s, p, t] = [files(site), files(player), files(test)], [is, was, plain] = [await configOf(player), await configOf(test), await configOf(site)];
   r.equal('files of the site\'s own build that hold something of the chain', s.filter((f) => /^world\/|\.era$|CHARTER/.test(f) || (own(f) && /blockchain|world\/tab|chain\.(claims|region|plans|works)\b/i.test(text(site, f)))), []); r.equal('... its mode, and a World\'s module', [plain.mode, plain.world ?? null], ['static', null]);
-  r.equal('the shared World\'s build beside the site\'s: other files outside world/', p.filter((f) => !f.startsWith('world/') && (!s.includes(f) || text(player, f) !== text(site, f))), ['site-config.js']);
+  r.equal('the shared World\'s build beside the site\'s: other files outside world/', p.filter((f) => !f.startsWith('world/') && (!s.includes(f) || text(player, f) !== text(site, f))), ['.assetsignore', '_headers', 'genesis.js', 'site-config.js']);
   r.equal('relays in its configuration', is.relays, { own: ['/relay'], reserve: [] }); r.equal('the World it pins, whose numbers', [is.mode, is.world.shared.build, is.world.module], ['chain', 'game', './world/tab/world.js']);
   const hooks = (dir, list) => list.filter((f) => /neighbours|test/.test(f.replace(/^vendor\/.*/, '')) || (own(f) && /class Beside|=== 'beside'/.test(text(dir, f)))); r.equal('files of the build without --test that hold a test\'s neighbours or tests', hooks(player, p), []);
   r.equal('numbers of the World that it changed, and stamps made cheap', [JSON.parse(text(player, 'world/world.json')).lands, is.relayWork.bits], [{}, plain.relayWork.bits]);
@@ -105,7 +105,7 @@ async function play(r, { first, outDir, tmp, two }) {
       [A, X, C] = [await person(NAMES[0]), await person(NAMES[1]), await person(NAMES[2])]; m.landMs = [];
       for (const p of [A, X, C]) {
         await p.open(); r.ok(`${p.name}: the join screen offers the World and its facts`, await p.shows('start-local-world', 20000) && await p.shows('world-facts', 5000));
-        if (p === A) { const facts = await p.text('world-facts'); r.ok('the facts: one World, what others see, several lands, what closing the page does', [/one World for everyone/i, /see your name/i, /several lands/i, /Closing the page/i].every((x) => x.test(facts)), facts); r.equal('buttons to found a World', await p.count('world-found'), 0); await shot(p, 'join'); }
+        if (p === A) { const facts = await p.text('world-facts'); r.ok('the facts: one World, what others see, several lands, what closing the page does', [/one World for everyone/i, /see your name/i, /several lands/i, /Closing the page/i].every((x) => x.test(facts)), facts); r.ok('... and that the last minute before it, a land just given too, may be lost', /last minute[^.]*a land just given[^.]*may be lost if others play on before/i.test(facts) && !/loses nothing/i.test(facts), facts); r.equal('buttons to found a World', await p.count('world-found'), 0); await shot(p, 'join'); }
         await p.enter(p.name); const land = await p.hasLand(p === A ? FIRST_MS : LAND_MS); m.landMs.push(Date.now() - p.clicked); r.ok(`${p.name}: a land`, land, await p.page.evaluate(() => [window.__said, window.__game.local?.info])); if (!land) throw new Error('no land for ' + p.name); p.land = (await p.see()).plotId;
         if (p === A) { G = strangers(first.file, `ws://127.0.0.1:${first.port}/relay`, (await A.see()).id, first.bits); early.watch = G.ask('watch').then(() => '', (e) => e.message); }
       }
@@ -212,7 +212,7 @@ export async function run(ctx) {
   try {
     first.port = await freePort(); first.file = path.join(first.dir, 'world.json'); first.site = path.join(first.dir, 'site');
     first.start = () => serving(/To play:/, 'blockchain/tab/build.mjs', '--out', first.dir, '--shared', '--serve', '--test', '--rich', '--port', String(first.port));
-    const site = path.join(tmp, 'site'), [serve, w, own] = await Promise.all([first.start(), second(r, tmp), command('scripts/build-site.mjs', '--out', site)]); first.serve = serve; two = w;
+    const site = path.join(tmp, 'site'), [serve, w, own] = await Promise.all([first.start(), second(r, tmp), command('scripts/build-site.mjs', '--old', '--out', site)]); first.serve = serve; two = w;
     r.ok('the command founds a World, brings its first copy and serves it', /took the copy of block 60 /.test(serve.text()), serve.text().slice(-400)); r.equal('the site\'s own build', own.code, 0);
     await builds(r, { player: two.site, seeds: [two.seed, fs.readFileSync(path.join(first.dir, 'founder.key'), 'utf8').trim()], site, test: first.site });
     const policy = (await fetch(`http://127.0.0.1:${first.port}/`)).headers.get('content-security-policy') ?? ''; r.ok('the page is served with the site\'s policy', /script-src 'self'/.test(policy) && !/unsafe-eval/.test(policy) && /worker-src 'self'/.test(policy), policy);

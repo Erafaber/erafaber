@@ -37,7 +37,7 @@ import { launch } from './browser.mjs';
 import { buildSite, serveSite } from './site.mjs';
 import { enterAndFound } from '../lib/world-page.mjs';
 import { liveServer, wsClient, mcpCall } from '../lib/live.mjs';
-import { TOOLS } from '../../../sim/tools.js';
+import { TOOLS } from '../../../helper/tool-schemas.js';
 import { verifyCommand } from '../../../sim/chain.js';
 import { RANGE, spawnHelper, waitRangeFree, impostor, scanSettled, otherCode, privateKeyHex } from '../lib/ai-helper.mjs';
 
@@ -135,7 +135,7 @@ async function nodeHostTools() {
     return list.body?.result?.tools || [];
   } finally { c.close(); }
 }
-const toolKey = (t) => JSON.stringify({ name: t.name, description: t.description, inputSchema: t.inputSchema });
+const toolKey = (t) => JSON.stringify({ name: t.name, inputSchema: t.inputSchema });
 
 /** One engine: the whole pairing and tool flow. */
 async function playHelper(r, engine, browser, base, helpers, hostTools, outDir, foreign, foreignPorts = []) {
@@ -170,7 +170,9 @@ async function playHelper(r, engine, browser, base, helpers, hostTools, outDir, 
     const missing = hostTools.filter((t) => !byName.has(t.name)).map((t) => t.name);
     r.ok('tools/list has every tool the Node host lists', hostTools.length >= TOOLS.length && missing.length === 0, `host ${hostTools.length}, missing ${missing.join(',')}`);
     const differ = hostTools.filter((t) => byName.has(t.name) && toolKey(byName.get(t.name)) !== toolKey(t)).map((t) => t.name);
-    r.ok('each tool has the same description and input schema as on the Node host', differ.length === 0, `differ: ${differ.join(',')}`);
+    r.ok('each tool has the same input schema as on the Node host', differ.length === 0, `differ: ${differ.join(',')}`);
+    // (the words are the new World's: the old game's server keeps its own)
+    r.equal('tools whose description is not the World\'s', TOOLS.filter((t) => byName.get(t.name)?.description !== t.description).map((t) => t.name), []);
     const extra = tools.filter((t) => t.name !== 'pair' && !hostTools.some((h) => h.name === t.name)).map((t) => t.name);
     r.equal('helper lists no tool beyond the Node host\'s and pair', extra, []);
   }

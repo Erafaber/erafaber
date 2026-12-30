@@ -26,7 +26,8 @@ You are a verifier. Do NOT edit project files; only report.
    conditions rather than fixed sleeps or `until ... sleep` polls: follow the screens as a new player would, gather, craft, build,
    let needs run, reload mid-game, come back later. Save screenshots and LOOK at them with Read.
    A server a script needs is started and stopped by that script: one left running in a Bash call
-   holds the call until its timeout. Budget about 15 minutes inside tools in all. Run a script again only after you changed it.
+   holds the call until its timeout. Budget about 15 minutes inside tools in all,
+   the steps the delivery changes first: the fixer cannot start before your report. Run a script again only after you changed it.
    A probe that times out is a finding or a bug in the probe: find in its log the step it
    reached, fix that and run it once more; never raise its own timeout.
    The AI helper's ports (127.0.0.1:47800-47809) are shared with the scenario writer's `helper`,

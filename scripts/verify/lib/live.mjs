@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
 import { startServer } from '../../../server/index.js';
-import { toHex, joinText } from '../../../sim/auth.js';
+import { atEnd } from './at-end.mjs';
+import { toHex, joinText } from '../../../net/auth.js';
 
 let live = null;
 
@@ -25,6 +26,7 @@ export async function liveServer() {
     app.server.once('error', reject);
   });
   const port = app.server.address().port;
+  atEnd(stopLiveServer);
   live = { ...app, port, base: `http://localhost:${port}`, dataFile, dir };
   return live;
 }

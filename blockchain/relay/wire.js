@@ -23,7 +23,7 @@ import { hash, isHash, isParticipant, isSignature } from '../src/crypto.js';
 import { marksShape } from '../src/keepers.js';
 import { SHELF } from './bounds.js';
 
-/** Is this for the shelf? The players' own messages, on the same connection, begin with capitals (sim/relay-proto.js). */
+/** Is this for the shelf? The players' own messages, on the same connection, begin with capitals (net/relay-proto.js). */
 export const isAsked = (text) => typeof text === 'string' && /^\["[a-z]/.test(text);
 /** The rooms of a World's players (client/relay-link.js), named after its genesis: all: what a land says to everybody; open: where anybody may knock, with a proof of work; to(key): what is for one alone. */
 export const roomsOf = (chain) => ({ all: 'erafaber-chain:' + chain + ':all', open: 'erafaber-chain:' + chain + ':open', to: (key) => 'erafaber-chain:' + chain + ':to:' + key });

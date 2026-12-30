@@ -9,7 +9,7 @@
 //   refusal(e)            in a catch around a call of the old game: what it said, but a call that is not on the tape is thrown again
 //   given(name)           data taken from the old game that is no answer to a call (the places of its nodes, the texts of its refusals)
 //
-// The recordings were made by record-game.mjs, which plays the same calls on sim/ itself; both go with it (blockchain/CONTRACT.md, row 12c6c), and the recordings are never made again. When a rule of the
+// The recordings were made by record-game.mjs, which plays the same calls on sim/ itself; both go with it (blockchain/CONTRACT.md, row 12c6d), and the recordings are never made again. When a rule of the
 // World is changed on purpose, the comparison with the old game ends to hold there: the test then names the change and what differs, as game/differences.js does; no recording is made of the chain instead.
 import fs from 'node:fs';
 import path from 'node:path';

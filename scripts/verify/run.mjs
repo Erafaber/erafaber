@@ -15,6 +15,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ENGINE_ENV } from './lib/check.mjs';
 import { canOwnNet, inOwnNet } from './lib/own-net.mjs';
+import { runEnd } from './lib/at-end.mjs';
 import { readChainScenarios, changedPaths, scenariosFor } from './lib/changed.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -31,15 +32,15 @@ const BROWSER_ONLY = ['browser', 'site', 'helper', 'ai-world'];   // skipped by 
 // verification suite in parallel" and "The scene drawn every 5 s"). A HEAVY scenario opens the game's pages
 // (browser, site, helper, relay, cloud, one-world, ai-world): drawn without pause they kept about 11.5 of the 24
 // threads busy, and three such scenarios at once failed checks; their scene is drawn every 5 s now
-// (lib/calm-scene.mjs), and four run at once. `chain-tab` and `chain-world` open them too, so they count as such (each calms its own browser). `world` waits most of the time (0.2 threads) but its liar check is a
+// (lib/calm-scene.mjs), and four run at once. `chain-tab`, `chain-world` and `chain-site` open them too, so they count as such (each calms its own browser). `world` waits most of the time (0.2 threads) but its liar check is a
 // race that a loaded machine decides the other way, so it counts as heavy too.
 // --jobs N: at most N heavy scenarios at a time (default 4); the light ones (under 1.5 threads, quick)
 // run beside them. --draw-all: every page draws every frame, as before; the default is then 2.
 const DEFAULT_JOBS = 4, DRAW_ALL_JOBS = 2;
-const HEAVY = ['browser', 'site', 'helper', 'relay', 'cloud', 'world', 'one-world', 'ai-world', 'chain-tab', 'chain-world'];
+const HEAVY = ['browser', 'site', 'helper', 'relay', 'cloud', 'world', 'one-world', 'ai-world', 'chain-tab', 'chain-world', 'chain-site'];
 // The threads each keeps busy (measured alone, 2026-12-29), and how many of all together: with relay, cloud, chain-tab
 // and site at once, some 45 threads' work on 24, pages were not open within 8 s. (Not with --jobs or --draw-all given.)
-const THREADS = { relay: 14, cloud: 14, 'ai-world': 12, browser: 12, 'one-world': 11, helper: 9, 'chain-tab': 8, 'chain-world': 8, site: 7, world: 1 }, MOST_THREADS = 32;
+const THREADS = { relay: 14, cloud: 14, 'ai-world': 12, browser: 12, 'one-world': 11, helper: 9, 'chain-tab': 8, 'chain-world': 8, 'chain-site': 8, site: 7, world: 1 }, MOST_THREADS = 32;
 // The heavy scenario whose page draws every frame, as a player's does: the one that looks at the scene itself.
 const DRAWS_ALL = ['browser'];
 // With --draw-all, heavy scenarios that run with no other heavy one: site ("second tab shows single-host" within
@@ -55,7 +56,7 @@ const EXPECTED_S = { 'ai-world': 240, 'one-world': 215, world: 209, cloud: 172, 
 // Where each scenario has a network of its own (lib/own-net.mjs) no two meet on a port. Elsewhere, scenarios
 // that hold the same resource never run at the same time: the AI helper's fixed ports
 // (127.0.0.1:47800-47809, helper/link.js DEFAULT_PORTS) are filled by `helper` (helpers and impostors)
-// and by `ai-world`, `chain-tab` and `chain-world`. `site` only opens the "Connect my AI" panel: a page looks for a helper when "Link my AI" is
+// and by `ai-world`, `chain-tab`, `chain-world` and `chain-site`. `site` only opens the "Connect my AI" panel: a page looks for a helper when "Link my AI" is
 // clicked, and site checks that its pages open none of these ports, so it needs no lock.
 // `one-world` and `ai-world` (several World tabs with software 3D each, about half the machine) run side
 // by side again: one-world's "reopened holder is catching up" check, which missed a notice shown for under
@@ -63,7 +64,7 @@ const EXPECTED_S = { 'ai-world': 240, 'one-world': 215, world: 209, cloud: 172, 
 // records every draw of world-behind; one run saw it up for 5 ms). Two side-by-side runs in both engines
 // passed at load 6 to 12; two earlier ones at load 20 to 37 (other work on the machine) failed other
 // timing checks, as any heavy scenario does on a machine that loaded.
-const LOCKS = { helper: ['helper-ports'], 'ai-world': ['helper-ports'], 'chain-tab': ['helper-ports'], 'chain-world': ['helper-ports'] };
+const LOCKS = { helper: ['helper-ports'], 'ai-world': ['helper-ports'], 'chain-tab': ['helper-ports'], 'chain-world': ['helper-ports'], 'chain-site': ['helper-ports'] };
 
 function parseArgs(argv) {
   const o = { only: null, changed: false, browser: true, engine: null, out: null, list: false, jobs: null, drawAll: false, child: null };
@@ -99,7 +100,6 @@ const ranToEnd = (detail) => ({ metrics: {}, checks: [{ name: 'scenario ran to t
 
 /** --child NAME: runs one scenario in this process and sends its result to the parent. */
 async function child(args) {
-  const { stopLiveServer } = await import('./lib/live.mjs');
   const n = args.child;
   const ctx = { outDir: args.out, browser: args.browser, log: (...a) => console.log('   ', ...a) };
   let res;
@@ -110,7 +110,7 @@ async function child(args) {
   } catch (e) {
     res = ranToEnd(e?.stack?.split('\n').slice(0, 4).join(' | ') || String(e));
   }
-  try { await stopLiveServer(); } catch { /* the result is what matters */ }
+  await runEnd();
   let msg;
   try { msg = JSON.parse(JSON.stringify({ result: res })); } catch (e) { msg = { result: ranToEnd(`its result is not JSON: ${e.message}`) }; }
   process.send(msg, () => process.exit(0));

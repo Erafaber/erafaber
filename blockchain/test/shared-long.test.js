@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LINK_LIMITS } from '../../client/relay-link.js';
-import { RELAY_LIMITS, bucket, take, waitFor } from '../../sim/relay-proto.js';
+import { RELAY_LIMITS, bucket, take, waitFor } from '../../net/relay-proto.js';
 import { codec } from '../relay/codec-node.js';
 import { codec as web } from '../relay/codec-web.js';
 import { sha256 } from '../src/sha256.js';

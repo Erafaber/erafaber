@@ -18,6 +18,7 @@
   "chain-page": { "timeoutS": 120, "expectedS": 15 },
   "chain-tab": { "timeoutS": 330, "expectedS": 115 },
   "chain-world": { "timeoutS": 540, "expectedS": 240 },
+  "chain-site": { "timeoutS": 360, "expectedS": 120 },
   "chain-game": { "timeoutS": 240, "expectedS": 70 },
   "chain-agent": { "timeoutS": 120, "expectedS": 12 }
 }

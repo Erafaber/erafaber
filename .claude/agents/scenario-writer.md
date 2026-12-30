@@ -35,7 +35,7 @@ pages only through `data-testid`, never visible text.
   touched: one `--only a,b,c` call (the runner schedules them in parallel), once, and only after
   your own scenario has passed alone. After a failure or an edit rerun only the scenarios that failed
   or that the edit touches: the others beside them only load the machine. Leave out a scenario the builder's report says passed after its last
-  change, when you did not change that scenario or what it runs. That call must finish in one
+  change, in one engine too (the gate before the commit runs both), when you did not change that scenario or what it runs. That call must finish in one
   foreground Bash call (`timeout: 600000`): if the set would take every scenario, or would not
   fit, run only the scenarios you added or changed and name the others for the launching session's
   full run. A proof in a changed copy of the tree (files taken out) runs there with `--engine chromium`;

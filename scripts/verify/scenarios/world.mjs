@@ -125,7 +125,7 @@ const RETURN_MS = 45000;          // step 9: a returning node is back in the one
 function build(root, out, args) {
   const env = { ...process.env };
   for (const k of ['ERAFABER_OWN_RELAYS', 'ERAFABER_RESERVE_RELAYS', 'ERAFABER_WORK_BITS']) delete env[k];
-  const res = spawnSync(process.execPath, [path.join(root, 'scripts/build-site.mjs'), '--out', out, ...args], { cwd: root, env, encoding: 'utf8' });
+  const res = spawnSync(process.execPath, [path.join(root, 'scripts/build-site.mjs'), '--old', '--out', out, ...args], { cwd: root, env, encoding: 'utf8' });
   return { status: res.status, stderr: res.stderr || '', stdout: res.stdout || '' };
 }
 
@@ -217,7 +217,7 @@ export async function run(ctx) {
     // open-room budget is raised (every node here connects from 127.0.0.1), as in test/world-sim*.test.js
     x.reserve = await startDevRelay({ port: 0, limits: { openBurst: 10000, openPerSecond: 1000 } });
     const copy = path.join(tmp, 'src');
-    for (const d of ['client', 'sim', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(copy, d), { recursive: true, filter: (s) => !s.includes(`${path.sep}verify${path.sep}`) });
+    for (const d of ['client', 'net', 'sim', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(copy, d), { recursive: true, filter: (s) => !s.includes(`${path.sep}verify${path.sep}`) });
     fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(copy, 'node_modules'), 'dir');
     const cfgFile = path.join(copy, 'client/site-config.js');
     const cfgSrc = fs.readFileSync(cfgFile, 'utf8');
@@ -233,7 +233,7 @@ export async function run(ctx) {
       { relays: S.relays, open: S.relayOpenRooms, work: S.relayWork, seed: S.genesis.seed },
       { relays: { own: [RELAY_PATH], reserve: [x.reserve.url] }, open: [OPEN_ROOM], work: { bits: BITS }, seed: TEST_SEED });
     let port = await freePort();
-    x.startWorker = async () => { x.dev = await startCloudDev({ port, build: false, siteDir, readyMs: START_MS }); port = x.dev.port; };
+    x.startWorker = async () => { x.dev = await startCloudDev({ old: true, port, build: false, siteDir, readyMs: START_MS }); port = x.dev.port; };
     const t0 = Date.now();
     try { await x.startWorker(); } catch (e) {
       r.ok('the local Worker starts (cloud/dev.mjs: wrangler dev --local on the published cloud/wrangler.jsonc)', false, String(e.message || e).slice(0, 1500));

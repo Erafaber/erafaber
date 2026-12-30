@@ -2,8 +2,8 @@
 // functions with no Cloudflare import, so the Worker, the site build and the tests share them.
 // Decisions and sources: NOTES.md "Cloud relay"; the contract: docs/plan/stage2.md "Transports"
 // (what cloud-relay must do) and "Site build".
-import { RELAY_PROTO, RELAY_LIMITS, sha256Hex, isHex64 } from '../sim/relay-proto.js';
-import { WORK } from '../sim/relay-work.js';
+import { RELAY_PROTO, RELAY_LIMITS, sha256Hex, isHex64 } from '../net/relay-proto.js';
+import { WORK } from '../net/relay-work.js';
 
 /**
  * The path of the relay on the site's own origin. The page lists it as a relative URL in
@@ -62,7 +62,7 @@ export const CLOUD = Object.freeze({
 });
 
 /**
- * The RelayCore limits of the World's relay (sim/relay-proto.js RELAY_LIMITS for the rest):
+ * The RelayCore limits of the World's relay (net/relay-proto.js RELAY_LIMITS for the rest):
  * docs/plan/stage2.md "Transports", what cloud-relay must configure. genesis: the World's genesis
  * id; bits: SITE.relayWork.bits (the same fixed difficulty the page searches at); openRooms: the
  * room ids of the World's open rooms (worldOpenRooms).

@@ -1,5 +1,5 @@
 // The numbers and texts of blockchain/game/rules.js against the game that ran before the chain (sim/), export by export: every one is made here again out of sim/ and compared whole, so that none is left unlooked at.
-// This file goes with sim/ (blockchain/CONTRACT.md, "Row 12c6", 12c6c): after that rules.js is the only home, and there is nothing to agree with.
+// This file goes with sim/ (blockchain/CONTRACT.md, "Row 12c6", 12c6d): after that rules.js is the only home, and there is nothing to agree with.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -77,9 +77,12 @@ function old() {
 
 const OLD = old();
 test('rules.js holds what the old game held, no table more and none less', () => { assert.deepEqual(Object.keys(HERE).sort(), Object.keys(OLD).sort()); assert.equal(HERE.CONFIG.GRID ** 2 - 1, HERE.LAND_COLORS.length); });
+/** What was changed on purpose since, by the maintainer: {table: {name: [the old game's, now]}}. No wait between two new lands (2026-12-30). */
+const CHANGED = { CLAIM: { EVERY_S: [600, 0] } };
 for (const name of Object.keys(OLD)) test(`rules.js and the old game agree: ${name}`, () => {
-  assert.deepEqual(plain(HERE[name]), OLD[name]);
-  assert.equal(JSON.stringify(HERE[name]), JSON.stringify(OLD[name]), 'in the same order'); // (what is made of them is compared as text)
+  const now = plain(HERE[name]); for (const [k, [was, is]] of Object.entries(CHANGED[name] ?? {})) { assert.deepEqual([OLD[name][k], now[k]], [was, is], k); now[k] = was; }
+  assert.deepEqual(now, OLD[name]);
+  assert.equal(JSON.stringify(now), JSON.stringify(OLD[name]), 'in the same order'); // (what is made of them is compared as text)
 });
 test('what is worked out from more than one of them: the banner of a plot, how long a unit of a node takes, where the nodes of the crater and the strips lie', () => {
   for (let p = 0; p < 25; p++) assert.equal(HERE.LAND_COLORS[(p > HERE.CRATER_PLOT ? p - 1 : p) % HERE.LAND_COLORS.length], landColor(p));

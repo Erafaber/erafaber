@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { schnorr } from '@noble/secp256k1';
 import { startCloudDev } from '../../cloud/dev.mjs';
 import { RELAY_PATH } from '../../cloud/relay-config.js';
@@ -17,11 +16,11 @@ import { fillShelf } from '../../blockchain/relay/fill.mjs';
 import { forged, markOf, order } from '../../blockchain/test/keepers-bench.js';
 import { founded, sleep, until } from '../../blockchain/test/shelf-live.js';
 import { putOf } from '../../blockchain/test/shelf-lib.js';
-import { sha256Hex, toHex } from '../../sim/relay-proto.js';
+import { sha256Hex, toHex } from '../../net/relay-proto.js';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url)), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-chain-relay-')), open = new Set();
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-chain-relay-')), open = new Set();
 after(async () => { for (const x of open) await x.close(); fs.rmSync(tmp, { force: true, recursive: true }); });
-const start = async (genesis, state) => { const file = path.join(tmp, 'genesis.js'); fs.writeFileSync(file, 'export const GENESIS = ' + JSON.stringify(genesis) + ';\n'); const dev = await startCloudDev({ worker: { alias: { 'erafaber-chain-genesis': file }, config: path.join(HERE, '../../blockchain/relay/wrangler.jsonc'), state } }); open.add(dev); return dev; };
+const start = async (genesis, state) => { const file = path.join(tmp, 'genesis.js'); fs.writeFileSync(file, 'export const GENESIS = ' + JSON.stringify(genesis) + ';\n'); const dev = await startCloudDev({ worker: { genesis: file, state } }); open.add(dev); return dev; };
 const stop = async (dev) => { await dev.close(); open.delete(dev); };
 
 test('a World on the chain\'s relay: founded, copies taken, a false one refused, a new node from the copy, stopped and started, lost and filled again, and players\' messages while a check runs', { timeout: 110000 }, async (t) => {

@@ -1,8 +1,8 @@
 // What the chain's tests, tools and scenarios reach (chain-game.mjs part 10; blockchain/CONTRACT.md, "Row 12c6", 12c6a). Written apart from the walk of blockchain/test/recorded.test.js, and wider: an edge is not an import
 // alone but every text in a file's code that names a module there is, beside the file or from the root of the repository (imports, import(), new URL, path.join, a child process's argument).
 //
-//   oldRules()                    the files of sim/ but for the network's
-//   reachOf(files?, read?)        {files, looked, bad: [[file, ..., file of sim/]], through: ['file -> file', what is allowed until row 12c6b and was met]}
+//   oldRules()                    the files of sim/
+//   reachOf(files?, read?)        {files, looked, bad: [[file, ..., file of sim/]], through: ['file -> file', what is not followed and was met]}
 //   plantedPaths()                [{line, found}]: a path to a rule put into a file of the chain's scenarios (in memory), imported, put together or named in a file that it imports: is it found, and it alone?
 //   codeOf(text)                  {strings}: the texts in quotes of a module, its comments left out
 import fs from 'node:fs';
@@ -10,20 +10,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-/** The network's modules, no rules of the game: they lie in sim/ until row 12c6b. */
-const NETWORK = ['sim/auth.js', 'sim/relay-proto.js', 'sim/relay-work.js'];
-/** They play or read the old game to compare with it, and go with it in row 12c6c. */
+/** They play or read the old game to compare with it, and go with it in row 12c6d. */
 const WITH_IT = ['blockchain/test/old-game.mjs', 'blockchain/test/record-game.mjs', 'blockchain/test/rules-old.test.js'];
-/** Not followed until row 12c6b, for the published game stands on them: the site's build, which copies sim/; the helper, by which the AI is linked as it is; and today's Worker names one function of the old chain ([from, to]), for which the chain's relay has its own (blockchain/relay/wrangler.jsonc, `alias`). */
-const PUBLISHED = ['scripts/build-site.mjs', 'helper/index.js'], WORKER = ['cloud/worker.js', 'sim/chain.js'];
+/** Not followed: the old game's site is built and its page loaded by these two alone, when they are asked for by name (build-site.mjs --old; client/main.js on an old site), and they go with it in row 12c6d. */
+const BY_NAME = ['scripts/build-old-site.mjs', 'client/old-page.js'];
 /** Not followed either: it takes an old commit apart and refuses to run since the box changed (blockchain/CONTRACT.md, 12c6a, "One study does not run"). */
 const OLD_STUDY = 'blockchain/study/fuel/lib/before.mjs';
-/** They say the name of the folder and read nothing of it: one asserts that no module imports it, the other takes it out of an old commit of the history. */
-const SAY_IT = ['blockchain/test/lands-terrain.test.js', 'scripts/verify/lib/chain-lands-old.mjs'];
+/** They say the name of the folder and read nothing of it: one asserts that no module imports it, one that a built site holds none of it, the third takes it out of an old commit of the history. (The name alone: a path to a file in it counts in them too.) */
+const SAY_IT = ['blockchain/test/lands-terrain.test.js', 'blockchain/test/tab-build.test.js', 'scripts/verify/lib/chain-lands-old.mjs'];
 /** They hold such a list themselves: of their texts only those that begin with a dot count. */
 const LISTS = ['blockchain/test/recorded.test.js', 'scripts/verify/lib/chain-reach.mjs'];
 
-export const oldRules = () => (fs.existsSync(path.join(ROOT, 'sim')) ? fs.readdirSync(path.join(ROOT, 'sim')).filter((f) => f.endsWith('.js')).map((f) => 'sim/' + f).filter((f) => !NETWORK.includes(f)).sort() : []);
+export const oldRules = () => (fs.existsSync(path.join(ROOT, 'sim')) ? fs.readdirSync(path.join(ROOT, 'sim')).filter((f) => f.endsWith('.js')).map((f) => 'sim/' + f).sort() : []);
 
 /** The texts in quotes of a module: '...', "..." and the pieces of `...` between its ${}; no comments. A regular expression is told from a division by what stands before it. */
 export function codeOf(text) {
@@ -84,9 +82,9 @@ export function reachOf(files = chainFiles(), read = readFile) {
       const way = queue.shift(), f = way.at(-1); looked.add(f);
       for (const to of named(f)) {
         if (seen.has(to)) continue;
-        if (PUBLISHED.includes(to) || to === OLD_STUDY || (f === WORKER[0] && to === WORKER[1])) { through.add(`${f} -> ${to}`); continue; }
+        if (BY_NAME.includes(to) || to === OLD_STUDY) { through.add(`${f} -> ${to}`); continue; }
         seen.add(to);
-        if (WITH_IT.includes(to) || (to.startsWith('sim/') && !NETWORK.includes(to))) bad.push([...way, to]); else queue.push([...way, to]);
+        if (WITH_IT.includes(to) || to.startsWith('sim/')) bad.push([...way, to]); else queue.push([...way, to]);
       }
     }
   }

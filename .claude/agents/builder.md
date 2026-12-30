@@ -34,8 +34,9 @@ calls, and never `cat` several files whose sum is over it: what is cut costs a s
   right after you). Logic that depends on time is tested in simulated time with
   `test/lib/sim-*.js`, never with real waits. Run them in the foreground, in one Bash call with
   `timeout: 600000`, never `run_in_background` followed by a polling loop. Run the scenario set
-  once, after your last change to the code it exercises; while fixing, rerun only the scenario
-  that failed. Say in your report which you ran and which you did not.
+  once, after your last change to the code it exercises; while fixing, repeat the failing step in a
+  throwaway script until it passes (a scenario takes minutes to reach the same check), and only then
+  rerun the scenario that failed. Say in your report which you ran and which you did not.
 - Browser look: build the site once, then one Playwright script that takes every screenshot
   you need (all viewports and states in one run); do not rebuild or rerun it for each viewport.
   Write the script with the `data-testid`s of `scripts/verify/README.md` and the scenarios'
@@ -73,7 +74,8 @@ calls, and never `cat` several files whose sum is over it: what is cut costs a s
   read your own diff against the brief and make every edit it asks for: an edit to the measured or
   recorded code after them repeats them all. A recorded head (`blockchain/test/*-record.mjs`) that
   its script's header allows to be recorded again is compared and recorded then, not earlier. The final checks after your
-  last code change go in one Bash call. For `blockchain/`, one after the other: the scenario set
+  last code change go in one Bash call (several calls in one message run one after the other), every scenario
+  that is due in one `--only` list: a slow one left for a run of its own adds its whole time. For `blockchain/`, one after the other: the scenario set
   (first, because it is the check that did not run while you iterated, and a program edit it asks for makes
   the others stale; a head it reads is recorded before it), the touched test files, the full measurements that are due
   (`npm run verify -- --only a,b,c ... > B.log 2>&1 && node --test ... > T.log 2>&1 && node blockchain/test/engines.mjs ... > A.log 2>&1`;

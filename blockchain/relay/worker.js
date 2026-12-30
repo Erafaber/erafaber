@@ -1,5 +1,5 @@
-// The chain's relay on Cloudflare (blockchain/CONTRACT.md, "Row 12c5a"): an entry of its own beside the published one (cloud/worker.js), which it extends and does not change. Two Durable Objects:
-//   ChainRelay   the relay of cloud/worker.js (WorldRelay: every connection, its bounds, the players' messages) and the desk (desk.js): it answers what is on the shelf from memory, gathers the blocks of a put, and says whose turn it is
+// The chain's relay on Cloudflare (blockchain/CONTRACT.md, "Row 12c5a" and "Row 12c6b"): cloud/worker.js publishes it with the site. It stands on cloud/relay.js, as the old game's Worker does. Two Durable Objects:
+//   ChainRelay   the relay of cloud/relay.js (RelayObject: every connection, its bounds, the players' messages) and the desk (desk.js): it answers what is on the shelf from memory, gathers the blocks of a put, and says whose turn it is
 //   ChainShelf   what is kept and the check (back.js): the storage, and the blocks run, a second of work in each call. No timer and no connection of its own: between two copies nothing keeps it awake, and what it was doing when it was put to sleep is begun again
 // The players' messages and the shelf's use one connection: the shelf's begin with a small letter (wire.js isAsked).
 //
@@ -7,11 +7,9 @@
 // gathered in the first object, then handed over to the second), and one group on its way twice (2 MB: a group has 1.3 at most, as its characters do); what is said of the puts that wait, one of each connection, with its marks (2 MB): 51 MB. The check itself, with the code, runs in a heap of 56 MB for a World of 24 lands at work and of 72 for one in which all of them build, save plans and trade all
 // the time (a state of 5.5 million characters): 107 and 123 MB. A state larger than that does not fit beside all the rest at once: game/MEASURE.md.
 import { DurableObject } from 'cloudflare:workers';
-import { schnorr } from '@noble/secp256k1';
 import { GENESIS } from 'erafaber-chain-genesis';
 import { CLOUD, WORKER_HEADERS } from '../../cloud/relay-config.js';
-import relay, { WorldRelay } from '../../cloud/worker.js';
-import { RelayCore } from '../../sim/relay-proto.js';
+import { RelayObject, relayWorker } from '../../cloud/relay.js';
 import { genesisHash } from '../src/chain.js';
 import { ed25519 } from '../src/crypto.js';
 import { Back } from './back.js';
@@ -20,18 +18,19 @@ import { Desk } from './desk.js';
 import { playersLimits } from './limits.js';
 import { isAsked } from './wire.js';
 
-const schnorrVerify = async (sig, msg, pub) => { try { return (await schnorr.verifyAsync(sig, msg, pub)) === true; } catch { return false; } };
 const MB = 1048576, PART = 1000000; // bytes of a row, at most
 export const BOUNDS = Object.freeze({ ...CLOUD, maxConnections: 96, maxPendingBytes: MB, maxPendingTotal: 4 * MB, maxUnreadTotal: 4 * MB, unreadAlways: 32768 });
+
+/** Its World, for cloud/relay.js: the genesis's hash names it, and the stamps of its rooms are made for that. The genesis comes with the site's build (blockchain/tab/site.mjs). */
+const world = async () => { const gid = genesisHash(GENESIS); return { gid, limits: await playersLimits(gid) }; }, relay = relayWorker(world);
 
 export default {
   fetch(request, env) { return GENESIS === null ? new Response('no World is founded here\n', { headers: WORKER_HEADERS, status: 503 }) : relay.fetch(request, env); },
 };
 
-export class ChainRelay extends WorldRelay {
+export class ChainRelay extends RelayObject {
   constructor(ctx, env) { super(ctx, env); this.bounds = { ...BOUNDS }; this.desk = null; }
-  /** The players' messages, under the limits of this World: its stamps are made for its own genesis. */
-  async _core() { if (this.core === null || this.core === undefined) { const limits = await playersLimits(genesisHash(GENESIS)); this.core ??= new RelayCore({ limits, now: () => Date.now(), schnorrVerify }); } return this.core; }
+  _world() { return world(); }
   /** The desk, once the shelf has said what it holds; one that could not is asked again by the next message. */
   _desk() {
     if (this.desk === null) {

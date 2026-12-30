@@ -53,7 +53,7 @@ const isVisible = (page, id, timeout = 8000) => visible(page, id).first().waitFo
 
 // args: more build-site flags (the scenarios that play: --dev-founding, a site where a tab may found the World)
 export function buildSite(dir, args = []) {
-  execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-site.mjs'), '--out', dir, ...args], { cwd: ROOT, stdio: 'pipe' });
+  execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-site.mjs'), '--old', '--out', dir, ...args], { cwd: ROOT, stdio: 'pipe' });
 }
 
 // args: more serve-site flags (--relay: the same-origin relay /relay and a local test World's site-config.js)

@@ -482,7 +482,8 @@ The World goes live before the cross-checking of the continuous map exists, and 
   minutes; "never goes back in time" holds only once the cross-checking exists.
 - **Keeper.** One connected player orders the blocks for 60 s, then the role passes by lot;
   a silent keeper is replaced after 3 s.
-- **Size.** 24 lands, a new one every 10 minutes, the plot drawn by lot. When the map is
+- **Size.** 24 lands, a new one every 10 minutes (on the new chain at once, one after another: decided
+  2026-12-30), the plot drawn by lot. When the map is
   full, newcomers watch until the endless map arrives.
 - **Nobody online.** The World sleeps, kept in every player's browser, and wakes with the
   next player who holds it. A newcomer who arrives alone waits for one: it cannot play until

@@ -34,7 +34,7 @@ export {
   HELPER_PORT, HELPER_PORT_COUNT, CODE_ALPHABET, CODE_LENGTH, CODE_TTL_MS, CODES_PER_SEARCH, MAX_WRONG_PROOFS,
   CONFIRM_TIMEOUT_MS, newPairingCode, formatCode,
 };
-/** The game host closes its connection on a longer tool call (sim/host.js maxToolMessageChars; a test checks they match). */
+/** The game host closes its connection on a longer tool call (net/limits.js maxToolMessageChars; a test checks they match). */
 export const HOST_MAX_CHARS = 131072;
 /** A result, before sealing: sealed (base64, 4/3) it stays under the helper's 4 MiB frame limit. */
 export const MAX_RESULT_CHARS = 3 * 1024 * 1024 - 65536;

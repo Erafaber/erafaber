@@ -22,13 +22,13 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocket as WsClient } from 'ws';
-import { freePort, readConfig, startCloudDev } from '../../cloud/dev.mjs';
+import { OLD_CONFIG, freePort, readConfig, startCloudDev } from '../../cloud/dev.mjs';
 import { RELAY_PATH, cloudLimits, worldOpenRooms, siteBits, WORKER_HEADERS } from '../../cloud/relay-config.js';
 import { RELAY_PROTO, RELAY_LIMITS } from '../../sim/relay-proto.js';
 import { WORK, stampTag, workBits } from '../../sim/relay-work.js';
 import { SITE } from '../../client/site-config.js';
 import { newTransportKey, signEvent, roomFromName } from '../../client/relay-crypto.js';
-import { siteRelays } from '../../client/relay-link.js';
+import { siteRelays } from '../../client/old-relays.js';
 import { cloudWorker, sleep, until } from '../lib/cloud-dev.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -42,29 +42,29 @@ const SITE_DIR = W.siteDir;
 test('a port on which another program answers is not taken for the Worker', async () => {
   const port = await freePort(), other = http.createServer((q, r) => r.end('somebody else'));
   await new Promise((done) => other.listen(port, '127.0.0.1', done));
-  try { await assert.rejects(startCloudDev({ port, build: false }), /taken by another program/); } finally { other.close(); }
+  try { await assert.rejects(startCloudDev({ old: true, port, build: false }), /taken by another program/); } finally { other.close(); }
 });
 
 // ---------- the configuration ----------
 
 test('configuration: one Worker for the site and the relay, the relay path agreed everywhere, no logs, no test controls in the published config', () => {
-  const cfg = readConfig();
-  assert.equal(cfg.main, 'worker.js');
+  const cfg = readConfig(OLD_CONFIG);
+  assert.equal(cfg.main, 'old-worker.js');
   assert.equal(cfg.assets.directory, '../dist');
   assert.deepEqual(cfg.assets.run_worker_first, [RELAY_PATH], 'the Worker runs first only for the relay');
   assert.equal(cfg.alias['erafaber-site-config'], '../dist/site-config.js', 'the Worker reads the page\'s own site-config.js');
   assert.deepEqual(cfg.durable_objects.bindings, [{ name: 'WORLD_RELAY', class_name: 'WorldRelay' }]);
-  assert.deepEqual(cfg.exports, { WorldRelay: { type: 'durable-object', storage: 'sqlite' } });
+  assert.deepEqual(cfg.exports, { WorldRelay: { type: 'durable-object', storage: 'sqlite' }, ChainShelf: { type: 'durable-object', storage: 'sqlite' } }, 'the new World\'s shelf stays declared: publishing the old game again must not touch it');
   assert.equal(cfg.observability.enabled, false, 'Workers Logs off: they would keep cf-connecting-ip');
   assert.equal(cfg.workers_dev, true);
   assert.equal(cfg.preview_urls, false);
   assert.equal(cfg.vars, undefined, 'no variables: ERAFABER_TEST is given only on the wrangler dev command line');
   assert.ok(!JSON.stringify(cfg).includes('ERAFABER_TEST'));
   assert.ok(!JSON.stringify(cfg).includes('"remote"'), 'no remote bindings');
-  const worker = fs.readFileSync(path.join(ROOT, 'cloud/worker.js'), 'utf8');
+  const worker = fs.readFileSync(path.join(ROOT, 'cloud/relay.js'), 'utf8') + fs.readFileSync(path.join(ROOT, 'cloud/old-worker.js'), 'utf8');
   assert.ok(!/console\./.test(worker), 'the Worker logs nothing');
   assert.ok(!/\blog\s*:/.test(worker), 'RelayCore gets no log function');
-  assert.ok(/import \{[^}]*RelayCore[^}]*\} from '\.\.\/sim\/relay-proto\.js'/.test(worker), 'it runs RelayCore');
+  assert.ok(/import \{[^}]*RelayCore[^}]*\} from '\.\.\/net\/relay-proto\.js'/.test(worker), 'it runs RelayCore');
   // the build's default: the project's relay first, as a path on the site's own origin, then the reserve
   const cfgJs = fs.readFileSync(path.join(SITE_DIR, 'site-config.js'), 'utf8');
   assert.match(cfgJs, /relays: \{"own":\["\/relay"\],"reserve":\["wss:\/\//);
@@ -79,12 +79,12 @@ test('configuration: one Worker for the site and the relay, the relay path agree
   assert.equal(connect[0], "'self'", 'the same-origin relay needs no host of its own');
   assert.ok(!connect.some((x) => /\/relay$/.test(x) || x === 'wss:' || x === 'ws:'));
   // a site with the reserve only, on request; never both
-  const none = spawnSync(process.execPath, [path.join(ROOT, 'scripts/build-site.mjs'), '--out', path.join(tmp, 'none'), '--no-own-relay', '--reserve-relay', 'wss://nos.lol'], { encoding: 'utf8' });
+  const none = spawnSync(process.execPath, [path.join(ROOT, 'scripts/build-site.mjs'), '--old', '--out', path.join(tmp, 'none'), '--no-own-relay', '--reserve-relay', 'wss://nos.lol'], { encoding: 'utf8' });
   assert.equal(none.status, 0, none.stderr);
   assert.match(fs.readFileSync(path.join(tmp, 'none', 'site-config.js'), 'utf8'), /relays: \{"own":\[\],"reserve":\["wss:\/\/nos\.lol"\]\}/);
-  assert.equal(spawnSync(process.execPath, [path.join(ROOT, 'scripts/build-site.mjs'), '--out', path.join(tmp, 'both'), '--no-own-relay', '--own-relay', '/relay'], { encoding: 'utf8' }).status, 1);
+  assert.equal(spawnSync(process.execPath, [path.join(ROOT, 'scripts/build-site.mjs'), '--old', '--out', path.join(tmp, 'both'), '--no-own-relay', '--own-relay', '/relay'], { encoding: 'utf8' }).status, 1);
   // a path with a query is refused by the build
-  const bad = spawnSync(process.execPath, [path.join(ROOT, 'scripts/build-site.mjs'), '--out', path.join(tmp, 'bad'), '--own-relay', '/relay?x=1'], { encoding: 'utf8' });
+  const bad = spawnSync(process.execPath, [path.join(ROOT, 'scripts/build-site.mjs'), '--old', '--out', path.join(tmp, 'bad'), '--own-relay', '/relay?x=1'], { encoding: 'utf8' });
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /a path on this site's origin/);
 });

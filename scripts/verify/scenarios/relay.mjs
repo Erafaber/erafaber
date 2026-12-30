@@ -44,7 +44,7 @@ import { Report, sleep } from '../lib/check.mjs';
 import { launch } from './browser.mjs';
 import { WebSocket as WsClient } from 'ws';
 import { startDevRelay } from '../../dev-relay.mjs';
-import { DEFAULT_RELAYS } from '../../../client/relay-link.js';
+import { DEFAULT_RELAYS } from '../../../client/old-relays.js';
 import { newTransportKey, signEvent, roomFromName } from '../../../client/relay-crypto.js';
 import { enterAndFound, enterWorld } from '../lib/world-page.mjs';
 import { RELAY_PROTO } from '../../../sim/relay-proto.js';
@@ -83,7 +83,7 @@ function build(out, args = [], root = ROOT) {
   delete env.ERAFABER_OWN_RELAYS;
   delete env.ERAFABER_RESERVE_RELAYS;
   delete env.ERAFABER_WORK_BITS;
-  const res = spawnSync(process.execPath, [path.join(root, 'scripts/build-site.mjs'), '--out', out, ...args], { cwd: root, env, encoding: 'utf8' });
+  const res = spawnSync(process.execPath, [path.join(root, 'scripts/build-site.mjs'), '--old', '--out', out, ...args], { cwd: root, env, encoding: 'utf8' });
   return { status: res.status, stderr: res.stderr || '', stdout: res.stdout || '' };
 }
 
@@ -193,7 +193,7 @@ async function junkFlood(urls, roomId, perRelay) {
 
 /** Loads the link modules and the land key; makes a transport key. → {land, transport, relays, accountPub} */
 const pagePrepare = (page, genesis) => page.evaluate(async (g) => {
-  const rl = await import('/relay-link.js');
+  const rl = { ...(await import('/relay-link.js')), ...(await import('/old-relays.js')) };
   const rc = await import('/relay-crypto.js');
   const id = await import('/identity.js');
   const { SITE } = await import('/site-config.js');
@@ -717,7 +717,7 @@ export async function run(ctx) {
 
     // ---- the build fails when the peer connection's name is planted (a client module; index.html) ----
     const copy = path.join(tmp, 'src');
-    for (const d of ['client', 'sim', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(copy, d), { recursive: true, filter: (s) => !s.includes(`${path.sep}verify${path.sep}`) });
+    for (const d of ['client', 'net', 'sim', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(copy, d), { recursive: true, filter: (s) => !s.includes(`${path.sep}verify${path.sep}`) });
     fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(copy, 'node_modules'), 'dir');
     const control = build(path.join(tmp, 'control'), [], copy);
     r.ok('build check: the unchanged copy of the sources builds', control.status === 0, control.stderr.slice(0, 300));

@@ -16,7 +16,7 @@ export function staticServer() {
     const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (p === '/__blank.html') { res.setHeader('content-type', 'text/html'); return res.end('<!doctype html><title>identity</title>'); }
     const f = path.join(ROOT, p);
-    if (!f.startsWith(ROOT + path.sep) || !/^\/(client|sim)\//.test(p) || !fs.existsSync(f)) { res.statusCode = 404; return res.end(); }
+    if (!f.startsWith(ROOT + path.sep) || !/^\/(client|net|sim)\//.test(p) || !fs.existsSync(f)) { res.statusCode = 404; return res.end(); }
     res.setHeader('content-type', TYPES[path.extname(f)] || 'application/octet-stream');
     res.end(fs.readFileSync(f));
   });

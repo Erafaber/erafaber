@@ -150,8 +150,8 @@ function staticServer(chainJson) {
       return;
     }
     if (url === '/chain.json') { res.writeHead(200, { 'content-type': 'application/json' }); res.end(chainJson); return; }
-    const m = /^\/sim\/([\w-]+\.js)$/.exec(url);
-    const file = m && path.join(ROOT, 'sim', m[1]);
+    const m = /^\/(sim|net)\/([\w-]+\.js)$/.exec(url);   // (what sim/ passes on lies in net/)
+    const file = m && path.join(ROOT, m[1], m[2]);
     if (!file || !fs.existsSync(file)) { res.writeHead(404); res.end('not found'); return; }
     res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
     res.end(fs.readFileSync(file));

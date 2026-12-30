@@ -291,7 +291,7 @@ export const AWAY = {
 };
 /** How a land begins and when one opens. */
 export const CLAIM = {
-  EVERY_S: 600,                    // a new land at most every ten minutes
+  EVERY_S: 0,                      // seconds between two new lands: none (the maintainer, 2026-12-30; the game before had 600)
   MARGIN: 1.5,                     // its nodes stand this far from its edge
   CLEAR: 4,                        // and this far from the stockpile
   SETTLER_OUT: 2,                  // its settlers from here to 1 more from the stockpile

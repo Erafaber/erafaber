@@ -14,9 +14,11 @@ import { nodesOf } from './lands-grounds.js';
 import { begins, claimed, claimedPair, drawOf, newcomer, plotOf, worldOf } from './lands-claims.js';
 
 const J = JSON.stringify, C = LAND_NUMBERS.claim;
+/** Blocks between two new lands, for a World that has a wait: the game's own numbers have none. */
+const WAIT = 600;
 
 test('24 participants fill a World that began with no land: a plot each, never the crater, the game\'s starting land on each; then it is full', { timeout: 100000 }, () => {
-  const { g } = worldOf(5, 0), wild = nodesOf(g).size, plots = [], most = { claim: 0, lot: 0, call: 0, begin: 0 }, game = new World({ seed: 5 });
+  const { g } = worldOf(5, 0, { claim: { every: WAIT } }), wild = nodesOf(g).size, plots = [], most = { claim: 0, lot: 0, call: 0, begin: 0 }, game = new World({ seed: 5 });
   assert.deepEqual([g.owners.size, g.nodes().length], [0, wild]);
   const pl = game.join('One', 'k'), theirs = [...game.nodes.values()].filter((n) => n.plotId === pl.plotId).map((n) => [n.type, n.amount, n.max]).sort();
   for (let i = 0; i < 24; i++) {
@@ -25,7 +27,7 @@ test('24 participants fill a World that began with no land: a plot each, never t
     assert.match(g.claim(newcomer(i)).text, /Another claim waits|Your claim waits for its lot/); assert.match(g.claim(newcomer(30)).text, /Another claim waits/);
     g.block(); const m = g.applied.find((a) => a.to === CLAIMS); assert.equal(m.ending, 0, m.text); most.lot = Math.max(most.lot, m.fuel);
     const p = plotOf(g, newcomer(i)); plots.push(p); assert.match(g.claim(newcomer(i)).text, /already has a land/);
-    if (i < 23) assert.equal(g.claim(newcomer(30)).text, `A new land opens every ${C.every} blocks; the next at block ${g.height + C.every}.`);
+    if (i < 23) assert.equal(g.claim(newcomer(30)).text, `A new land opens every ${WAIT} blocks; the next at block ${g.height + WAIT}.`);
     const others = nodesOf(g);
     g.block(); let t = g.turn(p); assert.deepEqual([t.ending, t.result.begun], [0, false]); most.call = Math.max(most.call, t.fuel); assert.equal(nodesOf(g).size, others.size);
     g.block(); t = g.turn(p); assert.deepEqual([t.ending, t.result.begun], [0, true]); most.begin = Math.max(most.begin, t.fuel);
@@ -49,6 +51,12 @@ test('24 participants fill a World that began with no land: a plot each, never t
   // what the inbox says a lot may use is more than any uses, and a land begins within a block's budget with all its neighbours there
   assert.ok(most.lot < CLAIMS_INBOX.fuel * 0.75 && most.begin < 245000 && most.claim < 130000, J(most));
   for (let k = 0; k < 5; k++) assert.equal(g.tick().ending, 0);
+});
+
+test('with the game\'s own numbers nobody waits for a land to open: 24 who ask one after another have one each within three blocks, and the 25th is told that the World is full', { timeout: 100000 }, () => {
+  assert.equal(C.every, 0); const { g } = worldOf(5, 0), plots = new Set();
+  for (let i = 0; i < 24; i++) { const at = g.height; assert.equal(g.claim(newcomer(i)).ending, 0); while (plotOf(g, newcomer(i)) === null) { assert.ok(g.height - at < 3, 'claim ' + i); g.block(); } plots.add(plotOf(g, newcomer(i))); }
+  assert.equal(plots.size, 24); assert.match(g.claim(newcomer(24)).text, /^The World is full \(24 lands\)/);
 });
 
 test('the lot: every number of tries is within the inbox\'s fuel, all nodes find a place, and 6,000 draws fall evenly on the plots whoever asks and whatever name he gives', { timeout: 100000 }, () => {

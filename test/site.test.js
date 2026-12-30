@@ -1,4 +1,4 @@
-// The static site build (scripts/build-site.mjs) and its local server (scripts/serve-site.mjs):
+// The old game's static site build (scripts/build-site.mjs --old) and its local server (scripts/serve-site.mjs):
 // what dist/ holds, the Content-Security-Policy of _headers, and that the server applies those
 // headers, refuses what it must and survives malformed requests.
 import { test, after } from 'node:test';
@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-site-'));
 const out = path.join(tmp, 'dist');
-const build = (dir) => execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-site.mjs'), '--out', dir], { encoding: 'utf8' });
+const build = (dir) => execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-site.mjs'), '--old', '--out', dir], { encoding: 'utf8' });
 let child = null;
 
 after(() => {

@@ -14,8 +14,8 @@ import assert from 'node:assert/strict';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { World } from '../sim/world.js';
 import { GameHost, DEFAULT_LIMITS } from '../sim/host.js';
-import { TOOLS } from '../sim/tools.js';
-import { TOOL_SCHEMAS } from '../server/tool-schemas.js';
+import { TOOLS } from '../blockchain/game/tools.js';
+import { TOOL_SCHEMAS } from '../helper/tool-schemas.js';
 import * as L from '../helper/link.js';
 import { TabLink, MESSAGES, normalizeCode } from '../helper/link.js';
 import { buildHelperServer } from '../helper/mcp.js';
@@ -256,7 +256,7 @@ test('a recorded pairing gives nothing to test codes against offline, and does n
   }
 });
 
-test('tools/list works before pairing: pair plus the same tools, descriptions and schemas as the HTTP endpoint', TEST_TIMEOUT, async (t) => {
+test('tools/list works before pairing: pair plus the tools of the World, with its descriptions and schemas', TEST_TIMEOUT, async (t) => {
   const defer = cleanup(t);
   const { link } = await tabLink({}, defer);
   const ai = await mcpClient(link, 'Test AI', defer);

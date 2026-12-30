@@ -10,15 +10,15 @@
 //   - with --snapshot: a 1.4 MB payload (86 events), its delivery time or the missing pieces.
 //
 //   node scripts/measure-relays.mjs [--relay wss://... ...] [--seconds 15] [--rate 4] [--snapshot] [--json]
-// Without --relay: the own and reserve relays of client/relay-link.js DEFAULT_RELAYS (or of
+// Without --relay: the own and reserve relays of client/old-relays.js DEFAULT_RELAYS (or of
 // dist/site-config.js when it exists).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { RelayLink, relayProvider, DEFAULT_RELAYS } from '../client/relay-link.js';
+import { RelayLink, relayProvider } from '../client/relay-link.js';
+import { DEFAULT_RELAYS } from '../client/old-relays.js';
 import { newTransportKey } from '../client/relay-crypto.js';
-import { keySigner } from '../sim/chain.js';
-import { toHex } from '../sim/relay-proto.js';
+import { toHex } from '../net/relay-proto.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -42,7 +42,8 @@ async function relayList() {
 
 async function party() {
   const pair = await crypto.subtle.generateKey({ name: 'Ed25519' }, false, ['sign', 'verify']);
-  return { land: await keySigner(pair), transport: await newTransportKey() };
+  const pub = toHex(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)));
+  return { land: { pub, sign: async (bytes) => toHex(new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' }, pair.privateKey, bytes))) }, transport: await newTransportKey() };
 }
 const pct = (a, p) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return Math.round(s[Math.min(s.length - 1, Math.floor(s.length * p))]); };
 

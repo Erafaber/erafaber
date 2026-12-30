@@ -12,7 +12,7 @@ import { genesisIn } from '../tab/data.mjs';
 export async function startWorkerRelay({ genesis, port = 0, state }) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-chain-worker-')), file = path.join(tmp, 'genesis.mjs'); fs.writeFileSync(file, 'export const GENESIS = ' + JSON.stringify(genesis) + ';\n');
   const end = () => fs.rmSync(tmp, { force: true, recursive: true });
-  try { const dev = await startCloudDev({ port, worker: { alias: { 'erafaber-chain-genesis': file }, config: fileURLToPath(new URL('./wrangler.jsonc', import.meta.url)), ...(state === undefined ? {} : { state: path.resolve(state) }) } }); return { ...dev, close: async () => { await dev.close(); end(); }, url: dev.url.replace(/^http/, 'ws').replace(/\/$/, '') + '/relay' }; } catch (e) { end(); throw e; }
+  try { const dev = await startCloudDev({ port, worker: { genesis: file, ...(state === undefined ? {} : { state: path.resolve(state) }) } }); return { ...dev, close: async () => { await dev.close(); end(); }, url: dev.url.replace(/^http/, 'ws').replace(/\/$/, '') + '/relay' }; } catch (e) { end(); throw e; }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

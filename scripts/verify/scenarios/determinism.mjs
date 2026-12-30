@@ -98,6 +98,7 @@ function staticServer() {
     }
     let m;
     if ((m = /^\/sim\/([\w-]+\.js)$/.exec(url))) file = path.join(SERVER, m[1]);
+    else if ((m = /^\/net\/([\w-]+\.js)$/.exec(url))) file = path.join(ROOT, 'net', m[1]);   // (what sim/ passes on)
     else if ((m = /^\/scripts\/verify\/lib\/(det-script|state-diff)\.mjs$/.exec(url))) file = path.join(LIB, `${m[1]}.mjs`);
     if (!file || !fs.existsSync(file)) {
       if (url !== '/favicon.ico') misses.push(url);

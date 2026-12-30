@@ -107,12 +107,10 @@ test('they are within their bounds, 1 MB a file and 10 MB together, each named i
 });
 
 // ---------------------------------------------------------------- what is reached
-/** The files that need the old game: its recorder and the comparison of the numbers. They go with sim/ in row 12c6c. */
+/** The files that need the old game: its recorder and the comparison of the numbers. They go with sim/ in row 12c6d. */
 const WITH_IT = ['blockchain/test/old-game.mjs', 'blockchain/test/record-game.mjs', 'blockchain/test/rules-old.test.js'];
-/** The network's modules that lie in sim/ until row 12c6b. */
-const NETWORK = ['sim/auth.js', 'sim/relay-proto.js', 'sim/relay-work.js'];
-/** What is named besides, until row 12c6b too: today's Worker, on which that of the relay stands, takes one function of the old chain; the relay has its own in its place (relay/old-chain.js; the test below bundles it). */
-const WORKER = { 'cloud/worker.js': ['sim/chain.js'] };
+/** The old game's own modules outside sim/ and server/: they go with it too. Everything else of the site, the helper, the Worker and the tools stands on net/ (row 12c6b). */
+const OLD = ['client/host-worker.js', 'client/old-page.js', 'client/world-host.js', 'client/world-panel.js', 'client/world-store.js', 'cloud/old-worker.js', 'scripts/world-node.mjs'];
 const walk = (dir, out = []) => { for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) { const f = path.posix.join(dir, e.name); if (e.isDirectory()) { if (!['node_modules', 'gen', 'recorded'].includes(e.name)) walk(f, out); } else if (/\.m?js$/.test(e.name)) out.push(f); } return out; };
 /** The files a file names in an import, an export, an import() or a URL beside itself; its text without comments. */
 function named(file, memory) {
@@ -127,22 +125,28 @@ test('nothing of blockchain/ and of the chain\'s scenarios reaches a rule of sim
       if (seen.has(f)) return; seen.add(f); looked++;
       for (const to of named(f, memory)) {
         if (WITH_IT.includes(to)) bad.push(`${file}: ${[...from, f, to].join(' -> ')}`);
-        else if (to.startsWith('sim/')) { if (!NETWORK.includes(to) && !WORKER[f]?.includes(to)) bad.push(`${file}: ${[...from, f, to].join(' -> ')}`); } else if (!to.startsWith('scripts/build-site')) way(to, [...from, f]);
+        else if (to.startsWith('sim/')) bad.push(`${file}: ${[...from, f, to].join(' -> ')}`); else way(to, [...from, f]);
       }
     };
     way(file, []);
   }
   t.diagnostic(J({ files: files.length, looked })); assert.ok(files.length > 300 && looked > 3000); assert.deepEqual(bad, []);
   // and no text that is a path into it, however it is read
-  const paths = files.filter((f) => !WITH_IT.includes(f) && f !== 'blockchain/test/recorded.test.js').flatMap((f) => [...fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/^\s*(\/\/|\*|\/\*).*$/gm, '').matchAll(/['"`](?:\.\.?\/)*(?:\.\.\/)+(sim\/[\w./-]*)/g)].filter((m) => !NETWORK.includes(m[1])).map((m) => `${f}: ${m[1]}`));
+  const paths = files.filter((f) => !WITH_IT.includes(f) && f !== 'blockchain/test/recorded.test.js').flatMap((f) => [...fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/^\s*(\/\/|\*|\/\*).*$/gm, '').matchAll(/['"`](?:\.\.?\/)*(?:\.\.\/)+(sim\/[\w./-]*)/g)].map((m) => `${f}: ${m[1]}`));
   // (the study of 2026-10 that measures an earlier commit writes that commit's own imports anew; it refuses to run since the box changed after it)
   assert.deepEqual(paths.filter((p) => p !== 'blockchain/study/fuel/lib/before.mjs: sim/'), []);
 });
 
-test('the relay of the chain is made without a rule of sim/: bundled with the names that relay/wrangler.jsonc puts in the place of others, as wrangler does', async () => {
-  const at = path.join(ROOT, 'blockchain', 'relay'), config = JSON.parse(fs.readFileSync(path.join(at, 'wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
+test('nothing imports sim/ but the old game itself: the page, its workers, the helper, the network, the tools and the Worker stand on net/', () => {
+  const memory = new Map(), files = ['client', 'cloud', 'helper', 'net', 'scripts'].flatMap((d) => walk(d)).filter((f) => !f.startsWith('scripts/verify/')), of = (f) => named(f, memory).filter((to) => to.startsWith('sim/'));
+  assert.ok(files.length > 50); assert.deepEqual(files.filter((f) => of(f).length > 0).sort(), OLD); assert.deepEqual(walk('net').flatMap((f) => named(f, memory).filter((to) => !to.startsWith('net/'))), []);
+});
+
+test('the Worker that is published holds nothing of the old game: bundled with the genesis of a build in its place, as wrangler does', async () => {
+  const at = path.join(ROOT, 'cloud'), config = JSON.parse(fs.readFileSync(path.join(at, 'wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
   // (the esbuild that wrangler itself uses)
-  const esbuild = createRequire(createRequire(import.meta.url).resolve('wrangler'))('esbuild'), alias = { name: 'alias', setup(b) { b.onResolve({ filter: /./ }, ({ path: p }) => (Object.hasOwn(config.alias, p) ? { path: path.resolve(at, config.alias[p]) } : null)); } };
+  const esbuild = createRequire(createRequire(import.meta.url).resolve('wrangler'))('esbuild'), alias = { name: 'alias', setup(b) { b.onResolve({ filter: /./ }, ({ path: p }) => (Object.hasOwn(config.alias, p) ? { namespace: 'built', path: p } : null)); b.onLoad({ filter: /./, namespace: 'built' }, () => ({ contents: 'export const GENESIS = null;' })); } };
+  assert.deepEqual(config.alias, { 'erafaber-chain-genesis': '../dist/genesis.js' });
   const { metafile } = await esbuild.build({ absWorkingDir: ROOT, bundle: true, entryPoints: [path.join(at, config.main)], external: ['cloudflare:workers'], format: 'esm', logLevel: 'silent', metafile: true, platform: 'neutral', mainFields: ['module', 'main'], conditions: ['workerd', 'worker', 'browser'], plugins: [alias], write: false });
-  const inputs = Object.keys(metafile.inputs); assert.ok(inputs.includes('cloud/worker.js') && inputs.includes('blockchain/relay/old-chain.js')); assert.deepEqual(inputs.filter((f) => f.startsWith('sim/') && !NETWORK.includes(f)), []);
+  const inputs = Object.keys(metafile.inputs); assert.ok(inputs.includes('blockchain/relay/worker.js') && inputs.includes('net/relay-proto.js')); assert.deepEqual(inputs.filter((f) => /^(sim|server|client)\/|old/.test(f)), []);
 });

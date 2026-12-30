@@ -76,14 +76,14 @@ found while verifying go here too (see CONTRIBUTING.md).
   `frame-src` does not govern `about:blank`. Fix: have the guard strip the globals of new same-origin
   frames (a MutationObserver on added iframes, or wrapping `HTMLIFrameElement.prototype.contentWindow`),
   or keep it documented as accepted (NOTES.md "Relay link", No WebRTC).
-- **Cloud relay: oversized frames (`cloud/worker.js` `_message`).** The Worker answers each frame over
+- **Cloud relay: oversized frames (`cloud/relay.js` `_message`).** The Worker answers each frame over
   `maxMessageBytes` with a NOTICE and keeps the connection until 1 MiB waits; `scripts/dev-relay.mjs` closes
   with 1009 at once (ws `maxPayload`). A review sent 2,940 frames of 100 KB (294 MB) in 6 s without being
   closed; each incoming frame counts toward the Durable Object quota (20 to 1). Fix: close with 1009 a text
   frame longer than `maxMessageBytes + 1024`, as the dev relay does; consider a small per-connection
   allowance of frames that are not valid relay messages.
-- **Cloud relay: a connection over its message rate is never closed (`sim/relay-proto.js` `_handle`,
-  `cloud/worker.js`).** Each frame beyond `msgBurst`/`msgPerSecond` gets a NOTICE and the socket stays open:
+- **Cloud relay: a connection over its message rate is never closed (`net/relay-proto.js` `_handle`,
+  `cloud/relay.js`).** Each frame beyond `msgBurst`/`msgPerSecond` gets a NOTICE and the socket stays open:
   one socket at 2,000 frames a second uses the free plan's 100,000 daily units in about 17 minutes (then the
   relay is down for everyone until 00:00 UTC); on the paid plan the bill has no bound per connection. Fix:
   close with 1008 a connection over its rate for N frames and answer only the first such frame (an optional
@@ -95,7 +95,7 @@ found while verifying go here too (see CONTRIBUTING.md).
   requests too. Fix: say so, say the free plan is itself the hard cap (no bill, at worst a day on the
   reserve), and that before the paid plan the owner sets a Workers spending limit and a billing
   notification, with the amount.
-- **Cloud relay: closed non-readers hold places (`cloud/worker.js` `_drop`, `_release`).** workerd cannot
+- **Cloud relay: closed non-readers hold places (`cloud/relay.js` `_drop`, `_release`).** workerd cannot
   abort a socket, so a socket closed while it still holds unread frames keeps its place until its client
   reads them or drops the connection; 256 of them (16 IPv4 addresses) answer 503 to everyone for as long
   as the attacker keeps the TCP connections open, which is cheaper than holding idle places (NOTES.md
@@ -194,9 +194,6 @@ found while verifying go here too (see CONTRIBUTING.md).
 - **Inline styles (`client/hud.js`, `scripts/build-site.mjs`).** The CSP needs `style-src 'unsafe-inline'` because the
   HUD builds `style="..."` attributes in innerHTML (about 14 places). Fix: move them to classes in style.css (or
   set `element.style` from script, which the CSP allows) and drop `'unsafe-inline'`.
-- **Signalling relays (`scripts/build-site.mjs`).** `connect-src` allows `wss:` to any host (the contract asks for it
-  for signalling), which is a wide exfiltration channel. Fix: once the trystero relay hosts are chosen, list
-  them explicitly instead of `wss:`.
 - **Unreadable save replaced (`client/host-worker.js`, `sim/world.js`).** A save that exists but cannot be loaded (for
   example `version: 3`, as a tab with newer code would leave it) is silently replaced by a fresh world with the
   normal "Welcome!" toast; the old save goes to the single slot `world:<id>.v1.bak`, which has no restore UI and
@@ -463,7 +460,7 @@ found while verifying go here too (see CONTRIBUTING.md).
   (126 of 126, 188 of 188). To be steady before the maintainer publishes: the full `npm run verify` must pass then.
 
 
-- **Cloud relay: one address can hold most of the shared unread budget** (`cloud/worker.js` `out`).
+- **Cloud relay: one address can hold most of the shared unread budget** (`cloud/relay.js` `out`).
   Closing sockets of one address can keep up to `maxUnreadTotal` (24 MiB) unread for as long as
   their TCP connections stay open; every other socket is then guaranteed only `unreadAlways`
   (64 KiB), so an honest tab mid-snapshot could be closed with "relay busy". Shown by reading
@@ -1461,7 +1458,9 @@ What delivery chain-links mended holds on chain version 6; a version is never ed
 
 ## Left by the build of chain-records (2026-12-29)
 
-- **`chain-tab` may ask for the raid's notice before it is there** (`scripts/verify/scenarios/chain-tab.mjs`, "the raid arrives"): it waits for any notice, a blow and a kill, then asks that a notice speaks of the attack. A notice of before ("What was asked before this page was closed is done now") ends the wait too soon: 1 of 2 runs, beside `chain-world`. Fix: wait for the notice of the attack.
-- **Every scenario loads the old server** (`scripts/verify/run.mjs` `child`, `lib/live.mjs`), also those of the chain, so none starts without `sim/`. Fix, in row 12c6b: load it only for the scenarios that play on it.
 - **Most test files that read the recordings are a few per cent slower than beside the live game** (`blockchain/test/tape.js`): 17 of 19 timed alone by 0.3 to 6 %, 2 s at most (`lands-rivals-many`, 32.2 to 34.2 s), against a bound of "no slower". Fix: accept it, as `blockchain/CONTRACT.md` row 12c6a says it, or a faster replay (the copying of rows and the reading of a run are what is left).
 - **When the chain really differs some tests end with "the old game was not asked this" and do not say what differed** (`blockchain/test/lands-build.js` `working`, `raided`, `crowds`, `lands-market.js`, `lands-claims.js`): the first difference changes the next call, and the miss is thrown before the differences already found (`bad`) are told. The fault is found all the same. Fix: in each shared comparison catch a `Miss` (`tape.js`) and, if `bad` is not empty, throw both together, or stop at the first difference.
+
+## From the verifiers of chain-site (2026-12-30)
+
+- **What one page alone saw since the relay's last copy goes with it, a new land included** (`blockchain/src/keeper.js`, `blockchain/tab/world.js`; `blockchain/CONTRACT.md`, "Leaving and coming back"): a player got her land after the copy of block 600, closed the page before the next, others played on from 600, and it was gone when she returned; a dog recruited after the copy was entered again. The page, `npm start` and `README.md` say so now. The page claims another land by itself then, and since no land waits to open it has one at once, on another plot as a rule. Fix, if it is wanted: a copy given to the relay when a page closes, or right after a land is given.

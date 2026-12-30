@@ -32,9 +32,8 @@
 // once, and MAX_WRONG wrong codes in a row lock pairing for LOCK_MS. The code never appears in a
 // tool result or a log line.
 import { WebSocketServer } from 'ws';
-import { TOOLS } from '../sim/tools.js';
-import { DEFAULT_LIMITS, retryWait } from '../sim/host.js';
-import { inputSchema } from '../server/tool-schemas.js';
+import { DEFAULT_LIMITS, retryWait } from '../net/limits.js';
+import { TOOLS, inputSchema } from './tool-schemas.js';
 import {
   LINK_PROTOCOL, HELPER_PORT, HELPER_PORT_COUNT, CODE_ALPHABET, CODE_LENGTH, CODE_TTL_MS, CODES_PER_SEARCH,
   MAX_WRONG, PROVE_TIMEOUT_MS, MAX_UNPAIRED_FRAME_CHARS, MAX_MSGS_PER_S, CODE_RE, CLOSE_UNLINKED, CLOSE_GAME_STOPPED,
@@ -60,10 +59,10 @@ export const OFFER_GRACE_MS = 1500;      // pair waits this long for a tab's nex
 export const MAX_FRAME_BYTES = 4 * 1024 * 1024;   // a tool result (get_land with every part) fits
 export const MAX_TAB_MSGS_PER_S = MAX_MSGS_PER_S;
 export const CALLS_BURST = 20;           // tool calls: bucket size and refill per second, as the
-export const CALLS_PER_S = 10;           // game host's own per-player limit (sim/host.js)
+export const CALLS_PER_S = 10;           // game host's own per-player limit (net/limits.js)
 export const MAX_PENDING = 8;            // tool calls waiting for the tab
 export const CALL_TIMEOUT_MS = 60_000;
-/** The game host closes a connection on a longer tool call (sim/host.js maxToolMessageChars). */
+/** The game host closes a connection on a longer tool call (net/limits.js maxToolMessageChars). */
 export const HOST_MAX_CHARS = DEFAULT_LIMITS.maxToolMessageChars;
 
 const TOOL_NAMES = new Set(TOOLS.map((t) => t.name));

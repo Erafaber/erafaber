@@ -6,12 +6,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { schnorr } from '@noble/secp256k1';
 import { WebSocket as Ws } from 'ws';
 import { freePort, startCloudDev } from '../../cloud/dev.mjs';
 import { RELAY_PATH } from '../../cloud/relay-config.js';
-import { sha256Hex, toHex } from '../../sim/relay-proto.js';
+import { sha256Hex, toHex } from '../../net/relay-proto.js';
 import { genesisHash } from '../src/chain.js';
 import { ed25519 } from '../src/crypto.js';
 import { sha256 } from '../src/sha256.js';
@@ -19,7 +18,7 @@ import { connected } from './client.js';
 import { codec } from './codec-node.js';
 import { fillShelf } from './fill.mjs';
 
-const args = process.argv.slice(2), of = (n, d) => (args.includes(n) ? args[args.indexOf(n) + 1] : d), here = path.dirname(fileURLToPath(import.meta.url)), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), MB = (n) => Math.round(n / 1e5) / 10;
+const args = process.argv.slice(2), of = (n, d) => (args.includes(n) ? args[args.indexOf(n) + 1] : d), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), MB = (n) => Math.round(n / 1e5) / 10;
 const { putOf, dearRow } = await import('../test/shelf-lib.js'), { markOf } = await import('../test/keepers-bench.js'), { playedWorld } = await import('../test/shelf-world.mjs');
 
 /** The isolate's memory, by its inspector: live after a collection, and what it held just before it. */
@@ -36,7 +35,7 @@ async function made(kind) {
 }
 async function measured(kind) {
   const X = await made(kind), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-shelf-measure-')), file = path.join(tmp, 'genesis.js'), inspector = await freePort(); let port = inspector; while (port === inspector) port = await freePort(); fs.writeFileSync(file, 'export const GENESIS = ' + JSON.stringify(X.W.genesis) + ';\n');
-  const dev = await startCloudDev({ port, worker: { alias: { 'erafaber-chain-genesis': file }, config: path.join(here, 'wrangler.jsonc'), inspector } }), url = dev.url.replace('http:', 'ws:') + RELAY_PATH, links = []; let mem = null;
+  const dev = await startCloudDev({ port, worker: { genesis: file, inspector } }), url = dev.url.replace('http:', 'ws:') + RELAY_PATH, links = []; let mem = null;
   const link = async (signer, more = {}) => { const l = connected({ codec, node: () => ({ genesisHash: X.W.gh }), signer, url, ...more }); links.push(l); for (let k = 0; k < 200; k++) { try { await l.shelf.read(); return l; } catch { await sleep(50); } } throw new Error('no answer'); };
   try {
     const F = await link(X.founder), A = await link(X.lander); mem = await memory(inspector); let base = 60;

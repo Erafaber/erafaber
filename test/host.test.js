@@ -437,7 +437,7 @@ test('dispose stops forwarding world events', async () => {
 const SIM = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../sim');
 const code = (f) => fs.readFileSync(path.join(SIM, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1');
 
-test('host.js, tools.js and auth.js import only sim/ modules and use no Node, DOM, clock or timers', () => {
+test('host.js, tools.js, auth.js and what they take from net/ import only sim/ and net/ modules and use no Node, DOM, clock or timers', () => {
   const BAD = [
     [/\bDate\.now\b|\bnew Date\b|\bDate\(\)/, 'the wall clock'],
     [/\bperformance\b/, 'performance'],
@@ -448,11 +448,11 @@ test('host.js, tools.js and auth.js import only sim/ modules and use no Node, DO
     [/\b(window|document|localStorage|indexedDB|Buffer)\b/, 'DOM or Node globals'],
     [/\bMath\.(sin|cos|tan|atan2?|hypot|pow|exp|log|cbrt)\b|\*\*/, 'engine-dependent math'],
   ];
-  for (const f of ['host.js', 'tools.js', 'auth.js']) {
+  for (const f of ['host.js', 'tools.js', 'auth.js', '../net/auth.js', '../net/limits.js']) {
     const src = code(f);
     for (const m of src.matchAll(/(?:^|\n)\s*(?:import|export)\s[^;]*?from\s+['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g)) {
       const spec = m[1] || m[2];
-      assert.ok(/^\.\/[\w-]+\.js$/.test(spec), `${f} imports "${spec}"`);
+      assert.ok(/^(\.|\.\.\/net)\/[\w-]+\.js$/.test(spec), `${f} imports "${spec}"`);
     }
     for (const [re, what] of BAD) assert.ok(!re.test(src), `${f} uses ${what}`);
   }

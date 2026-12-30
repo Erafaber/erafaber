@@ -1,5 +1,5 @@
-// The project on Cloudflare Workers: the static site (../dist, built by `npm run build:site`) and
-// the relay function (worker.js) in ONE Worker, on the same origin. Read cloud/README.md before
+// The project on Cloudflare Workers: the static site of the World (../dist, built by
+// `npm run build:site`) and its relay with the shelf (worker.js) in ONE Worker, on the same origin. Read cloud/README.md before
 // running anything that talks to Cloudflare: publishing is done by the maintainer only.
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
@@ -11,25 +11,30 @@
   // one public entry point, whose relay is the World's one Durable Object
   "workers_dev": true,
   "preview_urls": false,
-  // the site configuration the page loads, read by worker.js too (one source for both)
-  "alias": { "erafaber-site-config": "../dist/site-config.js" },
+  // the genesis of the World that the site was built for (one build for the page and the relay)
+  "alias": { "erafaber-chain-genesis": "../dist/genesis.js" },
   "assets": {
     "directory": "../dist",
-    // static files are served without running worker.js, with dist/_headers applied; the Worker
-    // runs first only for the relay path (cloud/relay-config.js RELAY_PATH) and for paths that
+    // static files are served without running worker.js, with dist/_headers applied
+    // (dist/.assetsignore keeps genesis.js from them); the Worker runs first only for the relay path
+    // (cloud/relay-config.js RELAY_PATH) and for paths that
     // match no file
     "run_worker_first": ["/relay"],
     "not_found_handling": "none",
     "html_handling": "auto-trailing-slash"
   },
-  // the World's relay: one Durable Object (class WorldRelay in worker.js). Declared with "exports"
-  // (the current form; "migrations" is the legacy one and the two exclude each other), SQLite-backed
-  // as new namespaces and the free plan require; it stores nothing
+  // two Durable Objects: the relay (every player's connection, the desk) and the shelf (the storage, the
+  // check), so that no block that is run holds up a message. Declared with "exports" (the current form;
+  // "migrations" is the legacy one and the two exclude each other), SQLite-backed as new namespaces and
+  // the free plan require. WorldRelay has been live since the old game and keeps nothing; ChainShelf is
+  // created by the first publication on the new chain, and `wrangler rollback` does not go back over that
+  // (README.md, "The way back")
   "durable_objects": {
-    "bindings": [{ "name": "WORLD_RELAY", "class_name": "WorldRelay" }]
+    "bindings": [{ "name": "WORLD_RELAY", "class_name": "WorldRelay" }, { "name": "CHAIN_SHELF", "class_name": "ChainShelf" }]
   },
   "exports": {
-    "WorldRelay": { "type": "durable-object", "storage": "sqlite" }
+    "WorldRelay": { "type": "durable-object", "storage": "sqlite" },
+    "ChainShelf": { "type": "durable-object", "storage": "sqlite" }
   },
   // nothing is logged by the Worker; Workers Logs (on by default for new Workers) would keep each
   // request's headers, including the client's address in cf-connecting-ip, for 7 days: off

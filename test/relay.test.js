@@ -18,7 +18,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { RelayLink, broadcastProvider, siteRelays, siteWork, DEFAULT_RELAYS, LINK_LIMITS } from '../client/relay-link.js';
+import { RelayLink, broadcastProvider, siteWork, LINK_LIMITS } from '../client/relay-link.js';
+import { DEFAULT_RELAYS, siteRelays } from '../client/old-relays.js';
 import { newTransportKey, transportKeyFrom, signEvent, roomFromName, seal, unseal, schnorrVerify, verifyEventSig } from '../client/relay-crypto.js';
 import { RELAY_PROTO, eventSerialization, eventIdBytes, verifyEvent, matchFilter, filterProblem, fromHex, toHex, sha256Hex } from '../sim/relay-proto.js';
 import { relayMessageBytes, verifyRelayMessage, createAuth, joinMessage, RELAY_MSG_PREFIX, verifyEd25519 } from '../sim/auth.js';
@@ -554,7 +555,7 @@ test('no-webrtc: the guard removes the peer connection, its aliases and the rest
 test('build-site: no WebRTC name anywhere in dist/, connect-src lists exactly the relays, relays in site-config.js', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-relay-build-'));
   cleanup.push(() => fs.rmSync(tmp, { recursive: true, force: true }));
-  const build = (out, extra = [], cwdRoot = ROOT) => spawnSync(process.execPath, [path.join(cwdRoot, 'scripts/build-site.mjs'), '--out', out, ...extra], { encoding: 'utf8', env: { ...process.env, ERAFABER_OWN_RELAYS: '', ERAFABER_RESERVE_RELAYS: '', ERAFABER_WORK_BITS: '' } });
+  const build = (out, extra = [], cwdRoot = ROOT) => spawnSync(process.execPath, [path.join(cwdRoot, 'scripts/build-site.mjs'), '--old', '--out', out, ...extra], { encoding: 'utf8', env: { ...process.env, ERAFABER_OWN_RELAYS: '', ERAFABER_RESERVE_RELAYS: '', ERAFABER_WORK_BITS: '' } });
   const out = path.join(tmp, 'dist');
   const res = build(out, ['--own-relay', 'wss://relay.erafaber.example', '--own-relay', 'ws://127.0.0.1:7777']);
   assert.equal(res.status, 0, res.stderr);
@@ -585,7 +586,7 @@ test('build-site: no WebRTC name anywhere in dist/, connect-src lists exactly th
   assert.match(bad.stderr, /wss:\/\/ only/);
   // a copy of the sources with the name planted in one client file: the build fails
   const copy = path.join(tmp, 'src');
-  for (const d of ['client', 'sim', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(copy, d), { recursive: true });
+  for (const d of ['client', 'net', 'sim', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(copy, d), { recursive: true });
   fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(copy, 'node_modules'), 'dir');
   fs.appendFileSync(path.join(copy, 'client/util.js'), `\n// new ${['RTC', 'Peer', 'Connection'].join('')}()\n`);
   const planted = build(path.join(tmp, 'planted'), [], copy);

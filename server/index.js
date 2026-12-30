@@ -181,6 +181,7 @@ export function startServer({
   app.use('/vendor/three-addons', express.static(path.join(ROOT, 'node_modules/three/examples/jsm')));
   // the browser imports the portable modules (sim/auth.js through client/identity.js, later the whole simulation)
   app.use('/sim', express.static(path.join(ROOT, 'sim')));
+  app.use('/net', express.static(path.join(ROOT, 'net')));
   // AI secret checked before express.json: a client without one cannot make the server parse 2 MB
   app.post('/mcp', requireMcpToken(world), express.json({ limit: '2mb' }), (req, res) => {
     Promise.resolve(handleMcpRequest(world, req, res)).catch((err) => {

@@ -1,5 +1,5 @@
 // The old game (sim/) as tape.js asks it: what a World of it shows, told as rows; what a call changes; and what is asked of it that is no call. record-game.mjs makes the recordings with it. It is the only
-// file beside that one and rules-old.test.js that reads the game, and goes with sim/ (blockchain/CONTRACT.md, "Row 12c6", 12c6c).
+// file beside that one and rules-old.test.js that reads the game, and goes with sim/ (blockchain/CONTRACT.md, "Row 12c6", 12c6d).
 import fs from 'node:fs';
 import path from 'node:path';
 import { threadId } from 'node:worker_threads';

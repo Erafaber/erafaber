@@ -1,20 +1,24 @@
 // Which scenarios a change needs (run.mjs --changed; NOTES.md "The verification suite by what changed").
-// The game never loads anything of blockchain/ (test/verify-changed.test.js fails if that stops being
-// true), so a change of blockchain/, of its scenarios, of documents and of REPORTS alone cannot change what
-// the other scenarios check: only the chain ones and determinism run. Any other file, nothing changed, or
-// git not answering: every scenario. The list below is of what may be left out, never of what must run,
+// The old game loads nothing of blockchain/ but the two files of TABLES (test/verify-changed.test.js fails
+// if that stops being true), and the new site is played by the chain's own scenarios. So a change of
+// blockchain/ but for those two, of its scenarios, of documents and of REPORTS alone cannot change what the
+// other scenarios check: only the chain ones and determinism run. Any other file, nothing changed, or git not
+// answering: every scenario. The list below is of what may be left out, never of what must run,
 // so a new folder or file is covered without anyone adding it here.
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
 /** Files of the blockchain folder and of its scenarios. */
 const CHAIN_FILES = [/^blockchain\//, /^scripts\/verify\/scenarios\/chain-[^/]+$/, /^scripts\/verify\/lib\/(chain-|box-probe)[^/]+$/];
+/** Of them, what the old game's scenarios load too: the AI helper and the old server take the tools from these tables. */
+const TABLES = [/^blockchain\/game\/(game-)?rules\.js$/];
 /** Documents: no program reads them. Not every *.md: one inside client/ or sim/ is copied into the site. */
 const DOCUMENTS = [/^[^/]+\.md$/, /^docs\//, /^\.claude\/.+\.md$/, /^scripts\/verify\/README\.md$/, /^cloud\/README\.md$/];
 /** Tools that only print a report and that no program or scenario starts. */
 const REPORTS = [/^scripts\/agent-times\.mjs$/];
 
-export const isChainFile = (p) => CHAIN_FILES.some((re) => re.test(p));
+export const isTable = (p) => TABLES.some((re) => re.test(p));
+export const isChainFile = (p) => CHAIN_FILES.some((re) => re.test(p)) && !isTable(p);
 export const isDocument = (p) => DOCUMENTS.some((re) => re.test(p));
 export const isReport = (p) => REPORTS.some((re) => re.test(p));
 

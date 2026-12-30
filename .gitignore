@@ -3,3 +3,4 @@ data/
 *.log
 dist/
 .claude/settings.local.json
+*.key

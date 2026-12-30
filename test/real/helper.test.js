@@ -1,6 +1,6 @@
 // REAL tests of the AI helper (test/real/: not in `npm test`; `npm run test:real`, CONTRIBUTING.md
 // "Which tests to run"). Run them when you change helper/*, client/ai-link.js, client/link-crypto.js,
-// server/tool-schemas.js, sim/tools.js, and before every commit.
+// blockchain/game/rules.js (the tools' tables), and before every commit.
 //
 // The stdio AI helper (helper/) and the tab side of its link (client/ai-link.js), end to end in
 // Node: an MCP client (JSON-RPC over an in-memory transport, or the real stdio of a spawned
@@ -20,8 +20,8 @@ import { WebSocket } from 'ws';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { World } from '../../sim/world.js';
 import { GameHost, DEFAULT_LIMITS } from '../../sim/host.js';
-import { TOOLS } from '../../sim/tools.js';
-import { TOOL_SCHEMAS } from '../../server/tool-schemas.js';
+import { TOOLS } from '../../blockchain/game/tools.js';
+import { TOOL_SCHEMAS } from '../../helper/tool-schemas.js';
 import * as L from '../../helper/link.js';
 import { TabLink, MESSAGES, originAllowed, normalizeCode } from '../../helper/link.js';
 import { buildHelperServer } from '../../helper/mcp.js';

@@ -5,7 +5,7 @@
 //   node blockchain/test/record-game.mjs --check          plays the calls of every recording on sim/ and fails unless it is what the game gives now
 //   node blockchain/test/record-game.mjs --count          runs every one of those files twice, on the live game and on the recordings, and says how many values of the old game each read
 //
-// IT GOES WITH sim/ (blockchain/CONTRACT.md, "Row 12c6", 12c6c), and after that the recordings are never made again: they are what the old game said, and no other program may say it in its place.
+// IT GOES WITH sim/ (blockchain/CONTRACT.md, "Row 12c6", 12c6d), and after that the recordings are never made again: they are what the old game said, and no other program may say it in its place.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -169,7 +169,7 @@ async function played(jobs) {
   return out;
 }
 
-const INDEX = path.join(DIR, 'index.json'), NOTE = 'What the old game (sim/) answered and showed, by the name each World began with: played back by blockchain/test/tape.js. Made by blockchain/test/record-game.mjs out of sim/, which both go in row 12c6c of blockchain/CONTRACT.md; from then on never made again, and never from the chain.';
+const INDEX = path.join(DIR, 'index.json'), NOTE = 'What the old game (sim/) answered and showed, by the name each World began with: played back by blockchain/test/tape.js. Made by blockchain/test/record-game.mjs out of sim/, which both go in row 12c6d of blockchain/CONTRACT.md; from then on never made again, and never from the chain.';
 async function make(only) {
   fs.mkdirSync(DIR, { recursive: true });
   const index = fs.existsSync(INDEX) ? JSON.parse(fs.readFileSync(INDEX, 'utf8')) : { note: NOTE, files: {}, users: [] }, there = Object.keys(index.files).filter((f) => fs.existsSync(path.join(DIR, f))), gone = Object.keys(index.files).filter((f) => !there.includes(f));
