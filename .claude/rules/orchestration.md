@@ -95,9 +95,10 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     (`node --test test/real/NAME.test.js`; each file names the sources it covers). The full
     `npm run test:all` and `npm run verify -- --changed` are run once, by the launching session,
     before the commit; no agent of the workflow runs them (the launching session's run is the
-    gate for `passes`). `--changed` reads the uncommitted files: when they are only `blockchain/`,
-    its scenarios, documents and `scripts/agent-times.mjs` it runs the chain scenarios and `determinism` (about 2 minutes),
-    otherwise every scenario (about 6). The full `npm run verify` always runs before the maintainer
+    gate for `passes`). `--changed` reads the uncommitted files: when they are only documents, `chain-`
+    scenarios, the old game (`sim/`, `server/`, `client/old-*`, `cloud/old-*`) and
+    `scripts/agent-times.mjs` it runs the chain scenarios and `determinism`, otherwise every scenario
+    (about 10 minutes): a change of `blockchain/` runs every one. The full `npm run verify` always runs before the maintainer
     publishes. A chain scenario's name and seconds go in `scripts/verify/lib/chain-scenarios.json`;
     an edit of `run.mjs` or `package.json` makes the gate run everything. What each role runs, and in
     which form, is in its file in `.claude/agents/`. What holds for all of them:

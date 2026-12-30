@@ -40,7 +40,8 @@ const lands = new LandLayer(w3d.scene);
 const nodes = new NodeLayer(w3d.scene);
 const me = { id: null, plotId: null, name: '' };
 let joined = false;
-let homed = false;    // the first welcome as a player (the camera goes to the land once)
+let homed = false;    // the first welcome as a player was there
+let homeOf = null;    // the plot that the camera was last sent to: a welcome to another one sends it there
 const $id = (id) => document.getElementById(id);
 let land = null;
 let inspect = null;   // { kind, id, plotId } of a non-unit thing shown in the selection card
@@ -192,9 +193,12 @@ const net = new Net({
       homed = true;
       hud.helpOnce();   // a spectator who now plays its land: "How to play" (it was not shown while watching)
       w3d.zoom = w3d.zoomTarget = 32;
-      goHome(true);
       if (back) hud.toast(TOGETHER ? 'Welcome back to your land!' : 'Welcome back! Your World goes on from where it stood.');
       else hud.toast(old?.greeting ?? 'Welcome! This is your land. Select your settlers and right-click a tree to gather.');
+    }
+    if (homeOf !== me.plotId) {   // (a land just given may be another one a moment later: the World settled on other blocks)
+      if (homeOf !== null) hud.toast('This is your land now: the World went on without the one you had before.');
+      homeOf = me.plotId; goHome(true);
     }
     storage.flag('keyless', false);
     account.landClaimed();

@@ -1,4 +1,4 @@
-// Real-browser check of client/identity.js: create, sign, verify with sim/auth.js (loaded in
+// Real-browser check of client/identity.js (scenario `site`): create, sign, verify with net/auth.js (loaded in
 // the page), export, forget, import, sign again with the same public key.
 // Usage: node scripts/verify/lib/identity-browser.mjs [chromium|firefox ...]   (default: both, skipping missing ones)
 //   or import { checkIdentity } and call it with a playwright-core engine.
@@ -16,7 +16,7 @@ export function staticServer() {
     const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (p === '/__blank.html') { res.setHeader('content-type', 'text/html'); return res.end('<!doctype html><title>identity</title>'); }
     const f = path.join(ROOT, p);
-    if (!f.startsWith(ROOT + path.sep) || !/^\/(client|net|sim)\//.test(p) || !fs.existsSync(f)) { res.statusCode = 404; return res.end(); }
+    if (!f.startsWith(ROOT + path.sep) || !/^\/(client|net)\//.test(p) || !fs.existsSync(f)) { res.statusCode = 404; return res.end(); }
     res.setHeader('content-type', TYPES[path.extname(f)] || 'application/octet-stream');
     res.end(fs.readFileSync(f));
   });
@@ -35,17 +35,17 @@ export async function checkIdentity(browser, base) {
 
   const first = await page.evaluate(async () => {
     const id = await import('/client/identity.js');
-    const auth = (await import('/sim/auth.js')).createAuth();
+    const auth = (await import('/net/auth.js')).createAuth();
     const pub = await id.loadOrCreate();
     const nonce = auth.newNonce((a) => crypto.getRandomValues(a));
-    const { joinText } = await import('/sim/auth.js');
+    const { joinText } = await import('/net/auth.js');
     const sig = await id.sign(joinText(location.host, nonce));
     return { pub, nonce, sig, valid: await auth.verifyJoin({ pub, sig, nonce, hostId: location.host }), wrong: await auth.verifyJoin({ pub, sig, nonce: auth.newNonce((a) => crypto.getRandomValues(a)), hostId: location.host }),
       otherHost: await auth.verifyJoin({ pub, sig, nonce, hostId: 'evil.example' }),
       again: await id.publicKeyHex(), exported: await id.hasExported() };
   });
   ok('create: 64-hex public key', /^[0-9a-f]{64}$/.test(first.pub), first.pub);
-  ok('sign + verify with sim/auth.js', first.valid === true);
+  ok('sign + verify with net/auth.js', first.valid === true);
   ok('wrong nonce rejected', first.wrong === false);
   ok('signature for another host rejected', first.otherHost === false);
   ok('publicKeyHex is stable', first.again === first.pub);
@@ -82,7 +82,7 @@ export async function checkIdentity(browser, base) {
   // import bad files, then the good one
   const imported = await page.evaluate(async (fileText) => {
     const id = await import('/client/identity.js');
-    const auth = (await import('/sim/auth.js')).createAuth();
+    const auth = (await import('/net/auth.js')).createAuth();
     const bad = [];
     for (const t of ['nope', '{}', JSON.stringify({ format: 'erafaber-identity', version: 1, publicKey: 'a'.repeat(64), privateKey: 'zz' })]) {
       try { await id.importFromFile(t); bad.push('accepted'); } catch (e) { bad.push(e.message); }
@@ -91,7 +91,7 @@ export async function checkIdentity(browser, base) {
     const preview = await id.previewImport(new File([fileText], 'erafaber-identity.json'));
     const pub = await id.importFromFile(new File([fileText], 'erafaber-identity.json'));
     const nonce = auth.newNonce((a) => crypto.getRandomValues(a));
-    const { joinText } = await import('/sim/auth.js');
+    const { joinText } = await import('/net/auth.js');
     const sig = await id.sign(joinText(location.host, nonce));
     return { bad, keptAfterBad, preview, pub, now: await id.publicKeyHex(), valid: await auth.verifyJoin({ pub, sig, nonce, hostId: location.host }), exported: await id.hasExported() };
   }, JSON.stringify(file));

@@ -1,178 +1,73 @@
-// (7) Browser smoke test with Playwright and an already installed Chromium, against the live
-// server: join, select a unit, give a gather order, open every panel, no console errors,
-// screenshots in the output folder.
-//
-// The page is driven ONLY through data-testid attributes (never visible text, which changes with
-// translations). Two things come from outside the DOM: the server's World (same process) says
-// where units and trees are and whether an order arrived, and window.__game.w3d.toScreen projects
-// a world point to the screen so the canvas can be clicked at the right place.
+// (browser) The page of the World as a player's computer draws it: every frame of its scene, where the other scenarios that open pages draw one in 5 s (lib/calm-scene.mjs). On scripts/dev-host.mjs --test, in Chromium, found by data-testid
+// and clicked on its canvas; what came of it is asked of a node outside the browser (lib/page-lib.mjs). A name typed before the game's scripts ran, the land, the picture itself, a settler chosen and sent to a tree by clicks, every panel
+// opened and closed, and nothing wrong in the console.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { canon } from '../../../blockchain/src/canon.js';
 import { Report } from '../lib/check.mjs';
-import { liveServer } from '../lib/live.mjs';
+import { launch } from '../lib/chain-chromium.mjs';
+import { devHost } from '../lib/chain-site-lib.mjs';
+import { eyes, hasLand, isVisible, landOf, treeInView, until, visible } from '../lib/chain-tab-browser.mjs';
+import { freePort } from '../lib/chain-world-lib.mjs';
+import { Outside, PANEL_BUTTONS, gatherByClicks, gathers, lookingOff, openPanel, shutPanel, wait } from '../lib/page-lib.mjs';
 
 export const name = 'browser';
-export const description = 'Playwright + cached Chromium: join, select, gather order, every panel, zero console errors';
+export const description = 'The page of the World with its scene drawn at every frame, in Chromium: join, the picture, a settler chosen and sent to a tree by clicks, every panel, zero console errors';
 
-export const PANEL_BUTTONS = ['btn-next-steps', 'btn-craft', 'btn-recruit', 'btn-stations', 'btn-market', 'btn-connect-ai', 'btn-help'];
-const VIEWPORT = { width: 1400, height: 860 };
-const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+// thresholds
+const FORM_MS = 15000;      // from the scripts to a form that listens
+const LAND_MS = 60000;      // from the click to a land, alone in a new World (as chain-site)
+const EFFECT_MS = 6000;     // a click's effect in the page, and in the node outside it
+const SETTLED_MS = 20000;   // the page and the node outside it have one World
+const OFF = 3;              // from the stockpile to where the page looks when the land is there
+const SPREAD = 12;          // colours of the picture, of 4096: the land, its trees, its shadows and the ground beside it
+const FRAMES = 6, FRAMES_MS = 8000;   // that many frames are drawn within this (a calmed page draws 2; software 3D on full cores 1 or 2 a second)
 
-/**
- * A Chromium already on disk (nothing is downloaded): ERAFABER_CHROMIUM (an executable), else
- * Playwright's full Chromium in new headless mode (much faster screenshots of a WebGL page than
- * the headless shell), else the headless shell, else any cached headless shell.
- */
-export async function launch(chromium) {
-  const tries = [];
-  if (process.env.ERAFABER_CHROMIUM) tries.push({ executablePath: process.env.ERAFABER_CHROMIUM });
-  tries.push({ channel: 'chromium' }, {});
-  const cache = process.env.PLAYWRIGHT_BROWSERS_PATH || path.join(os.homedir(), '.cache', 'ms-playwright');
-  try {
-    for (const d of fs.readdirSync(cache).filter((n) => n.startsWith('chromium_headless_shell-')).sort().reverse()) {
-      const exe = path.join(cache, d, 'chrome-headless-shell-linux64', 'chrome-headless-shell');
-      if (fs.existsSync(exe)) tries.push({ executablePath: exe });
-    }
-  } catch { /* no cache folder */ }
-  const label = (t) => t.executablePath || (t.channel ? `channel ${t.channel}` : 'headless shell');
-  let last;
-  for (const t of tries) {
-    try { return { browser: await chromium.launch({ headless: true, args: GL_ARGS, ...t }), executablePath: label(t) }; } catch (e) { last = e; }
-  }
-  throw new Error(`no usable Chromium (tried ${tries.map(label).join(', ')}): ${last?.message?.split('\n')[0]}`);
-}
-
-const visibleTestId = (page, id) => page.getByTestId(id).filter({ visible: true });
+/** What the canvas shows, drawn now and looked at before the browser clears it: how many colours of 16 steps a channel hold at least 1 point in 1000. */
+const picture = (page) => page.evaluate(() => {
+  const { w3d } = window.__game, c = document.createElement('canvas'), n = 128; c.width = n; c.height = n; const x = c.getContext('2d', { willReadFrequently: true }); w3d.render(); x.drawImage(w3d.renderer.domElement, 0, 0, n, n);
+  const d = x.getImageData(0, 0, n, n).data, seen = new Map(); for (let i = 0; i < d.length; i += 4) { const k = (d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4); seen.set(k, (seen.get(k) ?? 0) + 1); } return [...seen.values()].filter((k) => k >= n * n / 1000).length;
+});
+const drawn = (page) => page.evaluate(() => window.__game.w3d.renderer.info.render.frame);
 
 export async function run(ctx) {
-  const r = new Report();
-  let chromium;
-  try { ({ chromium } = await import('playwright-core')); } catch (e) {
-    r.ok('playwright-core is installed (npm install)', false, e.message);
-    return r.result();
-  }
-  const srv = await liveServer();
-  const { base, world } = srv;
-  const shots = path.join(ctx?.outDir || path.join(os.tmpdir(), 'erafaber-verify'), 'browser');
-  fs.mkdirSync(shots, { recursive: true });
-  r.metric('screenshots', shots);
-  let n = 0;
-  const { browser, executablePath } = await launch(chromium);
-  r.metric('chromium', executablePath);
-  const errors = [];
+  const r = new Report(), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-browser-')), h = devHost(path.join(tmp, 'dev'), await freePort()), shots = path.join(ctx.outDir || tmp, 'browser'), wrong = [], ms = r.metric('ms', {}), T0 = Date.now(), lap = (k) => { ms[k] = Date.now() - T0; };
+  let browser = null, looks = null, n = 0; fs.mkdirSync(shots, { recursive: true }); r.metric('screenshots', shots);
   try {
-    const context = await browser.newContext({ viewport: VIEWPORT });
-    await context.addInitScript(() => { try { localStorage.setItem('erafaber.helpSeen', '1'); } catch {} });
-    const page = await context.newPage();
-    page.setDefaultTimeout(8000);
-    page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
-    page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-    const T0 = Date.now(), timings = {};
-    r.metric('timingsMs', timings);
-    const shot = async (label) => {
-      const f = path.join(shots, `${String(++n).padStart(2, '0')}-${label}.png`);
-      await page.screenshot({ path: f });
-      timings[label] = Date.now() - T0;
-      return f;
-    };
+    const [{ chromium }] = await Promise.all([import('playwright-core'), h.start()]);
+    const x = await launch(chromium); browser = x.browser; r.metric('chromium', x.executablePath); lap('started');
+    const context = await browser.newContext({ viewport: { height: 760, width: 1200 } }); await context.addInitScript(eyes); const page = await context.newPage(); page.setDefaultTimeout(8000);
+    page.on('console', (m) => { if (m.type() === 'error') wrong.push(`console: ${m.text()}`); }); page.on('pageerror', (e) => wrong.push(`pageerror: ${e.message}`)); page.on('requestfailed', (q) => wrong.push(`failed: ${q.url()} ${q.failure()?.errorText ?? ''}`)); page.on('response', (a) => { if (a.status() >= 400) wrong.push(`HTTP ${a.status()}: ${a.url()}`); });
+    const shot = (label) => page.screenshot({ path: path.join(shots, `${String(++n).padStart(2, '0')}-${label}.png`) }).catch(() => {});
 
-    // ---- join ----
-    // the name is typed before the game's scripts run (a slow connection: main.js is held back until it is there)
-    let sendMain;
-    const typed = new Promise((done) => { sendMain = done; });
-    await page.route('**/main.js', async (route) => { await typed; await route.continue(); });
-    await page.goto(base, { waitUntil: 'commit' });
-    const nameInput = page.getByTestId('join-name');
-    const joinVisible = await nameInput.waitFor({ state: 'visible', timeout: 10000 }).then(() => true, () => false);
-    r.ok('join-name visible', joinVisible);
-    const playerName = `Pw${Date.now() % 100000}`;
-    if (joinVisible) await nameInput.fill(playerName);
-    sendMain();
-    await page.waitForLoadState('load');
-    await shot('join');
-    if (!joinVisible) return r.result();
-    const ready = await page.waitForFunction(() => !!document.querySelector('#login-form')?.onsubmit, null, { timeout: 15000, polling: 100 }).then(() => true, () => false);
-    r.ok('a name typed before the scripts ran is still there when the form is ready', ready && await nameInput.inputValue() === playerName, { ready, value: await nameInput.inputValue() });
-    await nameInput.fill(playerName);
-    await page.getByTestId('join-button').click();
-    const inGame = await page.getByTestId('stock-panel').waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false);
-    r.ok('stock-panel visible after joining', inGame);
-    const player = [...world.players.values()].find((p) => p.name === playerName);
-    r.ok('the server created the player', !!player);
-    if (!inGame || !player) { await shot('join-failed'); return r.result(); }
-    for (const id of ['game-canvas', 'minimap']) r.ok(`${id} visible`, await page.getByTestId(id).first().isVisible());
-    r.ok('event-feed present', (await page.getByTestId('event-feed').count()) > 0);   // empty until something happens
-    await page.waitForTimeout(2000);   // models, textures, first frames
-    await shot('joined');
+    // a slow connection: the page is there and its scripts are not yet
+    let send; const typed = new Promise((done) => { send = done; }), called = 'Ana Pw'; await page.route('**/main.js', async (route) => { await typed; await route.continue(); }); await page.goto(h.url, { waitUntil: 'commit' });
+    r.ok('join-name is there before the scripts ran', await isVisible(page, 'join-name', 10000) && !await page.evaluate(() => !!window.__game)); await visible(page, 'join-name').fill(called); send();
+    const listens = await isVisible(page, 'start-local-world', FORM_MS); r.ok('a name typed before the scripts ran is still there when the form listens', listens && await visible(page, 'join-name').inputValue() === called, await visible(page, 'join-name').inputValue());
+    await visible(page, 'start-local-world').click(); const from = Date.now(); looks = Outside.beside(h, page); looks.catch(() => {}); const land = await hasLand(page, LAND_MS); ms.land = Date.now() - from; lap('joined'); r.ok(`a land within ${LAND_MS} ms of the click`, land, land ? '' : await visible(page, 'login-message').textContent().catch(() => '')); if (!land) { await shot('no-land'); return r.result(); }
 
-    // ---- select a unit (left click on it) ----
-    const hasProjection = await page.evaluate(() => typeof window.__game?.w3d?.toScreen === 'function');
-    r.ok('projection hook window.__game.w3d.toScreen present', hasProjection);
-    if (!hasProjection) return r.result();
-    /** Screen points of world positions that are in view and land on the game canvas (no HUD above them). */
-    const project = (pts) => page.evaluate((list) => {
-      const g = window.__game, gc = document.querySelector('[data-testid="game-canvas"]');
-      return list.map((p) => {
-        const s = g.w3d.toScreen(p.x, p.y, p.z);
-        const el = s.front !== false && s.x > 5 && s.y > 5 && s.x < innerWidth - 5 && s.y < innerHeight - 5 ? document.elementFromPoint(s.x, s.y) : null;
-        const onCanvas = !!el && !!gc && (el === gc || gc.contains(el));
-        return { id: p.id, x: s.x, y: s.y, ok: onCanvas };
-      });
-    }, pts);
-    const myUnits = () => [...world.units.values()].filter((u) => u.plotId === player.plotId && u.kind === 'settler');
-    const unitPts = await project(myUnits().map((u) => ({ id: u.id, x: u.x, y: 0.6, z: u.z })));
-    const target = unitPts.find((p) => p.ok);
-    r.ok('an own settler is on screen', !!target, unitPts);
-    let selectedId = null;
-    if (target) {
-      await page.mouse.click(target.x, target.y);
-      selectedId = target.id;
-      const sel = await visibleTestId(page, 'selection-panel').first().waitFor({ timeout: 3000 }).then(() => true, () => false);
-      r.ok('selection-panel shows after clicking a settler', sel);
-      await shot('selected');
-    }
+    const before = await drawn(page), at = Date.now(), off = await lookingOff(page); r.atMost('from the player\'s stockpile to where the page looks', off, OFF); if (off > OFF) await page.keyboard.press('h');
+    for (const id of ['stock-panel', 'game-canvas', 'minimap']) r.ok(`${id} visible`, await isVisible(page, id, 5000)); r.ok('event-feed present', await page.getByTestId('event-feed').count() === 1);
+    r.ok('the page gives the way from a place of the World to the screen', await page.evaluate(() => typeof window.__game.w3d.toScreen === 'function'));
+    await until(page, (n) => window.__game.w3d.renderer.info.render.frame >= n, before + FRAMES, FRAMES_MS); ms.frames = [await drawn(page) - before, Date.now() - at]; r.atLeast(`frames of the scene drawn within ${FRAMES_MS / 1000} s`, ms.frames[0], FRAMES); r.atLeast('colours in the picture', r.metric('colours', await picture(page)), SPREAD); await shot('joined');
 
-    // ---- right-click a tree: gather ----
-    if (selectedId) {
-      const trees = [...world.nodes.values()].filter((nd) => nd.plotId === player.plotId && nd.type === 'tree' && nd.amount > 0);
-      const treePts = await project(trees.map((t) => ({ id: t.id, x: t.x, y: 0.8, z: t.z })));
-      const freshUnits = await project(myUnits().map((u) => ({ id: u.id, x: u.x, y: 0.6, z: u.z })));
-      const tree = treePts.find((p) => p.ok && freshUnits.every((u) => Math.hypot(u.x - p.x, u.y - p.y) > 40));
-      r.ok('a tree of the land is on screen', !!tree);
-      if (tree) {
-        await page.mouse.click(tree.x, tree.y, { button: 'right' });
-        const t0 = Date.now();
-        let order = null;
-        while (Date.now() - t0 < 4000) { order = world.units.get(selectedId)?.order; if (order?.type === 'gather') break; await page.waitForTimeout(100); }
-        r.equal('the server got a gather order for the selected settler', order?.type, 'gather');
-        r.equal('gather target is the clicked tree', order?.nodeId, tree.id);
-        await page.waitForTimeout(600);
-        await shot('gather-order');
-      }
-      await page.keyboard.press('Escape');
-    }
+    // a settler to a tree
+    r.ok('a tree of the land is on screen, and a click there means it', await treeInView(page) !== null); let chosen = false;
+    const g = await gatherByClicks(page, EFFECT_MS, async () => { chosen = true; }); r.ok('selection-panel shows after a click on a settler', chosen, g); r.ok('a right click on the tree: the page shows him gathering there', !!g.tree, g); await shot('gather'); await page.keyboard.press('Escape'); lap('gathers');
 
-    // ---- every panel ----
-    for (const id of PANEL_BUTTONS) {
-      const btn = page.getByTestId(id);
-      if (!(await btn.isVisible().catch(() => false))) { r.ok(`${id} visible`, false); continue; }
-      await btn.click();
-      const open = await visibleTestId(page, 'panel').first().waitFor({ timeout: 3000 }).then(() => true, () => false);
-      r.ok(`${id} opens a panel`, open);
-      await page.waitForTimeout(300);
-      await shot(`panel-${id.replace(/^btn-/, '')}`);
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(200);
-      if (await visibleTestId(page, 'panel').count()) { await btn.click().catch(() => {}); await page.waitForTimeout(200); }
-      r.equal(`${id} panel closes again (Escape or the same button)`, await visibleTestId(page, 'panel').count(), 0);
-    }
-    await shot('end');
-    await context.close();
-  } finally {
-    await browser.close();
-  }
-  r.equal('console errors', errors.length, 0);
-  if (errors.length) r.metric('errors', errors.slice(0, 10));
+    // every panel
+    const texts = new Map(); for (const id of PANEL_BUTTONS) { const text = await openPanel(page, id); r.ok(`${id} opens a panel`, text !== null); if (text !== null) texts.set(id, text); if (id === 'btn-stations') await shot('a-panel'); r.equal(`${id}: panels left open after Escape`, await shutPanel(page), 0); }
+    r.equal('panels with nothing to read in them, or with what another one says', [...texts].filter(([id, t]) => t.trim().length < 40 || [...texts].some(([k, x]) => k !== id && x === t)).map(([id]) => id), []); lap('panels');
+
+    // the World, as a node outside the browser has it
+    const out = await looks, me = await out.settled(page, SETTLED_MS) ?? await landOf(page), known = out.land(me.id); r.ok('a node outside the browser has the land: this browser\'s key, the plot, the name that was typed', known?.plot === me.plotId && known.name === called, [known?.plot, known?.name, me.plotId]);
+    const o = g.tree ? await out.order((o) => o.done && gathers({ ...g, by: me.id })(o), EFFECT_MS) : null; r.ok('the node outside has that order in a block, signed by this key and applied', !!o?.signed, o); r.ok('... and in its land that settler does what the page shows', !!g.unit && await wait(async () => { const [a, b] = [await landOf(page), out.land(me.id)].map((l) => l?.units.find((u) => u.id === g.unit)?.order); return !!a && canon(a) === canon(b ?? null); }, EFFECT_MS), out.land(me.id)?.units); lap('outside');
+    // a World that settles on other blocks may give a land just claimed another plot: the page is welcomed again, and looks there
+    const again = await page.evaluate(() => { const g = window.__game, m = JSON.parse(JSON.stringify(window.__log.filter((l) => l.k === 'welcome').at(-1).m)), other = m.world.plots.find((p) => !p.ownerId && Math.abs(p.id - m.you.plotId) > 1 && p.id !== Math.floor(m.world.plots.length / 2)).id, to = (plotId) => { g.net.h.welcome({ ...m, you: { ...m.you, plotId } }); const { origin } = g.lands.lands.get(plotId), at = g.w3d.camGoal; return Math.round(Math.hypot(at.x - origin.x - 12, at.z - origin.z - 12)); }; return [to(other), to(m.you.plotId)]; });
+    r.atMost('welcomed to another plot than before: from its middle to where the page looks', again[0], OFF); r.atMost('... and back to the first one: from its middle', again[1], OFF); r.ok('... and the player is told that this is his land now', /This is your land now: the World went on without the one you had before\./.test(await page.locator('[data-testid="toasts"]').innerText()));
+    r.equal('what went wrong inside the page', (await page.evaluate(() => window.__game.local.stats())).wrong, null); r.equal('what the page\'s policy forbade', await page.evaluate(() => window.__csp), []);
+  } finally { await browser?.close(); (await looks?.catch(() => null))?.close(); await h.stop(); fs.rmSync(tmp, { force: true, maxRetries: 5, recursive: true, retryDelay: 200 }); lap('total'); }
+  r.equal('console errors, page errors and failed requests', wrong.slice(0, 10), []);
   return r.result();
 }

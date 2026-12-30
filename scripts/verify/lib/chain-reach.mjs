@@ -2,7 +2,7 @@
 // alone but every text in a file's code that names a module there is, beside the file or from the root of the repository (imports, import(), new URL, path.join, a child process's argument).
 //
 //   oldRules()                    the files of sim/
-//   reachOf(files?, read?)        {files, looked, bad: [[file, ..., file of sim/]], through: ['file -> file', what is not followed and was met]}
+//   reachOf(files?, read?)        {all: the files met, files, looked, bad: [[file, ..., file of sim/]], through: ['file -> file', what is not followed and was met]}
 //   plantedPaths()                [{line, found}]: a path to a rule put into a file of the chain's scenarios (in memory), imported, put together or named in a file that it imports: is it found, and it alone?
 //   codeOf(text)                  {strings}: the texts in quotes of a module, its comments left out
 import fs from 'node:fs';
@@ -88,5 +88,5 @@ export function reachOf(files = chainFiles(), read = readFile) {
       }
     }
   }
-  return { bad, files: files.length, looked: looked.size, through: [...through].sort() };
+  return { all: [...looked].sort(), bad, files: files.length, looked: looked.size, through: [...through].sort() };
 }

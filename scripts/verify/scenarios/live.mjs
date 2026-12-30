@@ -1,123 +1,84 @@
-// (6) The real server over the network on a free port: WebSocket join and welcome, an order
-// moves a unit, MCP initialize / tools/list / get_land / place_parts / craft with the player's AI
-// secret as bearer token, 401 without one, and no land can edit another.
-import { Report, sleep } from '../lib/check.mjs';
-import { liveServer, wsClient, mcpCall, mcpTool } from '../lib/live.mjs';
-import { START } from '../../../sim/rules.js';
-import { plotOrigin } from '../../../sim/config.js';
+// (live) The game's own host over the network, without a browser: the command behind `npm start`, with a World for tests, on a free port and a folder of its own; two players at its /relay, each with the page's World module,
+// a storage, a key and a link of his own (blockchain/test/shared-live.js), on real sockets and the computer's clock. What is asked: a land each, and what each is told of both; an order by the page and by the AI's tools,
+// done in the World and seen by the other; what one key may not do to the other's land, through the tools and by orders signed past the page, as both nodes tell it; and the AI's helper, which knows of nothing before it is linked.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { canon } from '../../../blockchain/src/canon.js';
+import { LAND } from '../../../blockchain/game/lands.js';
+import { TOOLS } from '../../../blockchain/game/game-rules.js';
+import { START } from '../../../blockchain/game/rules.js';
+import { Mirror } from '../../../blockchain/game/page.js';
+import { worldData } from '../../../blockchain/tab/data.mjs';
+import { LivePage, until } from '../../../blockchain/test/shared-live.js';
+import { spawnHelper } from '../lib/ai-helper.mjs';
+import { devHost, pinOf } from '../lib/chain-site-lib.mjs';
+import { freePort } from '../lib/chain-world-lib.mjs';
+import { Report } from '../lib/check.mjs';
+import { ORIGINS, box, costOf } from '../lib/rules-numbers.mjs';
+import { dist } from '../lib/rules-world.mjs';
 
 export const name = 'live';
-export const description = 'server on a free port: WebSocket join/order, MCP with token, 401 without, no cross-land edits';
+export const description = 'npm start\'s command on a free port: two players over its relay, a land each, orders and the AI\'s tools, no cross-land edits';
 
-const CORE_TOOLS = ['get_land', 'get_rules', 'get_world', 'place_parts', 'remove_parts', 'build_station', 'remove_station', 'craft',
-  'recruit', 'dismiss_unit', 'equip_unit', 'order_units', 'plant_tree', 'remove_node', 'set_land_info', 'save_blueprint',
-  'list_blueprints', 'place_blueprint', 'market_list', 'market_offer', 'market_accept', 'market_cancel'];
+const COME_MS = 40000, LAND_MS = 60000;   // a page that opens is in the World; it has a land that has begun
+const DONE_MS = 6000;                     // an order is in a block that both have: a block a second, as the old game's checks asked
+const BITS = 8;                           // the work for a stamp in a World for tests (scripts/dev-host.mjs)
+const ids = (list) => list.map((x) => x.id).sort();
 
-/** A local point of a land at least 2.5 from every node, station, part and the stockpile. */
-function freeSpot(world, plotId, avoid = []) {
-  const o = plotOrigin(plotId), plot = world.getPlot(plotId);
-  const things = [...world.nodes.values()].filter((n) => n.plotId === plotId).map((n) => ({ x: n.x - o.x, z: n.z - o.z }))
-    .concat(plot.stations, plot.parts, [plot.stockpile], avoid);
-  for (let x = 2; x <= 22; x += 0.5) for (let z = 2; z <= 22; z += 0.5) {
-    if (things.every((t) => Math.hypot(t.x - x, t.z - z) > 2.5)) return { x, z };
-  }
-  throw new Error(`no free spot on land ${plotId}`);
+/** What a page that opens now is told of the World: {you, plots, units, nodes, land}. */
+const seen = (p) => new Mirror().take(JSON.parse(JSON.stringify(p.world.player.open())));
+/** A point of the land at least 2.5 from all that stands on it. */
+function free(m, plot, avoid = []) {
+  const o = ORIGINS[plot], g = m.plots[plot], things = [...[...m.nodes.values()].filter((n) => n.plotId === plot).map((n) => ({ x: n.x - o.x, z: n.z - o.z })), ...g.stations, ...g.parts, g.stockpile, ...avoid];
+  for (let x = 2; x <= 22; x += 0.5) for (let z = 2; z <= 22; z += 0.5) if (things.every((t) => dist(t, { x, z }) > 2.5)) return { x, z }; throw new Error(`no free spot on land ${plot}`);
 }
 
 export async function run() {
-  const r = new Report();
-  const srv = await liveServer();
-  const { base, world } = srv;
-  r.metric('base', base);
-  const health = await (await fetch(`${base}/api/health`)).json().catch(() => null);
-  r.equal('health ok', health?.ok, true);
-
-  // ---- WebSocket ----
-  const A = wsClient(base, `VerifyA${Date.now() % 10000}`);
-  const B = wsClient(base, `VerifyB${Date.now() % 10000}`);
+  const r = new Report(), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-live-')), host = devHost(path.join(tmp, 'world'), await freePort()), pages = [], fates = new Map(); let helper = null;
   try {
-    const wa = await A.join();
-    const wb = await B.join();
-    r.ok('welcome carries AI secret, plot, rules, world and land', !!(wa.you?.aiSecret && Number.isInteger(wa.you?.plotId) && wa.rules && wa.world?.plots?.length && wa.land));
-    r.equal('fresh land starts with START.STOCK', wa.land?.stock, START.STOCK);
-    r.ok('the two players got different lands', wa.you.plotId !== wb.you.plotId);
-    const TA = wa.you.aiSecret, TB = wb.you.aiSecret;
-    const oa = plotOrigin(wa.you.plotId);
+    await host.start(); const page = await fetch(host.url); r.equal('the host gives the page: HTTP', page.status, 200); r.ok('... which is the game', /Enter the World/.test(await page.text()));
+    const pin = pinOf(host), data = worldData('test'), url = host.url.replace('http', 'ws') + 'relay';
+    const come = async (name) => { const p = await LivePage.make({ bits: BITS, data, name, pin, url }); pages.push(p); await p.open(); await until(`${name} in the World`, () => p.told !== null && p.told.coming === '', COME_MS); await until(`a land for ${name}`, () => p.plot !== null, LAND_MS); const { seat } = p.world.player, heard = seat.heard.bind(seat); seat.heard = (w, now) => { for (const o of w.orders ?? (w.blocks ?? []).flatMap((b) => b.orders)) fates.set(`${name} ${o.hash}`, o); return heard(w, now); }; return p; };
+    const [A, B] = await Promise.all([come('Ana'), come('Bea')]), begun = (p, q) => p.world.player.seat.page.world.reader.begun(q.plot); await until('both lands begun, at both', () => pages.every((p) => pages.every((q) => begun(p, q))), LAND_MS);
+    r.metric('lands', [A.plot, B.plot]);
 
-    // an order moves a unit
-    await A.next((m) => m.t === 'state' && (m.units || []).some((u) => u.ownerId === wa.you.id)).catch(() => null);
-    await sleep(200);
-    const mine = [...A.units.values()].filter((u) => u.ownerId === wa.you.id);
-    r.equal('own settlers in the state stream', mine.length, START.SETTLERS);
-    const unit = mine[0];
-    const start = { x: unit.x, z: unit.z };
-    const target = { x: oa.x + 3, z: oa.z + 3 };
-    A.send({ t: 'order', unitIds: [unit.id], order: { type: 'move', ...target } });
-    const t0 = Date.now();
-    while (Date.now() - t0 < 6000 && Math.hypot(A.units.get(unit.id).x - start.x, A.units.get(unit.id).z - start.z) < 1) await sleep(100);
-    const moved = Math.hypot(A.units.get(unit.id).x - start.x, A.units.get(unit.id).z - start.z);
-    r.atLeast('unit moved after a WebSocket order (units)', +moved.toFixed(2), 1);
-    r.equal('server-side order', world.units.get(unit.id)?.order?.type, 'move');
+    // what each is told when he opens the page
+    const a = seen(A), b = seen(B), at = (m, plot) => [...m.units.values()].filter((u) => u.plotId === plot);
+    r.ok('the page is told who and where it is, the numbers, the World and its land', a.you.id === A.signer.pub && a.you.plotId === A.plot && a.plots.length > 1 && a.plots[A.plot].ownerName === 'Ana' && a.land !== null, a.you);
+    r.equal('fresh land starts with START.STOCK', [a.land.stock, b.land.stock], [START.STOCK, START.STOCK]); r.ok('the two players got different lands', A.plot !== B.plot, [A.plot, B.plot]); r.equal('own settlers, as both are told', [at(a, A.plot), at(b, A.plot), at(b, B.plot)].map((l) => l.length), Array(3).fill(START.SETTLERS));
 
-    // a WebSocket order on another land's unit is refused
-    const bUnit = [...world.units.values()].find((u) => u.plotId === wb.you.plotId && u.kind === 'settler');
-    const errP = A.next((m) => m.t === 'error', 4000).catch(() => null);
-    A.send({ t: 'order', unitIds: [bUnit.id], order: { type: 'move', x: oa.x + 5, z: oa.z + 5 } });
-    r.ok('WebSocket order on a foreign unit answers an error', !!(await errP));
-    r.ok('the foreign unit did not take the order', world.units.get(bUnit.id)?.order?.type !== 'move' || world.units.get(bUnit.id)?.order?.x !== oa.x + 5);
+    // an order by the page's own command, seen at the other's
+    const o = ORIGINS[A.plot], [unit] = at(a, A.plot), [his] = at(b, B.plot), goal = [{ x: o.x + 3, z: o.z + 3 }, { x: o.x + 21, z: o.z + 21 }].sort((p, q) => dist(q, unit) - dist(p, unit))[0], of = (p, id) => seen(p).units.get(id);
+    A.world.take({ order: { type: 'move', ...goal }, t: 'order', unitIds: [unit.id] }); await until('the unit walks, at both', () => pages.every((p) => dist(of(p, unit.id), unit) >= 1), DONE_MS).catch(() => {}); r.atLeast('unit moved after an order of the page, as both are told (units)', +Math.min(...pages.map((p) => dist(of(p, unit.id), unit))).toFixed(2), 1);
+    r.equal('the order is the World\'s', [of(B, unit.id).order?.type, dist(of(B, unit.id).order, goal) < 0.01], ['move', true]);
 
-    // ---- MCP ----
-    r.equal('MCP without a token: HTTP', (await mcpCall(base, null, 'tools/list')).status, 401);
-    r.equal('MCP with a wrong token: HTTP', (await mcpCall(base, 'not-a-token', 'tools/list')).status, 401);
-    const init = await mcpCall(base, TA, 'initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'erafaber-verify', version: '1' } });
-    r.equal('initialize: HTTP', init.status, 200);
-    r.equal('server name', init.body?.result?.serverInfo?.name, 'erafaber');
-    r.atLeast('instructions length', init.body?.result?.instructions?.length ?? 0, 500);
-    const list = await mcpCall(base, TA, 'tools/list');
-    const names = (list.body?.result?.tools || []).map((t) => t.name);
-    const missing = CORE_TOOLS.filter((n) => !names.includes(n));
-    r.ok('tools/list has every SPEC tool', missing.length === 0, `missing ${missing.join(', ')}`);
-    r.metric('tools', names.length);
+    // the AI's tools at the seat
+    const land = await A.tool('get_land', {}); r.ok('get_land ok', land.ok, land.error); r.equal('get_land is my land', land.result?.land.id, A.plot); r.equal('get_land stock', land.result?.stock, START.STOCK);
+    const spot = free(a, A.plot, [{ x: goal.x - o.x, z: goal.z - o.z }]), part = box(spot.x, 0, spot.z, 0.8, 1, 0.8), cost = costOf([part]).wood, dry = await A.tool('place_parts', { dry_run: true, parts: [part] }); r.ok('place_parts dry run prices the part', dry.ok && dry.result.placed === 0 && dry.result.cost.wood === cost && cost >= 1, dry);
+    r.equal('dry run kept the stock', seen(A).land.stock.wood, START.STOCK.wood); const real = await A.tool('place_parts', { parts: [part] }); r.ok('place_parts real call placed it', real.ok && real.result.placed === 1, real);
+    await until('the part at Bea\'s', () => seen(B).plots[A.plot].parts.length === 1, DONE_MS).catch(() => {}); r.equal('the part is on the land, as both are told', pages.map((p) => ids(seen(p).plots[A.plot].parts)), [real.result?.ids, real.result?.ids]); r.equal('stock charged', seen(A).land.stock.wood, START.STOCK.wood - cost);
+    const bad = await A.tool('craft', { recipe: 'plank' }); r.ok('craft without a workbench is refused, in words', !bad.ok && /workbench/.test(bad.error), bad); const made = await A.tool('craft', { recipe: 'stone_tools' }); r.ok('craft stone_tools', made.ok && made.result.made?.stone_tools === 1, made);
 
-    const land = await mcpTool(base, TA, 'get_land');
-    r.equal('get_land ok', land.isError, false);
-    r.equal('get_land is my land', land.data?.land?.id, wa.you.plotId);
-    r.equal('get_land stock', land.data?.stock?.wood, START.STOCK.wood);
+    // what one may not do to the other's land: asked of the tools, then signed past the page with the key he has
+    const there = await B.tool('place_parts', { parts: [{ ...part, ...free(b, B.plot) }] }); r.ok('B places a part on its own land', there.ok, there.error); const [id] = there.result?.ids ?? [], node = [...b.nodes.values()].find((n) => n.plotId === B.plot && n.type === 'tree'); await until('Bea\'s part at Ana\'s', () => seen(A).plots[B.plot].parts.length === 1, DONE_MS).catch(() => {});
+    const no = async (what, tool, args, words = /not on(e of)? your/) => { const x = await A.tool(tool, args); r.ok(what, !x.ok && words.test(x.error), x); };
+    await no('A cannot remove B\'s part', 'remove_parts', { ids: [id] }); await no('A cannot order B\'s unit', 'order_units', { order: { type: 'idle' }, unit_ids: [his.id] }); await no('A cannot dismiss B\'s unit', 'dismiss_unit', { unit_id: his.id }); await no('A cannot remove B\'s node', 'remove_node', { node_id: node.id });
+    const aside = await A.tool('place_parts', { parts: [part], plot_id: B.plot }); r.ok('a tool that is told another land\'s number still acts on A\'s own', aside.ok && aside.result.ids.every((k) => k.startsWith(`p${A.plot}.`)), aside);
+    const before = seen(B), frame = { x: 5e4, z: 5e4 }, program = `${LAND}.${B.signer.pub}`, forged = { 'an order to its unit': ['order', { order: { type: 'move', ...frame }, units: [his.id] }], 'its unit sent away': ['build', { type: 'dismiss', unit: his.id }], 'its part taken down': ['build', { parts: [[0, id]], type: 'remove' }], 'its node taken': ['build', { node: node.id, type: 'unnode' }], 'its goods crafted': ['craft', { recipe: 'stone_tools', times: 1 }], 'its goods sold': ['trade', { give: { wood: 1 }, type: 'offer', want: {} }] };
+    const signed = await Promise.all(Object.entries(forged).map(async ([what, [entry, input]]) => [what, await A.world.player.keeper.order({ entry, input: canon(input), kind: 'call', program })])), fate = (p, x) => fates.get(`${p.name} ${x.hash}`);
+    await until('what became of them, at both', () => signed.every(([, x]) => !x.ok || pages.every((p) => fate(p, x))), DONE_MS).catch(() => {}); const holder = (x) => x !== undefined && x.ending !== 0;
+    for (const [what, x] of signed) r.ok(`B's land refuses what A's key signs: ${what}`, x.ok && pages.every((p) => holder(fate(p, x))) && /holder|holds|participant|not yours|own/i.test(fate(B, x).text), x.ok ? pages.map((p) => fate(p, x) ?? 'in no block') : x);
+    for (const p of pages) { const now = seen(p), g = now.plots[B.plot], u = now.units.get(his.id), who = p.name; r.equal(`at ${who}'s, B's land has its part, its people, its tree`, [ids(g.parts), at(now, B.plot).length, now.nodes.has(node.id)], [[id], START.SETTLERS, true]); r.ok(`at ${who}'s, B's unit took no order of A`, u !== undefined && u.order?.type !== 'move', u?.order); }
+    r.equal('B\'s goods are as they were', seen(B).land.stock, before.land.stock);
+    r.ok('both have one World', await until('one block at one height', () => { const h = Math.min(...pages.map((p) => p.node.head.height)); return new Set(pages.map((p) => p.node.hashAt(h))).size === 1; }, DONE_MS).then(() => true, () => false));
 
-    const part = { shape: 'box', material: 'wood', ...freeSpot(world, wa.you.plotId, [{ x: 3, z: 3 }]), y: 0, sx: 0.8, sy: 1, sz: 0.8 };
-    const dry = await mcpTool(base, TA, 'place_parts', { parts: [part], dry_run: true });
-    r.ok('place_parts dry run prices the part', !dry.isError && dry.data?.placed === 0 && dry.data?.cost?.wood >= 1, dry.text.slice(0, 200));
-    r.equal('dry run kept the stock', world.landState(wa.you.id).stock.wood, START.STOCK.wood);
-    const real = await mcpTool(base, TA, 'place_parts', { parts: [part] });
-    r.ok('place_parts real call placed it', !real.isError && real.data?.placed === 1, real.text.slice(0, 200));
-    r.equal('the part is on the server plot', world.getPlot(wa.you.plotId).parts.length, 1);
-    r.equal('stock charged', world.landState(wa.you.id).stock.wood, START.STOCK.wood - (dry.data?.cost?.wood || 0));
-    const bad = await mcpTool(base, TA, 'craft', { recipe: 'plank' });
-    r.equal('craft without a workbench is a tool error', bad.isError, true);
-    const crafted = await mcpTool(base, TA, 'craft', { recipe: 'stone_tools' });
-    r.ok('craft stone_tools', !crafted.isError && crafted.data?.made?.stone_tools === 1, crafted.text.slice(0, 200));
-
-    // ---- no cross-land edits ----
-    const bPart = await mcpTool(base, TB, 'place_parts', { parts: [{ ...part, ...freeSpot(world, wb.you.plotId) }] });
-    r.ok('B places a part on its own land', !bPart.isError, bPart.text.slice(0, 200));
-    const bId = bPart.data?.ids?.[0];
-    const rm = await mcpTool(base, TA, 'remove_parts', { ids: [bId] });
-    r.equal("A cannot remove B's part", rm.isError, true);
-    r.ok("B's part is still there", world.getPlot(wb.you.plotId).parts.some((p) => p.id === bId));
-    const ord = await mcpTool(base, TA, 'order_units', { unit_ids: [bUnit.id], order: { type: 'idle' } });
-    r.equal("A cannot order B's unit", ord.isError, true);
-    const dis = await mcpTool(base, TA, 'dismiss_unit', { unit_id: bUnit.id });
-    r.equal("A cannot dismiss B's unit", dis.isError, true);
-    r.ok("B's unit still exists", world.units.has(bUnit.id));
-    const bNode = [...world.nodes.values()].find((n) => n.plotId === wb.you.plotId && n.type === 'tree');
-    const rn = await mcpTool(base, TA, 'remove_node', { node_id: bNode.id });
-    r.equal("A cannot remove B's node", rn.isError, true);
-    const sneaky = await mcpTool(base, TA, 'place_parts', { parts: [part], plot_id: wb.you.plotId });
-    r.equal('an extra plot_id argument is rejected', sneaky.isError, true);
-    r.equal("B's plot still has one part", world.getPlot(wb.you.plotId).parts.length, 1);
-  } finally {
-    A.close();
-    B.close();
+    // the player's AI, before it is linked: its helper says what the game is and how to link, and does nothing
+    helper = spawnHelper('helper', { range: [await freePort()] }); await helper.ready; const init = await helper.rpc('initialize', { capabilities: {}, clientInfo: { name: 'verify', version: '1' }, protocolVersion: '2025-06-18' }); r.equal('helper: server name', init.result?.serverInfo?.name, 'erafaber'); r.atLeast('helper: instructions length', init.result?.instructions?.length ?? 0, 500);
+    helper.notify('notifications/initialized'); const names = ((await helper.rpc('tools/list')).result?.tools ?? []).map((t) => t.name); r.equal('helper: tools/list has every tool of the game, and pair', [...names].sort(), [...TOOLS.map((t) => t.name), 'pair'].sort());
+    const early = await helper.call('get_land'); r.ok('helper: without a code no tool reaches a land', early.isError && /pair/i.test(early.text), early.text); const guess = await helper.call('pair', { code: 'AAAA-AAAA' }); const extra = await helper.call('place_parts', { parts: [part], plot_id: B.plot }); r.ok('helper: an extra plot_id argument is rejected before anything goes out', extra.isError && /plot_id/.test(extra.text), extra.text); r.ok('helper: a wrong code links nothing', guess.isError && (await helper.call('get_land')).isError, guess.text);
+  } catch (e) { r.ok('the play goes to its end', false, String(e?.stack ?? e).slice(0, 700)); } finally {
+    helper?.child.kill(); for (const p of pages) p.close(); await host.stop(); fs.rmSync(tmp, { force: true, recursive: true });
   }
   return r.result();
 }

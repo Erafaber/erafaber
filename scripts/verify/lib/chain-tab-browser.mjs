@@ -60,7 +60,10 @@ export function eyes() {
     }
     // whether (x, z) of the land is clear of its nodes: the page's own check lets a station stand on reeds, clay and sand, which the World refuses as the game does
     window.__clear = (x, z) => { const plot = g.hud.plots.get(g.me.plotId), pile = g.lands.stockpileWorld(g.me.plotId); return [...g.nodes.nodes.values()].every((n) => Math.hypot(n.x - pile.x + plot.stockpile.x - x, n.z - pile.z + plot.stockpile.z - z) > (n.type === 'pond' ? 5.5 : 2.3)); };
-    addEventListener('pointerdown', (e) => { window.__met = { at: Date.now(), button: e.button, on: e.target.dataset?.testid || e.target.id || e.target.tagName, selected: g.units.selected.size }; }, true);
+    // what the last click met: `meant` is what the page takes the place for, when a right click acts (as it goes down) and when a left one does (as it comes up)
+    const under = (e) => { try { const t = e.target.dataset?.testid === 'game-canvas' ? g.resolveTarget(e.clientX, e.clientY) : null; return t ? { id: t.id ?? null, kind: t.kind } : null; } catch { return null; } };
+    addEventListener('pointerdown', (e) => { window.__met = { at: Date.now(), button: e.button, meant: under(e), on: e.target.dataset?.testid || e.target.id || e.target.tagName, selected: g.units.selected.size }; }, true);
+    addEventListener('pointerup', (e) => { if (e.button === 0 && window.__met) window.__met.meant = under(e); }, true);
     // the way of each own unit as the World told it, state after state, and how far along it the page has drawn it
     const ways = new Map(), push = g.units.push.bind(g.units), reset = g.units.reset.bind(g.units);
     g.units.reset = () => { ways.clear(); reset(); };
@@ -142,20 +145,24 @@ export const project = (page, points) => page.evaluate((list) => {
   });
 }, points);
 
-/** Clicks an own unit on the canvas until it alone is selected. */
+/** What the last click on the page met: {at, button, meant: {id, kind} or null, on, selected}. */
+export const met = (page) => page.evaluate(() => window.__met ?? null);
+/** Did the page answer that click in words with "being prepared: try again" (a land just given, game/differences.js `claim`)? Then the player clicks again, as he is told. */
+export const putOff = (page, click) => page.evaluate((at) => window.__log.some((l) => l.k === 'error' && Date.now() - performance.now() + l.t >= at - 1 && /being prepared.*Try again/.test(typeof l.m === 'string' ? l.m : l.m?.message)), click?.at ?? Infinity);
+/** Clicks an own unit on the canvas: is it alone selected, and its panel there? It clicks again only when the click met something else (the unit went on, another came by): one that met it and did nothing is what a player would see, and fails. */
 export async function pickUnit(page, id) {
   for (let i = 0; i < 6; i++) {
     const [p] = await project(page, await page.evaluate((id) => { const v = window.__game.units.units.get(id); return v ? [{ x: v.x, y: v.model.headY * 0.5, z: v.z }] : []; }, id));
-    if (p?.ok) { await page.mouse.click(p.sx, p.sy); if (await until(page, (id) => { const s = window.__game.units.selected; return s.size === 1 && s.has(id); }, id, 400) && await isVisible(page, 'selection-panel', 2000)) return true; }
+    if (p?.ok) { await page.mouse.click(p.sx, p.sy); const { meant } = await met(page) ?? {}; if (meant?.kind === 'unit' && meant.id === id) return await until(page, (id) => { const s = window.__game.units.selected; return s.size === 1 && s.has(id); }, id, 2000) && await isVisible(page, 'selection-panel', 2000); }
     await page.waitForTimeout(150);
   }
   return false;
 }
 
-/** A tree of the land that a click on the canvas meets. */
-export const treeInView = async (page) => {
+/** A tree of the land that a click on the canvas meets; not the one `but`. */
+export const treeInView = async (page, but = null) => {
   const trees = await page.evaluate(() => { const g = window.__game; return [...g.nodes.nodes.values()].filter((n) => n.plotId === g.me.plotId && n.type === 'tree' && n.amount > 0).map((n) => ({ id: n.id, x: n.x, y: 0.8, z: n.z })); });
-  for (const t of await project(page, trees)) if (t.ok && await page.evaluate(({ id, sx, sy }) => { const r = window.__game.resolveTarget(sx, sy); return r?.kind === 'node' && r.id === id; }, t)) return t;
+  for (const t of await project(page, trees)) if (t.ok && t.id !== but && await page.evaluate(({ id, sx, sy }) => { const r = window.__game.resolveTarget(sx, sy); return r?.kind === 'node' && r.id === id; }, t)) return t;
   return null;
 };
 

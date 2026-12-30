@@ -1,0 +1,17 @@
+[
+  {"old":"seed 1: settlers alive after 30 min = 3","now":["economy: seed 1: settlers alive after 30 min"]},
+  {"old":"seed 1: wood+stone gathered >= 1","now":["economy: seed 1: wood+stone gathered"]},
+  {"old":"seed 1: self-care share of output < 0.35","now":["economy: seed 1: self-care share of output"]},
+  {"old":"seed 2: settlers alive after 30 min = 3","now":["economy: seed 2: settlers alive after 30 min"]},
+  {"old":"seed 2: wood+stone gathered >= 1","now":["economy: seed 2: wood+stone gathered"]},
+  {"old":"seed 2: self-care share of output < 0.35","now":["economy: seed 2: self-care share of output"]},
+  {"old":"seed 3: settlers alive after 30 min = 3","now":["economy: seed 3: settlers alive after 30 min"]},
+  {"old":"seed 3: wood+stone gathered >= 1","now":["economy: seed 3: wood+stone gathered"]},
+  {"old":"seed 3: self-care share of output < 0.35","now":["economy: seed 3: self-care share of output"]},
+  {"old":"seed 7: settlers alive after 30 min = 3","now":["economy: seed 7: settlers alive after 30 min"]},
+  {"old":"seed 7: wood+stone gathered >= 1","now":["economy: seed 7: wood+stone gathered"]},
+  {"old":"seed 7: self-care share of output < 0.35","now":["economy: seed 7: self-care share of output"]},
+  {"old":"seed 11: settlers alive after 30 min = 3","now":["economy: seed 11: settlers alive after 30 min"]},
+  {"old":"seed 11: wood+stone gathered >= 1","now":["economy: seed 11: wood+stone gathered"]},
+  {"old":"seed 11: self-care share of output < 0.35","now":["economy: seed 11: self-care share of output"]}
+]

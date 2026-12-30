@@ -41,9 +41,30 @@ test('all close and one opens again: the World goes on from his own last block, 
   await b.open(); b.world.join('P2'); await G.until(() => b.live, 30); await G.run(3000); await G.same(); assert.notEqual(b.plot, d.plot); G.close();
 });
 
+/** What is told as a notice is told to who sees the World: after the first welcome. */
+const after = (p, text) => { const at = p.page.findIndex(({ m }) => m.t === 'event' && m.kind === 'notice' && text.test(m.text)), seen = p.page.findIndex(({ m }) => m.t === 'welcome'); return seen >= 0 && at > seen; };
+
+test('back on a slow line after a minute and more: his page holds the World back while the relay\'s last copy is ahead of it, never shows the one he left as if it were now, and says how far it has got', async (t) => {
+  const delay = 900; for (const seed of ['thin', 'thin 2']) {
+    const { G, pages: [a, b] } = await people(2, { seed }); await G.run(65000); a.close(); const { height } = b.node.head; await G.until(() => b.node.head.height > height + 72 && b.info.copy.height > height + 10, 200); G.place.delay = delay; await a.open(); a.world.join('P1'); const early = [];
+    const s = await G.until(() => { if (a.info.copy !== null && a.node.head.height < a.info.copy.height && a.shared?.coming === '') early.push([a.node.head.height, a.info.copy.height]); return a.live; }, 90);
+    assert.deepEqual(early, [], seed + ': the World shown before this page was at the last copy'); assert.ok(a.told.some((e) => e.type === 'shared' && /^Catching up with the World: \d+%/.test(e.coming)), J(a.told.filter((e) => e.type === 'shared').map((e) => e.coming))); assert.ok(after(a, /^You are back: your computer ran/), J(a.lines)); t.diagnostic(`${delay} ms each way: with them after ${s} s`); await G.run(5000); await G.same([a, b]); G.close();
+  }
+});
+
+test('back after writing a block that nobody else has: he is told how far it has got and that he is back, as whoever comes back is; what the others wrote stands', async () => {
+  for (const [seed, away] of [['own 1', 60], ['own 2', 300]]) {
+    // (his last messages of the rooms reach nobody, so that block is his alone)
+    const { G, pages: [a, b] } = await people(2, { seed }); await G.run(65000); G.place.mute.add(a.address); const own = () => b.node.hashAt(a.node.head.height) !== a.node.head.hash;
+    await G.until(own, 90); assert.ok(own(), seed); const { hash, height } = a.node.head; a.close(); G.place.mute.clear(); await G.until(() => b.node.head.height > height + away && b.info.copy.height > height + 10, 900); assert.notEqual(b.node.hashAt(height), hash, seed + ': the others went on without it');
+    G.place.delay = 900; await a.open(); a.world.join('P1'); await G.until(() => a.live, 90); await G.run(5000); await G.same(); const said = a.told.filter((e) => e.type === 'shared');
+    assert.ok(said.some((e) => /^Catching up with the World: \d+%/.test(e.coming) && e.share > 0), seed + ' ' + J(said.map((e) => e.coming))); const back = a.lines.filter((x) => /^You are back: your computer ran the \d+ blocks you missed/.test(x)); assert.equal(back.length, 1, seed + ' ' + J(a.lines)); assert.ok(Math.abs(Number(back[0].match(/\d+/)[0]) - (b.node.head.height - height)) < 20, back[0]); assert.ok(after(a, /^You are back/)); G.close();
+  }
+});
+
 test('away for longer than the blocks that are kept: he comes back by the last copy, and is told what that means for what the page counts', async () => {
   const { G, pages: [a, b] } = await people(2, { seed: 'long' }); await G.run(65000); a.close(); await G.run(3700000); await a.open(); a.world.join('P1'); const s = await G.until(() => a.live, 40); await G.run(3000);
-  assert.ok(a.lines.some((x) => /did not run the last .*What this page counts/.test(x)), J(a.lines)); assert.ok(s < 20); await G.same([a, b]); assert.notEqual(a.plot, null); G.close();
+  assert.ok(a.lines.some((x) => /did not run the last .*What this page counts/.test(x)), J(a.lines)); assert.ok(after(a, /did not run the last/), 'told to who sees the World'); assert.ok(s < 20); await G.same([a, b]); assert.notEqual(a.plot, null); G.close();
 });
 
 test('a page of another World, valid and of the same programs, takes nothing from this relay and gives it nothing: it says that the two do not belong together; so does one that had its land when the relay serves another World', async () => {

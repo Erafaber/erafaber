@@ -244,7 +244,8 @@ export class Players {
   #openly(kind, text, to = null) {
     const now = this.#o.clock();
     if (kind === 'mark') return; // of a key without a land it counts for nothing
-    if (kind === 'block') { if (now - this.#lastOpen >= LINK.headEvery) this.#flushSoon(); return; } // where it is goes with every message; whoever wants the blocks asks
+    // (where it is goes with every message; whoever wants the blocks asks. One that gives somebody a land is said at once: he waits for it, and would write another beside it)
+    if (kind === 'block') { if (now - this.#lastOpen >= LINK.headEvery || this.#o.state().holders.some((k) => !this.#landsSaid.includes(k))) this.#flushSoon(); return; }
     // (of many orders the first ones go: those after them wait for them wherever they come)
     if (kind === 'order' && this.#open.filter((x) => x.kind === kind).length >= LINK.orders) return;
     if (kind === 'hi' || kind === 'order') { const key = kind === 'hi' ? kind : text; if (now - (this.#sentOpen.get(key) ?? -Infinity) < LINK.again) return; if (this.#waits && this.#sentOpen.has(key)) { this.#sentOpen.set(key, now); return; } this.#sentOpen.delete(key); this.#sentOpen.set(key, now); if (this.#sentOpen.size > 2 * LINK.orders) this.#sentOpen.delete(this.#sentOpen.keys().next().value); }
@@ -253,10 +254,10 @@ export class Players {
     if (kind !== 'head' || this.#land) this.#flushSoon(); else this.#headTimer ??= this.#after(LINK.headAfter * (0.4 + 0.6 * this.#o.random()), () => { this.#headTimer = null; if (this.#open.some((x) => x.kind === 'head')) this.#flushSoon(); });
   }
   #say(more) { this.#more = { ...this.#more, ...more }; this.#flushSoon(); }
-  #more = null; #headTimer = null;
+  #more = null; #headTimer = null; #landsSaid = []; // who held a land when this page last said in the open room where it is
   #flushSoon() { this.#openTimer ??= this.#after(LINK.openBatch, () => { this.#openTimer = null; this.#flushOpen().catch((e) => { this.lastError = e; }); }); }
   async #flushOpen() {
-    if (!this.#up || this.#here === null) return; const now = this.#o.clock(), { head } = this.#o.state();
+    if (!this.#up || this.#here === null) return; const now = this.#o.clock(), { head, holders } = this.#o.state();
     this.#left = this.#budget; this.#leftAt = now; if (this.#waits) { this.#openTimer ??= this.#after(LINK.behind, () => { this.#openTimer = null; this.#flushOpen().catch((e) => { this.lastError = e; }); }); return; }
     if (this.#quiet) { if (this.#left >= 1) { this.#left--; this.#lastOpen = now; this.stats.open++; await this.#link.send(this.#rooms.open, await this.#pack({ here: this.#here })); } else this.#openTimer ??= this.#after(Math.ceil((1 - this.#left) * LINK.every), () => { this.#openTimer = null; this.#flushOpen().catch((e) => { this.lastError = e; }); }); return; }
     // `hi` can wait for the next message when few are left. Many who came at once have none left at the same moment: each waits for a time of its own, or all would claim a land in the same block, and one of them get it
@@ -270,7 +271,7 @@ export class Players {
       // too long for the open room: the longest stays behind, for another message if it fits one
       const i = list.reduce((b, x, k) => (x.text.length > list[b].text.length ? k : b), 0), [x] = list.splice(i, 1); this.stats.tooLong++; if (list.length > 0 && x.again !== true) this.#open.push({ ...x, again: true });
     }
-    this.#left -= parts; this.#lastOpen = now; this.#toldAt = this.#here[1]; this.stats.open += parts; this.stats.sent += text.length; if (this.#open.length > 0) this.#flushSoon();
+    this.#left -= parts; this.#lastOpen = now; this.#landsSaid = holders; this.#toldAt = this.#here[1]; this.stats.open += parts; this.stats.sent += text.length; if (this.#open.length > 0) this.#flushSoon();
     await this.#link.send(this.#rooms.open, text);
   }
 

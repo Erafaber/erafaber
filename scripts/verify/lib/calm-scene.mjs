@@ -4,8 +4,7 @@
 // second; at one frame a second it keeps about 4.7, and the first minute of the suite has eight such pages.
 // Only the draw calls of the frames in between are left out: the page's own code runs at every frame (its
 // panels, camera, pointer, network and simulation, at 50 to 60 frames a second), three.js too, and the canvas
-// keeps the last drawn picture. No check reads the canvas. `browser` draws every frame, as a player's page does;
-// --draw-all: every scenario does.
+// keeps the last drawn picture. No check reads the canvas but those of `browser`, which draws every frame, as a player's page does.
 import * as playwright from 'playwright-core';
 
 export const DRAW_EVERY_MS = 5000;

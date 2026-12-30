@@ -21,7 +21,7 @@ test('a node that leaves and comes back after 2, 10 and 59 minutes runs the bloc
 
 test('newcomers who know only the genesis while all are away: they take the World as it was last kept and go on with it; whoever comes back runs what they wrote and undoes only what no copy had', { timeout: 60000 }, async () => {
   const S = await world(2, { guard: true, ms: 100000, seed: 'waits' }), kept = [0, 1].map((i) => S.leave(i).storage), at = S.shelf.line[0].height, xs = []; for (const i of [20, 21, 22]) { const x = await S.join(i, { fresh: true, who: await person(i + 40) }); x.quiet = true; xs.push(x); }
-  await S.run(MIN); assert.ok(S.one()); for (const x of xs) { assert.deepEqual(told(x, 'missed').map((e) => [e.height, e.alone?.blocks ?? 0]), [[at, 0]]); assert.match(told(x, 'missed')[0].text, /^Your computer took the World as it was last kept: it goes on from block 60, and 2 players vouch for it\.$/); assert.ok(x.node.head.height > at); }
+  await S.run(MIN); assert.ok(S.one()); for (const x of xs) { assert.deepEqual(told(x, 'missed').map((e) => [e.height, e.alone?.blocks ?? 0]), [[at, 0]]); assert.match(told(x, 'missed')[0].text, /^Your computer took the World as it was last kept: it goes on from World time 60 s, and 2 players vouch for it\.$/); assert.ok(x.node.head.height > at); }
   assert.ok((await xs[0].keeper.order({ entry: 'claim', input: '0', kind: 'call', program: 'chain.register' })).ok); await S.run(MIN); assert.equal(xs[1].node.last.holders.length, 3);
   const y = await S.join(0, { storage: kept[0] }); await S.run(30000); assert.ok(S.one()); assert.ok(S.guard.worst.left <= 60 && y.node.last.holders.length === 3); await good(S);
 });

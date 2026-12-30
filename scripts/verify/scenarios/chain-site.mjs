@@ -37,8 +37,8 @@ const part = (z) => ({ parts: [{ material: 'wood', shape: 'box', sx: 0.2, sy: 0.
 const whole = ({ genesis, id, parts, plotId, stations }) => ({ genesis, id, parts, plotId, stations });
 const lists = () => ({ csp: [], outside: [], problems: [], sockets: [] });
 
-/** What two people do on one host, in a Chromium each. helper: the one that this host's player links. beforeStop: what must have ended before the host is stopped. */
-async function play(r, h, { beforeStop, helper, shot, tmp }) {
+/** What two people do on one host, in a Chromium each. helper: the one that this host's player links. beforeStop: what must have ended before the host is stopped. third: who else plays there: {go(): may leave now, gone: a promise}. */
+async function play(r, h, { beforeStop, helper, shot, third = null, tmp }) {
   const m = { ms: {} }, all = lists(), people = [], P = (t) => `${h.label}: ${t}`; let from = Date.now(); const lap = (k) => { m.ms[k] = Date.now() - from; from = Date.now(); }; r.metric(h.label, m);
   try {
     const [A, B] = await Promise.all(['Ana', 'Bea'].map((name) => Person.make({ all, dir: path.join(tmp, `${h.label}-${name}`.replace(/\W/g, '')), name, origins: [h.url], url: h.url }).then((p) => { people.push(p); return p; }))), two = [A, B];
@@ -53,6 +53,10 @@ async function play(r, h, { beforeStop, helper, shot, tmp }) {
     m.landMs = []; await Promise.all(two.map((p) => p.open()));
     for (const p of two) { await p.enter(p.name); const land = await p.hasLand(p === A ? FIRST_MS : LAND_MS); m.landMs.push(Date.now() - p.clicked); r.ok(P(`${p.name}: a land within ${p === A ? FIRST_MS : LAND_MS} ms`), land, await facts(p)); if (!land) throw new Error('no land for ' + p.name); p.land = (await p.see()).plotId; }
     r.ok(P('the two lands are two'), A.land !== B.land, [A.land, B.land]); r.equal(P('the World they are in is the one that was founded here'), [...new Set((await Promise.all(two.map((p) => p.see()))).map((s) => s.genesis))], [pinOf(h).genesis]); r.ok(P('each hears the other'), await well(40000), await Promise.all(two.map(facts)));
+    // (the first of a World that nobody is in yet may each write its first blocks: it settles on those of one, and a land given in the others' is another then. Whose land is which is asked when all have one block)
+    r.ok(P('... and they have one block'), await one(AGAIN_MS)); m.landsMoved = 0; for (const p of two) { const { plotId } = await p.see(); if (plotId !== p.land) m.landsMoved++; p.land = plotId; } r.ok(P('... in which each has a land of its own'), Number.isInteger(A.land) && Number.isInteger(B.land) && A.land !== B.land, [A.land, B.land]);
+    // (she leaves only now: gone as the one player with a land, whoever has none waits more than a minute for his, as the page then says)
+    if (third !== null) { third.go(); await third.gone; const now = Math.max(...await Promise.all(two.map((p) => p.height()))); r.ok(P('a third player leaves: the World goes on'), (await Promise.all(two.map((p) => p.until((n) => window.__game.chain.height >= n, now + 3, AGAIN_MS)))).every(Boolean), now); }
     r.equal(P('who was never in the old World is told nothing of it: notices'), (await Promise.all(two.map((p) => p.count('old-world')))).reduce((a, b) => a + b), 0); for (const p of two) if (await p.shows('key-warning', 500)) await visible(p.page, 'key-later').click(); lap('lands');
 
     // one builds, the other sees it; chat both ways
@@ -81,7 +85,7 @@ async function play(r, h, { beforeStop, helper, shot, tmp }) {
     for (const p of two) p.expected = false; r.equal(P('pages that were loaded anew'), (await Promise.all(two.map((p) => p.page.evaluate(() => window.__same ?? false)))).filter((x) => !x).length, 0); r.equal(P('the lands and what stands on them'), await Promise.all(two.map(async (p) => whole(await p.see()))), lands);
     await B.awaits('part', parts, [A.land, 1]); r.ok(P('... and they come to one block'), await one(AGAIN_MS)); m.oneMs = Date.now() - back; const [done, then] = await until(() => A.tool('place_parts', part(8))); r.ok(P('Ana builds again'), done.ok, done); m.afterMs = await B.since('part', then, 2 * EFFECT_MS); r.atMost(P('... in Bea\'s page after ms'), m.afterMs ?? NaN, EFFECT_MS); lap('stopped and started');
     r.equal(P('what went wrong inside the pages'), await Promise.all(two.map(async (p) => (await p.stats()).wrong)), [null, null]); await Promise.all(two.map((p) => p.close()));
-  } catch (e) { r.ok(P('played to its end'), false, String(e?.stack || e).split('\n').slice(0, 4).join(' | ')); for (const p of people) await shot(p, `${h.label}-broken-${p.name}`); } finally { await Promise.all(people.map((p) => p.gone())); }
+  } catch (e) { r.ok(P('played to its end'), false, String(e?.stack || e).split('\n').slice(0, 4).join(' | ')); for (const p of people) await shot(p, `${h.label}-broken-${p.name}`); } finally { third?.go(); await Promise.all(people.map((p) => p.gone())); }
   quiet(r, P, all, h, ['Ana', 'Bea']);
 }
 /** Nothing went wrong in the pages, and they spoke to nobody else. */
@@ -104,7 +108,7 @@ async function before(r, { dir, olga, port }) {
   } finally { olga.page = null; await new Promise((done) => { child.once('exit', done); child.kill(); }); }
 }
 /** The same browser at the same address, where the new site is now. */
-async function after(r, { h, olga, shot, was }) {
+async function after(r, { h, olga, shot, stay, was }) {
   const P = (t) => `who was there before: ${t}`, all = olga.all = lists(), old = Object.keys(was.had.databases).filter((n) => n !== 'erafaber'), flags = ['erafaber.localWorld', 'erafaber.worldJoined'], pick = (x) => Object.fromEntries(old.map((n) => [n, x.databases[n] ?? null]));
   r.equal(P('the old World\'s databases in the browser'), [...old].sort(), ['erafaber-world', 'erafaber-worlds']); r.ok(P('... with something in them, its flags and a key'), Object.values(was.had.databases['erafaber-world'] ?? {}).some((n) => n > 0) && flags.every((k) => was.had.flags[k]) && was.key !== null, was.had);
   try {
@@ -117,7 +121,7 @@ async function after(r, { h, olga, shot, was }) {
     await page.evaluate((flags) => { localStorage.clear(); for (const [k, v] of Object.entries(flags)) localStorage.setItem(k, v); }, was.had.flags); await reload(); r.ok(P('told again where it was not closed'), await olga.shows('old-world', TOLD_MS)); await visible(page, 'old-world-delete').click();
     r.ok(P('the other button deletes the old World from the browser'), await olga.until(async (old) => !(await indexedDB.databases()).some((d) => old.includes(d.name)), old, EFFECT_MS), (await kept(page)).databases); r.ok(P('... and says so'), await olga.until(() => /deleted/i.test(document.querySelector('[data-testid="old-world-text"]').textContent) && /key is untouched/i.test(document.querySelector('[data-testid="old-world-text"]').textContent), null, EFFECT_MS), await olga.text('old-world-text')); await shot(olga, 'deleted');
     const now = await kept(page); r.equal(P('... its flags'), flags.filter((k) => now.flags[k] !== undefined), []); r.ok(P('... and not the key'), await digest(page) === was.key);
-    await visible(page, 'old-world-close').click(); await olga.enter('Olga'); r.ok(P(`a land in the new World within ${FIRST_MS} ms`), await olga.hasLand(FIRST_MS), await page.evaluate(() => window.__said)); const s = await olga.see(); r.ok(P('... as the player of the key she had in the old one, in this World'), /^[0-9a-f]{64}$/.test(was.id ?? '') && s.id === was.id && s.genesis === pinOf(h).genesis, [s.id, was.id, s.genesis]); await olga.close();
+    await visible(page, 'old-world-close').click(); await olga.enter('Olga'); r.ok(P(`a land in the new World within ${FIRST_MS} ms`), await olga.hasLand(FIRST_MS), await page.evaluate(() => window.__said)); const s = await olga.see(); r.ok(P('... as the player of the key she had in the old one, in this World'), /^[0-9a-f]{64}$/.test(was.id ?? '') && s.id === was.id && s.genesis === pinOf(h).genesis, [s.id, was.id, s.genesis]); await stay; await olga.close();
   } catch (e) { r.ok(P('played to its end'), false, String(e?.stack || e).split('\n').slice(0, 4).join(' | ')); await shot(olga, 'told-broken'); }
   quiet(r, P, all, h, ['Olga']);
 }
@@ -158,7 +162,7 @@ export async function run(ctx) {
     if (played) {
       const free = await waitRangeFree(10000); r.equal('ports of the helper that others hold', free.busy, []); for (const h of hosts) { const x = spawnHelper(h.label); helpers.push(x); await x.ready; await x.rpc('initialize', { capabilities: {}, clientInfo: { name: `Verify AI ${h.label}`, version: '1' }, protocolVersion: '2025-11-25' }); x.notify('notifications/initialized'); }
       for (const p of RANGE) if (!helpers.some((x) => x.port === p)) { const f = await impostor(p); if (f.wss) fakes.push(f.wss); }
-      const before = after(r, { h: dev, olga, shot, was }); await Promise.all([before, ...hosts.map((h, i) => play(r, h, { beforeStop: Promise.all([told, h === dev ? before : null]), helper: helpers[i], shot, tmp }))]);
+      let go; const stay = new Promise((done) => { go = done; }), before = after(r, { h: dev, olga, shot, stay, was }); await Promise.all([before, ...hosts.map((h, i) => play(r, h, { beforeStop: told, helper: helpers[i], shot, third: h === dev ? { go, gone: before } : null, tmp }))]);
     }
     await told;
     if (!played) for (const h of hosts) { const pin = pinOf(h); await h.stop(); await h.start(); r.equal(`${h.label}: stopped and started again: the World it has`, pinOf(h), pin); }

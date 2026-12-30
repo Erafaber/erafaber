@@ -36,7 +36,7 @@
 //   keeper.idle()                        a promise: everything taken in so far was looked at (for tests)
 //   keeper.stats                         {messages, refused: {why: n}, written, moved, asked, answered, failed, threw: messages whose handling threw, which none should; lastError: the last of them}
 //
-// EVENTS, each {type, text, ...}, `text` in plain words for the player:
+// EVENTS, each {type, text, ...}, `text` in plain words for the player: no block by its number and no branch (the numbers are in the fields); a height is the World's time as the page shows it:
 //   'waiting'  {}                                             there is no World to go on with: nobody has begun one, or the shelf holds none and this computer may not begin; it writes nothing and goes on asking
 //   'broken'   {height}                                       the last copy cannot be read whole: it counts as none for a while
 //   'offline'  {above, height, over}                          the shelf has not answered and this node may write no more (over: false); it answers again (over: true)
@@ -459,7 +459,7 @@ export class Keeper {
     const b = this.#broken, times = b.hash === g.entry.hash ? b.times + 1 : 0;
     this.#broken = { hash: g.entry.hash, times, until: now + LIVE.broken * 2 ** Math.min(6, times) };
     this.#going = null; this.#enter('line'); this.#readAt = now; this.#reading = null;
-    if (times === 0) this.#say('broken', 'The last copy of the World that was kept (block ' + g.entry.height + ') cannot be read whole: this computer does without it, and tries again.', { height: g.entry.height });
+    if (times === 0) this.#say('broken', 'The last copy of the World that was kept (World time ' + g.entry.height + ' s) cannot be read whole: this computer does without it, and tries again.', { height: g.entry.height });
   }
   /** This node goes on from the copy it read. */
   async #take(c) {
@@ -470,7 +470,7 @@ export class Keeper {
     this.#listen();
     const lost = was.height === 0 || r.alone?.blocks === 0 ? '' : r.alone === null ? ' What only your computer had seen is gone, if there was any.' : ' What only your computer had seen is gone: at most its last ' + inWords(r.alone.seconds) + '.';
     this.#say('missed', (was.height === 0 ? 'Your computer took the World as it was last kept: ' : r.seconds > 0 ? 'Your computer did not run the last ' + inWords(r.seconds) + ' of the World: ' : 'Your computer left its own chain for the World as it was last kept: ')
-      + 'it goes on from block ' + c.height + ', and ' + vouched.length + (vouched.length === 1 ? ' player vouches' : ' players vouch') + ' for it.' + lost + (gone ? GONE : ''), { alone: r.alone, blocks: r.blocks, gone, height: c.height, seconds: r.seconds, vouched });
+      + 'it goes on from World time ' + c.height + ' s, and ' + vouched.length + (vouched.length === 1 ? ' player vouches' : ' players vouch') + ' for it.' + lost + (gone ? GONE : ''), { alone: r.alone, blocks: r.blocks, gone, height: c.height, seconds: r.seconds, vouched });
     await this.#changed();
   }
   /** The chain under this node is another one, by no block it ran. (The blocks after a copy may hold some of the player's orders: they are the same, and count once.) */
@@ -793,7 +793,7 @@ export class Keeper {
       pull.fork = x.after;
       // blocks that follow the head are run as they come; a branch is weighed whole
       pull.line = N.hashAt(x.after) === N.head.hash;
-      if (pull.line && this.#trip === null) this.#trip = { at: N.last.at, from: N.head.height, had: this.#has, share: 0, told: false };
+      if (pull.line) this.#setOut(N.head.height);
       // the two parted before the oldest state held here: no blocks lead to the line's last copy
       if (!pull.line && N.hashAt(x.after) === N.genesisHash && N.held.from > 1) { this.#pull = null; this.#apart(from); if (this.#going !== null) this.#going.moved = -Infinity; return; }
       // farther than one of the two goes back by itself: both sides leave it to the line. On the way to a copy the others' side may be as long as what is run of missed blocks
@@ -851,24 +851,17 @@ export class Keeper {
         else if (r.why === 'height' || r.why === 'previous hash') { /* the head moved while it came: it is asked again */ } else this.#ban(pull.peer);
         return;
       }
-      const trip = this.#trip;
-      if (N.head.height - trip.from >= LIVE.run || trip.told) {
-        const share = Math.max(trip.share, Math.min(1, (N.head.height - trip.from) / Math.max(1, pull.to - trip.from)));
-        trip.told = true; trip.share = share;
-        this.#say('behind', 'Catching up with the World: ' + Math.floor(100 * share) + '% of what you missed.', { height: N.head.height, share, target: pull.to });
-      }
+      this.#onWay(N.head.height, pull.to);
       if (pull.texts.length > 0) { more(); return; }
       if (pull.more) { this.#askMore(); return; }
-      this.#pull = null; this.#good(pull.peer); this.#trip = null;
-      const gone = trip.had && !this.#has;
-      if (trip.told) this.#say('back', 'You are back: your computer ran the ' + (N.head.height - trip.from) + ' blocks you missed (' + inWords(N.last.at - trip.at) + ').' + (gone ? GONE : ''), { blocks: N.head.height - trip.from, gone, seconds: N.last.at - trip.at });
+      this.#pull = null; this.#good(pull.peer); this.#arrived();
       await this.#fromLoose();
       return;
     }
     if (pull.run === undefined) {
       const w = await this.#still(N.weigh(pull.texts, pull.marks, this.#by));
       if (this.#pull !== pull) return;
-      if (!w.ok && w.why === 'next') { pull.line = true; this.#trip ??= { at: N.last.at, from: N.head.height, had: this.#has, share: 0, told: false }; await this.#follow(); return; }
+      if (!w.ok && w.why === 'next') { pull.line = true; this.#setOut(N.head.height); await this.#follow(); return; }
       if (!w.ok || !w.wins) {
         this.#pull = null;
         if ((w.ok && w.stop && !w.later) || w.why === 'text') this.#ban(pull.peer); else this.#apart(pull.peer);
@@ -877,18 +870,39 @@ export class Keeper {
       pull.texts = []; pull.stop = w.stop !== '' && !w.later;
       pull.run = await this.#still(N.tryBranch(w));
       if (this.#pull !== pull) return;
-      pull.there = w.there;
+      pull.there = w.there; pull.top = w.fork + w.list.length;
       // its branch wins, and this node (opened again since) holds no state from before the two parted: the line settles it, and no blocks lead to its last copy
       if (pull.run === null) { this.#pull = null; this.#apart(pull.peer); if (this.#going !== null) this.#going.moved = -Infinity; return; }
+      pull.began = this.#setOut(w.fork);
     }
     const s = await this.#still(pull.run.step(LIVE.run));
     if (this.#pull !== pull) return;
+    // (who left with a block that nobody else has comes back by a branch: he is told of his way as anybody is)
+    if (s.ok) this.#onWay(pull.top - (s.of - s.ran), pull.to);
     if (!s.done) { more(); return; }
     this.#pull = null;
     if (!s.ok || pull.stop) this.#ban(pull.peer); else this.#good(pull.peer);
-    if (!s.ok) return;
-    const had = this.#has, g = await N.goTo(pull.run, this.#by);
-    if (g.ok) await this.#moved(g, had && !this.#has);
+    const had = this.#has, g = s.ok ? await N.goTo(pull.run, this.#by) : s;
+    if (!g.ok) { if (pull.began) this.#trip = null; return; }
+    if (g.blocks > 0 && this.#trip !== null) this.#trip.had = this.#has; // ('branch' says that the land is gone)
+    await this.#moved(g, had && !this.#has);
+    // (what follows the pages that were weighed is asked for next, and is of the same way)
+    if (!pull.more || N.head.height >= pull.to) this.#arrived();
+  }
+  /** The way back to the others' head begins, after the block of this height, if none is under way: does it? */
+  #setOut(from) { if (this.#trip !== null) return false; this.#trip = { at: this.#node.last.at, from, had: this.#has, share: 0, told: false }; return true; }
+  /** The blocks up to that height were run: of a long way the player is told how much is behind him. */
+  #onWay(height, to) {
+    const trip = this.#trip;
+    if (trip === null || (height - trip.from < LIVE.run && !trip.told)) return;
+    trip.told = true; trip.share = Math.max(trip.share, Math.min(1, (height - trip.from) / Math.max(1, to - trip.from)));
+    this.#say('behind', 'Catching up with the World: ' + Math.floor(100 * trip.share) + '% of what you missed.', { height, share: trip.share, target: to });
+  }
+  #arrived() {
+    const trip = this.#trip, { height } = this.#node.head; this.#trip = null;
+    if (trip === null || !trip.told) return;
+    const gone = trip.had && !this.#has, seconds = Math.max(0, this.#node.last.at - trip.at);
+    this.#say('back', 'You are back: your computer ran the ' + (height - trip.from) + ' blocks you missed (' + inWords(seconds) + ').' + (gone ? GONE : ''), { blocks: height - trip.from, gone, seconds });
   }
   #good(peer) { const p = this.#peers.get(peer); if (p !== undefined) { p.dull = 0; p.slow = 0; p.until = 0; } }
   /** This node is on another branch now. */
@@ -897,7 +911,7 @@ export class Keeper {
     if (this.#going !== null) this.#wrote = 0;
     this.#ended();
     await this.#again();
-    if (g.blocks > 0) this.#say('branch', 'The World went on along another branch: the last ' + inWords(g.seconds) + ' here (' + g.blocks + (g.blocks === 1 ? ' block' : ' blocks') + ') were undone.' + (gone ? GONE : ''), { back: g.back.length, blocks: g.blocks, fork: g.fork, gone, lands: g.lands, lost: g.lost.length, rule: g.by, seconds: g.seconds });
+    if (g.blocks > 0) this.#say('branch', 'The World went on without the last ' + inWords(g.seconds) + ' that were played here: they were undone.' + (gone ? GONE : ''), { back: g.back.length, blocks: g.blocks, fork: g.fork, gone, lands: g.lands, lost: g.lost.length, rule: g.by, seconds: g.seconds });
     await this.#took();
     this.#seen = this.#clock();
     await this.#fromLoose();

@@ -1,633 +1,106 @@
-// (9) The static site plays a whole game with no server (stage 2, "solo-in-browser" and
-// "identity"; since "one-world" the site has only the World: the tab founds it on this dev site and
-// keeps it alone). Builds the site into a temporary folder (scripts/build-site.mjs --out --dev-founding),
-// serves it with scripts/serve-site.mjs --relay (same headers and CSP as Cloudflare Workers static
-// assets, the same-origin relay) on a free port, and in Chromium (required) and Firefox (when cached):
-//   enter the World and found it (world-found, confirm-ok), select a settler and give a gather order by canvas clicks, the stock
-//   rises; the worker keeps real time and needs change; a blocked worker (local.stall) catches up
-//   without freezing the page; a reload resumes the same land; a second tab shows single-host and
-//   takes over when the first closes; Connect my AI shows ai-local; the key flow through the UI
-//   (key-warning, key-later, export-key, forget-key + confirm-ok, import-key) resumes the SAME
-//   land; zero console errors, page errors, failed requests and CSP violations.
-// Also runs lib/identity-browser.mjs checkIdentity in each engine.
-//
-// There is no server World here: units, nodes, orders and stock are read from the page
-// (window.__game: units.latest, nodes, me, land, local.stats()). Elements only by data-testid.
+// (site) The site as it is built and served by scripts/dev-host.mjs --test, one player alone in the World, in Chromium, found by data-testid and clicked on its canvas (chain-site has two players, both hosts and every file; chain-tab the browser killed):
+//   play       a land; a settler sent to a tree by clicks, the order signed in a block, the wood in the stockpile; a block a second of the clock; the settlers grow hungry; a worker that stood still for 4 s is back on time and the page never stood
+//   keep       the blocks that this browser keeps, taken out of it and run again in Node: all signed, none refused, the head the page shows. A reload loses nothing the page had shown; the World is never told before it is stored
+//   tabs       a second tab waits, and plays when the first closes
+//   the key    warned of, saved to a file, forgotten, brought back: the same land. It is in the store of the key alone; client/identity.js by itself (lib/identity-browser.mjs)
+//   reach      nothing asked of anywhere but the site and its relay, and no port of the AI helper tried, for "Link my AI" was not clicked; no error in the console
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
-import { Report, engineOn } from '../lib/check.mjs';
-import { launch } from './browser.mjs';
+import { OLD_DATABASES } from '../../../client/old-world.js';
+import { TAB_DB } from '../../../client/site.js';
+import { Report } from '../lib/check.mjs';
+import { RANGE, privateKeyHex } from '../lib/ai-helper.mjs';
+import { devHost, pinOf } from '../lib/chain-site-lib.mjs';
+import { visible } from '../lib/chain-tab-browser.mjs';
+import { Person, freePort } from '../lib/chain-world-lib.mjs';
 import { checkIdentity, staticServer } from '../lib/identity-browser.mjs';
-import * as chainMod from '../../../sim/chain.js';
-import { World } from '../../../sim/world.js';
-import { SITE } from '../../../client/site-config.js';
-import { worldPolicy } from '../../../sim/world-chain.js';
-import { enterAndFound } from '../lib/world-page.mjs';
-import { RANGE as HELPER_PORTS } from '../lib/ai-helper.mjs';
+import { gatherByClicks, gathers, lists, openPanel, ordersIn, rerun, shutPanel, textsOf, wait } from '../lib/page-lib.mjs';
 
 export const name = 'site';
-export const description = 'Static site (build + serve-site --relay), the World in the tab (a tab founds it): gather, real time, catch-up, reload, single host, key flow, ai-local, a solo save kept; Chromium + Firefox';
+export const description = 'The site as built and served, one player alone in the World, in Chromium: gather, real time, a worker that stood still, what the browser keeps run again in Node, reload, second tab, the key saved, forgotten and brought back, what the page reaches';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
-const VIEWPORT = { width: 1400, height: 860 };
-const TICK_HZ = 10;
 // thresholds
-const RATE_TOL = 0.10;          // worker ticks per wall second within ±10% of TICK_HZ
-const RATE_WINDOW_MS = 10000;   // measured over at least this long
-const STALL_MS = 4000;          // worker blocked this long (a frozen tab): within the World keeper's bounded catch-up of 5 s
-                                // (sim/world-node.js _keep, NOTES.md "The World's node"; a longer backlog is dropped by design)
-const CATCHUP_MAX_MS = 2000;    // back on time within this after the stall
-const PAGE_GAP_MAX_MS = 250;    // longest main-thread gap of the page during the stall and catch-up
-const STOCK_RISE_MS = 30000;    // the gathered item rises within this
-const TAKEOVER_MS = 10000;      // the second tab hosts the world within this after the first closes
-const BLOCK_RATE_TOL = 0.15;
-const SAVE_HELD_MAX_MS = 1500;  // a save is written within this    // chain height rises one block per second of play within ±15%
-// The last commit of the site before chains (stage 2 chain-core): a world saved by it must still open.
-export const PRE_CHAIN_REF = 'aeda605';
+const LAND_MS = 60000;          // from the click to a land, alone in a new World (as chain-site)
+const BACK_MS = 20000;          // from a reload, or the key brought back, to the land
+const TAKEOVER_MS = 10000;      // the second tab plays within this after the first closes
+const EFFECT_MS = 6000;         // a click's effect
+const STOCK_RISE_MS = 30000;    // gathered wood is in the stockpile
+const WINDOW_MS = 15000;        // the World's seconds are held against the clock over at least this long
+const RATE_TOL = 0.10, BLOCK_RATE_TOL = 0.15;   // seconds of the World a second; blocks a second
+const STALL_MS = 4000;          // the worker blocked, as in a tab that froze
+const CATCHUP_MAX_MS = 2000;    // the World's last block is of this second again
+const PAGE_GAP_MAX_MS = 250;    // the longest the page itself stood meanwhile
+const BLOCK_MAX_MS = 1500;      // what a block takes with its way to the disk, 19 of 20
 
-const visible = (page, id) => page.getByTestId(id).filter({ visible: true });
-const isVisible = (page, id, timeout = 8000) => visible(page, id).first().waitFor({ state: 'visible', timeout }).then(() => true, () => false);
-
-// args: more build-site flags (the scenarios that play: --dev-founding, a site where a tab may found the World)
-export function buildSite(dir, args = []) {
-  execFileSync(process.execPath, [path.join(ROOT, 'scripts/build-site.mjs'), '--old', '--out', dir, ...args], { cwd: ROOT, stdio: 'pipe' });
-}
-
-// args: more serve-site flags (--relay: the same-origin relay /relay and a local test World's site-config.js)
-export function serveSite(dir, port = 0, args = []) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [path.join(ROOT, 'scripts/serve-site.mjs'), '--port', String(port), '--dir', dir, ...args], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
-    const t = setTimeout(() => { child.kill(); reject(new Error(`serve-site did not start: ${out}`)); }, 10000);
-    const on = (d) => {
-      out += d;
-      const m = /http:\/\/127\.0\.0\.1:(\d+)\//.exec(out);
-      if (m) { clearTimeout(t); resolve({ child, base: `http://127.0.0.1:${m[1]}` }); }
-    };
-    child.stdout.on('data', on);
-    child.stderr.on('data', on);
-    child.on('exit', (code) => { clearTimeout(t); reject(new Error(`serve-site exited (${code}): ${out}`)); });
-  });
-}
-
-/** What the page knows of my land: id, plot, my units, trees of my land, stock, key. */
-const readState = (page) => page.evaluate(() => {
-  const g = window.__game;
-  if (!g || g.me.id == null) return null;
-  const units = [...g.units.latest.units.values()].filter((u) => u.ownerId === g.me.id)
-    .map((u) => ({ id: u.id, kind: u.kind, x: u.x, z: u.z, order: u.order || null, needs: u.needs ? { ...u.needs } : null }));
-  const trees = [...g.nodes.nodes.values()].filter((n) => n.plotId === g.me.plotId && n.type === 'tree' && n.amount > 0)
-    .map((n) => ({ id: n.id, x: n.x, z: n.z }));
-  return { id: g.me.id, plotId: g.me.plotId, units, trees, stock: { ...(g.land?.stock || {}) }, pub: g.account?.pub || null, mode: g.mode };
-});
-const stats = (page) => page.evaluate(() => window.__game?.local?.stats() ?? null);
-const inGame = (page, timeout = 20000) => page.waitForFunction(() => window.__game?.me?.id != null && !!window.__game?.land
-  && !document.getElementById('hud')?.classList.contains('hidden'), null, { timeout }).then(() => true, () => false);
-
-/** The chain as the page shows it: the number in chain-height (when visible) and window.__game.chain. */
-const chainView = (page) => page.evaluate(() => {
-  const el = document.querySelector('[data-testid="chain-height"]');
-  const vis = !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
-  const c = window.__game?.chain;
-  return { shown: vis ? Number((el.textContent.match(/\d+/) || [NaN])[0]) : null, height: c?.height ?? null, hash: c?.hash ?? null, genesis: c?.genesis ?? null, alarms: c?.alarms ?? null };
-});
-const exportChain = (page) => page.evaluate(() => window.__game.chain.exportBlocks());
-
-/**
- * Checks an exported chain in Node: its genesis is the site's (seed, t0, rules) with the World's name
- * ('world': the site has only the World since one-world; a solo world was 'solo:<id>'), its id is the
- * hash of that genesis and the page's, and it re-runs from its base (the World's policy) with no
- * rejected block and no alarm. → { ok, detail }
- */
-async function checkExported(exp, pageGenesis) {
-  if (!exp || exp.format !== 'erafaber-chain') return { ok: false, detail: 'no chain exported' };
-  const g = exp.genesis;
-  const id = await chainMod.genesisId(g);
-  const site = SITE.genesis;
-  const genesisOk = g.seed === site.seed && g.t0 === site.t0 && g.rules === site.rules && g.name === 'world' && id === exp.id && exp.id === pageGenesis;
-  const { node, results, alarms } = await chainMod.replayChain(exp, { makeWorld: () => new World({ seed: g.seed }), now: () => Date.now(), policy: worldPolicy() });
-  const bad = results.find((x) => !x.ok) || null;
-  const last = exp.blocks[exp.blocks.length - 1];
-  const ok = genesisOk && !bad && alarms.length === 0 && (!last || node.head.hash === last.hash);
-  return { ok, detail: { genesisOk, blocks: exp.blocks.length, base: exp.base.height, bad, alarms: alarms.slice(0, 3) } };
-}
-
-/** The entry of an exported chain matching pred(entry), with its signature checked in Node. */
-async function findCommand(exp, pred) {
-  for (const b of exp?.blocks || []) {
-    for (const e of b.cmds) {
-      if (e.c && pred(e.c)) return { h: b.h, at: e.at, c: e.c, sigOk: await chainMod.verifyCommand(e.c, e.s, exp.id) };
-    }
-  }
-  return null;
-}
-
-/** Screen points of world points that land on the game canvas (no HUD above them). */
-const project = (page, pts) => page.evaluate((list) => {
-  const g = window.__game, gc = document.querySelector('[data-testid="game-canvas"]');
-  return list.map((p) => {
-    const s = g.w3d.toScreen(p.x, p.y, p.z);
-    const el = s.front !== false && s.x > 5 && s.y > 5 && s.x < innerWidth - 5 && s.y < innerHeight - 5 ? document.elementFromPoint(s.x, s.y) : null;
-    return { id: p.id, x: s.x, y: s.y, ok: !!el && !!gc && (el === gc || gc.contains(el)) };
-  });
-}, pts);
-
-/** Plays the whole flow in one engine; checks are prefixed with the engine name. */
-async function playSite(r, engine, browser, base, outDir) {
-  const P = (s) => `${engine}: ${s}`;
-  const m = {};
-  r.metric(engine, m);
-  const problems = [];   // console errors, page errors, failed requests, CSP violations
-  const helperSockets = [];   // sockets to the AI helper's ports: none, "Link my AI" is never clicked here
-  const context = await browser.newContext({ viewport: VIEWPORT, acceptDownloads: true });
-  await context.addInitScript(() => {
-    try { localStorage.setItem('erafaber.helpSeen', '1'); } catch {}
-    window.__csp = [];
-    document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
-  });
-  const watch = (page, label) => {
-    page.on('console', (msg) => {
-      const t = msg.text();
-      if (msg.type() === 'error') problems.push(`${label} console: ${t}`);
-      else if (/content[- ]security[- ]policy/i.test(t)) problems.push(`${label} csp: ${t}`);
-    });
-    page.on('pageerror', (e) => problems.push(`${label} pageerror: ${e.message}`));
-    page.on('requestfailed', (req) => {
-      if (/^(blob|data):/.test(req.url())) return;   // the key download (a blob URL) is not a network request
-      problems.push(`${label} requestfailed: ${req.url()} ${req.failure()?.errorText || ''}`);
-    });
-    page.on('response', (res) => { if (res.status() >= 400) problems.push(`${label} HTTP ${res.status()}: ${res.url()}`); });
-    page.on('worker', (w) => w.on?.('console', (msg) => { if (msg.type() === 'error') problems.push(`${label} worker console: ${msg.text()}`); }));
-    page.on('websocket', (ws) => { const u = new URL(ws.url()); if (u.hostname === '127.0.0.1' && HELPER_PORTS.includes(Number(u.port))) helperSockets.push(`${label} ${ws.url()}`); });
-  };
-  const cspOf = async (page) => { try { return await page.evaluate(() => window.__csp || []); } catch { return []; } };
-  const cspSeen = [];
-  const chainNotices = [];
-  const shotDir = path.join(outDir, `site-${engine}`);
-  fs.mkdirSync(shotDir, { recursive: true });
-  let n = 0;
-  const shot = (page, label) => page.screenshot({ path: path.join(shotDir, `${String(++n).padStart(2, '0')}-${label}.png`) }).catch(() => {});
-  const T0 = Date.now();
-  const timings = {};
-  m.timingsMs = timings;
-  const mark = (k) => { timings[k] = Date.now() - T0; };
-
-  let page = await context.newPage();
-  page.setDefaultTimeout(8000);
-  watch(page, 'tab1');
-  try {
-    // ---- join screen: static mode, start a world ----
-    await page.goto(base + '/', { waitUntil: 'load', timeout: 30000 });
-    r.ok(P('start-local-world shown on the static site'), await isVisible(page, 'start-local-world', 10000));
-    r.equal(P('join-button hidden on the static site'), await visible(page, 'join-button').count(), 0);
-    // the site has only the World (one-world): this dev site (--dev-founding, serve-site --relay) lets the tab found it
-    const entered = await enterAndFound(page, `Site${engine.slice(0, 2)}`);
-    const joined = entered.ok && await inGame(page);
-    r.ok(P('in game after start-local-world and world-found (the tab founds the World and keeps it)'), joined, entered);
-    mark('joined');
-    if (!joined) { await shot(page, 'join-failed'); return; }
-    r.ok(P('stock-panel visible'), await isVisible(page, 'stock-panel'));
-    const first = await readState(page);
-    r.equal(P('mode is static (from site-config.js)'), first.mode, 'static');
-    const st0 = await stats(page);
-    r.ok(P('worker hosts the world (local.stats)'), st0 && Number.isFinite(st0.tick), st0 && { tick: st0.tick, chain: st0.chain });
-    m.player = { id: first.id, plotId: first.plotId, units: first.units.length };
-    r.ok(P('a land with settlers'), first.units.filter((u) => u.kind === 'settler').length >= 1, first.units.length);
-    await page.waitForTimeout(1500);   // first frames
-    await shot(page, 'joined');
-
-    // ---- key warning + snooze ----
-    r.ok(P('key-warning shown once the land is claimed'), await isVisible(page, 'key-warning', 5000));
-    await visible(page, 'key-later').click();
-    r.ok(P('key-later hides the key-warning'), await page.getByTestId('key-warning').waitFor({ state: 'hidden', timeout: 3000 }).then(() => true, () => false));
-
-    // ---- Connect my AI: ai-local ----
-    await page.getByTestId('btn-connect-ai').click();
-    r.ok(P('Connect my AI opens a panel'), await isVisible(page, 'panel', 3000));
-    r.ok(P('ai-local shown in a local world'), await isVisible(page, 'ai-local', 3000));
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(200);
-    if (await visible(page, 'panel').count()) await page.getByTestId('btn-connect-ai').click().catch(() => {});
-    r.equal(P('Connect my AI closes'), await visible(page, 'panel').count(), 0);
-
-    // ---- real-time clock: start the window ----
-    r.ok(P('chain-height shown under the minimap'), await isVisible(page, 'chain-height', 5000));
-    const rate0 = { t: Date.now(), s: await stats(page), units: (await readState(page)).units, chain: await chainView(page) };
-
-    // ---- select a settler, right-click a tree: gather ----
-    const item = 'wood';
-    const stockBefore = (await readState(page)).stock[item] || 0;
-    let ordered = false;
-    for (let attempt = 0; attempt < 3 && !ordered; attempt++) {
-      const s = await readState(page);
-      const settlers = s.units.filter((u) => u.kind === 'settler');
-      const pts = await project(page, settlers.map((u) => ({ id: u.id, x: u.x, y: 0.6, z: u.z })));
-      const target = pts.find((p) => p.ok);
-      if (!target) { await page.waitForTimeout(500); continue; }
-      await page.mouse.click(target.x, target.y);
-      if (!(await isVisible(page, 'selection-panel', 3000))) continue;
-      const treePts = await project(page, s.trees.map((t) => ({ id: t.id, x: t.x, y: 0.8, z: t.z })));
-      const fresh = await project(page, (await readState(page)).units.map((u) => ({ id: u.id, x: u.x, y: 0.6, z: u.z })));
-      const tree = treePts.find((p) => p.ok && fresh.every((u) => Math.hypot(u.x - p.x, u.y - p.y) > 40));
-      if (!tree) continue;
-      await page.mouse.click(tree.x, tree.y, { button: 'right' });
-      const t0 = Date.now();
-      let order = null;
-      while (Date.now() - t0 < 4000) {
-        order = (await readState(page)).units.find((u) => u.id === target.id)?.order;
-        if (order?.type === 'gather' && order.nodeId === tree.id) break;
-        await page.waitForTimeout(150);
-      }
-      m.order = { unit: target.id, tree: tree.id, got: order };
-      ordered = order?.type === 'gather' && order.nodeId === tree.id;
-    }
-    r.ok(P('selected settler got a gather order on the clicked tree (read from the page)'), ordered, m.order || 'no settler/tree on screen');
-    await shot(page, 'gather');
-    await page.keyboard.press('Escape');
-    mark('ordered');
-
-    // ---- the order is a signed command of this land in the chain ----
-    let orderCmd = null;
-    const isOrder = (c) => c.k === 'cmd' && c.a?.t === 'order' && c.a.order?.type === 'gather' && c.a.order.nodeId === m.order?.tree && (c.a.unitIds || []).includes(m.order?.unit);
-    for (const t0 = Date.now(); ordered && !orderCmd && Date.now() - t0 < 5000;) {   // in a block once the open one is cut (1 s)
-      orderCmd = await findCommand(await exportChain(page), isOrder);
-      if (!orderCmd) await page.waitForTimeout(400);
-    }
-    m.orderCommand = orderCmd && { h: orderCmd.h, at: orderCmd.at, seq: orderCmd.c.seq, sigOk: orderCmd.sigOk };
-    r.ok(P('the page\'s gather order is in the exported blocks as a command signed by this land\'s key'), !!orderCmd && orderCmd.sigOk && orderCmd.c.land === first.pub, m.orderCommand || 'not found');
-    {
-      const cv = await chainView(page);
-      const x = await checkExported(await exportChain(page), cv.genesis);
-      m.export1 = x.detail;
-      r.ok(P('the exported chain has the site\'s genesis and re-runs in Node with no rejection and no alarm'), x.ok, x.detail);
-    }
-
-    // ---- the stock rises ----
-    let stockAfter = stockBefore;
-    const tRise = Date.now();
-    while (Date.now() - tRise < STOCK_RISE_MS) {
-      stockAfter = (await readState(page)).stock[item] || 0;
-      if (stockAfter > stockBefore) break;
-      await page.waitForTimeout(500);
-    }
-    m.stock = { item, before: stockBefore, after: stockAfter, ms: Date.now() - tRise };
-    r.ok(P(`${item} in the stockpile rises within ${STOCK_RISE_MS / 1000} s`), stockAfter > stockBefore, m.stock);
-    mark('stockRose');
-
-    // ---- real time + needs ----
-    const left = RATE_WINDOW_MS - (Date.now() - rate0.t);
-    if (left > 0) await page.waitForTimeout(left);
-    const rate1 = { t: Date.now(), s: await stats(page), units: (await readState(page)).units, chain: await chainView(page) };
-    const rate = (rate1.s.tick - rate0.s.tick) / ((rate1.t - rate0.t) / 1000) / TICK_HZ;
-    m.realtime = { ticks: rate1.s.tick - rate0.s.tick, seconds: (rate1.t - rate0.t) / 1000, ratio: +rate.toFixed(3) };
-    r.ok(P(`worker ticks at real time (ratio within 1 ± ${RATE_TOL})`), Math.abs(rate - 1) <= RATE_TOL, m.realtime);
-    const blocksPerS = (rate1.chain.height - rate0.chain.height) / ((rate1.t - rate0.t) / 1000);
-    m.chainRate = { from: rate0.chain, to: rate1.chain, seconds: (rate1.t - rate0.t) / 1000, blocksPerS: +blocksPerS.toFixed(3) };
-    r.ok(P(`the block height rises about one per second of play (within 1 ± ${BLOCK_RATE_TOL})`), Number.isFinite(blocksPerS) && Math.abs(blocksPerS - 1) <= BLOCK_RATE_TOL, m.chainRate);
-    r.ok(P('chain-height shows the height of window.__game.chain (within 1 block)'), Math.abs(rate1.chain.shown - rate1.chain.height) <= 1, rate1.chain);
-    const needsOf = (list) => Object.fromEntries(list.filter((u) => u.needs).map((u) => [u.id, u.needs]));
-    const n0 = needsOf(rate0.units), n1 = needsOf(rate1.units);
-    const changed = Object.keys(n1).filter((id) => n0[id] && JSON.stringify(n0[id]) !== JSON.stringify(n1[id]));
-    m.needs = { before: n0, after: n1 };
-    r.ok(P('needs of the settlers change over the window'), Object.keys(n1).length > 0 && changed.length > 0, `${changed.length} of ${Object.keys(n1).length} changed`);
-
-    // ---- stall: the worker is blocked, then catches up; the page keeps running ----
-    await page.evaluate(() => {
-      window.__gap = { max: 0, last: performance.now() };
-      window.__gapTimer = setInterval(() => { const t = performance.now(); window.__gap.max = Math.max(window.__gap.max, t - window.__gap.last); window.__gap.last = t; }, 16);
-    });
-    const sBefore = await stats(page);
-    const tStall = Date.now();
-    await page.evaluate((ms) => window.__game.local.stall(ms), STALL_MS);
-    const tReply = Date.now();
-    // the World's keeper: behind = the ticks of wall time since the stall began not yet run (the worker's
-    // stats have no catch-up counters of their own: the solo host's behind/dropped/slice/bulk counters are
-    // gone with it, one-world); back on time when the ticks run match the wall time again
-    const behindOf = (st, t) => Math.round((t - tStall) / 1000 * TICK_HZ) - (st.tick - sBefore.tick);
-    let sAfter = await stats(page), tCaught = Date.now();
-    while (behindOf(sAfter, tCaught) >= 2 && Date.now() - tReply < 5000) { await page.waitForTimeout(50); sAfter = await stats(page); tCaught = Date.now(); }
-    const gap = await page.evaluate(() => { clearInterval(window.__gapTimer); return window.__gap.max; });
-    const expected = (tCaught - tStall) / 1000 * TICK_HZ;
-    const got = sAfter.tick - sBefore.tick;
-    m.stall = { stallMs: STALL_MS, replyMs: tReply - tStall, catchUpMs: tCaught - tReply, ticks: got, expected: Math.round(expected),
-      behind: behindOf(sAfter, tCaught), maxPumpMs: sAfter.maxPumpMs, pageGapMs: Math.round(gap) };
-    r.ok(P(`worker back on time within ${CATCHUP_MAX_MS} ms after a ${STALL_MS} ms stall`), m.stall.behind < 2 && tCaught - tReply <= CATCHUP_MAX_MS, m.stall);
-    r.ok(P('no game time lost in the catch-up (ticks within 10% of wall time)'), Math.abs(got - expected) <= expected * 0.1 + 3, m.stall);
-    r.atMost(P('longest page main-thread gap during stall and catch-up ms'), Math.round(gap), PAGE_GAP_MAX_MS);
-    mark('stall');
-
-    // ---- an order given just before the tab reloads is not lost ----
-    // (The solo host's hooks pause and holdSeals are gone with it, one-world: a World node never saves an
-    // unsealed block; the keeper that leaves cuts, seals and publishes its open block. The World's
-    // analogue: the gather order is sent again and the page reloads at once, without waiting for a block;
-    // after the reload the chain holds it, signed by this land.)
-    let lastOrder = null;
-    if (ordered) {
-      const before = (await stats(page)).chain;
-      const sent = await page.evaluate((o) => window.__game.net.send({ t: 'order', unitIds: [o.unit], order: { type: 'gather', nodeId: o.tree } }), m.order);
-      lastOrder = { sent, height: before?.height, tick: (await stats(page)).tick };
-      m.orderAtReload = lastOrder;
-    }
-    // two saves back to back, as when beforeunload and pagehide both save
-    const held = await page.evaluate(async () => {
-      const t = performance.now();
-      const at = [];
-      const oks = await Promise.all([0, 1].map((i) => window.__game.local.save().then((ok) => { at[i] = Math.round(performance.now() - t); return ok; })));
-      return { oks, ms: at };
-    });
-    m.heldSave = { ...held, chain: (await stats(page)).chain };
-    r.ok(P(`two saves back to back are written within ${SAVE_HELD_MAX_MS} ms`), held.oks.every((ok) => ok !== false) && Math.max(...held.ms) <= SAVE_HELD_MAX_MS, m.heldSave);
-
-    // ---- reload: same land, stock not lower, same units, tick not lower ----
-    const pre = await readState(page);
-    const preTick = (await stats(page)).tick;
-    const preChain = await chainView(page);
-    await page.reload({ waitUntil: 'load' });
-    const resumed = await inGame(page);
-    r.ok(P('reload resumes the world automatically (no click)'), resumed);
-    if (resumed) {
-      await page.waitForFunction((n) => window.__game.units.latest.units.size > 0 && [...window.__game.units.latest.units.values()].filter((u) => u.ownerId === window.__game.me.id).length >= n, pre.units.length, { timeout: 5000 }).catch(() => {});
-      const post = await readState(page);
-      const postTick = (await stats(page)).tick;
-      m.reload = { preTick, postTick, pre: { id: pre.id, plotId: pre.plotId, stock: pre.stock[item] || 0, units: pre.units.length }, post: { id: post.id, plotId: post.plotId, stock: post.stock[item] || 0, units: post.units.length } };
-      r.ok(P('reload: same land (player id, plot, key)'), post.id === pre.id && post.plotId === pre.plotId && post.pub === pre.pub, m.reload);
-      r.ok(P(`reload: ${item} not lower`), (post.stock[item] || 0) >= (pre.stock[item] || 0), m.reload);
-      r.equal(P('reload: same unit count'), post.units.length, pre.units.length);
-      r.ok(P('reload: tick not lower'), postTick >= preTick, m.reload);
-      await page.waitForFunction(() => Number.isInteger(window.__game?.chain?.height), null, { timeout: 5000 }).catch(() => {});
-      const postChain = await chainView(page);
-      m.reloadChain = { pre: preChain, post: postChain };
-      r.ok(P('reload: same chain (genesis id), block height not lower'), postChain.genesis === preChain.genesis && postChain.height >= preChain.height, m.reloadChain);
-      const exp2 = await exportChain(page);
-      const again = orderCmd && await findCommand(exp2, (c) => c.land === orderCmd.c.land && c.seq === orderCmd.c.seq);
-      r.ok(P('reload: the exported chain still holds the order command'), !!again && again.h === orderCmd.h && again.sigOk, again && { h: again.h });
-      const x = await checkExported(exp2, postChain.genesis);
-      m.export2 = x.detail;
-      r.ok(P('reload: the chain re-runs in Node across the reload (no rejection, no alarm)'), x.ok, x.detail);
-      if (lastOrder) {
-        // the order sent just before the reload: in the chain, a later command of this land than the first order
-        const seqs = [];
-        for (const b of exp2.blocks) for (const e of b.cmds) if (e.c && e.c.land === orderCmd?.c.land && isOrder(e.c)) seqs.push({ h: b.h, at: e.at, seq: e.c.seq, sigOk: await chainMod.verifyCommand(e.c, e.s, exp2.id) });
-        const late = seqs.find((e) => e.seq > (orderCmd?.c.seq ?? Infinity)) || null;
-        m.orderAtReload.inChain = late;
-        r.ok(P('reload: the order sent just before the reload is in the chain, signed by this land (not lost)'), !!late && late.sigOk && late.at >= lastOrder.tick - TICK_HZ, m.orderAtReload);
-      }
-    }
-    mark('reload');
-    cspSeen.push(...await cspOf(page));
-
-    // ---- a second tab on the same world: single-host, then takeover ----
-    const page2 = await context.newPage();
-    page2.setDefaultTimeout(8000);
-    watch(page2, 'tab2');
-    await page2.goto(base + '/', { waitUntil: 'load', timeout: 30000 });
-    r.ok(P('second tab shows single-host'), await isVisible(page2, 'single-host', 8000));
-    r.ok(P('second tab is not in game while the first hosts'), !(await page2.evaluate(() => window.__game?.me?.id != null)));
-    await shot(page2, 'single-host');
-    const beforeClose = await readState(page);
-    const tickClose = (await stats(page)).tick;
-    cspSeen.push(...await cspOf(page));
-    await page.close({ runBeforeUnload: true });
-    const tClose = Date.now();
-    const took = await inGame(page2, TAKEOVER_MS);
-    m.takeover = { ms: Date.now() - tClose };
-    r.ok(P(`second tab takes over within ${TAKEOVER_MS / 1000} s of the first closing`), took, m.takeover);
-    page = page2;
-    if (took) {
-      r.equal(P('single-host gone after takeover'), await visible(page, 'single-host').count(), 0);
-      const s2 = await readState(page);
-      const t2 = (await stats(page)).tick;
-      m.takeover = { ...m.takeover, tickClose, tick: t2, plotId: s2.plotId };
-      r.ok(P('takeover: same land, tick not lower'), s2.id === beforeClose.id && s2.plotId === beforeClose.plotId && t2 >= tickClose, m.takeover);
-    }
-    mark('takeover');
-    if (!took) return;
-
-    // ---- key flow: export, forget, import → the SAME land ----
-    const beforeKey = await readState(page);
-    await page.getByTestId('btn-account').click();
-    r.ok(P('btn-account opens the account panel'), await isVisible(page, 'account-panel', 3000) && await isVisible(page, 'panel', 3000));
-    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 8000 }), visible(page, 'export-key').first().click()]);
-    const keyFile = path.join(shotDir, 'erafaber-identity.json');
-    await download.saveAs(keyFile);
-    let file = null;
-    try { file = JSON.parse(fs.readFileSync(keyFile, 'utf8')); } catch { /* checked below */ }
-    r.ok(P('export-key downloads the key file of this land'), download.suggestedFilename() === 'erafaber-identity.json' && file?.publicKey === beforeKey.pub, { name: download.suggestedFilename(), pub: file?.publicKey, want: beforeKey.pub });
-    await page.waitForFunction(() => window.__game.account.exported === true, null, { timeout: 3000 }).catch(() => {});
-    await page.keyboard.press('Escape');
-    r.ok(P('Escape closes the account panel'), await page.getByTestId('account-panel').waitFor({ state: 'hidden', timeout: 3000 }).then(() => true, () => false));
-    r.equal(P('no key-warning once the key is exported'), await visible(page, 'key-warning').count(), 0);
-
-    await page.getByTestId('btn-account').click();
-    await isVisible(page, 'forget-key', 3000);
-    await visible(page, 'forget-key').click();
-    r.ok(P('forget-key asks for confirmation'), await isVisible(page, 'confirm-ok', 3000));
-    await Promise.all([page.waitForEvent('load', { timeout: 15000 }), visible(page, 'confirm-ok').click()]);
-    r.ok(P('after forget-key: the join screen offers start-local-world'), await isVisible(page, 'start-local-world', 10000));
-    r.ok(P('after forget-key: not in game'), !(await page.evaluate(() => window.__game?.me?.id != null)));
-    const keyless = await page.evaluate(async () => (await import('/identity.js')).storedPublicKey());
-    r.ok(P('after forget-key: no key in this browser'), keyless == null, keyless);
-
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), visible(page, 'import-key').first().click({ timeout: 5000 })]).catch(() => [null]);
-    if (!chooser) await shot(page, 'no-import-key');
-    await chooser?.setFiles(keyFile);
-    let importedPub = false;
-    for (const t0 = Date.now(); !importedPub && Date.now() - t0 < 5000;) {
-      importedPub = (await page.evaluate(async () => (await import('/identity.js')).storedPublicKey()).catch(() => null)) === beforeKey.pub;
-      if (!importedPub) await page.waitForTimeout(200);
-    }
-    r.ok(P('import-key on the join screen restores the key'), importedPub);
-    await visible(page, 'start-local-world').click({ timeout: 5000 }).catch(() => {});
-    const back = await inGame(page, 30000);
-    r.ok(P('in game after importing the key'), back);
-    if (back) {
-      const after = await readState(page);
-      m.keyFlow = { before: { id: beforeKey.id, plotId: beforeKey.plotId, pub: beforeKey.pub, units: beforeKey.units.length, stock: beforeKey.stock[item] || 0 },
-        after: { id: after.id, plotId: after.plotId, pub: after.pub, units: after.units.length, stock: after.stock[item] || 0 } };
-      r.ok(P('importing the key file resumes the SAME land (player id, plot, key)'), after.id === beforeKey.id && after.plotId === beforeKey.plotId && after.pub === beforeKey.pub, m.keyFlow);
-      r.ok(P(`after import: ${item} not lower`), (after.stock[item] || 0) >= (beforeKey.stock[item] || 0), m.keyFlow);
-      r.equal(P('after import: no key-warning (the imported key counts as saved)'), await visible(page, 'key-warning').count(), 0);
-      await shot(page, 'imported');
-    }
-    mark('keyFlow');
-    cspSeen.push(...await cspOf(page));
-    for (const id of ['chain-alarm', 'chain-discarded']) if (await visible(page, id).count()) chainNotices.push(id);
-    if ((await chainView(page)).alarms) chainNotices.push(`alarms ${(await chainView(page)).alarms}`);
-  } finally {
-    await context.close().catch(() => {});
-  }
-  // ---- identity module in this engine (lib/identity-browser.mjs) ----
-  const { server, base: idBase } = await staticServer();
-  try {
-    const log = await checkIdentity(browser, idBase);
-    r.ok(P(`identity.js checks (${log.length})`), true);
-  } catch (e) {
-    r.ok(P('identity.js checks'), false, e.message);
-  } finally { server.close(); }
-  mark('identity');
-
-  m.problems = problems.slice(0, 15);
-  m.chainAlarms = chainNotices;
-  r.equal(P('no chain-alarm or chain-discarded notice in normal play (one tab keeping the World)'), chainNotices, []);
-  m.csp = cspSeen.slice(0, 10);
-  r.equal(P('console errors, page errors, failed requests'), problems.length, 0);
-  r.equal(P('CSP violations'), cspSeen.length + problems.filter((p) => / csp: /.test(p)).length, 0);
-  // also what lets this scenario run beside `helper` and `ai-world`, which hold those ports (run.mjs LOCKS)
-  r.equal(P('the page opens no socket to the AI helper\'s ports: "Link my AI" was not clicked'), helperSockets, []);
-}
-
-/**
- * A world saved by the site before chains (PRE_CHAIN_REF, built from git), seen by the new build on
- * the same origin. The site has only the World now (one-world, NOTES.md "One World on the site"): the
- * solo world is not opened; it is kept in this browser untouched and offered as a file (solo-kept,
- * solo-download): the file holds the same land and stock, the save is still in IndexedDB unchanged,
- * zero console errors on the new site.
- */
-async function legacySave(r, browser, newDist) {
-  const P = (s) => `legacy save: ${s}`;
-  const m = {};
-  r.metric('legacy', m);
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-old-site-'));
-  let srv = null;
-  const context = await browser.newContext({ viewport: VIEWPORT, acceptDownloads: true });
-  try {
-    try {
-      execFileSync('sh', ['-c', `git -C "${ROOT}" archive ${PRE_CHAIN_REF} client sim scripts/build-site.mjs | tar -x -C "${tmp}"`], { stdio: 'pipe' });
-      fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(tmp, 'node_modules'), 'dir');
-      execFileSync(process.execPath, [path.join(tmp, 'scripts/build-site.mjs'), '--out', path.join(tmp, 'dist')], { cwd: tmp, stdio: 'pipe' });
-      r.ok(P(`the site of ${PRE_CHAIN_REF} (before chains) builds from git`), true);
-    } catch (e) {
-      r.ok(P(`the site of ${PRE_CHAIN_REF} (before chains) builds from git`), false, String(e.stderr || e.message).slice(0, 300));
-      return;
-    }
-    await context.addInitScript(() => { try { localStorage.setItem('erafaber.helpSeen', '1'); } catch {} });
-    srv = await serveSite(path.join(tmp, 'dist'));
-    const base = srv.base;
-    m.base = base;
-    let page = await context.newPage();
-    page.setDefaultTimeout(8000);
-    await page.goto(base + '/', { waitUntil: 'load', timeout: 30000 });
-    await page.getByTestId('join-name').fill('Legacy');
-    await visible(page, 'start-local-world').click();
-    if (!r.ok(P('a world starts on the old site'), await inGame(page))) return;
-    await page.waitForTimeout(3000);
-    const old = await readState(page);
-    r.ok(P('the old site has no chain hook'), await page.evaluate(() => window.__game.chain === undefined));
-    await page.close({ runBeforeUnload: true });
-    // what it left in IndexedDB (client/idb-storage.js of that commit: erafaber-worlds / saves / world:<id> = {v: 1, text})
-    const reader = await context.newPage();
-    await reader.goto(base + '/no-such-page', { timeout: 30000 }).catch(() => {});
-    const saved = await reader.evaluate(() => new Promise((res, rej) => {
-      const q = indexedDB.open('erafaber-worlds');
-      q.onerror = () => rej(q.error);
-      q.onsuccess = () => {
-        const db = q.result, tx = db.transaction('saves', 'readonly'), st = tx.objectStore('saves');
-        const keys = st.getAllKeys(), vals = st.getAll();
-        tx.oncomplete = () => { res(keys.result.map((k, i) => ({ k: String(k), v: vals.result[i] }))); db.close(); };
-      };
-    }));
-    await reader.close();
-    const entry = saved.find((x) => /^world:[0-9a-f]+$/.test(x.k) && x.v?.v === 1 && typeof x.v.text === 'string');
-    m.saved = saved.map((x) => x.k);
-    if (!r.ok(P('the old site saved its world (a v1 save in IndexedDB)'), !!entry, m.saved)) return;
-    const oldWorld = JSON.parse(entry.v.text);
-    const oldP = oldWorld.players.find((p) => p.pub === old.pub);
-    m.old = { id: old.id, plotId: old.plotId, tick: oldWorld.tick, stock: oldP?.stock, units: old.units.length };
-
-    // the new build, same origin (same port): IndexedDB and the key are the old site's
-    const port = Number(new URL(base).port);
-    const exited = new Promise((res) => srv.child.once('exit', res));
-    srv.child.kill();
-    await exited;
-    srv = await serveSite(newDist, port, ['--relay']);
-    const problems = [];
-    page = await context.newPage();
-    page.setDefaultTimeout(8000);
-    page.on('console', (msg) => { if (msg.type() === 'error') problems.push(`console: ${msg.text()}`); });
-    page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
-    page.on('response', (res) => { if (res.status() >= 400) problems.push(`HTTP ${res.status()}: ${res.url()}`); });
-    page.on('worker', (w) => w.on?.('console', (msg) => { if (msg.type() === 'error') problems.push(`worker console: ${msg.text()}`); }));
-    await page.goto(base + '/', { waitUntil: 'load', timeout: 30000 });
-    // the site has only the World now (one-world): the solo world is kept in this browser, untouched, and
-    // offered as a file; the page does not open it and does not enter the World by itself
-    r.ok(P('the new site says the solo world is kept (solo-kept) and does not open it or enter the World by itself'), await isVisible(page, 'solo-kept', 10000) && !(await inGame(page, 4000)));
-    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), visible(page, 'solo-download').first().click()]).catch((e) => [null, e]);
-    let file = null;
-    if (download) { const f = path.join(tmp, 'solo.json'); await download.saveAs(f); try { file = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { /* checked */ } }
-    const fileWorld = (() => { try { return JSON.parse(file.head.text); } catch { return null; } })();
-    const fp = fileWorld?.players?.find((p) => p.pub === old.pub);
-    m.download = { name: download?.suggestedFilename?.(), format: file?.format, worldId: file?.worldId, tick: fileWorld?.tick, player: fp && { id: fp.id, plotId: fp.plotId } };
-    r.ok(P('solo-download gives the saved solo world as a file: same land (player id, plot, key), the saved tick'), !!fp && fp.id === old.id && fp.plotId === old.plotId && fileWorld.tick >= oldWorld.tick && file.worldId === entry.k.slice('world:'.length), m.download);
-    const items = new Set([...Object.keys(oldP?.stock || {}), ...Object.keys(fp?.stock || {})]);
-    const off = [...items].filter((k) => Math.abs((fp?.stock?.[k] || 0) - (oldP?.stock?.[k] || 0)) > 3);
-    r.ok(P('the file holds the saved stock (each item within 3)'), !!fp && !!oldP && off.length === 0, { off, saved: oldP?.stock, file: fp?.stock });
-    await page.close();
-    // the save itself is still in IndexedDB, unchanged
-    const reader2 = await context.newPage();
-    await reader2.goto(base + '/no-such-page', { timeout: 30000 }).catch(() => {});
-    const still = await reader2.evaluate((k) => new Promise((res) => {
-      const q = indexedDB.open('erafaber-worlds');
-      q.onerror = () => res(null);
-      q.onsuccess = () => { const db = q.result; const g = db.transaction('saves', 'readonly').objectStore('saves').get(k); g.onsuccess = () => { res(g.result ?? null); db.close(); }; g.onerror = () => res(null); };
-    }), entry.k);
-    await reader2.close();
-    r.ok(P('the solo save is still in IndexedDB, unchanged (nothing deletes it)'), !!still && still.text === entry.v.text);
-    m.problems = problems.filter((p) => !/HTTP 404: .*no-such-page/.test(p)).slice(0, 10);
-    r.equal(P('console errors, page errors, HTTP >= 400 on the new site'), m.problems.length, 0);
-  } finally {
-    await context.close().catch(() => {});
-    srv?.child.kill();
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
-}
+/** What the page has been told of blocks: [{height, t}], in order. */
+const blocks = (page) => page.evaluate(() => window.__log.filter((l) => l.k === 'chain' && Number.isInteger(l.m.height)).map((l) => ({ height: l.m.height, t: l.t })));
+const needs = (page) => page.evaluate(() => Object.fromEntries([...window.__game.units.latest.units.values()].filter((u) => u.ownerId === window.__game.me.id && u.needs).map((u) => [u.id, { ...u.needs }])));
+const shown = async (page) => Number(((await visible(page, 'chain-height').first().textContent().catch(() => '')).match(/\d+/) ?? [NaN])[0]);
+const inPage = (page) => page.evaluate(() => ({ exported: window.__game.account.exported, mode: window.__game.mode, plot: window.__game.me.plotId ?? null, pub: window.__game.account.pub }));
+const same = ({ genesis, id, plotId, units }) => ({ genesis, id, plotId, units: units.map((u) => u.id).sort() });
+/** What a player who does nothing wrong is never told. */
+const BAD_NEWS = ['tab-warn', 'tab-note', 'shared-away', 'shared-elsewhere', 'chain-alarm', 'old-world'];
 
 export async function run(ctx) {
-  const r = new Report();
-  let pw;
-  try { pw = await import('playwright-core'); } catch (e) {
-    r.ok('playwright-core is installed (npm install)', false, e.message);
-    return r.result();
-  }
-  const outDir = ctx?.outDir || path.join(os.tmpdir(), 'erafaber-verify');
-  const dist = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-site-'));
-  let srv = null;
+  const r = new Report(), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-site-')), h = devHost(path.join(tmp, 'dev'), await freePort()), shots = path.join(ctx.outDir || tmp, 'site'), all = lists(), ports = [], news = [], T0 = Date.now(), m = r.metric('play', { ms: {} }), lap = (k) => { m.ms[k] = Date.now() - T0; }; let p = null, n = 0;
+  fs.mkdirSync(shots, { recursive: true });
+  const shot = async (who, label) => { await who.page?.evaluate(() => window.__drawScene?.()).catch(() => {}); await who.page?.screenshot({ path: path.join(shots, `${String(++n).padStart(2, '0')}-${label}.png`) }).catch(() => {}); };
+  const listen = async (who) => { for (const id of BAD_NEWS) if (await who.count(id)) news.push([id, await who.text(id)]); };
   try {
-    try { buildSite(dist, ['--dev-founding']); r.ok('build:site into a temporary folder (--dev-founding: a tab may found the World)', true); } catch (e) {
-      r.ok('build:site into a temporary folder', false, String(e.stderr || e.message).slice(0, 400));
-      return r.result();
-    }
-    srv = await serveSite(dist, 0, ['--relay']);
-    const health = await fetch(srv.base + '/api/health').then((x) => x.status, () => 0);
-    r.equal('the static server has no /api/health', health, 404);
-    const head = await fetch(srv.base + '/');
-    r.ok('index served with a CSP header', /script-src 'self'/.test(head.headers.get('content-security-policy') || ''));
-    r.metric('base', srv.base);
-    const engines = [];
-    r.metric('engines', engines);
+    [p] = await Promise.all([Person.make({ all, dir: path.join(tmp, 'profile'), name: 'Sol', origins: [h.url], url: h.url }), h.start()]); const pin = pinOf(h);
+    p.context.on('page', (page) => page.on('websocket', (s) => { if (RANGE.includes(Number(new URL(s.url()).port))) ports.push(s.url()); }));
 
-    // Chromium: required
-    let chromium = null;
-    if (engineOn('chromium')) try { chromium = await launch(pw.chromium); } catch (e) { r.ok('a cached Chromium starts', false, e.message); }
-    if (chromium) {
-      engines.push(`chromium ${chromium.browser.version()}`);
-      try {
-        await playSite(r, 'chromium', chromium.browser, srv.base, outDir);
-        await legacySave(r, chromium.browser, dist);
-      } finally { await chromium.browser.close(); }
-    }
-    // Firefox: when cached
-    let firefox = null;
-    if (engineOn('firefox')) try { firefox = await pw.firefox.launch({ headless: true }); } catch (e) { r.metric('firefox', `skipped: ${String(e.message).split('\n')[0]}`); }
-    if (firefox) {
-      engines.push(`firefox ${firefox.version()}`);
-      try { await playSite(r, 'firefox', firefox, srv.base, outDir); } finally { await firefox.close(); }
-    }
-  } finally {
-    srv?.child.kill();
-    fs.rmSync(dist, { recursive: true, force: true });
-  }
+    // ---------------------------------------------------------------- alone in the World
+    await p.open(); r.ok('the join screen offers the World', await p.shows('start-local-world', 20000)); r.equal('... and nothing was made before the click: databases of Worlds', await p.page.evaluate(async (db) => (await indexedDB.databases()).filter((d) => d.name === db).length, TAB_DB), 0);
+    const keys = (async () => { const { base, server } = await staticServer(); try { return await checkIdentity(p.browser.browser, base); } catch (e) { return e; } finally { server.close(); } })();
+    await p.enter('Sol'); const land = await p.hasLand(LAND_MS); m.landMs = Date.now() - p.clicked; r.ok(`in game within ${LAND_MS} ms of the click, alone in a new World`, land, await p.page.evaluate(() => [window.__said, window.__game.local?.info])); const done = await keys; r.ok('client/identity.js by itself: a key made, signing, saved, forgotten, brought back, bad files refused', Array.isArray(done) && done.length >= 18, String(done?.message ?? done.length)); if (!land) { await shot(p, 'no-land'); return r.result(); }
+    lap('land'); const me = await p.see(), first = await inPage(p.page); r.equal('the page is that of the World, of the World this site was built for', [first.mode, me.genesis, (await p.stats()).genesis], ['chain', pin.genesis, pin.genesis]); r.ok('stock-panel visible', await p.shows('stock-panel')); r.atLeast('settlers of the land', me.units.filter((u) => u.kind === 'settler').length, 1); r.equal('the page says that nobody else is there', await p.page.evaluate(() => window.__game.local.info.shared.others), 0);
+    r.ok('key-warning shown once the land is there', await p.shows('key-warning', 5000)); await visible(p.page, 'key-later').click(); r.ok('key-later hides it', await wait(async () => await p.count('key-warning') === 0, 3000)); r.ok('Connect my AI opens a panel', await openPanel(p.page, 'btn-connect-ai') !== null); r.ok('... with how to link one', await p.shows('ai-local', 3000)); r.equal('... which closes again: panels', await shutPanel(p.page), 0); r.ok('chain-height shown under the minimap', await p.shows('chain-height', 5000));
+
+    // ---------------------------------------------------------------- gather, and real time
+    const from = { needs: await needs(p.page), stats: await p.stats(), t: Date.now() }, b0 = (await blocks(p.page)).at(-1), wood = (await p.see()).stock.wood ?? 0;
+    const g = await gatherByClicks(p.page, EFFECT_MS); r.ok('a settler chosen by a click and a tree right-clicked: the page shows him gathering there', !!g.tree, g); await shot(p, 'gather'); await p.page.keyboard.press('Escape'); const mine = (o) => o.done && gathers({ ...g, by: me.id })(o);
+    const rose = await p.until((wood) => (window.__game.land.stock.wood ?? 0) > wood, wood, STOCK_RISE_MS); r.ok(`wood in the stockpile rises within ${STOCK_RISE_MS / 1000} s`, rose, [wood, (await p.see()).stock.wood]); lap('wood');
+    let texts = await textsOf(p.page), x = await rerun(texts, pin); const [order] = await ordersIn(x.node, mine); m.rerun = { from: x.from, to: x.node.head.height }; r.ok('the order is in a block that this browser keeps, signed by its key and applied', !!order?.signed, order ?? 'not there'); r.equal('the blocks it keeps, run again in Node: any refused, blocks run', [x.refused, x.node.head.height - x.from > 10], [false, true]);
+    const heads = await p.heads(); r.equal('... their head is the block that the page was told of at that height', heads[x.node.head.height] ?? 'not told yet', x.node.head.hash);
+    await wait(() => Date.now() - from.t >= WINDOW_MS, WINDOW_MS); const to = { needs: await needs(p.page), stats: await p.stats(), t: Date.now() }, list = await blocks(p.page), b1 = list.at(-1), seconds = (to.t - from.t) / 1000;
+    m.clock = { blocks: (b1.height - b0.height) / ((b1.t - b0.t) / 1000), seconds: (to.stats.at - from.stats.at) / seconds }; r.ok(`the World's seconds go with the clock (1 ± ${RATE_TOL} a second)`, Math.abs(m.clock.seconds - 1) <= RATE_TOL, m.clock); r.ok(`a block a second (1 ± ${BLOCK_RATE_TOL})`, Math.abs(m.clock.blocks - 1) <= BLOCK_RATE_TOL, m.clock);
+    const says = [await shown(p.page), await p.height()]; r.ok('chain-height shows how far the World is (within 1 block)', Math.abs(says[0] - says[1]) <= 1, says); r.ok('hunger, thirst or tiredness of the settlers changed', Object.keys(to.needs).some((id) => from.needs[id] && JSON.stringify(from.needs[id]) !== JSON.stringify(to.needs[id])), [from.needs, to.needs]); await listen(p); lap('real time');
+
+    // ---------------------------------------------------------------- the worker stands still
+    await p.page.evaluate(() => { const g = window.__gap = { last: performance.now(), most: 0 }; g.timer = setInterval(() => { const t = performance.now(); g.most = Math.max(g.most, t - g.last); g.last = t; }, 16); });
+    const s0 = await p.stats(), w0 = Date.now(); await p.page.evaluate((ms) => window.__game.local.stall(ms), STALL_MS); const w1 = Date.now(); let s1; const back = await wait(async () => { s1 = await p.stats(); return s1.height > s0.height && s1.at >= s1.second - 1; }, 10000); m.stall = { backMs: Date.now() - w1, blocks: s1.height - s0.height, seconds: s1.at - s0.at, stoodMs: w1 - w0 };
+    r.ok(`the worker blocked for ${STALL_MS} ms: the World's last block is of the clock's second again within ${CATCHUP_MAX_MS} ms`, back && m.stall.stoodMs >= STALL_MS && m.stall.backMs <= CATCHUP_MAX_MS, m.stall); r.atMost('... the longest that the page itself stood meanwhile ms', Math.round(await p.page.evaluate(() => { clearInterval(window.__gap.timer); return window.__gap.most; })), PAGE_GAP_MAX_MS); r.atMost('... blocks written for the seconds it stood', m.stall.blocks, 2);
+    const h0 = await p.height(); await p.until((h) => window.__game.chain.height >= h, h0 + 5, 12000); const after = (await blocks(p.page)).filter((b) => b.height >= h0), pace = (after.at(-1).height - after[0].height) / ((after.at(-1).t - after[0].t) / 1000); m.stall.pace = pace; r.ok('... and from then on a block a second again: what stood is not made up for, and nothing is lost after it', after.length >= 4 && Math.abs(pace - 1) <= 2 * BLOCK_RATE_TOL, m.stall); lap('stood still');
+
+    // ---------------------------------------------------------------- a reload in the middle of orders
+    const [told, kept] = await p.page.evaluate(async ([db, store]) => { const { height, hash } = window.__game.chain; const d = await new Promise((done) => { const q = indexedDB.open(db); q.onsuccess = () => done(q.result); }), names = await new Promise((done) => { const q = d.transaction(store).objectStore(store).getAllKeys(); q.onsuccess = () => done(q.result); }); d.close(); return [{ hash, height }, names.filter((x) => x.includes('/node/block/'))]; }, [TAB_DB, 'texts']); r.ok('the block that the page was told of last is on the disk already', kept.some((name) => name.includes(told.hash)), told); r.atMost('ms that a block takes with its way to the disk, 19 of 20', (await p.stats()).block.p95, BLOCK_MAX_MS);
+    const other = me.units.find((u) => u.id !== g.unit).id, guard = { x: Math.round(me.units[0].x) + 0.25, z: Math.round(me.units[0].z) + 0.25 }, isGuard = (o) => o.by === me.id && o.entry === 'order' && o.input.order.type === 'guard';
+    await p.page.evaluate(([id, at]) => window.__game.net.send({ order: { type: 'guard', ...at }, t: 'order', unitIds: [id] }), [other, guard]); r.ok('an order that the page shows as taken', await p.until((id) => window.__game.units.latest.units.get(id)?.order?.type === 'guard', other, EFFECT_MS));
+    const was = await p.see(); p.expected = true; await p.page.evaluate((id) => window.__game.net.send({ order: { type: 'home' }, t: 'order', unitIds: [id] }), other); await p.page.reload({ timeout: 45000, waitUntil: 'load' }); const again = Date.now(); r.ok(`a reload is played again without a click within ${BACK_MS} ms`, await p.hasLand(BACK_MS)); m.reloadMs = Date.now() - again; p.expected = false;
+    const is = await p.see(); r.equal('... the same World, player, plot and settlers', same(is), same(was)); r.equal('... the same key', (await inPage(p.page)).pub, first.pub); r.atLeast('... wood', is.stock.wood ?? 0, was.stock.wood ?? 0); r.atLeast('... height', is.height, was.height); r.ok('... and the World goes on', await p.until((h) => window.__game.chain.height > h, is.height, 15000)); lap('a reload');
+    texts = await textsOf(p.page); x = await rerun(texts, pin); const orders = await ordersIn(x.node, (o) => o.by === me.id && o.entry === 'order'); r.equal('the blocks it keeps, across the reload, run again in Node: any refused', x.refused, false); r.ok('... they hold the first order still, in the same block', orders.some((o) => mine(o) && o.seq === order?.seq && o.height === order.height && o.signed), orders.map(({ height, seq }) => [height, seq])); r.ok('... and the one shown as taken just before the reload, signed', orders.some((o) => isGuard(o) && o.signed && o.done));
+    m.unanswered = orders.filter((o) => o.input.order.type === 'home').length; r.atMost('... and the one sent in the very moment of it, which may be lost, times', m.unanswered, 1);
+
+    // ---------------------------------------------------------------- what the browser keeps
+    const secret = await privateKeyHex(p.page), where = await p.page.evaluate(async () => ({ databases: (await indexedDB.databases()).map((d) => d.name).sort(), local: JSON.stringify({ ...localStorage }) })); r.equal('databases in this browser: the key\'s, and the World\'s', where.databases, ['erafaber', TAB_DB].sort()); r.equal('... none of the old World\'s', where.databases.filter((d) => OLD_DATABASES.includes(d)), []);
+    r.ok('the private key could be read for the check', /^[0-9a-f]{64,}$/.test(secret ?? '')); r.equal('... and what else holds it: texts of the World, localStorage', [texts.filter(([, t]) => secret && String(t).includes(secret.slice(-64))).map(([n]) => n), secret !== null && where.local.includes(secret.slice(-64))], [[], false]);
+
+    // ---------------------------------------------------------------- a second tab
+    const q = Object.assign(new Person(), { all, browser: p.browser, context: p.context, name: 'second tab', origins: p.origins, url: p.url }); await q.open(); r.ok('a second tab says that the land is open in another', await q.shows('single-host', 8000)); await shot(q, 'second-tab'); r.equal('... and is not in game while the first plays', await q.page.evaluate(() => window.__game.me.id ?? null), null);
+    const height = await p.height(); r.ok('... the first goes on', await p.until((h) => window.__game.chain.height > h, height, 6000)); const before = await p.see(); await listen(p); p.expected = true; await p.close(); const closed = Date.now(), took = await q.hasLand(TAKEOVER_MS); m.takeoverMs = Date.now() - closed; p.page = null; r.ok(`the first closed, the second plays within ${TAKEOVER_MS / 1000} s`, took, m.takeoverMs); if (!took) return r.result();
+    r.equal('single-host then', await q.count('single-host'), 0); const over = await q.see(); r.equal('the same land', same(over), same(before)); r.atLeast('its height', over.height, before.height); lap('a second tab');
+
+    // ---------------------------------------------------------------- the key's whole way
+    await visible(q.page, 'btn-account').click(); r.ok('btn-account opens the account panel', await q.shows('account-panel', 3000) && await q.shows('panel', 3000)); const [file] = await Promise.all([q.page.waitForEvent('download'), visible(q.page, 'export-key').first().click()]), saved = path.join(tmp, 'sol.key'); await file.saveAs(saved); const says2 = JSON.parse(fs.readFileSync(saved, 'utf8'));
+    r.equal('export-key saves the key file of this land', [file.suggestedFilename(), says2.publicKey], ['erafaber-identity.json', me.id]); r.ok('... and the page knows that it is saved', await q.until(() => window.__game.account.exported === true, null, 3000)); await q.page.keyboard.press('Escape'); r.ok('Escape closes the account panel', await wait(async () => await q.count('account-panel') === 0, 3000)); r.equal('key-warning once the key is saved', await q.count('key-warning'), 0);
+    await visible(q.page, 'btn-account').click(); await visible(q.page, 'forget-key').click(); r.ok('forget-key asks first', await q.shows('confirm-ok', 3000)); q.expected = true; await Promise.all([q.page.waitForEvent('load', { timeout: 45000 }), visible(q.page, 'confirm-ok').click()]); r.ok('the key forgotten: the join screen', await q.shows('start-local-world', 20000)); q.expected = false; r.equal('... not in game', (await inPage(q.page)).plot, null);
+    const gone = await q.page.evaluate(async () => (await import('/identity.js')).storedPublicKey()); r.equal('... no key in this browser, and none that can be read', [gone, (await privateKeyHex(q.page)) === null], [null, true]);
+    const [chooser] = await Promise.all([q.page.waitForEvent('filechooser'), visible(q.page, 'import-key').first().click()]); await chooser.setFiles(saved); r.ok('import-key on the join screen brings it back', await q.until(async (pub) => (await (await import('/identity.js')).storedPublicKey()) === pub, me.id, 5000)); fs.rmSync(saved);
+    await visible(q.page, 'start-local-world').click(); r.ok(`in game with it within ${BACK_MS} ms`, await q.hasLand(BACK_MS)); const last = await q.see(); r.equal('... the same land', same(last), same(over)); r.atLeast('... wood', last.stock.wood ?? 0, over.stock.wood ?? 0); r.equal('... key-warning: a key from a file is a saved one', await q.count('key-warning'), 0); await shot(q, 'key-back'); await listen(q); r.equal('what went wrong inside the page', (await q.stats()).wrong, null); await q.close(); lap('the key');
+  } catch (e) { r.ok('played to its end', false, String(e?.stack || e).split('\n').slice(0, 4).join(' | ')); } finally { await p?.gone(); await h.stop(); fs.rmSync(tmp, { force: true, maxRetries: 5, recursive: true, retryDelay: 200 }); lap('total'); }
+  r.equal('warnings and bad news on the page in all that', news, []); r.equal('console errors, page errors and failed requests', all.problems.slice(0, 10), []); r.equal('what the page\'s policy forbade', all.csp, []); r.equal('requests and sockets to anywhere but the site', all.outside.slice(0, 5), []);
+  r.equal('sockets of its workers to anything but the site\'s relay', all.sockets.filter(([, to]) => to !== h.url.replace('http', 'ws') + 'relay'), []); r.atLeast('... and to it', all.sockets.length, 1); r.equal('ports of the AI helper that the page tried, though "Link my AI" was not clicked', ports, []);
   return r.result();
 }

@@ -1,68 +1,50 @@
-// (5) Market: an offer and its acceptance move the goods both ways; cancelling refunds the
-// escrow; a blueprint sale gives the buyer a working copy and the seller keeps the original.
+// (market) Trade between two lands: an offer puts its goods aside at once, an acceptance moves both sides' goods, whole or not at all; what is cancelled or declined comes back; a blueprint sold is a copy that works
+// on the buyer's land, and the seller keeps his. The World of the chain in memory, by the AI's tools of both; no good is made or lost on the way. What is not one's to take is refused by the keeper of the market itself,
+// for an order signed past the page (lib/rules-world.mjs).
 import { Report } from '../lib/check.mjs';
-import { newWorld, stockOf, clearNodes, box } from '../lib/sim.mjs';
-import { partCost } from '../../../sim/rules.js';
+import { box, costOf } from '../lib/rules-numbers.mjs';
+import { RulesWorld, refused, taken, tool } from '../lib/rules-world.mjs';
 
 export const name = 'market';
 export const description = 'offer and accept move goods, escrow refund on cancel, blueprint sale';
 
+const offer = (give, want, more = {}) => tool('market_offer', { give, want, ...more }), accept = (id) => tool('market_accept', { offer_id: id }), cancel = (id) => tool('market_cancel', { offer_id: id });
+const DEAL = 6;   // seconds within which the goods of a deal are in both stocks
+
 export async function run() {
-  const r = new Report();
-  const { w, players: [a, b] } = newWorld(3, ['Alice', 'Bob']);
-  const m = w.market;
-  const pa = w.players.get(a.id), pb = w.players.get(b.id);
+  const r = new Report(), w = new RulesWorld({ names: ['Alice', 'Bob'], plots: [6, 7], seed: 3 }), [a, b] = w.players, stock = (p) => p.land().stock, listed = (p, id) => p.must(tool('market_list')).offers.some((o) => o.id === id);
+  /** The goods of both and what lies in their offers, together. */
+  const all = () => { const out = {}; for (const p of [a, b]) for (const bag of [p.land().stock, p.land().escrow]) for (const [k, n] of Object.entries(bag)) out[k] = (out[k] ?? 0) + n; return out; }, settled = (p, want) => { w.run(DEAL, () => JSON.stringify(Object.entries(p.stockNow).sort()) === JSON.stringify(Object.entries(want).sort())); return stock(p); };
+  /** An order to trade that the key signs past the page, till the market has answered it: refused when it changes nothing. The land takes it or not; the keeper of the market decides. */
+  const signed = (p, order) => (g) => { const was = JSON.stringify([stock(a), stock(b), a.shown.offers]), x = g.trade(p.plot, order); w.run(DEAL); const now = JSON.stringify([stock(a), stock(b), a.shown.offers]); return { ending: x.ending !== 0 || was === now ? 1 : 0, text: x.text || 'the market changed nothing' }; };
 
-  // offer and accept
-  pa.stock = { wood: 20 };
-  pb.stock = { food: 10 };
-  const offer = r.succeeds('A offers 10 wood for 5 food', () => m.createOffer(a.id, { give: { items: { wood: 10 } }, want: { items: { food: 5 } } }));
-  r.equal('escrow takes the wood from A at once', pa.stock.wood, 10);
-  r.ok('the offer is listed', m.listOffers().some((o) => o.id === offer?.id));
-  r.throws('A cannot accept its own offer', () => m.acceptOffer(a.id, offer.id));
-  r.succeeds('B accepts', () => m.acceptOffer(b.id, offer.id));
-  r.equal('A stock after the trade', pa.stock, { wood: 10, food: 5 });
-  r.equal('B stock after the trade', pb.stock, { food: 5, wood: 10 });
-  r.ok('the offer is gone', !m.listOffers().some((o) => o.id === offer.id));
-  r.throws('a second accept fails', () => m.acceptOffer(b.id, offer.id));
+  // an offer and its acceptance
+  a.stock({ wood: 20 }); b.stock({ food: 10 }); const first = taken(r, 'A offers 10 wood for 5 food', a, offer({ items: { wood: 10 } }, { items: { food: 5 } }));
+  r.equal('escrow takes the wood from A at once', [stock(a).wood, a.land().escrow], [10, { wood: 10 }]); r.ok('the offer is listed', [a, b].every((p) => listed(p, first?.id)));
+  refused(r, 'A cannot accept its own offer', a, accept(first.id), /your own offer/i, signed(a, { offer: first.id, type: 'accept' })); taken(r, 'B accepts', b, accept(first.id));
+  r.equal('A stock after the trade', settled(a, { food: 5, wood: 10 }), { food: 5, wood: 10 }); r.equal('B stock after the trade', settled(b, { food: 5, wood: 10 }), { food: 5, wood: 10 }); r.equal('nothing was made or lost', all(), { food: 10, wood: 20 });
+  r.ok('the offer is gone', ![a, b].some((p) => listed(p, first.id))); refused(r, 'a second accept fails', b, accept(first.id), /not found/, signed(b, { offer: first.id, type: 'accept' }));
 
-  // buyer without the goods: nothing moves
-  const o2 = m.createOffer(a.id, { give: { items: { wood: 5 } }, want: { items: { iron: 50 } } });
-  const sa = JSON.stringify(pa.stock), sb = JSON.stringify(pb.stock);
-  r.throws('accept without the wanted goods is refused', () => m.acceptOffer(b.id, o2.id));
-  r.equal('refused accept leaves B untouched', JSON.stringify(pb.stock), sb);
-  r.equal('refused accept leaves A untouched (escrow kept)', JSON.stringify(pa.stock), sa);
+  // who has not the goods wanted
+  const dear = a.must(offer({ items: { wood: 5 } }, { items: { iron: 50 } })), sa = stock(a), sb = stock(b);
+  refused(r, 'accept without the wanted goods is refused', b, accept(dear.id), /not enough|missing/i, signed(b, { offer: dear.id, type: 'accept' })); w.run(DEAL); r.equal('refused accept leaves B untouched', stock(b), sb); r.equal('refused accept leaves A untouched (escrow kept)', [stock(a), a.land().escrow], [sa, { wood: 5 }]);
+  r.ok('... and the offer open', listed(b, dear.id));
 
-  // cancel refunds the escrow
-  r.throws('B cannot cancel A offer', () => m.cancelOffer(b.id, o2.id));
-  r.succeeds('A cancels', () => m.cancelOffer(a.id, o2.id));
-  r.equal('escrow refunded on cancel', pa.stock.wood, 10);
-  const directed = m.createOffer(a.id, { give: { items: { wood: 3 } }, want: { items: {} }, to: 'Bob' });
-  r.equal('a gift escrows too', pa.stock.wood, 7);
-  r.succeeds('the addressee declines', () => m.cancelOffer(b.id, directed.id));
-  r.equal('decline refunds the giver', pa.stock.wood, 10);
+  // what is taken back
+  refused(r, 'B cannot cancel A offer', b, cancel(dear.id), /./, signed(b, { offer: dear.id, type: 'cancel' })); r.ok('... which is still open', listed(a, dear.id)); taken(r, 'A cancels', a, cancel(dear.id)); r.equal('escrow refunded on cancel', settled(a, { food: 5, wood: 10 }), { food: 5, wood: 10 });
+  const gift = a.must(offer({ items: { wood: 3 } }, {}, { to: 'Bob' })); r.equal('a gift escrows too', stock(a).wood, 7); r.equal('... and names whom it is for', b.shown.offers.map((o) => [o.id, o.to]), [[gift.id, 'Bob']]);
+  taken(r, 'the addressee declines', b, cancel(gift.id)); r.equal('decline refunds the giver', settled(a, { food: 5, wood: 10 }), { food: 5, wood: 10 }); r.equal('nothing was made or lost in all that', all(), { food: 10, wood: 20 });
 
-  // blueprint sale
-  clearNodes(w, a);
-  clearNodes(w, b);
-  pa.stock.wood = 60;
-  const design = [box(3, 0, 3, 3, 1.5, 0.3), box(3, 1.5, 3, 3, 0.3, 0.3)];
-  w.placeParts(a.id, design);
-  const bp = r.succeeds('A saves a blueprint', () => w.saveBlueprint(a.id, 'Wall'));
-  r.equal('blueprint cost = parts cost', bp?.cost?.wood, design.reduce((s, p) => s + partCost(p), 0));
-  pb.stock.food = 10;
-  const aFood = pa.stock.food || 0;
-  const sale = r.succeeds('A offers the blueprint for 4 food', () => m.createOffer(a.id, { give: { blueprints: [bp.id] }, want: { items: { food: 4 } } }));
-  r.succeeds('B buys it', () => m.acceptOffer(b.id, sale.id));
-  const bBps = w.landState(b.id).blueprints;
-  r.equal('B owns one blueprint', bBps.length, 1);
-  r.ok('B got a copy with a new id', bBps[0] && bBps[0].id !== bp.id, bBps[0]);
-  r.equal('A still has its blueprint', w.landState(a.id).blueprints.length, 1);
-  r.equal('A was paid 4 food', (pa.stock.food || 0) - aFood, 4);
-  const dry = r.succeeds('B prices its copy on its own land', () => w.placeBlueprint(b.id, bBps[0].id, { x: 4, z: 4, dryRun: true }));
-  r.equal('copy costs the same', dry?.cost, bp.cost);
-  r.throws('A cannot place B copy', () => w.placeBlueprint(a.id, bBps[0].id, { x: 4, z: 4, dryRun: true }));
-
-  r.metric('stocksAfter', { a: { ...stockOf(w, a) }, b: { ...stockOf(w, b) } });
-  return r.result();
+  // a blueprint is sold
+  a.clear(); b.clear(); a.goods({ wood: 50 }); b.goods({ food: 5 }); const design = [box(3, 0, 3, 3, 1.5, 0.3), box(3, 1.5, 3, 3, 0.3, 0.3)], cost = costOf(design); a.must(tool('place_parts', { parts: design }));
+  const papers = (p) => p.must(tool('list_blueprints')).blueprints ?? p.must(tool('list_blueprints')), bp = taken(r, 'A saves a blueprint', a, tool('save_blueprint', { name: 'Wall' })); r.equal('blueprint cost = parts cost', bp?.cost, cost);
+  const food = stock(a).food ?? 0, his = stock(b).food, sale = taken(r, 'A offers the blueprint for 4 food', a, offer({ blueprints: [bp.id] }, { items: { food: 4 } }));
+  refused(r, 'B cannot place it before he bought it', b, tool('place_blueprint', { blueprint_id: bp.id, x: 4, z: 4 }), /not found/); taken(r, 'B buys it', b, accept(sale.id)); w.run(DEAL, () => b.shown.land.blueprints.length > 0 && a.stockNow.food === food + 4);
+  const [mine] = papers(b); r.equal('B owns one blueprint', papers(b).length, 1); r.equal('... of A, by its name and size', [mine?.name, mine?.author, mine?.partCount].map((x) => x?.untrusted_text ?? x), ['Wall', 'Alice', design.length]); r.equal('A still has its blueprint', papers(a).map((p) => p.id), [bp.id]);
+  r.equal('A was paid 4 food', [stock(a).food - food, his - stock(b).food], [4, 4]);
+  // the copy is B's own: it works where A's is gone or never was
+  const spot = { blueprint_id: mine?.id, x: 4, z: 4 }, dry = taken(r, 'B prices its copy on its own land', b, tool('place_blueprint', { ...spot, dry_run: true })); r.equal('copy costs the same', dry?.cost, bp.cost); b.goods({ wood: 20 }); const wood = stock(b).wood;
+  const built = taken(r, 'B builds from its copy', b, tool('place_blueprint', spot)); r.equal('... two parts at that cost', [built?.placed, b.ground.parts.map((p) => [p.sx, p.sy, p.sz]), wood - stock(b).wood], [design.length, design.map((p) => [p.sx, p.sy, p.sz]), cost.wood]);
+  const second = b.must(tool('save_blueprint', { name: 'Only of B' })); refused(r, 'A cannot place B copy', a, tool('place_blueprint', { blueprint_id: second.id, dry_run: true, x: 4, z: 4 }), /not found/);
+  r.metric('stocksAfter', { a: stock(a), b: stock(b) }); r.metric('ids', { a: bp.id, b: mine?.id }); return r.result();
 }

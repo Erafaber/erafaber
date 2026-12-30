@@ -101,7 +101,8 @@ class Shared {
         // (only who opened the page, or comes to a World in which nobody is, is told how long it stood)
         const stood = this.#second - this.#node.last.at; if (e.with === 'nobody' && stood >= WAITS.stood && this.#slept) this.#note(`Everybody had left: the World stood still for ${inWords(stood)}, and goes on now.`); this.#slept = false; return;
       }
-      case 'behind': this.#from = e.share; return;
+      // (said at once: a short way is over before the next second)
+      case 'behind': this.#from = e.share; if (this.hold) this.second(); return;
       case 'back': this.#from = null; this.#slept = false; if (!(this.#first && !this.#live) && (e.seconds >= 60 || e.gone)) this.#note(e.text); return;
       case 'branch': if (e.gone || e.lost > 0 || e.blocks > 5) this.#note(e.text); return;
       // (who was never here from this browser missed nothing)
@@ -152,7 +153,7 @@ class Shared {
     if (i.height !== this.#height) { this.#height = i.height; this.#grew = now; }
     const was = this.hold;
     if (i.phase === 'behind' && i.target - i.height > 60) this.hold = true;
-    else if (this.hold && i.height > 0 && i.phase !== 'stopped') this.hold = !(LIVES.has(i.phase) || (i.above !== null && i.height >= i.target - 2 && (this.#second - i.at <= 6 || now - this.#grew >= WAITS.still)));
+    else if (this.hold && i.height > 0 && i.phase !== 'stopped') this.hold = !(LIVES.has(i.phase) || (i.above !== null && i.height >= (i.copy?.height ?? 0) && i.height >= i.target - 2 && (this.#second - i.at <= 6 || now - this.#grew >= WAITS.still)));
     if (was && !this.hold) this.#world.show();
   }
   #coming(i, gone) {

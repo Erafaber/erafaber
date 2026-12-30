@@ -28,8 +28,8 @@ npm run verify -- --changed   # only the scenarios the uncommitted changes need 
   client/relay-crypto.js, scripts/dev-relay.mjs, cloud/*; `cloud.test.js` cloud/* (worker.js,
   relay-config.js, dev.mjs, wrangler.jsonc, test/) and scripts/build-site.mjs; `helper.test.js` helper/*,
   client/ai-link.js, client/link-crypto.js, server/tool-schemas.js, sim/tools.js.
-- **Before every commit**: `npm run test:all && npm run verify -- --changed`. When only `blockchain/`, its
-  scenarios and documents changed it runs the chain scenarios and `determinism`; otherwise every one.
+- **Before every commit**: `npm run test:all && npm run verify -- --changed`. When only documents, a
+  `chain-` scenario or the old game (`sim/`, `server/`...) changed it runs the chain scenarios and `determinism`; otherwise every one.
 - **Before publishing**: `npm run test:all && npm run verify`, everything, whatever changed.
 
 `npm test` holds the rules in memory: RelayCore, the relay link's checks, budgets and reassembly, the

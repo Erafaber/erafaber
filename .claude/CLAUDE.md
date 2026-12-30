@@ -72,7 +72,7 @@ Small deliveries, each playable, through build → verify → fix, run with the 
 workflow (rules: `.claude/rules/orchestration.md`; roles: `.claude/agents/`). Its result is a
 claim. Before accepting it: run the gate before a commit yourself
 (`npm run test:all && npm run verify -- --changed`: only the chain scenarios and `determinism` when
-nothing but `blockchain/` and documents changed, every scenario otherwise); read
+nothing but documents, a `chain-` scenario or the old game changed, every scenario otherwise); read
 `git status` and `git diff --stat` (only the files the agents owned changed); check that
 `passes` matches what the suite covers. Not accepted if `stopped` is set or `unverified` or
 `stillOpen` is not empty. If `minorFiled` is false, append its `minor` problems to `BACKLOG.md`.

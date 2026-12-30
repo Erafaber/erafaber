@@ -86,7 +86,7 @@ export async function openWorld(o) {
 export class TabWorld {
   #o; #own; #me; #player; #play; #timers; #time; #opened; #lagged = false; #news = []; #out = Promise.resolve(); #timer = null; #kept = ''; #name = ''; #asked = ''; #memory;
   #with; #dirty = false; // what a shared World has in the place of what is kept here (shared.js), or null; blocks went by that the page was not told of
-  #joined = false; #calls = new Map(); #ids = 0; #claim = null; #said = ''; #warnings = new Map(); #warned = ''; #stopwatch; #took = { block: [], page: [] };
+  #joined = false; #calls = new Map(); #ids = 0; #claim = null; #bare = false; #said = ''; #warnings = new Map(); #warned = ''; #stopwatch; #took = { block: [], page: [] };
   constructor(o, { genesis, node, own, texts, with: shared = null }, crypto, time) {
     this.#o = o; this.#with = shared; this.#own = own; this.#me = o.me; this.#time = time; this.clock = time.now; this.#timers = o.timers; this.#stopwatch = o.stopwatch; this.#opened = o.stopwatch(); this.node = node; this.genesis = genesis; this.texts = texts;
     this.#play = new Playback({ clock: o.stopwatch, post: (m) => { if (this.#joined) o.post(m); }, timers: o.timers });
@@ -149,7 +149,7 @@ export class TabWorld {
   news(text) { this.#news.push(text); if (this.#news.length > 20) this.#news.shift(); this.#tellNews(); }
   say(m) { this.#say(m); }
   /** The page is told everything anew: what went by meanwhile it was not told of. */
-  show() { this.#dirty = false; this.#welcome(); this.#want(); }
+  show() { this.#dirty = false; this.#welcome(); this.#tellNews(); this.#want(); }
   /** The name of who holds a land with this key, or null. */
   nameOf(key) { const { seat } = this.#player; return seat === null ? null : seat.page.world.look(this.node.head.height).reader.playerOf(key) || null; }
   /** This page only watches from here on (until the player's start); whoever waits for an answer has one. */
@@ -209,8 +209,8 @@ export class TabWorld {
       if (id === this.#claim) this.#claimed(a); else if (c !== undefined) this.#answer(c, a);
     }
   }
-  /** What became of the calls the page was closed on (player.js): nobody waits for their answers any more, so the player is told. */
-  #tellNews() { if (this.#joined) for (const text of this.#news.splice(0)) this.#say({ kind: 'notice', playerId: this.#me.pub, t: 'event', text }); }
+  /** What became of the calls the page was closed on (player.js): nobody waits for their answers any more, so the player is told; and what a shared World has to say. Not while his page does not show the World yet: it has no place for a notice before (show() says them). */
+  #tellNews() { if (this.#joined && !this.#with?.hold) for (const text of this.#news.splice(0)) this.#say({ kind: 'notice', playerId: this.#me.pub, t: 'event', text }); }
   /** A tool is answered; a command says only what was wrong with it, for the page shows the rest (SPEC.md, `error`). */
   #answer(c, a) { if (c.tool !== undefined) this.#say({ id: c.tool, t: 'toolResult', ...a }); else if (!a.ok) this.#say({ message: a.error, t: 'error' }); }
 
@@ -221,10 +221,11 @@ export class TabWorld {
     const seat = this.#player.seat;
     if (!this.#joined || seat === null || this.#claim !== null || this.#player.keeper.info.phase !== 'live') return;
     if (seat.page.plot !== null && (this.#asked === this.#name || !seat.page.world.reader.begun(seat.page.plot))) return;
-    this.#asked = this.#name; this.#claim = ++this.#ids; this.#player.call(this.#claim, { name: this.#name, t: 'join' });
+    this.#asked = this.#name; this.#bare = seat.page.plot === null; this.#claim = ++this.#ids; this.#player.call(this.#claim, { name: this.#name, t: 'join' });
   }
   #claimed(a) {
     this.#claim = null; const { plot } = this.#player.seat.page; if (this.#with !== null) { const why = this.#with.land(a.ok || plot !== null || /^The World is not open yet/.test(a.error) ? '' : a.error); if (why !== '') a = { ...a, error: why }; }
+    if (!a.ok && plot !== null && this.#bare) return; // (an earlier claim of his gave the land: this one asked for no other name)
     // (of a shared World the page shows why there is none, and keeps showing it; the seconds until the next one opens are not said one by one)
     const said = a.ok || this.#with === null ? a.error : a.error.replace(/\d+ s\b/, ''); if (a.ok || said === this.#said) return;
     this.#said = said;
