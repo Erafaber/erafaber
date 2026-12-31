@@ -29,7 +29,6 @@ const NOT_READ = [
 ];
 /** Files that are written by a build, a run, a node or a person, and are not in the repository: [path, why]. */
 const MADE = [
-  ['cloud/world.json', 'the pin of the World for players, written when it is founded'],
   ['genesis.js', 'written by the site\'s build beside the page'], ['dist/', 'the site\'s build'], ['dist/genesis.js', 'the same'],
   ['data/', 'the Worlds kept by npm start, ignored by git'],
   ['world/world.json', 'written by the site\'s build'], ['page.html', 'the empty page that a scenario or a measurement serves by itself'],
@@ -177,7 +176,7 @@ test('a wrong name put in on purpose is found, of each kind; a right one is not'
   // paths: whole, in parts, by a pattern, with something to be put in, bare; a folder; one that is there but elsewhere
   assert.deepEqual(P('README.md', '"Bash(node --check sim/*)", "Bash(node --check net/*)"'), ['sim/']); for (const s of ['server/index.js', 'sim/', 'sim/rules.js', 'client/old-page.js', 'client/auth.js', 'game.era', 'game/game.era', 'client/old-*.js', 'blockchain/tab/', 'scripts/<name>.py.mjs', 'test/storage.test.js']) for (const said of [`See \`${s}\`.`, `(${s}, and more)`]) assert.deepEqual(P('README.md', said), [s], said);
   assert.deepEqual(P('README.md', '`client/{main,host}.js`, `client/{net.js,old.css}`'), ['client/host.js', 'client/old.css']); assert.deepEqual(wrongPaths('README.md', 'one\ntwo client/x.js\n', t), [{ line: 2, name: 'client/x.js' }]);
-  for (const s of ['client/main.js', 'main.js', 'game/rules.js', 'land.era', 'blockchain/game/*.era', 'client/{main,net}.js', 'scripts/NAME.mjs', 'net/', 'cloud/world.json', 'data/world/x.json', 'Node.js', 'https://example.org/a/b.js']) assert.deepEqual(P('README.md', `See \`${s}\`.`), [], s);
+  for (const s of ['client/main.js', 'main.js', 'game/rules.js', 'land.era', 'blockchain/game/*.era', 'client/{main,net}.js', 'scripts/NAME.mjs', 'net/', 'world/world.json', 'data/world/x.json', 'Node.js', 'https://example.org/a/b.js']) assert.deepEqual(P('README.md', `See \`${s}\`.`), [], s);
   // in code: comments, quoted names and whole paths; no fields and no names of the moment
   for (const s of ["// as game.era does", "const f = 'sim/rules.js';", "read('host-worker.js');", ' * client/old.js: the page', 'x = `${ROOT}/server/index.js`; // server/index.js', "serve('/server/index.js')"]) assert.equal(P('net/auth.js', s).length, 1, s);
   for (const s of ['const v = rec.era;', "write(dir + '/x.json');", "open('go.json')", '// net/auth.js and main.js', 'x = a/b/c;']) assert.deepEqual(P('net/auth.js', s), [], s);

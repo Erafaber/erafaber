@@ -300,7 +300,7 @@ npm run build:site -- --world FILE --test # the site of a World for tests: never
 npm run cloud:dev                         # the project's Worker on this machine, with a World for tests: http://127.0.0.1:8787/
 ```
 
-A site is built for one World, the one that `cloud/world.json` names. Until the maintainer founds it that file is not there, and
+A site is built for one World, the one that `cloud/world.json` names. Without that file
 `build:site` stops and says so. `dist/` (not committed, no bundler) holds what the page reaches and nothing else, with a `_headers` file whose
 Content-Security-Policy lets the page speak to its own address and to the helper on your computer alone.
 

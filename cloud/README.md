@@ -14,7 +14,7 @@ and reasons: `NOTES.md`, "Cloud relay" and "The site on the chain"; `blockchain/
 | File | What it is |
 |---|---|
 | `wrangler.jsonc`, `worker.js` | what is published |
-| `world.json` | which World (`blockchain/tab/pin.js`). **Not there until the maintainer founds it** |
+| `world.json` | which World (`blockchain/tab/pin.js`): founded on 2026-12-31, once |
 | `relay.js` | what the relay stands on: connections, bounds, players' messages |
 | `relay-config.js` | the relay's limits, the client's address to a source, the headers of the Worker's own answers |
 | `dev.mjs` | `npm run cloud:dev`: the Worker on this machine |
