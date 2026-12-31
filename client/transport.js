@@ -1,4 +1,4 @@
-// Transports: what client/net.js talks to (docs/plan/stage2.md "Transports").
+// Transports: what client/net.js talks to.
 //
 //   transport = { hostId, open(): Promise<void>, send(msg) → bool, close(), onMessage(msg), onClose(code, reason) }
 //
@@ -10,25 +10,22 @@
 // - onMessage receives parsed message objects.
 //
 // LocalTransport: a host in a Web Worker of this tab, through the WorkerHost that owns the worker: a TabHost
-// (client/tab-host.js: the World). The old game's hosts are in client/old-transport.js.
+// (client/tab-host.js: the World).
 
 /**
- * The in-tab host: one module Web Worker that runs a World and saves it in IndexedDB; what each kind of
- * host has in common. One per page. Several LocalTransports (connections) may share it.
+ * The in-tab host: one module Web Worker that runs a World and saves it in IndexedDB. One per page.
+ * Several LocalTransports (connections) may share it.
  *
  * status (onStatus(status, detail)): 'starting' → 'busy' (the world is open in another tab of
- * this browser; the worker waits for it to close) → 'ready' ({tick, created}); 'error'
- * (message; fatal). onSaveError(message): a save failed; the world keeps running and the next
- * save retries.
+ * this browser; the worker waits for it to close) → 'ready' ({created}); 'error'
+ * (message; fatal).
  */
 export class WorkerHost {
-  /** worldId, hostId: what our joins sign; the worker answers only to it. */
-  constructor(worldId, hostId) {
-    this.worldId = worldId;
+  /** hostId: what our joins sign; the worker answers only to it. */
+  constructor(hostId) {
     this.hostId = hostId;
     this.status = 'idle';
     this.onStatus = null;
-    this.onSaveError = null;
     this.worker = null;
     this.conns = new Map();     // connection number -> LocalTransport
     this.requests = new Map();  // request id -> resolve
@@ -57,7 +54,7 @@ export class WorkerHost {
     w.postMessage(this._startMessage());
     return this.ready;
   }
-  // _spawn() → its Worker (each kind writes the URL out literally: the site build finds worker entries that way), _startMessage()
+  // of TabHost: _spawn() → its Worker (the URL is written out literally: the site build finds worker entries that way), _startMessage()
 
   _set(status, detail) {
     this.status = status;
@@ -91,10 +88,9 @@ export class WorkerHost {
         break;
       }
       case 'busy': this._set('busy'); break;
-      case 'ready': this._set('ready', { tick: m.tick, created: m.created }); this._ready(); break;
+      case 'ready': this._set('ready', { created: m.created }); this._ready(); break;
       case 'world': this.info = m.info; try { this.onWorld?.(m); } catch (err) { console.error('world handler failed', err); } break;
       case 'error': this._fatal(m.message || 'The world could not start.'); break;
-      case 'saveError': try { this.onSaveError?.(m.message); } catch (err) { console.error(err); } break;
       case 'reply': { const r = this.requests.get(m.id); this.requests.delete(m.id); r?.(m.value); break; }
     }
   }
@@ -110,33 +106,31 @@ export class WorkerHost {
     });
   }
 
-  /** Saves now and resolves once the save is in IndexedDB (true) or failed (false). */
-  save() { return this.status === 'ready' ? this._request('save') : Promise.resolve(false); }
-  /** Timing and save figures of the worker (for tests and diagnostics). */
+  /** The worker's figures (for tests and diagnostics). */
   stats() { return this._request('stats'); }
   /** Test hook: blocks the worker for `ms` (as a frozen or throttled tab would); resolves after. */
   stall(ms) { return this._request('stall', { ms }); }
 
-  /** Opens a connection for a LocalTransport (watch: a watcher of the World, no land); → its number. */
-  _connect(t, watch = false) {
+  /** Opens a connection for a LocalTransport; → its number. */
+  _connect(t) {
     const c = ++this._n;
     this.conns.set(c, t);
-    this._post(watch ? { k: 'open', c, watch: true } : { k: 'open', c });
+    this._post({ k: 'open', c });
     return c;
   }
 }
 
-/** What the page's joins sign for the World this browser keeps alone (client/tab-host.js). */
+/** What the page's joins sign for the World in this tab (client/tab-host.js). */
 export const TAB_HOST_ID = 'local:tab';
 
 /**
- * The World this browser keeps alone (site mode 'chain'; client/tab-host.js), in a module Web Worker; one per page.
+ * The World in this tab (client/tab-host.js), in a module Web Worker; one per page.
  * onWorld({info}): how far it is made and what the player must know; `info` keeps the latest. There is nothing to save
  * when the page goes: every block is saved before the page hears of it.
  */
 export class TabHost extends WorkerHost {
   constructor() {
-    super('tab', TAB_HOST_ID);
+    super(TAB_HOST_ID);
     this.up = new Promise((resolve) => { this._up = resolve; setTimeout(resolve, 1000); });   // its worker runs (or takes long: nobody waits more)
     this.info = null;
     this.onWorld = null;
@@ -148,15 +142,12 @@ export class TabHost extends WorkerHost {
   _spawn() { return new Worker(new URL('./tab-host.js', import.meta.url), { type: 'module', name: 'erafaber-tab' }); }
   _startMessage() { return { k: 'start', hostId: this.hostId }; }
   _onWorker(m) { if (m?.k === 'up') this._up(); else super._onWorker(m); }
-  save() { return Promise.resolve(true); }
-  leave() { return Promise.resolve(true); }
 }
 
 /** A connection to the WorkerHost of this tab. */
 export class LocalTransport {
-  constructor(local, { watch = false } = {}) {
+  constructor(local) {
     this.local = local;
-    this.watch = watch;
     this.hostId = local.hostId;
     this.c = null;
     this.onMessage = null;
@@ -171,7 +162,7 @@ export class LocalTransport {
       throw err;
     }
     if (this._closed) throw new Error('closed');
-    this.c = this.local._connect(this, this.watch);
+    this.c = this.local._connect(this);
   }
 
   _ended(code, reason) {

@@ -1,20 +1,18 @@
 // An in-memory network on virtual time (test/lib/sim-clock.js) that stands in for relays and
-// sockets under the World's node (NOTES.md "Simulated time for the World node's tests").
+// sockets under the relay link (client/relay-link.js).
 //
 //   const net = new SimNet(clock, { seed, latencyMs })
 //   const own = net.relay('wss://own-1.sim', { limits, latencyMs, refuse })   // RelayCore behind in-memory sockets
 //   own.down() / own.up()                         // every socket closes and new ones fail / it serves again
-//   own.refuse = 'blocked: ...'                   // answers every EVENT with OK false (scripts/dev-relay.mjs refuse)
-//   own.delayMs = 400                             // holds every frame to a client that long more (dev-relay delayMs)
+//   own.refuse = 'blocked: ...'                   // answers every EVENT with OK false
+//   own.delayMs = 400                             // holds every frame to a client that long more
 //   own.dropClients()                             // closes every socket (they reconnect)
 //   net.cut(owner) / net.restore(owner)           // a player's connection goes away / comes back
-//   const ep = net.endpoint('A', { source })      // the `net` option of one WorldNode:
-//                                                 // {RelayLink, relayProvider, linkLimits, timing}
+//   const ep = net.endpoint('A', { source })      // one end: {RelayLink, relayProvider, linkLimits, timing}
 //   new ep.RelayLink({ provider: ep.relayProvider({ own: [...] }), genesis, land, transport, ... })
-//                                                 // a link outside a node (a stranger in a test)
 //
 // What is real here (the project's own code, unchanged):
-//  - the relay: RelayCore (sim/relay-proto.js) per relay URL: REQ/EOSE/CLOSE, filters (authors for
+//  - the relay: RelayCore (net/relay-proto.js) per relay URL: REQ/EOSE/CLOSE, filters (authors for
 //    closed rooms, anyone in open rooms), size, rate and open-room budgets (RELAY_LIMITS, charged per
 //    source: each endpoint is its own address unless a test gives several one), duplicate ids, the
 //    event id check (SHA-256);
@@ -23,10 +21,10 @@
 //    back-off, tick, the own/reserve policy) are the global timers, virtual while the clock is open;
 //  - the link: SimLink IS client/relay-link.js RelayLink (a subclass): rooms and room keys, sealing
 //    (AES-GCM), the land signature of every piece (Ed25519), splitting and reassembly, the proof of
-//    work (at linkLimits.workBits, SIM_WORK_BITS by default as in the former test/world-node.test.js), the replay
+//    work (at linkLimits.workBits, SIM_WORK_BITS by default), the replay
 //    windows, the per-sender, per-relay and stranger budgets, pacing, `accept`, `stranger`, shared
 //    sequence counters, stats().
-// What is NOT exercised (the real-relay tests and the `world` verification scenario keep it):
+// What is NOT exercised (test/real/relay.test.js and the scenarios with a relay keep it):
 //  - the transport (Schnorr, secp256k1) signature of events: it costs about 3 ms per event in pure
 //    JavaScript, more than everything else a test does. SimLink._send is RelayLink._send with the one
 //    line that signs replaced (an event with its real id and a zero signature; the test 'SimLink._send
@@ -38,14 +36,14 @@
 //  - WebSockets, TCP, the ws server, real latency jitter and loss: a frame takes its relay's
 //    latencyMs (+ delayMs), in order, and is never lost while both ends are up.
 import { RelayLink, relayProvider, RELAY_TIMING, LINK_LIMITS } from '../../client/relay-link.js';
-import { RelayCore, RELAY_PROTO, eventIdBytes, toHex, sha256Hex } from '../../sim/relay-proto.js';
-import { relayMessageBytes } from '../../sim/auth.js';
-import { workWindow, stampTag, solveWork } from '../../sim/relay-work.js';
+import { RelayCore, RELAY_PROTO, eventIdBytes, toHex, sha256Hex } from '../../net/relay-proto.js';
+import { relayMessageBytes } from '../../net/auth.js';
+import { workWindow, stampTag, solveWork } from '../../net/relay-work.js';
 import { seal } from '../../client/relay-crypto.js';
 import { rng } from './sim-clock.js';
 
 const enc = new TextEncoder();
-/** The proof of work's difficulty in simulated links unless a test sets linkLimits (as the former test/world-node.test.js). */
+/** The proof of work's difficulty in simulated links unless a test sets linkLimits. */
 export const SIM_WORK_BITS = 8;
 const ZERO_SIG = '0'.repeat(128);
 
@@ -105,7 +103,7 @@ class SimSocket {
     this.net.clock.timers.setTimeout(() => {
       if (!this.open || !relay.isUp) return;
       if (relay.refuse) {
-        // scripts/dev-relay.mjs { refuse }: every EVENT answered with OK false
+        // a relay that is reached and takes nothing
         let m = null;
         try { m = JSON.parse(text); } catch { /* the core answers */ }
         if (Array.isArray(m) && m[0] === 'EVENT') { this._toClient(JSON.stringify(['OK', m[1]?.id ?? '', false, relay.refuse])); return; }
@@ -145,7 +143,7 @@ function linkClass(net, owner) {
       const random = rng(`${net.seed}:${owner}:work:${net.links++}`);
       super({
         now: clock.now,
-        // the real search (sim/relay-work.js) in one go: no pauses between slices, no wall clock
+        // the real search (net/relay-work.js) in one go: no pauses between slices, no wall clock
         solveWork: (p) => solveWork({ ...p, sliceMs: Infinity, pause: null, now: () => 0, random }),
         ...opts,
       });
@@ -209,7 +207,7 @@ function linkClass(net, owner) {
 
 /**
  * Whether SimLink._send is RelayLink._send with only the signing line changed: null when it is, else
- * the first line where they differ (test/world-sim.test.js asserts null).
+ * the first line where they differ (test/sim-lib.test.js asserts null).
  */
 export function sendDrift() {
   const norm = (f) => f.toString().split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('//'));
@@ -233,7 +231,7 @@ export class SimNet {
     this.links = 0;
   }
 
-  /** A relay at `url` (wss://name.sim). limits: RelayCore limits over RELAY_LIMITS (the dev relay's defaults). */
+  /** A relay at `url` (wss://name.sim). limits: RelayCore limits over RELAY_LIMITS (RelayCore's defaults). */
   relay(url, opts = {}) {
     if (this.relays.has(url)) throw new Error(`relay ${url} exists`);
     const r = new SimRelay(this, url, opts);
@@ -251,10 +249,10 @@ export class SimNet {
   restore(owner) { this.cutOff.delete(owner); this.clock.note(`restore ${owner}`); }
 
   /**
-   * The `net` option of a WorldNode for `owner` (a name: its sockets, its source address and its random
+   * One end of the network for `owner` (a name: its sockets, its source address and its random
    * choices are its own). source: the address the relays see (default: one per owner). linkLimits and
-   * timing as the node's net option (client/relay-link.js LINK_LIMITS, RELAY_TIMING; defaults: the
-   * product's timing and SIM_WORK_BITS).
+   * timing: client/relay-link.js LINK_LIMITS, RELAY_TIMING (defaults: the product's timing and
+   * SIM_WORK_BITS).
    */
   endpoint(owner, { source = `addr:${owner}`, linkLimits = {}, timing = undefined } = {}) {
     if (typeof owner !== 'string' || !owner) throw new Error('SimNet: an owner name');

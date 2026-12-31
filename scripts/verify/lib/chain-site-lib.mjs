@@ -49,8 +49,8 @@ export async function served(h) {
 const raw = (url, at) => new Promise((done, fail) => { const { hostname, port } = new URL(url); http.get({ hostname, path: at, port }, (a) => { a.resume(); a.on('end', () => done(a.statusCode)); }).on('error', fail); });
 /** Paths of `list` that are answered with anything but "not there": 404, or, of a way out of the folder, a refusal. */
 export async function given(h, list) { const out = []; for (const at of list) { const code = await raw(h.url, at); if (code !== 404 && !(at.includes('..') && code >= 400 && code < 500)) out.push(`${at}: ${code}`); } return out; }
-/** What a host has beside the site, or the old game answered. */
-export const NOT_THERE = [...OWN.map((f) => '/' + f), '/founder.key', '/world.json', '/shelf/', '/state/', '/../founder.key', '/../world.json', '/%2e%2e/founder.key', '/api/health', '/mcp', '/server/index.js', '/world/test/tape.js'];
+/** What a host has beside the site, or the old game's server answered. */
+export const NOT_THERE = [...OWN.map((f) => '/' + f), '/founder.key', '/world.json', '/shelf/', '/state/', '/../founder.key', '/../world.json', '/%2e%2e/founder.key', '/api/health', '/mcp', '/package.json', '/cloud/worker.js', '/helper/index.js', '/world/test/tape.js'];
 /** What the page may reach by its policy: {name: [sources]}. */
 export const policyOf = async (h) => Object.fromEntries(((await fetch(h.url)).headers.get('content-security-policy') ?? '').split(';').map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v]));
 
@@ -73,6 +73,23 @@ export async function builds(r, { dev, tmp }) {
 
 // ---------------------------------------------------------------- a browser that was in the old World
 
+/** Such a browser, recorded (it says itself how): `served`: files that the old site had and the new one has not; `databases`, `localStorage`. */
+export const OLD = JSON.parse(fs.readFileSync(new URL('./old-world-browser.json', import.meta.url), 'utf8'));
+/** In the page: puts all of it into this browser, at the page's address. A key that could not be taken out has another in its place. */
+export const putOld = (page) => page.evaluate(async ({ databases, localStorage: flags }) => {
+  const bytes = (hex) => Uint8Array.from(hex.match(/../g), (x) => parseInt(x, 16));
+  const alive = async (v) => {
+    if (Array.isArray(v)) return Promise.all(v.map(alive)); if (v === null || typeof v !== 'object') return v;
+    if (v.$key) { const { algorithm, extractable, type, usages } = v.$key; if (v.pkcs8) return crypto.subtle.importKey('pkcs8', bytes(v.pkcs8), algorithm, extractable, usages); if (v.raw) return crypto.subtle.importKey('raw', bytes(v.raw), algorithm, extractable, usages); return (await crypto.subtle.generateKey(algorithm, extractable, ['sign', 'verify']))[type + 'Key']; }
+    const out = {}; for (const [k, x] of Object.entries(v)) out[k] = await alive(x); return out;
+  };
+  for (const [name, { stores, version }] of Object.entries(databases)) {
+    const all = {}; for (const [s, { records }] of Object.entries(stores)) all[s] = await Promise.all(records.map(async ([k, v]) => [k, await alive(v)]));   // (first: a transaction does not wait for a key)
+    const db = await new Promise((done, fail) => { const q = indexedDB.open(name, version); q.onupgradeneeded = () => { for (const [s, { autoIncrement, keyPath }] of Object.entries(stores)) q.result.createObjectStore(s, { autoIncrement, keyPath }); }; q.onsuccess = () => done(q.result); q.onerror = () => fail(q.error); });
+    await new Promise((done, fail) => { const t = db.transaction(Object.keys(all), 'readwrite'); t.oncomplete = done; t.onabort = () => fail(t.error); for (const [s, list] of Object.entries(all)) for (const [k, v] of list) stores[s].keyPath === null ? t.objectStore(s).put(v, k) : t.objectStore(s).put(v); }); db.close();
+  }
+  for (const [k, v] of Object.entries(flags)) localStorage.setItem(k, v);
+}, OLD);
 /** In the page: what this browser keeps: {databases: {name: {store: records}}, flags: localStorage}. Makes nothing. */
 export const kept = (page) => page.evaluate(async () => {
   const databases = {}; for (const { name } of await indexedDB.databases()) databases[name] = await new Promise((done, fail) => { const q = indexedDB.open(name); q.onerror = () => fail(q.error); q.onsuccess = async () => { const db = q.result, out = {}; for (const s of db.objectStoreNames) out[s] = await new Promise((ok) => { const c = db.transaction(s).objectStore(s).count(); c.onsuccess = () => ok(c.result); c.onerror = () => ok(-1); }); db.close(); done(out); }; });

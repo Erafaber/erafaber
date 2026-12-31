@@ -1,5 +1,7 @@
 # The fuel limit: what it is for, how its numbers are set, how to use it best
 
+> The scripts of this study are not here any more: they ran the first game program, `game/game.era`, which is gone. They ran at commit `ba0c109`, where they can be read and run (`git show ba0c109:blockchain/study/fuel/2-prices.mjs`). Its results are kept as they were measured, and so is what it says of files that are gone.
+
 A study, 2026-12-17, in its final form: written, then checked by an independent agent
 (`CHECK.md`), then corrected. Where the check measured something else, the check's figure stands
 here. Section 10 lists every claim it refuted or limited. It changes nothing outside this folder.

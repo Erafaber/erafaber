@@ -42,9 +42,9 @@ const BOX = path.join(ROOT, 'blockchain');
 const LIB = path.join(HERE, '..', 'lib');
 const SERVED = ['chain-grounds-probe.mjs', 'chain-grounds-worker.mjs'];
 const WORKER_MS = 75000;     // a worker's share of the parts, at most
-const KEPT = /^blockchain\/(test\/(vectors\/.+|game\/.+|[a-z0-9-]+-head\.json)|game\/(game|move)\.era)$/;
+const KEPT = /^blockchain\/test\/(vectors\/.+|[a-z0-9-]+-head\.json)$/;
 const MOVED = ['blockchain/test/lands-head.json', 'blockchain/test/lands-war-head.json'];   // recorded again by the delivery: the lands' text is in them
-const MIN_KEPT = 36;          // the files of BEFORE that KEPT names, but those of MOVED
+const MIN_KEPT = 25;          // the files of BEFORE that KEPT names, but those of MOVED
 const ENDS = 24 * 7 + 1;      // units, nodes, stock, stations, parts, heaps and grid of each land, and the World's grids
 const SHARES = [['wide'], ['beside'], ['last', 'truce', 'goods'], ['turns'], ['besieged'], ['vein', 'bushes'], ['rivals', 'pairs'], ['grove', 'alone']]; // the parts each worker runs
 
@@ -125,7 +125,7 @@ async function inChromium(inputs) {
 /** The files of BEFORE that KEPT names, but those of MOVED, and those that are not byte for byte the same now: {kept, changed}. */
 function recordedBefore() {
   const git = (...a) => execFileSync('git', a, { cwd: ROOT, maxBuffer: 1 << 28 });
-  const list = git('ls-tree', '-r', '--name-only', BEFORE, '--', 'blockchain/test', 'blockchain/game').toString().split('\n').filter((f) => KEPT.test(f) && !MOVED.includes(f));
+  const list = git('ls-tree', '-r', '--name-only', BEFORE, '--', 'blockchain/test').toString().split('\n').filter((f) => KEPT.test(f) && !MOVED.includes(f));
   const changed = list.filter((f) => { const p = path.join(ROOT, f); return !fs.existsSync(p) || !fs.readFileSync(p).equals(git('show', `${BEFORE}:${f}`)); });
   return { kept: list.length, changed };
 }
@@ -142,7 +142,7 @@ export async function run(ctx) {
   const node = joined(await Promise.all(SHARES.map((parts) => inThread({ parts, inputs }))));
   try {
     const { kept, changed } = recordedBefore();
-    r.atLeast(`row 9's programs and fixtures, vector files and recorded heads (but the lands' two) of ${BEFORE}, the commit before the delivery`, kept, MIN_KEPT);
+    r.atLeast(`vector files and recorded heads (but the lands' two) of ${BEFORE}, the commit before the delivery`, kept, MIN_KEPT);
     r.equal('those that are no longer byte for byte the same', changed, []);
   } catch (e) { r.ok(`git gives what ${BEFORE} recorded`, false, firstLines(e?.message || e)); }
 

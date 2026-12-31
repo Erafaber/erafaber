@@ -1,264 +1,56 @@
 # Implementation notes
 
-One line per decision the spec leaves open. Newest areas last.
+One entry per decision the spec and the contracts leave open. Newest areas last. The entries of the old game (its simulation, its server, its chain and its World) can be read at commit 58e840e: `git show 58e840e:NOTES.md`.
 
-- market: a blueprint offer stores a snapshot, so the seller may delete the original; limits 50 blueprints per player, MAX_BLUEPRINTS_PER_OFFER (3) per offer; a gift (empty want) requires `to`; empty give with non-empty want is allowed (request); host.newId must not collide with ids after load().
-- mcp: tool inputs are snake_case (unit_ids, dry_run, node_id, station_id, blueprint_id, offer_id, plot_id); the mapping to world.js camelCase is done in mcp.js. remove_parts passes `box` to world.removeParts as {x1,z1,x2,z2,y1?,y2?} in local coordinates (min/max corners, parts whose bounding-box centre is inside); order_units sends world orders {type:'gather',nodeId}, {type:'raid',plotId}, {type:'attack',target:{kind,id,plotId?}}. Market tools call world.market directly (create/accept/cancel/list); get_land derives units/nodes from world.dynamicState()/staticState() filtered by plotId and converts them to local coordinates.
-- index.js: WS market ops are {t:'market', op:'offer', give, want, to?} and {op:'accept'|'cancel', offerId}; /api/health landsFree counts plots with ownerId==null && !public (public flag assumed); the idle-land reclaim runs inside `World._step` once per game minute (see Determinism: reclaim).
-- nav.js: `findPath` points exclude `from`, always hold >=1 point and end at `to` exactly when reached; a blocked `to` (e.g. a tree) leads to the nearest free point with `reached:false`. Shape rotation follows three.js yaw (local +x -> world (cos,-sin)); `gateOf` is compared as a string; a cell is covered when its centre is inside the shape grown by `inflate`.
-- world: rotation is three.js yaw like nav.js (local +x -> world (cos,-sin)); a part's footprint is its rotated bounding box for every shape (cylinder/sphere included) in all checks (bounds, support overlap, collisions). Support needs a positive-area footprint overlap and |y - top| <= SUPPORT_GAP; the top of every shape (wedge too) is y+sy.
-- world: "not overlap the stockpile spot at ground level" applies to solid parts (span overlapping (SOLID_MIN_Y, SOLID_MAX_Y)); floors and roofs may cover it. Solid parts may not overlap units (any land) standing on the plot, nodes (radius max(r, 0.3)) or stations (any, traps included). Stations may not overlap the stockpile circle, solid parts, other stations, nodes, or (if solid) units.
-- world: doorways and gates must be >= ~1.5 wide: units are inflated by 0.3 on a 0.5 grid, so a 1-wide gap/gate between solid walls is covered by the walls' inflation and nobody passes (MCP instructions should say "gates/doorways at least 1.5 wide").
-- world: placeParts dryRun → {placed:0, cost, missing, ids:[], dryRun:true, count}; validation errors still throw in a dry run; a real call with missing materials throws "Not enough materials: missing ...". removeParts → {removed, collapsed, refund, collapsedIds}; box selects parts whose centre (x, y+sy/2, z) is inside. Refunds (parts, stations, dismiss) stop at the storage cap: removeParts/removeStation report the rest as `lostNoStorage`; a dismissed unit's goods that do not fit drop as loot.
-- world: plots carry an extra `public` boolean (true only for the crater, CRATER_PLOT). landState().housing is a number = BASE_HOUSING + beds (settler capacity). stats: raided = items stolen from this land, stolen = items this land stole.
-- world: planted trees start as saplings (amount 0) and become full after regrowS. A depleted node's gather order switches only to nodes of the same type within 14 on the same plot (or among wild nodes for a wild node, plotId null). saveBlueprint stores y relative to the lowest part (min y -> 0) and returns {id,name,author,partCount,cost}; placeBlueprint x,z is the local min corner after rotation.
-- world: ranged units need a clear line (no solid part) to shoot a unit; against a part/station they may fire when the first part in the way belongs to the target land (the shot damages that part). Shots hit only units of the target's land, stop at any solid part and damage it only if it belongs to the target's land. Melee needs no line of sight.
-- world: equipUnit needs the settler on its own land; dismissUnit returns carry+weapon to stock on its land, else drops them as loot. A move/guard order for a dog outside its land, and move/gather/raid/home for a ballista, are skipped (orderUnits → {ordered, skipped:[{id,reason}]}; throws if none could take it). Raids grab once then go home and idle. Truce: units of the land that are not idle on it get a 'home' order; they never start fights while in truce but still retaliate.
-- world: presence uses game time (world.time, persisted). join() marks the player online. Events: 'destroyed' and 'kill' also carry byPlotId; 'land', 'nodes', 'hp' and 'plot' are collected and emitted at the end of the next tick (at most one 'plot' per plot per tick; no timers). A non-v2 save is moved aside with `storage.backup('.v1.bak')`, an unreadable one with `.corrupt`.
-- client: the welcome carries no CONFIG, so the client derives GRID from plots.length and WILD from worldSize and assumes PLOT_SIZE 24 (SPEC "Map"); the crater is `plot.public` or the centre index. Part/station `rot` is drawn with the world/nav convention (three.js yaw, rotation.y = rot in radians).
-- client: WS commands sent: station x/z are local land coordinates; equip sends one {t:'equip'} per unit (weapon null = unequip); a group move/guard is sent as one order per unit spread around the clicked point; market offer sends only non-empty `give.items`/`give.blueprints`/`want.items`. Gather/raid go only to settlers, move/home skip ballistas. Chat is shown from {t:'event', kind:'chat', name, text}.
-- client: unit states translated for the UI: idle, walking, harvesting, hauling, full, fighting, guarding, raiding, blocked (unknown words are shown as-is). `land.housing` is read as the settler capacity (number).
-- world/market: storage in use = stock + escrow of the player's open offers (Market.escrowTotal/usedBy); deliveries, crafting and acceptOffer check it, so cancelling an offer never overflows the cap. landState() adds `used` and `escrow`. A raid that empties the stock also takes escrowed goods (most valuable first, oldest offers first) and cancels every offer it touched (the rest goes back to stock).
-- world: reclaimIdlePlots(ms) drops players with no socket whose last presence (`lastSeen`, persisted, or the last MCP touch) is older than ms of game time and whose land has no parts and no stations (built lands: see pass 3 reclaim): player, token, units, the land's nodes, its offers (escrow lost), offers addressed to it (refunded to their sellers) and its blueprints; the plot is reset and 'plot'/'nodes' are emitted.
-- world: a planted tree does not block movement while it is a sapling or a felled stump (amount 0); plantTree keeps PLANT_SPACING (= 2*(0.45+0.3)+1.5 = 3) from every solid node (trees, rocks, veins, saplings included), so trees can never close a ring. Natural nodes keep blocking as before.
-- world: units never make a dry run fail; on a real placement (parts or a solid station) the land's own mobile units in the way are moved to nav.nearestFree, foreign units (and ballistas) still block. plantTree ignores units.
-- world: support depends on the shape below: box/cylinder hold anything over their footprint, a wedge only over a 0.3-deep strip at its high (-z) edge, a cone/pyramid/sphere only a part whose centre is within 0.25 of its tip. The same rule decides collapses.
-- world: notice cooldowns store an expiry time and are pruned every 5 s of game time. index.js: the per-IP join limiter deletes IPs with no live players and no joins in the last minute (on check and every minute).
-- index.js: errors for the browser and for MCP are both English. {t:'state'} is a delta (state-delta.js): `units` = new/changed units in full, `moves` = [id,x,z,angle,hp,state] for units that only moved, `gone` = removed ids, shots/loot complete; `full:true` (sent after welcome and every 10 s) replaces the set.
-- mcp: get_world adds, for every other owned land, `stockpile_world` and `defences` (solid parts within 8 and stations within 10 of its stockpile: ids, world positions, hp; nearest 40) and `foreign_units_near_you` (foreign units on or within 12 of your land). market_offer `give` is optional.
-- server/client: land banner colours are saturated (no near-white); the land sign sits 0.9 into the wild strip and its board is drawn over the strip's trees.
-- rules (pass 2, current): part HP = partMaxHp(part); the HP area floor grows with thickness: floor = ceil(largest face * sqrt(thickness * HP_MIN_THICKNESS) * fill * UNITS_PER_M3), thickness = smallest dimension (volume / largest face). A 0.1 wall has ~45% of the HP of a 0.5 wall; parts >= 1 thick keep cost * STRENGTH.
-- pass 2 units: a shot fired at a unit homes in on it every sub-step (still stopped by solid parts); its range gets the extra flight a fleeing target needs. Raid notices name materials in lowercase.
-- pass 2 market: MAX_BLUEPRINTS_PER_OFFER 3; MAX_STORED_PARTS 3000 blueprint parts per player, counting own blueprints and the snapshots in its open offers (checked on save, offer and accept). index.js only runs own COMMANDS keys (Object.hasOwn).
-- pass 3 world: moving the stockpile (set_land_info) is refused while a foreign unit is on the land or within STOCKPILE_MOVE.FOREIGN_NEAR (12) of it (foreign settlers only, not those standing on their own land), for AFTER_ATTACK_S (60) game seconds after the land was raided or hit (part, station, or own unit on it), and within COOLDOWN_S (120) of the previous move; moving it to the same spot is not a move. player.attackedAt/stockpileMovedAt are game time and persisted.
-- pass 3 reclaim: reclaimIdlePlots(ms, {builtMs}) frees empty lands after `ms` and built lands after builtMs (RECLAIM.BUILT_MS = 7 days; index.js: IDLE_BUILT_PLOT_DAYS) offline. Since stage 1 both are game time (the simulation has no wall clock): away = time - max(lastSeen, lastTouch). Game time runs at real speed while the server runs and stops while it is down, so a built land is freed after 7 days of the world running without its owner. When no land is free, join() frees the land of the offline player away longest if that is >= RECLAIM.FULL_MIN_MS (24 h). A player counts as present while online or within 5 min (game time) of an MCP call. The old `lastSeenAt` (epoch ms) is ignored when an older save is loaded.
-- pass 3 rules: WEAPONS[].vsParts (bow/crossbow 0.5, hands 1; ballista attack 1) multiplies damage to parts; gates have PART.GATE_HP_MULT (3) times the HP; the ballista does 30 damage (two bolts kill a settler).
-- pass 3 protocol: a hit that does not destroy a part/station no longer sends the whole plot: world emits 'hp' ([[plotId, id, hp], ...], batched per tick) and index.js broadcasts {t:'hp', hp}; the client updates the part colour/station in place. A destroyed part/station still sends {t:'plot'}. Joins are limited per token (JOINS_PER_MINUTE_TOKEN, 5) and per IP (JOINS_PER_MINUTE_IP, 20); a refused join closes with 1013 and the client retries with backoff (retry resets only on welcome).
-- pass 3 colours: LAND_COLORS are 24 hues 15 degrees apart, listed in land order (plot ids without the crater; landColor(plotId)); touching lands (diagonals too) are >= 60 degrees apart. Saved lands keep their colour.
-- pass 3 client: the Market form accepts at most 3 blueprints per offer (same as MARKET.MAX_BLUEPRINTS_PER_OFFER); the server message is shown as is.
-- needs (sim): code in sim/needs.js (mixed into World). Ballistas have `needs: {}`. Self-care is an overlay (`u._care`) that runs instead of the order and never touches `u.order`/raid phase, so the same order resumes; a new order given during care is what resumes. Auto-defence/retaliation still runs before care unless the need being looked after is at 0; "fighting" for the seekAt rule = an `attack` order. Priority when several are low: thirst, hunger, energy.
-- needs: no HOME_REGEN/campfire healing while hunger or thirst is 0 (otherwise regen 1 hp/s would cancel starvation 0.5 hp/s at home and nobody could starve). In truce nothing decays, no care starts and care in progress is dropped (a collapsed unit wakes).
-- needs: hunger with no food in stock: the unit does not walk to the pile (retries after 15 s); a "no food in stock" notice at most every 60 s. Eating starts at the pile, delivers what the unit carries, then takes 1 food every eatS (the first after eatS). Collapse recovers at groundRecoverPerS during zeroSleepS.
-- needs: water = own ponds and wells plus wild and crater ponds (plotId null or CRATER_PLOT), nearest by straight line; dogs use only their land's water. Pond reach is from its centre, well/bed reach from the footprint edge (bed 1.2); ground sleep is within RAID.REACH+1 of the stockpile; a bed is claimed by the unit heading to it. A care trip is given up after 120 s, or 10 s blocked, and that need waits 20 s.
-- needs: penalties apply to walking speed, harvest rate and attack cooldown. View: needs are integers rounded up (0 = really empty); saves keep the exact values. Delta: `moves` entries are [id, x, z, angle, hp, state, needs?], where `needs` holds only the needs that changed since they were last sent; a change of needs alone makes an entry only at a step of 5 or more (NEEDS_STEP) or when a need reaches 0, otherwise it waits for the next keyframe or the unit's next move. 'kill' events carry `cause` (null for combat/traps, 'hunger'|'thirst'). Notices: a unit starving or dying of thirst (30 s per unit), a unit collapsing from tiredness, and "your land has no water" (60 s).
-- ponds: walkable, never deplete; for building they occupy radius size/2 (0.8). A pond may be removed only with a well on the land (also when the land has several ponds). Gathering one is refused ("cannot be gathered"). plantBush shares plantTree's rules (PLANT_SPACING, starts bare, full after regrowS); no WebSocket plant command exists (none for trees either).
-- save: version-2 saves now carry `features: ['needs']`; one without it is migrated in load(): units get NEEDS.START, every claimed land with no pond and no well gets one pond (away from the stockpile and its buildings), and the wild strips/crater get WILD's ponds if they have none (so units abroad can drink).
-- mcp: get_land adds `needs` {water_sources, nearest_wild_pond, food_in_stock, fruit_bushes, beds, advice} and a top-level `problems` list; units show `needs`; nodes have `water: true` for ponds. New tool plant_bush (23 tools).
-- tests: clearNodes helpers delete ponds directly (removing one now needs a well); 'crafting needs the station', 'storage cap blocks crafting' clear the nodes and the archer test moves the other settlers away (the start-node layout changed with the new START/WILD counts).
-- client needs: bars/icons/warnings appear only when RULES.NEEDS exists and units carry `needs` (older servers: nothing changes). Need colour: >seekAt green, <=seekAt yellow, <LOW_AT orange, 0 red. "Sleeping on the ground" = units in state 'sleeping' minus beds on the land; "no water" = ponds (NODES[].water) on the land + stations with `water` == 0. A sleeping settler standing within a bed's footprint (+0.2) is drawn lying on that bed. Right-click on a pond = move there (never gather); the placement ghost treats a pond as radius size/2. `moves` tuples may carry a 7th element (the changed needs).
+## The rules of the game (`blockchain/game/rules.js`)
 
-## Determinism (stage 1)
+Decisions behind numbers and rules that a reader of `rules.js` or of the programs would otherwise ask about. The numbers themselves are there.
 
-Every player's browser will re-run the world and compare state hashes, so the simulation must
-give bit-identical results on every machine and engine. Rules for anyone touching the
-simulation modules (`world.js`, `units.js`, `needs.js`, `market.js`, `nav.js`, `world-geom.js`,
-`rules.js`, `config.js`, `dmath.js`, `emitter.js`; `test/determinism.test.js` enforces most of
-them):
+- Rotation: `rot` is a three.js yaw in degrees, local +x maps to world (cos, -sin), in the programs and in the drawing (`client/util.js` `yawFromRot`). The footprint of a part is its rotated bounding box for every shape (cylinder and sphere too) in all checks: bounds, support, collisions.
+- Doorways and gates must be at least 1.5 wide: units are grown by 0.3 (`INNER.inflate`) on a grid of 0.5 (`CONFIG.NAV_CELL`), so a gap or a gate 1 wide between solid walls is covered by the walls' own growth and nobody passes. The AI is told so.
+- "Not over the stockpile" holds for solid parts (their height overlaps `SOLID_MIN_Y`..`SOLID_MAX_Y`): floors and roofs may cover it.
+- Support depends on the shape below. A box and a cylinder hold anything over their footprint, a wedge only over a strip 0.3 deep at its high (-z) edge (`BUILDING.WEDGE_RIDGE`), a cone, a pyramid and a sphere only a part whose centre is within 0.25 of the tip (`POINT_SUPPORT_R`). The top of every shape, the wedge too, is y+sy, and `PART.SUPPORT_GAP` is the distance allowed. The same rule decides what collapses.
+- Health of a part: the floor by area grows with the thickness (`PART.HP_MIN_THICKNESS`; `partMaxHp`), so a wall 0.1 thick has about 45% of the health of one 0.5 thick, and a part 1 thick or more has its cost times its strength. A gate has three times the health and costs three times as much (`GATE_HP_MULT`), so it is never a cheaper wall.
+- Weapons against parts: bow and crossbow do half (`vsParts`), hands and the ballista all. The ballista does 30, so two bolts kill a settler.
+- Planting keeps 2 * (0.45 + 0.3) + 1.5 = 3 between a new tree and every solid node (`BUILDING.PLANT_GIRTH`, `PLANT_WAY`), so trees can never close a ring. A sapling and a stump do not block the way.
+- Moving the stockpile is no way out of a raid (`STOCKPILE_MOVE`): refused while another's unit is on the land or within 12 of it, for 60 s after a blow or a raid, and for 120 s after the last move.
+- Storage in use counts the stock and what the player's open offers hold, so that cancelling an offer never passes the cap. A raid that empties the stock takes the goods in offers too, and cancels each offer it touched.
+- Blueprints: an offer holds a copy, so the seller may delete the original; 3 per offer, 50 per player, 3,000 parts per player counting those in his open offers (`MARKET.MAX_STORED_PARTS`). A gift (nothing wanted) needs `to`; a request (nothing given) is allowed.
+- Needs. Looking after a need runs over the order and never touches it, so the same order goes on after. Low needs are served thirst, hunger, energy (`INNER.careOrder`: thirst kills fastest). Nothing heals at home while hunger or thirst is 0, or nobody could starve there. With no food in stock a unit does not walk to the pile, and looks again after 15 s. A care that has not arrived in 120 s, or whose way is shut for 10 s, is given up and that need waits 20 s. An order of the player interrupts a care, and needs above 0 wait 25 s.
+- Ponds are walkable and never run out; one may be removed only with a well on the land, and is not gathered. A right-click on one is a move.
+- A land away from its player (`AWAY`): counted as gone after 60 s without a word, given up after 30 minutes when nothing is built on it and after 7 days when something is.
+- Names are cleaned by lists of characters written out (`NAMES.BLANK`, `CONTROL`), never by a regular expression's idea of a space, which engines may change.
+- Colours of lands (`LAND_COLORS`): 24 hues 15 degrees apart, listed in the order of the lands so that lands that touch, by a corner too, are at least 60 degrees apart.
+- The tools' names and arguments are snake_case and take LOCAL coordinates of the land, but for orders to units, which take the World's.
 
-- **Fixed tick.** `world.tick(count = 1)` advances whole ticks of `TICK_DT` = 1/`CONFIG.TICK_HZ`
-  s; there is no dt argument (`tick(0.1)` throws). `world.time` is a getter, `tickCount /
-  TICK_HZ`, never accumulated. Countdown timers inside the simulation subtract the constant
-  `TICK_DT` once per tick (IEEE arithmetic is exactly specified, so they are deterministic);
-  timestamps (`lastSeen`, `lastTouch`, `offlineAt`, `attackedAt`, `stockpileMovedAt`, offer
-  `createdAt`) are `world.time`. `server/index.js` runs a real-time accumulator that calls
-  `tick()` for every 1/TICK_HZ s that passed, at most 5 per timer callback (a longer stall slows
-  the world instead of spiralling).
-- **No wall clock, no outside randomness.** No `Date`, `performance`, `Math.random`, `crypto`,
-  `process`, timers or microtasks in simulation modules. Randomness comes from `world.rng`
-  (mulberry32, its state is saved). Player AI secrets come from the injected `newSecret()`
-  (index.js: `crypto.randomUUID`; the default is a deterministic counter for tests) and are not
-  part of the state hash.
-- **Inputs at tick boundaries.** Commands (orders, building, market, `setOnline`, `touch`,
-  `reclaimIdlePlots`, `setReclaimRules`) are method calls between ticks; they act at the current tick's game time.
-  The same inputs between the same ticks give the same world.
-- **Math.** Use `dsin`, `dcos`, `datan2`, `dhypot`, `PI`, `TAU` from `dmath.js`, and
-  `cosSinDeg(deg)` / `rotVec` from `world-geom.js` for rotations (exact for multiples of 90).
-  Never `Math.sin/cos/tan/atan/atan2/hypot/pow/exp/log/cbrt` or `**` (not exactly specified);
-  `+ - * /`, `Math.sqrt/floor/ceil/round/abs/min/max/imul`, `%` and integer bit operations are
-  exact and allowed. `x ** 2` becomes `x * x`; repeated factors are multiplied in a loop.
-- **Order.** Every sort has a total order: after the real keys, a final tie-break by id
-  (`idCmp`, numeric part first) or by item key (`strCmp`, code-unit order; never
-  `localeCompare`). Maps and Sets iterate in insertion order, and save/load re-inserts in the
-  saved order, so a loaded world iterates like the running one. Do not let behaviour depend on
-  the key order of objects that came from a client (bags from offers: sorts break ties by key).
-- **Pathfinding budget is counted.** Per tick at most 16 A* searches and, after the first, only
-  while the searches of that tick expanded fewer than `PATH_EXPAND_BUDGET` (40000) cells in total
-  (`findPath` returns `expanded`). Never a time budget.
-- **Full state.** `world.snapshot()` is the whole simulation state and is what `save()` writes:
-  exact unit fields plus every internal (`units[].sim`: cooldowns, phase, goal, path and index,
-  queued flag, stuck/repath timers, care plan, care cooldowns and hold, retaliation target, trap
-  cooldown, harvest progress), shots in flight, the path queue, Rng state, id counter, regrow
-  timers, wanderer timers, notice cooldowns, presence, the market. `loadState(snapshot)` restores
-  it; a world saved at tick N and loaded continues exactly like the original (test). A new field
-  on the world, a unit, a shot or a player must be added to `snapshot()`/`_unitSave` (and
-  `loadState`/`_loadUnitSim`) or listed as derived in `test/determinism.test.js`; that test
-  fails until it is classified. Derived indices (`nav`, `_solidGrid`, `_partById`,
-  `_stationById`, `byPub`, `bySecret`) are rebuilt on load.
-- **State hash.** `world.stateHash()` = cyrb128 (four 32-bit `Math.imul` lanes, 32 hex chars,
-  synchronous) of `canonicalJson(snapshot({ secrets: false }))`: object keys sorted, numbers in
-  JSON's exact shortest form (non-finite → null), AI secrets left out (public keys are in). Presence (`online`,
-  `offlineAt`, `lastSeen`, `lastTouch`) is included because it drives truce.
-- **Portability.** Simulation modules import only each other (relative `./` imports, all inside sim/) and never
-  `fileStorage` (server/storage.js) or anything from Node. The world talks to the outside through `Emitter` events,
-  the injected `storage` ({read, write, backup}: `fileStorage(path)` in index.js and tests,
-  `memoryStorage()` in tests and browsers) and `newSecret`. `console.error` is the only host
-  service used (it exists everywhere).
-- **Saves.** Features `['needs', 'tick']`. A version-2 save without `tick` loads as before:
-  `tick = round(time * TICK_HZ)`, units get default internals, offers get `createdAt` 0 (their
-  ids keep the oldest-first order), presence starts offline. index.js marks every player saved
-  as online offline right after loading (nobody is connected to a server that just started).
-- world: unit `hp`, part/station `hp` and needs load exactly (a positive value is kept, no
-  rounding or clamp to 1); a sleeper is saved where it lies, with its care plan (`bedFrom`).
-- market: offer `createdAt` is game time in seconds (the host gives `time()`); `seizeEscrow`
-  takes from the oldest offers first, ties by offer id.
-- **Reclaim is a rule, not a host timer.** `_step` runs `reclaimIdlePlots` every
-  `RECLAIM.EVERY_TICKS` (one game minute) with `world.reclaimRules` = `{emptyMs, builtMs}`
-  (defaults `RECLAIM.EMPTY_MS` 30 min, `RECLAIM.BUILT_MS` 7 days; constructor option `reclaim`).
-  The rules are state: saved as `reclaim`, hashed, kept by a loaded save, changed only by the
-  command `setReclaimRules` (index.js applies `IDLE_PLOT_MINUTES`/`IDLE_BUILT_PLOT_DAYS` that way
-  right after loading, like the "everyone offline" step: both are host inputs at that tick).
-- **Canonical names.** Player names are canonical when created (`cleanName`: no control
-  characters, white space collapsed to one space, trimmed, cut to 20, trimmed again; `_uniqueName`
-  cuts the base so `"<base> <n>"` has no double space and at most 20 chars) and loaded verbatim
-  when already canonical. Name matching folds ASCII A-Z only (`asciiLower`); white space is a
-  fixed list (`trimWs`/`collapseWs` in world-geom.js), never `\s`, `trim()` or `toLowerCase()`,
-  whose Unicode tables differ between engine versions (Unicode 16 lowercases U+A7CB to U+0264).
-- **Rotations** are rounded to 0.001 and then wrapped into [0, 360), so a rot that rounds to 360
-  is stored as 0 and reloads unchanged.
+## The page (`client/`)
 
-## Stage 2: GameHost, tools, identity (host)
+- `{t:'state'}` is a delta: `units` holds what is new or changed whole, `moves` holds `[id, x, z, angle, hp, state, needs?]` of units that only moved, `gone` the ids that left; `full: true` replaces the set. SPEC.md has the protocol.
+- A group's move or guard is one order for each unit, spread around the point clicked. Gathering and raiding go to settlers alone, and a ballista gets no move. Equipping sends one message a unit.
+- The market's form takes at most 3 blueprints, as `MARKET.MAX_BLUEPRINTS_PER_OFFER` says; the refusal of the World is shown as it comes.
+- Colour of a need: above `seekAt` green, at it or below yellow, below `LOW_AT` orange, 0 red. A settler asleep within the footprint of a bed (and 0.2) is drawn lying on it.
+- The banners of lands are saturated colours, never near white. A land's sign stands 0.9 into the wild strip, before the first nodes (1.2), and is drawn over its trees.
 
-- **GameHost** (`sim/host.js`) holds what `server/index.js` did between a socket and the World:
-  join, per-connection validation and limits, the WebSocket commands, chat, state deltas
-  (`StateEncoder`, keyframe every 10 s), forwarding of plot/hp/nodes/market/event to joined
-  connections and of `land` and `notice` events to their player only, one connection per player
-  (a second join with the same key closes the first with 4000 'replaced'; the player stays
-  online). `index.js` is the Node shell: HTTP, static files (now also `/sim/*`, which
-  `client/identity.js` imports), WebSocket → `open/receive/closed`, the real-time loop calling
-  `advance(due)`, file storage, per-IP limits, signals.
-- GameHost has no clock: every time limit is game time (`world.time`), advanced by the caller.
-  `DEFAULT_LIMITS`: 60 messages per game second (more are dropped), 200 closes with 1008, a raw
-  string over 8192 chars closes with 1009, chat every 0.7 s, join timeout 10 s (checked in
-  `advance`), 5 joins per minute per public key (`startServer({joinsPerMinuteToken})` /
-  `JOINS_PER_MINUTE_TOKEN` still set it), tool calls 20 burst + 10/s per player.
-  `receive(connId, msg)` takes an object or a raw JSON string (so malformed input still counts
-  against the rate limit) and returns a Promise only for `join`.
-- Per-address limits stay in `index.js` through GameHost's optional `gate` option:
-  `gate.check({remote, pub, isNew})` → null or `{message, code, reason}` refuses a join (1013 for
-  the per-IP join window, 1008 for players per IP), `gate.joined({remote, playerId, isNew})`
-  records a new player. `isNew` = no player has this key and the join's `legacyToken` does not
-  claim an old save's player (a failed claim is an ordinary new player).
-- **Joins sign the host** (`sim/auth.js` `joinText(host, nonce)` = `"erafaber-join:<host>:<nonce>"`;
-  the join carries `host`). GameHost needs `hostIds` with `auth` and refuses a `host` not in it
-  (1008 'wrong host'), then verifies the signature against that name. `server/index.js` answers
-  to `localhost`, `127.0.0.1` and `[::1]` at its listening port (also bare on 80/443) plus
-  `PUBLIC_HOSTS` (comma list, lowercased: what browsers see as `location.host`). The Host
-  header is never trusted for this (a relaying host sets it to anything).
-- Join nonces: `auth.newNonce(random)`; `random` is a GameHost option (default
-  `globalThis.crypto.getRandomValues`; index.js passes node:crypto's). Without `auth` (tests) the
-  nonce is a counter and any join is accepted (`pub`, if given, is taken as is). A nonce is used
-  for one join attempt; a failed proof answers an error and closes with 1008.
-- `welcome.you` = `{id, plotId, aiSecret}` (no token). `{t:'tool', id, name, args}` →
-  `{t:'toolResult', id, ok, result | error}`; `id` is echoed when it is a string (<= 64) or a
-  number, else null. The HUD reads `you.aiSecret` (labelled "AI secret").
-- **Tools** (`sim/tools.js`): `TOOLS`, `INSTRUCTIONS`, `callTool` (which does `world.touch`,
-  refuses unknown names, non-object args and unknown players). Distances in `get_world` /
-  `get_land` use `dhypot` (same results in every engine). `server/tool-schemas.js` exports
-  `TOOL_SCHEMAS` (zod raw shapes) and `inputSchema(name)`; `server/mcp.js` re-exports
-  `analyze`, `worldOverview`, `needsReport`, `INSTRUCTIONS` for older imports. The HTTP MCP
-  endpoint's bearer token (or `?token=`) is the player's `aiSecret`.
-- **World identity**: `player.pub` (hashed state) replaces `player.token`; `player.aiSecret` and
-  `player.legacyToken` are the secrets (`snapshot({secrets:false})` leaves them out; constructor
-  option `newSecret`, `newToken` now throws). `join(name, pub = null, {legacyToken})`: same key
-  → same player (renamed); `pub` null → always a new player (tests, scripts). `getPlayerByPub`,
-  `getPlayerBySecret`, `findClaimable(legacyToken)`.
-- **Old saves with tokens: claimed once with the old token, never by name** (names are public:
-  `plot.ownerName`). A saved player without `pub` loads with `pub: null`, a fresh AI secret and
-  its old `token` kept as `player.legacyToken` (printable ASCII, 8-200 chars; index
-  `byLegacyToken`, derived). Like `aiSecret` it is written by `snapshot()`/`save()` and left out
-  of `snapshot({secrets:false})` and the hash, so it survives saves until used. A join with a key
-  and `legacyToken` equal to it takes the player over (key stored, token set to null, new AI
-  secret); a wrong or missing token is an ordinary new player. Keyless players made by
-  `join(name)` have no token and can never be claimed.
-- client: `client/net.js` sends `localStorage` `erafaber.token` (a stage 1 browser's token) as
-  `legacyToken` in its join to the page's own server, the only one that issued it, and removes it
-  after a welcome; `erafaber.joined` = '1' after a welcome makes the login screen auto-connect.
+## Joining and the bounds of a page (`client/tab-host.js`, `net/auth.js`, `net/limits.js`)
 
-## Stage 2: solo in the browser, identity UI (client)
+- A join signs the host: `erafaber-join:<host>:<nonce>`, the host being the name the page itself knows (`client/transport.js` `TAB_HOST_ID`, `local:tab`), never one it was sent. The worker takes that name alone (1008 'wrong host'), so a signature made for it is of no use anywhere else. Domain separation from the other signatures of the land key: the head of `net/auth.js`.
+- A nonce serves one attempt; a failed proof answers an error and closes with 1008.
+- One connection plays: a second join with the same key closes the first with 4000 'replaced'.
+- The page is answered by its own worker alone, but its messages come partly from the player's AI, so they are bounded all the same (`DEFAULT_LIMITS`): 60 messages a second (more are dropped), 200 close with 1008, 8,192 characters a message and 131,072 for a tool call (1009 above; why so many: "AI helper", Message size), 10 s to join, 5 joins a minute (1013, and the page tries again with growing waits), tool calls 20 at once and 10 a second.
+- **Transports** (`client/transport.js`): `{hostId, open, send, close, onMessage, onClose}`. `Net` (`client/net.js`) makes one per attempt and does not try again after 4000 or 1008, except 1008 'join timeout': a page too busy to answer the hello in time tries again. `WorkerHost` owns the worker, `TabHost` is the World's, `LocalTransport` one connection to it. Messages to the page are JSON text, parsed and measured as over a WebSocket.
+- **Key UI** (`client/account.js`): `key-warning` once a land is claimed while the key was never exported (after the first visit's help card is closed; "Remind me later" hides it for 10 minutes; a badge in the land card and a dot on the key button stay). Import checks the file first (`previewImport`); replacing a key that was never exported asks for a confirmation that says its land will be lost; in game the page then reloads and joins with the imported key. Forgetting is confirmed too, with a stronger text when the key was never exported, and reloads. `identity.storedPublicKey()` reads the key without making one.
+- Headless Chromium and Firefox never hide a tab (another page in front, a minimized window: still 'visible'), so what a hidden or frozen tab does is tested with a worker that is blocked (`stall`) and with a simulated `visibilitychange`.
 
-- **Mode.** `client/site.js` `detectMode()`: `client/site-config.js` exports `SITE = {mode: null}`;
-  `scripts/build-site.mjs` writes `dist/site-config.js` with `mode: 'static'`. With `null` the page
-  asks `/api/health` and plays against the server only if the answer is JSON `{ok: true}` (a
-  static host's 404 or SPA fallback page means static). Never the hostname. 'server': WebSocket to
-  `location.host` as before (stage 1 token sent as `legacyToken` only there). 'static': the world
-  runs in this tab.
-- **Transports** (`client/transport.js`): `{hostId, open, send, close, onMessage, onClose}`;
-  `Net(handlers, makeTransport, {useLegacyToken})` makes one per attempt and keeps the reconnect
-  rules (no retry on 4000 or 1008, except 1008 'join timeout': a page too busy to answer the hello
-  within 10 game seconds retries). `LocalHost(worldId)` owns the worker; `LocalTransport(local)` is
-  one connection to it. The local world's join signs `local:<worldId>` (the worker's only host id),
-  so a local signature is useless to any other host.
-- **Local world id**: 16 hex chars, made on "Start a world in this browser", kept in
-  `localStorage` `erafaber.localWorld`. With `erafaber.joined` = '1' the page resumes it at once.
-  The world uses the default seed (1) and default reclaim rules, like the Node host.
-- **Worker** (`client/host-worker.js`, module worker): Web Lock `erafaber:world:<id>` held for its
-  whole life; when taken it posts 'busy' and queues for the lock, so a second tab shows
-  `single-host` and takes over by itself when the first tab closes (BroadcastChannel who/here
-  handshake when `navigator.locks` is missing). Then `openIdbStorage`, `new World({storage,
-  newSecret})`, `load()`, every saved-online player set offline (as index.js does), `GameHost` with
-  `createAuth()` and `hostIds: ['local:<id>']`; a new world is saved at once. Messages to the page
-  are JSON text (RULES holds functions, which a structured clone refuses), encoded once per
-  broadcast.
-- **Clock**: `performance.now()` decides how many ticks are due; the world only sees
-  `host.advance(n)`. On time: one tick per advance. Behind: chunks of `TICK_HZ` ticks (one state
-  frame per game second) until 12 ms of work, then yield through a MessageChannel (setTimeout(0)
-  is clamped) so page messages run in between; otherwise a timer for the next tick. The backlog is
-  capped at 10 game minutes (`MAX_BACKLOG_TICKS`): a longer stop (sleeping laptop) counts as a pause,
-  like a closed tab (the world does not run while no tab hosts it). Measured: 60 s of blocked worker
-  caught up in about 0.26 s, slices at most 12 ms, the page's longest main-thread gap 16 ms
-  (Chromium) and 29 ms (Firefox). A frozen page (CDP lifecycle 'frozen') does not freeze its
-  dedicated worker in Chromium: the world kept time by itself.
-- **Saves** (`client/idb-storage.js`, database `erafaber-worlds`, store `saves`, key
-  `world:<id>`, value `{v: 1, text}`; separate from the identity database so neither owns the
-  other's version). `World.save()` is synchronous: `write(text)` updates the in-memory copy (what
-  `read()` returns) and queues an IndexedDB write. One writer per storage: operations run one at a
-  time and queued writes collapse into the latest text. Each write is one `put` in its own
-  transaction; IndexedDB transactions are atomic, so a crash or a killed worker leaves the previous
-  save or the new one, never a mix. A failed write keeps the text and the next save retries (the
-  page shows a toast). `backup(suffix)` (a corrupt save) moves the text to `<key><suffix>`.
-  The worker saves every 5 s and when the page asks: `visibilitychange` to hidden, `beforeunload`
-  and `pagehide`. `beforeunload` matters: on a reload Firefox killed the worker before a save asked
-  at `pagehide` was written; asked at `beforeunload` it lands (resumed tick >= tick at reload in
-  both engines). A closed tab without those events loses at most 5 s.
-- **Key UI** (`client/account.js`): `key-warning` once a land is claimed while
-  `identity.hasExported()` is false (after the first-visit help card is closed; "Remind me later"
-  hides it for 10 minutes; a "Key not saved yet" badge in the land card and a dot on the key
-  button stay). Account panel (key button in the land card): public key, saved status, export,
-  import (also on the join screen), forget. Import checks the file (`previewImport`); replacing a
-  key that was never exported needs a confirmation that says its land will be lost; in game the
-  page then reloads and joins with the imported key (the local world is saved first). Forget
-  (confirmed, with a stronger text if the key was never exported) clears `erafaber.joined`, sets
-  `erafaber.keyless` (the join screen then says to import the key file) and reloads.
-  `identity.storedPublicKey()` reads the key without creating one.
-- **Connect my AI** in a local world shows `ai-local`: the helper steps and the link (see "AI
-  helper" below); on the Node host it shows the HTTP commands with `welcome.you.aiSecret` (the
-  `you.token` stopgap was already gone in stage 2a).
-- **Tests and hooks**: `window.__game` has `mode`, `net`, `account`, `local`; `local.stats()`
-  (tick, behind, dropped, maxSliceMs, catchUpTicks, saves, lastSaveMs, players) and
-  `local.stall(ms)` (blocks the worker like a frozen tab, at most 2 min) are for tests.
-  Headless Chromium and Firefox never hide a tab (another page in front, a minimized window: still
-  'visible'), so hidden-tab behaviour was checked with a blocked worker and a simulated
-  `visibilitychange`.
-
-## Stage 2: AI helper (`helper/`, `client/ai-link.js`)
+## AI helper (`helper/`, `client/ai-link.js`, `client/link-crypto.js`)
 
 - **Shape.** `helper/index.js` (CLI, `npm run helper`, `bin` `erafaber-helper`) = `helper/args.js`
   (options) + `helper/link.js` (`TabLink`: the WebSocket server, pairing, forwarding) +
   `helper/mcp.js` (`buildHelperServer`: an `McpServer` on stdio, `StdioServerTransport`). The tools
-  are `pair` plus every entry of `sim/tools.js` `TOOLS`, registered with `t.description` and
-  `inputSchema(t.name)` from `server/tool-schemas.js` exactly like `server/mcp.js`: nothing is listed
-  by hand. The MCP instructions are a short "pair first" paragraph followed by `INSTRUCTIONS`.
-  Server name `erafaber` (same as the HTTP endpoint), version `HELPER_VERSION` 1.1.0 (link protocol 3). Closing stdin
+  are `pair` plus every entry of the World's `TOOLS` (`blockchain/game/game-rules.js`), registered with
+  its description and `inputSchema(t.name)` from `helper/tool-schemas.js`: nothing is listed by hand.
+  The schemas are zod's, made of the numbers of `blockchain/game/rules.js`; `test/tool-schemas.test.js`
+  holds them to the shapes the World says itself. The MCP instructions are a short "pair first"
+  paragraph followed by `INSTRUCTIONS`. Server name `erafaber`, version `HELPER_VERSION` 1.1.0 (link protocol 3). Closing stdin
   (the AI client quits) stops the helper; logs go to stderr only.
 - **Port.** 127.0.0.1 only (never 0.0.0.0, never `localhost`, which may resolve to ::1). Default
   47800, fallback 47801-47809 (the first free one; `PORT_COUNT` 10): two or more helpers on one
@@ -267,11 +59,11 @@ them):
   first); `--ports A-B` changes the range (tests); `--port 0` any free port. All ports taken: exit 1
   with a message naming the range.
 - **Origin.** The WebSocket upgrade is refused (HTTP 403) unless `Origin` is one of the allowed
-  origins: `DEFAULT_ORIGINS` = `https://erafaber.gmvale.workers.dev` (the published site, delivery `deploy`), `--origin URL` (repeatable) and
+  origins: `DEFAULT_ORIGINS` = `https://erafaber.gmvale.workers.dev` (the published site), `--origin URL` (repeatable) and
   `ERAFABER_ORIGINS` (comma list), plus, only with `--dev-origins`, `http(s)://localhost`,
-  `127.0.0.1` and `[::1]` on any port. Development origins are off by default (until 2026-12-12 they
-  were on, so any local web page, say another project's dev server or a notebook, could open the
-  helper's socket); `npm run helper`, the tests and the scenario pass them, and the panel adds
+  `127.0.0.1` and `[::1]` on any port. Development origins are off by default: with them on, any local
+  web page, say another project's dev server or a notebook, could open the helper's socket.
+  `npm run helper`, the tests and the scenario pass them, and the panel adds
   `--dev-origins` to the commands it shows when the game itself is served from a loopback address.
   `--no-dev-origins` is still accepted (it is the default). A missing Origin, the string `null`, an
   origin with a path, and look-alike hosts are refused. The `Host` header must be a loopback name
@@ -293,12 +85,10 @@ them):
 - **Pairing is a PAKE: CPace** (draft-irtf-cfrg-cpace, the X25519 / SHA-512 suite), protocol v3,
   WebCrypto only (X25519, SHA-512, HKDF, AES-GCM in Chromium, Firefox, Safari and Node) plus about
   20 lines of BigInt for Elligator2, which WebCrypto lacks. SPAKE2 was not an option without a
-  library: WebCrypto cannot add curve points. History: v1 sent the code in clear; v2 (PBKDF2 of the
-  code, 100 000 rounds, then HMAC proofs) hid it, but anyone who recorded one pairing (a relay on a
-  port of the range, or a fake tab at the helper, which received the helper's proof) could test
-  guesses offline against the helper's proof: the 39-bit code fell in about 43 GPU-days, or hours
-  with rented GPUs, and then every recorded frame opened and a live relay could inject both ways.
-  v3, one run:
+  library: WebCrypto cannot add curve points. A PAKE and not a hash of the code: with proofs made of a
+  stretched code (PBKDF2, 100 000 rounds, then HMAC), anyone who recorded one pairing (a relay on a
+  port of the range, or a fake tab at the helper) could test guesses offline: the 39-bit code fell in
+  about 43 GPU-days, or hours with rented GPUs, and then every recorded frame opened. One run:
   - `g = Elligator2(SHA-512(lv_cat("CPace255", code, zero pad, "erafaber-link-v3", sid))[0..32])`,
     `sid = helperNonce | tabSalt` (the nonce from the helper's hello, the salt from the offer).
   - Tab: `ya` random, `{t:'offer', salt, y: X25519(ya, g)}`. Helper, only once the AI called
@@ -348,8 +138,9 @@ them):
     the player sees it and can restart the AI client or use `--port N`.
   - Stop the player from reading the code to the wrong program, or a program that reads the screen
     or the AI conversation within the code's lifetime and wins the race to pair.
-  - Make tool results trustworthy: they carry other players' free text (names, signs, offers), and
-    the AI client acting on them is the AI's own business (BACKLOG "Untrusted text").
+  - Make tool results trustworthy: they carry other players' free text (names of players, lands and
+    blueprints), marked `{"untrusted_text": ...}` ("What an AI is told"); what the AI client does
+    with it is its own business.
   - Protect anything on a machine whose own account is compromised: such a program can read the
     browser profile or drive the AI client directly.
 - **Code format and lifetime.** 8 characters of `ABCDEFGHJKMNPQRSTVWXYZ23456789` (30 symbols, no
@@ -379,22 +170,22 @@ them):
   the code, the key, the AI secret or the land's state beyond what a tool returns (tests check the
   wire and the plaintext inside the sealed frames, in Node and in both browsers); the page sends
   its host only `{t:'tool', id:'ai:<n>', name, args}`, through the page's existing game connection
-  (`Net.send`, so the call acts for the tab's own player, in whatever world the transport is
-  connected to: the helper knows nothing of worlds).
+  (`Net.send`, so the call acts for the tab's own player: the helper knows nothing of worlds).
 - **Validation and limits (helper).** The MCP SDK validates `args` against the strict zod schema
   before the handler runs, and `TabLink.callTool` checks the tool name and `safeParse`s again
   (defence in depth). WebSocket `maxPayload` 4 MiB (1009 above; 1 KiB before pairing), 50 messages
   per second per tab connection (4429; the page applies the same limit to each helper connection),
   at most 4 unpaired tabs (the oldest gives way), one paired tab (a new tab while paired: 4409),
-  tool calls 20 burst + 10/s (as GameHost's per-player bucket), 8 calls in flight, 60 s per call.
-- **Message size.** GameHost closes a connection on a raw message longer than `maxMessageChars`
+  tool calls 20 burst + 10/s (as the page's worker, `net/limits.js`), 8 calls in flight, 60 s per call
+  (the page itself waits less for the World, `hostTimeoutMs`, so its answer comes first).
+- **Message size.** The page's worker (`client/tab-host.js`) closes a connection on a raw message longer than `maxMessageChars`
   (8192), except a `{t:'tool'}` call, which may be up to `maxToolMessageChars` (131072; checked by
   a prefix test before parsing and by `msg.t === 'tool'` after). The largest arguments the schemas
   allow fit (`place_parts` with 200 parts of the longest numbers is about 50 000 characters,
   `remove_parts` with 600 ids of 64 characters about 41 000), so every call the tool description
-  allows reaches the game, as on the Node host. The helper and the page still refuse a call over
+  allows reaches the game. The helper and the page still refuse a call over
   that limit (only a future schema could produce one) instead of letting the host drop the
-  player's game connection. Results up to about 3 MiB (sealed: 4 MiB frames).
+  page's connection. Results up to about 3 MiB (sealed: 4 MiB frames).
 - **Unlink and loss.** "Unlink" closes the socket with 4100: the helper's later calls answer "The
   player unlinked the AI in the game ..."; when the tab's game connection ends for good (another tab
   joined, the world stopped: `Net` `closed`), `AiLink.gameStopped()` closes it with 4101 and the
@@ -406,9 +197,10 @@ them):
 - **Page side** (`client/ai-link.js`, no DOM; `hud.renderAiLink(view)` draws it). States `off`,
   `searching`, `waiting` (code shown), `linked`, `notfound`, `lost`. Scanning starts only on the
   player's click (each closed port is a console error in both engines, and Chromium asks not to
-  touch local addresses at page load): all ports at once; no helper → scan again after 2, 4, 8,
+  touch local addresses at page load); no helper → scan again after 2, 4, 8,
   10, 10... s for 2 minutes, then `notfound`; once a helper answered, no more scans (a port that
-  answered 4429 is tried again; a port the page closed for misbehaving is not). The 3 s hello
+  answered 4429 is tried again; a port the page closed for misbehaving is not). In what order the ports
+  are tried: "What a real player reads". The 3 s hello
   timeout starts at `onopen`, not at `new WebSocket`: while the browser's permission prompt is open
   the connection stays pending (Firefox waits up to 5 minutes). A pending tool call is registered
   before `Net.send` (a host may answer synchronously). Answers over ~3 MiB become an error.
@@ -433,164 +225,21 @@ them):
   `navigator.permissions.query({name:'loopback-network'})` says `denied` it says how to allow it in
   the site settings (never query `local-network-access`: it crashes older Chrome renderers). Not
   checked: Safari (best effort), a real prompt in a headed browser.
-- **Tests**: `test/helper.test.js` runs the helper in-process (MCP over `InMemoryTransport`) and as
-  real processes over stdio, with the page's `AiLink` (WebSocket from the `ws` package carrying the
-  page's Origin) in front of a `GameHost` + `World`, as the tab runs them.
+- **Tests**: `test/helper.test.js` (in memory, simulated time) and `test/real/helper.test.js` (real
+  sockets, and the helper as real processes over stdio), with the page's own `AiLink`.
 
+## Relay link (`client/relay-link.js`, `client/relay-crypto.js`, `net/relay-proto.js`; delivery `relay-link`)
 
-## The chain (`sim/chain.js`, `sim/commands.js`, `sim/rule-versions.js`; delivery `chain-core`)
+What it is: SPEC.md "The relay link"; the decision behind it, `docs/DESIGN.md` "The network". It carries the
+players' rooms of a shared World ("Blockchain: several people in one World"); the blocks and commands of the
+chain go over the same connection in frames of their own (`blockchain/relay/wire.js`).
 
-Formats in `SPEC.md` "Chain", the interface in `docs/plan/stage2.md` "The chain".
-
-- **What is a command.** Every change a player or their AI makes: `join`, the WebSocket commands
-  (`cmd`, only the command's own fields are signed: extra fields of the message are dropped),
-  `tool` (MCP tool calls that change the world) and `touch` (read-only tool calls only mark the
-  player as present: `lastTouch` is hashed state). A read-only call through the chain records a
-  `touch` (none when the player was already touched at that tick) and runs the tool's handler
-  directly, so the answer never changes state outside the chain. A tool missing from
-  `READ_ONLY_TOOLS` is recorded whole: always safe. Chat is not a command (it changes no state).
-  Going offline is a keeper input `offline {id}` (nobody is there to sign it); presence by
-  signed heartbeats is for `one-world` (done by `world-node`: `beat` commands, "The World's node").
-- **Failing commands are recorded and re-run.** A command that throws may already have changed
-  something (`callTool` touches first); every node applies it and gets the same error. Arguments are
-  applied in canonical form (`normalize`) by the keeper and by followers alike, so key order and
-  non-JSON values never differ between nodes.
-- **Own commands take effect at once.** The keeper signs its land's command (WebCrypto is
-  asynchronous: well under a millisecond), then applies it at the tick current at that moment and
-  records that tick. It is never queued for a later tick or block. Signing before applying keeps
-  an applied command from ever lacking its signature. Commands are applied in submission order
-  (sequence numbers) whatever order their signatures finish in.
-- **Replay protection.** `seq` strictly increasing per land (gaps allowed: a keeper may drop a
-  command, censorship is accepted in the test phase), `g` = the genesis id (a solo world's genesis
-  includes its world id, so nothing signed for one solo world, or for the World, is valid in
-  another), `tk` + 60 s expiry (a keeper cannot hold a command back and play it much later).
-  Domain prefixes: `erafaber-command:v1\n`, `erafaber-block:v1\n` versus the join's
-  `erafaber-join:`; link proofs are MACs of the CPace session, not signatures of the land key.
-- **Keeper key.** A solo world's blocks are signed by a key made for that world and stored with it
-  (`keeper:<worldId>`, non-extractable), not by the player's land key: the worker must never create
-  the player's key (the page does, at the same time, and two keys would race), blocks must be signed
-  before anyone joined a fresh world, and an imported key must not change who may sign the chain.
-  `keepers` (in the chain data and the export) lists the allowed keys; `one-world` replaces the
-  policy with `keeperOk`.
-- **State commitment.** Blocks commit to SHA-256 of the canonical state (world snapshot without
-  secrets, the per-land sequence numbers, the rules version): about 1 ms per block for a solo world,
-  3.4 ms for 24 lands (measured in Node), done once per second. A snapshot is a valid start only if
-  its digest equals what a block committed to, which needs a cryptographic hash. `world.stateHash()`
-  (cyrb128) stays as it is: tests and the verification suite compare two runs with it, it is never
-  a commitment and nobody trusts a value from another node through it.
-- **Blocks end at whole seconds** of world time (tick multiple of `TICK_HZ`), except the last
-  block of a world saved by a page that then closed (see below).
-- **A block holds the tick after each of its entries.** An entry at tick `at` is applied before
-  tick `at + 1` runs, so `from <= at < to`. A command recorded at the current tick (the player's
-  click, an AI call, a tab going offline) therefore belongs to a block that ends after the next
-  tick: `cut()` waits for it (`setKeeper` asks to run a tick first), and a save's open block ends one
-  tick after the saved world, a tick the start-up runs on the loaded world before sealing. The
-  first version ended that block at the saved tick: a block only its own keeper accepted (followers
-  and `replayChain`: 'bad command tick', then every later block 'wrong height'), and a replay
-  without the order the saved world had. Leaving such entries out of the block instead does not
-  work: their effect is already in the saved world, whose digest would then differ from what a
-  follower computes. The save runs no tick itself, so the clock never stands in its way (one tick
-  past the saved world is within followers' 5 s of skew, and the start-up comes later anyway).
-- **One check for what a keeper makes.** `checkBlock`'s form part (`_form`: height, link, ticks,
-  rules version, keeper, clock, entries, sequence numbers, expiry, size) is the same function for
-  a follower's block and for every block or draft a keeper makes: `cut()` (the clock there is its
-  own stricter alarm, the tick having run), the open block of `saveState()`, and at start-up every
-  pending draft before anything runs and every sealed one with the full `checkBlock`, signatures
-  included. An invalid draft is refused (the start-up fails), never signed. A reorg already goes
-  through `checkBlock` for the new branch.
-- **A save does not wait for anything.** When the page asks for a save (hidden, closing), the
-  worker writes, in the same task and with nothing cut, hashed or signed first
-  (`ChainNode.saveState()`): the world as it is, the blocks signed so far, the chain state at the
-  last signed block (`head` with its sequence numbers and rules version), and the blocks not signed
-  yet as `pending` drafts, the open block last (without its state text) whenever anything happened
-  in it (an order recorded at the very tick the tab closes included). A closing tab's worker is
-  stopped within milliseconds: the first version cut and hashed the block first (a few ms more)
-  and then lost the close-time save about half the time when a second tab took over (10 closes,
-  5 lost, 5 to 16 ticks each; the build before chains: 0 of 10; this one: 0 of 12). The next
-  start-up signs the drafts with the world's keeper key (`ChainNode.create({pending})`, the open
-  block's state text computed from the loaded world) and checks the digest. If the tab lives on,
-  the next block-end snapshot replaces the pending record; a snapshot older than one already
-  written is never written over it (its blocks are). Site check: two saves with block signatures
-  held 4 s (`holdSeals` worker hook) are answered at once, and a reload in that window resumes at
-  the same tick or later; just before them, with the clock paused (`pause` hook) at a tick inside
-  a block, the order is sent again and applied at that tick, and after the reload the exported
-  chain holds it at that tick in a block ending one tick later and re-runs in Node.
-- **Keeper budgets.** A keeper never cuts a block its own validator would refuse: land commands fill
-  at most 3744 entries (256 kept for keeper inputs) and 8 MiB - 64 KiB, one land at most 300
-  entries and 4 MiB per block; the rest wait (inbox bounded to 4000, 300 per land) or, for the
-  keeper's own lands, are refused as "busy". Solo play is far below (2 connections at 60 messages
-  a second, 10 tool calls a second).
-- **Followers and role changes.** `receiveBlock` re-checks the head, the world's tick and the role
-  after its asynchronous checks, so a block in flight when the node becomes keeper is refused
-  instead of being run on a world that has moved on.
-- **Clock.** The worker runs no tick beyond `floor((Date.now() - t0) * TICK_HZ / 1000)`
-  (`local.stats().clockWaits` counts waits). `t0` = 2026-01-01T00:00:00Z: earlier than any solo
-  world, so a solo world, which sleeps whenever no tab runs it, is always behind real time. A follower
-  refuses a block more than 5 s (`CLOCK_SKEW_MS`) beyond its own clock.
-- **Storage** (`openChainStore`, same database and store as before). The head record keeps its key
-  `world:<id>` and gains `{v: 2, text, chain}`, so an older page opening it would still find the
-  world in `text`. Blocks `chain:<id>:b:<height>`, checkpoints `chain:<id>:s:<height>`, the keeper key
-  `keeper:<id>`. One transaction per save (blocks since the last save, new checkpoints, the head,
-  pruning): a crash leaves the previous save or the new one. Kept: the last 3 checkpoints (every
-  600 blocks) and the blocks after the oldest: 20 to 30 minutes of world time, at most about 1 MB
-  of blocks plus 3 snapshots. Start-up loads the head snapshot and checks its digest against the
-  head block (an alarm if it differs, e.g. a save edited by hand; the game goes on and the next
-  save is consistent again). If the kept blocks do not lead from a checkpoint to the head, history
-  restarts at the head.
-- **Old saves are kept.** A `{v: 1, text}` save becomes the anchor of a new chain: block 1 links
-  to `SHA-256("erafaber-anchor:v1\n" + canonical({g, state, tick}))` and the snapshot is the
-  base of the export. The player sees nothing. A save that cannot be read is moved aside to
-  `world:<id>.corrupt` (as before) and a new world starts.
-- **Rules version in force** is chain state: committed by every block (`rules`) and by the state
-  digest, kept per World object in a WeakMap (`rulesVersion(world)`, default: the newest version
-  for a World outside any chain, such as the Node development host). It is not a World field: a
-  field would also have to be listed in `test/determinism.test.js`, and the World does not need it
-  until a behaviour change uses it.
-- **To change a rule from now on** (a number in `RULES`, `CONFIG`, `RECLAIM`, `STOCKPILE_MOVE`, or
-  any behaviour that changes the state hashes of the same commands):
-  1. Add a version to `RULE_VERSIONS` (`sim/rule-versions.js`): `v` = previous + 1, `id` =
-     `await rulesIdOf(v)` from `sim/chain.js` (run it after the change; `test/chain.test.js` fails
-     with the expected id until it matches), `note`, and `heights: { world: H }` with H a block
-     height of the World agreed and announced in advance (above the current height when the new
-     site goes out). Solo worlds switch by themselves at the block after they start with the new
-     code.
-  2. Keep the old rule for blocks before the switch: either an `upgrade(world)` that changes saved
-     state at the switch (e.g. `setReclaimRules`), or `if (rulesVersion(this) >= v) { new } else
-     { old }` in the code. Never edit a number in place: nodes that re-run old blocks must get the
-     old result.
-  3. Add a test that re-runs a chain across the switch (as in `test/chain.test.js`, "a rule
-     changes at height H") and run the `determinism` scenario.
-  A node whose code does not know a version refuses the block that needs it ("update the game").
-  Never change `SITE.genesis` once the World is live: a new genesis is a new World.
-- **One chain.** `chooseBranch` counts, per branch, the distinct lands that existed at the fork
-  and signed at least one command after it ("recent activity" = since the fork, which is minutes at
-  most); a new land's activity does not count. `adoptBranch` re-runs on a scratch world from the
-  newest checkpoint at or before the fork, through this node's blocks to the fork, then the branch
-  (each block checked as a follower would), and only then loads the result into the live World
-  (GameHost listeners stay attached); a bad block leaves everything as it was. Depth is limited to
-  the kept history. The page gets `{t:'chain', reorg}` and a fresh welcome; it shows
-  `chain-discarded`. The solo game never forks.
-- **Page.** `chain-height` (under the minimap), `chain-alarm` and `chain-discarded` (closable
-  notices). `window.__game.chain`: `height`, `hash`, `genesis`, `alarms`, `lastAlarm`,
-  `discarded`, `exportBlocks()` (through `LocalHost._request('chain')`: `client/transport.js` is not
-  part of this delivery), `stats()`.
-- **Checked by hand** (ad-hoc Playwright script, not in the suite): Chromium 153 and Firefox 155
-  played a solo world (orders, craft, an AI tool call), reloaded, migrated a `{v: 1}` save; each
-  exported chain re-ran in Node with every block's state digest equal; a 121-block chain made in
-  Node re-ran inside both browsers with every digest equal.
-
-## Relay link (`client/relay-link.js`, `client/relay-crypto.js`, `sim/relay-proto.js`; delivery `relay-link`)
-
-The contract is `docs/plan/stage2.md` "Transports" (RelayLink); the decision behind it, `docs/DESIGN.md`
-"The network". The game does not use the link yet (delivery `one-world`); this delivery builds it,
-the local relay and the no-WebRTC rule.
-
-- **Shape.** `sim/relay-proto.js` (portable): the protocol subset, NIP-01 serialization and checks,
-  filters, token buckets, and `RelayCore`, the relay side without a socket. `client/relay-crypto.js`:
-  transport keys and Nostr signatures (secp256k1), room ids and room keys, sealing. `client/relay-link.js`:
-  `RelayLink`, the providers `broadcastProvider()` and `relayProvider({own, reserve})`, `DEFAULT_RELAYS`,
-  `siteRelays(SITE)`, `relayStatus()`. `scripts/dev-relay.mjs`: `RelayCore` behind a `ws` server.
-  `scripts/measure-relays.mjs`: the measurement. `client/no-webrtc.js`: the guard. `sim/auth.js`: the
+- **Shape.** `net/relay-proto.js` (portable): the protocol subset, NIP-01 serialization and checks,
+  filters, token buckets, and `RelayCore`, the relay side without a socket (`cloud/relay.js` puts it
+  behind a Worker's WebSocket, "Cloud relay"). `client/relay-crypto.js`: transport keys and Nostr
+  signatures (secp256k1), room ids and room keys, sealing. `client/relay-link.js`: `RelayLink`, the
+  providers, and `sharedRooms()`, which `client/tab-host.js` hands to the World: one relay, the one on the
+  page's own origin, over the World's own socket. `client/no-webrtc.js`: the guard. `net/auth.js`: the
   land signature of a relay message.
 - **The protocol subset** (checked against the NIP-01, NIP-11, NIP-42 and NIP-70 texts fetched from
   nostr-protocol/nips on 2026-12-13, not from memory). Client → relay: `["EVENT", ev]`,
@@ -620,20 +269,19 @@ the local relay and the no-WebRTC rule.
   id). Plaintext = the JSON header `{v, g, room, tp, land, seq, t, m, i, n, len, h, sig}`, a newline, then
   the payload piece as raw bytes. `sig` is the LAND key's Ed25519 signature over
   `"erafaber-relay-msg:v1\n" + JSON[v, g, room, tp, land, seq, t, m, i, n, len, h] + "\n" + piece`
-  (`sim/auth.js` `relayMessageBytes` / `verifyRelayMessage`): `g` the genesis id, `room` the room id, `tp`
+  (`net/auth.js` `relayMessageBytes` / `verifyRelayMessage`): `g` the genesis id, `room` the room id, `tp`
   the transport key of the event, `land` the land key, `seq` the sender's sequence number in that room,
   `t` = the event's `created_at`, `m, i, n` first sequence number, index and count of the pieces, `len, h`
   length and SHA-256 of the whole payload.
 - **Domain separation.** Each kind of land signature has its own prefix and each verifier rebuilds the
-  text with its own: relay messages `erafaber-relay-msg:v1\n`, joins `erafaber-join:`, chain commands
-  `erafaber-command:v1\n` (blocks `erafaber-block:v1\n` are signed by keeper keys). So a link message is
-  never a join, a command or a block signature, and the reverse (tested both ways). The AI link signs
+  text with its own: relay messages `erafaber-relay-msg:v1\n`, joins `erafaber-join:`; the chain's calls and
+  blocks have theirs in `blockchain/src/`. So a link message is never a join, a command or a block
+  signature, and the reverse. The AI link signs
   nothing with the land key (CPace MACs). The genesis binds a message to its world, the room to its room,
   `tp` to the event that carries it (a message cannot be re-wrapped under another transport key), `t` to
   the event's time.
 - **Two keys.** The TRANSPORT key (secp256k1, x-only, `newTransportKey()` / `transportKeyFrom(secret)`) is
-  made per world by the caller (`one-world` keeps it with the world and registers it next to the land key
-  on the chain), is replaceable at any time and is never derived from the land key. It protects: relays
+  made per computer and World by the caller (the World's module keeps it), is replaceable at any time and is never derived from the land key. It protects: relays
   verify it, so nobody without it can publish under it, and it lets relays filter by author (`authors`),
   so strangers' events are not even delivered. The link itself does NOT check it on receive (option
   `verifyTransport`, off): the check is pure JavaScript (about 2.3 ms against 0.4 ms for Ed25519 through
@@ -663,7 +311,7 @@ the local relay and the no-WebRTC rule.
   players must be told"). The associated data binds a sealed content to its room (another room's content
   fails to open: counted as `wrongRoom`).
 - **Whom the link listens to.** `accept: [{land, transport}]` (and `setAccepted`, which replaces the set
-  and the subscription): the chain says who they are (`one-world`). The relay filter has `authors`, so a
+  and the subscription): the World's module says who they are. The relay filter has `authors`, so a
   relay that follows the protocol does not deliver strangers' events at all. Whatever still arrives is
   checked in this order, cheapest first, and dropped and counted (`stats().dropped`, `onDrop`):
   `malformed`, `tooBig` (content over 32768 characters; payload over the maximum), `wrongKind`,
@@ -679,30 +327,27 @@ the local relay and the no-WebRTC rule.
   `badTransportSig` (only with `verifyTransport`), `replay` (checked before any budget is charged, so a
   replayed or re-sealed copy costs the sender nothing), `badAssembly`. Duplicates (`counts.duplicates`)
   are not drops. The checks up to and including the proof of work are synchronous and run before the
-  event is queued (at most one SHA-256, written out in `sim/relay-work.js`); after that, until the land
+  event is queued (at most one SHA-256, written out in `net/relay-work.js`); after that, until the land
   signature has verified, only native cryptography runs (SHA-256, AES-GCM, Ed25519: well under a
   millisecond per event). Each relay has its own queue (at most 1000 waiting, the rest dropped as
-  `tooFast`), checked in arrival order, so one relay's backlog never delays what the others deliver. Measured in `test/relay.test.js` ("liveness"): a relay flooding
-  4000 forged events a second; the honest relay's messages still arrive in 10 to 30 ms.
+  `tooFast`), checked in arrival order, so one relay's backlog never delays what the others deliver. Measured: beside a relay flooding
+  4000 forged events a second, the honest relay's messages still arrive in 10 to 30 ms.
 - **First contact: open rooms.** A newcomer knows only the genesis: no land or transport key, and no land
   knows its keys. `join(name, {open: true})` makes a room whose subscription has no `authors`; a message
   there from a key outside `accept` is delivered with `stranger: true` and `land` = the key that signed
   it (proven by the land signature; the transport key must be the one in the signed header), under
   strict limits: the proof of work and the budgets of "Proof of work" below; at most 4 pieces (64 KiB);
   at most 4 strangers' payloads being reassembled; replay windows for at most 1024 strangers (least
-  recently used evicted). Closed rooms of the same link still hear accepted keys only. Blocks, commands
-  and snapshots belong in closed rooms; `one-world` decides what open rooms carry (for example the claim,
-  and the current list of keys that the newcomer then checks against the chain before `setAccepted`).
-  Every sender in an open room is a stranger to someone (the keeper's answer is a stranger's message to
+  recently used evicted). Closed rooms of the same link still hear accepted keys only. Which rooms are
+  open is the World's to say (`blockchain/relay/wire.js` `roomsOf`).
+  Every sender in an open room is a stranger to someone (an answer is a stranger's message to
   the newcomer), so the link puts the proof of work on every event it sends to an open room.
-- **Proof of work** (`sim/relay-work.js`; the review found that anyone could stop every newcomer: the
-  strangers' shared budget was charged before any check, so junk events signed by fresh transport keys,
-  about 20 a second through an honest relay, used it up and real claims were dropped). The owner's
-  decision: a small proof of work on every event from a key the receiver does not know in an open room,
-  checked by the receiving tabs and by the project's own relay (so it works the same on the reserve
-  relays, which know nothing of it), plus a per-address limit on open-room events in the project's relay;
-  after a later review, also a World-wide ceiling on new keys there, and one fixed difficulty instead of one that rose
-  under flood (below).
+- **Proof of work** (`net/relay-work.js`). Without it anyone could stop every newcomer: junk events signed
+  by fresh transport keys, about 20 a second through an honest relay, use up the strangers' shared budget
+  and real claims are dropped. The owner's decision: a small proof of work on every event from a key the
+  receiver does not know in an open room, checked by the receiving tabs and by the project's own relay,
+  plus, in the relay, a per-address limit on open-room events and a World-wide ceiling on new keys, and
+  one fixed difficulty (below).
   - *The stamp.* Tag `["pow", lc, window, nonce]`. `lc` = SHA-256(`"erafaber-relay-land:v1\n"` | genesis |
     room id | land key): binds the work to the land key without showing it to relays (the receiver checks
     it against the land key once unsealed). `window` = floor(t / 300 s). The work: SHA-256 of 176 bytes,
@@ -717,10 +362,8 @@ the local relay and the no-WebRTC rule.
     that room during its window: a claim, its retries and follow-ups, under a per-key budget (12 at once,
     then one every 30 s: at most about 45 events per stamp). The link searches once, when it first sends to
     the open room (`prepare(name)` to do it ahead), and the next window's in the background when the stamp
-    enters its last window. A newcomer never pays per piece of the 1.4 MB snapshot: the snapshot is sent
-    by keepers, in a closed room, once the newcomer has checked their keys against the chain and accepted
-    them (`setAccepted`); between accepted keys there is no work and the per-sender budget above applies.
-  - *Cost.* The search is synchronous SHA-256 written out in `sim/relay-work.js` (the first two blocks
+    enters its last window. Between accepted keys there is no work and the per-sender budget above applies.
+  - *Cost.* The search is synchronous SHA-256 written out in `net/relay-work.js` (the first two blocks
     hashed once, one block per attempt; WebCrypto's digest is asynchronous, 10 to 30 µs of promise per
     attempt against about 0.3 µs of work, so it was not used). Measured on one Ryzen 9 5900X core: 3.5
     million attempts a second in Node 26, 3.2 in a Chromium 153 worker and 2.5 in a Firefox 155 worker on an
@@ -729,8 +372,8 @@ the local relay and the no-WebRTC rule.
     mid-range laptop (0.6 to 0.7 of that core), and an estimate of 3 to 5 s on a mid-range phone (a quarter
     to a third; not measured on a phone). The time is random (exponential): half the searches end before
     0.7 of the average, one in twenty takes three times it. Set by the site: `SITE.relayWork {bits}`
-    (written by `scripts/build-site.mjs`, `--work-bits` or `ERAFABER_WORK_BITS`; read with `siteWork(SITE)`
-    into the link's limits). In a page the search runs
+    (`WORK.BITS` for players; another value only in a site for tests), read with `siteWork(SITE)`
+    into the link's limits. In a page the search runs
     in a module worker of its own (`client/work-worker.js`, one per search, started by `workerSolver()`;
     the page's longest main-thread gap while it searched was 5 ms in Chromium and 11 to 14 ms in Firefox in
     the relay scenario); in Node or inside a worker it runs on the thread in slices of 8 ms
@@ -750,45 +393,26 @@ the local relay and the no-WebRTC rule.
   - *One fixed difficulty.* Every tab requires the same number of bits of every stranger (`SITE.relayWork.bits`)
     and searches at that number itself: nothing depends on what a tab has heard before, so a newcomer that
     joins in the middle of anything sends work its receivers accept. (A difficulty that rose under flood was
-    tried and removed: a short burst of real work raised it at every keeper and kept it up, newcomers who had
+    tried and removed: a short burst of real work raised it at every receiver and kept it up, newcomers who had
     not heard the burst searched too little and were refused for the life of their stamp, and keeping its log
     cost every junk event far more than one hash; even at its cap an attacker with a GPU filled the shared
     cap with about 1% of that GPU.)
-  - *A claim that gets no answer.* `one-world` resends it, a few seconds apart at first and then at most
-    once per 30 s (the receivers' per-key budget: 12 at once, then one every 30 s; more is dropped as
-    `tooFast`). A retry reuses the link's stamp while its window is valid (the link searches the next one
-    in the background when the stamp enters its last window), so it costs no new search; it may get
-    through where the first send did not because the strangers' shared cap refills (20 a second).
+  - *A message that gets no answer* is sent again by the caller, at most once per 30 s after the first few
+    (the receivers' per-key budget: 12 at once, then one every 30 s; more is dropped as `tooFast`). It
+    reuses the link's stamp while its window is valid, so it costs no new search; it may get through
+    where the first did not because the strangers' shared cap refills (20 a second).
   - *What it does not stop (the residual).* An attacker with real computing power can still make valid
     stamps: each costs it about one newcomer's search and buys at most about 45 deliveries under the per-key
-    budget, and enough live stamps keep the strangers' shared cap (20 a second) full, so newcomers' claims
-    are crowded out while it lasts (a retry gets through only when it finds a free token). While the game
-    runs on the public reserve relays the tabs' own checks are the only defence, and this is not bounded
-    beyond the attacker's computing power. On the project's relay (`cloud-relay`) the per-address limit
-    holds a single source and the World-wide ceiling `worldNewKeys` of `RelayCore` bounds how many keys
+    budget, and enough live stamps keep the strangers' shared cap (20 a second) full, so newcomers' messages
+    are crowded out while it lasts (a retry gets through only when it finds a free token). In the
+    relay the per-address limit holds a single source and the World-wide ceiling `worldNewKeys` of `RelayCore` bounds how many keys
     new to the open rooms all sources together bring in, however many addresses the attacker holds; it
     needs the relay to check the work (`RelayCore` refuses it without), since a stamp is bound to its
     transport key and so each unit costs one search. An attacker doing real work can still fill it and
     crowd newcomers out. There is no per-event World ceiling on purpose: the relay has no per-stranger-key
     budget like the tabs, so one key with ONE stamp, from many addresses, could spend it and get every
-    newcomer's claim and every keeper's answer refused; without it those events reach the tabs, which
+    newcomer's message and every answer refused; without it those events reach the tabs, which
     drop all but about 12 per stamp.
-  - *Tested* (`test/relay.test.js`): junk from 50 fresh transport keys at 150 events a second through an
-    honest relay (the review's attack at more than seven times its rate) and 10 claims in 3 s all arrive, nothing
-    `tooFast`, only the claims unsealed; 200 valid-looking events from 200 fresh land keys without the work
-    (half with a made-up stamp) dropped as `noWork` with nothing unsealed and no budget made; work for
-    another room, world, transport key, land key, an old or future window, or too little, refused; a flood
-    of 600 valid events from 60 land keys (10 of them with 16-bit stamps): no valid stamp refused, the
-    shared cap holds what is delivered, and a newcomer that joins AFTER it, having heard none of it, gets
-    its claim through at the fixed difficulty (about 30 ms, bound 5 s) and three retries a second apart
-    with the same stamp (one search); the pre-check of 2000 junk events costs one stamp check each and
-    the same time per event (about 6 µs) before and after 16384 distinct valid stamps; the relay's
-    per-address budget and work check, and its World-wide new-key ceiling (eight new keys from eight
-    addresses, four let in, the keys already in not limited by it; junk and closed-room traffic spend
-    none; refused without the work checked), through the command line of `scripts/dev-relay.mjs`; one
-    key with one stamp flooding from 20 addresses as fast as its buckets allow, after which a newcomer's
-    claim and a keeper's answer are still accepted by the relay. In the browser (`npm run verify`, `relay`): see
-    `scripts/verify/README.md`.
 - **Replay and order.** Sequence numbers start at `Date.now() * 1024` per room and grow by one per piece:
   a reloaded tab starts above anything it sent before without storing a counter (the link sends at most
   25 events a second, far below 1024 a millisecond); a clock set back would make receivers drop the new
@@ -808,55 +432,36 @@ the local relay and the no-WebRTC rule.
   reassembles by (room, sender, first sequence number), checks the whole length and SHA-256, and reports a
   payload that gets no new piece for 15 s with the missing indexes (`onIncomplete`, `counts.incomplete`).
   At most 2 payloads per sender and 32 MiB in all are being reassembled (the oldest gives way, reported).
-  A newcomer's snapshot of about 1.4 MB is 86 events: about 3.5 s at the link's pace (dev relay: 4 s in
-  Node and the browsers; public relays: 2.2 to 5.6 s).
+  1.4 MB is 86 events: about 3.5 s at the link's pace.
 - **Pace.** `send()` calls are queued in order; the link sends at most 25 events a second (40 burst) and
-  640 KiB/s of content (1 MiB burst): below what receivers accept and what the measured public relays
-  took. The game needs a few 200-byte commands a second per land and one block of a few KB a second.
-- **Several relays.** Every event goes to every relay in use, each after its own random delay of 0 to
-  150 ms (never shorter than the previous event's on that relay, so each relay gets them in order);
-  every relay has the subscription; events are de-duplicated by id. Per relay, `relays()` reports
-  `state`, `connected`, `subscribed`, `connectMs`, the echo latency of our own events (last, median,
-  worst, samples: the subscription includes our own transport key, so each relay sends our events back;
-  they are measured and never delivered), `accepted`, `refused`, `rateLimited`, `noAnswer` (no OK within
-  10 s), `dropped` (waited more than 5 s for the relay), `received`, `notices`, `reconnects`, `subRefused`,
+  640 KiB/s of content (1 MiB burst): below what receivers and the relay accept.
+- **The provider** (`relayProvider`). Each relay has the subscription; events are de-duplicated by id. Per
+  relay, `relays()` reports `state`, `connected`, `subscribed`, `connectMs`, the echo latency of our own
+  events (the subscription includes our own transport key, so the relay sends our events back; they are
+  measured and never delivered), `accepted`, `refused`, `rateLimited`, `noAnswer` (no OK within 10 s),
+  `dropped` (waited more than 5 s for the relay), `received`, `notices`, `reconnects`, `subRefused`,
   `authAsked`, `lastRefusal`, `lastNotice`. A relay that is down, refuses, is slow or disconnects is
   retried after 1, 2, 4 ... 30 s (+-25%; the back-off restarts after 10 s connected); connecting is given
-  up after 8 s; a refused subscription is asked again after 10 s.
-- **The reserve.** `relayProvider({own, reserve})`: own relays are always used; the reserve only while
-  no own relay is serving (none listed, or none open and subscribed for 5 s), and it is left (sockets
-  closed) once an own relay has served for 30 s. `usingReserve()` / `stats().usingReserve` say it, so the
-  page can tell the player that volunteers then see their address (the page text is `one-world`). Tabs on
-  the reserve and tabs on the own relay do not hear each other; the relay function of `cloud-relay` can
-  bridge them on its side (it can subscribe to the reserve itself without exposing anyone's address).
-- **Configuration.** (Since `cloud-relay` the site build lists the project's relay `/relay` first: "Cloud
-  relay" below.) `DEFAULT_RELAYS` in `client/relay-link.js`: `own` empty (the Node development host),
-  `reserve` = `wss://relay.primal.net`, `wss://nos.lol`, `wss://relay.snort.social`, `wss://nostr.mom`.
-  `scripts/build-site.mjs` writes `relays: {own, reserve}` into `dist/site-config.js` (overrides:
-  `--own-relay URL` / `--reserve-relay URL`, repeatable, or `ERAFABER_OWN_RELAYS` /
-  `ERAFABER_RESERVE_RELAYS`; a `relays` entry in `client/site-config.js` would also be used, but that file
-  belongs to another delivery and was left unchanged) and `siteRelays(SITE)` reads it (the defaults when
-  it has none, as on the Node development host). wss:// only; ws:// only to a loopback address.
-- **CSP.** `connect-src` = `'self'`, exactly the relay origins of the configuration, and
-  `ws://127.0.0.1:* ws://localhost:*` (the AI helper; also the local relay in tests). The blanket `wss:` is
-  gone (checked in Chromium and Firefox: a WebSocket to another host is refused with a
-  `securitypolicyviolation`); `test/site.test.js` now asserts its absence.
-- **No WebRTC.** `client/no-webrtc.js` is the first import of `client/main.js` and of
-  `client/host-worker.js` (a module with no imports is evaluated before the modules imported after it).
+  up after 8 s; a refused subscription is asked again after 10 s. The World uses one relay with
+  `openAgainMs` 45 s and no spreading in time; the provider also takes several relays, each event going to
+  every one after its own random delay of 0 to 150 ms, and relays in reserve, which the World does not use.
+- **CSP.** `connect-src` = `'self'` and `ws://127.0.0.1:* ws://localhost:*` (the AI helper), nothing else: no
+  blanket `wss:` (checked in Chromium and Firefox: a WebSocket to another host is refused with a
+  `securitypolicyviolation`). `scripts/build-site.mjs` writes it, `test/site-world.test.js` holds it.
+- **No WebRTC.** `client/no-webrtc.js` is the first import of `client/main.js`, `client/tab-host.js` and
+  `client/work-worker.js` (a module with no imports is evaluated before the modules imported after it).
   It deletes every global named `/^(webkit|moz)?RTC[A-Z]/` (24 in Chromium 153 and Firefox 155 pages,
   5 and 7 in their workers; checked: `typeof` the peer connection is `undefined` in both) and, if a delete
-  fails, defines it as undefined. Test hooks: `window.__game.webrtc` `{removed, gone}`,
-  `local.stats().webrtc`. The build fails if the peer connection's name (case-insensitive, so the
+  fails, defines it as undefined. Test hooks: `window.__game.webrtc` `{removed, gone}`, and `webrtc` in the
+  worker's `stats()`. The build (`scripts/site-graph.mjs`) fails if the peer connection's name (case-insensitive, so the
   prefixed aliases too) appears in any file of `dist/`, third-party files, the guard and `_headers`
   included; the guard and the build never write the name out. Limits: a determined script in the page can
   get WebRTC back (a same-origin frame has fresh globals); the guard stops our code and our dependencies
   from using it by accident, the build check stops anyone adding it without the build failing.
-- **The build** now skips JSDoc blocks (`/** ... */`) when it reads import specifiers: noble's usage
-  examples there (`import ... from '@noble/secp256k1'`) are not imports. Same files as before plus the
-  vendored library.
+- **The build** skips JSDoc blocks (`/** ... */`) when it reads import specifiers: noble's usage
+  examples there (`import ... from '@noble/secp256k1'`) are not imports.
 - **Privacy: who learns what.**
-  - Relay operators (our function; public relays only while on the reserve): the IP address (as
-    Cloudflare already does for the site), the transport key, the room tag (so: this address plays in
+  - The relay's operator: the IP address (as Cloudflare already does for the site), the transport key, the room tag (so: this address plays in
     this World), the timing and size of every event, the subscription (the transport keys of every land
     the tab accepts) and whatever the browser puts in the WebSocket handshake (its own User-Agent,
     Accept-Language, and `Origin`, which names the site; the link adds no query string, no cookie and no
@@ -866,61 +471,31 @@ the local relay and the no-WebRTC rule.
     with the room name), the payload, `created_at` and the sequence numbers (milliseconds of the sender's
     clock when its link started), and when it is active. Never the IP address: nobody connects to anyone.
   - Nothing else in an event: no user agent string, no time zone, no name, no stable identifier across
-    worlds (the transport key is per world; subscription ids are random per connection). Publishing to
-    several relays is spread with the random delays above, so relays cannot match a player by identical
-    arrival times; that is weak against an operator of several relays and does not hide timing from the
-    room.
-- **Measured** (`node scripts/measure-relays.mjs --seconds 10 [--snapshot]`, 2026-12-13, from one
-  machine; a measurement, not a gate): relay.primal.net, nos.lol, relay.snort.social, nostr.mom took 40/40
-  commands and 10/10 blocks with no refusal, delivery median 260 to 345 ms (worst 340 to 560 ms; one
-  clock, includes the spread delay), echo median 185 to 247 ms, connect 640 to 860 ms, the 1.4 MB snapshot
-  in 2.2 to 5.6 s. relay.damus.io banned us for rate-limit violations within seconds, relay.nostr.net limits
-  to 120 events a minute per IP (the snapshot lost 76 pieces), offchain.pub refused keys outside its "web of
-  trust", relay.nostr.band could not be reached. Public relays come and go: run the measurement before
-  changing the list.
-- **Dev relay** (`node scripts/dev-relay.mjs [--port 7777] [--kinds 25910]`; as a module
-  `startDevRelay({port, limits, delayMs, refuse})`): `RelayCore` with ephemeral kinds only (others: `OK
-  false "blocked: ..."`), the shape, id and Schnorr signature checked (the cost of the check is charged
-  to the connection first: 300 events burst, 60/s, 8 MiB / 2 MiB/s; a connection with 20 events that
-  fail the check is sent a NOTICE `blocked: ...` and closed; the author's budget below is charged only
-  for events that key really signed, so nobody can silence a land by sending junk in its name; author
-  buckets are kept for 50000 keys, least recently used evicted; `now()` is passed in, no wall clock
-  under `sim/`), `created_at` within 600 s past /
-  300 s ahead, content <= 32768 characters, messages <= 64 KiB, at most 16 tags, 20 subscriptions and 10
-  filters of 1000 values, 400 messages burst and 100/s per connection, 300 events burst and 60/s and 8 MiB
-  burst / 2 MiB/s per author (`OK false "rate-limited: ..." "<ms>"`); open-room events (a `pow` tag, or a
-  room in `openRooms`) are charged first to a bucket per SOURCE (20 burst, 2/s; `core.open(send, close,
-  {source})`: the dev relay passes the socket's remote address, so all connections from one address share
-  it; 50000 sources kept, least recently used evicted) and, with `work: {genesis, bits}` (`--genesis`,
-  `--work-bits`), their proof of work is checked (`OK false "pow: ..."`), and with `openRooms`
-  (`--open-room`) an event of an open room without valid work is refused; a World-wide ceiling, off by
-  default (one `RelayCore` is one World): `worldNewKeys {burst, perSecond}` (`--world-new-keys B,S`) on
-  open-room events from transport keys not seen in an open room before (50000 remembered), charged only
-  once work and signature verified, answered `rate-limited: too many new keys in open rooms of this
-  World` with the wait; it requires `work` (refused without: a new key would cost nothing); no per-event
-  World ceiling (one stamp from many addresses could spend it and lock newcomers out); duplicates answered `duplicate:`
-  and not forwarded, EOSE at once (nothing stored), the sender's own subscriptions included. Frames of one
-  connection are handled in order. HTTP with `Accept: application/nostr+json` gives the NIP-11 document.
-  `RelayCore` has no Node dependency, so `cloud-relay` can put it behind a Workers WebSocket.
-- **Test hooks.** `window.__game.relay` (read only): `null` until the game opens a link, then the newest
-  open link's `stats()` (`provider`, `usingReserve`, `relays`, keys, room ids, counts, drops).
-- **Not done here.** The game does not open a link (`one-world`); the page's reserve notice (`one-world`);
-  the Node development host does not serve `/vendor/noble-secp256k1/` (`server/index.js` belongs to
-  another delivery), so on it a link cannot sign until that route is added (the page itself loads: the
-  library is imported on first use only); transport keys are not stored anywhere yet.
-- **Tests**: `test/relay.test.js` (Node, against `scripts/dev-relay.mjs`, a relay that ignores filters
-  for what must be dropped by the link itself, and the broadcast provider over a BroadcastChannel shim).
-  Checked by hand (ad-hoc Playwright script, not in the suite) on the built site in Chromium 153 and
-  Firefox 155: the guard in the page and in the worker, two tabs exchanging a message and a 1.4 MB payload
-  through the dev relay and a message through BroadcastChannel, `__game.relay`, the CSP refusing another
-  relay host, zero console errors, the game running as before.
+    worlds (the transport key is per world; subscription ids are random per connection).
+- **`RelayCore`'s own bounds** (`net/relay-proto.js` `RELAY_LIMITS`; the Worker sets its own over them, "Cloud
+  relay"): the shape, the id and the Schnorr signature of every event are checked, and the cost of the
+  check is charged to the connection first (300 events burst, 60/s, 8 MiB / 2 MiB/s; a connection with 20
+  events that fail is sent a NOTICE `blocked: ...` and closed). The author's budget is charged only for
+  events that key really signed, so nobody can silence a land by sending junk in its name; author buckets
+  are kept for 50000 keys, least recently used evicted. `now()` is passed in. `created_at` within 600 s
+  past / 300 s ahead, content <= 32768 characters, messages <= 64 KiB, at most 16 tags, 20 subscriptions
+  and 10 filters of 1000 values, 400 messages burst and 100/s per connection. Open-room events (a `pow`
+  tag, or a room in `openRooms`) are charged first to a bucket per SOURCE (20 burst, 2/s;
+  `core.open(send, close, {source})`: all connections of one address share it; 50000 sources kept) and,
+  with `work: {genesis, bits}`, their proof of work is checked (`OK false "pow: ..."`); with
+  `openRooms` an event of an open room without valid work is refused. A World-wide ceiling, off by
+  default (one `RelayCore` is one World): `worldNewKeys {burst, perSecond}` on open-room events from
+  transport keys not seen in an open room before (50000 remembered), charged only once work and signature
+  verified; it requires `work` (without it a new key would cost nothing). Duplicates are answered
+  `duplicate:` and not forwarded, EOSE at once (nothing stored), the sender's own subscriptions included.
+  Frames of one connection are handled in order.
 
-## Cloud relay (`cloud/`, delivery `cloud-relay`)
+## Cloud relay (`cloud/`, `blockchain/relay/worker.js`, `limits.js`; delivery `cloud-relay`)
 
-The contract is `docs/plan/stage2.md` "Transports" (what cloud-relay must do) and "Site build"; the
-decision behind it, `docs/DESIGN.md` "Architecture" and "The network". Nothing was published: this
-delivery runs only in Wrangler's local mode. Publishing is delivery `deploy`, by the maintainer
-(`cloud/README.md`).
+What it must do: SPEC.md "The relay link" and "The site"; the decision behind it, `docs/DESIGN.md`
+"Architecture" and "The network". Everything here runs in Wrangler's local mode; publishing is the
+maintainer's (`cloud/README.md`). The shelf, the second object of the same Worker: "Blockchain: the relay
+runs the blocks".
 
 - **Sources** (official Cloudflare documentation, read on 2026-12-13; the facts below cite them by
   letter): [A] Workers static assets https://developers.cloudflare.com/workers/static-assets/ ,
@@ -941,27 +516,26 @@ delivery runs only in Wrangler's local mode. Publishing is delivery `deploy`, by
   [P] Workers Logs https://developers.cloudflare.com/workers/observability/logs/workers-logs/ ,
   [Q] metrics https://developers.cloudflare.com/workers/observability/metrics-and-analytics/ ,
   [R] rollbacks https://developers.cloudflare.com/workers/configuration/versions-and-deployments/rollbacks/ .
-- **One Worker, two parts** (`cloud/wrangler.jsonc`, `cloud/worker.js`). `assets.directory` = `../dist`:
+- **One Worker, two parts** (`cloud/wrangler.jsonc`, `cloud/worker.js`, which
+  publishes `cloud/relay.js` and `blockchain/relay/worker.js` as one). `assets.directory` = `../dist`:
   a file that matches is served without running our code [A], is free and unlimited and is not a Worker
   request [C, J]; `dist/_headers` is applied to every static file and never served itself [B] (format as
-  Pages; at most 100 rules and 2000 characters a line [B]: `scripts/build-site.mjs` now fails beyond
-  them; our CSP line is 411). `_headers` does NOT apply to responses the Worker makes [B], so the Worker
+  Pages; at most 100 rules and 2000 characters a line [B]: the build fails beyond them). `_headers` does NOT apply to responses the Worker makes [B], so the Worker
   sets its own (`WORKER_HEADERS`: `default-src 'none'`, nosniff, no-referrer, no-store) on its 404, 426,
   NIP-11 and refusals. `run_worker_first: ["/relay"]` [D]: the Worker runs only for the relay path and
   for paths with no file. Local mode applies `_headers` too ("Parsed 2 valid header rules"); checked:
   `/` gets the CSP and `Cache-Control: no-cache` (ours replaces the default `public, max-age=0,
   must-revalidate`), `/_headers` is 404, `/index.html` redirects to `/` (`html_handling`
-  `auto-trailing-slash`, the default [N]). `exports` declares the Durable Object (the current form;
+  `auto-trailing-slash`, the default [N]). `exports` declares the Durable Objects (the current form;
   `migrations` is the legacy one and they exclude each other [N]), SQLite-backed (required for new
-  namespaces [N]; it stores nothing). `preview_urls: false`: one public entry point. Compatibility date
+  namespaces [N]; `WorldRelay` stores nothing, `ChainShelf` the World's copy). `preview_urls: false`: one public entry point. Compatibility date
   2026-12-01 (workerd 2026-12-08 in wrangler 4.173.1).
 - **Where connections meet: one Durable Object for the World.** A stateless Worker cannot share state
-  between connections; coordination needs one place [E]. `WorldRelay` is named `world:<genesis id of
-  the World>` (`genesisId({...SITE.genesis, name: 'world'})`), so every socket of the World shares the
-  rooms, the per-source buckets, the keys seen in open rooms and the `worldNewKeys` ceiling. No sharding
-  by room: an address's budget and the World-wide ceiling must count every room, and the load is far below
-  one object's soft limit of 1,000 requests a second [H] (the game: about 75 events a second at 24 lands,
-  below). Measured locally: 0.84 ms an event (Schnorr check and delivery, workerd), see Capacity.
+  between connections; coordination needs one place [E]. `WorldRelay` is named `world:<genesis hash of
+  the World>`, so every socket of the World shares the rooms, the per-source buckets, the keys seen in
+  open rooms and the `worldNewKeys` ceiling. No sharding by room: an address's budget and the World-wide
+  ceiling must count every room, and the load is far below one object's soft limit of 1,000 requests a
+  second [H]. Measured locally: 0.84 ms an event (Schnorr check and delivery, workerd).
 - **Standard WebSocket API, not hibernation.** With the hibernation API the object is put out of memory
   after 10 s without events and its in-memory state is discarded; the constructor runs again on the next
   event [F, G]. RelayCore's state is in memory (subscriptions, author, source and connect buckets, keys
@@ -970,115 +544,85 @@ delivery runs only in Wrangler's local mode. Publishing is delivery `deploy`, by
   and all, for as long as one socket is connected; duration is billed for that whole time [I]. That costs
   nothing extra here: while anybody plays, a block a second flows and the object would never be idle
   for 10 s anyway, and one object connected all day is 11,059 GB-s, under the free 13,000 GB-s a day
-  (Cost). When the last socket closes, the object is evicted after 70 to 140 s idle [G]: its buckets then
+  (`cloud/README.md`, "What the plans mean"). When the last socket closes, the object is evicted after 70 to 140 s idle [G]: its buckets then
   restart full, but they would have refilled by then (the slowest, an address's open-room budget, refills
   in 60 s; the new-key ceiling in 10 s), so leaving and waiting buys an attacker nothing.
 - **What can still reset the limits**, all on Cloudflare's side: a new version published (objects restart
-  and connections are cut [G]), Cloudflare restarting or moving the object, and an object that keeps the
+  and connections are cut [G]), Cloudflare restarting or moving the object, an object that keeps the
   CPU busy for more than 30 s between requests (a "heightened chance" of eviction [H]; every message
   resets that budget, so overload shows as queueing and "overloaded" errors [H], not as a reset), and
-  memory: 128 MB per isolate [K]. What clients can make it hold is bounded so they cannot push it there:
-  256 connections in all, 16 per source and 32 per IPv6 /48 (`CLOUD`); what the object has sent and
-  the client has not read (`bufferedAmount`, below "Unread frames"): at most 40.1 MiB over all sockets,
-  live and closing; at most 2 subscriptions per connection in messages
-  of at most 40 KiB (80 KiB per connection, 20 MiB in all); frames waiting to be checked at most 1 MiB per
-  connection and 32 MiB in all (a connection beyond is told `rate-limited: too many messages waiting` and
-  closed: an honest link paces itself at 25 events a second and never gets near); 10,000 source buckets,
-  20,000 author buckets, 20,000 open-room keys, 20,000 recent ids (least recently used evicted). An evicted
-  source or author bucket restarts full; evicting one takes 10,000 other sources or 20,000 other keys
-  each sending events, which gains nothing over simply having those sources or keys. A key evicted from
-  the open-room memory counts as new again: stricter, not looser.
-- **Unread frames** (`CLOUD.maxBufferedBytes`, `unreadAlways`, `maxUnreadTotal`; `cloud/worker.js`
+  memory: 128 MB per isolate [K]. What clients can make it hold is bounded so they cannot push it there
+  (`CLOUD`, and `blockchain/relay/worker.js` `BOUNDS`, which lowers some of them because that relay also
+  holds the shelf's work): connections in all, per source and per IPv6 /48; what the object has sent
+  and the client has not read ("Unread frames"): at most 40.1 MiB over all sockets, live and closing,
+  with `CLOUD`'s numbers; at most 2 subscriptions per connection in messages of at most 40 KiB; frames
+  waiting to be checked at most 1 MiB per connection and 32 MiB in all (a connection beyond is told
+  `rate-limited: too many messages waiting` and closed: an honest link paces itself at 25 events a second
+  and never gets near); 10,000 source buckets, 20,000 author buckets, 20,000 open-room keys, 20,000 recent
+  ids (least recently used evicted). An evicted source or author bucket restarts full; evicting one takes
+  10,000 other sources or 20,000 other keys each sending events, which gains nothing over simply having
+  those sources or keys. A key evicted from the open-room memory counts as new again: stricter, not
+  looser.
+- **Unread frames** (`CLOUD.maxBufferedBytes`, `unreadAlways`, `maxUnreadTotal`; `cloud/relay.js`
   `out`, `_drop`, `_release`, `_refresh`). workerd keeps every frame the object sends a client until the
-  client reads it (`bufferedAmount`; a review measured one non-reading socket growing workerd by 300 MB).
+  client reads it (`bufferedAmount`; one non-reading socket was measured growing workerd by 300 MB).
   **There is no way to abort a socket**: the Workers WebSocket API [E] has `accept`, `send`, `close`,
   `readyState`, nothing that drops a connection without the peer, and documents no timeout for a peer
   that stops reading (read 2026-12-13; workerd 2026-12-08 has no such method either). Measured locally
-  (`wrangler dev`, a raw TCP client that subscribed and then never read): after `close(1008)` its
-  `bufferedAmount` stayed at 67,095,600 bytes and workerd's RSS at 461 MB for 40 s with no close or
-  error event (no timeout); when the client started reading again, `bufferedAmount` fell to 0 within 2 s;
-  when it dropped its TCP connection, the close/error event came at once. So freeing a closed socket's
-  place at once (the first version) let an attacker recycle places: a review's 16 non-readers, replaced
-  whenever dropped, grew workerd from 314 to 1,753 MB with no plateau. Now a socket the relay closes
-  itself (not reading, too many waiting messages, too many invalid events, reclaimed, test drops) gets
-  nothing more and what it sends is ignored (`RelayCore.closed` at once), but it **keeps its place** in
-  `perSource`, `perPrefix` and `maxConnections` until its close/error event arrives or its
-  `bufferedAmount` reads 0 (nothing of it is held any more; checked at each connection attempt, when a
-  frame would pass the total, and when the relay is full). No deadline frees a place: local mode showed
-  none that releases the memory. Locally, a dropped socket's frames often do leave workerd's queue for
-  the network (the kernel's buffers and wrangler's own proxy process take several MB of a non-reader),
-  and such a socket is released at 0: that memory is no longer the object's; only a socket whose path
-  is full stays stuck. Measured with the review's script (16 non-readers from one /48 replaced whenever
-  the relay lets them, one publisher of 30 KB events at 60 a second, 6,000 events; RSS of the object's
-  workerd process, then the entry process): 251, 312, 339, 356, 378, 388, then flat at 388 to 405 MB for
-  the last 15 samples (75 s, 4,500 more events), entry 118 to 189 MB, the relay's own count of unread
-  bytes at most 23,736,960, 33 places (32 for the /48, the publisher), 404 sockets dropped, 372 of them
-  released at 0, 77 reconnects refused with 429; before this change the same run grew from 314 to
-  1,753 MB without a plateau. The bounds count live and closing sockets: a frame is sent when it
-  leaves its socket at most `unreadAlways` (64 KiB) unread, so a socket that reads keeps receiving
+  (a raw TCP client that subscribed and then never read): after `close(1008)` its `bufferedAmount` stayed
+  at 67,095,600 bytes and workerd's RSS at 461 MB for 40 s with no close or error event; when the client
+  started reading again, `bufferedAmount` fell to 0 within 2 s; when it dropped its TCP connection, the
+  event came at once. Freeing a closed socket's place at once would let an attacker recycle places (16
+  non-readers, replaced whenever dropped, grew workerd from 314 to 1,753 MB with no plateau). So a socket
+  the relay closes itself (not reading, too many waiting messages, too many invalid events, reclaimed)
+  gets nothing more and what it sends is ignored, but it **keeps its place** in `perSource`, `perPrefix`
+  and `maxConnections` until its close/error event arrives or its `bufferedAmount` reads 0 (checked at
+  each connection attempt, when a frame would pass the total, and when the relay is full). With that the
+  same run stays flat at 388 to 405 MB. The bounds count live and closing sockets: a frame is sent when
+  it leaves its socket at most `unreadAlways` (64 KiB) unread, so a socket that reads keeps receiving
   whatever the others hold; beyond that only while it stays under `maxBufferedBytes` (4 MiB) and the sum
   over all sockets under `maxUnreadTotal` (24 MiB); otherwise the socket is closed (1008 `not reading`,
   or `not reading: relay busy` for the total). The sum uses each socket's last `bufferedAmount` read
   (sockets only drain between reads, so it never underestimates) and is read afresh before a frame is
-  refused for it. **Worst case**, every one of the 256 places held by a non-reader from many addresses:
+  refused for it. **Worst case**, every one of 256 places held by a non-reader from many addresses:
   24 MiB + 256 x (64 KiB + under 256 B of close frame or NOTICE) = 40.1 MiB unread; with 32 MiB of frames
-  waiting to be checked and 20 MiB of subscriptions, 92.1 MiB of the 128 MB. The largest honest burst:
-  a publisher's link sends at most 40 events / 1 MiB at once, then 25 a second / 640 KiB/s
-  (`client/relay-link.js` `sendEventsBurst`, `sendCharsBurst`); a 1.4 MB snapshot is 86 pieces, about
-  2.0 MB on the wire, so on two subscriptions at most about 4.0 MB for a reader that reads nothing while
-  it arrives: under `maxBufferedBytes` when the relay is not under attack. **Trade-offs**: under such an
+  waiting to be checked and 20 MiB of subscriptions, 92.1 MiB of the 128 MB. **Trade-offs**: under such an
   attack (the total over 24 MiB) a slow honest reader that holds more than 64 KiB unread is closed too and
-  reconnects (a reader that keeps up holds far less locally; on Cloudflare the edge reads for it). And a
-  closed non-reader keeps its place for as long as its client keeps the TCP connection open without
-  reading: unlike an idle socket (reclaimed after 60 s without an accepted event, `reclaimIdleMs`), it
-  cannot be reclaimed, since closing it again frees no memory, and a full relay of them answers 503 to
-  everyone. That costs the attacker 256 places' worth of addresses (16 IPv4 addresses, or 8 IPv6 /48s, at
-  16 and 32 places each) and enough traffic in the rooms it subscribed to to fill each socket's network
-  buffers, once, then nothing: cheaper than holding idle places, which cost an accepted event a minute
-  each. Accepted for the test phase: the alternative is an object that memory can reset. Cloudflare closes
-  a WebSocket with no data in either direction for a while (its network's idle timeout,
-  https://developers.cloudflare.com/network/websockets/ ); whether frames stuck behind a full window count
-  as traffic there, and whether Cloudflare's edge buffers what workerd sends (so `bufferedAmount` stays
-  low and the memory is not the object's), cannot be seen locally: the `deploy` delivery should look
-  (`cloud/README.md` "What to check").
-- **Limits** (`cloud/relay-config.js cloudLimits`, on top of `RELAY_LIMITS`; contract "Transports"):
-  `kinds: [25910]` (one ephemeral kind; nothing stored: ephemeral only, EOSE at once); `work: {genesis of
-  the World, bits: SITE.relayWork.bits}` read from `dist/site-config.js`, the same file the page loads
-  (aliased into the bundle as `erafaber-site-config`); `openRooms` from `SITE.relayOpenRooms` (room
-  names, `{genesis}` replaced by the genesis id; empty until `one-world` names its rooms: until then an
-  event is open-room traffic by its `pow` tag, and an event without the tag in a future open room would
-  pass as closed-room traffic, which the tabs drop at their own work check); `openBurst: 10, openPerSecond:
-  1/6` per source; `worldNewKeys: {burst: 20, perSecond: 2}`; no per-event World ceiling (NOTES "Proof of
-  work" says why); `maxMessageBytes` 40 KiB (the link's largest event is about 23.3 KB), `maxSubscriptions`
-  2, `maxFilters` 4. New in `RelayCore` (off by default, so the dev relay is unchanged):
-  `sourceEventBurst/PerSecond` and `sourceBytesBurst/PerSecond`, the cost of checking charged per SOURCE
-  over all its connections, before the signature check (the cloud relay: 200 events burst, 100 a second,
-  8 MiB burst, 4 MiB a second; a tab sends at most 25 events a second): without it one address with 16
-  connections could make the one object check 960 events a second. The Worker's own bounds (`CLOUD`):
-  connections (256 in all, 16 per source, 32 per IPv6 /48; `503 relay full` / `429`), new connections per
-  source (20, then one per 2 s; the link backs off 1, 2, 4 ... 30 s), frames waiting and frames unread
-  (above, "Unread frames"). **Places are not held for nothing**: when the relay is full, a newcomer that passes its
-  per-source checks takes the place of a connection without a subscription open for 10 s
-  (`reclaimUnsubscribedMs`), else of the subscribed connection whose last accepted event (or its opening)
-  is the oldest and older than 60 s (`reclaimIdleMs`); that one is closed with 1013 `relay full: idle
-  connection reclaimed`; with no such connection the newcomer gets 503. Holding a place thus costs an
-  accepted event a minute, not nothing (a review filled all 256 places from 16 /64s of one /56 with silent
-  sockets). The price: a pure watcher (a tab that publishes nothing) can lose its place when the relay is
-  full. `RelayCore.activity(id)` (subscriptions, last accepted event) is what the Worker reads for this.
-- **A refused tab is partitioned (for `one-world`).** A tab the relay refuses (429 over its address's or
-  /48's places, 503 full) or reclaims moves to the reserve after 5 s (`policy()` in `client/relay-link.js`),
-  where no tab of the own relay listens (the reserve is wanted only while the tab's own relay is not
-  serving), and keeps retrying `/relay` (each retry a Worker request and a Durable Object request). It is
-  then in another room than the players on the own relay. `one-world` must handle it: tell the player, or
-  have tabs on the own relay also listen on the reserve. (Since `world-node`: the keeper bridges the reserve
-  and the per-address bound is 40: "The World's node".)
+  reconnects. And a closed non-reader keeps its place for as long as its client keeps the TCP connection
+  open without reading: it cannot be reclaimed, since closing it again frees no memory, and a full relay
+  of them answers 503 to everyone. That costs the attacker enough addresses for every place and enough
+  traffic in the rooms it subscribed to to fill each socket's network buffers, once, then nothing.
+  Accepted for the test phase: the alternative is an object that memory can reset. Cloudflare closes a
+  WebSocket with no data in either direction for a while
+  (https://developers.cloudflare.com/network/websockets/ ); whether frames stuck behind a full window
+  count as traffic there cannot be seen locally.
+- **Limits** (`cloud/relay-config.js` `cloudLimits`, on top of `RELAY_LIMITS`; `blockchain/relay/limits.js`
+  `playersLimits` gives them for a World): `kinds: [25910]` (one ephemeral kind; nothing stored); `work:
+  {genesis, bits}`: the genesis from `dist/genesis.js`, which the build puts beside the site and
+  `wrangler.jsonc` aliases as `erafaber-chain-genesis`, so page and relay are of one build; `openRooms`:
+  the World's one open room (`blockchain/relay/wire.js` `roomsOf`); `openBurst: 10, openPerSecond: 1/6` per
+  source; `worldNewKeys: {burst: 20, perSecond: 2}`; no per-event World ceiling ("Proof of work" says
+  why); `maxMessageBytes` 40 KiB (the link's largest event is about 23.3 KB), `maxSubscriptions` 2,
+  `maxFilters` 4, 128 values a filter list. `sourceEventBurst/PerSecond` and `sourceBytesBurst/PerSecond`
+  charge the cost of checking per SOURCE over all its connections, before the signature check (200 events
+  burst, 100 a second, 8 MiB burst, 4 MiB a second; a tab sends at most 25 events a second): without it one
+  address with many connections could make the one object check hundreds of events a second each. The
+  Worker's own bounds (`CLOUD`): connections in all (`503 relay full`), 40 per source and 64 per IPv6 /48
+  (`429`: every land of the World may sit behind one address), new connections per source (48, then one
+  per 2 s; the link backs off 1, 2, 4 ... 30 s). **Places are not held for nothing**: when the relay is
+  full, a newcomer that passes its per-source checks takes the place of a connection without a
+  subscription open for 10 s (`reclaimUnsubscribedMs`), else of the subscribed connection whose last
+  accepted event (or its opening) is the oldest and older than 60 s (`reclaimIdleMs`); that one is closed
+  with 1013 `relay full: idle connection reclaimed`; with no such connection the newcomer gets 503.
+  Holding a place thus costs an accepted event a minute, not nothing. The price: a pure watcher (a tab
+  that publishes nothing) can lose its place when the relay is full. `RelayCore.activity(id)`
+  (subscriptions, last accepted event) is what the Worker reads for this.
 - **The client's address.** Cloudflare sets `CF-Connecting-IP` to the client's address when no Worker
   subrequest is involved [L]; the Worker reads that header ONLY. `CF-Connecting-IPv6` is set by Cloudflare
   only for a zone with Pseudo IPv4 in "overwrite" mode [L], which a workers.dev address does not have, so
   there the only party that could send it is the client, and the docs do not say a client-sent value is
-  removed: preferring it (the first version did) would let one machine be any number of sources (a review
-  opened 40 connections from one `CF-Connecting-IP` that way, against 16 allowed). A test checks that
-  `CF-Connecting-IPv6` and `X-Real-IP` sent by a client change nothing; `cloud/README.md` "What to check"
+  removed: preferring it would let one machine be any number of sources. A test checks that
+  `CF-Connecting-IPv6` and `X-Real-IP` sent by a client change nothing; `cloud/README.md` "What to look at afterwards"
   has the same check against the published Worker. `sourceOf`: IPv4 whole, IPv6 its /64
   (`2001:db8:1:2::/64`; one host cannot rotate through its own network), IPv4-mapped IPv6 as IPv4,
   anything malformed `unknown` (one shared budget). The Worker passes only the source to the object (a
@@ -1090,7 +634,7 @@ delivery runs only in Wrangler's local mode. Publishing is delivery `deploy`, by
 - **Origin.** A WebSocket upgrade whose `Origin` is another site is refused (403) before the object is
   reached: another site's page cannot turn its visitors into our clients (many addresses for free).
   Programs send no `Origin` and are let in (the protocol is open; the limits apply to them).
-- **Nothing logged.** `worker.js` has no `console` call and gives RelayCore no `log` function (a test
+- **Nothing logged.** The Worker's files have no `console` call and gives RelayCore no `log` function (a test
   checks both). Workers Logs are on by default for new Workers and keep each invocation's request headers,
   `cf-connecting-ip` included, for up to 7 days [N, P]: `observability.enabled: false`. What Cloudflare
   itself still records: it terminates the connections, so it sees every address (as it already does for
@@ -1098,1541 +642,244 @@ delivery runs only in Wrangler's local mode. Publishing is delivery `deploy`, by
   statuses; up to three months) [Q], which carry no per-request data such as addresses [Q]; Durable
   Object usage for billing [I]. `wrangler tail` streams live invocations (with their headers) to whoever
   runs it; nothing is kept.
-- **The site configuration.** `scripts/build-site.mjs` writes `relays.own = ["/relay"]` by default: a
-  path, so the page resolves it to its own origin (`siteRelays(SITE)` in `client/relay-link.js`: `wss://`
-  on an https page, `ws://` on http; without a page, as in Node, such entries are left out) and the CSP
-  needs no host for it: `connect-src 'self'` covers a WebSocket to the page's own host. Checked in
-  Chromium 153 and Firefox 155 with the page served by the local Worker under a host name that matches no
-  other `connect-src` entry (`erafaber.test` mapped to 127.0.0.1): the link to its own `/relay` opens,
-  subscribes and echoes; a socket to another host is refused. Then the public reserve. The build keeps
-  needing nothing outside `client/`, `sim/`, `scripts/` (tests build from such a copy): the path is
-  written out there and `test/cloud.test.js` checks it equals `RELAY_PATH` and the route in
-  `wrangler.jsonc`. `--own-relay` / `ERAFABER_OWN_RELAYS` still replace it (a path must have no query or
-  fragment); `--no-own-relay` (or `ERAFABER_OWN_RELAYS=none`) builds a site with the reserve only. The
-  `relay` verification scenario built its "reserve only" site R with `--reserve-relay` alone, which now
-  also lists `/relay`: it needs `--no-own-relay` in that build (`scripts/verify/scenarios/relay.mjs`,
-  `bR`; not changed here, the file belongs to the scenario writer; with that one flag a copy of the
-  scenario passed 147/147). `client/site-config.js` gains `relayOpenRooms: []`; the Node development host's page has no
-  `relays` and keeps `DEFAULT_RELAYS` (reserve only). `scripts/serve-site.mjs --relay` serves a RelayCore
-  at `/relay` on its own origin (dev limits) for local static runs; without it `/relay` answers nothing and
-  the page uses the reserve, as when the function is down.
-- **When the function is down or over a limit.** The page's provider uses the reserve when no own relay is
-  open and subscribed for 5 s and reports it (`usingReserve()`, `__game.relay.usingReserve`; the visible
-  notice is `one-world`'s). Over the free plan's daily Worker requests, Cloudflare answers Error 1027 until
-  00:00 UTC [K] (static files are not Worker requests and keep being served [C]); over the free Durable
-  Object limits "further operations ... may fail with an error", reset at 00:00 UTC [I]. Not exercised
-  (local mode has no quota): whether an open socket stays up while the object's operations fail. If it
-  does and events go unanswered, the link counts `noAnswer` but does not switch; `one-world` should treat
-  an own relay whose events go unanswered as down.
-- **Cost** (official numbers [I, J, C]; a 20:1 ratio for incoming WebSocket messages, outgoing free,
-  one request per connection [I]; WebSocket messages are not Worker requests [J]). Traffic of the game:
-  every land a few 200-byte commands a second (about 1.1 KB as an event, sealed), the keeper one block a
-  second, every tab subscribed; watchers (tabs beyond the 24 lands) publish nothing. Incoming events a
-  second = lands x commands + 1; billed request units a day = that x 86,400 / 20.
-
-  | Tabs | Lands | Events/s (3 / 1 command per land per s) | Units a day (3 / 1) | Free plan, 100,000 a day, lasts | Frames out a second |
-  |---|---|---|---|---|---|
-  | 10 | 10 | 31 / 11 | 133,920 / 47,520 | 17.9 h of continuous play / all day | 310 |
-  | 24 | 24 | 73 / 25 | 315,360 / 108,000 | 7.6 h / 22.2 h | 1,752 |
-  | 100 | 24 (+76 watching) | 73 / 25 | 315,360 / 108,000 | 7.6 h / 22.2 h | 7,300 |
-
-  Duration: one object connected all day = 86,400 s x 0.128 GB = 11,059 GB-s, under the free 13,000 GB-s
-  a day at any number of tabs [I] (duration is billed on 128 MB whatever the use [I]). Worker requests:
-  one per connection and per 404, far under 100,000 a day. Static files: free. So on the free plan the
-  limit that binds is Durable Object requests: at 24 busy lands it runs out after about 7.6 hours of play
-  in a day, then the pages move to the reserve until 00:00 UTC. Paid plan [I, J]: $5 a month, including
-  1 million Durable Object requests and 400,000 GB-s a month, 10 million Worker requests; beyond, $0.15
-  per million requests. 24 busy lands all month: 9.46 million units, 8.46 million beyond: $1.27, so about
-  $6.30 a month; at one command a second per land, about $5.35. Duration of one object all month is
-  331,776 GB-s, inside the included 400,000. Abuse costs too: every incoming message counts, refused or
-  not; 1,000 junk messages a second for a day are 4.3 million units ($0.65 on the paid plan; on the free
-  plan they exhaust the day's quota in about half an hour and push everyone to the reserve until 00:00
-  UTC). Accepted; Cloudflare's own DDoS protection sits in front, not configured here.
-- **Capacity, measured locally** (one machine, workerd from `wrangler dev`, the clients in one Node
-  process beside it; each second's events sent in one burst; not Cloudflare's network): 10 tabs and 10
-  lands (31 events a second): all 3,100 deliveries, median 29 ms, worst 73 ms; 24 tabs (73 a second): all
-  17,520, median 141 ms, worst 288 ms; 100 tabs (73 a second, 7,300 frames out a second, about 8 MB/s):
-  all 73,000, median 553 ms, worst 1.08 s, nothing refused. One object handles the World at this size;
-  at 100 tabs the delay grows (the fan-out is one thread), which `one-world` should know. Not measured:
-  Cloudflare's own network and egress from one object (no documented limit found).
-- **Tested** (`test/cloud.test.js`, `npm test`; the Worker started with `cloud/dev.mjs` on a free port,
-  test controls on through `--var ERAFABER_TEST:1`, never in `wrangler.jsonc`, on a site built into a
-  temporary folder with 12 bits of work): (1) the tests of `test/relay.test.js` whose body starts a dev
-  relay (17 today; 16 run here: the dev relay's protocol, limits, per-source budget and work check, the
-  new-key ceiling, the links through relays, reconnects, the reserve, first contact) run UNCHANGED against
-  the Worker. Left out, with the reason in the test (`NOT_SHARED`): "open room: a newcomer that joins
-  AFTER a burst ...": its claim reaches the keeper's link 45 to 50 ms after the burst emptied the link's
-  shared cap for strangers (one token per 50 ms) and is dropped there as `tooFast` when early; measured
-  6/6 passing on the dev relay and 5/8 on the Worker, the relay accepting and delivering the claim every
-  time (counts read from the object). The test body needs a wait of one token (or to count the retries)
-  before its first claim: for the owner of `test/relay.test.js`. The relay's part is tested here (a claim
-  right after 600 valid stamped events from 60 keys is accepted and delivered at once). The mechanism: `cloud/test/use-cloud-relay.mjs` makes `relay.test.js` import `cloud/test/relay-fixture.mjs`
-  instead of `scripts/dev-relay.mjs` (a module resolve hook; only that import of that file), which
-  gives each `startDevRelay()` a Durable Object of its own (`/__test/relay/<name>`) with the test's limits
-  on top of the dev relay's defaults, and reads `relay.core.counts` / `authors` / `sources` from the
-  object at the moment of the call (a synchronous request from a helper thread); one child test run per
-  shared test, listed from the file, so a new relay test joins by itself. (2) Specific here: the
-  configuration (paths agreed, logs off, no test variable, no remote binding, the Worker runs RelayCore
-  and logs nothing); the World relay's limits = `RELAY_LIMITS` + `cloudLimits` with the World genesis and
-  the site's bits, open room ids as the tabs compute them; `sourceOf`; the site's headers on `/`, modules
-  and vendor files, `_headers` not served, the Worker's 404/426/405 with strict headers, NIP-11; the
-  endpoint refusing another site's Origin, binary frames, non-JSON, unknown and NIP-42/COUNT messages,
-  oversized messages, a third subscription, unsupported filters, stored and other kinds, forged ids; the
-  per-source open-room budget on the forwarded address with two hosts of one /64 over two connections
-  sharing one budget of 10, the next /64 and an IPv4 address apart, no host address kept, work for
-  another World or too little refused by the relay; per-address check budget over two connections,
-  connections per address and in total, a freed place, new connections per address; the waiting-frames
-  bound; an address that spent its budget, closed its connection, waited 12 s (more than the 10 s idle
-  of hibernation) and came back from another host of its /64 is still held (at most 2 of 5 accepted, not
-  a fresh 10); throughput (320 events from 8 addresses, about 0.85 ms an event). (3) By hand (ad-hoc
-  Playwright scripts, not in the suite): the game served by the local Worker in Chromium 153 and Firefox
-  155 (two pages start their worlds, link through `/relay`, 5 messages A to B, reserve untouched,
-  no CSP error; screenshots looked at), the `'self'` check above, `scripts/measure-relays.mjs` against the
-  local Worker (126 events accepted, 0 refused, the 1.4 MB snapshot in 2.0 s), the load above.
-- **Review fixes** (tested in `test/cloud.test.js`): a subscriber that never reads is closed once 256 KiB
-  (the test's bound) wait for it, the reader beside it getting everything; forged `CF-Connecting-IPv6` /
-  `X-Real-IP` headers do not make new sources; at most N connections per /48 through different /64s; a
-  full relay reclaims an unsubscribed place, then the longest-idle watcher, never the connection that
-  brings events, and answers 503 when nobody is idle. Second round: non-readers that keep reconnecting from 4 IPv4 addresses
-  and 6 /64s of one /48 (test bounds: 8 places, 1 per address, 2 per /48, 8 MiB per socket, 24 MiB in
-  all) never make the relay hold more places than its bound nor more unread than 24 MiB + 8 x 64.25 KiB
-  (peak 25,106,400 bytes, bound 25,692,160), the per-source counts match the live and closing sockets, the
-  sockets closed while holding frames keep their places (another host of the same source gets 429; 74 to
-  104 attempts refused in three runs), the reader beside them gets every event, and the places come
-  back when the clients go. The first version freed the place at once and fails this test.
+- **The path.** The page opens `/relay` on its own origin (`RELAY_PATH`), so the CSP needs no host for it:
+  `connect-src 'self'` covers a WebSocket to the page's own host. Checked in Chromium 153 and Firefox 155
+  with the page served by the local Worker under a host name that matches no other `connect-src` entry
+  (`erafaber.test` mapped to 127.0.0.1): the link to its own `/relay` opens, subscribes and echoes; a
+  socket to another host is refused. `test/real/cloud.test.js` holds `RELAY_PATH` and the route in
+  `wrangler.jsonc` together.
+- **Over a limit of the plan.** Over the free plan's daily Worker requests, Cloudflare answers Error 1027
+  until 00:00 UTC [K] (static files are not Worker requests and keep being served [C]); over the free
+  Durable Object limits "further operations ... may fail with an error", reset at 00:00 UTC [I]. Not
+  exercised (local mode has no quota): whether an open socket stays up while the object's operations fail.
+  What the World costs is in `cloud/README.md`, "What the plans mean": 20 incoming WebSocket messages count
+  as one request, outgoing ones are free, a connection is one request [I]. Abuse costs too: every
+  incoming message counts, refused or not (1,000 junk messages a second exhaust the free plan's day in
+  about half an hour). Accepted; Cloudflare's own DDoS protection sits in front, not configured here.
+- **Capacity of the players' rooms, measured locally** (one machine, workerd from `wrangler dev`, the
+  clients in one Node process beside it; not Cloudflare's network): 24 tabs (73 events a second): median
+  141 ms, worst 288 ms; 100 tabs (73 a second, 7,300 frames out a second, about 8 MB/s): median 553 ms, worst
+  1.08 s, nothing refused. At 100 tabs the delay grows: the fan-out is one thread.
 - **What local mode could not show**: eviction after 70 to 140 s idle and restarts by Cloudflare (Miniflare
   keeps the object; a code change in `wrangler dev` restarts it, as a publication would); the free-plan
-  quotas and what a socket sees when they run out; Cloudflare replacing a client-sent `CF-Connecting-IP`;
-  Pseudo IPv4; the 128 MB memory limit; CPU limits; latency and egress on Cloudflare's network. The
-  `deploy` delivery checks what it can after publishing (`cloud/README.md`, "What to check").
+  quotas and what a socket sees when they run out; Pseudo IPv4; the 128 MB memory limit; CPU limits;
+  latency and egress on Cloudflare's network. What was seen on the published site: "Published" below;
+  `cloud/README.md` "What to look at afterwards" is the list to go through after a publication.
 - **Wrangler** 4.173.1 is a devDependency only (pinned by the lockfile); no runtime dependency was added
-  (`@noble/secp256k1` was one already; the Worker bundles it). `npm install` reports that the install
+  (the Worker bundles `@noble/secp256k1`). `npm install` reports that the install
   scripts of `esbuild` and `workerd` were not run (npm's `allowScripts`); both work without them here
   (`node_modules/.bin/workerd --version`: 2026-12-08). `cloud/dev.mjs` runs `wrangler dev --local` only,
   with telemetry off, a temporary `--persist-to`, `127.0.0.1`, inspector on a free port. Local mode
   still fetches Cloudflare's public `request.cf` sample when it starts (seen in `request.cf`); it changes
   nothing in any account.
 
-## The World's node (`sim/world-node.js`, `sim/world-chain.js`, `scripts/world-node.mjs`; delivery `world-node`)
+## Simulated time for the World node's tests (`test/lib/sim-clock.js`, `sim-net.js`, `sim-liar.js`; tooling)
 
-The contract is `docs/plan/stage2.md` "The World's node"; the decisions behind it, `docs/DESIGN.md` "One
-world, one continuous map", "The network" and "The test phase of the World". No page: `one-world` puts
-the page on it. Nothing was published; no WebRTC anywhere (the node talks only through `RelayLink`).
+The maintainer's instruction: tests must not spend real-time waits. Made for the tests of the node of the
+old game's World, which are gone; the clock and the network serve the tests of the relay link and of the AI
+helper (`test/relay.test.js`, `test/helper.test.js`). The chain has clocks of its own: a node, a keeper and a
+desk take their time and timers as arguments (`blockchain/test/keepers*`, `shared*`).
 
-- **Where things are.** `sim/world-chain.js`: the World's chain rules as a POLICY that `sim/chain.js`
-  applies when its genesis is the World's (who may sign, the World's commands, the end of a block, the
-  draw, the keeper order). `sim/world-node.js`: the node (rooms, messages, roles, sync, forks, storage,
-  what the page reads). `sim/` imports nothing from `client/`: the caller passes `RelayLink` and
-  `relayProvider`, the keys and the store, so the module runs unchanged in Node, a page and a worker.
-  `scripts/world-node.mjs`: one node in a Node process and the directory store. `sim/chain.js` gained
-  only hooks (`policy`, `keeperOk(pub, height, seqs)`, the claim's draw signature `d`, `chooseBranch`'s
-  `rankOf` and `closeTicks`, `branchActivity`); a solo chain runs exactly as before (all 18 chain tests
-  and the `chain` scenario unchanged).
-- **The World's chain state rides in the sequence map** (`ChainNode.seqs`) under keys no land key can
-  take (`~w`, `~tp:<land>`, `~at:<land>`). That map is already saved, checkpointed, digested by every
-  block and restored everywhere (heads, checkpoints, snapshots, `adoptBranch`'s scratch node), so the
-  World's state needed no new field in any of those paths; a solo chain has no such key, so its digests
-  are unchanged. `~w` is replaced, never mutated (copies of the map share it).
-- **Genesis.** `{...SITE.genesis, name: 'world'}`, as the cloud relay already computes it. `t0` stays the
-  site's 2026-01-01 (changing it would change every solo world's genesis): the clock rule ("no block
-  beyond the real time since t0") is kept, but the World's tick is far behind real time since t0 (the
-  World sleeps), so it does not stop a keeper that runs the world faster than real time; honest keepers
-  run at real time (bounded catch-up of 5 s). Residual, below.
-- **Rooms.** One closed main room (blocks, commands, requests among registered lands), one open room
-  `erafaber:world:{genesis}:open` (now in `SITE.relayOpenRooms`: hello, roster, claim, snapshot request),
-  and a closed sync room per node for answers to it (a 1.4 MB snapshot goes to the one subscriber that
-  asked, not to every tab). The keeper's roster is also sent in the open room every 30 s: it is how a
-  node on another branch, whose land keys nobody accepts, sees the World. Two links with one land key in
-  one room make each other's messages replays at every receiver (the link's replay window is per room
-  and land, numbered from each link's start time): `one-world` must run one node per land per browser
-  (a Web Lock, as the solo game does). **One node's own links share one counter per room**
-  (`RelayLink` option `seqs`, a Map the node gives all its links). Found in verification (the `world`
-  scenario's Worker stop and start, and reproduced in a test): while the own relay was down, every
-  link was on the reserve, where the keeper's bridge also published; receivers took the bridge's
-  numbers (started later, so far higher) and, once the relay was back, dropped every event of the
-  keeper's primary link as a replay. The keeper fell silent to them, they took over one after the other
-  and the World forked for good. With one counter the two links' events interleave within the window.
-- **"Nobody is there".** No roster within 8 s (+ 0 to 2 s at random, so nodes started together rarely
-  found together) on the own relays, then none within 8 s more on the reserve (a temporary reserve link,
-  the probe; its operators then see the address once: the page must say so), and no saved chain. Then
-  block 1 holds the founder's claim at tick 0. A node with a saved chain never founds: it waits 8 s for
-  a keeper and then continues its chain. **Only time while a relay serves the link counts, and a relay
-  that starts serving gets a hello at once** (found in review: a tab the own relay refused published its
-  hellos at 0, 2 and 4 s while its link reached no relay, since the link uses the reserve only after 5 s
-  and the provider sends an event only to relays in use; it then decided at 8 to 10 s that nobody was
-  there and wrote a block 1 of its own beside the real World). Now the wait starts with the first hello
-  that went out on a serving relay; a relay newly serving restarts the hellos at 0, 2, 4 s (at most 4
-  times, for a flapping relay). A node no relay serves at all waits (it could only start a World nobody
-  else can reach; `info().via.serving` says it). The probe's wait counts the same way and gives up 10 s
-  after it when the reserve never served (the reserve is down: the own relays decided). A node that
-  heard a roster in the last 2 minutes never founds (found in review: below, "a liar").
-- **Founders that started together, and a lone World.** Each founder's World is a branch that parts at
-  the genesis. They meet through the rosters; every node keeps its branch's block 1 (founders hold it;
-  a snapshot carries the sender's, signature checked), so a node knows when two branches part at the
-  genesis even after it synced from a snapshot (found in testing: a spectator that synced from a founder
-  who then lost the race stayed on the dead branch). At the genesis no land existed, so the activity count
-  is 0 on both sides and the next criterion decides. `chooseBranch` compares last ticks, which two live
-  branches compared by each side at a different moment each see in their own favour (found in testing:
-  two founders each kept their own); with `closeTicks` (one minute) the node compares the FIRST blocks
-  when the heads are close, which never change, so both sides decide alike. **Item 6, a node with no saved
-  chain alone while the World exists elsewhere** (a relay down, or the World's tabs on the reserve): it
-  writes block 1 of a second branch. When a holder of the real chain returns, they meet through the
-  rosters. The branches part at the genesis, where there were no older lands, so "recent activity from more of
-  the older lands" is 0 to 0 and the higher last tick wins: the World that has run longer, which is the
-  real one (it has run for hours; the lone one for the minutes until they met). The lone side
-  holds its whole branch, applies the rule and moves to the real World by its snapshot; it loses
-  everything of its branch (its land, every block; `branch.whole`). The real World's nodes no longer hold
-  its first blocks: they keep their chain and report `deepFork` if they cannot evaluate. **A chain is
-  given up whole only while it is young: at most 10 minutes of world time** (`WHOLE_SWITCH_TICKS`, for a
-  genesis fork met by blocks or by a snapshot). Found in review: nothing at the genesis can be checked
-  (block 1, the ticks and the first blocks are whatever the sender signs with a key of its own), so a
-  stranger's fabricated World with a higher tick replaced any live World. An older chain that meets
-  another block 1 keeps its own and reports `deepFork` (`forkHeight: 0`); the page of `one-world` must say
-  that another World was met and offer the player the move (by hand). So a lone World that ran more than
-  10 minutes before it met the real one stays apart until its players move; a residual of the phase.
-  A stranger can still replace a World in its first 10 minutes (residual, below). **All of this is now
-  the NO-PIN rule only** (the World before the maintainer founds it, and test Worlds): the maintainer
-  rejected two Worlds coexisting; with block 1 pinned in the site there is no World founded apart, no
-  whole switch and no manual move (below, "Block 1 is pinned").
-- **Keeper rotation.** A term is 60 blocks. The next keeper is drawn when the term BEGINS (its pool:
-  the lands with a command in the last 30 s, plus the keeper; its seed: the hash of the block before
-  the term), so it is known 60 s ahead and nobody in the term can change it. How much a keeper can bias
-  the draw, precisely: the keeper of a term made the last block before the next term began, so by trying
-  variants of that block (its own lands' commands in or out, others' commands censored) it chooses,
-  among the lands connected then, who keeps after the NEXT keeper; it cannot choose who keeps after
-  itself. Any land can also take over at any time (below), forcing a fork that the branch rule settles.
-- **Validity of a keeper: any registered land** (any key in an empty World). The first version refused a
-  keeper past its term unless the lot drew it; the sleep-and-wake test found the deadlock: a World whose
-  last keeper left at the end of its term could be woken only by the drawn successor. A keeper's silence
-  cannot be proven on the chain, so the rotation is enforced by the honest nodes (a keeper hands over
-  after its term unless drawn again; the drawn successor takes over at once, `_mayKeep`) and by the branch
-  rule's new tie-break (`rankOf`: at equal activity the branch whose first keeper ranks first wins: the
-  keeper within its term, then the lot's order, a keeper past its term without the lot last).
-- **Silence and takeover.** A follower that got no block for 3 s takes over if it is first in the
-  term's order (the silent keeper skipped); each next candidate waits one second more; lands outside the
-  pool after them; a node on the reserve (refused by the own relay) after every other land, since its
-  blocks would reach only the reserve. A new keeper cuts its first block after one tick, so the others
-  learn within about 200 ms that the role is taken (found in testing: two candidates one second apart
-  both took over because a full first block arrived later than the second's wait). Measured in the test
-  (3 nodes, keeper killed without handing over): the first block of the new keeper 3.1 s after the
-  silent keeper's last block, in two runs (bound in the test: 3 s + 1 s x rank + 2.5 s).
-- **Commands in flight across a rotation.** Found in testing: a follower's command that went to the old
-  keeper after its last drain was lost when a later command of the same land reached the new keeper
-  first (sequence numbers then made it "old"); and a new keeper's own pending commands were overtaken by
-  its newer ones. Now: a node keeps its commands until a block holds them, resends them every 3 s and at
-  once when the keeper changes; a new keeper applies its own pending commands first, in order; a keeper
-  holds a land's command that skips a sequence number for up to 2.5 s for the missing one. Tested: three
-  lands sending a command every 120 ms over four terms of 5 blocks (2 to 4 keeper changes); every one of
-  the 408 to 453 commands (two runs) is in a block exactly once.
-- **The land draw.** A claim is the newcomer's signed command; the keeper signs the claim's signature
-  (`d`, in the block, checked by everyone) and the plot is drawn from `d`. The claimant cannot predict
-  the keeper's signature; the keeper cannot grind it (Ed25519 signatures are deterministic): it can only
-  refuse or delay the claim (censorship, accepted), or collude with the claimant, who can then grind its
-  own claim (name variations) against the keeper's key and pick its plot. Randomness from players only.
-  A keeper drops a claim that would fail (full, too early, a key with a land) instead of recording it.
-- **Lands and spectators.** 24 lands, one per 10 minutes of world time (the chain state's `lastClaim`).
-  A node with no land watches and claims when it may (`autoClaim`); `info().spectator` says why
-  (`full`, `wait` with the tick and the milliseconds, `claiming`). The World's `claim` puts the player on
-  the drawn plot through `World.join` with the plot choice shadowed for that one call (`sim/world.js`
-  is not this delivery's; a `plotId` option of `join` would be cleaner: BACKLOG). An owner who returns
-  with its land key gets its land back (the land is on the chain); a new transport key is registered by
-  `join {tp}`, sent in the open room because nobody listens to the new key yet. Lands the world reclaims
-  after a long absence leave the registry (an abandoned plot returns to the draw).
-- **Presence.** Every land command records its tick; a `beat` every 10 s. At the end of each block a land
-  silent for 60 s of world time goes offline, a rule every node runs (no keeper input, so a keeper
-  cannot declare others offline); with `TRUCE.OFFLINE_S` (60 s) the land enters truce 120 s after its
-  last heartbeat, as DESIGN says.
-- **Newcomer sync, and what is checked.** The newcomer asks a land that answered its hello, at random
-  and the keeper last (the keeper's link is the busiest: BACKLOG "one send queue"), for a snapshot: the
-  world at the end of a sealed block S, block S, the blocks after it, block 1 if the sender keeps it.
-  Checked: block S's hash and keeper signature, that its keeper is the snapshot's keeper, the snapshot's
-  state hash against block S, then every later block in full (keepers, signatures, re-run, state hash).
-  Not checked: that block S's history is the real World's. A refused snapshot (a liar, found in review)
-  marks its sender tried and the next land that answered is asked at once; when every one was tried and
-  the World was heard in the last 2 minutes, they are asked again (at most once per 10 s, with a hello),
-  and the node never founds: before, it went back to looking, the honest lands' 10 s roster limit left
-  it unanswered and it wrote a block 1 of its own. **What a liar can show a fresh tab**: a whole
-  consistent World of its own making (its own lands and keys, any state), for as long as the tab hears
-  nobody else; once honest nodes' blocks or rosters reach it, the branch rule applies. A keeper serves
-  snapshots from its last block-end snapshot (at most 5 s old) plus the blocks after it.
-- **The cost a stranger can impose.** Per node: one snapshot per 15 s in all, one per asker per minute;
-  a roster per asker per 10 s; a page of blocks (300 blocks, 1 MiB) per asker per 0.3 s. Before that, the
-  link's proof of work and stranger budgets. So one node sends at most about 100 KB/s of snapshots to
-  strangers whatever they do (1.4 MB per 15 s).
-- **Sleep and wake; storage.** A World node saves only a world at the END of a sealed block (a keeper's
-  block-end snapshot taken at the cut, a follower's world between blocks), never unsealed drafts: a
-  World chain refuses `pending` at start-up, since a keeper that returns with drafts would sign blocks
-  that compete with what others made meanwhile. A keeper that stops cuts, seals and publishes its open
-  block first. The store (`head {text, chain, first}`, blocks, checkpoints) is `openChainStore`'s shape;
-  restore starts from the oldest checkpoint the kept blocks lead from, else the genesis (else from the
-  head; older saved blocks are the history the node serves: "Returning to the World") and re-runs the
-  blocks saved after the head snapshot. Tested: all leave, the keeper's node returns
-  alone and its next block links to the saved head at the saved tick; a follower returns and catches up
-  from its own chain (no snapshot); an owner who lost its storage gets its plot back.
-- **One chain.** A block that does not extend the head makes the node ask its sender with a locator
-  (head and 15 before, then 2, 4, 8 ... apart, and the base; found in testing: a sparser locator missed
-  the common block of a peer that had synced recently). The answer's common prefix is dropped (found in
-  testing: comparing two branches that still included their common blocks always tied, so the losing
-  keeper never yielded), then `chooseBranch` with the lands registered at the fork, `rankOf` (the World's
-  state after each block is kept for the window: rebuilt for the blocks of an adopted branch through
-  `adoptBranch`'s `onBlock`, started again at a snapshot's block or a restored head; found in
-  verification: states kept from an abandoned branch gave two sides different ranks, so each kept its
-  own branch and the World stayed split) and `closeTicks`; the loser moves by itself and the
-  store is rewritten (`_resaveAll`). Bound: forks deeper than 1200 blocks (20 min) or than the kept history
-  are not followed (`deepFork`, the node keeps its chain). A node that holds a chain never moves to a
-  snapshot (see "Returning to the World"; found in review of an earlier round: one roster and one forged
-  snapshot from a key that never held a land replaced the chain, the land and the store of every live node
-  in 0.2 s, and three rounds of patching the catch-up by snapshot each left a takeover).
-  Tested: a split over two relays (3 lands against 2) healed: the two moved to the larger side's branch,
-  losing their last 6 s (7 blocks, 9 to 11 of their own commands; two runs), the three lost nothing, one
-  chain after.
-- **The partition the cloud relay can cause.** Chosen: the keeper bridges (`bridge: 'keeper'`, the
-  default): while it keeps the World and the own relay serves it, it also listens and publishes on the
-  reserve relays through a second link, so a tab that the own relay refused or reclaimed (it is on the
-  reserve) keeps hearing blocks and rosters and reaches the keeper with its commands and claims. Not
-  chosen: every node listening on the reserve (every player's address to the reserve's operators all
-  the time, and every event on two networks); the relay function bridging on its side (the better long
-  term fix, `cloud/worker.js` is not this delivery's: BACKLOG). The price: the keeper's address is seen by
-  the reserve's operators during its terms (the page must say so in `one-world`; `bridge: 'never'`
-  turns it off, and then a refused tab forks off and loses its minutes when it returns). Measured in the
-  test (3 lands, a beat a second each, a roster every 1.5 s, one dev relay as the reserve): 1.6 events and
-  about 4 KB of event content a second through the keeper's bridge link (two runs), nothing for other
-  nodes. A reserve link (the probe, an ex-keeper's bridge) is kept only while the World's blocks reach the
-  node through it and NOT through the primary link (no block on the primary for 10 s): found in review,
-  a bridging keeper publishes every block on the reserve, so counting those kept every probe and old
-  bridge open for good (two links, twice the traffic, the address shown to the reserve all the time).
-  The link publishes each event to every relay of the reserve: with its four relays about 6.4
-  events and 16 KB a second leave the keeper's tab; at the real numbers (a beat per 10 s, a roster per
-  30 s) mostly one block a second: an estimate, not measured, of 4 events and 5 to 10 KB a second for a
-  quiet World. The cloud relay
-  now admits 40 connections per address (was 16), 64 per /48 (was 32), 48 new connections at once per
-  address (was 20): 24 lands and 16 watchers behind one address; `maxConnections` (256), on which every
-  memory bound rests, is unchanged, so they hold; 7 addresses (was 16) can fill the relay, which then
-  reclaims idle places as before. `maxFilterValues` 128 in `cloudLimits` (was RelayCore's 1000): a World
-  link lists at most 24 lands, 64 keys heard in rosters, its own key and a few rooms; the test checks a
-  keeper of 24 lands stays within it.
-- **Residuals of the test phase, in plain words.**
-  - *What a keeper can do in its 60 s*: leave out, delay or reorder any order (a delayed order expires
-    after 60 s); refuse or delay a claim; with a colluding newcomer, choose that newcomer's plot; choose
-    who keeps after the next keeper (above); run the world faster than real time (the clock rule binds
-    only against t0, a year back); and, being able to take over at any time, start a branch that the
-    rule settles by activity, then rank. It cannot forge an order of another land, give itself items
-    the rules do not give (every node re-runs the blocks; a different state hash is an alarm, not yet a
-    vote), or change the past beyond what the branch rule lets it win.
-  - *What a liar can show a fresh tab*: a whole false World, consistent with its own keys, until the tab
-    hears honest nodes (above).
-  - *A young World* (NO PIN only, superseded by the pin below): in its first 10 minutes of world time, a stranger can replace it on every node by a
-    fabricated World with another block 1 (nothing at the genesis can be checked); later, a node keeps
-    its chain and the page is told (`deepFork`).
-  - *Not followed up*: a new keeper does not add the 3 to 4 s of a takeover to world time, so a World
-    with failing keepers falls behind real time (measured in review: 9 takeovers in 36 minutes, 0.983 game
-    seconds per wall second); BACKLOG.
-  - *Many lands by one person*: keys are free; one person can claim a land every 10 minutes (all 24 in
-    about 4 hours of world time), then hold the majority of activity in the branch rule, of the keeper
-    pool and of the draw. Nothing in this phase prevents it.
-  - *Branches*: a competing keeper can copy another branch's signed commands into its own (BACKLOG
-    "Commands not bound to a branch"), so the activity count can be gamed within the kept history.
-- **What `one-world` must still do** (done: "One World on the site" below). The page on this node: create it in the tab's worker with the
-  player's land key (`client/identity.js`) and a transport key kept with the World, an IndexedDB store with
-  this shape (`openChainStore` plus `head.first`), and one node per land per browser (a Web Lock); route
-  the player's commands and the AI helper's tool calls to `node.submit` (through `GameHost({ledger})`,
-  whose ledger becomes the node's chain: `submit`, the outgoing commands, the read-only tools answered
-  locally); show `info()`: own relay or reserve (and that the reserve's operators then see the address;
-  that while keeping, the keeper's bridge exposes it to them), the role, lands taken and when the next
-  opens, why the player watches, a branch switch and what it lost, a deep fork, the test-phase facts
-  (`TEST_PHASE_FACTS`); insist on the identity export when the land is claimed; stop showing private or
-  practice worlds (the site shows only the World). With the pin: pass `SITE.worldBlock1` as `pin`; show
-  `info().waiting` (the World is asleep: waiting for a player who holds it) and `info().setAside` (a
-  saved World of another block 1 was kept aside); give the IndexedDB store a `setAside(why)` that keeps
-  the old chain apart (without it the node drops its blocks); there is no "move to the other World"
-  button any more (a `deepFork` with `forkHeight: 0` happens only with no pin). Returning
-  (`docs/plan/stage2.md` "Returning to the World"): show `info().behind` (catching up: orders wait,
-  `submit` is refused meanwhile), `info().tooFarBehind` (started over like a new tab, or kept because it ran
-  the World a moment ago, with the lands heard and whether each is a land of its chain), a "start over"
-  button (`startOver()`, its `{ok, why}`), `deepFork` with `peerIsLand`; the IndexedDB store must keep blocks
-  below the chain's base (`commit({blocksBelow})`) and its `setAside` must throw when it fails.
-- **Tests** (`test/world-node.test.js`, about 80 s, its tests side by side, each with its own dev relays
-  and every wait on a condition): see the contract's list. Run twice in a row and under the full suite
-  without a failure. Not measured: public relays, browsers, 24 real nodes at once (24 lands are made by
-  one keeper accepting 23 signed claims), Cloudflare's network.
-
-### Block 1 is pinned (the maintainer's decision; delivery `world-node`)
-
-- **The decision.** The previous fix round let a World older than 10 minutes keep itself when it met a
-  World founded apart, with a move by hand on the page, because nothing at the genesis can be checked.
-  The maintainer rejects two Worlds coexisting. So block 1 is founded ONCE, by the maintainer at
-  publication, and its hash is written into the site: `SITE.worldBlock1` in `client/site-config.js`,
-  next to `SITE.genesis` (the genesis says what block 1 starts from, the pin says which block 1 it is),
-  `null` until then, copied into `dist/site-config.js` by `scripts/build-site.mjs` (it refuses anything
-  but null or 64 hex). The page passes it to `WorldNode` as `pin`.
-- **With a pin, a node never writes block 1.** A node with no saved chain that finds nobody (the same
-  looking as before, own relays then the probe) waits: `phase`/`role` `'waiting'`, `info().waiting.why`
-  "the World is asleep: waiting for a player who holds it", event `waiting`. It closes the probe and says
-  hello at most once per `WAIT_HELLO_MS` = 30 s on its primary link: one small event (with its proof of
-  work) per 30 s per waiting tab, within the stranger budget every receiver already gives (12 events,
-  then one per 30 s); measured in the test at a 1 s test interval, 5 hellos and 5 events in 6 s, nothing
-  else. A holder that returns takes over after `FIND_WAIT_MS` and sends its roster in the open room at
-  once (`beaconAt` reset at `_keeperStart`): the waiting node hears it and syncs as any newcomer.
-- **What ties a chain to block 1.** A snapshot at height h does not contain block 1, and carrying the
-  whole history (a block a second) is out of the question. So the World's chain state now holds `'~b1'`,
-  the hash of block 1, set at the end of block 2 from its `prev` (`sim/world-chain.js` `endBlock`): every
-  later state digest commits to the block 1 its chain descends from, under the signature of the block's
-  keeper, with no new field in any message or store (the sequence map is already saved, digested and
-  restored everywhere). Rosters now carry `b1`, the sender's block 1. Every receive path refuses what
-  STATES another block 1 before other work (`refused.otherBlock1`): a roster (before it counts as an
-  answer to someone, before its lands are listened to, before its sender is asked), a block of height 1,
-  a page of blocks from the genesis, a snapshot (block S = block 1 with another hash, `'~b1'` another or
-  missing, another `first`). What a snapshot states is then checked by the existing checks (block S's
-  hash and signature; the state digest, which covers `'~b1'`).
-- **Established nodes.** Their chain holds the pinned block 1 (checked at start). They move only by
-  blocks that connect or to a branch that leaves a block they hold (so the same block 1); never by a
-  snapshot ("Returning to the World" below). A fork at the
-  genesis is refused outright; `WHOLE_SWITCH_TICKS` and the `forkHeight: 0` manual move do not exist with
-  a pin. Two honest nodes can never be in different Worlds, only on branches of one chain.
-- **A saved chain of another block 1** (a tab that played a test or pre-pin World, or that a liar once
-  fed): `savedBlock1(loaded)` reads the head's `'~b1'`, `head.first` and a saved block 1 (they must agree;
-  none or a disagreement counts as "not tied"). Not the pin: it is not continued and nothing of it is
-  re-run; the store's optional `setAside(why)` keeps it apart (the directory store moves it into
-  `aside-<ms>/` with `why.json`; the memory store into `store.aside`; a store without it has its blocks and
-  checkpoints dropped so they never mix with the World's), `info().setAside` and event `setAside` report
-  it, and the node starts fresh (syncs into the pinned World, or waits).
-- **No pin** (`null`): founding works as before, so the maintainer can write block 1 and tests keep
-  running (every test World made with `--test-*` or a test's own genesis has none unless given). The
-  young-chain rule stays for that case: Worlds founded apart settle while the losing one is under 10
-  minutes old, else `deepFork` `forkHeight: 0`. It is only for the time before the pin and for tests.
-  `scripts/world-node.mjs`: `--pin HASH`, `--pin-from DIR` (a founded node's directory, `dirBlock1`); on the
-  site's World the pin is `SITE.worldBlock1` and `--pin` must equal it once set; a node that writes block 1
-  prints `{"event":"founded","block1":...}` and the hash on stderr.
-- **Old saves.** `'~b1'` changes the World's state digests from block 2 on: a World chain saved before
-  this change re-runs with a state hash alarm at block 2. No World was published; test saves are
-  throwaway.
-- **Residuals, in plain words.**
-  - *With everyone who holds the chain offline, a newcomer cannot play*: it waits (and is told so) until
-    one of them returns. Nobody can start the World again in the meantime.
-  - *If every holder is lost for ever* (all stores cleared), the World is lost. Only a new site
-    configuration (a new pin, founded again by the maintainer, and a new build) can start another; every
-    tab of the old one would then keep its chain aside.
-  - *What a fresh node still cannot verify*: that block S of the snapshot it is given really descends
-    from the pinned block 1. `'~b1'` is what block S's keeper signed; a liar with a key of its own can sign
-    a fabricated state that states the pin, and a fresh tab that hears only the liar follows it. With a
-    pin it STAYS on it: there is no whole switch any more, so when it later hears the real World it
-    only reports `deepFork` (the fake chain and the real one share no block). DESIGN accepts the false
-    first snapshot; what `one-world`'s page does: offer "start over" (`startOver()`: the chain set aside,
-    the keys kept, sync again) when `deepFork` is reported. A new node now prefers, among the best-named
-    lands, one whose roster head is on the chain whose live blocks it receives ("Returning to the World").
-  - *A returner too far behind every land's history*: it starts over as a new node, with that same
-    residual ("Returning to the World"). What nobody accepts is anything that states another block 1.
-- **For the `deploy` delivery: the founding ceremony.** (1) Before the first publication, with
-  `SITE.worldBlock1: null`, the maintainer founds the World once: a node of the site's World (the page's
-  tab, or `scripts/world-node.mjs` with no `--test-*` flag) finds nobody and writes block 1; the runner
-  prints `{"event":"founded","block1":HASH}` (and "block 1 = HASH" on stderr; a tab shows `info().block1`).
-  The founding node's store must be kept: it is the World's only holder until others join (the runner's
-  `--dir` is in the OS temp directory: keep the node running, or found from a tab). (2) HASH is written
-  into `client/site-config.js` `SITE.worldBlock1`. (3) The site is rebuilt (`npm run build:site`, which
-  copies the pin into `dist/site-config.js`) and published. Nobody else can reach the site before the pin
-  is in, so no other block 1 can exist among players: a site published with `null` would let the first
-  visitors found Worlds apart.
-
-### The keeper's life, and the catch-up it first had (fix round of `world-node`)
-
-- **What was wrong.** (1) A follower refreshed `lastBlockAt` on ANY block of the keeper of the moment above
-  its head, before checking it. A keeper that stopped cutting and published unsigned "gap" blocks every
-  0.4 s was never replaced; each follower asked it for the gap and it answered with a snapshot it
-  fabricated and signed (the pin in `'~b1'`, itself the keeper, every other land unregistered, sequence
-  numbers + 1000). (2) `_continues` took that snapshot: it asked only that sender and signer were
-  registered, that the node had run nothing for 3 s, ticks and sequence numbers. Every follower's chain,
-  land and store were replaced, and the World died (reproduced; the fake survived a restart).
-- **The keeper's life is a block that was RUN.** `lastBlockAt` is set only by `_onChainBlock` (a block that
-  extended the chain after every check), by a snapshot or branch that was checked and followed, and by the
-  node's own acts (hand-over, `setRelays`). A gap or fork block is dropped while a request is out, else its
-  hash and keeper signature are checked before its sender is asked (`refused.busy`, `refused.badBlock`):
-  garbage costs a parse and at most one hash and one signature check per 4 s, and a keeper that sends only
-  garbage is silent and replaced (test: within 3 s + 2 ranks + 3 s; measured 3.0 s).
-- **The catch-up by snapshot of this round** (a node beyond the others' kept history took a snapshot once
-  the other registered lands vouched for its block S; with one other land online, a returner took it on
-  that land's word alone) was patched in three rounds and each review found new takeovers in it. It was
-  removed: see "Returning to the World" below.
-- **The waiting tab keeps the reserve.** A waiting node now keeps (or opens) a link to the reserve and says
-  hello on both links at most once per 30 s each: a holder that the own relay refused lives on the reserve
-  only and the two never met (reproduced: "NOT JOINED after 60 s"; now joined in about 7 s at a 1 s test
-  interval). Cost: one more open connection per waiting tab, one small event per 30 s on the reserve, and
-  the reserve's operators see the waiting tab's address: a new `TEST_PHASE_FACTS` line, and `one-world`'s
-  page must say it. The `world` scenario's "no reserve link while waiting" check became "a reserve link
-  carrying at most as many hellos": the old check asserted the bug.
-- **No pin: rosters bounded.** Any roster set `worldHeardAt`, so a stranger sending rosters (and never a
-  snapshot) stopped the first founding for ever. Now rosters hold a node back from founding for at most
-  `HEARD_BLOCK_MS` = 4 min in all; after that a looking node ignores rosters for founding and founds (a
-  real World met later settles by the young-chain rule). With a pin nothing changes (it never founds).
-- **Newcomer candidates capped.** At most `MAX_CANDIDATES` = 8 lands to ask; each scored by how many
-  other senders' rosters name it (the World's lands name each other; a stranger's key is named only by its
-  own other keys); a better-named land replaces the least-named one not asked yet, lands refused while
-  the list was full are reconsidered when a roster names them; the best-named non-keeper is asked first.
-
-### Returning to the World (the maintainer's simplification; delivery `world-node`)
-
-- **The decision, and why.** Three fix rounds patched the path by which a node that already holds a
-  chain replaced it with a snapshot (the catch-up: vouching by the other lands, the single-land rule,
-  `kept`-based acceptance), and every review found new takeovers in it: a returner beyond the others'
-  history that waited 8 s for a snapshot, then took over its OLD chain and kept a private branch for ever
-  (M1, reproduced with honest nodes only: two returners within 15 s); one registered land moving a
-  returner with 23 honest lands online by stating a height above the live head (M2); a person with two
-  lands moving a live node (M3). The maintainer decided to simplify instead of patching again: **a node
-  that holds a chain never replaces it with a snapshot by itself**. It advances only by re-running blocks
-  that connect, or by the branch rule from a block it holds. To make that enough, blocks are obtainable
-  (any land serves them, refusals are explicit), history is long (a player away for a normal break
-  re-runs blocks), a node that has not rejoined the World never takes over while it hears the World, and
-  a node too far behind starts over as a new one, explicitly, through the new node's path. The contract:
-  `docs/plan/stage2.md` "Returning to the World". Removed: `vouchReq`/`vouch`, `_continues`,
-  `_startCatchUp`, `_catchUpPulse`, `info().catchingUp`/`lastCatchUp`, `snap.kept`, `testOnly.vouchWaitMs`.
-- **The numbers behind the history horizon** (measured in Node 26 on this machine; scripts in the session
-  scratchpad, `hist/bench.mjs` and `hist/catchup.mjs`, not kept in the repository). A World of 24 lands,
-  built with `ChainNode` and the World's policy:
-  | | idle (a beat per land per 10 s) | busy (also an order per land per 2 s, a 10-part `place_parts` per land per 30 s) |
-  |---|---|---|
-  | block (JSON) | 1378 B average, 1586 B largest | 7270 B average, 7743 B largest |
-  | commands per block | 2.4 | 15.2 |
-  | per hour of the World awake | 5.0 MB | 26.2 MB |
-  | re-run as a follower (`receiveBlock`: every signature, the ticks, the state hash) | 4.7 ms per block | 6.0 ms per block |
-  | of which: one Ed25519 check / the 10 ticks of a block | 0.22 ms / 0.41 ms | 0.22 ms / 0.46 ms |
-  | 6 hours of blocks: re-run | 101 s | 130 s |
-  The rest of a re-run is the state digest of each block (the world serialized and hashed). A browser:
-  the `chain` scenario's replays put Chromium at Node's speed (4522 ms against 4533 ms) and Firefox at
-  1.5 times it (6988 ms), so 2 to 3 minutes for 6 idle hours in a tab. The world snapshot of 24 fresh lands
-  is 160 KB (a newcomer's snapshot of a grown World is about 1.4 MB, NOTES "Relay link").
-  **Chosen: `HISTORY_BLOCKS` = 21600 (6 hours of the World awake) and `HISTORY_CHARS` = 48 MiB, whichever is
-  shorter.** The World does not advance while it sleeps (nobody online), so 6 hours of World time cover a
-  much longer absence of one player in a World that is often empty. Memory and storage: the history is
-  held as the blocks' JSON text (V8 one-byte strings) plus their hashes, at most 48 MiB, and the same in
-  the store (`commit({blocksBelow})`; one file per block in `dirChainStore`): about 30 MB for 6 hours of a
-  full idle World, 48 MiB (about 1.8 hours) for a full busy one; a test-phase World of a few lands, a few MB.
-  The chain's own checkpoints are unchanged (3, the last 20 to 30 minutes, with their world snapshots):
-  `sim/chain.js` did not need to change; the solo game and its saves are untouched.
-- **Serving it, through the relay limits.** A page is at most 300 blocks or 1 MiB (the keeper's at most
-  64 KiB: a 1 MiB page queued on its link would delay its next block by about 1.5 s, at the link's
-  640 KiB/s, and half the 3 s silence that makes others take over); one per asker per 0.3 s; at most
-  256 KiB of pages a second in all per node (a bucket of 1 MiB). The asker asks for the next page as soon
-  as one arrives and runs it meanwhile; a request that comes before the budgets allow waits up to 1 s on
-  the server (one per asker) instead of being refused, which keeps the stream at the budget's pace; one
-  land's pages at a time, a non-keeper's preferred. Against the limits: the link's sending pace
-  (640 KiB/s, 25 events/s of 16 KiB pieces) is not reached; the receiver's per-sender budget (1 MiB/s,
-  6 MiB burst) neither; the cloud relay's per-address 4 MiB/s and 100 events/s, its per-socket 4 MiB of
-  unread frames (a page is about 1.4 MB on the wire) neither. So `cloud/relay-config.js` did not change.
-  **Measured** (`hist/catchup.mjs`: a keeper and a follower in one process with the returner, one dev relay,
-  the 24-land idle World built offline): 6000 blocks (8.3 MB, 100 minutes of the World) re-run in 35 s
-  (172 blocks/s, 237 KB/s: the serving budget), 31 pages from the follower and 13 from the keeper, 7
-  `busy`. Before the deferral above, the same took 98 s (the pipelined requests hit the 0.3 s per-asker
-  limit and were refused). **A 6-hour catch-up** of a full idle 24-land World (30 MB) takes about 2 minutes
-  (the serving budget; the re-run, 101 s in Node, runs alongside); a full busy one capped at 48 MiB, about
-  3.2 minutes; a test-phase World of a few lands, well under a minute.
-- **Returners (R3).** A node started from its saved chain is a returner until it runs a block of the World
-  heard LIVE (a block of another keeper that arrived as the World's live block and extended its head): a
-  page of old blocks served by another returner does not count (found while building: two returners
-  returning together, the one behind re-ran the other's old chain, stopped being a returner and could
-  then take over that old chain). Evidence that the World runs without it lasts 60 s (two beacons), so a
-  World that falls asleep while a returner waits lets it take over. While catching up it answers no hello
-  (a new node would otherwise take its old head for the World), answers snapshot requests `busy`, signs no
-  command and sends no heartbeat (they would be signed against an old chain: the review run of M1 showed 30
-  of them refused as replays by the World's keeper). It asks, by name, the lands it hears, then the lands
-  rosters name (found in the tests: only about 3 lands answer a hello, so an honest land that held the
-  blocks was never asked while a liar and a busy keeper answered).
-- **What holds a returner, and for how long (R3; found in review: one stranger froze a sleeping World).**
-  Every roster above the head counted as evidence, from any key, and with a pin the only check was the
-  pin, which is public: one stranger sending `{t:'roster', head: {h: 9000000}, b1: pin}` every 30 s kept
-  the sole holder of a sleeping World a silent returner for ever (no takeover, hellos unanswered, snapshot
-  requests `busy`, `submit` refused), so no newcomer could sync. Now evidence is **firm** only when the
-  returner checked it: a block of another land it ran on its own chain (`_onChainBlock`: a page that
-  connects, a branch it moved to), or a `notKept` signed by a land of its chain. Firm evidence holds it for
-  as long as it comes (a 6-hour catch-up runs pages all along). Everything else (rosters, blocks it cannot
-  connect even when a land of its chain signed them, `busy`, answers of keys its chain does not know, a
-  page's stated head) holds it only until `BACK_HOLD_MS` = 150 s after the first evidence of the return,
-  in all (`_held`): neither sending again nor more keys renew it; a new return (restart, frozen tab)
-  starts a new hold. `_catchingUp()` (no hello, `busy` snapshots, no `submit`, no heartbeat) is the same
-  predicate, so a returner that takes over is a working keeper at once; before, a returner that took over
-  after the World fell asleep stayed "catching up" as keeper until another land acted, which it could not
-  (it answered no hello): the same freeze without any stranger. **Why 150 s**: it must be longer than R4's
-  patience with `busy` (`BACK_BUSY_MAX_MS` = 2 min), because a World whose lands all joined after the
-  returner left is unknown to its chain: all its answers are unchecked. (Superseded for R4 by "Too far
-  behind only by lands of its chain" below: such answers are reported for the player, never acted on.)
-  The returner keeps its old chain after the hold and still gets back: blocks that connect by the lone
-  keeper's rule (tested: every land `busy`, then serving), blocks that do not by the player's start over
-  (tested: it takes over, is told `notKept` by two unknown lands, reports, keeps; `startOver()` by hand
-  brings it to the World's chain, its land back). **`RECENT_MS` for a lone
-  keeper**: unchanged, its own blocks after a lone takeover do not make it recent (`liveAt` moves only once
-  another land acts in the World it keeps, and the save carries the old `liveAt`); if they did, a returner
-  that took over after the hold beside a real World beyond its history would be "recent", never start
-  over, and keep a private branch for 10 minutes at each decision (M1 again). The price: a stranger that
-  keeps sending can delay a sleeping World's waking by 150 s once per return (the hold), instead of the
-  find wait; `info().behind` says `held` and `holdUntil`.
-- **Too far behind, and recent (R4).** `RECENT_MS` stays 10 minutes: with 6 hours of history, a node that
-  ran the World 10 minutes ago cannot honestly be beyond every land's history, so `notKept` to it is a lie
-  or a deep fork; it keeps its chain and reports, and decides again once it is no longer recent. "Ran the
-  World" is `liveAt`: every block a node runs once it is in the World (its own included: a player alone
-  keeping the World stays recent), but a returner's own blocks after a lone takeover do not count until
-  another land acts in the World it keeps.
-- **Too far behind only by lands of its chain; the player decides otherwise (R4, the maintainer's
-  decision).** Found by the re-checker, reproduced: one stranger key that sent rosters and answered
-  `notKept` made the sole holder of a sleeping pinned World (not recent) start over 10 s after it returned;
-  its chain was set aside and nobody held the World any more (it and every newcomer stayed `syncing` for
-  ever); and a holder that had taken over alone was knocked off the same way by a new stranger key (its
-  lone blocks do not make it recent). Cause: `_backDecide` counted a `notKept` from any key. Now only a
-  `notKept` from a land registered on the node's own chain can start it over by itself, and keys its chain
-  does not know are neither counted nor waited for (still asked, busy, silent: they hold nothing); a land
-  that offers blocks that connect (checked: they were run, or its branch won) still wins, whoever it is.
-  When only unknown keys say `notKept`, the node reports (`tooFarBehind` with `startedOver: false`,
-  `playerMayStartOver: true`, `heard` with `registered: false`) and goes on by its other rules: the hold
-  ends, it takes over its chain and keeps (hellos, snapshots, `submit`). One such report per return (a
-  stranger's further messages emit nothing: the event rate is bounded by the returns); the report stays in
-  `info().tooFarBehind` until the node is back in the World (`_backInWorld`: null) or the player starts
-  over (`playerMayStartOver: false`, `startedBy: 'player'`). Mixed answers: a registered `notKept` decides
-  as when that land is the only one heard (the liar residual below); unknown keys add nothing either way.
-  A report also needs that no land of the chain answered `noMore` (it keeps our newest block: we are in
-  its World). **Not built**: an automatic restore of the set-aside chain when a start over by hand finds
-  nobody holding the World: that is the player's choice; the page offers "take my set-aside World
-  back" (built in `one-world`). The price: an honest return to a World whose lands all joined after the returner left
-  (none on its chain) no longer starts over by itself; the player presses the button the report shows.
-- **The lone keeper's rule.** Before `chooseBranch`, from a block f >= 1: a branch whose every block one
-  land signed and whose only commands are that land's loses to a longer branch that is not such, on both
-  sides alike. It covers the returner that took over its old chain because nobody was heard in time (a
-  slow relay), then hears the World it descends from: it steps down and re-runs (with equal activity
-  `chooseBranch` could have kept the lone branch). A liar with two lands can win such a comparison, but it
-  can already win `chooseBranch` by activity: no new exposure.
-- **A frozen tab.** No pulse for 30 s (a laptop asleep, a frozen tab): the node comes back as a returner
-  (a keeper steps down), with the start wait. Otherwise a tab that slept for hours took over at once on
-  waking (3 s of silence) and kept a private branch. Tested in `one-world` (the pulse of one node stopped and
-  its messages held, `testOnly.frozenMs`), which found that a frozen keeper did not step down: "One World on
-  the site".
-- **Newcomers (R5).** A fresh sync never consults an old chain (minor 10 is gone by construction: the old
-  check required the snapshot's signer to be registered on the returner's old chain). Cheap and sound:
-  among the best-named lands, a land whose roster head is on the chain whose live blocks the newcomer is
-  receiving (a buffered block's hash or prev) counts one more. Against a liar with one key among honest
-  lands it favours the World's chain; against a liar with as many keys (rosters naming each other, live
-  blocks of its own) it buys nothing.
-- **The review's minors.** (1) `deepFork` is reported only from a land of our chain with a checked block
-  (a branch's first block: hash, keeper signature, keeper a land at the fork; a `notKept`'s oldest kept
-  block, the same, at a height we hold with another hash); `peerIsLand` says it; with a pin a snapshot to
-  a node with a chain is refused unread. (2) Roster-triggered requests have their own slot (one at a time;
-  a sender that did not answer is asked again no sooner than 10 s later; an answer clears it): gap and fork
-  blocks are never dropped as `busy` because of a roster. (3) After a restore `lastBlockAt` is the start
-  and re-run blocks move no clock (`_restoring`): measured, 5 blocks re-run, first own block 6.1 s after
-  the start with a 6 s find wait (the bug took over at 3 s). (4) A failing save or `setAside` abandons the
-  move (the chain is kept; a start over is tried again a minute later; at start a chain of another block
-  1 that cannot be set aside leaves the store unwritten for the session). (5) The store is written at once
-  after a snapshot is followed. (8) `_finishLater` is gone; `_enqueue` returns a promise that never
-  rejects, and the hand-over's `sealed()` has a catch.
-- **Reproductions, now.** `v5/two-returners.mjs` (M1, honest nodes only, the production find wait): both
-  returners are followers on the one chain 12 s after returning and at 30, 60, 100 s, no takeover, no
-  deepFork, the World's nodes unmoved (before: one became keeper of a private branch for good). M2 and M3
-  were code paths of the vouching, which is gone; the tests below cover their situations.
-- **Tests** (`test/world-node.test.js`). Replaced: "a registered non-keeper liar ... its fabricated catch-up
-  snapshot is never followed" (it asserted the vouching's `lastCatchUp`; now the same window asserts the
-  liar's snapshot is refused unread and the restarted victim, with only the liar heard, takes over nothing
-  and keeps its chain) and "a node away longer than the others' kept history catches up by a vouched-for
-  snapshot (two other lands online, then one)" (replaced by the start-over tests). New: two returners
-  beyond the history starting together; a returner re-running blocks of a non-keeper while the keeper is
-  busy; a liar's `notKept` while an honest land holds the blocks; two lying lands against a live node; every
-  land honestly `notKept`; the liar as the only land heard; a recent node never too far behind (then
-  `startOver()` by hand); the crash-restart start wait; no `deepFork` from a stranger; gap blocks not starved
-  by rosters; a failing set-aside. 38 tests, about 3.5 minutes side by side. Added with the hold: a stranger's rosters (one key, then five keys in
-  turn) against the returning sole holder of a sleeping World (it takes over within the hold, signs, a
-  newcomer syncs and gets a land); a registered land lying with rosters and unconnectable blocks (the same
-  bound); a returner whose World's lands are all unknown to its chain (it takes over when a short hold
-  ends, is found too far behind while keeping, starts over, ends on the World's chain); a returner within
-  the history whose World answers only `busy` (takes over, then the lone keeper's rule moves it back).
-  Changed and added with "too far behind only by lands of its chain": the unknown-lands returner now
-  reports, keeps, never starts over by itself, and `startOver()` by hand brings it to the World with its
-  land; the sole holder under a stranger answering `notKept` (no start over, report, takeover within the
-  hold, a newcomer gets a land, the report cleared once another land acts); the same holder after its
-  takeover under two new stranger keys (keeper stays, one report, `startOver()` by hand works); a
-  registered liar plus strangers (the liar residual, strangers neither enable nor delay); the decision
-  table on a live node. The "keeper answers busy" test now counts pages from the moment the keeper's
-  budget is spent (it could have served the newcomers' own catch-up before: flaky under load). The file's
-  `after` hook now stops every node and link at once, then the relays (one by one, 260-odd stops took
-  20 s alone and passed the hook's 120 s timeout under `npm test`'s load). In the verification scenario,
-  step 9's precondition (one keeper among the three) is sampled until it holds for up to 15 s: one sample
-  fell on a term's hand-over (all three at the term's last height, no keeper for a moment).
-- **Residuals, in plain words.**
-  - *A returning tab follows the first valid continuation of its chain it is given.* A land that lies can
-    serve one in which nobody else acted (its own empty takeover blocks); the tab follows it and, when the
-    real World's blocks come, reports a fork (deeper than 20 minutes: `deepFork`) instead of moving. The
-    branch rule settles it only within 20 minutes.
-  - *A liar that is the only land a returning tab hears* can say it keeps none of the tab's blocks: a tab
-    that did not run the World in the last 10 minutes then starts over and can be shown a false World (the
-    new-tab residual). Its old chain is kept aside, and the report names the one land heard.
-  - *A land that always answers `busy`* holds a returning tab waiting for at most 2 minutes, after which it
-    decides from the other answers.
-  - *A land that lies `notKept` to a tab that ran the World a moment ago* only makes it report (and, while
-    it is a returner, wait without taking over for `EVIDENCE_MS` after that answer). A returner that hears
-    only a liar's blocks and rosters (a stranger's or a land's of its chain) waits for `BACK_HOLD_MS` at
-    most, then takes over (closed: before, it waited for as long as they came).
-  - *A returner fed connecting blocks* (a land of its chain that serves its own empty takeover blocks, page
-    by page) stays held while they come: that is firm evidence by design (a real catch-up looks the same).
-    It follows that continuation (the first residual above).
-  - *Unchecked evidence delays a sleeping World's waking* by `BACK_HOLD_MS` (150 s) once per return when a
-    stranger keeps sending rosters (before the fix: for ever).
-  - *A stranger's `notKept`* (or any key its chain does not know) only makes a returner report and offer
-    the player "start over" (closed: before, it made the sole holder of a sleeping World start over and
-    nobody held the World). A player who presses it while nobody holding the World is online is left with
-    the chain set aside and a waiting tab, which offers "take my set-aside World back" (built in `one-world`).
-  - *A returner whose World's lands all joined after it left* is told so only by keys its chain does not
-    know: it keeps its own chain (a lone branch beside the World) until the player starts over (tested:
-    the World's lands are not moved meanwhile).
-  - *A crashed keeper's last blocks* that nobody received make a fork at its head when it returns;
-    `chooseBranch` decides it, and can keep the returner's branch when its last blocks hold more lands'
-    commands than the World's since then (BACKLOG).
-- **`TEST_PHASE_FACTS`**: the line "With a single other land online, that land can show a returning player
-  a false World" is gone (no such rule); added: "After a very long absence (longer than the history the
-  World's tabs keep: about 6 hours of the World running), your tab starts over like a new one: your land
-  comes back with your key, your old chain is kept aside." Then, with "too far behind only by lands of its
-  chain": "(when none of the lands it knew is there, it asks you first)" after "like a new one".
-
-## One World on the site (`client/world-host.js`, `client/world-store.js`, `client/world-panel.js`; delivery `one-world`)
-
-The contract is `docs/plan/stage2.md` "The World on the site" and "The World's node" ("For the page",
-"Returning to the World" item 8); the decisions behind it, `docs/DESIGN.md` "One world, one continuous map"
-and "The test phase of the World". Nothing was published; no WebRTC (the build's guard and the CSP
-unchanged; the CSP lists exactly the relay hosts of the build).
-
-- **The static site has only the World.** "Enter the World" (`start-local-world`) starts this browser's node
-  in a module worker, `client/world-host.js`, where the solo game's in-tab host ran. `client/host-worker.js`
-  and `LocalHost` stay (solo saves, their tests and scenarios) but the site no longer starts them. The Node
-  development host (`npm start`) is unchanged: the page detects it (`/api/health`) and joins it as before.
-- **A solo save already in a player's browser** is never deleted and never opened by the World: it stays in
-  the database `erafaber-worlds` as it was (the World uses its own database, `erafaber-world`). What the
-  player sees: on the join screen, above the test phase's facts, a notice (`solo-kept`): "This browser keeps
-  a solo world from an earlier version of the game. The site now has only the World, shared by everyone, so
-  the solo world no longer opens here; it stays saved in this browser, unchanged.", with "Download my solo
-  world" (`solo-download`: a JSON file `erafaber-solo-world-<id>.json`, the saved head, blocks and
-  checkpoints; nothing removed). The player's key is the same: in the World it gets a land of its own, drawn
-  by lot (the solo land does not move into the World). Such a browser is not sent into the World at once on
-  its next visit (the solo game's "joined" flag does not count: a World flag `erafaber.worldJoined` does), so
-  the notice is seen once at least.
-- **One node per land per browser**: the Web Lock `erafaber:world-node:<land key>` (two links of one land key
-  would make each other's events replays at every receiver: NOTES "The World's node", Rooms). Another tab of
-  the browser shows `single-host` ("Your land is open in another tab of this browser") and takes over when the
-  first closes. The transport key is made once per land and World and kept in the store (`t|<gid>|<land>`).
-- **The page on the node: a GameHost whose ledger is the node.** `sim/host.js` is not this delivery's and did
-  not change: the worker gives `GameHost` a ledger object over the node's chain (`WorldLedger`): `isKeeper` is
-  always false, so `GameHost.advance` never steps the chain (the node keeps or follows by itself) and only
-  sends what changed (called every 100 ms when the world's tick moved: a keeper's world moves tick by tick, a
-  follower's by a block of 10 ticks a second, so a follower's units move in steps of a second; BACKLOG);
-  `join` resolves to the land the World already holds for the key (the node registers its transport key and
-  sends heartbeats itself; a join command per connection would only add entries); `touch` never fails a
-  read-only tool (it is refused while the tab is held); `cmd` and `tool` go to `node.submit` (refused while
-  held: the toast "This tab is catching up with the World: send it again in a moment."); a follower's tool
-  call answered `{sent: true}` until `ai-in-world` (now: "The AI in the World", every call is answered from
-  the block that holds it); `offline` inputs are not made (the World's presence rule, heartbeats, does it). When the node's
-  chain OBJECT changes (a snapshot followed, a start over, a World taken back; a branch move keeps the object
-  and reloads its world, which GameHost handles with 'reorg'), the GameHost is made again and every page
-  connection is closed with 4001; `Net` reconnects.
-- **A player without a land watches.** The page decides from `info()` each second: no chain here (looking,
-  waiting, syncing) → no connection, the World panel is the page; a chain and a land → a player connection;
-  a chain and no land → a `watch` connection: the World's static state, state frames, public events (not the
-  per-player notices) and the chain height, `you.id` null; the land card, toolbar and key warning are hidden
-  (`body.watching`), the camera shows the whole map. A tool call through a watcher is answered "no land yet".
-  When the claim lands in a block, the page switches to a player connection (the welcome, the toast, the key
-  warning: `account.landClaimed`). The second player of a World waits up to 10 minutes of world time for a
-  land (one new land per 10 minutes, `LAND_INTERVAL_TICKS`): watching is what it does meanwhile.
-- **The store** (`client/world-store.js`): the contract's interface over a two-method transactional
-  key-value backend, so the same code runs on IndexedDB in a browser (`idbKv`: one object store, a
-  transaction per operation, its reads awaited inside it) and in Node's tests (`memoryKv`: a copy replaced
-  when the transaction ends, a test hook to make transactions fail). Decisions: every commit is ONE
-  transaction and commits are written one after the other (not merged: two commits with different
-  `blocksBelow` cannot be merged without changing what survives); a failed commit rejects, is reported to the
-  page (`saveError`: a toast) and stays first in the queue, written with the next commit or flush (nothing
-  dropped; while writes keep failing every save is reported); `setAside` writes the waiting commits first,
-  then in ONE transaction copies head, blocks and checkpoints under a new aside id, empties the chain and
-  removes asides beyond `ASIDE_MAX` (when anything fails it rejects and nothing changed, so the node keeps its
-  chain); pruning is by key range (heights padded to 12 digits), never by listing (BACKLOG noted the
-  directory store's listing). `loaded` is read once at open and freed once the node started
-  (`forgetLoaded`): the node holds what it needs. Unit tests: `test/world-store.test.js` (the same results as
-  `memoryChainStore` for a sequence of commits, a failing write kept and written, set-aside bounded and
-  atomic, take-back, the transport key; and nodes on it through a dev relay). The IndexedDB backend itself
-  was checked in Chromium and Firefox through the page (found, play, reload, start over, take back) and is
-  left to the verification suite.
-- **The pin and founding.** The page passes `SITE.worldBlock1` as `pin`. With a pin nobody founds (the node's
-  rule). With none, the page's node is made with `founding: 'never'` (a small option of `sim/world-node.js`):
-  it looks, then WAITS like a pinned node (its `waiting.why`: `NOT_FOUNDED_WHY`), and the page says the World
-  has not been founded. "Found the World" (`world-found`, after a confirmation) calls `node.found()`, which
-  writes block 1 as an `'auto'` node would, only while it waits and heard no World in the last 2 minutes;
-  the page offers it only when `SITE.worldFounding` is true. That switch is a DEV/TEST site's:
-  `node scripts/build-site.mjs --dev-founding` writes it (and says "never publish this build"),
-  `npm run serve:site -- --relay` serves `site-config.js` with it, `npm run cloud:dev` builds such a site into
-  a temporary folder (dist/ is left alone; `--dist` serves a production build of dist/); a production build
-  writes `false`. **Such dev sites leave out the public reserve relays** (unless relays are named): a World
-  founded for development has the site's genesis, and on the public relays it would be met by every other
-  tab of that genesis (the maintainer's founding node included, which would then sync into it instead of
-  founding). For the founding ceremony (NOTES "Block 1 is pinned"): a tab of a dev site shows block 1 in
-  "About the World" (`world-block1`) and a toast when it founds; `scripts/world-node.mjs` stays the other way.
-- **What the page shows** (`client/world-panel.js`, each with a `data-testid`; text in plain words): the
-  phase and role; a newcomer's progress (`info().sync`, added to `info()`: lands that answered, tried, one
-  being asked, blocks heard meanwhile) and, while looking, whether a relay serves; lands taken and the next
-  land; why the player watches; the reserve notice in four cases (the tab on the reserve; keeping and
-  bridging; waiting and listening there; another reserve link) and "no relay answers"; `behind` (with the
-  target height and, while held, that orders wait); `tooFarBehind` in its forms (started over, by itself or by
-  the player; recent and kept; `playerMayStartOver`; failed) with each land heard and whether it is a land of
-  the tab's chain; `setAside`; the take-back; `deepFork` with `peerIsLand`; a move to another branch and what
-  it lost (closable); block 1; the test phase's facts (also on the join screen, before joining); refused
-  counters, counts, links and the store's writes only in "Diagnostics". The panel is a centred card while the
-  World is not here (looking, waiting, syncing, after a start over), and a strip under the land card
-  otherwise. "Start over…" is shown whenever the tab holds a chain, inside "About the World", and moves next
-  to the notice when `tooFarBehind.playerMayStartOver` or a `deepFork` recommends it; it asks for a
-  confirmation that says what is lost and the new-tab residual, then shows `startOver()`'s result.
-- **Take my set-aside World back** (was BACKLOG): offered only while the node waits (nobody holding the World
-  heard) and the store keeps a chain set aside by a start over by hand (`kind: 'startOver'`; the newest). After
-  a confirmation the worker stops the node, `store.takeBack(id)` makes that chain the saved chain in one
-  transaction (refused if the store holds a chain), and a node starts on it: a returner from its saved
-  chain, which takes over when nobody holds the World and otherwise re-runs the World's blocks that connect
-  (or the branch rule decides). The player's choice, never automatic (the maintainer's decision). Checked in
-  Chromium and Firefox (start over alone, waiting, take back, keeping again with the land), and in
-  `test/world-store.test.js` with nodes.
-- **The partition** (stage2 "Transports"): the node already resends a claim with no answer (0, 3, 6 s, then
-  every 30 s) and the keeper bridges the reserve; the page tells a tab on the reserve, a bridging keeper and a
-  waiting tab that the reserve's operators see their address (`world-relay`). Nothing else was needed.
-- **Leaving.** Hidden page and `beforeunload`: the node saves (`node.save()`); `pagehide`: the node stops (a
-  keeper cuts, seals and publishes its open block, then saves); a page restored from the back-forward cache
-  reloads. (Fix round below for what the first version lost.)
-- **A keeper's save seals its open block** (fix round: a reload lost the last second and the order given
-  just before it; the `site` scenario: Firefox "reload: tick not lower" 257 → 250 and the order not in the
-  chain). `save()` runs in the node's queue and, for a keeper, first cuts, seals and publishes the open
-  block (the step a stopping keeper already took, shared as `_sealOpen`: an order at the current tick gets
-  its tick first; a step that ends the term hands over instead), then writes. The keeper keeps the World
-  afterwards; the block is only shorter than a second. Test: "a keeper's save() cuts, seals and saves its
-  open block ...".
-- **A closing keeper tab waits up to 250 ms in `beforeunload`** (fix round: closing the keeper's tab lost 2 to
-  4 s; measured in Chromium, three runs: restored tick 90 for ticks 123, 117, 132 at the close). A closing
-  tab's worker is stopped within milliseconds, so the save asked in `beforeunload` never finished; the solo
-  host survived this by writing unsealed drafts at once, but the World's chain restores no unsealed block
-  (`sim/chain.js`: "a World chain does not restore unsealed blocks", a rule not changed here). The page
-  therefore holds its main thread for a fixed `UNLOAD_SAVE_MS` (250 ms) while the worker (another thread)
-  seals and writes; only when this tab keeps the World (a follower's chain comes back from the World). The
-  wait cannot end early: the worker's reply cannot arrive on a busy thread, and a shared-memory signal
-  needs cross-origin isolation, which the site does not have. Measured after the fix (keeper tab closed with
-  `runBeforeUnload` while a second tab waited on the lock): lost 0 ticks in 3 of 3 runs in Chromium and in
-  Firefox. Checked by the `site` scenario's "takeover: same land, tick not lower".
-- **A final save writes a world only at its chain's head** (fix round: `save()`/`stop()` right after a
-  hand-over wrote the world of the block just cut, not sealed yet, under the previous head; the next start
-  failed with "the world is not at the head of its chain" and dropped the saved chain without a word).
-  `_save(true)` re-snapshots a follower's world only when `cutHeight` = head height and the world's tick is
-  the head's (also covers a frozen keeper before its rewind); `stop()` waits for a hand-over's last block to
-  be sealed first. Tests: "save() and stop() right after a hand-over ...".
-- **A saved chain that cannot be loaded is kept aside, kind `unreadable`** (fix round): `start()` sets it
-  aside (`store.setAside`, so nothing prunes it; a store with no `setAside` is then not written in that
-  session) and reports it in `info().setAside` (the page: "your saved chain of the World, which could not be
-  loaded"). It is not offered for take-back (it cannot be loaded). Test: "a saved chain that cannot be loaded
-  ...".
-- **The World paused** (fix round: with the only keeper gone, spectators sat on a frozen block number and a
-  frozen "next land in about 8 min" with no word). `info().quietMs` (ms since the last block) and
-  `info().paused` (live, not keeper, no block for `WORLD_NODE.PAUSED_MS`, 10 s); the panel shows
-  `world-paused` ("The World is paused: no player with a land has it open right now ... until one of them
-  comes back") and says the next-land countdown is in the World's time and waits while paused. A follower
-  with a land is told it takes over in a moment if nobody else does. Test: "a World nobody keeps is paused
-  ...".
-- **Forget-key leaves the World too** (fix round: after forget-key the page resumed the World by itself,
-  `worldJoined` still set, so a new key was made at once and the join screen with import-key never showed).
-  `onForgotten` clears `erafaber.worldJoined`; a key is made only when the player enters the World again.
-  Checked by the `site` scenario's key flow.
-- **Found by the frozen-tab test, fixed in `sim/world-node.js` `_frozen`** (item 7; the rule unchanged): a
-  keeper whose timers were silent for `FROZEN_MS` did not step down when its open block held a command at the
-  current tick (`ChainNode.setKeeper(null)` refuses to cut such a block and `_frozen` swallowed the error), and
-  otherwise it would cut its never-published open block into a block of its own beside the new keeper's (a
-  fork). Now it steps down without cutting: the open block is dropped and the world rewound to the head
-  (`adoptBranch(head, [])`, a re-run from a checkpoint, queued before anything else of the chain runs); blocks
-  already cut are still sealed and published. Its own commands in the dropped block were lost (others' are
-  resent by their nodes) until `ai-in-world`, which sends them again ("The AI in the World"). Test: `test/world-node.test.js` "a frozen tab ...": a keeper with its pulse
-  stopped and its messages held for 5 s (`testOnly.frozenMs` 4.5 s): on waking it is a returner, not the
-  keeper, takes over nothing, re-runs the new keeper's blocks, no branch, no state hash alarm, one chain.
-- **Two waits that timed out under the whole suite's load** (fix round): the frozen-tab test's "B takes over
-  the silent keeper" (20 s → 60 s) and "no pin: start: ... three lands" (60 s → 120 s). Both are back at
-  20 s and 60 s: the "load" was the test file's own (next entry) and one real defect (the entry after it).
-- **`test/world-node.test.js` failed one or two tests at random per `npm test`** (a different one each run:
-  "answers only `busy`", "save() and stop() right after a hand-over", "mixed", "no pin: start", ...). Cause:
-  the file stopped the nodes of a test only in its `after` hook at the end of the file, so every node of
-  every finished test kept running: measured in one process (`process.cpuUsage`, live nodes counted each
-  5 s), 26 live nodes at 30 s, 63 at 120 s, 113 (48 keepers) at 270 s, the process over 100 % CPU, the
-  event loop lag p99 from 21 ms to 90 ms. The late tests' messages then took seconds through their links
-  (a page answered 2.5 s after it was asked, then refused `unasked` by a returner whose request had timed
-  out after `REQUEST_TIMEOUT_MS`), followers fell tens of blocks behind, and `until` waits ran out. Four
-  copies of the file side by side failed 11 to 13 tests each. Now each test stops what it registered (nodes,
-  links, timers, relays, processes, directories) when it ends, passed or failed (`AsyncLocalStorage`: the
-  `cleanup` list is the running test's); at most 14 nodes are live at once, about 25 % CPU, and four
-  copies side by side pass. Nothing asserted changed.
-- **Found that way, fixed in `sim/world-node.js` `_decide`** (no pin only; the young-chain rule unchanged):
-  a node that joined a young World by a snapshot, whose World was then given up whole for an older one (the
-  founding race of "no pin: start": A and B both found, C syncs A's World, A moves to B's), was sent pages of
-  the winner that part at the genesis, below its snapshot. `_decide` could not compare them (its `_hashAt(0)`
-  is unknown below its base) and refused each (`badBranch`, 141 times in 2 minutes): it stayed alone at
-  height 2 of a World nobody kept, a spectator for ever. Now a branch from another block 1 met by a node
-  whose base is above 0 makes it ask that land for its snapshot (`_askSnap`, as a `notKept` of another
-  block 1 does), and `_onSnap`'s young-chain rule decides; an older chain still keeps its own and reports
-  `deepFork`. A real player could meet it only without a pin (a dev or test site), when two tabs found at
-  once and a third joined the losing one. Test: "no pin: a node that joined a young World by a snapshot
-  follows ..." (two relays; without the fix it fails each time with `badBranch` 64 times).
-- **Two races in the tests themselves, seen once the load was gone** (nothing asserted changed): that new
-  test read `first` (set by `_useSnap` before the snapshot's later blocks run) before the `branch` event
-  (emitted after them): it now waits for both. "pin: the runner founds with no pin and prints block 1" read
-  the runner's stderr line as soon as its stdout `founded` event came; they are two pipes with no order
-  between them: it now waits up to 5 s for the line.
-- **The two slow tests** (was BACKLOG "World node test near its time limit"): `testOnly.snapPerAskerMs` (and
-  `snapEveryMs`) shorten the snapshot budgets of a test's nodes; "mixed: a registered land that lies
-  `notKept`..." now runs in about 38 s (was about 72 s against its 90 s wait: after its start over the
-  returner asks L, which served it a snapshot when it first joined, and waits out the per-asker minute);
-  it asserts what it asserted. The "answers only `busy`" test does not need it (its returner moves back by
-  pages, `synced` 0, never by a snapshot): its failures were the load of the previous entry ("one chain",
-  heights apart; pages that came after `REQUEST_TIMEOUT_MS` refused `unasked`), and it runs in about 27 s.
-- **Checked by hand in a browser** (Playwright, scripts in the session's scratchpad): on `serve-site --relay`
-  and on `npm run cloud:dev`'s Worker (wrangler local), two browser profiles: the first waits ("not
-  founded", a dev site), founds, gets a land and keeps; the second joins the same World (same block 1,
-  same height) and watches with "the next new land in about 9 min"; no console error. One profile: an order
-  through the page (gather) raises the stock, `chain-height` shows the World's height; a reload comes back
-  with the land; start over alone waits, the take-back brings the same chain back as keeper with the land;
-  Chromium and Firefox (Firefox logs WebGL warnings only). A browser with an earlier solo save shows
-  `solo-kept`, is not sent into the World, and downloads the save, which stays in the browser.
-
-## Simulated time for the World node's tests (`test/lib/sim-clock.js`, `sim-net.js`, `sim-world.js`, `sim-fixtures.js`, `test/world-sim*.test.js`; tooling)
-
-The maintainer's instruction: the World node's tests must not spend real-time waits. `test/world-node.test.js`
-(about 55 tests, five minutes, failures at random) starts real nodes on real relays and waits wall-clock
-time; its tests are ported, same names and assertions, onto real `WorldNode`s on a virtual clock and an
-in-memory network (`test/world-sim.test.js`, `-core`, `-liars`, `-return`: 50 ports and 5 tests of the
-harness and its findings, each file a few seconds). The real-time tests that had a port were then removed
-(below, "Stays on real relays"); entries above that name `test/world-node.test.js` mean those tests, now
-in the four files under the same names.
-
-- **The clock** (`SimClock`): `now()` and the `timers` the node takes (`WorldNode({now, timers, random})`),
-  timers in a heap on (due time, creation number): a total order. Delays follow Node's rule (whole
-  milliseconds; below 1 or above 2^31-1 → 1), so the clock reads whole milliseconds like `Date.now()`: a
-  fractional time once made a restarted node drop its saved `liveAt` (`Number.isSafeInteger`). Time moves
-  only in `run(cond | promise, {maxMs})` and `advance(ms)`: the earliest timer fires, then the clock
-  **settles**: (1) no WebCrypto call pending, (2) no `track()`ed promise pending, (3) one macrotask turn
-  (`setImmediate`) passed in which neither started. Every continuation of the node's work is a microtask,
-  a WebCrypto promise, a tracked promise or a virtual timer, so once settled only timers are left. Bounds
-  in tests are virtual milliseconds ("within this much World time"), whatever the machine's load.
+- **The clock** (`SimClock`): `now()` and `timers`, timers in a heap on (due time, creation number): a total
+  order. Delays follow Node's rule (whole milliseconds; below 1 or above 2^31-1 → 1), so the clock reads whole
+  milliseconds like `Date.now()`. Time moves only in `run(cond | promise, {maxMs})` and `advance(ms)`: the
+  earliest timer fires, then the clock **settles**: (1) no WebCrypto call pending, (2) no `track()`ed promise
+  pending, (3) one macrotask turn (`setImmediate`) passed in which neither started. Every continuation of the
+  work under test is a microtask, a WebCrypto promise, a tracked promise or a virtual timer, so once settled
+  only timers are left. Bounds in tests are virtual milliseconds, whatever the machine's load.
 - **What an open clock replaces, process-wide** (given back by `close()`; one clock per process, so a
   file's tests run one after the other): `setTimeout/setInterval/clearTimeout/clearInterval` (the relay
-  link's own timers: `relayProvider`'s spread, back-off and tick, `RelayLink`'s pacing and sweep; that
-  code takes no timers option; node:test does not use the globals), `crypto.getRandomValues` (seeded: AES
-  nonces, subscription ids) and `crypto.subtle`'s methods: each call settles after the previous one, in a
-  macrotask of its own, so calls settle in call order whatever the thread pool finishes first. With the
-  fast path (default) SHA-256, Ed25519 sign/verify/import, HKDF and AES-GCM are computed with `node:crypto`
-  (same bytes: a test compares; `SIM_CRYPTO=webcrypto` turns it off).
+  link's own timers: that code takes no timers option; node:test does not use the globals),
+  `crypto.getRandomValues` (seeded: AES nonces, subscription ids) and `crypto.subtle`'s methods: each call
+  settles after the previous one, in a macrotask of its own, so calls settle in call order whatever the
+  thread pool finishes first. With the fast path (default) SHA-256, Ed25519 sign/verify/import, HKDF and
+  AES-GCM are computed with `node:crypto` (same bytes; `SIM_CRYPTO=webcrypto` turns it off).
 - **Determinism**: keys from seeds, every random choice from `rng(seed)` (sfc32), the epoch fixed
-  (2026-07-01). The trace (deliveries, relay events, role changes, with virtual times) has one digest per
-  test on every run: 20 runs of the four files, identical outcomes and digests. `SIM_SEED=k` gives every
-  test another, as deterministic, history: a sweep over k explores keeper orders, spreads and choices.
+  (2026-07-01). The trace has one digest per test on every run.
 - **The network** (`SimNet`): per relay URL a real `RelayCore` (filters, sizes, rates, the open-room
-  budget per source: each endpoint is its own address, so the product's `RELAY_LIMITS` are kept) behind
-  in-memory sockets (20 ms one way, in order, never lost while both ends are up). The provider is
-  `relayProvider` itself (a fake WebSocket class, the clock's `now`, a seeded `random`); the link is
-  `RelayLink` itself (a subclass) but for one line: `_send` publishes an event with its real id and a zero
-  transport signature (Schnorr costs about 3 ms per event in pure JavaScript, more than all else a test
-  does); a test fails if the copy of `_send` drifts from the real one. Relays accept any signature; the
-  link does not check it by default (`LINK_LIMITS.verifyTransport`: the land signature, checked, binds the
-  transport key). The proof of work is real at 8 bits. Controls: `relay.down()/up()`, `relay.refuse`,
-  `relay.delayMs`, `relay.dropClients()`, `net.cut(owner)/restore`, an unknown URL never connects,
-  `W.stranger(name)`, `W.trackedStore(store)` for a store on disk.
-- **Not exercised** (the real-relay tests and the `world` verification scenario keep it): the transport
-  signature, WebSockets and the ws server, latency jitter and loss, a socket that hangs (the connect
-  timeout), CPU time (computation takes no virtual time: a keeper slowed by load, timers firing late, are
-  not modelled; each seed is one interleaving), a frozen tab's link (only its pulse stops, as before).
-- **Constants**: the node's time constants and the relays' timing are the product's unless a test is
-  about a shortened one or needs an order the product does not have (each says why); the World's rules
-  keep their speed-ups (`SIM_TEST`: a term of 5 blocks, a land every second), which cost simulated blocks,
-  not waiting. So the holds (150 s), the freeze (30 s), `HEARD_BLOCK_MS` (4 min), `WAIT_HELLO_MS` (30 s)
-  are tested at their real values. A wait bound the old file sized for a shortened constant is written
-  from the product's (a lone node with a reserve founds after `2 * FIND_WAIT_MS + FIND_JITTER_MS`: 16.5 to
-  20.1 s over ten seeds, past the old 20 s bound; a land's first command after its claim is its beat).
-- **Stays on real relays** (`test/world-runner.test.js`, the old file renamed, about 5 s): 'rules: ...' (it
-  spawns `scripts/world-node.mjs`), 'pin: the runner founds with no pin and prints block 1; ...',
-  'scripts/world-node.mjs runs a node in its own process ...'. Every other test of the old file was deleted
-  once its port was compared with it assertion by assertion; where a port asserted less it was made to
-  assert as much: `W.foundAndPin` checks again `info().block1`, `worldBlock1(chain.seqs)` and the saved
-  store's `savedBlock1`; four waits sized from a product constant keep the old test's margin beyond it
-  ('answers only `busy`': the hold + 19 s; 'finds the World by its own hellos': `2 * FIND_WAIT_MS +
-  FIND_JITTER_MS` + 6.5 s; 'a probe's reserve link closes': `RESERVE_FOLLOW_MS` + 12 s; 'rosters from a
-  stranger ...': `HEARD_BLOCK_MS` + 36 s; 'forged, oversized, ...': `BEAT_MS` + 9 s). All pass for
-  `SIM_SEED` 1 to 12.
-- **Findings** (the node was not changed with the harness; 1 is fixed since, "Lands at the fork"):
-  1. `WorldNode._landsAt(f)` counted a land whose claim the keeper has run in its open, unsealed block as
-     a land that existed at the fork (it removes only lands claimed in sealed blocks after f). Found by
-     'no pin: a node that joined a young World by a snapshot ...' (`world-sim-core`): L joins the
-     older World and claims; 130 ms later its keeper A weighs the fork at block 0 with L counted, L's
-     commands in the young World give that branch the activity (1 to 0), and A gives up its older World
-     (31 blocks) for a branch nobody keeps any more: no keeper on either World. Deterministic with the
-     product's constants; with the old speed-ups the two Worlds meet before L claims.
-  2. With the product's relay timing an outage of the own relay longer than `SILENCE_MS` makes followers
-     take over (`reserveAfterMs` 5000 > `SILENCE_MS` 3000): B at +3.0 s, C at +4.0 s, the reserve at
-     +5.2 s, A loses 4 blocks. 'the own relay goes down and comes back ... nobody takes over' keeps the
-     old shortened timing and says so.
-  3. When nobody gives a command during a split, the branch rule's activity ties and the rank decides:
-     a keeper cut off within its term keeps its branch and the two lands that took over lose theirs (no
-     command is lost). The scenario 'a keeper cut off from the network' now has the two lands act.
-  4. In `test/world-node.test.js`, assertions inside a `_enqueue` callback cannot fail a test
-     (`_enqueue` logs and swallows the error); the ports rethrow them.
-  5. Two preconditions of the old tests hold only by timing (seed sweeps found them; likely sources of
-     that file's random failures): 'a returner whose World's lands all joined after it left ...' needs
-     the newcomers to hold none of R's blocks, but the keeper serves the snapshot of its last save (every
-     `SAVE_EVERY_MS`), which can be below R's head; 'forged, oversized, ...' needs a land open when the
-     forged claim arrives, else it is refused as `claim:wait` before its signature is checked. The ports
-     wait for the precondition; the assertions are unchanged.
-- **Hooks that would make the harness smaller**: `relayProvider({ timers })` and `RelayLink({ timers,
-  signEvent })` (no global timers to replace, no copy of `_send`); `WorldNode._enqueue` returning the
-  rejection to its caller.
-
-## Lands at the fork (`sim/world-node.js` `_landsAt`; the defect simulated time found)
-
-The branch rule weighs the activity of the lands that existed at the fork (`chooseBranch(..., {lands})`).
-`_landsAt(f)` took the registry from `chain.seqs` and removed the lands whose claim is in a sealed block
-after f; but a keeper applies a claim to `chain.seqs` when it runs it in its open block, before the block
-is sealed, so a land that claimed a moment ago counted as a land of the fork. In 'no pin: a node that
-joined a young World by a snapshot ...' (`test/world-sim-core.test.js`, deterministic with the product's
-time constants) the older World's keeper ran L's claim, heard J's last block of the young World, weighed
-the fork at block 0 with L counted, gave L's activity in the young World to that branch and gave up its
-older World for a branch nobody kept: three spectators, no keeper.
-
-- **Fix**: `_landsAt(f)` also drops the lands whose claim is in the keeper's open block
-  (`chain.open.entries`). The registry minus every claim after f, sealed or not, is the registry at f
-  for the lands' existence; no rule of `docs/plan/stage2.md` changes (the rule always meant the lands
-  of the fork). Chosen over reading the state at f (`wAt`): `wAt` holds the states of the last
-  `MAX_FORK_BLOCKS + 16` blocks only and has no state at the genesis for a founder, so it would need a
-  fallback that is this same computation.
-- **Test**: the port is no longer `todo`; the four `world-sim*` files pass for `SIM_SEED` 1 to 12.
+  budget per source: each endpoint is its own address, so `RELAY_LIMITS` are kept) behind in-memory sockets
+  (20 ms one way, in order, never lost while both ends are up). The provider is `relayProvider` itself (a
+  fake WebSocket class, the clock's `now`, a seeded `random`); the link is `RelayLink` itself (a subclass)
+  but for one line: `_send` publishes an event with its real id and a zero transport signature (Schnorr costs
+  about 3 ms per event in pure JavaScript, more than all else a test does). Relays accept any signature; the
+  link does not check it by default (`LINK_LIMITS.verifyTransport`). The proof of work is real at 8 bits.
+- **Not exercised** (`test/real/` and the scenarios keep it): the transport signature, WebSockets and the ws
+  server, latency jitter and loss, a socket that hangs (the connect timeout), CPU time (computation takes no
+  virtual time; each seed is one interleaving).
+- **Hooks that would make it smaller**: `relayProvider({ timers })` and `RelayLink({ timers, signEvent })`
+  (no global timers to replace, no copy of `_send`).
 
 ## The verification suite in parallel (`scripts/verify/run.mjs`; tooling)
 
-`npm run verify` ran its 15 scenarios one after another in one process (about 1000 s). Each scenario now
-runs in a process of its own (`run.mjs --child NAME`, IPC for the result, a process group of its own:
-a time limit kills the group, a crash or a throw fails that scenario alone), and `--jobs N` lets N heavy
-scenarios run at a time with the light ones beside them, the longest first. With several jobs a
+Each scenario runs in a process of its own (`run.mjs --child NAME`, IPC for the result, a process group of
+its own: a time limit kills the group, a crash or a throw fails that scenario alone), and `--jobs N` lets N
+heavy scenarios run at a time with the light ones beside them, the longest first. With several jobs a
 scenario's output is held and printed when it ends; the table and the summary keep the usual order
-(`seconds` still adds up the scenarios' times; `wallSeconds` and `jobs` are new).
+(`seconds` adds up the scenarios' times; `wallSeconds` is the clock's).
 
-- **What cannot share the machine.** Ports: every scenario takes ports from the OS (port 0) except
-  `helper`, which fills the AI helper's fixed range 47800-47809 that the pages of `site` scan: a lock
-  keeps them apart. Folders: every scenario builds and serves from temporary folders of its own (the
-  Worker's `wrangler dev` with its own config, state and inspector port). Browsers: each launch has its
-  own profile. CPU: measured alone with the machine's busy time (`/proc/stat`), the browser scenarios
-  keep about 11.5 of the 24 threads busy (browser 11.5, helper 11.0, site 11.5, relay 11.8, cloud 11.6;
-  one-world 6.3 on average, 14.6 at its peak), `world` 0.2, chain 1.4, determinism 1.8.
-- **Measured, every scenario free to run beside any other** (one run each): `--jobs 1` 1006 s (the
-  old runner; one-world failed "B's move order ... within 5 s"); 2: 544 s, site failed "chromium: second
-  tab shows single-host" (beside cloud); 3: 432 s, site (same) and world ("the liar served the fresh node
-  a snapshot": the honest land answered first); 4: 351 s, site, world (same) and one-world (no RTC check
-  of the World worker; "Enter the World" not clickable within 10 s). These are timing checks that a
-  loaded machine fails; none was loosened.
-- **The rules chosen**: heavy = browser, site, helper, relay, cloud, one-world, and world (it waits, but
-  three heavy scenarios at once made its liar race fail twice; beside one it passed); `site` runs with no
-  other heavy scenario (it failed beside one at every job count). Default `--jobs 2`. Measured at the
-  default: 584 s and 602 s, 0 failures (the third proof run and the final run are the main
-  session's). `--jobs 1` keeps the old order, one at a time.
-- **What would make it faster**: the browsers' CPU. The scenarios' pages render continuously (WebGL in
-  software in headless browsers); a test switch that renders only when a check looks at the scene, or a
-  smaller viewport, would let more heavy scenarios share the machine. Then `site`'s 8 s single-host bound
-  is the next limit (BACKLOG "Site scenario timing under load").
-
+- **What cannot share the machine.** Ports: every scenario takes ports from the OS (port 0) except those
+  that pair an AI helper, which use its fixed range 47800-47809. Folders: every scenario builds and serves
+  from temporary folders of its own (the Worker's `wrangler dev` with its own config, state and inspector
+  port). Browsers: each launch has its own profile.
+- **CPU is the bound.** The scenarios' pages draw by the processor in headless browsers, and too many at
+  once fail timing checks that are right (pages not open within their bound, a button not clickable within
+  10 s); none of those checks was loosened. So `run.mjs` holds, beside the number of heavy scenarios (4), the
+  threads each keeps busy (`THREADS`, measured alone) and a bound for all together (`MOST_THREADS`), and at
+  most two at a time of the light ones that work steadily (`STEADY`), with heavy ones beside them or not:
+  five of the chain's at once failed their own time bounds. `--jobs 1` runs one at a time.
+- **Measured** on 2026-12-30: 38 scenarios, 5233 checks, 614 and 624 s of wall time in two runs.
 
 ## The scene drawn every 5 s, and a network for each scenario (`scripts/verify/lib/calm-scene.mjs`, `own-net.mjs`, `run.mjs`; tooling, 2026-12-22)
 
-The full suite took 787 s because only two heavy scenarios fit in the machine at a time (section above). It takes
-325 to 350 s now (six runs in a row, all passed, while the machine's network dropped 3 to 14 times in each), with the
-same checks and three more.
+What lets four heavy scenarios run at a time.
 
 - **What a page costs** (the join screen alone, 1400 x 860, 24 threads): drawn without pause, 11.5 threads in Chromium at
   3.6 frames a second and 11.4 in Firefox at 20; never drawn, 1.9 and 0.2, its own code at 55 and 60 frames a second; drawn
   once a second, 4.7 and 0.6. Without antialiasing or in a smaller window a frame costs nearly the same.
 - **The scene**: in the heavy scenarios but `browser`, the WebGL draw calls run every 5 s and before each screenshot;
   the page's code, three.js included, runs at every frame. No check reads the canvas. `browser` still draws every frame.
-  `--draw-all`: every scenario does, two heavy ones at a time and `site` alone, as before.
-- **Four heavy scenarios at a time** instead of two, `site` beside others, and at most two of the chain scenarios and
-  `determinism` beside heavy ones (together they took about 8 threads in the first minute, when eight pages load).
-  Since 2026-12-24 at most two also when no heavy one runs: five of the chain ones at once failed their own time bounds.
-- **A network for each scenario.** Three of four runs in a row failed, in other places each time: pages half loaded,
-  "failed to fetch", `net::ERR_NETWORK_CHANGED`. The maintainer's machine was losing its network (WSL's log, several times
-  a minute at the time of each failure), and Chromium then fails every request waiting for a connection, to 127.0.0.1
-  too. Reproduced: an address added to the machine while a page loads 24 scripts leaves 6 of them; with the browser in a
-  network of its own all 24 arrive. Two scenarios picking the same free port
-  (one `cloud` failure) ends with it too, and so does the lock on the AI helper's ports. That network has a card with an
-  address of a local network that leads nowhere: without one `helper` skipped, in silence, its check that the AI helper is
-  not reached from the local network. Earlier runs that "failed under load" may have been this: not known.
-- **Not explained**: with the scene drawn once a second, before the networks were apart, two runs of four failed at the same
-  step of `one-world` (a page that did not answer for 10 s), with no network error recorded.
-- **A fault of the game it uncovered**: the join screen erased a name typed before the scripts had run (`client/hud.js`
-  showLogin set the field without looking), so a player on a slow connection lost it. It is kept now, and `browser` holds
-  `main.js` back until the name is typed.
+- **A network for each scenario.** Runs failed in other places each time: pages half loaded, "failed to fetch",
+  `net::ERR_NETWORK_CHANGED`. The maintainer's machine was losing its network (WSL's log, several times a minute at the
+  time of each failure), and Chromium then fails every request waiting for a connection, to 127.0.0.1 too. Reproduced: an
+  address added to the machine while a page loads 24 scripts leaves 6 of them; with the browser in a network of its own all
+  24 arrive. Two scenarios picking the same free port ends with it too, and so does the lock on the AI helper's ports
+  (kept for a machine where a scenario cannot have a network, `LOCKS`). That network has a card with an address of a local
+  network that leads nowhere: without one `helper` skipped, in silence, its check that the AI helper is not reached from
+  the local network. Earlier runs that "failed under load" may have been this: not known.
+- **A fault of the game it uncovered**: the join screen erased a name typed before the scripts had run. It is kept
+  (`client/hud.js` showLogin), and `browser` holds `main.js` back until the name is typed.
 
 ## The verification suite by what changed (`scripts/verify/run.mjs --changed`, `lib/changed.mjs`; tooling, 2026-12-21)
 
 The maintainer's decision: the gate before a commit is `npm run test:all && npm run verify -- --changed`; the full
-`npm run verify` runs before publishing, and before a commit of anything but `blockchain/` and documents.
+`npm run verify` runs before publishing.
 
-- **Why**: measured on 2026-12-21, the full suite takes 775 s and the chain scenarios with `determinism` 108 s. The
-  17 commits of `blockchain/` changed nothing the game loads, and the full suite ran 14 times for them (about 3 hours);
-  outside the chain scenarios it failed twice (`one-world`, `site`), and neither led to a change of the game.
+- **Why**: a scenario that nothing in a change can reach says nothing about it, and the full suite takes ten minutes.
 - **The list is of what may be left out**, never of what must run: an unknown file, a new folder, a clean tree or a git
-  error runs everything. `client/*.md` and `sim/*.md` are not documents here: the site build copies them.
-- **The guard**: `test/verify-changed.test.js`, in `npm test`, fails when a file of the game or of its scenarios names
-  `blockchain/`, a file of its scenarios or a document to read.
-- **`lib/chain-scenarios.json`**: the chain scenarios' names, time limits and expected seconds left `run.mjs`, because
-  nearly every chain delivery tuned one of them, and a change of `run.mjs` runs everything. The file is checked when
-  read: it can name only `chain-*` scenarios.
+  error runs everything. Every scenario plays the World, so a change of `blockchain/`, `client/`, `cloud/`, `helper/`,
+  `net/` or of what the scenarios share runs every one; the chain's scenarios and `determinism` alone run for documents,
+  a report or a scenario of the chain itself. `client/*.md` are not documents here: the site build copies that folder.
+- **The guard**: `test/verify-changed.test.js`, in `npm test`, fails when that stops being true.
+- **`lib/chain-scenarios.json`**: the chain scenarios' names, time limits and expected seconds are not in `run.mjs`,
+  because nearly every chain delivery tuned one of them, and a change of `run.mjs` runs everything. The file is checked
+  when read: it can name only `chain-*` scenarios.
 - **Compared with the last commit only**: a commit made without its gate is not seen by the next one.
-- **Measured**: a copy of the repository with `blockchain/src/box.js` and `NOTES.md` edited: 111 s, 6 scenarios. Of the
-  17 commits of `blockchain/`, 13 would have run only these; the other 4 also changed `package.json`, which runs
-  everything. `scripts/agent-times.mjs` is on the list (the maintainer's decision): it prints a report, nothing starts it.
+- `scripts/agent-times.mjs` is on the list (the maintainer's decision): it prints a report, nothing starts it.
 
+## The measurements, faster (`blockchain/test/engines.mjs`, `job-pool.mjs`, `chain-box`; tooling, 2026-12-22)
 
-## The measurements, faster (`blockchain/test/engines.mjs`, `job-pool.mjs`, `blockchain/game/measure*.mjs`, `chain-box`; tooling, 2026-12-22)
-
-Agents waited 84 minutes for `engines.mjs` and 53 for `measure.mjs` in the deliveries so far, and since the regions the
-full `measure.mjs` no longer ended within 10 minutes.
-
-- **The waste**: `measure-core.js` read every unit of the World again for each of the 24 lands at every block: 72 % of a
-  case's time (a block on a node of the chain: 325 s for 60 of them, now 19 s). It is read once a block; a land's order
-  changes its own units only. Fuel, endings, writes, states and orders of all 35 cases are what they were.
 - **The rule**: what is the same under any load (fuel, endings, digests, heads) runs on threads (`job-pool.mjs`, 8 at the
   most); what is timed runs alone. Tried and dropped: Node's and Chromium's cases timed at the same time (medians 4 to
   5 % higher, the 99th percentile 10 %, up to 60 %); and `test:chain`, `test:real` and the scenarios all at once before a
   commit (about 120 s instead of 190, but in one of three runs the price test's worst was 9.8 times the ordinary, the factor being 10).
-- **`measure.mjs`**: the full run 7 min 41 s (Node's part alone took 31 min 48 s before); `--fuel` (new) 2 min 15 s.
-- **A wrong table corrected**: "the share an N-ticks case needs" started its search at the fuel of a whole block. Since the
-  regions a share is one region's for one tick, so it would have said 6,750,000 for 24 lands of 3 working. It says 400,000 now (lands
-  of 10: 630,000; one land of 10: 410,000), as `measure-regions.mjs`. No document quoted the wrong values: that full run was never made.
-- **`MEASURE.md` has the tables of the full run now** (Node and Chromium, by region); those of before the regions, with
-  Firefox, are in its history (commit c346372). Since the regions 24 lands of 30 working stop after their first tick: every
-  region joins one group, which needs more than `num.region.cap` (known, BACKLOG; beyond today's 12 units a land).
-- **`engines.mjs`**: with every flag 186 s before, 100 s now; without flags 65 s. The price test runs in Node and
-  Chromium at the same time (one core each): the same worst case in each, 6.4 to 6.8 times the ordinary in Node.
-- **`chain-box`**: Node's side of parts 7, 10 and 11 on a thread beside the others (`lib/chain-box-node.mjs`): 112 s
-  before, 84 s now, the same 381 checks. The prices come last in it: first, beside the suite's start, the worst path
-  price was 5.5 times the ordinary instead of 3 to 4.
-- **False alarms in `test:real`**: three tests sent "invalid" work with a fixed or random nonce, which is valid by chance
-  for some random keys: about 1 run in 20 (the junk test), 1 in 256 (the new-key ceiling), 1 in 4,096 (`cloud.test.js`,
-  seen on 2026-12-22). The nonce is now drawn or chosen until it carries no work; what is checked did not change.
+- **`engines.mjs`**: with every flag 100 s, without flags 65 s. The price test runs in Node and Chromium at the same time
+  (one core each): the same worst case in each, 6.4 to 6.8 times the ordinary in Node.
+- **`chain-box`**: Node's side of parts 7, 10 and 11 on a thread beside the others (`lib/chain-box-node.mjs`). The prices
+  come last in it: first, beside the suite's start, the worst path price was 5.5 times the ordinary instead of 3 to 4.
+- **False alarms in `test:real`**: a test that sends "invalid" work with a fixed or random nonce sends valid work by chance
+  for some random keys (1 run in 20 to 1 in 4,096). The nonce is drawn or chosen until it carries no work.
 
 ## Tests split: pure and real (`npm test`, `npm run test:real`, `test/real/`; tooling)
 
-The maintainer's decision: the slow relay tests are split into the pure rules, in memory on simulated
-time, and the part that needs the real thing, which runs only when the relay (or the Worker, or the
-helper) is touched and before every commit. `npm test` is `node --test "test/*.test.js"` (the top level
-only); `npm run test:real` is `node --test "test/real/*.test.js"`; `npm run test:all` both. The gate
-before a commit: `npm test && npm run test:real && npm run verify` (CONTRIBUTING.md "Which tests to run";
-each file of `test/real/` says at its top which sources it covers).
+The maintainer's decision: a rule is tested in memory, on simulated time; what needs the real thing (sockets,
+the Worker on the local engine, processes) is in `test/real/` and runs when that is touched and before every
+commit. `npm test` takes the top level of `test/` only. Which to run for a change: CONTRIBUTING.md. Each file
+of `test/real/` says at its top which sources it covers.
 
-- **Before**: `npm test` 377 tests in 52 s; its total was set by `test/cloud.test.js` (49 to 51 s alone),
-  then `relay.test.js` (34 to 37 s), `helper.test.js` (27 s, 1.5 s of CPU: it waited on the page's
-  rescan timers), `world-store.test.js` (14 s, one test of WorldNodes on a dev relay). **After**: `npm test`
-  306 tests in 10 s (5 runs: 9.9 to 10.2 s, identical results; `chain.test.js`, 11 s alone, is now the
-  longest file); `npm run test:real` 71 tests in 26 s (3 runs: 26.1 to 26.5 s, identical). The union is
-  the same 377 tests under the same names (compared name by name).
-- **Moved to memory** (same names, assertions compared one by one; bounds in virtual ms):
-  - `test/relay.test.js` (15 tests, 2.8 s): the 4 tests that used a lying relay over a ws server
-    (forged signatures and the other drops, too fast, valid-looking events without work, work for the
-    wrong room/world/key/window) on `SimLiar` (`test/lib/sim-liar.js`: a provider that hands every
-    subscribed link what it is given), the broadcast provider, and 'open room: a newcomer that joins
-    AFTER a burst ...' on a `SimNet` relay (RelayCore in memory) with raw RelayCore connections as the
-    anonymous publishers. The last one was the cloud file's one exclusion (`NOT_SHARED`): on real relays
-    its claim reached the keeper's link 45 to 50 ms after the burst emptied the strangers' cap (one token
-    per 50 ms) and was dropped when early; in memory it is the same history every run (the claim through
-    140 virtual ms after the burst), and `NOT_SHARED` is empty. Links that do not check the transport
-    signature (`LINK_LIMITS.verifyTransport` false) get events with a zero one (`craft({transportSig:
-    false})`, as `sim-net.js`): Schnorr costs about 3 ms an event; the test that checks it keeps it.
-  - `test/helper.test.js` (10 tests, 0.35 s): the page's side against fake helpers or none ('the page
-    refuses ...', 'MAX_MSGS_PER_S', 'one guess per run', 'a fake helper that reconnects' (was 12.4 s),
-    'the page with no helper' (was 6 s)) on in-memory sockets (`test/lib/mem-ws.js` `MemPorts`, AiLink's
-    own `makeSocket`) and a virtual clock; 'tools/list' and 'before pairing' on a TabLink that never
-    listens (they need no socket); the protocol module and CPace as before.
-  - `test/world-store.test.js` (5 tests, 0.2 s): the node test on `simWorld` (`W.node` now passes
-    `founding`), the product's time constants; each wait bounded by a lone node's look-around keeps the
-    old test's margin beyond `2 * FIND_WAIT_MS + FIND_JITTER_MS` (the old one had `findWaitMs` 1000).
-  - `test/cloud-config.test.js` (2 tests): the client address (`sourceOf`, `prefixOf`, `clientAddress`)
-    and the CLOUD memory budget, which need no Worker.
-- **Stays real** (`test/real/`, each file's tests one after the other, the files side by side):
-  `relay.test.js` (16 tests, 22 s alone: every test that starts a dev relay, so every body also runs
-  against the Worker), `cloud-shared.test.js` (17: those 16 bodies in child runs against the Worker, and
-  the check that finds them; 26 s), `cloud.test.js` (15: the Worker's own: configuration, headers, the
-  endpoint, per-source budgets keyed by CF-Connecting-IP, bounds, limits that outlive quiet time (a 12 s
-  wait the Durable Object's memory needs), non-readers, reclaiming, throughput; 26 s), `helper.test.js`
-  (23: TabLink's ws server, Origin and Host checks, close codes, frame limits, pairing a real page, the
-  stdio processes; 6 s). The cloud tests were one file with one Worker (51 s); they are now two files,
-  each with a Worker of its own (`test/lib/cloud-dev.js`), in parallel.
-- **How the shared relay tests reach the Worker**: `test/real/relay.test.js` picks its relay itself:
-  `ERAFABER_RELAY_TEST=cloud` (with `ERAFABER_CLOUD_URL`) imports `cloud/test/relay-fixture.mjs`, else
-  `scripts/dev-relay.mjs`; its `relay()` asserts which one answered (the Worker's test relays are
-  `/__test/relay/...`), so a run against the cloud cannot fall back to the dev relay unnoticed. The loader
-  hook `cloud/test/use-cloud-relay.mjs` matched the importer's path `/test/relay.test.js` and would not
-  have matched `test/real/relay.test.js` (silently testing the dev relay twice); it is no longer used.
-- **Not exercised by `npm test`** (only `test/real/` and `npm run verify`): WebSockets and the ws server
-  (frame size limits, close codes as ws sends them, back-pressure, a socket that never reads), the dev
-  relay's and the Worker's own code paths (Durable Object, workerd, the forwarded address, connection
-  bounds), the Origin and Host checks of the helper, the stdio helper, spawned processes, real latency
-  and CPU load (computation takes no virtual time). `MemPorts` delivers what one side writes before the
-  other reads in one go (as loopback delivers a burst in one read: the page sees frame 2 before the work
-  frame 1 started has finished); with one frame per timer, two of the page's limits ('one prove at a
-  time', the frame rate) were never reached.
-- **Findings** (no product code was changed):
-  1. The page's frame-rate window (`client/ai-link.js` `onmessage`) reads `Date.now()`, not the `now` it
-     is given: on a virtual clock its window is wall time (the in-memory tests stay far under 50 frames
-     a second per socket except where they flood). Hook: `this.now()`.
-  2. A keeper stopped at the very moment it cut a block makes no final block (`_sealOpen` cuts only when
-     the world ran a tick since), and the store's head stays its last snapshot (up to `SAVE_EVERY_MS`
-     old; the blocks after it are saved). The real-time store test passed only because its polling let a
-     tick run before `stop()`; the port waits for one tick (the assertion 'the head is the stopped node's'
-     unchanged). Whether `stop()` should always save the head is the World node's owner's question
-     (BACKLOG).
-  3. 'the page with no helper' moved the page's clock past `SEARCH_MS` as soon as the first port's 4429
-     was seen; in real time its 10 ms polling let the second port's 4429, due the same millisecond, come
-     first. The port waits until that scan is over (`page.socks.size === 0`); assertions unchanged.
-- **Hooks that would move more** (product code, not added): an injectable clock and timers in
-  `cloud/worker.js` (the reclaim and quiet-time tests, about 15 s, could run on RelayCore in memory but
-  for workerd's own behaviour, which is what they test); `TabLink({ sweepMs, server })` (its 1 s sweep
-  interval costs 'an unpaired connection ...' 2 s; an injectable server would let most helper tests run
-  in memory, about 4 s); running `cloud-shared.test.js`'s 16 child runs in one child (about 2.5 s of
-  start-ups; no product change, not done: a failing test's output is then harder to show apart).
+- **What memory can do**: links on `SimLiar` (`test/lib/sim-liar.js`: a provider that hands every subscribed
+  link what it is given) and on `SimNet` relays, the page's side of the AI link on in-memory sockets
+  (`test/lib/mem-ws.js` `MemPorts`, AiLink's own `makeSocket`), a `TabLink` that never listens for what needs no
+  socket. Links that do not check the transport signature (`LINK_LIMITS.verifyTransport` false) get events with
+  a zero one: Schnorr costs about 3 ms an event; the test that checks it keeps it. `MemPorts` delivers what one
+  side writes before the other reads in one go, as loopback delivers a burst in one read: with one frame per
+  timer, two of the page's limits ('one prove at a time', the frame rate) were never reached.
+- **What it cannot, and stays real**: WebSockets and the ws server (frame size limits, close codes as ws sends
+  them, back-pressure, a socket that never reads), the Worker's own code paths (Durable Object, workerd, the
+  forwarded address, connection bounds, limits that outlive quiet time: a 12 s wait the object's memory
+  needs), the Origin and Host checks of the helper, the stdio helper, spawned processes, real latency and CPU
+  load.
+- **One body, two relays**: the bodies of `test/real/relay.test.js` run against a relay in Node and, through
+  `test/real/cloud-shared.test.js`, against the Worker: `ERAFABER_RELAY_TEST=cloud` (with
+  `ERAFABER_CLOUD_URL`) makes the file import `cloud/test/relay-fixture.mjs`, and its `relay()` asserts which one
+  answered, so a run against the cloud cannot fall back to the relay in Node unnoticed.
+- The Worker's tests are in several files, each with a Worker of its own (`test/lib/cloud-dev.js`), side by side:
+  the tests inside one file run one after the other.
 
-## The AI in the World (`sim/world-node.js` `call`, `client/world-host.js` `WorldLedger`, `client/ai-link.js`; delivery `ai-in-world`)
+## The AI in the World (`client/ai-link.js`, `client/main.js`, `client/units.js`; deliveries `ai-in-world`, `pre-publish-fixes`)
 
-The contract is `docs/plan/stage2.md` "The World's node" ("Calls and their answers") and "The World on the
-site" ("The player's AI"). Before this delivery a follower's tool call answered `{sent: true}`.
+How a call becomes an order of the chain, when it is answered and with what words: "Blockchain: the page and the
+player's AI", "Blockchain: the World in a tab" and "Blockchain: several people in one World". Here is what the page
+itself does.
 
-- **Results are derived by re-running, not recorded in the chain.** `ChainNode.onApplied(entry, {ok,
-  result | error})` (`sim/chain.js`) is called for every land command entry the node applies as keeper
-  (`_applyRecorded`) or re-runs (`runBlock`, and `adoptBranch({onApplied})` for a branch's blocks). It only
-  reads; nothing is added to the chain, so every format, hash and the determinism suite are unchanged. Every
-  node computes the same result for the same entry (same code, same state, same tick: that is what the state
-  hash checks), so the follower's own re-run gives the keeper's answer. Recording results would have put
-  bytes in every block for one tab's benefit and proved nothing a re-run does not (a keeper can write any
-  result; a re-run cannot be lied to). `WorldNode` keeps what its OWN calls gave (a copy, as it was when
-  applied: the Node host serializes at once too) until a block of its chain holds the entry.
-- **The answer is the first block of this tab's chain that holds the command**, matched by the land's
-  sequence number AND the command's signature (an Ed25519 signature is unique to the command text), keeper
-  or follower alike; a keeper also waits for its block to be sealed (at most a second: the answer then means
-  what a follower's means). Answered once: a later move to another branch that re-applies the command (it is
-  resent, below) gives no second answer, even if the result differs there (rare: BACKLOG).
-- **Commands lost on the way are sent again.** A keeper change already resent `out`. New: a move to another
-  branch (`_decide`) used to drop `out` and the own commands of the discarded blocks; now every own command
-  of the discarded blocks (sealed, cut and unsealed, the open block) and of `out` whose number the winning
-  branch does not hold goes back to `out` and is resent, claims excepted (the node claims again by itself);
-  `ChainNode.issued` is set past every one of them (resent or not: an expired one too), so no new command
-  reuses the number of an own command the move discarded (claims excepted: the node claims again, and no
-  call waits for a claim); the next sign would otherwise start from the winning branch's numbers: two
-  commands under one number, and a waiting call answered with another command's result. Commands made while
-  the move is awaited count too (pre-publish-fixes, below). The frozen keeper's dropped open block (NOTES "One World on the site") does the
-  same (was BACKLOG). `counts.resentCommands`, `lastBranch.resentOwnCommands` (the panel: "N orders were sent
-  again").
-- **Not applied, said so.** A block that holds another signature under the call's number, a later command
-  of the land in a block while the call waits (it can never be applied: sequence numbers only grow), and an
-  `out` entry that expired (60 s of world time) answer "not applied, send it again if needed"
-  (`code` `lost`, `skipped`, `expired`).
-- **Bounds.** `WORLD_NODE.ANSWER_MS` 20 s: "No block of the World held this call within 20 s ... It may still
-  be applied within the next minute: check (get_land) before sending it again" (`code` `timeout`). Below the
-  page's `HOST_TIMEOUT_MS` (30 s, whose text now says the same) and the helper's 60 s, so the AI gets the
-  node's words. A chain object replaced (start over, a snapshot followed, a take-back) or `stop()` answers
-  what waits ("whether it was applied is not known", `changed`, `stopped`): such a chain cannot answer it.
-  At most `MAX_CALLS` (2000) waiting.
-- **Refused at once, with what to do** (`callRefusal(info)`, shared by the node and the page): looking (10 s),
-  syncing (10 s), waiting ("the World is asleep ... tell the player"), stopped, catching up (held, 10 s:
-  read-only calls too, because what the tab shows is old), no land (why: full, the next land in N min, a claim
-  on its way). Each error has `code` and `retryMs`. The page uses it while it has no game connection
-  (`AiLink({unavailable})`, `want` `none`) and a watcher's connection answers every tool call with it
-  (`watchAnswer`); a node refuses `call()` with it.
-- **Read-only tools send no command in the World.** GameHost (not this delivery's) awaits a `touch` before a
-  read-only tool; `WorldLedger` answers it at once (or with the refusal). The land's `beat` every 10 s keeps
-  it present; a touch per read would have used the land's per-block budget and the link for nothing.
-- **The AI's share of the land's budget** (`WORLD_NODE.AI_SHARE`, kind `tool`: only the AI sends tool calls):
-  8 calls at once and 4 a second, 256 KiB of arguments at once and 128 KiB a second; beyond, "Rate limit: ...
-  wait 0.3 s, then send it again" (`code` `rate`, `retryMs`), nothing signed. The wait is rounded up to a
-  tenth of a second, at least 0.1 s, and `retryMs` is the same value: the refill of one call can be 1 ms
-  away, and "wait 0.0 s" made an obedient AI retry at once and be refused again. Why these: the relay link sends
-  at most 25 events and 640 KiB a second per tab (`LINK_LIMITS`), a command is one event per 16 KiB piece
-  (`RELAY_PROTO.PIECE_BYTES`), receivers take 40 events and 1 MiB a second per sender; the share keeps the AI
-  at about half of the sending pace at most, and far under the chain's per-land budget (300 entries, 4 MiB a
-  block). The player's own orders are never counted in it (a share, not a queue: simpler, and the link sends
-  in order, so an order waits at most behind one burst of the AI's: 256 KiB, about 0.4 s). GameHost's own
-  bucket (20, then 10 a second, for every tool call) still applies first; its message now says the wait too
-  (pre-publish-fixes, below).
-- **The page's orders** (`cmd`) go through `call()` too: on a follower their errors now come back (a second
-  later) as they did at once on a keeper; a late one times out quietly (`quiet`: no toast).
-- **Sizes of the largest call** (`test/world-ai.test.js`, 200 parts of the longest names and 17-digit
-  numbers, measured): tool message 41 747 characters (GameHost's limit 131 072), arguments 41 687, signed
-  command 41 921 (`MAX_COMMAND_CHARS` 163 840), its `cmd` message 42 052 (the node's limit 164 864; about 3
-  pieces of 16 KiB on the relay link), its block 42 415 (`MAX_BLOCK_CHARS` 8 MiB, a land's share 4 MiB a
-  block). Every call the schemas allow fits; a larger one (only a future schema) is refused before anything is
-  signed: "too large for one command of the World (N characters; at most 163 328)" (`code` `tooBig`).
-- **The link survives what the World does to the page.** When the GameHost is made again (4001, `Net`
-  reconnects) `Net.status(false)` fails the calls in flight (`hostDown`: "... being made again ... may still
-  be applied: check (get_land) in a few seconds"); when the page switches between playing, watching and
-  nothing, `net.connect`/`disconnect` close the old transport without a word, so `follow()` calls `hostDown`
-  itself; a join the World refuses (`Net.closed` 1008) no longer ends the link on the World page
-  (`gameStopped` stays for the Node host). The AI stays paired throughout.
-- **Shown only with a land.** `body.ai-off` hides "Connect my AI" (and closes its panel) unless the page plays
-  a land; `world-ai` in the World panel says why it is not available yet and, with an AI linked, that it
-  stays linked and its calls are told why.
-- **Tool descriptions.** `INSTRUCTIONS` ends with a "THE WORLD" paragraph (answers about a second later,
-  other lands cannot be edited, the World pauses, errors say when to try again); `place_parts` and
-  `get_world` have one sentence each. The Node host shows the same text (one `TOOLS` list): it is worded
-  "In the World".
-- **Also:** the page's frame-rate window of a helper socket reads the AiLink's `now`, not `Date.now()` (was
-  BACKLOG: on a virtual clock the window was wall time).
-- **Tests** (`test/world-ai.test.js`, simulated time; GameHost + WorldLedger on real nodes): keeper and
-  follower answers equal the Node host's (`callTool` on a copy of the World) for five calls, within about a
-  second, read-only at once with no command; the 200-part call (sizes above) and a too-large one; a call in
-  flight when the keeper goes silent answered once by the next keeper; a move to another branch (a call in
-  flight resent and answered once from the winning branch; a call answered on the losing branch resent,
-  applied once, not answered again); a frozen keeper's dropped call; the timeout; no land, watcher, no World
-  here and catching up refused at once; the AI's share (burst, wait time, the player's orders not limited,
-  by size); the AI link through a GameHost made again (paired throughout, in flight and meanwhile retryable,
-  then working); a start over answering what waited. Without `_resendOwn` the branch and frozen tests fail.
+- **The link survives what the World does to the page.** When the page's connection to its worker closes and is made
+  again, `Net.status(false)` fails the calls in flight (`hostDown`: "... being made again ... may still be applied:
+  check (get_land) ..."), and the AI stays paired. The link ends only when the connection ends for good
+  (`gameStopped`). While there is no connection a call is answered with why (`AiLink({unavailable})`).
+- **Units move smoothly** (`client/units.js`). The page gets one state frame a block. The layer measures how far
+  apart frames come (rising at once, falling slowly); frames about a block apart (more than 400 ms on average) are
+  drawn that much later (the gap plus 150 ms, at most 1.4 s), so each unit walks in a straight line from its place at
+  one block to its place at the next during the second between; with quicker frames the delay is 150 ms. The drawn time
+  never goes back (a growing delay pauses the view) and catches up at most twice as fast (a shrinking one), and the
+  "jump, not a walk" distance scales with the gap (a dog runs 5 a second). The state at each block is exactly the
+  chain's: only the drawing between is interpolated, in the page.
 
-## Before the World is published (delivery `pre-publish-fixes`)
+## What an AI is told (`blockchain/game/tools.js`, `net/limits.js`, `client/ai-link.js`, `client/hud.js`; delivery `pre-publish-fixes`)
 
-The BACKLOG items that would hurt real players, fixed at their root, each with a test (simulated time where
-time matters). Contract: `docs/plan/stage2.md` ("GameHost", "Tools", "The chain", "Calls and their answers",
-"The World on the site").
-
-- **A call made while the node moves to another branch** (`sim/world-node.js` `_decide`). The page's calls go
-  on while `adoptBranch` is awaited. Now the node collects, after the await, the own commands that entered
-  `out` meanwhile (a follower's, signed and on their way) and, through `chain.onApplied` while `this.moving`
-  is set, the ones a keeper applied in the open block the switch discards; they join the discarded blocks'
-  own commands (deduplicated by number) and are resent; `_resendOwn` sets `issued` past every own non-claim
-  command it was given, resent or not. Refusing `call()` while a move runs was the other option; it would
-  still lose a command signed just before the move began, and give the AI an error it did not need. Test:
-  `test/world-ai.test.js` "a call made while the node moves ..." (a follower's call cut off from the relays
-  during the move, a keeper's applied in the discarded open block; each applied once under its own number,
-  answered once, the next command numbered after it). Without the fix the follower's call is answered "lost"
-  (its number was taken by the next command).
-- **An answer only for the call's own signed command** (`sim/chain.js` `onSigned`, `sim/world-node.js`
-  `_applied`, `_answerBlock`). `ChainNode.onSigned({c, s})` is called once the node's own command is signed,
-  before it is emitted as 'outgoing' or applied (read only; no rule of the chain changes). The waiting call
-  learns its signature there, keeper and follower alike (before, only a follower's `_outgoing` set it, so a
-  keeper's call never had one). A block entry under the call's number is its answer only with that very
-  signature; any other, or one held while the call's own command is not signed yet, answers "lost" (the
-  real command, sent later, is refused as a replay). Test: "a call is answered only from a block entry with
-  its own signature".
-- **A held tab's tool calls** (`client/world-host.js` `receiveFromPage`, `sim/host.js` `clock`). Two causes,
-  both fixed: (1) the worker answers a tool call itself, at once, while `node.callProblem('touch')` refuses
-  every call (held while catching up, no World, no land), before the GameHost sees it; (2) GameHost's rate
-  windows (per-connection message window, chat pace, tool bucket, join window) take an optional `clock` in
-  seconds; the worker gives `performance.now() / 1000`. The join timeout stays on game time (it is about
-  the world, and `advance` runs only when the world moved). Rate windows decide only what a connection may
-  send, nothing that a later tick depends on: determinism is unaffected. Test: "a held tab answers each of
-  its AI's tool calls at once ... (40 s of polling twice a second)": 80 calls each answered at the virtual
-  millisecond it was made, 40 orders each reaching the node and answered "catching up", the world's time
-  unchanged; and `test/host.test.js` (150 messages over three seconds of the clock with the world still).
-- **Every rate refusal says how long to wait** (`sim/host.js` `retryWait`: rounded up to a tenth of a
-  second, at least 0.1 s, as the World's share already did). GameHost's tool bucket and the helper's own
-  bucket compute it from their tokens (`(1 - tokens) / perSecond`); the helper's and the page's calls in
-  flight (8) say "try again in about a second (wait 1.0 s)"; the World's calls waiting (`MAX_CALLS`) "wait
-  2.0 s". Not changed: the Node host's HTTP endpoint (`server/mcp.js`; this delivery owns only its text
-  marking there), whose 429 already carries `Retry-After`. Tests: `test/host.test.js`, `test/helper.test.js`.
-- **A valid 200-part call through a block** (`test/world-ai.test.js`). 200 floor tiles (0.1 tall, so not
-  solid: nodes and stations are not in the way) of one wood each, through a follower: 200 ids, the Node
-  host's answer, 200 parts on keeper and follower, no alarm. Every part costs at least one unit and a land
-  starts with 10 wood, so the test raises `START.STOCK.wood` for itself (restored after): the rules module is
-  shared by every node of the process, so the cost is paid from what the chain's claim gave the land on every
-  node alike. Its command is 28 101 characters.
-- **Parallel AI calls answered 3 to 4 blocks apart: a defect, fixed** (`sim/world-node.js` `_admit`,
-  `_release`, `_nextFor`). Established in simulated time: eight `set_land_info` calls sent at once by a
-  follower reached the keeper in order within 0.2 s; the first was applied in the next block, the seven
-  others two blocks later (1.08 s, then 3.13 s). The keeper's gap rule ("a land's command whose number skips
-  one waits up to `GAP_WAIT_MS`, 2.5 s, for the missing one") counted only what the chain had APPLIED: the
-  second command came while the first was having its signature checked (`receiveCommand` is async) or waited
-  in the chain's inbox for the next tick, so it looked like a gap; and the land's queue was dropped once
-  empty, forgetting what it had handed on. Now the next number is after what the chain applied, what waits in
-  its inbox and what is being checked (`verifying`, per land), and a finished check releases what waited
-  behind it. Not the per-block budget (300 entries, 4 MiB a land) and not machine load. After: all eight
-  answered together, from one block (0.5 to 1.1 s). Test: "eight changing calls sent at once from a follower
-  are answered together". The tool instructions now say that calls sent together are answered together and
-  that fewer, larger calls are better.
-- **Text written by other players reaches the AI as marked data** (`sim/tools.js` `playerText`,
-  `UNTRUSTED_WARNING`; `helper/mcp.js`). Each such string in a tool result is `{untrusted_text: "..."}`: C0
-  and C1 controls, DEL, soft hyphen, zero-width, bidirectional and other invisible formatting characters
-  (U+061C, U+180E, U+200B-U+200F, U+2028-U+202E, U+2060-U+206F, U+FEFF, U+FFF9-U+FFFB) replaced by spaces,
-  then cut to a bound; `null` (a free land's owner, an offer to nobody) stays `null`. The bounds are what the
-  World sets on input (a save, or a tab that lies, could carry more), and hold whatever the input was:
-
-  | Field | Where | Bound |
-  |---|---|---|
-  | player name: `lands[].owner`, `foreign_units_near_you[].owner` | `get_world` | 20 (`TEXT_MAX.player`, world.js `NAME_MAX`) |
-  | land name: `lands[].name` | `get_world` | 40 (`TEXT_MAX.land`, `set_land_info`) |
-  | offer: `sellerName`, `to` | `get_world` `offers`, `market_list`, `market_offer`, `market_accept`, `market_cancel` | 20 each |
-  | offer: `give.blueprints[].name` | the same | 40 (`MARKET.NAME_MAX`) |
-  | blueprint: `name`, `author` | `get_land` `blueprints`, `list_blueprints`, `save_blueprint` | 40, 20 |
-
-  Not marked, and why: the player's own land's name, description and sign texts in `get_land` and
-  `set_land_info` (the player's or its AI's own words); unit names (the game picks them from fixed lists);
-  notices and chat (never in a tool result: WebSocket only); errors (they echo the AI's own arguments). The
-  WebSocket messages the page draws are unchanged. The warning is the first paragraph of `INSTRUCTIONS`, which
-  both MCP servers use (the helper adds a line pointing to it), and the descriptions of `get_world`,
-  `get_land`, `list_blueprints` and `market_list` say it. Results from a World another player's tab serves
-  could be wholly forged: in the World every tab computes its own results from its own copy of the chain, so
-  a result is never another tab's text. Tests: `test/tools.test.js` (a name with controls, bidi and 200
-  characters), `test/helper.test.js` and `test/e2e.test.js` (both servers' instructions start with it).
-- **What the AI does, on the World page** (`client/ai-link.js` `lastCall`, `onCall`; `client/hud.js`
-  `renderAiActivity`; `client/index.html`). Next to "AI linked" in the toolbar: `ai-activity` ("AI:
-  place_parts · 4 s ago", "AI: no call yet"; `data-tool` the last tool's name), redrawn on each call and every
-  second; and `ai-quick-unlink`, Unlink in one click (the same `unlink()` as the panel's). Both only while
-  linked and while the tab plays a land (`body.ai-off` hides them with the button).
-- **A follower's units move smoothly** (`client/units.js`). A follower's page gets one state frame a block
-  (its world moves by a block of ten ticks a second). The layer measures how far apart frames come (rising at
-  once, falling slowly); frames about a block apart (more than 400 ms on average) are drawn that much later
-  (the gap plus 150 ms, at most 1.4 s), so each unit walks in a straight line from its place at one block to
-  its place at the next during the second between; the keeper's tab, with a frame a tick, keeps 150 ms. The
-  drawn time never goes back (a growing delay pauses the view) and catches up at most twice as fast (a
-  shrinking one), and the "jump, not a walk" distance scales with the gap (a dog runs 5 a second). Chosen over
-  sending the block's ticks as frames from the worker as it re-runs them: those frames would also have to be
-  spread over the next second, the same delay with more messages. The state at each block is exactly the
-  chain's: only the drawing between blocks is interpolated, in the page.
-- **Plain words on the World page** (`client/world-panel.js`, `sim/world-node.js` `TEST_PHASE_FACTS`,
-  `client/world-host.js` results). "Has the World" (a copy of it in the browser, and a land) is said once,
-  where the World is asleep; the tab whose turn it is "runs the World" (turns of 60 s); "chain", "block",
-  "branch", "snapshot" and "keeper" are left to Diagnostics (block 1 stays under "About the World", as the
-  World's fingerprint). While `behind` is shown the phase line says "catching up" whatever the role (a
-  stalled keeper's role was stale); a follower that heard nothing for 2.5 s says "resuming: no tab runs the
-  World right now; yours takes over in a few seconds if nobody else does" (a returning tab alone said "your
-  tab follows the keeper" for 6 to 10 s); the start-over dialog says what is lost in game terms ("the orders
-  you gave since this tab was last in step with them"); a held tab says "Orders are not sent while it catches
-  up: give them again afterwards". "How to play" (it speaks to a land owner) is not shown while the player
-  only watches; it is shown the first time the page plays a land. Every `data-testid` and `data-*` attribute
-  is kept.
-- **Housekeeping.** `cloud/test/use-cloud-relay.mjs` deleted (nothing loaded it since `test/real/`);
-  `cloud/README.md` warns that the first `wrangler deploy` asks to register the account's `workers.dev`
-  subdomain (public, in every address) and lists where to put the printed address afterwards. The docs it
-  named already point at `test/real/`; `cloud/test/relay-fixture.mjs`'s header still names the old files
-  (not this delivery's file).
+- **Every rate refusal says how long to wait** (`net/limits.js` `retryWait`: rounded up to a tenth of a second, at least
+  0.1 s). The refill of one call can be 1 ms away, and "wait 0.0 s" made an obedient AI retry at once and be refused
+  again. The page's worker and the helper compute it from their buckets (`(1 - tokens) / perSecond`); the helper's and
+  the page's calls in flight (8) say "try again in about a second (wait 1.0 s)".
+- **Text written by other players reaches the AI as marked data** (`blockchain/game/tools.js` `playerText`). Each such
+  string in a tool result is `{untrusted_text: "..."}`: controls and the invisible formatting characters (zero-width,
+  bidirectional, separators, variation selectors, tags) replaced by spaces, then cut to a bound; `null` (a free land's
+  owner, an offer to nobody) stays `null`. The bounds hold whatever the input was: 20 characters for a player's name, 40
+  for a land's and a blueprint's (`GAME.texts`). Where: owners and names of lands and the owners of foreign units in
+  `get_world`, sellers, addressees and blueprints of offers, names and authors of blueprints. Not marked, and why: the
+  player's own land's name, description and sign texts (the player's or its AI's own words); names of units (from fixed
+  lists); notices and chat (never in a tool result); errors (they echo the AI's own arguments). The warning is the first
+  paragraph of `INSTRUCTIONS`, the helper adds a line pointing to it, and the descriptions of `get_world`, `get_land`,
+  `list_blueprints` and `market_list` say it.
+- **What the AI does is on the screen.** Next to "AI linked" in the toolbar: `ai-activity` ("AI: place_parts · 4 s ago",
+  "AI: no call yet"; `data-tool` the last tool's name), redrawn on each call and every second; and `ai-quick-unlink`,
+  Unlink in one click (the same `unlink()` as the panel's).
 
 ### Published (delivery `deploy`, 2026-12-15)
 
-- **Address.** `https://erafaber.gmvale.workers.dev` (one Worker `erafaber`: the site and the relay at
-  `/relay`). It replaced the placeholder `erafaber.pages.dev` in `helper/link.js` `DEFAULT_ORIGINS`.
-- **Order of the founding.** (1) First `deploy` with `SITE.worldBlock1: null` and `worldFounding: false`:
-  the page only says the World is not founded, so nobody can found one. (2) `scripts/world-node.mjs
-  --relay wss://erafaber.gmvale.workers.dev/relay` (no `--test-*` flag, a throwaway key) found nobody
-  and wrote block 1 = `1bb4a218dca5c0c46792c0a946ddbbe0ec13a76194823286cbee2bd9ea27e89c`. (3) That
-  hash went into `client/site-config.js`, the site was rebuilt and published again. The founding node
-  keeps running until a player's tab holds the World; its land (land 1) belongs to the throwaway key.
-- **A dev or test site never carries the pin.** `build-site --dev-founding` and `serve-site --relay`
-  write `worldBlock1: null` whatever the source says: with the published World's pin in the source,
-  they would otherwise wait for the real World and never let a tab found a local one. The scenarios'
-  copies with a test seed clear the pin the same way before they found their own World.
-- **Checked after publishing** (`cloud/README.md`, checks 1 to 4): the headers and CSP, `/_headers`
-  404, the NIP-11 document, `measure-relays` (40/40 commands, 10/10 blocks, none refused, median
-  about 0.25 s).
-- **Checks 5 to 7, 2026-12-15, from the maintainer's machine while his tab held the World.**
-  (5) Headless Chromium 153 and Firefox 155 on the published address: HTTP 200, no CSP error, no page
-  error, no failed request; only WebGL performance warnings. The page stops at the name screen and
-  opens no WebSocket before "Enter the World", so "one WebSocket to our relay, none to the reserve
-  relays" is not checked yet (entering takes a land of the real World). (6) With the address's 40
-  places taken (39 sockets and the tab's), one more with a forged `X-Real-IP`, `X-Forwarded-For`,
-  `CF-Connecting-IPv6` or `True-Client-IP` got 429 each; with a forged `CF-Connecting-IP` Cloudflare
-  itself answered 403. (7) A raw TLS socket that subscribed and stopped reading, 720 events of 30 KB
-  (20.9 MiB) published to its room in 65 s from another connection: all accepted, the reader got all
-  720; the non-reader's place stayed taken (the 41st socket of the address got 429); once it read
-  again it received 7.98 MiB and then close 1008 "not reading"; Cloudflare had not ended its TCP
-  connection 20 s after the close frame; after the client ended it, a new socket opened. The Durable
-  Object's memory in Metrics was not looked at. Check 8 (the dashboard) is the maintainer's.
-- **Second version over the live World (2026-12-15, delivery `live-cleanup`, commit `fa390ba`).**
-  Version `463b3ca1-e60e-488c-a871-02098101051b`, published while one tab held the World; no rule,
-  state or format changed. Checks 1 to 4 repeated after it: headers and CSP, `/_headers` 404, the
-  NIP-11 document, `measure-relays` 40/40 commands and 10/10 blocks, none refused, median about 0.2 s;
-  the served `site-config.js` carries the same block 1 and `worldFounding: false`.
+What was seen on Cloudflare with the World of the old game; the World on the chain has not been published yet, and
+`cloud/README.md` says how.
 
-## What a real player reads (delivery `live-cleanup`, 2026-12-15)
+- **Address.** `https://erafaber.gmvale.workers.dev` (one Worker `erafaber`: the site and the relay at `/relay`).
+- The headers and the CSP arrive as `_headers` says them, `/_headers` is 404, and headless Chromium 153 and Firefox 155
+  open the page without a CSP error, a page error or a failed request. 40 commands and 10 blocks through the relay: none
+  refused, median about 0.2 s.
+- **The address of a client.** With the address's 40 places taken, one more connection with a forged `X-Real-IP`,
+  `X-Forwarded-For`, `CF-Connecting-IPv6` or `True-Client-IP` got 429 each; with a forged `CF-Connecting-IP` Cloudflare
+  itself answered 403.
+- **A client that does not read.** A raw TLS socket that subscribed and stopped reading, 720 events of 30 KB (20.9 MiB)
+  published to its room in 65 s from another connection: all accepted, the reader got all 720; the non-reader's place
+  stayed taken; once it read again it received 7.98 MiB and then close 1008 "not reading"; Cloudflare had not ended its
+  TCP connection 20 s after the close frame; after the client ended it, a new socket opened. The Durable Object's memory in
+  Metrics was not looked at.
 
-BACKLOG items of the pre-publish-fixes verification and of playing the published World, fixed at their cause
-with no change of rules: the simulation, the saved state, the state digest, the block and command formats,
-the relay wire format and every message between World nodes are as before (a tab with this code keeps the
-same World beside a tab with the published one). Tests: `test/world-node-cleanup.test.js` (simulated time),
-`test/world-ai.test.js` (the pairing scan, the AI indicator), `test/tools.test.js` (get_land).
+## What a real player reads (`client/ai-link.js`, `client/hud.js`, `blockchain/game/tools.js`; delivery `live-cleanup`, 2026-12-15)
 
-- **Plain words.** No "block" or "branch" left in what a new player meets: the founding toast ("You founded
-  the World: it runs in this tab now"; the block 1 hash stays under "About the World"), the founding result
-  ("the World is founded in this tab, which runs it now"), the minimap ("World time N s": the chain's height
-  is seconds of the World's time, a block a second; the first number is still the height the scenarios
-  read), the notice of a move ("Two versions of the World met. Your tab took the other one and lost the last
-  N seconds of play on this side"), the state alarm's "(block N)" ("at N s of World time"). The join
-  screen's two hard facts are plain (`TEST_PHASE_FACTS`: "can hold back or reorder your orders, and can
-  influence whose turn comes later and which free plot a new land gets"; "public relay servers run by other
-  people can see your internet address"); their exact technical wording is `TEST_PHASE_DETAILS`, shown only
-  under About the World (`world-facts-details`). `info().testPhase` and both `world-facts` lists stay equal to
-  `TEST_PHASE_FACTS` (the one-world scenario compares them).
-- **The founding result is news for a moment** (`client/world-panel.js` `FOUND_NOTICE_MS`, 8 s): a successful
-  founding's `world-found-result` hides itself; a failed one stays, and so do the start-over and take-back
-  results (they say what the player's choice changed). A timer rather than "until the next block": the next
-  block comes within a second, before the player has read it.
-- **A returning tab never says who runs the World before it knows** (`sim/world-node.js` `blockSinceStart`,
-  `info().blockSinceStart`). False from `start()` (and from a freeze, which comes back like a start) until
-  the node runs or hears a block (`_onChainBlock` outside a restore, a snapshot installed, a move to another
-  branch). The panel says "In the World · getting back in step with the World…" for a follower without one,
-  then the follower line once a block came, or the keeper line once it took over; the 2.5 s "resuming" rule
-  stays for a follower whose keeper went silent after blocks came. Measured in Chromium on a local site: a
-  tab reloaded alone said "getting back in step" from the first draw until it took over (5.8 s), never
-  "another player's tab runs it".
-- **The branch notice counts over one set** (`sim/world-node.js` `_decide`, `branchNotice`). Before, "undone"
-  counted the own commands of the discarded sealed blocks and "sent again" what `_resendOwn` resent from
-  those blocks, the unsealed and open ones, `out` and the commands made during the move: a keeper that
-  stalled and returned read "(11 of your orders). 12 orders were sent again". Now both come from one set,
-  the own commands the move discarded that the winning branch does not hold (claims excepted, one per
-  number): `lostOwnCommands`/`resentOwnCommands` of every kind, `lostOrders`/`resentOrders` of the player's
-  and the AI's orders (kinds `cmd` and `tool`; beats and joins are not orders), resent never more than
-  undone (the difference: expired). The page says one number when all were sent again ("Your 4 orders from
-  that time were sent again"), else both ("3 of your orders were undone with it: 2 sent again, 1 was too old
-  to send again (give it again if needed)"). `counts.lostCommands` adds the expired ones of that set (claims
-  no longer counted: the node claims again by itself). Test: a keeper cut off from the relays, with four orders (three
-  in its sealed blocks, one in its open block) returns: undone 4, sent again 4, each applied once.
-- **The keeper's per-land queue, three gaps closed (BACKLOG A6)**, local bookkeeping only. (1) `_admit`
-  removes the entry it created when the command is a duplicate it ignores (an entry now exists only while
-  it holds a command, so a stranger's resent claim no longer takes one of the 256 places until the next
-  term). (2) The end of a signature check removes its number from the set it was added to, captured when
-  the check began, and from the map only if that set is still the map's: `_detach` (null) and
-  `_keeperStart` (a new map) no longer make it throw. (3) A check that rejects (the keeper's draw signature
-  of a claim) ends like one that failed: its number leaves the set, `refused.badCommand` counts it, the
-  land's queue is released, and a resend of that command is admitted again (before, the number stayed in
-  `verifying` and the resend was ignored for good). `_keeperStart` starts each term with an empty
-  `verifying`. Tests: one each; all three fail without the change (the last two with an unhandled rejection).
-- **The AI indicator counts from the answer** (`client/ai-link.js` `_answered`, `client/hud.js`). `lastCall`
-  stays `{name, at}` while the call waits (the HUD shows "AI: name · working…", `data-in-flight` true) and
-  becomes `{name, at, answeredAt}` when its answer goes back: the host's result, the 30 s timeout, a
-  refusal at once, or `hostDown`; an older call's answer does not touch it. The time shown counts from
-  `answeredAt`, so "5 s ago" means 5 s after the AI got its answer (it counted from the call, which in the
-  World waits about a second for its block).
-- **The pairing scan opens fewer ports** (`client/ai-link.js` `_scan`, `lastPortStore`). The port of the
-  helper this page last paired with is kept in `localStorage` (`erafaber.aiLastPort`, set at `paired`). A
-  search opens it alone first: a helper greets there → the code is offered and the rest of the range is
-  opened `REST_AFTER_MS` (10 s) later unless it pairs first (so a second helper, of another AI client, is
-  still found, later); nothing there (refused, busy, not a helper) → the rest at once, in the range's order
-  (a few ms later); no answer within `FIRST_PORT_WAIT_MS` (1.5 s, a connect left pending) → the rest too.
-  No port kept (a fresh browser): the whole range at once, as before. The usual case (one AI client,
-  re-linking) opens one port while it pairs within 10 s; a pairing that takes longer (a player who copies
-  the code and tells the AI) still opens the other nine at 10 s, so the noise is often only delayed (BACKLOG).
-  The helper there greeting then leaving cancels the 10 s timer: the usual rescan chain covers the range
-  (one chain, not two; test). Not changed: the rescans while searching, and BACKLOG "Pending connects on
-  closed ports".
-- **one-world: "B's move order ... seen in A, B and C within 5 s" (the long-standing intermittent failure).**
-  Cause: the check, not the World. A follower's page gets one state a block (the state at the block's end;
-  the scenario's "follower draws a walking unit smoothly" relies on it). The order's target, local (7, 9),
-  was 2.8 to 8.8 units from a new settler (spawned 2 to 3 units around the stockpile, at 3.5 units a
-  second): a near spawn walked there and went idle (`move` ends in `idle` on arrival) before the block that
-  holds the order ended, so on the followers the unit never carried the order, while the keeper, which draws
-  every tick, saw it (the failing run: order applied about 0.26 s into block 48, B and C at block 48 with no
-  reorg, lost command or refusal, the later one-state check passing). The scenario now picks the first of
-  (7, 9), (3, 3), (3, 21), (21, 3) at least two blocks of a settler's walk (`UNITS.settler.speed`,
-  `BLOCK_TICKS`) from the unit, and records the unit's position, the target and the walk in
-  `metrics.<engine>.order`. Nothing in the product changed.
-- **get_land: food and room** (`sim/tools.js` `needsReport`). Checked first: a read-only tool in the World is
-  answered by GameHost's ledger path from the tab's own world (`tool.handler`, after a `touch` command at
-  most once a tick), never recorded in a block, and its result is no part of the hashed state (results
-  are derived by re-running, NOTES "The AI in the World"); `needsReport` only reads. So both additions are
-  safe: (1) a `problems` line when the stockpile has room for less than a settler's load (`UNITS.settler.carry`)
-  while food in stock lasts under `FOOD_WARN_MIN` (60) minutes at the working pace (hunger
-  `decayPerS` x `WORK_MULT` / `perFood`, about 0.46 food a minute per unit that eats), and the no-food line
-  says when the stockpile is full; (2) `needs.fruit_bushes[].regrows_in_s` for an empty or newly planted
-  bush, read from `world.regrow` (game seconds). `needsReport(world, plot, units, stock, room?)`: without
-  `room` it answers as before. Test: `world.stateHash()` unchanged by get_land. The rule itself (a hungry
-  settler feeding itself, room for food) needs a rules version: left in BACKLOG.
-- **Housekeeping.** `cloud/test/relay-fixture.mjs`'s header names `test/real/relay.test.js` and
-  `test/real/cloud-shared.test.js` (with `ERAFABER_RELAY_TEST=cloud`); the BACKLOG entry "an AI's answer from
-  a branch that then lost" says the command may not be applied at all, with its two causes.
-- **Contract.** `docs/plan/stage2.md` "For the page (info())" does not list `blockSinceStart`, and its
-  `lastBranch` has the new `lostOrders`/`resentOrders`; that file was not this delivery's to edit (reported).
+- **The AI indicator counts from the answer** (`client/ai-link.js` `_answered`, `client/hud.js`). `lastCall` stays
+  `{name, at}` while the call waits (the HUD shows "AI: name · working…", `data-in-flight` true) and becomes
+  `{name, at, answeredAt}` when its answer goes back: the World's result, the timeout, a refusal at once, or `hostDown`;
+  an older call's answer does not touch it. So "5 s ago" means 5 s after the AI got its answer: in the World a call waits
+  about a second for its block.
+- **The pairing scan opens fewer ports** (`client/ai-link.js` `_scan`, `lastPortStore`). The port of the helper this page
+  last paired with is kept in `localStorage` (`erafaber.aiLastPort`, set at `paired`). A search opens it alone first: a
+  helper greets there → the code is offered and the rest of the range is opened `REST_AFTER_MS` (10 s) later unless it
+  pairs first (so a second helper, of another AI client, is still found, later); nothing there (refused, busy, not a
+  helper) → the rest at once; no answer within `FIRST_PORT_WAIT_MS` (1.5 s, a connect left pending) → the rest too. No port
+  kept (a fresh browser): the whole range at once. The usual case (one AI client, linking again) opens one port while it
+  pairs within 10 s; a pairing that takes longer still opens the other nine at 10 s, so the noise is often only delayed
+  (BACKLOG). The helper there greeting then leaving cancels the 10 s timer: the usual rescan chain covers the range (one
+  chain, not two).
+- **get_land: food and room** (`blockchain/game/tools.js`). A `problems` line when the stockpile has room for less than a
+  settler's load while the food in stock lasts under `FOOD_WARN_MIN` (60) minutes at the working pace, and the no-food line
+  says when the stockpile is full; `needs.fruit_bushes[].regrows_in_s` for an empty or newly planted bush.
 
 ## Blockchain: the box (`blockchain/src/`, `blockchain/test/`; delivery `chain-box`, 2026-12-15)
 
@@ -2684,7 +931,7 @@ this delivery, each with the measurement behind it (AMD Ryzen 9 5900X, WSL2, Nod
   1.73 (`/` of large integers), Firefox 2.13 (the escaped input); ordinary 16, 13 and 28 ns a unit.
   With the 5 cases the review added: Node 6.81, Chromium 5.25 (both `has` of a literal key of 60,000
   one-byte characters against the same key read from a two-byte input: a lookup is priced at 1 unit
-  for 128 characters a step, `==` at 1 for 32; BACKLOG), Firefox 2.23. Before the writer paid first,
+  for 128 characters a step, `==` at 1 for 32; Era version 4 prices long keys apart), Firefox 2.23. Before the writer paid first,
   a key of 65,000 characters outside ASCII with a budget of 120 ran at 880 times the ordinary time. Stable on a
   loaded machine because load only adds time: each case keeps the smallest time a unit of 3 rounds of
   at least 30 ms, the ordinary cases run before and after the worst ones and keep their smallest, the
@@ -2883,7 +1130,7 @@ ordinary 16.4 / 13.5 / 30.1 ns a unit; 46 new worst cases in `price-cases.js` `W
   without it a program keeping values reached 1.85 bytes a unit of process memory, with it 1.06), and
   32 + 2 a character for every string the box makes (join, slice, scan's keys). The memory test's nine
   new shapes: 0.39 to 1.39 bytes a unit (values read from the store), under the bound of 2.
-The worst of all cases is still delivery 1's `HAS` case (6.63 in Node, 4.91 in Chromium; BACKLOG). The
+The worst of all cases is still delivery 1's `HAS` case (6.63 in Node, 4.91 in Chromium). The
 price test takes 28 s in Node (13 s before).
 
 Speed, calls a second of a whole call (input text in, result and digest out, writes applied to a
@@ -2989,7 +1236,7 @@ First, the three fixes of delivery 2's BACKLOG the chain builds on (version 2 ch
 Decisions of the chain:
 - **A participant** is an Ed25519 public key, 64 lowercase hex digits, canonical and not of small order.
   Signing and checking go through `crypto.js` (`ed25519.verify`, `ed25519.signer(seed)`, `ed25519.generate`),
-  WebCrypto in Node and the browsers as `sim/chain.js` does (read, never imported), but what verifies is the
+  WebCrypto in Node and the browsers, but what verifies is the
   chain's (review fix below, `edwards.js`). Test keys come from fixed seeds (the PKCS #8
   envelope around a 32-byte seed; the public key from the exported JWK). Ed25519 signatures are
   deterministic, so the same orders and blocks have the same bytes in every engine. Hashes are SHA-256, the
@@ -3184,7 +1431,7 @@ measured):
   with it refused by the three). `test/signature-cases.js` holds 27 cases, run by `chain.test.js` and by
   `engines.mjs` in every engine.
 - **An order was valid on every chain**: its signature now covers the genesis hash (`signOrder(signer,
-  chain, seq, fields)`), as `sim/chain.js` binds a command to its game id. A test submits a chain's order to
+  chain, seq, fields)`). A test submits a chain's order to
   another and is refused 'signature', also inside a block of that chain's author.
 - **An install longer than a block's fuel stopped the queue for ever** (an install paid 4 a character of any
   source, so a 5,000,000-character source cost 21,252,071 fuel and was neither taken nor dropped). An install
@@ -3979,117 +2226,44 @@ and a rule's author are kept on chains with $FABER only; a rule's or seed's vers
 a draw. The verification suite's scenarios `chain-box`, `chain-money` and `chain-agent` read the old measure of `young` (the free
 $FABER in existence), the old faber head and the demo's old line: they need the scenario writer.
 
-## Blockchain: the game as programs, movement and combat (`blockchain/game/`, `blockchain/src/chain.js`, `rules.js`; delivery `chain-game-move`, 2026-12-16)
+## Blockchain: the game as programs, movement and combat (`blockchain/game/numbers.mjs`, `numbers.json`, `situations.mjs`, `blockchain/src/chain.js`, `rules.js`; delivery `chain-game-move`, 2026-12-16)
 
-Delivery 7 of `blockchain/CONTRACT.md`, first part: movement and combat of today's game written in Era, compared with the
-recorded game, and the time of a block with 24 lands measured in Node, Chromium and Firefox. New: `blockchain/game/`
-(`game.era`, `move.era`, `numbers.mjs` and `numbers.json`, `load.js`, `chain-game.js`, `situations.mjs`, `record.mjs`,
-`measure.mjs`, `measure-core.js`, `measure-worker.js`, `README.md`, `MEASURE.md`), `blockchain/test/game.test.js` and its
-fixtures `blockchain/test/game/*.json`, `npm run chain:measure`. The game is not changed; `src/` imports nothing of `game/`,
-and `game/` reads `sim/` only in `numbers.mjs`, `situations.mjs`, `record.mjs`, `measure.mjs` and the test.
+The first programs of the game held the whole World in one state; the lands' programs ("Blockchain: a land as a program")
+took their place, and what follows is what those still stand on.
 
-Decisions:
 - **The scale** (`game/README.md`, the table): positions 1/10,000 of a unit (the square of the world's diagonal, 7.4e12,
   stays below 2^53; 1/1,000 would drift visibly over hundreds of steps), health 1/1,000, cos and sin 1/100,000,000 of
-  thousandths of a degree (a Taylor series in integers; the setup computes them, as building will), path costs 1/1,000,000 of
-  a cell with f = 1000 g + 1001 h (the game's W 1.001 exactly). Squared comparisons wherever the game compares a distance;
-  `isqrt` (Newton from above a power of ten) once a step, a moving target's sub-step, a line of sight's length.
+  thousandths of a degree (a Taylor series in integers), path costs 1/1,000,000 of a cell with f = 1000 g + 1001 h (the
+  game's W 1.001 exactly). Squared comparisons wherever the game compares a distance; `isqrt` (Newton from above a power
+  of ten) where a length itself is needed.
 - **Time is the game's own float sequence.** The game lowers timers by 0.1 s floats: a cooldown of 1.0 s fires every 11 ticks,
   not 10 (0.1 subtracted ten times leaves 1.4e-16); repath 1 s is 11 ticks, retaliate 5 s 51, stuck 3 s 30 (a count up: thirty
-  0.1 s floats already exceed 3). `numbers.mjs`
-  counts the ticks each duration takes in the game's exact sequence (countDown, countUp), and a shot's life in sub-steps by
-  weapon and target the same way, so the integers fire, give up and expire on the game's ticks. Timers stop at 0 (the game's go
-  negative): only <= 0 and > 0 are ever asked, and an idle unit's record then stays the same, so it is not written.
-- **Numbers are data.** `numbers.mjs` imports `sim/rules.js` and `sim/config.js` and reads the constants that `units.js`,
-  `nav.js` and `world.js` keep private from their source, each by a pattern that must match (and agree) or it throws; every
-  conversion must be exact in the scale or it throws. `setup` writes the record into `game/num`; the test checks it equals
-  what the game gives and that `game.era` writes none of the game's numbers. The Era version's own numbers (a tile of 48 cells,
-  8 cells an integer, the search window of 24 cells) are in it too, marked as such.
-- **State layout for cost.** One key a land for its units (a run reads 24 lands, not 720 units: fewer reads, 24 leaves for the
-  digest), written only when a unit of it changed (13 fields compared before and after its tick); the walk grid in 3,072 tiles of
-  6 integers (8 cells of 5 bits each: 0 free, 1 solid, 2 + plot a gate of that plot), a cell read with two divisions and no new
-  value (slicing a string makes one, and a run never gives memory back); each plot's parts and stations with the game's 2x2
-  solid index. **Every key exists from setup on and none is deleted**: Era faults on comparing a list or a record with null, so
-  "absent" is never asked of one (`game/ready` is the integer that says the world is set up); empty lists stand for null paths
-  and goals.
+  0.1 s floats already exceed 3). `numbers.mjs` counts the ticks each duration takes in that exact sequence (`countDown`,
+  `countUp`, `countReach`), and a shot's life in sub-steps by weapon and target the same way, so the integers fire, give up and
+  expire on the game's ticks.
+- **Numbers are data.** `numbers.mjs` makes them of `rules.js`; every conversion must be exact in the scale or it throws. The
+  programs' own numbers, which are not the game's (the search window of 24 cells, bounds of fuel), are marked as such.
+- **A key that a program reads exists from the start**, or the program asks `exists` first: Era faults on comparing a list or a
+  record with null, so "absent" is never asked of a value; empty lists stand for null paths and goals.
 - **The game's algorithms, not new ones**: the same A* (octile heuristic, the same binary heap and neighbour order, no corner
-  cutting, the best cell when the goal cannot be reached, 16 searches a tick within 40,000 expansions), the same smoothing and
-  line test (an integer cell traversal: the corner case is an exact tie), the same nearest free cell, rasterizing (a cell whose
-  centre is inside the shape grown by 0.3, else the cell it stands in), the unit loop in creation order, the shots loop after it.
-  The one change: **a search is confined to the box of its start and goal cells grown by 24 cells**, so its arrays are a window
-  (a world-sized set of four lists costs 295,000 fuel to make), at the price of detours wider than 12 units and of the work an
-  unreachable goal costs (the window, not 40,000 cells). Not seen in the fixtures; listed in `game/README.md`.
-- **The whole run counted, not its paths only** (found in review, twice: first one land's order to a point its units cannot
-  reach made a search cost 4 to more than 10 million fuel; bounding the paths alone to 80 % of the share left the rest
-  unbounded: in the `ballista` battle on the default share the other work of a tick reached 403,784, ordinary long orders
-  pushed the run past 500,000, and from block 98 the rule ran out of fuel, changed nothing, and every later block did the
-  same: the world stood still for good). The box gives no way to read the fuel left, and adding one to the box was not this
-  delivery's to do, so `game.era` counts its own work (`w.f`) by stated bounds above what each piece spends (`numbers.mjs`
-  ERA for the paths, FUEL for the rest: reading the state, a unit's tick and its pieces, a shot's tick and its sub-steps, a
-  part destroyed, writing back, kept apart as `w.res`), charged where the work is done, by its size. Counting rather than
-  reading the fuel left also keeps the game's behaviour independent of the price list. The rules:
-  - an item at a time: a unit's or a shot's tick begins only when the count, the writing back and the most that item may
-    count (`unitMax` from its kind and weapon, `itemMax` the world's worst, from `game/lim`, the largest sizes `setup` finds)
-    are within the share; otherwise the run stops and the next carries the tick on (`game/cfg` ph, i; `game/at` where each
-    unit stood when the tick began, so `fo` and `at` are the tick's own; the dead stay in the state until the tick ends, so
-    the order of `w.all` is the same in every part). `game/cfg` t counts whole ticks; a run's result says how many it ended
-    (`ok`). Chosen over a fixed bound of a tick (derived from the stated bounds: two lines of fire of 52 steps for each of 73 units already pass 500,000)
-    and over doing fewer ticks only (a single tick may not fit). Consequence, listed in README: orders between the parts of
-    a split tick act in it.
-  - paths take at most `nav.pathPart` (80) of 100 of the share and only what is left once the count, the writing back, the
-    last whole tick's counted work (`game/cfg` wk) for each tick still to come and one item's margin are kept, but at least
-    `nav.pathMin` (20) of 100 of the share a run (without it, 10 ticks a block on 500,000 never searched); each search holds
-    room for its unit's walk in the same tick (without it, `busy` on 500,000 split 13 of 200 ticks, with it 8). The nearest
-    free point (a ring of cells at a time), the first line of sight and the smoothing are paid before they are looked at.
-  - `setup` refuses a share below what one run may need at the most (every unit with a whole path of `nav.keep` 16 waypoints,
-    every shot that can fly at once, a tick begun, the costliest item), with that number: above it every run ends at least
-    one item or the paths of a new tick. The six recorded worlds need 227,888 to 399,598; 10 settlers a land 625,668.
-  - the walk of a tick is cut at `lim.wi` steps (a step of the fastest unit crosses at most step / cell + 1 waypoints, and 4
-    more: the bound holds by construction, never reached in the fixtures).
-  The bounds were fitted by measuring each item alone against its count (a unit's tick at most 0.66 of its count, a shot's
-  0.48, a part destroyed 0.42, the state read 0.64 and written 0.50) and are tested on every run of the replays and the stress
-  cases (fuel at most the count, the count at most the share). The count is well above the fuel (a run at most 0.70 of it),
-  so on a tight share a run does less than it could (`BACKLOG.md`). On 10,000,000 the replays are unchanged (the game's
-  results); below it the paths get less than before (MEASURE.md's share table), and (c) 30 a land at 10 ticks a block ends 7
-  or 8 ticks a block.
-- **A destroyed part or station** leaves its plot's lists (and the solid index is made again), and the cells of its box grown by
-  0.3 and a cell are cleared and rasterized again from the solid parts and stations of the plot and the nodes near it, kept
-  with its parts by `setup` (`game/b/<plot>` nd: the nodes whose box meets a rect a destroy of that plot can clear; nodes never
-  change in this part), each shape's raster clipped to the rect and passed over when it misses it: the grid stays the game's
-  (tested after the wall of `ballista` falls), and the tick the wall falls costs 118,806 fuel, not 403,784 (every node of the
-  world read and put again). Parts that rested on it stay: support is building's.
-- **A tick is a rule.** `game.era` is a seed of the game's genesis (`chain.game`: `setup` once, `order` a land's call, `path` and
-  `math` views); a vote of all puts the version that runs at every block in force (`chain-game.js`: the same text and a line,
-  so a new id), as a rule of all comes in; `main` refuses any caller but the chain. An order is valid only when `caller()` owns
-  the plot and every unit named is the plot's (`fail` 214 otherwise; tested in the box and in a block's receipt).
-- **Genesis parameters for fuel (point 7).** `makeGenesis(..., {blockFuel, ruleFuel, ruleShare})` on chain version 2: written
-  in the genesis only when one differs from the constants (so every genesis and recorded head is unchanged: the tests of
-  deliveries 3 to 6 pass as they were); `blockFuel` from `CHAIN.blockFuel` up (an order the chain allows always fits),
-  `ruleShare` at most the box's limit of a call (a run's budget cannot exceed it), `ruleFuel` room for 8 shares and leaving
-  the orders at least 16,000,000. `chainParams` gives `share` and `orderFuel` from them; `blockStart` runs each rule with
-  `params.share`. The test chain of the game names a block of 100,000,000, rules of 80,000,000, a share of 10,000,000.
-- **The reference** (`situations.mjs`, `record.mjs`): the real game headless, needs kept full (the recording throws if a unit
-  ever looks after one), the economy given what a step needs (stock poked, nodes removed under walls); six situations; fixtures
-  of orders, snapshots ([id, x, z, hp, state, order, last attacker]), kills and destructions, never rewritten by the tool, and the
-  test checks they are still what the game gives. Replays: kills and destructions equal (tick, unit, land), positions within
-  0.01 (measured at most 0.0043, the rounding of steps), health within 1/1,000, the same last attacker, the same refused orders;
-  the one difference of state is "hauling" (the game, goods carried home) against "walking". A ballista never reaches another
-  land's wall (range 12, wild strip 12), so the walls fall to archers' shots and the ballista shoots units.
-- **Movement as an event** (`move.era`, the move order only, for the measurement): a unit keeps where it left, its path (from
-  `game.era`'s view, called), the tick it leaves and the tick it reaches the end of its path; arrivals are keys
-  `move/a/<10^12 + tick>` found by a scan of one key; the rule writes `move/t` each block (the only work of a block nobody arrives
-  in, under 400 fuel). Its arrival is the end of the path, not within 0.3, and it never plans again.
-- **The measurement** (`MEASURE.md`): `GameWorld` runs the rule with `blockStart`'s options on the chain's state store and times
-  the box's run, applying the writes and the digest apart; a case on a node of the chain checks it (a block authored: within 1
-  ms in Node and Chromium, 1.2 in Firefox, the block's hash and signature). Lands order their idle units at every block (timed apart). Fuel is equal in the three engines. Quick experiments, fuel
-  only, not kept as tools: a save that writes every land (I/O 504 fuel a unit), every search done twice (searches at least 39 %),
-  the game's own JavaScript search on the same pairs (3.8 microseconds). Measured too: the recorded situations replayed, the
-  costliest orders (settlers sent where they cannot go, by one land and by every land), and the share each replay needs to give
-  the game's results. The verdict: delivery 8 is needed before row 9 (the game's results need a share of 10,000,000, under one
-  block a second at the price test's margin).
-
-Not done (the task): crafting, gathering, needs, building, the market (the later parts of delivery 7); a path search in the box
-and partial writes are proposals for later deliveries; nothing of `sim/`, `client/`, `server/`, `helper/`, `cloud/` changed.
+  cutting, the best cell when the goal cannot be reached), the same smoothing and line test (an integer cell traversal: the
+  corner case is an exact tie), the same nearest free cell and rasterizing (a cell whose centre is inside the shape grown by
+  0.3, else the cell it stands in). The one change: **a search is confined to the box of its start and goal cells grown by 24
+  cells**, so its arrays are a window, at the price of detours wider than 12 units and of the work an unreachable goal costs.
+- **A rule that runs out of fuel changes nothing, and does the same at every later block: it stands still for good.** So a
+  piece of work begins only when what is left holds the most it may cost and the writing back; otherwise the run stops and
+  the next goes on from there. Found in review, twice: one land's order to a point its units cannot reach made a search cost
+  4 to more than 10 million fuel, and with the paths bounded the rest was not: ordinary long orders pushed a run past its
+  share. The lands' programs keep this rule (`land.era` `room`, `enough`, `floor`), and a share below what one run may
+  need at the most is refused. How a run knows what is left: `fuel()`, "Blockchain: Era version 4".
+- **Genesis parameters for fuel.** `makeGenesis(..., {blockFuel, ruleFuel, ruleShare})` from chain version 2 on: written
+  in the genesis only when one differs from the constants (so every genesis and recorded head made before is unchanged);
+  `blockFuel` from `CHAIN.blockFuel` up (an order the chain allows always fits), `ruleShare` at most the box's limit of a
+  call (a run's budget cannot exceed it), `ruleFuel` room for 8 shares and leaving the orders at least 16,000,000.
+- **The reference** (`situations.mjs`, `blockchain/test/recorded/`): situations of the game played headless and recorded.
+  Compared: kills and destructions (tick, unit, land), positions within 0.01 (the rounding of steps), health, the last
+  attacker, the refused orders. A ballista never reaches another land's wall (range 12, wild strip 12), so walls fall to
+  archers' shots.
 
 ## Blockchain: a path search built into the box (`blockchain/src/paths.js`, `box.js`, `compile.js`, `machine.js`, `state.js`, `limits.js`, `prices.js`, `chain.js`, `registry.js`, `blockchain/game/`; delivery `chain-box-paths`, 2026-12-16)
 
@@ -4103,11 +2277,11 @@ and partial writes are proposals for later deliveries; nothing of `sim/`, `clien
   deliveries named the versions and follow them: `state.test.js` VERSIONS [1, 2, 3]; the vector "version 2: a language
   version the box does not have is refused" asked version 3 and now asks 99 (`state.json` and `vector-defs.js`, the same
   ending, fuel and digest; `vectors.test.js`).
-- **The grid is a value of the store**, within the program's read reach, not a value the program passes: the walk grid is
-  147,456 cells in 3,072 keys and a search reads a few dozen of them; passing it would mean reading every key into the run
-  first (3,072 reads a run). Layout: `{key, cols, rows, tile, per, bits}`, a tile `tile` cells of one row under `key` + k
+- **The grid is a value of the store**, within the program's read reach, not a value the program passes: the walk grid of
+  the whole World is 147,456 cells in 3,072 keys and a search reads a few dozen of them; passing it would mean reading every
+  key into the run first. Layout: `{key, cols, rows, tile, per, bits}`, a tile `tile` cells of one row under `key` + k
   (k = z * cols / tile + x / tile), a list of tile / per integers, per cells of bits bits each, the first cell the lowest digit
-  (the game's own tiles: 48, 8, 5); an absent key is a tile of zeros (sparse grids cost nothing); a tile of another shape or a
+  ; an absent key is a tile of zeros (sparse grids cost nothing); a tile of another shape or a
   digit at or above 2^(per x bits) is a fault 208 naming the key. Tiles are read through the World as `read()` reads (reach,
   hidden keys, the run's own writes, the same price), cached for the call only (the store may change between calls).
 - **One built-in, not two**: the straight line first (`line`) and the smoothing (`smooth`: look ahead n, the game's 12) are
@@ -4123,8 +2297,8 @@ and partial writes are proposals for later deliveries; nothing of `sim/`, `clien
   heap decides. So the open set is that heap with its steps fixed in `paths.js` (push: up while the parent's f is larger; pop:
   the last to the top, down to the smaller child, the right one only when strictly smaller, while it is smaller): a function of
   the pushes alone, integers only, the same in every engine, and written again in `paths.test.js`'s reference. With it the
-  box's paths are the Era search's on every tick of the six fixtures (compared tick by tick against the earlier game.era), so
-  there is no difference of tie-breaking to list against the Era search; f = 1000 g + weight h, h octile in the same costs.
+  box's paths were those of the same search written in Era on every tick of the six fixtures; f = 1000 g + weight h, h octile
+  in the same costs.
 - **Price** (`PRICES_V3`, measured with the price test's own `perUnit` in Node: ordinary 13.5 ns a unit): a call 200 (checks,
   the answer); a tile as `read()`; 1 a cell taken from the open set; 6 a cell expanded (eight neighbours, up to three cells
   looked at each, a push each); 4 a line of sight and 2 a cell it steps into; 2 a waypoint; 1 for 4 cells the run's largest
@@ -4144,151 +2318,56 @@ and partial writes are proposals for later deliveries; nothing of `sim/`, `clien
   entries, 24 MB with the doubling). A run is charged 80 units a cell of its largest window and 32 an entry of its largest open
   set, once (the World keeps both high-water marks): a run of many searches does not pay a window again, as the Era search kept
   its arrays a run.
-- **game.era on Era version 3.** `findPath` keeps the Era work around the search (the nearest free point of the start and of
-  a blocked goal, the window of nav.margin cells) and calls `path` with the game's costs, `pass: [0, 2 + p]`, `smooth: 12`,
-  `line` when the goal is free, `max` nav.cap and `fuel` what the run's path work has left; a search the box cannot begin
-  (`pts: []`) sends the unit to its nearest free point, as before. The game counts the cell a search stops at: `exp + 1` when
-  cut at max. The view `path` is renamed `route` (`path` is a built-in name in version 3; `move.era`, `measure-core.js` and
-  the tests follow). Since the box reads the walk grid from the store, a tile a destroyed part changed is written at the next
-  `paths` of the run (`w.tdl`), counted when it changes, and a part destroyed counts its tiles written twice (itemMax; the
-  setup floor of `gate` 399,598 -> 406,598, the others unchanged). The Era side's tile reads during paths are paid from the
-  path work, and a ring of nearestFree holds room for every tile it may read. Stated bounds restated (`numbers.mjs` ERA):
-  searchFuel 25,000 -> 2,000 (the Era work around a search), callFuel 400 (a bound of the box's fixed price), cellFuel,
-  stepFuel and allocFuel removed (the box's search is paid by what it charges); `numbers.json` regenerated.
 - **Tests.** `paths.test.js` (new, under a second): 300 generated grids (tiles of 1 to 16, 1 to 8 cells an integer, 2 to 5
   bits, gates, windows, weights 0 to 2,500, lines, smoothing 1 to 64) against a plain search written there (the same waypoints,
   cells expanded, found and cut; and the least cost, by Dijkstra, when the weight is at most 1,000); run again identical; out
   of fuel half way, nothing written; `ask.fuel` bounds the call; a window's memory charged once a run, out of memory below it;
   nine shapes refused with their texts; versions 1 and 2 have no path; chain 2 refuses an Era 3 seed and install (306), chain
   3 runs three searches on three nodes that agree. 30 vectors in `paths.json` (run in the three engines by engines.mjs and the
-  chain-box scenario). `game.test.js` (the liveness tests unchanged in what they assert): START_WORST_FUEL 2,800,000 ->
-  240,000 (measured 164,804 to 169,999); the check that the costliest searches were among the view's requests asked for one of
-  more than 1,000,000 fuel and now asks for one that reached nav.cap cells (the box's costliest is 156,330); the recorded
-  battle on three nodes runs on chain version 3. The price test grows by 10 cases (about 6 s of the suite).
-- **The measurement again** (`MEASURE.md`, one full run): paths at least 4.6 % / 4.0 % of the fuel of moving units (before 41 /
-  39 %); the worst blocks of the replays 81,323 to 248,345 (before 440,063 to 4,330,083); the share that gives the game's
-  results a tick a block 1,000,000 (500,000 for all but `busy`; before 10,000,000); a search of the start's settlers 1,766 fuel
-  and 23.7 microseconds (6 times the game's JavaScript; quick experiment, Node); by the limits one block a second of 10 ticks
-  holds today's game in the three engines and the costliest orders in Node and Chromium. The verdict, restated: the
-  WebAssembly engine is no longer needed for movement and combat in Node and Chromium; reading and writing the units (24 % of a
-  block of 30 settlers a land) and the units' own tick are now the largest costs. `measure.mjs` gained the shares 250,000 and
-  350,000 (a share below a world's floor printed "refused at setup") and the paths-twice experiment as a tool.
+  chain-box scenario). The price test has 10 cases of them.
+- **What it gave**: with the search in the box, paths fell from about 40 % of the fuel of moving units to 4 to 5 %, and a
+  search of 23.7 microseconds in Node is about 6 times the same search in JavaScript.
 
-## Blockchain: the game as programs, work and needs (`blockchain/game/`, `blockchain/test/game-*.js`, `blockchain/src/limits.js`, `paths.js`; delivery `chain-game-work`, 2026-12-16)
+## Blockchain: the game as programs, work and needs (`blockchain/game/numbers.mjs`, `situations.mjs`, `blockchain/test/game-lockstep.js`, `blockchain/src/limits.js`, `paths.js`; delivery `chain-game-work`, 2026-12-16)
 
-Delivery 7, second part (`blockchain/CONTRACT.md`, the delivery 7 entries of "Open, to settle"). Built: gathering and
-hauling, a raid taking the stock, the needs and their care, crafting, a land's weapons and the loot of a death, written
-in Era beside the first part. The game is not changed.
+What the lands' programs and the box still follow of the first programs that worked and had needs.
 
-- **The line of sight made exact (A1).** `LIMITS_V3.unit` is now 65,536 (it was 1,048,576). In `paths.js line()` the
-  step compares `bx * adz` with `bz * adx`: bx and bz are at most cols x unit and rows x unit, adx and adz below them,
-  and cols x rows <= 2^20, so each product is below 2^52 and exact in every engine and in 64-bit integers. Lowering the
-  limit was chosen over computing exactly: Era 3 is new, nothing outside this repository uses a unit above the game's
-  5,000, and the check stays one Number product. The comment at `LIMITS_V3.unit` now says this. No vector uses a unit
-  above 65,536, so **no recorded vector or head was regenerated** (vectors.test.js and box.test.js pass unchanged).
-  `paths.test.js` builds lines that pass a cell corner by exactly d of area (d from -2 to 2, by the extended Euclid) on
-  a grid of 4,096 x 256 with a window of 4,096 x 64, at unit 65,536. The box's answer is the BigInt reference's: a cell
-  the exact line touches stops it, the cell beside it does not. The same kind of lines at the old unit make the old
-  Number formula misjudge some of them.
-- **CHAIN.md and LANGUAGE.md (A2, A3)**: one sentence on `{chain: 3}` (Era 2 and 3, `era: 3` to install or propose,
-  306 on a chain of version 2). The `path` entry now says: points are cell centres in 1/unit; not found gives the
-  path to the nearest cell reached; no cost in the answer; per x bits at most 52; unit at most 65,536; a grid under
-  `{owner}/` takes the owner's key from the input; every program has `fn main`. The 'v1: ...' placeholder is now a
-  sentence. Both documents stay at their bounds (120 and 130 lines).
-- **Two programs in one file.** The tick and the land's entries together are about 87,000 characters, and a source
-  holds 65,536. So `game.era` holds `chain.game` (the tick, the views `route` and `math`) and, from the line `// ====
-  chain.land`, `chain.land` (`setup`, `order`, `craft`, `equip`). `load.js programsOf` splits them, and
-  `GameWorld({game})` and `GameChain.create({game})` take the file whole. One file, not a `land.era`, because the
-  verification scenario `chain-game` (not this delivery's) serves only `game.era` and `move.era` to the browsers'
-  workers. Both are seeds of the genesis; the land's calls go to `chain.land`. The functions both need (the walk grid,
-  leaving a bed, a run's most work) are the same text in both.
+- **The line of sight made exact.** `LIMITS_V3.unit` is 65,536. In `paths.js line()` the step compares `bx * adz` with
+  `bz * adx`: bx and bz are at most cols x unit and rows x unit, adx and adz below them, and cols x rows <= 2^20, so each
+  product is below 2^52 and exact in every engine and in 64-bit integers. A lower limit was chosen over computing exactly:
+  nothing uses a unit above the game's 5,000, and the check stays one Number product. `paths.test.js` builds lines that pass
+  a cell corner by exactly d of area (d from -2 to 2, by the extended Euclid) on a grid of 4,096 x 256 with a window of
+  4,096 x 64, at unit 65,536; the box's answer is the BigInt reference's.
 - **The game's doubles.** Measured before writing them: with exact rationals, the needs reach every threshold one tick
   before the game's floats (hunger 0 after 6,000 ticks against 6,001; 35 at 3,900 against 3,901), and so does health
   starving (1,200 against 1,201). Every care and death would be a tick early. So a unit's health, needs, the harvest's
-  time and the meal's time are kept as the game's own doubles, [m, k] = m / 2^k with m in [2^52, 2^53).
-  `dadd`/`dsub`/`dcmp` do IEEE 754's rounding in integers, never above 2^53, with the cases of a binade crossed and of
-  shifts of 53 and 54 bits written out. This was written first in JavaScript against the engine's doubles (3,000,000
-  random pairs and every edge of a binade), then in Era, tested in `game-work.test.js` on 6,500 pairs. The constants
-  (each need's decay idle and at work, healing by the number of campfires, the step and cooldown with n needs low)
-  are generated by `numbers.mjs` from the game's own float expressions. Durations counted from 0 (a drink, a collapse,
-  a care's time, waits) are integer ticks from the game's float sequence (`countUp`, `countReach`, `countDown`).
+  time and the meal's time are kept as the game's own doubles, [m, k] = m / 2^k with m in [2^52, 2^53), added, subtracted
+  and compared as IEEE 754 says (`fadd`, `fsub`, `fcmp` of Era version 4, `blockchain/src/doubles.js`). The constants (each
+  need's decay idle and at work, healing by the number of campfires, the step and cooldown with n needs low) are generated
+  by `numbers.mjs` from the game's own float expressions. Durations counted from 0 (a drink, a collapse, a care's time,
+  waits) are integer ticks from the game's float sequence.
 - **A record is never compared with `==`** (Era faults on it, even against null): "none" is `{}` for a care, a node and
-  a plan, told by `has(r, "k")`; caches carry flags.
-- **Where the goods are kept.** Each land's stock and storage is `game/s/<plot>`, read when first needed in a run. The
-  nodes are kept by region, `game/r/<k>`, the cell of the plots' grid with its wild strips; a gather order carries
-  the node's region, and `game/ni` maps a node to it for the order entry. A node that runs out holds the tick it grows
-  again: it is refilled when next read, the same as the game's refill at that tick's start, and not written for that
-  alone (refilling again gives the same). The replacement of a node run out looks at the regions the square of 14 around
-  it meets, at most 2 x 2. The water each land may drink from (its ponds, its wells, then the public ponds, in the game's
-  order) is written once, `game/wt`. The loot is `game/loot`, heaps aging by the game's countDown of 180 s. `takeUpTo`
-  (the most valuable first) sorts integers (tier, amount, name's place) instead of comparing records.
-- **The care, line by line from `sim/needs.js`** (wantCare, recheck, planEat, planDrink, planSleep, tickCare, a collapse,
-  getting up from a bed at the nearest free point rounded to 1/100). The care's reach is derived from its kind, not
-  kept. An order breaks off a care and holds needs above 0 for 25 s.
-- **The first part's six worlds are set up as recorded** (`setupOf` without `work`): no stock, no node, needs full.
-  Their digests and fixtures stand, and their replays assert what they asserted (`busy`'s raiders still walk home
-  empty). `game.test.js` reads health from the double. Its START bounds were restated from the new measure with the
-  margins of before: 160,000 and 340,000, against measured 137,790 and 241,536 (about 1.16 and 1.41 times). The liveness cases that ran
-  `ballista` and the gate world on the chain's default share now run on `WORK_SHARE` 1,000,000. The needs and the
-  bigger units make a tick dearer, and those two worlds with walls no longer end a whole tick at every run on
-  500,000 (ballista 153 ticks in 200 runs); busy and guard-raid still do and stay on it. The case below a whole tick runs
-  on 320,000 instead of 250,000, which is now below the battle's floor (302,076). What these cases assert is unchanged.
-- **The count.** A unit is read and written by what it holds: 420 and 560 for a unit, 190 and 260 more with a care, 12
-  and 16 a kind carried, with room held in the run when a care begins or a kind is added. The worst-case record charged
-  every run made a block of the old battles 40 % dearer than its fuel. `itemMax` uses world-derived sizes: `lim.gk`
-  is the kinds of goods the world can hold (every material once a node, a stock or a load is given; else the units'
-  weapons), `lim.gh` its heaps of loot (a unit each, or a weapon each), plus its nodes in a region, its water and its
-  beds. The new FUEL entries were set above the costs measured on one unit record of 46 values and 348 characters
-  (read 358, write 486) and on idle ticks (about 1,200 fuel a unit, counted 2,000). The count stays at most 0.65 of the
-  fuel on every run of every replay.
-- **The reference beside the game.** The second part's situations are recorded again when a test needs them (0.1 to 0.5
-  s each). Only their digests are on disk (`blockchain/test/game/work.json`); their text would be 230 to 410 KB each.
-  The replays run the game and the programs side by side, tick by tick (`game-lockstep.js`). Positions to 1/10,000
-  and the game's float paths cannot always agree, so a land may part from the comparison at its first difference only
-  for a listed cause, checked for each unit that differs: its path differs while its goal is the game's and it stood
-  where the game's did at the tick before (a path of equal cost; the expansion budget), or it stood, at the tick before,
-  within the position error of a distance the game decides at. A stock or death that differs counts only when one of
-  its units has such a cause. The counts parted are stated in the tests (gather 2, craft 0, hunger 0, raid-work 0,
-  long 2) and listed in README.md.
-- **The situations.** Two orders were kept from making situations noisy. The craft situation first sent every land's
-  idle settlers to gather at tick 300: 72 searches at once, which the budget timing put a tick apart in 5 units. Now it
-  sends only its own land's. In the hunger situation the starving land's second gatherer took a path of equal cost
-  before its death at tick 781; now it waits at home, so both deaths of hunger are compared. The craft land has fiber
-  20 and makes rope x5 so that iron tools are made: the chain then goes through every station. `long` is 3,000 ticks,
-  not 4,000, to keep its test file near 28 s.
-- **Liveness with the new orders** (`game-needs.test.js`): every 30 ticks every land's settlers gather at the farthest
-  node of their kind in the world, or walk where they cannot go (the far corner, or plot 8's enclosure), and every land
-  crafts stone tools x1,000 (refused) and x1. This runs on the chain's default share (the gather world, floor 472,878),
-  on the gate world's floor (652,888, ticks split) and at 10 ticks a block on 5,000,000. Every run ends ok, within its
-  count, and carries the tick on.
-- **The measurement** (one full run, Node then the two browsers one at a time). New cases: the working crowds w(a),
-  w(b), w(c) (needs spread so that settlers eat, drink and sleep), an idle case, and p99 beside the worst. The second
-  part's replays ran beside the game on four shares. Parts of the fuel were measured by doing a work twice. The needs
-  done twice on w(a) gave a negative difference (needs reaching care sooner replace walks), so no figure is given for
-  w(a). The claim "half of it is the rewrite of the units that did not move" is gone: every unit with needs changes
-  every tick. Firefox's time of a unit of fuel grew to 27 to 69 ns (from 31.7; about 15 to 20 % between two full
-  runs): not measured why.
-- **The margin is taken on the share a case needs, not on the fuel it spends** (after the verifiers). A run stops at
-  its own count, about 2 to 2.5 times what it spends: on a share of the fuel spent, w(b) at 10 ticks a block ended 4 to
-  9 of its 10 ticks and fell behind the clock. `measure.mjs` now finds, for each N-ticks case, the smallest share (steps
-  of 250,000) on which every block ends its n ticks: w(a) 3,000,000, w(b) 8,500,000, w(c) more than 10,000,000. By the
-  price test's margin at one block a second of 10 ticks (6.54 million in Node, 6.25 in Chromium, 1.57 in Firefox),
-  lands of 3 hold in Node and Chromium only and lands of 10 in no engine. A genesis share S also needs ruleFuel of at
-  least 8 S and blockFuel of at least 8 S + 16,000,000 (`chain.js` fuelShape); MEASURE.md says so in its opening lines.
-- **Destroyed stations** (after the verifiers): a crate destroyed lowers its land's storage (`game/s/<p>` c), as the
-  game's storageCap of the stations now; a well destroyed is skipped when a drink is planned (`game/wt` keeps it). The
-  bound of a part destroyed now holds a stock read and written. The `ruin` situation (crates and a well destroyed while
-  the land gathers and crafts) replays beside the game with no land parted, and `game-lockstep.js` compares every land's
-  storage and stations at every tick. Floors that moved: gate 459,288 (was 458,988), craft 541,528, hunger 509,248.
-- **The quick measurement runs the working crowd** (`w a 3 a land, working`), the case the verification scenario
-  compares with its own Node run.
-- **Suite time** (one machine, files in parallel): game.test.js 10 to 17 s; game-work 17 s, game-needs 13 s, game-long
-  28 s, in parallel with the others.
+  a plan, told by `has(r, "k")`.
+- **A node that runs out holds the tick it grows again**: it is refilled when next read, the same as the game's refill at
+  that tick's start, and not written for that alone.
+- **Compared tick by tick** (`game-lockstep.js`). Positions to 1/10,000 and the game's float paths cannot always agree, so a
+  land may part from the comparison at its first difference only for a listed cause, checked for each unit that differs: its
+  path differs while its goal is the game's and it stood where the game's did at the tick before (a path of equal cost; the
+  expansion budget), or it stood, at the tick before, within the position error of a distance the game decides at. A stock or
+  death that differs counts only when one of its units has such a cause. The counts parted are stated in the tests.
+- **The situations** (`situations.mjs`) were kept from being noisy. In the craft one, a land's idle settlers gather only on
+  their own land at tick 300: all lands at once were 72 searches, which the budget of a tick put a tick apart in 5 units. In
+  the hunger one the starving land's second gatherer waits at home, for it took a path of equal cost before its death; so
+  both deaths of hunger are compared. The craft land has fiber 20 and makes rope x5 so that iron tools are made: the chain
+  then goes through every station.
+- **The margin is taken on the share a case needs, not on the fuel it spends.** A run stops at its own bound, which may be
+  twice what it spends: on a share of the fuel spent a rule ends fewer ticks than it must and falls behind the clock. A
+  genesis share S also needs ruleFuel of at least 8 S and blockFuel of at least 8 S + 16,000,000 (`chain.js` fuelShape).
 
 ## Blockchain: Era version 4, and the scale study's decisions written down (`blockchain/src/doubles.js`, `limits.js`, `prices.js`, `opcodes.js`, `compile.js`, `machine.js`, `box.js`, `registry.js`, `chain.js`, `blockchain/game/`, `blockchain/test/`, `blockchain/CONTRACT.md`, `docs/DESIGN.md`, `ROADMAP.md`; delivery `chain-era-v4`, 2026-12-17)
 
 Two parts. Part A writes the maintainer's answers to the scale study (`blockchain/study/scale/DECISIONS.md`) into the
-settled texts. Part B is row 8 of the new table, Era version 4, with the game's tick on it.
+settled texts. Part B is row 8 of the new table, Era version 4.
 
 - **Where the decisions are written.** `blockchain/CONTRACT.md` has a new section, "The World in regions", with D1 to
   D15 in the contract's words. It also has short notes where an old sentence would now be false: the opening's order,
@@ -4314,12 +2393,11 @@ settled texts. Part B is row 8 of the new table, Era version 4, with the game's 
 - **The decimals, from the study's prototype, with two deliberate changes.** (1) The domain is checked: a list of two
   integers [m, k] with m = 0 or 2^52 <= m < 2^53, and |k| <= 2^40. Anything else is a fault: 205 when it is not a list of
   two integers, 208 otherwise. Outside that domain the prototype's integer steps could pass 2^53 and round, which the
-  contract forbids. (2) The result is always a new list. The prototype, like the old Era functions, returned an argument
-  itself in some cases; a new list keeps "fadd gives a new decimal" true without exceptions. Neither change alters the
-  game: game.era never changes a double in place and makes only normalized ones (lockstep and fixtures equal). Prices
+  contract forbids. (2) The result is always a new list. The prototype returned an argument itself in some cases; a new
+  list keeps "fadd gives a new decimal" true without exceptions. Prices
   are the study's: fcmp 1 + 2; fadd and fsub 1 + 5 plus a list of two (256 of memory). Measured at 0.3 to 1.6 of the
   ordinary unit. Tests compare all three with the host's doubles: 100,000 pairs plus the edges of a binade in
-  `era4.test.js`, and the game's 6,500 pairs through `view math` in `game-work.test.js`.
+  `era4.test.js`.
 - **The long-key price applies to every lookup in a record** (r.f, r[k], has, get, an assignment, a turn of a loop over
   a record). The formula is `lookupFuel4 = (bits(n) * (len + 32 + 3 * max(0, len - 64))) >> 7`: the same up to 64
   characters, about four times for a long key. The store's own lookups (state.js; keys of at most 1,024) keep version
@@ -4345,45 +2423,15 @@ settled texts. Part B is row 8 of the new table, Era version 4, with the game's 
 - **Chain version 4**: `CHAIN.versions` is [1, 2, 3, 4]; a genesis names `era: 4` and the chain runs Era 2, 3 and 4
   (`registry.js` `ERAS_V4`). Chains 1 to 3 are unchanged; an Era 4 install or seed there is refused with 306
   (`era4.test.js`, three nodes agree on chain 4).
-- **The game on version 4** (`GAME_ERA` = `LAND_ERA` = 4, `GAME_CHAIN_VERSION` = 4). game.era gets the study's six
-  replacements (`withFuel`): the checks of paths, of a shot, of the tick and of a unit read `fuel()` against `w.res` plus
-  the item's stated most. The tick's own work is held in `w.res` until the tick ends, and `w.wk` is now the fuel the
-  tick really spent. `dcmp`, `dadd` and `dsub` are removed and their calls renamed to the built-ins (`withDoubles`).
-  `w.f` still counts by stated bounds (paths keep their own budget by it). The result's `f` was `w.f + w.res`, the count,
-  which may now pass the share. It is now `w.sh - fuel() + w.res`: the fuel spent when the writing back began, plus what
-  was held for it. So the tests' `spent <= f <= share` still checks the guarantee that matters. `setup`'s floor stays by
-  stated bounds (233,022 for the one-land region; the six worlds 280,278 to 459,288), which is conservative now. A run on
-  any budget at or above the floor begins at least one piece of work. With fuel(), liveness no longer depends on the
-  share in `game/cfg` equalling the run's budget.
-- **What stays the same, measured**: every fixture replay (kills, positions, the walk grid), every lockstep situation
-  with the same parted lands (gather 2, long 2, the others 0), the three nodes on the recorded battle, and every
-  liveness test. No fixture digest changed: the fixtures are the game's recordings. The state digests of the game's
-  chain do change, because the program text is in the registry and `game/cfg` keeps `wk`. No head of the game's chain
-  is recorded.
-- **Two tests changed with the count, stated in them.** (1) The liveness case "a share that cannot hold a whole tick"
-  (`guard-raid` on 320,000, a tick a block) can no longer split a tick: one tick spends at most 120,723 and the floor is
-  302,076. Every battle at its floor ran 200 whole ticks (measured). The case now runs 10 ticks a block on 320,000, so a
-  run cannot hold its work, and it asserts that runs end inside a tick (`inside > 0`), a check it did not have. (2) The
-  start's bounds were restated with the margins of before, from 160,000 and 340,000 to 140,000 and 311,000 (measured
-  median 120,759 and worst 221,088). The chain-game scenario reads both from game.test.js's comment.
-- **Measured** (`MEASURE.md`, "Era version 4: measured again"; one full run in Node and Chromium beside engines.mjs and
-  two scenarios). w(a) at 10 ticks a block needs 1,500,000 (was 3,000,000) and w(b) 3,750,000 (was 8,500,000). These are
-  the study's numbers with both changes; its 4,000,000 was the share from which the world equals Era 3's, which I did
-  not measure. w(c) needs 9,250,000 (it did not fit the call's limit before). A region of one land of 10 needs 340,000,
-  with a worst block of 178,129 and a median of 134,222: more than the study's guess of 225,000 to 270,000. The reserve
-  for the writing back and for the largest item does not shrink with a region: the share is 1.91 times its worst fuel,
-  against 1.15 on 24 lands. That is still 40 % below the 570,000 of the regions front. By the margin (the share times the
-  rule's ns times 10), one block a second of 10 ticks allows about 5,350,000 in Node and 5,750,000 in Chromium, so w(b)
-  now fits in both.
-- **Firefox leaves the chain.** engines.mjs and measure.mjs default to Node and Chromium, and run Firefox only when it
-  is named. The chain's unit tests never ran Firefox. The chain-* verification scenarios are in `scripts/verify/`, which
-  this delivery does not own, and still run Firefox: the scenario writer must remove it there (D10). The game's own
-  scenarios keep Firefox.
+- **`fuel()` in a program**: a piece of work begins when `fuel()` holds what must be kept for the writing back and the
+  piece's stated most. So what a rule holds no longer depends on bounds counted beside the work, nor its liveness on a
+  number in the state equalling the run's budget. A stated floor stays, and is conservative.
+- **Firefox leaves the chain** (D10). `engines.mjs` runs Node and Chromium, and Firefox only when it is named. The
+  chain's scenarios play in Chromium; `chain-tab` and `chain-site` open Firefox to see that the page says it needs another browser.
 - **LANGUAGE.md** stays at 120 lines. It names version 4 in its first lines, has two lines for fuel() and the decimals,
   adds the long-key price and the new prices to FUEL IN SHORT, and says chain 4 runs Era 4. The example line of join
   and sort was folded into join's line to make room. CHAIN.md has one more clause on `{chain: 4}`, still within its 130 lines.
-- **Fix pass: the price of a lookup at version 4 (supersedes the numbers of the two bullets "Measured" and of
-  `PRICES_V4` above).** The review found short keys beating the price: a key of 13 to 64 characters that the host keeps
+- **Fix pass: the price of a lookup at version 4 (supersedes the numbers of `PRICES_V4` above).** The review found short keys beating the price: a key of 13 to 64 characters that the host keeps
   as a slice of a two-byte string (V8 makes a slice of 13 or more characters a view of its parent), looked up in a record
   of thousands of one-byte keys sharing its prefix, cost 5.3 to 6.0 times the ordinary unit (has, r[x], r[x] = v), at
   version 2's price and at version 4's, whatever its length. Measured in Node (scratch benchmarks of `values.js find`):
@@ -4396,120 +2444,27 @@ settled texts. Part B is row 8 of the new table, Era version 4, with the game's 
   earlier price and are 2.0 to 3.1 now; the worst of version 4 is 3.2 (Node, the walled-off path search, which version 4
   does not reprice) and, in engines.mjs's shorter test, 3.3 Node and 3.5 Chromium (a loop over an empty record, a store
   write of keys outside ASCII at version 2's price). The price test takes 48 s (41 s before the five cases).
-  **What it cost the game**: every lookup is dearer, so the tick's fuel rose 20 to 40 % (the start's median tick 120,759
-  to 148,914, worst 221,088 to 264,333; game.test.js's bounds restated with the same margins, 173,000 and 373,000). The
-  results are the same: every recorded situation and lockstep replay passes as before; the replays by share are the
-  game's on 1,000,000 and more, as before (below it a run holds less work than before, so where a situation starts to
-  differ moved). Measured again (one full run, Node then Chromium, nothing beside it): w(a) at 10 ticks
-  a block needs 2,000,000, w(b) 5,000,000 (fuel median 3,933,024, worst 4,604,237), w(c) more than 10,000,000 (7 or 8 of
-  10 ticks a block), the region of one land of 10 400,000 (median 185,472, worst 240,959, ratio 1.66). These are above
-  the study's 1,500,000, 3,750,000 to 4,250,000 and 225,000 to 270,000, which used version 3's price of a lookup. By the
-  margin w(b) still fits a block a second of 10 ticks in both engines (12.1 ns a unit in each in this run: about
-  8,250,000 allowed). setup's floors did not change. `era4.json` was written again (it is new in this delivery; 4
-  vectors' fuel, 2 results that return fuel() and one sweep changed); the vectors of versions 1 to 3 and every recorded
-  head are unchanged. Also: `measure.mjs --help` prints its usage and an unknown flag is an error (it started the full
-  run); the liveness case below the chain's share now asserts every run ends at least one tick (`ticks >= runs`, was
-  `> 0.4 * runs`).
+  **What it cost a program that looks up much**: a tick of the game, written then as one program, rose 20 to 40 % in fuel. The
+  vectors of versions 1 to 3 and every recorded head are unchanged.
 
-## Blockchain: the game's state by region (`blockchain/game/game.era`, `load.js`, `chain-game.js`, `numbers.mjs`, `move.era`, `measure-core.js`, `measure-regions.mjs`, `record-regions.mjs`, `blockchain/test/game*.js`; delivery `chain-game-regions`, 2026-12-17)
+## Blockchain: the game's state by region (`blockchain/game/load.js`, `numbers.mjs`; delivery `chain-game-regions`, 2026-12-17)
 
-Row 9 of `blockchain/CONTRACT.md`. Decisions (the README's "Regions" says how it works):
+Row 9 of `blockchain/CONTRACT.md` cut the one World into 25 regions and ran them apart or joined. The lands' programs took
+its place, and joining regions with it. What they keep of it:
 
-- **A region, its frame, its ground.** Region r is plot r (25 with the crater). Its ground (what it owns: nodes, loot,
-  the cells of its walk grid) is its land and half of each wild strip beside it (the edge strips whole), so a land's
-  nodes always lie in its region and a heap or node has one owner. Its frame begins a whole wild strip before its land
-  (48 units, 96 cells): every search whose start and goal are in the land has its window (24 cells) inside it. Positions
-  are stored local to the frame of the region a thing belongs to; a unit belongs to its land's region wherever it walks
-  (so an order and a craft read and write their land's keys only, and nothing moves between regions when a unit crosses:
-  crossings as messages are row 16). A group's run works in the frame of its smallest column and row, where every
-  position of its regions is at least 0: rdiv of an exact half rounds away from zero, so a frame with negative positions
-  would round a heap's or a sleeper's place differently from the one World; the offsets are whole cells, so the box's
-  search is translated, its paths the same.
-- **The walk grid's copies.** A frame holds its neighbours' half strips as copies. Without them a search near a land's
-  edge (75 % of a land lies within 6 units of it) would need the neighbour joined every time. Only a destroyed part or
-  station changes a cell there (within its box, the inflate and a cell: 1.3 units of its land), so setup lists, for each
-  land, the neighbours whose frames hold such a cell (`f.sl`), and a group of two or more joins them: every copy changes
-  in the same tick. A search no frame of its group holds runs on the window's rows copied into keys of the run (one key a
-  row: a key a tile made the run's overlay so large that every later access paid its lookup), deleted at its end.
-- **The joining reads state only, and decides by what a thing may read next tick**, not by hostile orders alone (the
-  study's): a unit's square (a step, its loot pick, a cell), a guard's watch (aggro), a retaliation's reach while it lasts
-  (its own range and the ballista's extra), the target land of a raid or attack, a gathered node's region, the nodes
-  around an empty wild node (a land's own nodes are replaced only by its own), the window of a search it waits for when
-  its land's frame does not hold it (start and goal moved to the nearest free cell as the search moves them, a few rings
-  looked at; else grown by `slack`), a shot's target land and flight. So a raid sent as a plain move joins as soon as the
-  raiders' window or position reaches the guarded land: the checker's probe (CHECK.md "C") gives the one World's.
-- **The order of a tick** is kept by numbers, not lists: a unit's place in the path queue is the tick and number it
-  asked at (`u.pq`), a shot's and a heap's order its tick and its maker's number, an event's place its phase and the
-  unit's or shot's number. So a group's queue, shots, loot and events are in the order the one World would give them.
-- **The ceiling** (9, `numbers.mjs` REGION): an order whose regions would put its land's group above it, and add to it,
-  waits (`u.wo`, `u.wn`; `{waits}` in the answer, ending ok): the rule releases it at the start of the first tick where
-  it fits, which is the same as the order given just before that tick. An order inside a tick in progress that needs a
-  region outside its group waits too. At order time only what the order itself joins counts (its target's land, a guard's
-  post, the nodes around an empty wild node); its searches join when the unit asks (with the first search's window
-  counted at order time, 24 lands ordered at once in `gather` waited past 9). **What the tick joins is not bounded**: a
-  search's window, a chase, a retaliation, a shot (busy reached 25). Bounding those is row 17's ("joining and parting,
-  the ceiling"): a deviation from "enforced" if it is read as every group.
-- **The limit of 16 searches a tick (and 40,000 cells) is a group's**, as the contract says. It changes every situation
-  where more than 16 units of the World ask in one tick, not busy only: `start` too (72 settlers at tick 0), and the second
-  part's `gather` and `long`. `busy` and `start` are replayed against references recorded from the programs
-  (`record-regions.mjs`); `gather` and `long` stay beside the game, run as one group (`num.region.one`, whose limit is the
-  World's: the same partings as before, 2 and 2); `game-regions.test.js` shows that with the limit lifted on both sides
-  the regions give the one group's results unit by unit (busy 300 ticks with the ceiling lifted too, as its 3 waiting
-  orders are the other cause; gather 200 ticks), as the study measured for busy (19,600 of 19,600 unit-ticks).
-- **Fuel and share.** A region's share is of a run of one tick: each tick is planned and each group run apart, since a
-  region may be joined at any tick (running a region's ten ticks in one run is safe only if nothing can reach it in them,
-  not built). A group of k gets k shares. The item's most is the group's own lands' (`f.lm`) with the World's goods and
-  loot; worked out at seal for a region alone (`f.im`, its units then), asked of `chain.land:most` for a group (the tick's
-  source has no room left: 63,500 of 65,536 characters). The floor is a region's; a group's floor is at most its regions'
-  together (itemMax is affine in its sizes and units). The tick reads `game/tn`, the numbers without what only the setup
-  and the land's entries use (a whole `game/num` was 100,000 of memory and 7,600 fuel a run).
-- **On one chain** the rule's run calls every group of a tick; calls share the run's memory (33,554,432), and a region's
-  run takes 150,000 to 1,800,000 (and a search's window buffer up to 11,800,000 once a run). So the rule calls a group
-  only while its calls' memory by stated bounds (`memFix`, `memReg`, `memUnit`, and the copied rows' `memRow`, `memTile`)
-  stays within `num.region.mem` (10,000,000), and only when the fuel left holds the group's reading and writing back
-  (`game/fl` f0): the tick goes on at the next block. A block of 24 lands of 3 there holds 1 to 3 ticks; the working day
-  as one group about 9 of 10. This bound is by stated numbers, not counted by the box: what a run's other growth takes
-  (tiles read, a window's buffer) is left to the rest. Open: a region run apart (rows 12 to 14) needs none of it.
-- **Kept for the verification suite**: `chain-game.js`'s first node answers `game/u/<plot>`, `game/s/<plot>` and
-  `game/cfg` t as before, read from the regions, for the probes of `scripts/verify/lib/` (not this delivery's files).
-- **Measured** (MEASURE.md "By region", Node and Chromium): a region of one land of 10 needs 410,000 a tick-run, 520,011
-  fuel a block of 10 ticks (the one World's run of its cut world 185,472; the study 162,369): a run a tick reads and writes
-  every unit again; its state 13,397 characters (study: 99,290 with the World's grid), 2,809 deflated, taken in and
-  hashed in 3 ms; w(a), w(b) as 24 regions 400,000 and 630,000 a region; the worst tick of a joined pair 490,727 (the
-  checker's 83,266): the raid's first searches on copied rows.
-- **Fixed after the review** (the fixer of chain-game-regions):
-  - *A group's share and memory are fixed numbers.* The rule's one run gave a group `min(k sh, fuel() - res)` and
-    `mem - used`, both of what ran before it in the block: a search on copied rows that ran on a node was refused on one
-    chain from the second tick of a block, and a group's tick was no function of its regions' keys (a juror of row 14
-    could not redo it). Now `chain.game shareOf` = `min(num.region.cap, k × cfg.sh)` and `num.region.grid` of memory for
-    its copies, the same in `load.js groupTick`; the rule begins a group only when its fuel left holds `res` and the share
-    whole, and its memory left the group's stated bound and `grid` (the first group of a run whatever its memory). `cap`
-    8,000,000 (a 6,000,000 cap changed busy's reference; on 10,000,000 the test chain's rule share would hold one tick of
-    the World as one group a block), `grid` 4,000,000 (2,000,000 changed busy's reference at tick 150), and `mem` raised
-    from 10,000,000 to 14,000,000 so that the working day as one group keeps 3 ticks a block (with `grid` reserved a block
-    held 2). Setup's rule floor is now the largest group's share with the planning and reserves (`pm + 2 res + min(cap,
-    25 sh)`), not every region's floor together; on that floor a whole tick of every region need not fit a block, every
-    run still carries the tick on. A group of every region may need more than `cap` (BACKLOG.md). On the test chain a
-    region's share of 10,000,000 now gives every group 8,000,000, so few groups fit a block: the battle on three nodes
-    runs on 800,000 a region (below).
-  - *A copied window costs what it costs, is shared, and is cut, never refused whole.* Its stated price was rows × (4,000
-    + 350 a tile); measured (each copy's `fuel()` before and after, busy and guard-raid at 10,000,000) it is at most 692 of
-    1,000 of rows × (800 + 600 a tile): now `cpy` 1,000 a row and `cpyT` 600 a tile. A copy is kept for the run's later
-    searches whose cells it holds (guard-raid's three raiders search the same window in one tick) until a cell of the
-    group's grid changes (`setCode`). A copy the run cannot pay (fuel or `grid`) no longer leaves the unit "blocked" for
-    good: the search is cut to the group's frame that holds the unit and its start and comes nearest the goal (the goal
-    the frame's nearest cell, no straight line first, not reached), so the unit walks and asks again when its path ends
-    (settlers sent corner to corner on guard-raid's floor, 159,680: moved 41, 42, 42 units in 150 ticks, where they never
-    moved; the committed one-World version moved them 51, 51, 50). No number of the floor needed to change: a cut search
-    costs what an in-frame search does.
-  - *guard-raid gives the game's results from a region's share of 800,000* (pair 1,600,000), not 410,000: below it (500,000
-    to 700,000) one copy at tick 60 cannot be paid and 36 of 1,468 unit-snaps differ, the kills too. The recorded
-    situations are now replayed by region on the chain's default region share (RULES.share, 500,000), guard-raid on
-    800,000 (`game.test.js` REPLAY_SHARE), busy and start against their references as before; the battle on three nodes
-    on 800,000 too.
-  - *equip* recomputes the unit's needs (its retaliation's reach is its weapon's range; those of the last tick kept) and
-    its region's summary, as an order does: the next tick joins what it reaches (`game-regions.test.js`).
-  - `route` gives a group of its regions their share (`min(cap, k × sh)`), not one region's.
+- **A region, its frame, its ground.** Region r is plot r (25 with the crater). Its ground (what it owns: nodes, loot, the
+  cells of its walk grid) is its land and half of each wild strip beside it (the edge strips whole), so a land's nodes always
+  lie in its region and a heap or node has one owner (`load.js` `regionOf`). Its frame begins a whole wild strip before its
+  land (48 units, 96 cells; `frameOf`): every search whose start and goal are in the land has its window (24 cells) inside it.
+  Positions are stored local to the frame of the land a thing belongs to; a unit belongs to its land wherever it walks, so
+  nothing moves between lands when a unit crosses.
+- **No negative positions in a frame**: `rdiv` of an exact half rounds away from zero, so a frame with negative positions
+  would round a heap's or a sleeper's place differently from the one World. The offsets are whole cells, so the box's search is
+  translated, its paths the same.
+- **Order is kept by numbers, not lists**: what happens in one tick is told apart by the tick and its maker's number.
+- **A budget must not depend on what ran before it in the block**, or a land's tick is no function of its own keys, and a node
+  that works it out alone gets another state. Found in review of the regions: what a group had left depended on the runs before
+  it. So a search has fuel of its own ("Blockchain: a land as a program").
 
 ## Blockchain: programs that meet by reading and by message (`blockchain/src/messages.js`, `declare.js`, `state.js`, `box.js`, `machine.js`, `compile.js`, `chain.js`, `rules.js`, `node.js`, `registry.js`, `judge.js`, `upgrade.js`, `faber.js`, `limits.js`, `prices.js`, `blockchain/agent/prompt.js`; delivery `chain-messages`, 2026-12-22)
 
@@ -4823,7 +2778,7 @@ Row 9d of `blockchain/CONTRACT.md`. Nothing of `blockchain/src` changed: chain v
   every row with that of a land made without what was destroyed.
 - **An enemy's turn is on top, not instead.** `pace` keeps how many of the block's ten ticks are done and whether the owner had its turn. It cannot choose `fuel`, makes no search cut short, and does not count for the truce or for `careful`. For 3 settlers the state is that of the owner's turn alone in every
   one of 12 blocks; with 10 and 12 the owner sometimes ends one tick ahead, since the enemy paid for what had waited.
-- **The truce's 120** is `sim/`'s 60 s to be offline and its 60 s more, at a block a second, through `numbers.mjs` into `lands-numbers.js`: put in `numbers.json` it would move row 9's digests, which take that file whole.
+- **The truce's 120** is the game's 60 s to be offline and its 60 s more (`AWAY.OFFLINE_S`, `TRUCE.OFFLINE_S`), at a block a second, through `numbers.mjs` into `lands-numbers.js`: `numbers.json` stays as it is, byte for byte.
 - **Why a careful turn exists.** Messages that end before `hits` runs, and strangers' orders, use the budget without the land knowing: `spent` cannot count them, and `fuel()` shows 1,500,000 less the run's own. A turn that asks for 365,000 then ends for want of fuel, and so would each one after it. It
   is seen from the outside: a block without the participant's turn. Then it asks for 244,000, always there (next entry). It costs a land whose owner had only been away a few ticks of two blocks, if it is large.
 - **Five places in a land's inbox** (it was 64). A message whose value is long burns all it brings, 24,100, before the first line of `hits`, and no program can refuse it. With ten a block and strangers' orders only 125,000 were sure, which a land of 12 cannot do a tick with: a peaceful
@@ -5109,7 +3064,7 @@ Row 12a of `blockchain/CONTRACT.md`. How it works is in `blockchain/game/README.
 - **`{self}/*` left the reach that reads**: what a program may write it may read, and each pattern costs at every key. That paid for the new pattern `chain.claims/*`. `chain.build`, `chain.works` and `chain.market` say `chain.*` for the same reason: a fall reads thousands of keys, and the dearest accept was 30 fuel over its bound. They read what anybody may read; what they write is as narrow as before.
 - **The reserve of a fall's piece in a turn went from 3,600 to 4,000** (`build.era` `tend`). The bounds of blocks in `lands-build-orders.test.js` are the exact counts of an earlier text, and one unit more a key moved two of ten falls by a block, in both directions. Tried in one run on ten falls: 3,000, 3,200, 3,400, 3,500, 3,600, 3,700, 3,800, 3,900, 4,000 and 4,200, with this row's text and the last one's; with 4,000 the ten take 195 blocks, and 196 with the last text. No test changed for it.
 - **Names of settlers are the reader's** (`unitName`, by the number in the game's list): a key for each would cost every turn that writes units.
-- **Notices are told by a reader** (`notices.js`), from two readings `LandsReader.told`. Texts, pauses and lists are read out of the source of `sim/` by `numbers.mjs`, which fails when one is gone; a test holds that every key of the game's source is known.
+- **Notices are told by a reader** (`notices.js`), from two readings `LandsReader.told`. Texts, pauses and lists are read out of `rules.js` (`NOTICE_TEXTS`) by `numbers.mjs`, which fails when one is gone; a test holds that every key of the game's source is known.
 - **The refund without room has a reading of its own** (`chain.build` `lost`). First the order's answer said it; `lands-cut.test.js` asks that every answer be the one of the text of 4843430, so the answer stayed.
 - **What was compared with the text of bdf8649 before the two heads were recorded again**: both recorded scenarios on the chain, with an empty block put before the lands' setup of the old text, since the new one takes a block more; all 89 and 106 checks pass in both. Of every land only `spent` differs, which counts fuel. The beginnings of lands, `holders` and `of/` moved from `chain.world` to `chain.claims` with the same values (49 and 50 keys). New: `count`, `info/`, `names`, `low`, `sealed` of `chain.claims`, `claim`, `names` and `water/` of `chain.world`, and the registry's keys of the programs. Compared again after the last edit of a program, then recorded. Recorded once more when the tries of a lot went from 160 to 90: of both scenarios only `chain.world/claim` differs, by that number.
 - **Random play before the report**: some 240 Worlds of other seeds than the tests' (0 to 12 lands at the start, messages refused, lost and late, crowds at the nodes of a plot handed over). It found the growing nodes above and lists of names shared by reference; none after these were mended, 96 of them with the final text.
@@ -5148,7 +3103,7 @@ Row 12b of `blockchain/CONTRACT.md`. How it works is in `blockchain/game/README.
 Row 12c1 of `blockchain/CONTRACT.md`. How a World begins is in `blockchain/game/README.md`, "A World makes itself"; the figures in `MEASURE.md`.
 
 - **`chain.terrain` is a template with five places between signs of @** (`@seed@`, `@num@`, `@lands@`, `@wild@`, `@ticks@`), filled by `world-genesis.js` with values written as the language writes them, fields in order. A seed is 64 hexadecimal digits in small letters and nothing else: it goes into a source.
-- **The numbers of the wild have an export of their own** (`WILD_NUMBERS`), so `LAND_NUMBERS`, and with it `setup`'s input and `chain.world`'s keys, stay as they were. `numbers.mjs` reads margins, spacing and tries out of `sim/world.js` by pattern and fails if the rectangles are written otherwise, or if two strips came so near that one could depend on another.
+- **The numbers of the wild have an export of their own** (`WILD_NUMBERS`), so `LAND_NUMBERS`, and with it `setup`'s input and `chain.world`'s keys, stay as they were. Margins, spacing and tries are `SCATTER` of `rules.js`; `numbers.mjs` fails if two strips came so near that one could depend on another.
 - **Each strip's generator begins with i^4 and a cubic of its number i**, whose coefficients are the seed's eight parts. The i^4 is there for a seed of zeros, which without it gave every strip one layout (found by the code review, corrected before the commit). A seed plus the strip's number was set aside: with this kind of generator strips would be fixed shifts of each other. With the cubic any four strips are as if drawn apart. The step after that is the one `claims.era` has.
 - **A plot asks only the four strips beside it**, by ascending number, then the crater: the numbers of a keeper's nodes go in that order. A setup by orders also names circles of strips further out; they lie at least 1.2 beyond the frame, where no circle with a unit's girth (0.9) touches a cell.
 - **Who sees what decides the order.** The chain runs the three in the order of their names, claims, wild, world, and each sees the others as the last block left them. So block 1 is `chain.world`'s alone; `chain.wild` begins in block 2, when the numbers are there; `chain.claims` seals itself in the block after both are sealed, and since rules run before orders a claim is taken in that same block.
@@ -5267,7 +3222,6 @@ The checks ask at every second what the contract asks, in its numbers. Of the wi
 
 **The grids and what the suite runs of them.** Of the parted groups 106 combinations, and 64 cuts, were run once in full and hold; the suite runs 44 and 44 of them, and the largest cases of the 496 of a secret branch, so that all `keepers*` files side by side take about two minutes on 24 threads. Their pools use four threads each: with eight, files of one thread ran into their bounds.
 
-
 ## Blockchain: the relay runs the blocks (`blockchain/relay/`, `blockchain/src/{shelf,keeper,limits,chain,node}.js`, `blockchain/test/{shelf,keepers}*`, `cloud/{worker.js,dev.mjs}`; delivery `chain-shelf`, 2026-12-28)
 
 Row 12c5a of `blockchain/CONTRACT.md`, which has the rules, what was changed in them and the bounds; how to run it: `blockchain/README.md`, "The World's relay"; figures in `blockchain/game/MEASURE.md`.
@@ -5289,7 +3243,7 @@ Row 12c5a of `blockchain/CONTRACT.md`, which has the rules, what was changed in 
 - **Which lives run on which shelf**: all on the relay's, a fixed sample on the one that counts (its list: `blockchain/README.md`). `keepers-sim.js` by itself has the shelf that counts, for it also runs in a browser; `shelf-sim.js` puts the relay's in its place.
 - **The longest `keepers*` tests are two tests each now**, with every case: side by side they passed their 110 s, for the relay's shelf runs each block once more. All together: 145 s on 24 threads, the longest test 86 s. The false copies of the lives are made from the copy they stand on and not from block 1.
 - **Lives run once more than the suite does**, on both shelves: 1,000 with players who come (seeds 1 to 1000), 600 with false copies all along, of which the relay's shelf took none; after the last change of the program, on the relay's, 350 with players who come (3000 to 3349), 300 ordinary ones (20000 to 20299) and 400 with false copies (83000 to 83399): none failed. Seed 3029 had two chains for 121 s before the last changes and holds since; the suite runs it on both shelves (`BACKLOG.md`).
-- **`cloud/worker.js` has one line more**, `c.send = send`: an entry that extends `WorldRelay` answers through the same bounds as the relay. `cloud/dev.mjs` can start another configuration; without that option nothing is different.
+- **The desk answers through the relay's own bounds** (`cloud/relay.js` `c.send`): what it sends a connection counts among that connection's unread frames.
 
 ## Blockchain: several people in one World (`blockchain/tab/`, `blockchain/relay/`, `blockchain/src/keeper.js`, `client/{tab-host,relay-link,main,hud,site,transport}.js`, `blockchain/test/{shared,shelf,keepers}*`, `test/real/chain-world.test.js`; delivery `chain-world`, 2026-12-29)
 
@@ -5367,15 +3321,15 @@ Row 12c3 of `blockchain/CONTRACT.md`; how a tab uses it: `blockchain/game/README
 - **The market's lines name the offer, not the request**, but it answers a land's requests in their order, a line each: an order passes over as many lines as requests on the same offer went before it unanswered (`orders.js` `Trade`). Without that a refused accept took the answer of the one before it.
 - **The words are one table** (`words.js`) from a program's text to the player's; what no line knows becomes a sentence that says what to do, never the text itself. Checks that the game makes before it looks at the World (types, sizes, names) are made here in the game's words, before an order exists.
 - **Recruiting at the very edge**: with x or z at 24 `chain.works` ends with a fault, not a refusal; `orders.js` asks for 23.9999. The program is not changed (BACKLOG.md).
-- **`game-rules.js` is generated with the texts of the tools**: `numbers.mjs` takes them from `sim/tools.js` and replaces the sentences that are not true on the chain; a sentence that is not found there any more stops it, so a change of the game's text cannot pass unseen. `numbers.json` did not change.
-- **How the comparison is made** (`lands-beside.js`): the game behind its own `GameHost`, the chain in the box with a seat for each land, ids paired as they appear. A difference must be taken by a line of `differences.js` or it fails; the titles of the tests name the lines they show, and `lands-page-list.test.js` holds list, tests and `game/README.md` together. Worlds end early when a unit takes the other of two ways of one length, or is at its goal a tick sooner by rounding (2 of 200; at most 10 may), as in every row since 9c.
+- **`game-rules.js` is generated with the texts of the tools**: `numbers.mjs` takes them from `rules.js` and replaces the sentences that are not true on the chain; a sentence that is not found there any more stops it, so a change of the text cannot pass unseen.
+- **How the comparison is made** (`lands-beside.js`): the game's recordings (`tape.js`), the chain in the box with a seat for each land, ids paired as they appear. A difference must be taken by a line of `differences.js` or it fails; the titles of the tests name the lines they show, and `lands-page-list.test.js` holds list, tests and `game/README.md` together. Worlds end early when a unit takes the other of two ways of one length, or is at its goal a tick sooner by rounding (2 of 200; at most 10 may), as in every row since 9c.
 - **What random play found after the tests had passed**: the 213 above; a call made while the page had missed a block (the state was ahead of the page: a seat now looks at the state it asks); an offer accepted in the block of its cancelling, answered with "the market refused it"; a large call starved in a fight; an answer "your other calls were before it" to one that the land itself had put off. After the last change: 700 Worlds of four seats (43,000 blocks; 600 of them with orders lost, late and dropped, blocks missed, branches left and players away), none failed; and 240 Worlds beside the game, where one parted because a unit was at its goal a tick sooner, a cause known since row 9c, which the test now names.
 
 ## Blockchain: the World in a tab (`blockchain/tab/`, `client/{tab-host,transport,main,hud,site,ai-link}.js`, `blockchain/src/keeper.js`, `blockchain/test/tab*`; delivery `chain-tab`, 2026-12-28)
 
 Row 12c4 of `blockchain/CONTRACT.md`; how to build, serve and play it, and what a scenario may ask: `blockchain/README.md`, "The World in a tab".
 
-- **The worker is handed a module by the site's configuration** (`SITE.world`), so `client/` names nothing of `blockchain/` and `verify --changed` stays right. The published site has the worker's file and no module: its mode is 'static', which never starts it.
+- **The worker is handed a module by the site's configuration** (`SITE.world`), so `client/` names nothing of `blockchain/`.
 - **A block is played over the second after it** (`tab/playback.js`): the seat gives the ten states of a block at once, and the page draws 150 ms behind what comes. Sent together they would make units stand and jump. Ten states 100 ms apart, faster when more than 14 wait; blows, deaths and what was raided with the last, because the block says only that they happened within it. A block with nothing new sends empty states: a gap of over 400 ms makes `client/units.js` show everything 1.4 s late.
 - **The link that reaches nobody says so** (`nobody: true`, read when the driver begins to listen): the driver then writes at once and does not wait `LIVE.listen`. Any other link has no such field and nothing changes for it. The tab's link in a build with neighbours says it until its driver first lived: the player is always the first there.
 - **A call of several orders outlives the page** (`game/seat.js` `kept`, `again`; `tab/player.js`): stored before each order is signed, so at most its last order is in doubt when the page is cut. What is stored says whether an order was signed (`sent`): without one nothing is in doubt, and parts of the same looks are those of another call. An order places or takes down all its things or none, so the state answers the doubt: parts by their looks among those made since (the land numbers what it makes), parts taken down by their ids, names and stockpile by what they are. It is asked only once the driver holds no order of before (`info.waiting`); if one has not entered within 10 blocks the call ends with "may still be applied". A call of one order needs none of this.
@@ -5384,7 +3338,7 @@ Row 12c4 of `blockchain/CONTRACT.md`; how to build, serve and play it, and what 
 - **Storage that fails puts nothing aside.** Only what was read and cannot be a World of this build is (`aside`: 'programs', 'record', 'unreadable', 'part'). A database that refuses to open is an error on the page, and the World is there at the next try.
 - **A put resolves on the transaction's `complete`, with durability 'strict'.** Chromium's default says so before the disk has it.
 - **One lock for all keys**, not one a key: the key is read after the lock is held, so a tab that waited while the key was replaced opens the World of the new one.
-- **45 s at most for a tool, 55 s the page, 60 s the helper**: each gives up after the one behind it has spoken, so the answer that says what may still be applied is always the one heard. The other modes keep the page's 30 s.
+- **45 s at most for a tool, 55 s the page, 60 s the helper**: each gives up after the one behind it has spoken, so the answer that says what may still be applied is always the one heard.
 - **The page looks for a World in the database** (`client/site.js` `keepsWorld`), not for a flag in `localStorage`: Chromium writes that late, and after a killed process the join form came up as if nothing had been played. It asks `indexedDB.databases()` first, so that looking makes nothing.
 - **The worker starts before the 3D scene is built, and the page waits for its first word** (a second at most): a browser starts a worker only while the page is free, and building the scene keeps it busy for seconds where the processor draws. Opening went from 4.4 to 5.1 s to about 2 s.
 - **Texts that are not true alone are replaced in one place** (`Hud.playAlone`): the key file does not carry the World to another computer, nobody answers a chat, offers are not "from other players". The help and the selection card leave out attack and raid (`body.alone`), but the orders work, for the neighbours of the tests and row 12c5.
@@ -5393,65 +3347,44 @@ Row 12c4 of `blockchain/CONTRACT.md`; how to build, serve and play it, and what 
 - **Neighbours are in the worker, not in other tabs**: one lock and one database a browser allow no second tab, and the tests want one clock. They share the player's shelf, so they can only come after its first copy.
 - **A test that kills browsers must end the ones it started, also when it fails**: a browser left over on the same debugging port answered in the place of the new one, on a profile already deleted, and looked like a World lost.
 
-## Blockchain: the chain stands without the game (`blockchain/game/rules.js`, `numbers.mjs`, `situations.mjs`, `blockchain/test/{tape,old-game}.*`, `record-game.mjs`, `recorded*`, `rules-old.test.js`; delivery `chain-records`, 2026-12-29)
+## Blockchain: the chain stands without the game (`blockchain/game/rules.js`, `numbers.mjs`, `situations.mjs`, `blockchain/test/tape.js`, `blockchain/test/recorded/`, `recorded.test.js`; delivery `chain-records`, 2026-12-29)
 
-- **`rules.js` is the one home of the numbers**, plain data with a comment each. `numbers.mjs` reads nothing else, and its three files came out byte for byte, "Made ... from sim/" in their first lines included: digests and recorded heads stand on those bytes. `rules-old.test.js` holds `rules.js` against `sim/` table by table and goes with it.
-- **A mirror, not a list of expected values.** `tape.js` has a `World` and a `GameHost` with the old game's field and method names and none of its rules, so the tests stay as they were: they call, read rows and draw their dice from both Worlds. A list for each test would have been some ninety formats, and none would notice a test that asks something else.
+The programs were built beside the old game, and their tests compared the two at every step. What the old game showed and
+answered is recorded, and the recordings can no longer be made again: the game and its recorder are at commit 58e840e.
+
+- **`rules.js` is the one home of the numbers**, plain data with a comment each. `numbers.mjs` reads nothing else. Its files keep
+  the first line they were made with, name included: digests and recorded heads stand on those bytes.
+- **A mirror, not a list of expected values.** `tape.js` has a `World` and a `GameHost` with the old game's field and method names
+  and none of its rules, so the tests call, read rows and draw their dice from both Worlds. A list for each test would have been
+  some ninety formats, and none would notice a test that asks something else.
 - **What a test writes into a row is part of its next call.** Tests set health, needs, stocks and places by hand. The rows say when they are written into; the next call's text carries what changed. So a World made otherwise is another call, and fails with both texts. What a test may not write into (an order, a plot's stockpile) is frozen: such a write throws instead of being missed.
 - **One tape for a World's beginning, as a tree.** Tests that begin alike (`World {"seed":22}`) share their first calls and part where their calls do: a run names the run it leaves and the place. A test is not named on the tape, only in `index.json`.
-- **Changes, by column.** For each field, the calls at which it changed. A unit that walks is a line in 1/10,000 of a unit, which every comparison is made on; needs, healing and regrowth go by their pace, added tick by tick as the game's doubles were, so they come out to the last bit; all else is the value. What the recorder writes it reads back at once, and where a pace does not give the very number the number stands.
+- **Changes, by column.** For each field, the calls at which it changed. A unit that walks is a line in 1/10,000 of a unit, which every comparison is made on; needs, healing and regrowth go by their pace, added tick by tick as the game's doubles were, so they come out to the last bit; all else is the value.
 - **A `scene` name for the Worlds of `crowded` and `village`** (`lands-build.js`): all have seed 3, and as one recording they were 2.4 MB, more than a file may have. The name goes on the tape, not to the game.
-- **What is no call has a name**: `W.ask` (the walk grid of a World, how near a tie an order was), `asked` (what a part costs), `given` (the texts of the refusals, the strips of the wild). They are in `old-game.mjs`, which runs the old game and goes with it.
-- **Bounds.** 573 recordings in 52 files, 7,845,217 bytes; the largest 830,512. A file is brotli over lines, a run a line, read when a test enters it: parsed whole, each thread of `lands-beside-calls` paid for eighty recordings to play one.
-- **A few per cent slower than the live game.** 19 files timed alone, once each: two faster, 17 slower by 0.3 to 6 %, 2 s at most (`lands-rivals-many`, 32.2 to 34.2 s). What is left is spread over reading the tape and copying its rows. The first tape looked at every row before every call and cost up to 5 s a file more (`lands-grounds-rivals`, 23.7 s where it now takes 19.6).
-- **The count** (`record-game.mjs --count`) is of the values that a program reads out of the old game: rows are watched while it counts, and a field the tape does not have fails. Live and recorded are the same for every one of them:
-
-  | Programs | Values read, live and recorded alike |
-  |---|---|
-  | game | game-long 26,525,112, game-needs 24,643,899, game-regions 276,967, game-work 15,551,733, game 671,239 |
-  | lands-absent | lands-absent-attacks 154,708, lands-absent-chain 18,248, lands-absent-faults 121,880, lands-absent-next 126,656, lands-absent-play 62,568, lands-absent-reader 85,952, lands-absent-rounds 14,992, lands-absent-siege 25,296, lands-absent 265,272 |
-  | lands-beside | lands-beside-calls 49,725,662, lands-beside-events 895,773, lands-beside-refusals 1,131,661 |
-  | lands-build | lands-build-chain 22,176, lands-build-orders 1,004,846,664, lands-build 805,540,702 |
-  | lands-claims | lands-claims-chain 14,992, lands-claims-hand 239,146, lands-claims 23,139,559 |
-  | lands-grounds | lands-grounds-attacks 86,511, lands-grounds-budget 38,677, lands-grounds-chain 20,965, lands-grounds-goods 403,214, lands-grounds-rivals 4,821,940, lands-grounds 1,383,635 |
-  | lands-market | lands-market-attacks 1,046,087, lands-market-bounds 4,413,388, lands-market-chain 42,314, lands-market 238,571 |
-  | lands-notices | lands-notices-long 323,878, lands-notices-work 275,470, lands-notices 380,599 |
-  | lands-page | lands-page-list 66,529, lands-page-seat 240, lands-page-words 492, lands-page 7,516,722 |
-  | lands-rivals | lands-rivals-attacks 1,859,761, lands-rivals-bush 2,852,167, lands-rivals-claims 1,445,562, lands-rivals-draw 4,032,259, lands-rivals-many 6,369,729, lands-rivals-names 3,118,440 |
-  | scenarios and tools | record-game --more 4,847,481, chain-absent 154,664, chain-building 3,071,744, chain-claims 86,750, chain-fights 333,285, chain-game 664,277, chain-grounds 9,704,052, chain-lands 2,478,787, chain-market 328,765, chain-page 7,529,451, chain-terrain 7,740 |
-  | others | lands-attacks 99,709, lands-budget 73,418, lands-chain 299,127, lands-crowd 98,461, lands-cut 983,375, lands-defence 110,676, lands-fights 1,154,501, lands-goods 1,002,376, lands-inbox 85,210, lands-names 79,866, lands-needs 18,611,335, lands-pile 257,324, lands-plans 185,917, lands-quiet 59,642, lands-raids 922,577, lands-siege 94,383, lands-terrain-game 1,087,300, lands-track 458,201, lands-war 64,245, lands 179,515,317, mail-parts 20,965, order-turns 148,805 |
-  | all 101 | 2,229,457,733 |
-
-  Nothing, live or recorded, though they import what could: keepers-lands, lands-page-node, lands-terrain-attacks, lands-terrain-chain, lands-terrain-play, lands-terrain, mail-turns, shared-apart, shared-back, shared-join, shared-many, shared-relay, shared-stranger, shared-twice, shared-wait, shelf-stop, tab-build, tab-neighbours, tab-world, tab-writes-more, tab-writes, chain-keepers.
-
-- **The recorder runs the tests on the live game** (`ERAFABER_OLD_GAME=live`, `old-game.mjs` preloaded), writes down their calls and plays them once more alone. Four at a time: with more, tests with bounds of time fail and what they did not come to ask is missing, which it says.
-- **The scenarios have their own `launch`** (`lib/chain-chromium.mjs`) and static server (`chain-tab-browser.mjs` `serveSite`): `scenarios/browser.mjs` and `site.mjs` start the old server, and with it `sim/`.
-- **What still reaches `sim/`** (`recorded.test.js` walks every import and has the list): the recorder and `old-game.mjs`, `rules-old.test.js`, the three modules of the network, `blockchain/tab/build.mjs` through the site's build; the AI helper (`helper/index.js`), which `chain-tab` and `chain-world` start as a process of its own; `study/fuel/lib/before.mjs`, which rewrites the imports of an old commit and has refused to run since the box changed.
+- **What is no call has a name**: `W.ask` (the walk grid of a World, how near a tie an order was), `asked` (what a part costs), `given` (the texts of the refusals, the strips of the wild).
+- **Size and speed.** The largest file is 830,512 bytes. A file is brotli over lines, a run a line, read when a test enters it: parsed whole, each thread of `lands-beside-calls` paid for eighty recordings to play one. Played back, a test takes 0.3 to 6 % longer than beside the live game: reading the tape and copying its rows.
+- **They say what the game said**: counted value by value while the tests read them, live and recorded (2,229,457,733 values of 101 programs), the same for every one.
 - **A call that is not on the tape is no refusal** (`tape.js` `Miss`). A test catches what the old game throws at an order; a miss caught there read as "refused", and where the lands refused too, both seemed to agree. So: every such catch passes the error through `refusal(e)`, which throws a miss again; a tape that missed once answers nothing more; and a miss that a catch hid all the same ends the test file, the thread or the scenario as failed. A test that provokes one says so with `judged(fn)`. Of long calls the text is shown from a little before the first character that differs.
-- **The relay takes nothing of the old chain.** `cloud/worker.js` imports `genesisId` from `sim/chain.js`; the relay's `wrangler.jsonc` puts `relay/old-chain.js` in its place, which gives the hash that `site.js` holds already. `cloud/` is as it was. `recorded.test.js` bundles the relay and asks what went in.
-- **The proof in a copy.** The tree without `sim/` but for the three modules of the network: `numbers.mjs --check`, `recorded.test.js`, 90 of the 91 test files that read the recordings, and 19 scenarios of the chain in Chromium with every check passed, `chain-shelf` among them. Not there: `rules-old.test.js` (it reads the rules), `tab-build.test.js`, `chain-tab`, `chain-world` (they build the site, which copies `sim/`; the two scenarios start the helper besides). `run.mjs` loads the old server for every scenario, so a throwaway runner called their `run()` instead. The copy needs the repository's history, from which some of them take the programs of earlier commits.
-- **A relay that was closed writes nothing more** (`blockchain/relay/back.js` `stop`, `node-relay.mjs`): `close()` waited for what the shelf had been asked, but the desk may still be looking at the signatures of marks and asks the shelf only afterwards; the folder was given back by then, and the old relay wrote its line over that of the next one, or took its half-written file away (seen once in the gate as `ENOENT` at a rename). The shelf now refuses whatever is asked after `stop()`. The fault is of row 12c5a.
+- **The chain's scenarios have their own `launch`** (`lib/chain-chromium.mjs`) and static server (`chain-tab-browser.mjs` `serveSite`).
+- **A relay that was closed writes nothing more** (`blockchain/relay/back.js` `stop`, `node-relay.mjs`): `close()` waited for what the shelf had been asked, but the desk may still be looking at the signatures of marks and asks the shelf only afterwards; the folder was given back by then, and the old relay wrote its line over that of the next one, or took its half-written file away (seen once in the gate as `ENOENT` at a rename). The shelf refuses whatever is asked after `stop()`.
 
-## The site on the chain (`net/`, `scripts/{build-site,build-old-site,site-graph,dev-host}.mjs`, `blockchain/tab/{site,build,serve}.mjs`, `blockchain/relay/worker.js`, `cloud/`, `helper/`, `client/{main,old-page,old-world}.js`; delivery `chain-site`, 2026-12-30)
+## The site on the chain (`net/`, `scripts/{build-site,site-graph,dev-host}.mjs`, `blockchain/tab/{site,build,serve}.mjs`, `blockchain/relay/worker.js`, `cloud/`, `helper/`, `client/{main,old-world}.js`; delivery `chain-site`, 2026-12-30)
 
-- **`net/` holds four files**: `auth.js`, `relay-proto.js`, `relay-work.js` as they were in `sim/`, and `limits.js` (`DEFAULT_LIMITS`, `retryWait` of `sim/host.js`). The files of `sim/` pass them on, so the old game's own modules and tests stay as they are. `blockchain/test/recorded.test.js` walks the imports: nothing outside the old game reaches `sim/`.
-- **The page is in two parts.** `client/old-page.js` has what the page does only for the old game (its words, the World panel, the solo world, the Node host's AI panel, the notices of its chain, and the markup and style of all that); `main.js` fetches it by one `import()` when `detectMode` says `static` or `server`. The name is no text inside the `import()`, so the walk of the site's build does not follow it. `old-transport.js` and `old-relays.js` came out of `transport.js` and `relay-link.js` for the same reason.
-- **The join button shows when it is listened to**: the form is in the document before the scripts, and with the old part fetched later a click could go nowhere. `one-world` waits for that button in the place of the name's field; its checks are the same.
-- **One build, one walk.** `blockchain/tab/site.mjs` `buildSite` makes the site of the project, that of a World kept alone and those for tests; `scripts/site-graph.mjs` (the walk, the checks, the headers) serves it and `build-old-site.mjs`. The genesis is written beside the page (`dist/genesis.js`, which the Worker's configuration names by `alias`) and kept from being served by `.assetsignore`: page and relay cannot be of two Worlds.
+- **`net/` holds what the page, the relay and the helper share**, and nothing of the game: `auth.js`, `relay-proto.js`, `relay-work.js` and `limits.js` (`DEFAULT_LIMITS`, `retryWait`).
+- **The join button shows when it is listened to**: the form is in the document before the scripts, so a click before them could go nowhere. A scenario waits for that button, not for the name's field.
+- **One build, one walk.** `blockchain/tab/site.mjs` `buildSite` makes the site of the project, that of a World kept alone and those for tests; `scripts/site-graph.mjs` has the walk, the checks and the headers. The genesis is written beside the page (`dist/genesis.js`, which the Worker's configuration names by `alias`) and kept from being served by `.assetsignore`: page and relay cannot be of two Worlds.
 - **Which build says what.** Without `cloud/world.json`: exit 1, and the command that founds a World. With the pin of a World for tests: refused without `--test`, and then output, `site-config.js`, `genesis.js` and `_headers` all say that it is never to be published. A World for players is refused with `--test`. The programs must give the pin's genesis, or there is no site.
 - **`--work-bits` is for the development host alone** (`--test`: 8 bits, its relay asks the same). The Worker always asks `WORK.BITS`: a page that stamps less joins it, reads the shelf, and hears nobody, so two such pages go on in two branches. Met while writing `test/real/cloud-site.test.js`.
 - **`npm start`** (`scripts/dev-host.mjs`): relay first, then the page, so that a taken port or folder is known before anything is written. The kinds of World have folders of their own (`data/world`, `world-test`, `world-rich`), and a folder founded as another kind is refused with the command that opens it. A taken port used to end in a stack trace: `ws` tells the server's error once more, to nobody (`node-relay.mjs`).
 - **Cloudflare's `exports`** (developers.cloudflare.com, "Durable Objects migrations" and "Rollbacks", read on 2026-12-29 through Context7): a class is **created** by an entry with its storage; **renamed** by a tombstone under the old name beside a live entry under the new one, its data moved in one deploy; **deleted** by `"state": "deleted"`, with all it holds, for good, once the class is out of code and bindings. `exports` and `migrations` exclude each other. Only `wrangler deploy` may change classes, all at once, without a gradual deployment; `versions upload` may not. A namespace that exists while its class is neither in the code nor declared makes Cloudflare refuse the deploy. **A rollback cannot cross any such change, a creation included.**
-- **So `WorldRelay` keeps its name.** It holds nothing, so the chain's relay (`ChainRelay`) is published under it and only `ChainShelf` is created: one change, no tombstone to carry along. The way back is `wrangler.old.jsonc` deployed, not a rollback; it declares `ChainShelf` and `old-worker.js` has an empty class of that name, so the copy of the new World outlives a visit to the old one. It cannot bring back the old World, which lived in browsers.
-- **Tried without an account**: every local command of `cloud/README.md`, in a copy of the tree with a home folder that holds no login: the pin and key outside the repository, build, `cloud:dev --dist --state`, the first copy, the looks 1 to 5, a new start with the copy still there, `deploy --dry-run` of both configurations, the old site served again. Not tried: whatever touches the account.
-- **The helper reads the chain's tables.** `helper/tool-schemas.js` makes the zod shapes of `blockchain/game/rules.js` and passes on names and words from `game-rules.js` (what `tools.js` itself passes on, without its programs, so that a change of the programs does not call for every scenario). Protocol 3 and the helper's version are as they were; the helper of the commit before pairs with the new page and builds.
-- **What the AI is told now, against `sim/tools.js`** (read beside `differences.js`; the texts were written with row 12c3 and nothing in them had to change): the land lives by its tab (in truce and at a stand 120 s after it closed; given up after 30 minutes without buildings, 7 days with); an order comes with the next block and units take it up one later, and after 20 s without a block the answer says whether it may still apply; the World pauses while nobody has it open; several calls are done in their order; `place_parts` and `place_blueprint` are tried whole and then built 40 parts a second, and an error says what stands; what `remove_parts` leaves without support falls in the seconds after; `craft` comes with the next block; the market answers some two seconds later, all or nothing, the goods a second after; `set_land_info` takes name, description and colour once in 60 s; `get_land` is asked after the last answer.
-- **Who was there before** (`client/old-world.js`). The old World's: the databases `erafaber-world` (`world-store.js`) and `erafaber-worlds` (`idb-storage.js`), the flags `worldJoined`, `localWorld` and `token`. The key's database is `erafaber` (`identity.js`), and `exported`, `name` and `helpSeen` speak of the player: none of them is touched. "Told once" is `erafaber.oldWorldTold`, set when the notice is closed; once the old World is deleted there is nothing left to tell of. A database that another tab holds open is waited for, and said.
+- **So `WorldRelay` keeps its name.** It holds nothing, so the chain's relay (`ChainRelay`) is published under it and only `ChainShelf` is created: one change, no tombstone to carry along. The way back is the configuration of commit 58e840e deployed, not a rollback (`cloud/README.md`): it declares `ChainShelf` too, so the copy of the new World outlives a visit to the old one. It cannot bring back the old World, which lived in browsers.
+- **Tried without an account**: every local command of `cloud/README.md`, in a copy of the tree with a home folder that holds no login: the pin and key outside the repository, build, `cloud:dev --dist --state`, the first copy, the looks 1 to 5, a new start with the copy still there, `deploy --dry-run`. Not tried: whatever touches the account.
+- **The helper reads the chain's tables.** `helper/tool-schemas.js` makes the zod shapes of `blockchain/game/rules.js` and passes on names and words from `game-rules.js` (what `tools.js` itself passes on, without its programs, so that a change of the programs does not call for every scenario).
+- **What the AI is told** (the texts of `rules.js`; what differs from the old game: `differences.js`): the land lives by its tab (in truce and at a stand 120 s after it closed; given up after 30 minutes without buildings, 7 days with); an order comes with the next block and units take it up one later, and after 20 s without a block the answer says whether it may still apply; the World pauses while nobody has it open; several calls are done in their order; `place_parts` and `place_blueprint` are tried whole and then built 40 parts a second, and an error says what stands; what `remove_parts` leaves without support falls in the seconds after; `craft` comes with the next block; the market answers some two seconds later, all or nothing, the goods a second after; `set_land_info` takes name, description and colour once in 60 s; `get_land` is asked after the last answer.
+- **Who was there before** (`client/old-world.js`). The old World's: the databases `erafaber-world` and `erafaber-worlds`, the flags `worldJoined`, `localWorld` and `token`. The key's database is `erafaber` (`identity.js`), and `exported`, `name` and `helpSeen` speak of the player: none of them is touched. "Told once" is `erafaber.oldWorldTold`, set when the notice is closed; once the old World is deleted there is nothing left to tell of. A database that another tab holds open is waited for, and said.
 - **What closing the page may lose is said** (join screen, `npm start`, `README.md`; found by a player who lost a land just given): the relay has a copy about once a minute, and what a page alone saw after it is gone when others go on from the copy. "Closing the page loses nothing you saw done" was not true. To keep it is a matter of the chain (`BACKLOG.md`).
-- **Mended after the verifiers** (2026-12-30): a site for tests is refused in `dist/`, which is what `wrangler deploy` publishes; a World is kept inside the repository only under `data/`, asked before the founder's key is written, and `*.key` is ignored; `old-worker.js` throws at its start on a site whose mode is not `static`, so that the way back cannot publish the new page over the old relay; the notice says when a solo world goes too (this page cannot save one as a file) and stands under the toolbar in the game, where it covered the feed; `node-relay.mjs` refuses a socket that a page of another origin opens, with 401.
-- **No wait between two new lands**: `CLAIM.EVERY_S` 0 (the maintainer's, `blockchain/CONTRACT.md` row 12c6b). The programs are as they were and still know a wait; `lands-claims.test.js` and `shared-join.test.js` give their Worlds one of 600 blocks, and `rules-old.test.js` names the change. The heads of the lands' two recorded scenarios (`lands-head.json`, `lands-war-head.json`) were recorded again, for that number is in their genesis: with 600 put back in a copy of the tree the heads of before came out, so nothing else had changed.
-- **`run.mjs` loads the old server only when a scenario starts it**: `lib/live.mjs` leaves its stop with `lib/at-end.mjs`, which the runner calls at the end.
-- **The rules' tables call for every scenario** (`lib/changed.mjs` `TABLES`): the helper, which old scenarios play with, reads `blockchain/game/rules.js` and `game-rules.js`, so a change there is no longer of the chain alone.
+- **Mended after the verifiers** (2026-12-30): a site for tests is refused in `dist/`, which is what `wrangler deploy` publishes; a World is kept inside the repository only under `data/`, asked before the founder's key is written, and `*.key` is ignored; the notice says when a solo world goes too (this page cannot save one as a file) and stands under the toolbar in the game, where it covered the feed; `node-relay.mjs` refuses a socket that a page of another origin opens, with 401.
+- **No wait between two new lands**: `CLAIM.EVERY_S` 0 (the maintainer's, `blockchain/CONTRACT.md` row 12c6b). The programs are as they were and still know a wait; `lands-claims.test.js` and `shared-join.test.js` give their Worlds one of 600 blocks. The heads of the lands' two recorded scenarios (`lands-head.json`, `lands-war-head.json`) were recorded again, for that number is in their genesis: with 600 put back in a copy of the tree the heads of before came out, so nothing else had changed.
 
 ## The scenarios on the chain (`scripts/verify/`, `test/{verify-changed,moved-checks}.test.js`, `blockchain/tab/{players,shared,world}.js`, `blockchain/src/keeper.js`, `client/main.js`; delivery `chain-scenarios`, 2026-12-30)
 
@@ -5464,3 +3397,24 @@ Row 12c4 of `blockchain/CONTRACT.md`; how to build, serve and play it, and what 
 - **Who comes back by a branch is told of it as who comes back by the blocks that follow his own** (`keeper.js` `#setOut`, `#onWay`, `#arrived`): his page closed on a block that nobody else had, and he saw no word of catching up. `shared.js` says it at once: a short way is over before the next second.
 - **`chain-site` asks whose land is which when the pages have one block**: of two who enter an empty World within seconds, one was given another land a moment later in 5 of 48 simulated Worlds; the scenario kept the first and looked for a campfire there. `metrics.landsMoved` counts it. The page says it (`client/main.js`, the welcome to another plot).
 - **`lib/chain-reach.mjs` walks what the scenarios load** for `test/verify-changed.test.js`: every text that names a module counts, not imports alone.
+
+## The old game is gone (`test/names.test.js`, `scripts/verify/moved.mjs`, `scripts/verify/lib/{site-holds.mjs,old-world-browser.json}`, `blockchain/game/load.js`, `blockchain/test/numbers.test.js`, `test/real/{node-relay,page-host}.mjs`; delivery `chain-move`, 2026-12-30)
+
+- **No name of what is gone** (`test/names.test.js`): paths, folders, imports, commands with their options, headings of any document it reads (the file's name, then the heading in quotes; the contract and the studies are cited by a row or a phrase), packages. In code a name without a folder counts only where a comment or quotes
+  make it a file's (a record may have a field `era`). What is left out has its reason in the test, and one that nothing needs any more fails too. A heading may be the bold words a paragraph begins with: "Relay link", Proof of work.
+- **A title is a place only if a test runs by it** (`moved.mjs` `testsIn`, `wrongPlace`): not one in a comment, nor one that is skipped, nor one that two tests share. A scenario's check counts when its name is in that
+  scenario's text, in the `lib/*-checks.mjs` it imports, or in `moved/NAME.json`; that it is made and passes is asked of a run.
+- **The numbers are held by digests** (`numbers.test.js`): one for each table of `rules.js` and for each file made of it, since there is no game to compare them with. Who changes a number on purpose changes its digest there. The fuel parameters of the genesis are held in `rules.test.js`.
+- **`load.js` is four functions** (`frameOf`, `regionOf`, `setupSteps`, `doubleOf`): the rest ran the first game program. It is the one file under `world/` of the site whose code changed with this delivery; no program and no number did, and the genesis is the same.
+- **The recordings stay as they are when a reader of them goes**: they cannot be made again, and a tape without some of its branches would be another tape. `game-lockstep.js` stays as what compares the lands with them.
+- **`lands-page-measure.mjs`** builds its lands without the old game, and gives the orders of `busy` in the chain's units; that row of `MEASURE.md` was measured again on 2026-12-30.
+- **What a site holds is written down once** (`site-holds.mjs`), so that a module more in it, or one less, is noticed and not only counted.
+- **The browser that was in the old World is a recording**, not a build of the old site: the shapes of its databases and of `localStorage`, with a key made for it. The scenario `chain-site` puts it into a profile.
+- **A site that names no World says so** (`no-world`): `client/` as it lies, before a build. The page has no other mode to fall back to.
+- **`serve-site` refuses an option it does not know**: it ignored them, and one that is gone would have seemed to work.
+- **The relay in Node answers as the Worker does** to a request for its description (NIP-11) and to a binary frame (a NOTICE), and the Worker's relays for tests have the published `BOUNDS`: a test of one says something of the other.
+- **`test/real/page-host.mjs` runs the page's own host in Node** (`client/tab-host.js` with the real World behind it), so the host's and the helper's tests try what a player's tab runs. `node-relay.mjs` is a relay with the limits a test gives. Fast tests use the first too.
+- **Stamps in tests are bound to the moment of their events.** With a clock read later a test could cross a 300 s window and fail now and then.
+- **Guards that were missing and were written now**: all that a player's key signs begins with words of its own kind (`signed-words.test.js`); `blockchain/src` has no clock, chance or arithmetic that engines may do otherwise (`engine-free.test.js`); a page's connection key is kept (`shared-kept.test.js`); what the numbers are for (`lands-sense.test.js`).
+- **The studies' scripts that ran the first programs are gone**; each report names the commit at which they ran.
+- **The packages `express` and `@modelcontextprotocol/node`** went with the server that used them.

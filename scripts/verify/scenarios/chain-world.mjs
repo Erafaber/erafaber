@@ -17,6 +17,8 @@ import { Report, engineOn, sleep } from '../lib/check.mjs';
 import { RANGE, impostor, scanSettled, spawnHelper, waitRangeFree } from '../lib/ai-helper.mjs';
 import { chromiumPath, closePanel, placeStation, visible } from '../lib/chain-tab-browser.mjs';
 import { Person, command, computer, files, freePort, front, serving, strangers } from '../lib/chain-world-lib.mjs';
+import { notAsItLies, siteHolds } from '../lib/site-holds.mjs';
+import { WORK } from '../../../net/relay-work.js';
 
 export const name = 'chain-world';
 export const description = 'Several people in one World of the chain through the relay (blockchain, row 12c5b), the real page in Chromium, a context for each: found, join, orders, chat, trade, the AI helper, leave and come back, the relay killed, one key twice, builds that do not fit, strangers who flood and lie, a World that slept; what the builds hold';
@@ -40,15 +42,15 @@ const PLAIN_WORDS = (t) => t.length > 12 && !/\b(chain\.\w+|undefined|null|NaN|\
 
 const text = (dir, f) => fs.readFileSync(path.join(dir, f), 'utf8'), configOf = async (dir) => (await import(pathToFileURL(path.join(dir, 'site-config.js')).href)).SITE;
 
-/** What the three builds hold, and what they do not. */
-async function builds(r, { player, seeds, site, test }) {
-  const own = (f) => /\.(js|json|html)$/.test(f) && !f.startsWith('vendor/'), [s, p, t] = [files(site), files(player), files(test)], [is, was, plain] = [await configOf(player), await configOf(test), await configOf(site)];
-  r.equal('files of the site\'s own build that hold something of the chain', s.filter((f) => /^world\/|\.era$|CHARTER/.test(f) || (own(f) && /blockchain|world\/tab|chain\.(claims|region|plans|works)\b/i.test(text(site, f)))), []); r.equal('... its mode, and a World\'s module', [plain.mode, plain.world ?? null], ['static', null]);
-  r.equal('the shared World\'s build beside the site\'s: other files outside world/', p.filter((f) => !f.startsWith('world/') && (!s.includes(f) || text(player, f) !== text(site, f))), ['.assetsignore', '_headers', 'genesis.js', 'site-config.js']);
+/** What the two builds hold, and what they do not. */
+async function builds(r, { player, seeds, test }) {
+  const own = (f) => /\.(js|json|html)$/.test(f) && !f.startsWith('vendor/'), [p, t] = [files(player), files(test)], [is, was] = [await configOf(player), await configOf(test)], holds = siteHolds({ pin: true });
+  for (const [label, list] of [['the World for players', p], ['the World for tests', t]]) r.equal(`files of the page of ${label} that are not those written down, and those that it has not`, [list.filter((f) => !holds.includes(f)), holds.filter((f) => !list.includes(f))], [[], []]);
+  r.equal('files of both that are not as they lie in client/, net/, blockchain/ and the libraries', [notAsItLies(player), notAsItLies(test)], [[], []]);
   r.equal('relays in its configuration', is.relays, { own: ['/relay'], reserve: [] }); r.equal('the World it pins, whose numbers', [is.mode, is.world.shared.build, is.world.module], ['chain', 'game', './world/tab/world.js']);
   const hooks = (dir, list) => list.filter((f) => /neighbours|test/.test(f.replace(/^vendor\/.*/, '')) || (own(f) && /class Beside|=== 'beside'/.test(text(dir, f)))); r.equal('files of the build without --test that hold a test\'s neighbours or tests', hooks(player, p), []);
-  r.equal('numbers of the World that it changed, and stamps made cheap', [JSON.parse(text(player, 'world/world.json')).lands, is.relayWork.bits], [{}, plain.relayWork.bits]);
-  r.ok('... the build with --test changes both, so the check looks for the right thing', JSON.parse(text(test, 'world/world.json')).lands.claim?.every === 1 && was.relayWork.bits < plain.relayWork.bits && was.world.shared.build === 'rich', was.relayWork);
+  r.equal('numbers of the World that it changed, and stamps made cheap', [JSON.parse(text(player, 'world/world.json')).lands, is.relayWork.bits], [{}, WORK.BITS]);
+  r.ok('... the build with --test changes both, so the check looks for the right thing', JSON.parse(text(test, 'world/world.json')).lands.claim?.every === 1 && was.relayWork.bits < WORK.BITS && was.world.shared.build === 'rich', was.relayWork);
   r.equal('files of the pages that hold a founder\'s key', [[player, p], [test, t]].flatMap(([dir, list]) => list.filter((f) => seeds.some((x) => text(dir, f).includes(x)))), []);
 }
 
@@ -212,9 +214,9 @@ export async function run(ctx) {
   try {
     first.port = await freePort(); first.file = path.join(first.dir, 'world.json'); first.site = path.join(first.dir, 'site');
     first.start = () => serving(/To play:/, 'blockchain/tab/build.mjs', '--out', first.dir, '--shared', '--serve', '--test', '--rich', '--port', String(first.port));
-    const site = path.join(tmp, 'site'), [serve, w, own] = await Promise.all([first.start(), second(r, tmp), command('scripts/build-site.mjs', '--old', '--out', site)]); first.serve = serve; two = w;
-    r.ok('the command founds a World, brings its first copy and serves it', /took the copy of block 60 /.test(serve.text()), serve.text().slice(-400)); r.equal('the site\'s own build', own.code, 0);
-    await builds(r, { player: two.site, seeds: [two.seed, fs.readFileSync(path.join(first.dir, 'founder.key'), 'utf8').trim()], site, test: first.site });
+    const [serve, w] = await Promise.all([first.start(), second(r, tmp)]); first.serve = serve; two = w;
+    r.ok('the command founds a World, brings its first copy and serves it', /took the copy of block 60 /.test(serve.text()), serve.text().slice(-400));
+    await builds(r, { player: two.site, seeds: [two.seed, fs.readFileSync(path.join(first.dir, 'founder.key'), 'utf8').trim()], test: first.site });
     const policy = (await fetch(`http://127.0.0.1:${first.port}/`)).headers.get('content-security-policy') ?? ''; r.ok('the page is served with the site\'s policy', /script-src 'self'/.test(policy) && !/unsafe-eval/.test(policy) && /worker-src 'self'/.test(policy), policy);
     if (ctx.browser !== false && engineOn('chromium')) await play(r, { first, outDir: ctx.outDir || tmp, tmp, two });
   } finally { await first.serve?.kill(); await two?.relay.kill(); fs.rmSync(tmp, { force: true, maxRetries: 5, recursive: true, retryDelay: 200 }); }

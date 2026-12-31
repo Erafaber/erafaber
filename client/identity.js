@@ -1,7 +1,7 @@
 // The player's identity: an Ed25519 key pair made in the browser (WebCrypto) and kept in
 // IndexedDB (database "erafaber", object store "identity"). There is no account: whoever
 // holds the private key is the player, so the game asks for an export (a small JSON file)
-// when a land is first claimed. See docs/plan/stage2.md ("Identity").
+// when a land is first claimed. See SPEC.md ("Identity").
 //
 // The private CryptoKey is stored extractable (the export needs its PKCS8 bytes); it never
 // leaves this module except through exportToFile().
@@ -91,7 +91,7 @@ export async function sign(bytes) {
 
 /**
  * Signs bytes with the stored key only if it is `pub`; never creates a key. The in-tab host
- * (client/host-worker.js) signs its player's chain commands with this: the player proved this
+ * (client/tab-host.js) signs its player's orders with this: the player proved this
  * key when joining, and a key replaced since (import, forget) must not sign for the old land.
  */
 export async function signAs(pub, bytes) {

@@ -2,7 +2,7 @@
 // (numbers.mjs: numbers.json, lands-numbers.js, game-rules.js) or reads one of those. A number is changed here and numbers.mjs run again; what a
 // World that others hold computes with changes by a vote of its lands alone, never by an edit of a file (../README.md).
 //
-// They were taken from the game that ran before the chain (sim/), and are the same while it is there (../test/rules-old.test.js, which goes with it).
+// They were taken from the game that ran before the chain, export by export, and are fixed as they were then: ../test/numbers.test.js has the digest of each, so that none changes unseen.
 
 // ---------------------------------------------------------------- the World
 export const CONFIG = {

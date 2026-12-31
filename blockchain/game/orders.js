@@ -1,5 +1,5 @@
-// COMMANDS AND TOOLS AS ORDERS (README.md, "The page and the player's AI"): what a player or his AI asks of his land, checked as the game checks it (sim/world.js, units.js, market.js, commands.js) and in its words,
-// and made into the orders of the land's key that do it: program, entry and input in the chain's units. A pure module: no DOM, no clock, nothing of sim/.
+// COMMANDS AND TOOLS AS ORDERS (README.md, "The page and the player's AI"): what a player or his AI asks of his land, checked and refused in the game's words,
+// and made into the orders of the land's key that do it: program, entry and input in the chain's units. A pure module: no DOM, no clock.
 //
 //   act(c, what, args) -> {answer} | {job}      what: a name of ACTIONS; throws a Refused, whose message is for the player
 //   command(c, message) -> the same             a WebSocket command of SPEC.md, {t, ...}
@@ -63,7 +63,7 @@ const build = (c, input, done) => ({ job: new One({ program: land(c), entry: 'bu
 
 // ---- parts
 
-/** One part, checked and rounded as the game does (sim/world.js _validPart). */
+/** One part, checked and rounded. */
 function part(raw, i) {
   const at = `parts[${i}]`; if (!isObj(raw)) no(`${at} must be an object`);
   for (const k of Object.keys(raw)) if (!FIELDS.includes(k) && given(raw[k])) no(`${at}: unknown field "${k}". Allowed: ${FIELDS.join(', ')}`);
@@ -94,7 +94,7 @@ function tried(c, parts, index) {
   }
   return { cost, pieces };
 }
-/** What tells one part from another, but for its id; what it costs (sim/rules.js partCost). */
+/** What tells one part from another, but for its id; what it costs. */
 const lookOf = (p) => J([p.shape, p.material, ...[p.x, p.y, p.z, p.sx, p.sy, p.sz, p.rot].map((v) => Math.round(v * 1e3)), p.gate, p.color]);
 const priceOf = (p) => ({ [p.material]: Math.max(1, Math.ceil(p.sx * p.sy * p.sz * SHAPES[p.shape].fill * PART.UNITS_PER_M3)) * (p.gate ? PART.GATE_HP_MULT : 1) });
 const tooDear = (missing, cost) => no(`Not enough materials: missing ${bagText(missing)} (total cost ${bagText(cost)}). Gather or craft the missing materials, or make the design thinner`);
@@ -268,7 +268,7 @@ function unitOrder(c, order) {
   const p = c.V.plotOfThing(g.kind, g.id); if (p < 0 || (g.kind !== 'unit' && given(g.plotId) && g.plotId !== p)) no(`Target ${g.kind} "${g.id}" not found`);
   if (p === c.p) no('You cannot attack your own land or units'); away(p, 'That target is protected by truce (its owner is away)'); return { type: t, target: { id: g.id, kind: g.kind, plotId: p } };
 }
-/** Why a unit of a kind is left out of an order that others take (sim/units.js _cannotTake). */
+/** Why a unit of a kind is left out of an order that others take. */
 const leftOut = (kind, t) => (kind === 'ballista' ? 'a ballista never moves' : t === 'gather' || t === 'raid' ? `a ${kind} cannot carry anything` : 'a guard dog never leaves its land');
 function orderUnits(c, unitIds, order) {
   if (!Array.isArray(unitIds) || unitIds.length === 0) no('unitIds must be a non-empty array'); if (unitIds.length > 100) no('Too many unit ids');
@@ -311,7 +311,7 @@ function setLandInfo(c, args = {}) {
   const named = (d) => { const is = d.V.reader.info(d.p); return Object.entries(names).every(([k, v]) => is[k] === v); }; if (!named(c)) steps.push({ is: named, order: rename(names), says: 'the names were changed' });
   return steps.length ? { job: new Chain(steps, (d) => d.V.plot(c.p), args) } : { answer: c.V.plot(c.p) };
 }
-/** A player's name as the game cleans it (sim/world.js cleanName). */
+/** A player's name, cleaned. */
 export const cleanName = (name) => (typeof name === 'string' ? name.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, GAME.name).trimEnd() : '');
 const holder = (c) => ({ playerId: c.who, plotId: c.V.reader.read(`${CLAIMS}/of/${c.who}`), name: c.V.reader.playerOf(c.who) });
 /** A claim: the order, then the plot that is drawn a block later. */
@@ -346,7 +346,7 @@ function placeBlueprint(c, id, { x, z, rot, dryRun = false } = {}) {
   const line = heldFirst(parts); return placeParts(c, { parts: line, index: line.map((p) => parts.indexOf(p)), dryRun });
 }
 
-/** A bag of goods, checked (sim/rules.js bagValidate). */
+/** A bag of goods, checked. */
 function bag(v, label) {
   if (!isObj(v)) no(`${label} must be an object like {"wood": 5}`);
   for (const [k, n] of Object.entries(v)) { if (!own(RULES.MATERIALS, k)) no(`${label}: unknown item "${k}". Valid: ${list(RULES.MATERIALS)}`); if (!Number.isInteger(n) || n < 1 || n > GAME.item) no(`${label}: "${k}" must be an integer from 1 to ${GAME.item}`); }

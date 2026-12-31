@@ -4,7 +4,7 @@
 //   node blockchain/relay/node-relay.mjs --genesis FILE --dir FOLDER [--port 7787] [--host 127.0.0.1]     FILE: the World, as found.mjs wrote it (or its whole genesis, JSON); FOLDER: where the shelf is kept, one for each World
 // It prints the copies it takes, those it refuses and why, and each new error of the storage. One relay a folder: a second one is refused (files.js lock).
 //   const relay = await startShelfRelay({genesis, storage, port: 0})     relay.url, relay.desk, await relay.close()
-//     note(e)     what the desk says to whoever runs it (desk.js); page(req, res): answers what is no WebSocket, for a page on the same port; path: the one WebSocket path that is the relay (null: any)
+//     note(e)     what the desk says to whoever runs it (desk.js); page(req, res): answers what is no WebSocket, for a page on the same port (but the relay's own card, NIP-11, for who accepts application/nostr+json); path: the one WebSocket path that is the relay (null: any)
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +23,8 @@ import { isAsked } from './wire.js';
 
 const schnorrVerify = async (sig, msg, pub) => { try { return (await schnorr.verifyAsync(sig, msg, pub)) === true; } catch { return false; } };
 
+/** The path that a request asks for, null when its address cannot be read ("//"). */
+const pathOf = (url) => { try { return new URL(url, 'http://relay').pathname; } catch { return null; } };
 /** A browser says which page opens the socket: a page of another site, open in the same browser, is refused, as on Cloudflare (cloud/relay.js). Programs say no origin and are let in. */
 export const ofThisSite = ({ host, origin }) => origin === undefined || origin === `http://${host}`;
 
@@ -34,11 +36,12 @@ async function started({ bits, bounds = SHELF, clock = () => Date.now(), crypto 
   const salt = globalThis.crypto.randomUUID();
   const back = new Back({ bounds, clock, codec, crypto, genesis, pause: () => new Promise((r) => setImmediate(r)), storage }), timers = { clearTimeout, setTimeout: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; } };
   const desk = await new Desk({ back, bounds, clock, crypto, genesis, note, random: Math.random, timers, token: () => globalThis.crypto.randomUUID() }).open(), core = new RelayCore({ limits: { ...await playersLimits(genesisHash(genesis), bits), ...limits }, now: clock, schnorrVerify }), sockets = new Set();
-  const server = http.createServer((req, res) => { if (page !== null) { page(req, res); return; } res.writeHead(426, { 'content-type': 'text/plain' }); res.end('This is a relay: connect with a WebSocket.\n'); }), wss = new WebSocketServer({ maxPayload: SHELF.message + 1024, server, verifyClient: ({ req }) => ofThisSite(req.headers), ...(at === null ? {} : { path: at }) });
+  const card = (req) => req.method === 'GET' && /application\/nostr\+json/.test(req.headers.accept ?? '') && (at === null || pathOf(req.url) === at);
+  const server = http.createServer((req, res) => { if (card(req)) { res.writeHead(200, { 'access-control-allow-origin': '*', 'content-type': 'application/nostr+json' }); res.end(JSON.stringify(core.info())); return; } if (page !== null) { page(req, res); return; } res.writeHead(426, { 'content-type': 'text/plain' }); res.end('This is a relay: connect with a WebSocket.\n'); }), wss = new WebSocketServer({ maxPayload: SHELF.message + 1024, server, verifyClient: ({ req }) => ofThisSite(req.headers), ...(at === null ? {} : { path: at }) });
   wss.on('connection', (ws, req) => {
     sockets.add(ws); const send = (text) => { if (ws.readyState === 1) ws.send(text); }, shut = (why) => ws.close(1008, why);
     const id = core.open(send, () => shut('too many invalid events'), { source: hash(salt + ' ' + String(req.socket.remoteAddress ?? 'unknown')) }), guest = desk.guest(send, () => shut('too many questions'));
-    ws.on('message', (data, binary) => { if (binary) return; const text = data.toString('utf8'); if (isAsked(text)) guest.hear(text); else core.receive(id, text); });
+    ws.on('message', (data, binary) => { if (binary) { core.receive(id, null); return; } const text = data.toString('utf8'); if (isAsked(text)) guest.hear(text); else core.receive(id, text); });
     ws.on('close', () => { sockets.delete(ws); core.closed(id); guest.gone(); }); ws.on('error', () => {});
   });
   // (a page is some eighty files: a connection kept for the next one is not closed under a request)

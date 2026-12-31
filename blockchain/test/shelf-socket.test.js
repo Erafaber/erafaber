@@ -4,6 +4,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +12,7 @@ import { hash } from '../src/crypto.js';
 import { ed25519 } from '../src/crypto.js';
 import { connected } from '../relay/client.js';
 import { codec } from '../relay/codec-node.js';
+import { MemoryStorage } from '../src/node.js';
 import { FileStore } from '../relay/files.js';
 import { startShelfRelay } from '../relay/node-relay.mjs';
 import { T0, person } from './keepers-bench.js';
@@ -66,6 +68,18 @@ test('a relay that was closed writes nothing more, also when it was still lookin
     // the same without closing it: the mark is written
     relay = await startShelfRelay({ clock: L.now, genesis: W.genesis, storage: new FileStore(dir) }); await relay.desk.guest(() => {}, () => {}).hear(JSON.stringify(['marks', 1, x.line[0].hash, [one]])); await until('the mark is there', () => JSON.parse(fs.readFileSync(file, 'utf8')).marks.length === x.marks.length);
   } finally { open(); L.close(); await relay.close(); }
+});
+
+test('beside a page the relay gives its card at its own path alone, and an address that cannot be read ends no relay: it goes to the page, as any other', { timeout: 20000 }, async () => {
+  const W = await founded(2, { crypto: ed25519, t0: T0 }), seen = [], relay = await startShelfRelay({ genesis: W.genesis, page: (req, res) => { seen.push(req.url); res.writeHead(404); res.end('the page'); }, path: '/relay', storage: new MemoryStorage() });
+  // by hand: fetch sends no such address
+  const ask = (target, ...headers) => new Promise((done, fail) => { const s = net.connect(relay.port, '127.0.0.1', () => s.write(['GET ' + target + ' HTTP/1.1', 'Host: relay', ...headers, '', ''].join('\r\n'))); let text = ''; s.on('data', (d) => { text += d; }); s.on('close', () => done(text)); s.on('error', fail); s.setTimeout(3000, () => s.destroy(new Error('no answer to ' + target))); }), card = ['Accept: application/nostr+json', 'Connection: close'];
+  try {
+    for (const at of ['/relay', '/relay?x=1']) { const text = await ask(at, ...card); assert.match(text, /^HTTP\/1\.1 200 /); assert.match(text, /content-type: application\/nostr\+json/); assert.match(text, /supported_nips/); } assert.deepEqual(seen, []);
+    const others = ['//', '//[', 'http://[', '/', '/relay/x']; for (const at of others) assert.match(await ask(at, ...card), /^HTTP\/1\.1 404 [^]*the page/, at); assert.deepEqual(seen, others);
+    assert.match(await ask('//', 'Connection: Upgrade', 'Upgrade: websocket', 'Sec-WebSocket-Version: 13', 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=='), /^HTTP\/1\.1 400 /);
+    assert.match(await ask('/relay', ...card), /^HTTP\/1\.1 200 /, 'the relay goes on');
+  } finally { await relay.close(); }
 });
 
 test('over a socket: a false copy is refused and the true one taken; a relay that goes away fails what was asked, and is asked again', { timeout: 60000 }, async () => {

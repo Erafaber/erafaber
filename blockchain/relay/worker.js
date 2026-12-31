@@ -1,4 +1,4 @@
-// The chain's relay on Cloudflare (blockchain/CONTRACT.md, "Row 12c5a" and "Row 12c6b"): cloud/worker.js publishes it with the site. It stands on cloud/relay.js, as the old game's Worker does. Two Durable Objects:
+// The chain's relay on Cloudflare (blockchain/CONTRACT.md, "Row 12c5a" and "Row 12c6b"): cloud/worker.js publishes it with the site. It stands on cloud/relay.js. Two Durable Objects:
 //   ChainRelay   the relay of cloud/relay.js (RelayObject: every connection, its bounds, the players' messages) and the desk (desk.js): it answers what is on the shelf from memory, gathers the blocks of a put, and says whose turn it is
 //   ChainShelf   what is kept and the check (back.js): the storage, and the blocks run, a second of work in each call. No timer and no connection of its own: between two copies nothing keeps it awake, and what it was doing when it was put to sleep is begun again
 // The players' messages and the shelf's use one connection: the shelf's begin with a small letter (wire.js isAsked).
@@ -29,7 +29,7 @@ export default {
 };
 
 export class ChainRelay extends RelayObject {
-  constructor(ctx, env) { super(ctx, env); this.bounds = { ...BOUNDS }; this.desk = null; }
+  constructor(ctx, env) { super(ctx, env, BOUNDS); this.desk = null; }
   _world() { return world(); }
   /** The desk, once the shelf has said what it holds; one that could not is asked again by the next message. */
   _desk() {

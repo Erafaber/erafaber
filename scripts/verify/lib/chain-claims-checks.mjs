@@ -9,7 +9,7 @@ import { stable } from './check.mjs';
 
 const VERSION = 8, REFUSED = 214, CRATER = 12, WINDOW = 5;   // the reason of an order its program refused; the blocks in which a land may take its nodes over after its call (blockchain/game/README.md, "A land is claimed")
 const LOT = 45000, CLAIM = 130000, BEGIN = 245000;           // fuel, as that text and MEASURE.md have it: of a lot drawn at random (the dearest there can be uses 55,800 of the 60,000 of the message: lands-claims.test.js), of the claim's order with its message, of the turn that takes over
-const MARGIN = 15000, CLEAR = 40000, SPACING = 16000;        // sim/world.js _claim and _scatter: from the edge, from the stockpile, from each other, in 1/10,000
+const MARGIN = 15000, CLEAR = 40000, SPACING = 16000;        // from the edge, from the stockpile, from each other, in 1/10,000
 
 /** The game's own names, refusals and notices. x: Node's answer. */
 export function gameSays(x) {

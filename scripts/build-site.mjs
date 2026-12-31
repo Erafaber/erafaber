@@ -1,7 +1,6 @@
 // Builds the static site into dist/: the page of the one World that everybody shares, and the genesis that the relay's Worker reads (cloud/wrangler.jsonc). What it holds and how: blockchain/tab/site.mjs. No bundler; the same inputs, the same bytes.
 //   node scripts/build-site.mjs [--world FILE] [--out DIR]     FILE: the World's pin, cloud/world.json unless another is named. Without it no site is built: the World is founded first, once (cloud/README.md)
 //   node scripts/build-site.mjs --world FILE --test --out DIR [--work-bits N]     the site of a World for tests, never to be published: such a World is refused without --test, and a World for players with it; and it goes nowhere into dist/, the folder that is published. --work-bits: for a relay that asks as little (scripts/dev-host.mjs --test); the Worker asks the full work, and people whose page stamps less do not hear each other there
-//   node scripts/build-site.mjs --old [...]                     the old game's site, for the scenarios and tests that play it (scripts/build-old-site.mjs)
 // Exit 1, and one line that says why, when it cannot be built: a file that is missing, a name of WebRTC, code made from text, a World of another version of the game.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,7 +11,7 @@ const args = process.argv.slice(2), given = (name, other) => { const i = args.in
 
 async function site() {
   const [{ FOR_TESTS, buildSite }, { isPin }, { WORK }] = await Promise.all([import('../blockchain/tab/site.mjs'), import('../blockchain/tab/pin.js'), import('../net/relay-work.js')]);
-  for (const a of args) if (a.startsWith('--') && !['--out', '--test', '--work-bits', '--world'].includes(a)) fail(`${a} is not known here (the old game's site: --old)`);
+  for (const a of args) if (a.startsWith('--') && !['--out', '--test', '--work-bits', '--world'].includes(a)) fail(`${a} is not known here: --world FILE, --out DIR, --test, --work-bits N`);
   const file = path.resolve(given('--world', path.join(ROOT, 'cloud/world.json'))), out = path.resolve(given('--out', path.join(ROOT, 'dist'))), test = args.includes('--test'), bits = Number(given('--work-bits', WORK.BITS));
   if (!fs.existsSync(file)) fail(args.includes('--world') ? `there is no ${file}`
     : 'no World is founded yet: cloud/world.json is not there, and a site is built for one World alone. The maintainer founds it, once, with a key kept outside this repository: node blockchain/relay/found.mjs --out cloud/world.json --new-key FILE (cloud/README.md). To play here now: npm start');
@@ -25,4 +24,4 @@ async function site() {
   const { files, modules } = await buildSite({ bits, out, pin });
   console.log(`build-site: ${files} files in ${rel(out) || '.'}, ${modules} modules: ${test ? `the World ${pin.genesis.slice(0, 12)}, founded for tests. ${FOR_TESTS}` : `the site of the World ${pin.genesis.slice(0, 12)}, founded for players`}`);
 }
-try { await (args.includes('--old') ? import('./build-old-site.mjs') : site()); } catch (e) { fail(e.message); }
+try { await site(); } catch (e) { fail(e.message); }

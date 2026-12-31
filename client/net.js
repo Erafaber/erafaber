@@ -1,20 +1,15 @@
-// Connection to a game host through a transport (client/transport.js: the Node development
-// host over a WebSocket, or the in-tab host worker), with automatic reconnection. Protocol:
+// Connection to a game host through a transport (client/transport.js: the
+// host worker of this tab), with automatic reconnection. Protocol:
 // SPEC.md "WebSocket protocol". Join handshake: the host sends {t:'hello', nonce}; we answer
 // {t:'join', name, pub, sig, host} with the player's key pair (client/identity.js), sig signing
 // "erafaber-join:" + host + ":" + nonce, where host is the transport's hostId: a name we know on
-// our own (the host part of the URL we opened, or our local world's id), never a name the host
+// our own, never a name the host
 // sent (see net/auth.js).
 import * as identity from './identity.js';
 import { joinText } from '../net/auth.js';
 
 const NAME_KEY = 'erafaber.name';
 const JOINED_KEY = 'erafaber.joined';
-const LOCAL_WORLD_KEY = 'erafaber.localWorld';
-// The token a stage 1 server gave this browser. It proves ownership of a land from an old save:
-// sent once in the join to the page's own server (the only server that issued it), dropped after
-// the welcome.
-const LEGACY_TOKEN_KEY = 'erafaber.token';
 
 export const storage = {
   /** True once this browser has joined a world (its identity has a land to return to). */
@@ -22,9 +17,6 @@ export const storage = {
   set joined(v) { try { v ? localStorage.setItem(JOINED_KEY, '1') : localStorage.removeItem(JOINED_KEY); } catch {} },
   get name() { try { return localStorage.getItem(NAME_KEY) || ''; } catch { return ''; } },
   set name(v) { try { localStorage.setItem(NAME_KEY, v); } catch {} },
-  /** Id of the solo world of an earlier version of the game in this browser, or ''. */
-  get localWorld() { try { return localStorage.getItem(LOCAL_WORLD_KEY) || ''; } catch { return ''; } },
-  set localWorld(v) { try { v ? localStorage.setItem(LOCAL_WORLD_KEY, v) : localStorage.removeItem(LOCAL_WORLD_KEY); } catch {} },
   flag(key, v) {
     try {
       if (v === undefined) return localStorage.getItem('erafaber.' + key) === '1';
@@ -37,14 +29,12 @@ export const storage = {
 export class Net {
   /**
    * handlers: { welcome, state, plot, hp, nodes, land, market, event, toolResult, error(message),
-   *   status(connected), closed(code), chain({height, hash, genesis?, alarms?, alarm?, reorg?}) }
-   * makeTransport(): a fresh transport for each connection attempt; useLegacyToken: send the
-   * stage 1 token (only to the page's own server, which issued it).
+   *   status(connected), closed(code), chain({height, hash, genesis?}) }
+   * makeTransport(): a fresh transport for each connection attempt.
    */
-  constructor(handlers, makeTransport, { useLegacyToken = false } = {}) {
+  constructor(handlers, makeTransport) {
     this.h = handlers;
     this.makeTransport = makeTransport;
-    this.useLegacyToken = useLegacyToken;
     this.t = null;
     this.name = '';
     this.wanted = false;
@@ -79,7 +69,6 @@ export class Net {
             this.joined = true;
             this.retry = 0;
             storage.joined = true;
-            if (this.useLegacyToken) { try { localStorage.removeItem(LEGACY_TOKEN_KEY); } catch {} }
             this.h.status?.(true);
             this.h.welcome?.(msg);
             break;
@@ -103,7 +92,7 @@ export class Net {
       this.t = null;
       const wasJoined = this.joined;
       this.joined = false;
-      // 4000: session opened in another tab; 1008: join refused (e.g. world full). Do not retry,
+      // 4000: session opened in another tab; 1008: join refused (e.g. a bad signature). Do not retry,
       // except a join timeout (a page too busy to answer the hello in time, e.g. still loading).
       if (code === 4000 || (code === 1008 && reason !== 'join timeout')) {
         this.wanted = false;
@@ -135,9 +124,7 @@ export class Net {
       this.h.closed?.(1008, false);
       return;
     }
-    let legacyToken = null;
-    if (this.useLegacyToken) { try { legacyToken = localStorage.getItem(LEGACY_TOKEN_KEY); } catch {} }
-    const join = { t: 'join', name: this.name, pub, sig, host: t.hostId, ...(legacyToken ? { legacyToken } : {}) };
+    const join = { t: 'join', name: this.name, pub, sig, host: t.hostId };
     if (this.t === t) t.send(join);
   }
 

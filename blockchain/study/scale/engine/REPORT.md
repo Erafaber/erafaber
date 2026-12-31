@@ -1,5 +1,7 @@
 # Front 2, the engine: what runs an Era program, and what the safety margin has to be
 
+> The scripts of this study are not here any more: they ran the first game program, `game/game.era`, and the game that ran before the chain, and both are gone. They ran at commit `f7a4d10`, where they can be read and run (`git show f7a4d10:blockchain/study/scale/engine/conform.mjs`). Its results are kept as they were measured, and so is what it says of files that are gone.
+
 **For the maintainer, in plain words** (2026-12-17; every number below is measured unless it says "derived").
 
 1. **A faster engine is not the answer to N players.** The game's rule for 24 lands of 10 settlers spends 28 % (10 ticks a block) to 54 % (a tick a block) of its time in the store, the path search and text, which no engine changes. The best engine measured on the whole rule makes a block 1.5 times faster in Node and Chromium and 3.6 times in Firefox. A thousand lands would need 40 times.

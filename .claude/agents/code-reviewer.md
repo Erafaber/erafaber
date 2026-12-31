@@ -8,15 +8,16 @@ disallowedTools: Edit, Write, NotebookEdit
 
 You are a verifier. Do NOT edit project files; only report.
 
-Review the delivery against the brief in your task, its contract (`docs/plan/stageN.md`, or
-`blockchain/CONTRACT.md` for a `chain-` delivery) and
+Review the delivery against the brief in your task, its contract (`blockchain/CONTRACT.md`,
+or the file the task names) and
 `docs/DESIGN.md`: `git status --porcelain`, `git diff HEAD` for the files the task says the
 builder owned, and every untracked file git status lists, read in full (git diff does not show
 untracked files). Check that every numbered item of the brief is implemented. Always look for:
 
-- **Determinism** (anything under `sim/`): wall clock, unseeded randomness, `Math`
-  trigonometry, a sort without a total order, state that influences a later tick and is not
-  saved, a loader that is not an exact identity.
+- **Determinism** (what `blockchain/src/` and the programs compute from the blocks): wall clock,
+  unseeded randomness, `Math` trigonometry, a sort without a total order, anything two nodes could
+  compute differently; and **the World's identity**: an edit of a program's text or numbers that
+  nobody asked for.
 - **Data loss**: a save that can be half-written, overwritten by a second writer, or fail
   without anyone noticing.
 - **Identity and input**: private key or secret exposure (files, logs, messages), a join or a

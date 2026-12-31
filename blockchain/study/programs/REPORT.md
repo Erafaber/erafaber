@@ -1,5 +1,7 @@
 # The World organized by programs: a simulation of every kind of program and interaction
 
+> The scripts of this study are not here any more: they were written on `src/state.js` and `box.js` as they stood then. They ran at commit `8055c8d`, where they can be read and run (`git show 8055c8d:blockchain/study/programs/run.mjs`). Its results are kept as they were measured, and so is what it says of files that are gone.
+
 A study, 2026-12-17. This is the final report: written by the author, then checked by an independent
 agent (`CHECK.md`, the checker's own file), then rewritten here. Where the checker's measurement
 contradicts the author's, the checker's stands. A rule that an attack broke is withdrawn, or

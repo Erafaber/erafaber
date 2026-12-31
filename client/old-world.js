@@ -2,7 +2,7 @@
 // them is deleted only when the player presses the button that says so. The player's key is another database ("erafaber", client/identity.js), and nothing here opens or names it.
 import { $ } from './util.js';
 
-/** What the old game kept: its databases (client/world-store.js, client/idb-storage.js) and its names in localStorage (client/net.js: that this browser was in the World, a solo world's id, the token of a stage 1 server). */
+/** What the old game kept: its databases, and its names in localStorage: that this browser was in the World, a solo world's id, the token of a server that a land was once played on. (scripts/verify/lib/old-world-browser.json: such a browser, recorded.) */
 export const OLD_DATABASES = Object.freeze(['erafaber-world', 'erafaber-worlds']);
 export const OLD_FLAGS = Object.freeze(['erafaber.worldJoined', 'erafaber.localWorld', 'erafaber.token']);
 /** Said of them when a solo world of an earlier version is there too: it goes with the rest, and this page cannot open or save it. */

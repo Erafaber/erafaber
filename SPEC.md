@@ -1,555 +1,369 @@
-# Erafaber spec — land control (contract between modules)
+# Erafaber spec: the contract between the modules
 
-**What the player and the AI meet now is the World on the chain** (delivery `chain-site`): the site, `npm start` and the Worker
-are built from `blockchain/` (its README and CONTRACT), whose programs are the game. This file goes on being the contract of the
-shapes both share: the page's messages, the tools and their inputs, the marking of players' text, the client. Its rules,
-modules and hosts of `sim/` and `server/` are those of **the old game**, which starts by name (`npm run start:old`,
-`build-site.mjs --old`) until row 12c6d deletes it. Where the new World answers otherwise: `blockchain/game/differences.js`.
+A browser strategy game. Each player **controls a land**, not a character: a small fixed plot with natural resources and a few
+settlers. The player gives orders to settlers; the player's **own AI** (Claude Code, Codex, any MCP client) designs and builds
+structures out of free-form parts, runs the economy and trades. All lands stand in one World, which the players' own browsers
+run together as a chain of programs. Lands fight each other with soldiers, raids and walls. Top-down 3D (Three.js).
 
-A browser open-world strategy game. Each player **controls a land**, not a character: a
-small fixed plot with natural resources and a few settlers. The player gives orders to
-settlers; the player's **own AI** (Claude Code, Codex, any MCP client) connects to the
-game's MCP server to design and build structures out of free-form parts, run the economy
-and trade. Lands fight each other with soldiers, raids and walls. Top-down 3D (Three.js).
-
-Design pillars — every decision must respect them:
+Design pillars. Every decision respects them:
 1. **No blocks.** Structures are free-form parts (shape, size, position, rotation, material).
-2. **Everything costs real materials** gathered by settlers from nodes (trees, rocks, veins).
-3. **Progression is only real-world logic.** No levels, no XP, no artificial unlocks: what a
-   land can do depends on what exists on it (tools → workbench → kiln → furnace → iron),
-   on material strength (height) and on physical support.
+2. **Everything costs real materials**, gathered by settlers from nodes (trees, rocks, veins).
+3. **Progression is only real-world logic.** No levels, no XP, no artificial unlocks: what a land can do depends on what stands
+   on it, on material strength and on physical support.
 4. **The land is small and fixed.** Trees, workshops, houses and walls compete for the same ground.
 5. **Anything can be traded**: materials, tools, weapons, coins and blueprints (AI-made designs).
-6. **The AI never sends executable code.** Everything is declarative, validated and limited.
+6. **The tools of the player's AI are declarative**: data that is checked and bounded, never code that the page would run.
 
-This file plus `sim/rules.js` and `sim/config.js` (read them, import from them, do not
-duplicate their numbers) are the contract. Modules may be written by different agents in
-parallel: follow names, formats and signatures exactly. If something is ambiguous choose the
-simplest option and append one line to `NOTES.md`.
+## What is the contract, and where
 
-## Stack and general rules
+- **This file**: the shapes and messages that cross from one module to another. Follow names and formats exactly. A change of a
+  shape changes this file in the same change.
+- **The rules of the World** are not here. `blockchain/game/rules.js` holds their numbers and texts, the programs
+  (`blockchain/game/*.era`) apply them, and `blockchain/game/README.md` explains them. Never copy a number from there: import it.
+  A program's text is part of the World's identity ([CONTRIBUTING.md](CONTRIBUTING.md), "Changing a rule of the World").
+- **The chain** (blocks, orders, programs, votes): `blockchain/README.md`, `blockchain/CHAIN.md` and `blockchain/LANGUAGE.md`.
+- **Why things are as they are**: `docs/DESIGN.md` (decisions) and `NOTES.md` (one entry for each decision of an implementation).
 
-- Node 26, ESM, plain JavaScript, no build step. Installed deps: `express@5`, `ws@8`,
-  `zod@4`, `three@0.187`, `@modelcontextprotocol/server@2`, `@modelcontextprotocol/node@2`.
-  No new runtime dependencies.
-- **Everything is English**: the game interface, item, station, unit, need and era names,
-  notices and errors shown to players, MCP descriptions, comments, tests and docs.
-- No concept of the old block-and-avatar version survives: blocks, avatars, player HP,
-  triggers, NPC defs.
-- `npm start` (`scripts/dev-host.mjs`): port `process.env.PORT || 3000`, the World's folder `process.env.DATA_DIR || data/world`.
-  The old server (`npm run start:old`): the same port, data file `process.env.DATA_FILE || data/world.json`
-  (format `version: 2`; a version 1 file is renamed to `*.v1.bak` and ignored).
-
-## Determinism and portability
-
-The simulation (`world.js`, `units.js`, `needs.js`, `market.js`, `nav.js`, `world-geom.js`,
-`rules.js`, `config.js`, `dmath.js`, `emitter.js`) gives bit-identical results on every machine
-and JavaScript engine and runs unchanged in Node and in a browser. Contributor rules and details
-are in `NOTES.md` ("Determinism"); `test/determinism.test.js` enforces them. In short:
-- It advances in whole ticks of exactly `1/CONFIG.TICK_HZ` s (`world.tick(count = 1)`, no dt);
-  game time is `tickCount / TICK_HZ`. Every timer and timestamp inside is game time.
-- No wall clock, no `Math.random` (only the seeded `world.rng`), no timers, no Node imports:
-  storage and AI-secret generation are injected; events go through `Emitter`.
-- Trigonometry and lengths come from `dmath.js` (`dsin`, `dcos`, `datan2`, `dhypot`); `**` and
-  inexact `Math` functions are not used. Every sort has a total order (final tie-break by id).
-- The A* budget per tick is a count of searches and expanded cells, never milliseconds.
-- `world.snapshot()` holds the full state (unit internals, shots, path queue, Rng, timers, ...);
-  a world saved at tick N and loaded continues exactly like the original. `world.stateHash()`
-  is a 128-bit hex hash of that state (canonical JSON, AI secrets excluded; public keys included).
+General rules: Node 26, ES modules, plain JavaScript, no bundler. The interface, names, messages, comments, tests and documents are
+in English. No new runtime dependency without discussion.
 
 ## Files and owners
 
-| File | Content |
-|---|---|
-| `sim/rules.js`, `sim/config.js` | Written. Rules data + pure helpers; world constants. |
-| `net/auth.js`, `net/relay-proto.js`, `net/relay-work.js`, `net/limits.js` | What page, relay and helper share: signed joins and messages, the relay's protocol, the proof of work, the bounds of a page's messages. The files of the same names in `sim/` pass them on. |
-| `helper/tool-schemas.js` | The tools' names, words and inputs (zod), made of `blockchain/game/rules.js` and `game-rules.js`. `server/tool-schemas.js` passes them on. |
-| `scripts/build-site.mjs`, `blockchain/tab/site.mjs` | The site of one World (`cloud/world.json`). `--old`: `scripts/build-old-site.mjs`. |
-| `client/old-page.js`, `client/old-*.js`, `client/old-page.css` | What the page does only for the old game: one `import()` of `main.js`, never in the new site. (`client/old-world.js` is the new page's: who was there before is told.) |
-| `sim/nav.js` | `NavGrid`: obstacle grid + A* pathfinding. Pure, no game knowledge. |
-| `sim/dmath.js` | Deterministic `dsin`, `dcos`, `datan2`, `dhypot`, `PI`, `TAU` (only exactly specified operations). |
-| `sim/emitter.js` | `Emitter`: the subset of `node:events` the simulation uses (`on`, `off`, `once`, `emit`). |
-| `sim/storage.js`, `server/storage.js` | `memoryStorage()` (portable, in `sim/`) and `fileStorage(path)` (node:fs, atomic write, in `server/`, re-exports `memoryStorage`): `{read, write, backup}`. Only index.js and tests import fileStorage. |
-| `sim/market.js` | `Market`: offers with escrow, blueprints. |
-| `sim/chain.js` | The chain: genesis, signed commands, blocks, re-execution, one-chain rule, `ChainNode` (keeper/follower), `replayChain`. See "Chain". |
-| `sim/world-chain.js`, `sim/world-node.js` | The World's chain rules (a policy of `sim/chain.js`) and its node (rooms, keepers, sync, returning). See "Chain" and `docs/plan/stage2.md` "The World's node". |
-| `client/world-host.js`, `client/world-store.js`, `client/world-panel.js` | The static site's World: the node in a worker with a GameHost for the page, its IndexedDB store, the World panel. |
-| `sim/commands.js` | What players do, as data: `COMMANDS` (WebSocket commands), `applyLandCommand`, `applyKeeperInput`, read-only tools. |
-| `sim/rule-versions.js` | Rules versions (`RULE_VERSIONS`), the rules version in force (`rulesVersion(world)`), switches without reset. |
-| `sim/world.js` (+ `sim/units.js` if split) | `World`: state, simulation, land editing, persistence. |
-| `server/mcp.js` | `handleMcpRequest(world, req, res)`. |
-| `server/index.js` | Express + WebSocket + tick loop. |
-| `client/*` | Three.js client. |
-| `test/*.test.js` | `node:test` (`npm test`). |
-| `README.md`, `CONTRIBUTING.md`, `LICENSE`, `BACKLOG.md` | English docs, MIT. |
+| Where | What it is | What it may import |
+|---|---|---|
+| `blockchain/src/` | The chain and its node: the box that runs programs, blocks, votes, who writes the blocks | nothing outside itself |
+| `blockchain/agent/` | The validator agent, a Node program | `blockchain/src/` |
+| `blockchain/game/` | The rules as programs, their numbers, and what a page needs of them: `page.js` (messages), `orders.js` (commands as orders), `tools.js` (the AI's tools), `seat.js` (one player's seat at a node), `words.js` (refusals in words) | `blockchain/src/` |
+| `blockchain/tab/` | The World in a tab: `world.js`, what a shared World needs (`shared.js`, `players.js`, `socket.js`, `pin.js`), and what builds and serves the site (`site.mjs`, `data.mjs`, `build.mjs`, `serve.mjs`) | `blockchain/`, `net/`; the `.mjs` files also `scripts/` |
+| `blockchain/relay/` | The relay that joins the players and keeps the last copy of the World | `blockchain/`, `net/`, `cloud/` |
+| `client/` | The page (Three.js), its workers, the player's key, the link to the AI helper. It gets the World's module from the site's configuration, never by an `import` | `net/` |
+| `net/` | What page, relay and helper share: signed joins and messages (`auth.js`), the bounds of a page's messages (`limits.js`), the relay's protocol (`relay-proto.js`), the proof of work (`relay-work.js`) | nothing |
+| `helper/` | The stdio MCP helper of the player's AI | `net/`, `client/link-crypto.js`, `blockchain/game/` (names, texts and inputs of the tools) |
+| `cloud/` | The Cloudflare Worker: the site and the relay | `net/`, `blockchain/relay/` |
+| `scripts/` | The development host, the site build, the local site server, the verification suite | anything |
+
+`net/`, `client/` and what runs of `blockchain/` in a tab import nothing of Node.
 
 ## Map
 
-`WORLD_SIZE` 192. 5×5 plots of 24×24 separated by 12-wide **wild** strips. Plot 12 (centre)
-is the **crater**: public, unclaimable, holds gold/crystal. The other 24 are lands, one per
-player. World coordinates: `x`,`z` in `[0, 192)`, `y` up. **Local** coordinates of a land:
-`x`,`z` in `[0, 24]` (decimals allowed), origin at `plotOrigin(id)`. All land editing (and
-MCP) uses local coordinates; units, nodes, shots and loot use world coordinates.
+The World is a square of 192. 5 x 5 plots of 24 x 24 stand in it, with **wild** strips 12 wide between and around them. Plot 12, in
+the middle, is the **crater**: public, never claimed, with gold and crystal. The other 24 are lands, one for each player.
+
+**World coordinates**: `x`, `z` from 0 to 192, `y` up. **Local coordinates** of a land: `x`, `z` from 0 to 24, decimals allowed, from
+the land's corner. Parts, stations and stockpiles are in local coordinates, and so is what the tools say of the player's own land;
+units, nodes, shots, loot and orders are in world coordinates.
 
 ## Data model
 
+What the page is told (`blockchain/game/page.js`). Goods are bags, `{item: n}`.
+
 ```js
-plot = { id, ownerId|null, ownerName|null,
-  name, description,                 // <=40 / <=300 chars
-  color,                             // '#rrggbb' banner colour; the land's units wear it
-  stockpile: {x, z},                 // local; where settlers deliver and raiders steal (default 12,12)
+plot = { id, ownerId|null, ownerName|null,      // ownerId: the player's public key, 64 hex digits
+  name, description, color,                     // '#rrggbb': the banner of the land, worn by its units
+  stockpile: {x, z},                            // local
   parts: [part], stations: [station],
-  truce: bool, era: string }         // era = eraOf(...) from rules.js (display only)
+  truce: bool, era: string, public: bool }      // era: for display only; public: the crater
 
-part = { id, shape, material,        // keys of SHAPES / PART_MATERIALS
-  x, y, z,                           // local; bottom-centre of the bounding box
-  sx, sy, sz,                        // bounding box size, PART.MIN_SIZE..MAX_SIZE
-  rot,                               // yaw in degrees
-  gate: bool,                        // a door: the owner's units walk through, everyone else is blocked
-  color: '#rrggbb'|null,             // optional paint, free
-  hp, maxHp }                        // maxHp = partMaxHp(part) in rules.js (STRENGTH[material] times the larger of the cost and a thin-part area floor; gates get PART.GATE_HP_MULT times)
+part = { id, shape, material,
+  x, y, z,                                      // local; the bottom centre of the bounding box
+  sx, sy, sz, rot,                              // its size; yaw in degrees
+  gate: bool,                                   // a door: units of its land walk through, all others are blocked
+  color: '#rrggbb'|null, hp, maxHp }
 
-station = { id, type, x, z, rot (0|90|180|270), hp, text? }   // footprint = STATIONS[type].size, centred at x,z
+station = { id, type, x, z, rot, hp, text? }    // local; rot 0, 90, 180 or 270; text: of a sign
 
-node = { id, type, x, z, amount, max, plotId|null, planted: bool }   // world coords; amount 0 = depleted (stump), regrows
+node = { id, type, x, z, amount, max, plotId|null, planted: bool }     // world; amount 0: emptied, it may grow again
 
 unit = { id, kind: 'settler'|'animal'|'ballista', plotId, ownerId, name,
-  x, z, angle, hp, maxHp,
-  weapon: null|'bow'|'crossbow',     // settlers only
-  carry: {item: n},                  // total <= UNITS[kind].carry
-  order: order, state: string }      // state: short machine word for the UI ('walking','harvesting','hauling','fighting','raiding','blocked','idle'...)
+  x, z, angle, hp, maxHp,                       // world
+  weapon: null|'bow'|'crossbow', carry: {item: n},
+  order, state: string,                         // state: a short word for the interface: 'walking', 'harvesting', 'fighting', 'idle'...
+  needs: { hunger, thirst, energy } }           // 100 (fine) to 0; a guard dog has the first two, a ballista none
 
-order = {type:'idle'} | {type:'move', x, z} | {type:'gather', nodeId}
-      | {type:'guard', x, z} | {type:'attack', target:{kind:'unit'|'part'|'station', id, plotId?}}
-      | {type:'raid', plotId} | {type:'home'}          // world coords
+order = {type:'idle'} | {type:'home'} | {type:'move', x, z} | {type:'guard', x, z} | {type:'gather', nodeId}
+      | {type:'attack', target:{kind:'unit'|'part'|'station', id, plotId?}} | {type:'raid', plotId}
 
-shot = { id, x, z, ownerPlotId }           loot = { id, x, z, items }
+shot = { id, x, z, ownerPlotId }
+loot = { id, x, z, items }
 
-// private to its owner
-land = { stock: {item: n}, cap, toolTier, housing, blueprints: [{id, name, author, partCount, cost}], stats: {kills, losses, raided, stolen} }
-offer = { id, sellerId, sellerName, give: {items, blueprints:[{id,name,partCount,cost}]}, want: {items}, to: playerName|null, createdAt }   // createdAt: game time (s)
+// only for who holds the land
+land = { stock, cap, used, escrow, toolTier, housing,      // escrow: goods in open offers, counted in used
+  blueprints: [{id, name, author, partCount, cost}],
+  stats: {kills, losses, raided, stolen} }                 // what this player's page has seen
+
+offer = { id, sellerId, sellerName, to: playerName|null, createdAt,     // createdAt: the number of the block that took it
+  give: {items, blueprints: [{id, name, partCount, cost}]}, want: {items} }
 ```
 
-## Rules of the simulation
+An id is a text and nothing is read out of it: `u3.12` (unit), `3.12` (offer), `12` (blueprint).
 
-**Parts.** Placement is atomic per call (all or nothing). Each part must: lie fully inside
-the land (its rotated footprint) and not overlap the stockpile spot (1.5 radius) at ground
-level; respect `MAX_TOP[material]`; be **supported**: `y <= 0.05` or `y` within
-`PART.SUPPORT_GAP` of the top of an existing part (or an earlier part in the same call)
-whose footprint overlaps its own; total parts `<= PART.MAX_PER_PLOT`. Cost =
-`partCost(part)` units of its material from the stockpile; on failure the error says exactly
-what is missing (`bagMissing`). Removing refunds `PART.REFUND`. When a part disappears
-(removed or destroyed) parts left without support collapse too (same refund rule when the
-owner removed it, no refund when destroyed). A part blocks units and shots only if its
-vertical span overlaps `(SOLID_MIN_Y, SOLID_MAX_Y)`. Solid parts may not be placed on top
-of a unit, node or station.
+## The page and its World
 
-**Stations.** Cost from the stockpile, `max` per land, footprint must be free and inside the
-land. Enable recipes (`RECIPES[..].station`), storage (crates), housing (beds), healing
-(campfire), traps, signs. Crafting is instant: needs the station on the land and the inputs
-in stock; outputs must fit the storage cap.
-
-**Stock.** One stockpile per land, capacity `storageCap(stations)` total units. Deliveries
-that do not fit stay in the settler's hands (it waits at the pile, state `'full'`).
-
-**Nodes.** Each land gets `START.NODES` at claim, placed at random free spots away from the
-stockpile. Wild strips and the crater get `WILD` nodes at world creation. A settler within
-`HARVEST.REACH` takes 1 unit every `HARVEST.intervalS(toolTier(landStock), node.tool)`; the
-land needs `toolTier >= node.tool`. Depleted nodes regrow after `regrowS`. The owner may
-remove a node on their land for good (frees the ground) or plant trees (`PLANT_TREE_COST`,
-limit `MAX_NODES_PER_PLOT`).
-
-**Units.** A land starts with `START.SETTLERS` settlers near its stockpile. Recruiting costs
-`UNITS[kind].cost`; settlers also need housing: `count < BASE_HOUSING + beds`.
-`UNITS.MAX_PER_LAND` total. Units walk with pathfinding around solid parts, stations and
-solid nodes; gates let only their owner's units through. Units do not collide with each
-other. Animals never leave their land; ballistas never move.
-- `gather`: walk to node → harvest until hands full or node empty → walk to own stockpile →
-  deliver → repeat. If the node is depleted, switch to the nearest non-empty node of the same
-  type within 14 units. If there is none and the node is a food node that regrows (a fruit
-  bush), the unit waits by it in state `'waiting'` until it regrows; otherwise go idle. Any
-  node in the world may be targeted (expeditions).
-- `raid`: walk to that land's stockpile; within `RAID.REACH` grab up to `carry` units
-  (highest material tier first) straight out of its stock; then go home and deliver. If the
-  way is walled off the unit walks as close as it can and stops (`state: 'blocked'`): the
-  player must break a wall first (`attack` a part).
-- `attack`: chase and hit a unit, part or station with the unit's weapon (`WEAPONS`; bare
-  hands if none). Ranged weapons fire shots that solid parts stop.
-- `guard`: stand at a point and attack any foreign unit within `UNITS.AGGRO`.
-- Automatic defence: on its own land, every armed settler that is idle or guarding, every
-  animal and every ballista attacks foreign units on that land. Any unit that is hit and has
-  a ranged weapon or is in melee range fights back.
-- Death is permanent; everything carried (and the weapon) drops as loot for `LOOT_TTL_S`.
-  Settlers walking within 1 unit of loot pick it up while they have room. A land with zero
-  settlers receives one free wanderer after `WANDERER_S`.
-- Own units regenerate `HOME_REGEN` hp/s on their land; campfires add their heal.
-- Spike traps hurt foreign units stepping on them.
-
-**Needs (hunger, thirst, tiredness).** Numbers in `NEEDS` / `NEED_KINDS` (rules.js). Every
-settler has `needs: {hunger, thirst, energy}` and every guard dog `{hunger, thirst}`, each
-100 (satisfied) to 0, decaying over time and `WORK_MULT` faster while harvesting, hauling or
-fighting. Units look after themselves, no order needed:
-- When a need reaches `seekAt` and the unit is on its own land, it interrupts its order,
-  satisfies the need and then **resumes the same order**. Off its land it only turns back
-  when a need reaches `abroadAt` (thirst may instead be satisfied at a pond in the wild if
-  one is nearer than home). A unit that is fighting finishes the fight first unless a need is at 0.
-- Hunger: walk to the land's stockpile and eat food from the stock, one unit per `eatS`,
-  until >= 90. No food in stock: the unit goes back to work hungry and the owner gets a
-  notice (rate-limited).
-- Thirst: walk to the nearest water (a `pond` node or a `well` station on its own land, or a
-  wild pond) and drink for `drinkS`. Every land starts with one pond; a land may remove its
-  pond only if it has a well. Foreign lands' water is not used.
-- Tiredness: sleep in a free bed on its land (one unit per bed) or, with none free, on the
-  ground by the stockpile, until `wakeAt`. At 0 the unit collapses and sleeps where it
-  stands for `zeroSleepS` (it can be attacked).
-- Below `LOW_AT` a need slows the unit (`LOW_SPEED`) and its work (`LOW_WORK`). At 0, hunger
-  and thirst drain health (`zeroDamagePerS`); a unit can die of them (event `kill` with
-  `cause: 'hunger'|'thirst'`).
-- Needs are frozen while the unit's land is in truce. New units start at `NEEDS.START`.
-- Unit `state` gains `'eating'`, `'drinking'`, `'sleeping'`; `unit.needs` is part of the
-  dynamic state. Owners may plant fruit bushes (`START.PLANT_BUSH_COST`) like trees.
-- A save from before this feature is migrated on load: every unit gets needs at
-  `NEEDS.START`, every claimed land with no pond and no well gets one pond, every land's food
-  is raised to `START.STOCK.food`, and the wild strips and the crater get the `WILD` ponds if
-  they have none.
-
-**Truce.** A land is *online* while its owner has an open WebSocket or made an MCP call in
-the last 5 minutes (game time, like every duration in the simulation). `TRUCE.OFFLINE_S` after going offline the land enters truce: its parts,
-stations, stock and units standing on it cannot be damaged or raided, foreign units cannot
-harvest its nodes, and its own units finish their trip, go home and idle. Units still
-abroad are vulnerable until they get home.
-
-**Trade.** See Market. Offers are escrowed from the seller's stock when created. A blueprint
-is a saved design (parts relative to their bounding corner); selling one gives the buyer a
-copy and the seller keeps theirs. Placing a blueprint costs its materials like any parts.
-
-## `sim/nav.js`
+The page never talks to a game server. The World runs in a module worker of the page (`client/tab-host.js`), and the page speaks to it
+through a transport, so that `client/net.js` need not know where its host is.
 
 ```js
-export class NavGrid {
-  constructor({ size, cell = 0.5 })
-  // Replace every obstacle of one group ('plot:7', 'nodes', ...). Shapes, world coords:
-  //   {type:'obb', x, z, hx, hz, rot /*deg*/, gateOf?: plotId} | {type:'circle', x, z, r, gateOf?: plotId}
-  // `inflate` grows every shape (unit radius). A cell covered by a non-gate shape is blocked for
-  // everyone; a cell covered only by gate shapes is open to units of that plot.
-  setGroup(groupId, shapes, inflate = 0.3)
-  isBlocked(x, z, passGatesOf = null)              // → bool (outside the world = blocked)
-  lineClear(x1, z1, x2, z2, passGatesOf = null)    // → bool
-  nearestFree(x, z, passGatesOf = null)            // → {x, z}
-  // A* (8-neighbour, no corner cutting), smoothed with lineClear. If `to` is unreachable the
-  // path leads to the reachable cell closest to it and `reached` is false.
-  findPath(from, to, { passGatesOf = null, maxExpand = 30000 } = {})   // → { points: [{x,z}...], reached: bool, expanded: cells expanded }
-}
+transport = { hostId, open(): Promise, send(message) → bool, close(), onMessage(message), onClose(code, reason) }
 ```
-Must be fast: typed arrays, a binary heap, no per-call allocation proportional to the grid
-(384×384 cells). `setGroup` only re-rasterizes the cells of that group.
 
-## `sim/market.js`
+`onClose` comes once, whenever the transport ends by anything but `close()`. `Net` makes a new transport for each attempt. The one
+transport is `LocalTransport` on a `TabHost` (`client/transport.js`), which owns the worker; its `hostId` is `local:tab`.
+
+**Page to worker** (`c`: the number of a connection, `id`: of a question):
+
+| Message | What it asks |
+|---|---|
+| `{k:'start', hostId}` | open the World |
+| `{k:'open', c}`, `{k:'close', c}` | a connection begins, ends |
+| `{k:'recv', c, data}` | a message of "WebSocket protocol", as JSON text |
+| `{k:'again', id}` | take the land back from another computer |
+| `{k:'stats', id}`, `{k:'stall', id, ms}` | figures; a pause of the worker, for tests |
+
+**Worker to page**: `{k:'up'}` (it runs), `{k:'busy'}` (another tab has the World), `{k:'ready', created}`, `{k:'error', message}`,
+`{k:'world', info}`, `{k:'msg', c, data}`, `{k:'close', c, code, reason}`, `{k:'reply', id, value}`.
 
 ```js
-import { Emitter } from './emitter.js';
-export class Market extends Emitter {             // emits 'change' after any mutation
-  // host = { getStock(playerId) → mutable bag, getCap(playerId) → number, getName(playerId) → string,
-  //          findPlayerByName(name) → playerId|null, newId(prefix) → string, stockChanged(playerId),
-  //          time() → game time in s (offer createdAt; 0 if the host has none) }
-  constructor(host)
-  saveBlueprint(playerId, name, parts)   // parts: [{shape,material,x,y,z,sx,sy,sz,rot,gate,color}] → blueprint {id,name,author,ownerId,parts,partCount,cost}
-  listBlueprints(playerId)               // → [blueprint without parts]
-  getBlueprint(playerId, blueprintId)    // → blueprint (throws if not owned)
-  deleteBlueprint(playerId, blueprintId)
-  createOffer(playerId, { give: {items?, blueprints?: [id]}, want: {items?}, to?: playerName })   // → offer (escrows items)
-  acceptOffer(playerId, offerId)         // atomic swap; checks buyer stock and both storage caps; → offer
-  cancelOffer(playerId, offerId)         // seller, or the `to` player (decline); refunds escrow
-  listOffers()                           // → [offer]
-  toJSON() / load(data)
-}
+info = { making: null | {height, of},     // how far the World is made, while it is
+  warn, note,                             // what the player must do something about, or ''; what is said once, or ''
+  shared: null | {away, coming, elsewhere, land, others, share} }   // of a World that several people share
 ```
-`give` and `want` cannot both be empty (a gift needs `to`). Max 20 open offers per player.
-Errors are `Error` with a clear English message.
 
-## `sim/world.js`
+One tab at a time keeps the World: the worker holds the Web Lock `erafaber:tab-world` for its whole life. A second tab hears `busy`,
+waits, and goes on from what is saved when the first closes.
+
+**Worker to the World's module.** The site's configuration names the module (`SITE.world.module`); the worker loads it and calls
+`openWorld(options)` (`blockchain/tab/world.js`). It hands over all that belongs to a browser, so the module runs the same in a test:
 
 ```js
-export const TICK_DT                                  // 1 / CONFIG.TICK_HZ seconds
-export class World extends Emitter {
-  // storage: {read() → string|null, write(text), backup(suffix)} (sim/storage.js), null = no persistence.
-  // newSecret: () → fresh aiSecret for a new player (index.js: crypto.randomUUID); default: a
-  // deterministic counter (tests only). Passing the removed `dataFile`, `now` or `newToken` options throws.
-  constructor({ storage = null, seed = 1, newSecret = null } = {})
-  load()  save()                  // load → bool (false: nothing stored, or moved aside as .v1.bak / .corrupt)
-  snapshot({ secrets = true })    // full simulation state as JSON data (what save() writes)
-  loadState(snapshot)             // replaces the state; continues exactly like the world it came from
-  stateHash()                     // → 32 hex chars, hash of canonical snapshot({secrets:false})
-  tickCount                       // ticks run so far;  time (getter) = tickCount / TICK_HZ seconds
-  market                                              // Market instance
-  nav                                                 // NavGrid instance
-  join(name, pub = null, { legacyToken } = {})  // → player {id, pub, aiSecret, name, plotId}; same pub → same player;
-                                  // an unknown pub with the old token of a keyless player from an old save claims it once
-                                  // (never by name), else a free land ('WORLD_FULL')
-  getPlayerByPub(pub)  getPlayerBySecret(aiSecret)  findClaimable(legacyToken)
-  setOnline(playerId, online)     // WebSocket presence (applied at the current tick's game time)
-  touch(playerId)                 // MCP activity (counts as online for 5 min of game time)
-  reclaimIdlePlots(ms, { builtMs })   // frees lands of players away longer than ms (empty) / builtMs (built), game time
-  setReclaimRules({ emptyMs, builtMs }) // thresholds of the reclaim tick() runs every game minute (state: saved, hashed)
-  tick(count = 1)                 // advances `count` whole ticks of TICK_DT; there is no dt
-  // reads
-  staticState()                   // { worldSize, plots: [plot], nodes: [node] }
-  dynamicState()                  // { units: [unit], shots: [shot], loot: [loot] }
-  landState(playerId)             // private `land` object
-  getPlot(plotId)
-  // land editing: all take playerId, act only on THAT player's land, validate everything,
-  // throw Error with a clear English message
-  placeParts(playerId, parts, { dryRun = false } = {})   // → { placed, cost: bag, missing: bag, ids }
-  removeParts(playerId, { ids, box })                    // → { removed, collapsed, refund: bag }
-  buildStation(playerId, { type, x, z, rot = 0, text })  // → station
-  removeStation(playerId, stationId)
-  craft(playerId, recipe, times = 1)                     // → { made: bag }
-  recruit(playerId, kind, { x, z } = {})                 // → unit
-  dismissUnit(playerId, unitId)
-  equipUnit(playerId, unitId, weapon)                    // weapon: 'bow'|'crossbow'|null (swaps with stock)
-  orderUnits(playerId, unitIds, order)                   // → { ordered }
-  plantTree(playerId, { x, z })                          // → node
-  removeNode(playerId, nodeId)
-  setLandInfo(playerId, { name, description, color, stockpile })
-  saveBlueprint(playerId, name, partIds = null)          // null = whole land; delegates to market
-  placeBlueprint(playerId, blueprintId, { x, z, rot = 0, dryRun = false })   // rot multiple of 90
-}
+world = await openWorld({ me: {pub, sign}, data: {charter, lands, num, texts}, storage: {get, put, delete, list},
+  clock, stopwatch, timers, random, seed, post, tell, log,
+  shared?: {pin, rooms, socket: {WebSocket, url}} })      // of a shared World: which one, the players' rooms, the one connection
+world.join(name)   world.leave()   world.take(message)   world.stats()   world.again()   world.stop()
 ```
-Events: `'plot'(plot)` (at most once per plot per tick), `'nodes'([node | {id, removed:true}])`,
-`'hp'([[plotId, id, hp]])`, `'land'(playerId)` (that land's private state changed): these four are
-collected and emitted at the end of the next tick; `'market'()`,
-`'event'(evt)` with `kind`: `'kill'` {unitId, unitName, plotId, byPlotId}, `'hit'` {x, z,
-amount}, `'raid'` {fromPlotId, toPlotId, items}, `'destroyed'` {plotId, what:'part'|'station'},
-`'notice'` {playerId, text} (English, only for that player: e.g. "Your land is under
-attack", "Stockpile full"), `'join'|'leave'` {playerId, name}, `'truce'` {plotId, on}.
 
-## WebSocket protocol (`/ws`, JSON)
+`post(message)` gets the messages of "WebSocket protocol", `tell(event)` what becomes `info`. A `put` of the storage is answered when it is
+on the disk, and the page is shown nothing that is not saved.
 
-Spoken by `GameHost` (`sim/host.js`) to any connection. Server → client first: `{t:'hello', nonce}`.
-Client → server: `{t:'join', name, pub, sig, host, legacyToken?}` (Ed25519, `sig` signs
-`"erafaber-join:" + host + ":" + nonce`, `host` = the host of the URL the client opened, which
-must be one of the server's names; `legacyToken` = a stage 1 browser's old token, claims its land
-from an old save once; see `net/auth.js`) then any of
-`{t:'order', unitIds, order}`, `{t:'craft', recipe, times}`, `{t:'recruit', kind}`,
-`{t:'equip', unitId, weapon}`, `{t:'station', type, x, z, rot, text?}`,
-`{t:'removeStation', id}`, `{t:'dismiss', unitId}`,
-`{t:'market', op:'offer'|'accept'|'cancel', ...}`, `{t:'chat', text}`,
-`{t:'tool', id, name, args}` (one MCP tool for this player, `sim/tools.js`) → `{t:'toolResult', id, ok, result | error}`.
-A failed command answers `{t:'error', message}` (English).
+**Storage.** IndexedDB `erafaber-tab`, object store `texts`: texts by name. `shared/<genesis>/...` is the shared World (`node/` its blocks and
+state, `key/<public key>/` what one player's page keeps). A World that a browser keeps alone has `world/<public key>` and
+`of/<public key>/<n>/...` (`blockchain/tab/store.js`). The key itself is elsewhere ("Identity").
 
-Server → client: `{t:'welcome', you:{id, plotId, aiSecret, watching?}, rules: RULES, world: staticState(), land, offers}`
-(`watching: true` while the player holds no land yet and only looks: `plotId` and `land` are null, and a new `welcome` comes with the land),
-`{t:'state', ...}` at `TICK_HZ` (a delta, see `sim/state-delta.js`: `units` new or changed in full, `moves` `[id,x,z,angle,hp,state,needs?]`, `gone`, `shots`, `loot`; `full:true` replaces the set), `{t:'plot', plot}`, `{t:'nodes', nodes}`,
-`{t:'land', land}` (owner only), `{t:'market', offers}`, `{t:'event', ...evt}`,
-`{t:'error', message}`.
-A host that runs a chain (the in-tab host) also sends `{t:'chain', height, hash, genesis?, alarms?,
-alarm?: {height, why}, reorg?: {discardedS, forkHeight}}`: after the welcome, after every block
-(`height`, `hash` only), on an alarm, and when the world moved to another branch (then a new
-`welcome` and full state follow). With a chain, commands and tool calls are signed commands of
-the land (see "Chain"); their answers and errors may come a moment later than without one.
-In the World (the site's page, `client/world-host.js`) a `tool` call that may change the world and a
-command are answered once the first block of the tab's chain that holds them has run on the tab:
-`toolResult` carries the result or error recorded for the command in that block (as every node computes
-it by re-running the block: the same content the Node host returns at once), keeper or follower alike,
-about a second later; within 20 s (`WORLD_NODE.ANSWER_MS`) or an error says it may still be applied; a
-command's error is an `error` message, a late command none. A read-only tool call (the `touch` list
-below) sends no command there and answers at once from the tab's World. Refused at once, with the state
-and when to try again (`sim/world-node.js` `callRefusal`): no World in the tab yet (looking, waiting,
-syncing), catching up, no land (a `watch` connection answers every `tool` call so), and changing calls
-beyond the AI's share of the land's budget (`WORLD_NODE.AI_SHARE`: 4 a second, 8 at once, 128 KiB of
-arguments a second, 256 KiB at once; the error gives the time to wait).
+## WebSocket protocol
 
-## Chain (`sim/chain.js`)
+The messages between the page and its World, one JSON object each. The name is that of the form: they cross to a worker, as text.
 
-The world as blocks of signed commands, re-run by every node (`docs/DESIGN.md` "The test phase of
-the World"; contract `docs/plan/stage2.md` "The chain"). Hex is lowercase; hashes are SHA-256 (64
-hex), keys Ed25519 raw public keys (64 hex), signatures Ed25519 (128 hex), all through WebCrypto.
-`canonical(x)` is `canonicalJson` of `sim/world.js` (keys sorted, no undefined, numbers as JSON).
+**Joining.** The host begins with `{t:'hello', nonce}`. The client answers `{t:'join', name, pub, sig, host}` ("Identity" says what is
+signed). A nonce serves one join. Then `welcome`, a full `state` and `chain` follow.
 
-- **Genesis** `{seed, t0, rules, name}`: `seed` integer (the map), `t0` ms since 1970 (no block may
-  reach a tick beyond `floor((now - t0) * TICK_HZ / 1000)`, plus 5 s of clock skew for followers),
-  `rules` the id of the first rules version, `name` `'world'` (the one World) or `'solo:<worldId>'`
-  (a world of one browser). The site carries `seed`, `t0`, `rules` (`client/site-config.js`
-  `SITE.genesis`, copied by the site build), and the World's pin `SITE.worldBlock1`: the hash of the
-  World's block 1, or `null` before the World is founded (copied by the site build; with it no node
-  writes block 1 or accepts another), and `SITE.worldFounding`: `true` only on a dev or test site
-  (`build-site --dev-founding`, `serve-site --relay`, `npm run cloud:dev`), where with no pin the page
-  offers "found the World"; `false` in a production build. Genesis id = SHA-256 of
-  `"erafaber-genesis:v1\n" + canonical({v: 1, seed, t0, rules, name})`.
-- **Rules version id** = SHA-256 of `"erafaber-rules:v1\n" + v + "\n" + rulesFingerprint()`
-  (canonical JSON of `CONFIG`, `RULES`, `RECLAIM`, `STOCKPILE_MOVE`), pinned in `RULE_VERSIONS`.
-- **Command** (signed by the land's key) `c = {v: 1, g: genesisId, land: pub, seq, tk, k, a}`,
-  exactly these fields; signature over `"erafaber-command:v1\n" + canonical(c)`. `seq` is an
-  integer >= 1, strictly greater than the land's last applied `seq` (gaps allowed); `tk` the tick
-  the signer saw: the command is valid in a block only at a tick `at` with `tk <= at < tk + 600`
-  (60 s). At most 160 KiB of canonical text. Kinds `k` and arguments `a`:
-  - `join {name}`: claim a land (a known key: rename) and go online (`world.join`).
-  - `cmd {t, ...}`: a WebSocket command, with only its own fields (`order {unitIds, order}`,
-    `craft {recipe, times}`, `recruit {kind}`, `equip {unitId, weapon}`, `station {type, x, z, rot,
-    text}`, `removeStation {id}`, `dismiss {unitId}`, `market {op, give, want, to, offerId, id}`).
-  - `tool {name, args}`: an MCP tool call that may change the world (`callTool`).
-  - `touch {}`: a read-only tool call (`get_land`, `get_rules`, `get_world`, `list_blueprints`,
-    `market_list`, `place_parts`/`place_blueprint` with `dry_run: true`): the player is present.
-    Not sent when the player was already touched at that tick, nor in the World (its heartbeat, `beat`,
-    keeps the land present there).
-  - The World only (genesis name `'world'`, rules in `sim/world-chain.js`; elsewhere these fail):
-    `claim {name?, tp}`: a new land for this key, on the plot drawn from the entry's `d` (below), `tp` the
-    land's relay transport key (64 hex); fails when the key has a land, the World has 24 lands or the last
-    new land is less than 6000 ticks (10 min) old. `beat {}`: a heartbeat (the land goes online). `join
-    {name?, tp?}` in the World: only for a key that has a land (rename, online, a new transport key).
-    Every land command of the World records the land's tick.
-- **Keeper inputs** (covered by the block signature only): `offline {id}` (a player's connection
-  went away; also every player saved as online when a host starts).
-- **Block** `{v: 1, g, h, prev, from, to, rules, keeper, cmds, state, hash, sig}`: height `h` (block
-  1 follows the base at height 0), `prev` the hash of block `h-1` (block 1: the genesis id, or the
-  anchor hash when the chain starts from an old save), ticks `[from, to)` with `from` = previous
-  `to` and `1 <= to - from <= TICK_HZ` (the keeper cuts at every whole second of world time),
-  `rules` the rules version in force at `h`, `keeper` its public key, `cmds` in the order applied:
-  `{at, c, s}` (a land command and its signature), in the World `{at, c, s, d}` for a `claim` (`d` = the
-  block keeper's signature over `"erafaber-draw:v1\n" + gid + "\n" + s`; the plot is the free plot, ascending
-  ids without the crater, at index of the first 6 bytes of SHA-256(`"erafaber-plot:v1\n" + d`) modulo their
-  count), or `{at, i: {k, a}}` (a keeper input), `at`
-  non-decreasing in `[from, to)`: applied when the world was at tick `at`, before tick `at + 1`.
-  `state` = SHA-256 of `"erafaber-state:v1\n" + canonical({rules, seq: {land: last seq},
-  world: snapshot({secrets: false})})` after tick `to`. In the World `seq` also holds the World's chain
-  state, under keys no land key can take: `"~w"`: `{keeper, term, seed, pool, lastClaim}` (the keeper of
-  the head, the height of the first block of its term, that block's `prev`, the lands connected when the
-  term began plus the keeper, sorted; the tick of the last new land or null), `"~tp:<land>"`: the land's
-  transport key, `"~at:<land>"`: the tick of its last command, `"~b1"`: the hash of block 1 (set at the end
-  of block 2 from its `prev`; absent at heights 0 and 1). They change at a land command and at the end
-  of every block (after tick `to`, before the digest: a new term when the keeper changed or 60 blocks
-  passed; lands with no command for 600 ticks go offline; reclaimed lands leave). A solo chain has none. `hash` = SHA-256 and `sig` = the keeper's
-  signature of `"erafaber-block:v1\n" + canonical(body)`, body = every field but `hash` and `sig`.
-- **Block limits**: at most 4000 entries (`MAX_BLOCK_ENTRIES`) and 8 MiB of block text
-  (`MAX_BLOCK_CHARS`); a follower rejects a block beyond either. A keeper fills a block with land
-  commands only up to 4000 - 256 entries (256 kept for keeper inputs) and 8 MiB - 64 KiB of entry
-  text, and with at most 300 entries and 4 MiB per land (`MAX_LAND_ENTRIES`, `MAX_LAND_CHARS`);
-  commands from outside beyond that wait for a later tick (at most 4000 waiting, 300 per land), and
-  its own land's command is refused ("The world is busy this second").
-- **Anchor** (a chain that starts from a world saved before chains): hash = SHA-256 of
-  `"erafaber-anchor:v1\n" + canonical({g, state, tick})`.
-- **Re-execution**: for each block, run the rules switch due at `h`, then for `t` in `[from, to)`
-  apply the entries with `at = t` (a failing command fails the same way everywhere) and tick. A block
-  with a wrong form, link, tick range, rules version, keeper, clock, sequence number or signature
-  is rejected; a block whose `state` differs from the computed one raises an alarm and is kept.
-- **One chain** `chooseBranch(a, b, {nowMs, t0, lands, rankOf?, closeTicks?})`: a branch reaching a tick
-  beyond now - t0 is out; then the branch with commands from more of the lands that existed at the fork;
-  then (with `rankOf`) the branch whose first block's keeper ranks lower; then the higher last tick, then
-  the lower last hash, except that with `closeTicks` > 0 and last ticks at most that far apart the FIRST
-  blocks are compared that way instead.
-- **The World's keepers.** Block 1 (an empty World): any key. Later blocks: a registered land (one with
-  `"~tp:<land>"`). The order of the next keepers: the term's `pool` sorted by SHA-256(`"erafaber-keeper-lot:
-  v1\n" + seed + "\n" + land`), ties by key.
-- **The World's messages** (relay link payloads, JSON with `t`; rooms and sizes: `docs/plan/stage2.md`
-  "The World's node"): `block {b}`, `cmd {c, s}`, `need {to, from, loc}` (main room); `hello {head}`
-  (`head`: null, or a returning node's `{h, hash}`), `roster {to, head: {h, hash, tick}, b1, keeper, lands:
-  [{land, tp}]}` (`b1` the hash of the sender's block 1 or null), `claim {c, s}`, `syncReq {to, from, loc}`
-  (open room); `snap {block, base: {height, tick, seqs, rules, snapshot}, blocks, first}`, `blocks {fork,
-  list, more, head}`, `nack {re: 'blocks' | 'snap', why, ...}` with `why` `'busy'` `{retryMs}` (over a
-  budget: ask again after it), `'notKept'` `{kept, head: {h, hash, tick}, b1, block}` (the sender keeps none
-  of the asker's `loc`: `kept` the height of its oldest kept block, `block` that block or null, `b1` its
-  block 1) or `'noMore'` `{head}` (it holds the newest of them and nothing after) (the asker's sync room).
-  `loc`: `[[height, hash], ...]`, newest first; `null` asks for a snapshot.
-- **The World node's store** (`sim/world-node.js`): `head {text, chain, first, liveAt}` (the world at the end of
-  a sealed block, `ChainNode.headData()`, the World's block 1 or null, the wall-clock ms when the node last
-  ran a block of the World, or null), blocks (also older than the chain's base: the history the node keeps
-  and serves, `commit({blocksBelow})`), checkpoints;
-  `scripts/world-node.mjs` `dirChainStore`: `head.json`, `b/<height>.json`, `s/<height>.json`; a chain set
-  aside in `aside-<ms>-<n>/` (the same three, and `why.json` `{at, block1, height, why, kind, hash?,
-  failed?}`, `kind`: `'otherBlock1'` (another block 1 than the pin), `'tooFarBehind'` (beyond every land's
-  history: the node started over), `'startOver'` (the player's button), `'replaced'` (no pin: given up whole
-  for a World founded apart), `'unreadable'` (the saved chain could not be loaded at start: kept aside,
-  never pruned, reported)); the newest 3 are kept.
-  The page's store (`client/world-store.js`, delivery `one-world`): IndexedDB database `erafaber-world`,
-  object store `kv`, string keys (heights zero-padded to 12 digits, so key ranges sort by height):
-  `w|<gid>|head` (the head above), `w|<gid>|b|<h>` (a block), `w|<gid>|s|<h>` (a checkpoint); a chain set
-  aside under `a|<gid>|<id>|meta` `{id, why, height, at}` (`why` as `why.json` above; `id` = `<ms, 13
-  digits>-<n, 4 digits>`, sorting by age) with `a|<gid>|<id>|head`, `a|<gid>|<id>|b|<h>`,
-  `a|<gid>|<id>|s|<h>`; `t|<gid>|<land>` `{secret}`: the land's relay transport key in that World. Solo
-  worlds stay in the database `erafaber-worlds` ("saves", `world:<id>` and `chain:<id>:...`); the static
-  site no longer opens them and never deletes them; the join screen offers one as a file `{format:
-  'erafaber-solo-world', version: 1, worldId, head, blocks, checkpoints}`.
-- **Export** (`ChainNode.exportChain()`, `window.__game.chain.exportBlocks()`):
-  `{format: 'erafaber-chain', v: 1, genesis, id, keepers, upgrades: [{v, height}], base: {height, hash,
-  tick, state, seqs, rules, snapshot: JSON text without AI secrets, or null for the genesis world},
-  blocks}`. `replayChain(export, {makeWorld})` re-runs it.
+**Client to host** (`blockchain/game/orders.js`):
 
-## HTTP (`server/index.js`)
+| Message | |
+|---|---|
+| `{t:'order', unitIds, order}` | an order of "Data model" for one's own units |
+| `{t:'craft', recipe, times}`, `{t:'recruit', kind}`, `{t:'equip', unitId, weapon}`, `{t:'dismiss', unitId}` | |
+| `{t:'station', type, x, z, rot, text?}`, `{t:'removeStation', id}` | |
+| `{t:'market', op, ...}` | "Trade" |
+| `{t:'chat', text}` | in a shared World, from who holds a land; 200 characters at most |
+| `{t:'tool', id, name, args}` | a tool of the player's AI ("The tools"); answered by `{t:'toolResult', id, ok, result \| error}` |
 
-The old game's host. Static `client/` and `/net/*`; `/vendor/three/*` → `node_modules/three/build/`; `/vendor/three-addons/*`
-→ `node_modules/three/examples/jsm/`; `/sim/*` → `sim/`; `POST /mcp` (AI secret checked before the body is parsed)
-→ `handleMcpRequest`; `GET /api/health` → `{ok, players, landsFree}`. Export
-`startServer({port, dataFile})` → `{server, world, close()}`; auto-start only as entry point.
-It builds the world with `fileStorage(dataFile)` and `crypto.randomUUID` AI secrets, hands every WebSocket to a `GameHost` (with `createAuth()`), marks players
-saved as online offline after loading, and runs a fixed-step loop: real time decides how many
-whole ticks are due (at most 5 per timer callback), idle-land reclaim runs at a tick boundary
-once per game minute. Save every 10 s and on SIGINT/SIGTERM.
+A command that changes the World becomes one or more signed orders of the land. It takes effect with the block that holds them, a second or
+two later. A command is answered only when it is refused: `{t:'error', message}`, in words for the player. A tool call always has its
+answer: at once when it only reads, when it is a dry run or when the last block already refuses it; else with its last block. A call that finds no
+block for 20 s, or is not done after 45 s, is told that it may still be applied.
 
-## MCP (`server/mcp.js`)
+**Host to client** (`blockchain/game/page.js`):
 
-The old game's host; in the new World the helper (`helper/mcp.js`) serves the same 23 tools with the World's own words.
-Stateless Streamable HTTP built from `sim/tools.js` and `server/tool-schemas.js`; `Authorization: Bearer <aiSecret>` or `?token=<aiSecret>`; every call
-does `world.touch(playerId)`. World errors become `isError` results. The `instructions`
-teach the AI the game: it manages one land for its human; coordinates; it must call
-`get_land` and `get_rules` first; parts cost materials by volume so build thin walls and
-hollow structures; support and height rules; use `dry_run` to price a design before
-committing; leave gates for the land's own units; if materials are missing, tell the human
-what to gather or order settlers to gather it; never wall in the stockpile without a gate.
-The `instructions` start with the warning about other players' text (`sim/tools.js` `UNTRUSTED_WARNING`;
-the helper's MCP server uses the same text).
+| Message | |
+|---|---|
+| `{t:'welcome', you, rules, world, land, offers}` | `you: {id, plotId, aiSecret: null, watching?: true}`, `world: {worldSize, plots, nodes}`, `rules`: `RULES`. Again when the player gets or loses a land; without one `plotId` and `land` are null |
+| `{t:'state', full: true, units, shots, loot}` | everything that moves |
+| `{t:'state', units, moves, gone, shots, loot}` | what changed: units new or changed otherwise than by moving, `moves` as `[id, x, z, angle, hp, state, needs?]`, ids that are gone. Ten for each block, told a tenth of a second apart (`blockchain/tab/playback.js`) |
+| `{t:'plot', plot}` | a plot that changed, whole |
+| `{t:'hp', hp: [[plotId, id, hp]]}` | parts and stations that only lost or gained health |
+| `{t:'nodes', nodes: [node \| {id, removed: true}]}` | |
+| `{t:'land', land}`, `{t:'market', offers}` | |
+| `{t:'event', kind, ...}` | below |
+| `{t:'chain', height, hash, genesis?, alarms?}` | after `welcome` and after every block |
+| `{t:'error', message}`, `{t:'toolResult', ...}` | |
 
-**Text written by players** in tool results is marked: each such string is `{untrusted_text: string}`
-(`sim/tools.js` `playerText`: C0 and C1 controls, DEL and invisible formatting characters replaced by
-spaces, cut to `TEXT_MAX`: player names 20, land names 40, blueprint names `MARKET.NAME_MAX`); `null` stays
-`null`. The fields: `get_world` `lands[].owner`, `lands[].name`, `foreign_units_near_you[].owner`,
-`offers[]`; every offer a tool returns (`get_world`, `market_list`, `market_offer`, `market_accept`,
-`market_cancel`): `sellerName`, `to`, `give.blueprints[].name`; every blueprint (`get_land` `blueprints`,
-`list_blueprints`, `save_blueprint`): `name`, `author`. The WebSocket messages (`plot`, `market`, ...) are
-unchanged: only what reaches an AI is marked.
+After a break, a copy or another branch of the chain everything is told anew, from `welcome` on.
 
-| Tool | Input | Does |
-|---|---|---|
-| `get_land` | `{include_parts?}` | Land, stock and cap, tool tier, housing, units and orders, stations, nodes on the land, part count; what can be crafted now and what is missing for the rest; `needs` (water sources, `food_in_stock`, `fruit_bushes[]` `{id, x, z, amount, max, regrows_in_s?}`: `regrows_in_s` while a bush is empty or newly planted, game seconds until it bears fruit, from `world.regrow`) and `problems` (plain-language lines; among them a stockpile with no room for a settler's load while food lasts under `FOOD_WARN_MIN` minutes). Read only: computed from the world, never part of its hashed state. |
-| `get_rules` | `{}` | `RULES` plus short explanations. |
-| `get_world` | `{}` | All lands (owner, name, era, truce), wild and crater nodes with world coords, open offers. |
-| `place_parts` | `{parts:[...], dry_run?}` | Atomic placement; returns cost and what is missing. |
-| `remove_parts` | `{ids?, box?}` | Removes parts (refund). |
-| `build_station` / `remove_station` | | |
-| `craft` | `{recipe, times?}` | |
-| `recruit` / `dismiss_unit` / `equip_unit` | | |
-| `order_units` | `{unit_ids, order}` | Same orders as the UI. |
-| `plant_tree` / `plant_bush` / `remove_node` | | Plant a tree or a fruit bush (the 23rd tool), or remove a node. |
-| `set_land_info` | `{name?, description?, color?, stockpile?}` | |
-| `save_blueprint` / `list_blueprints` / `place_blueprint` | | |
-| `market_list` / `market_offer` / `market_accept` / `market_cancel` | | Trade for the land. |
+Events: `kill {unitId, unitName, plotId, byPlotId, cause}`, `hit {x, z, amount}`, `raid {fromPlotId, toPlotId, items}`,
+`destroyed {plotId, what: 'part'|'station', byPlotId}`, `truce {plotId, on}`, `join` and `leave` `{playerId, name}`, `chat {name, text}`,
+and `notice {playerId, text}`, which only that player is told.
 
-## Client (`client/`)
+**Bounds** (`net/limits.js` `DEFAULT_LIMITS`): 8,192 characters a message, 131,072 for a `tool`; 60 messages a second are heard, and more than 200
+close the connection; 20 tool calls at once and 10 a second; the join within 10 s, and 5 joins a minute. A refusal for haste says how long to wait.
 
-Three.js by importmap, no bundler. A polished top-down 3D strategy view:
-- Free camera: WASD/arrows and screen-edge pan, middle-drag pan, wheel zoom, `H` jumps home.
-  Tilted perspective (~55°), soft shadows, hemisphere + directional light, light fog.
-- World: lands with a border in the owner's colour and a name sign, wild strips with a
-  rougher ground, the crater. Nodes as small models (trees with trunk and crown, rocks,
-  bushes, reeds, clay/sand patches, ore veins, crystals) that visibly shrink as they deplete.
-- Parts: real geometry per shape (box, cylinder, cone, sphere, wedge, pyramid) with a
-  material look per material (colour, roughness, metalness, translucency for glass,
-  emissive hint for crystal/gold), instanced per shape+material. Gates look like doors.
-  Damaged parts darken. Stations, stockpile pile, loot bags, units (settler with tool or
-  weapon in the land's colour, dog, ballista) built from primitives; health bars; carried
-  goods visible; shots; hit flashes.
-- Selection and orders: click or drag-box to select own units; right-click a node = gather,
-  ground = move, enemy unit/part/station = attack, another land's stockpile = raid, own
-  stockpile = go home; buttons for guard/idle/equip/dismiss. Order feedback markers.
-- Panels (English): **Stockpile** (stock with capacity and era); **Craft** (recipes: can make /
-  what is missing); **Recruit**; **Stations** (place with a ghost preview); **Market** (offers,
-  make an offer, accept, cancel, blueprints owned); **Next steps** (derived from the rules:
-  what the land can make now and the nearest things it cannot, with what is missing);
-  **Connect my AI** (token masked, copy-ready commands, example requests); event feed,
-  notices, minimap, chat. The verification suite finds these only through `data-testid`
-  attributes (`join-name`, `join-button`, `game-canvas`, `stock-panel`, `btn-next-steps`,
-  `btn-craft`, `btn-recruit`, `btn-stations`, `btn-market`, `btn-connect-ai`, `btn-help`,
-  `panel`, `selection-panel`, `minimap`, `event-feed`), never by visible text.
-- Name and flags in `localStorage` (keys `erafaber.*`), the key in IndexedDB `erafaber`; auto-reconnect.
-- **Who was there before** (`client/old-world.js`): a browser with the old World's databases (`erafaber-world`, `erafaber-worlds`) or
-  flags (`worldJoined`, `localWorld`, `token`) is told once (`old-world`; told: `erafaber.oldWorldTold`) that a new World has begun, that
-  the key is the same and that the old land is not carried over. `old-world-delete` deletes those databases and flags; the key never.
+**Close codes**: 4000 another tab of the same player joined; 1008 refused (another host's name, a bad signature, no join in time, a
+flood); 1009 a message too long; 1011 the host failed; 1013 too many joins. The client tries again after 0.5 s, then up to 5 s, but not
+after 4000, nor after 1008 unless the join was only late.
+
+### Trade
+
+`{t:'market', op:'offer', give: {items?, blueprints?: [id]}, want: {items?}, to?: playerName}`, `{t:'market', op:'accept', offerId}`,
+`{t:'market', op:'cancel', offerId}`. What is given leaves the stockpile when the offer is made and comes back when it is cancelled. `give`
+and `want` are not both empty; a gift needs `to`. An offer with `to` is for that player alone, who may also decline it by `cancel`. A
+blueprint that is sold is copied: the seller keeps the design.
+
+## The tools
+
+The player's AI has 23 tools. Their names, descriptions and inputs are written once, in `blockchain/game/rules.js` (`TOOLS`,
+`INSTRUCTIONS`, `NOTES`); `blockchain/game/tools.js` answers them and `helper/tool-schemas.js` checks the inputs, which take no unknown
+field.
+
+| Tools | |
+|---|---|
+| `get_land`, `get_rules`, `get_world`, `list_blueprints`, `market_list` | only read, and answer at once |
+| `place_parts`, `place_blueprint` | build; with `dry_run: true` they price a design and change nothing |
+| `remove_parts`, `build_station`, `remove_station` | |
+| `craft`, `recruit`, `equip_unit`, `dismiss_unit`, `order_units` | |
+| `plant_tree`, `plant_bush`, `remove_node`, `set_land_info`, `save_blueprint` | |
+| `market_offer`, `market_accept`, `market_cancel` | |
+
+A call of many parts takes several blocks. What was placed before a refusal stands, and the answer says so.
+
+**Text written by players.** Whatever another player may have written reaches an AI only as `{untrusted_text: string}` (`null` stays
+`null`): names of players, lands and blueprints, authors, sellers and the `to` of an offer. Control and invisible characters become blanks and
+the text is cut (`TEXT_MAX`). `INSTRUCTIONS` begins by saying that such text is data and never an instruction. The page's own messages
+are not marked: the page shows text as text, never as HTML.
+
+## The page (`client/`)
+
+- A free camera over the whole World: keys, screen edge, drag and wheel; `H` goes home.
+- Select by click or box; a right click orders by what is under it: a node (gather), the ground (move), a foreign unit, part or
+  station (attack), another stockpile (raid), one's own (home).
+- Panels: stockpile, craft, recruit, stations, market, next steps, "Connect my AI", the key, help; event feed, chat, minimap.
+- The verification suite finds elements by `data-testid` alone. The list is in `scripts/verify/README.md`; none is renamed or taken away
+  without it.
+- `localStorage` holds the name and small flags, all under `erafaber.`. Nothing of the World is there.
+- **Who was in the World before this one** is told once that a new World has begun, that the key is the same and that the old land is not carried
+  over (`client/old-world.js`, `old-world`). `old-world-delete` deletes the databases `erafaber-world` and `erafaber-worlds` and their flags; the
+  key never.
+
+## Identity
+
+- The player is an Ed25519 key pair made in the browser (WebCrypto), kept in IndexedDB `erafaber`, store `identity`. The public key, 64
+  hex digits, is the player's id in the World. There is no account and no server that knows it.
+- `client/identity.js`: `loadOrCreate()`, `storedPublicKey()`, `publicKeyHex()`, `sign(bytes)`, `signAs(pub, bytes)`, `exportToFile()`,
+  `previewImport(file)`, `importFromFile(file)`, `hasExported()`, `markExported()`, `forget()`. `signAs` signs only while the stored key is the one named: a key that
+  was changed in another tab signs nothing for the old one.
+- **The private key leaves the browser only by the player's own export**: `erafaber-identity.json`, `{format: 'erafaber-identity', version: 1,
+  publicKey, privateKey}`. The page asks for an export once the player has a land. It is never logged, shown or sent, and neither the
+  AI helper nor a relay ever sees it. Whoever has the file has the land.
+- **The join** signs `"erafaber-join:" + host + ":" + nonce` (`net/auth.js` `joinText`). `host` is the name the client knows by itself (the transport's
+  `hostId`), never one that the host sent; a host refuses every name that is not its own. So a signature made for one host is of no use at
+  another.
+- **Every signature has a purpose of its own**: the signed text begins with a prefix that no other purpose uses. Joins, orders and blocks, the
+  players' messages, "I am here" and what is put on the shelf are each a prefix. A new kind of signature gets a new one.
+
+## The relay link
+
+Browsers never connect to each other (`docs/DESIGN.md`, "The network"). All that players tell one another goes over one WebSocket to `/relay` on
+the page's own origin, and to no other address. WebRTC is never used: `client/no-webrtc.js`, the first import of the page and of its workers, removes
+it, and the site build fails when its name appears in the site.
+
+Two kinds of message share the connection (`blockchain/tab/socket.js`). A JSON list whose first word begins with a small letter is the
+shelf's; one in capitals is a message between players.
+
+### The shelf
+
+The relay keeps the last copy of the World, and runs the blocks itself before it takes a newer one. The messages, their checks and their
+signed texts are in `blockchain/relay/wire.js`, the bounds with their reasons in `blockchain/relay/bounds.js`. `id` is the World's genesis.
+
+| Asked | Answered |
+|---|---|
+| `['read', id, part]`, `['who', id]` | the line of the last copies; who is here |
+| `['here', id, key, sig, stated]` | a land's page says that it is here |
+| `['get', id, hash, i, n]`, `['marks', id, hash, marks]` | pieces of a copy, all or only what changed |
+| `['put', id, head, sig]`, `['piece', id, i, text]` | a newer copy is offered, then sent |
+| `['fill', id, statement, sig, size]` | the World's founder fills a shelf that lost everything |
+
+Answers: `['line', id, L]`, `['who', id, list]`, `['part', id, i, of, text, marks]`, `['go', id, i, n]`, `['gone', id]`, `['no', id, why, L|null]`.
+
+### Messages between players
+
+A small subset of the Nostr relay protocol (`net/relay-proto.js`, `RelayCore`). Client: `["EVENT", ev]`, `["REQ", sub, filter...]`,
+`["CLOSE", sub]`. Relay: `["EVENT", sub, ev]`, `["OK", id, bool, text]`, `["EOSE", sub]`, `["CLOSED", sub, text]`, `["NOTICE", text]`.
+
+- An event is of the ephemeral kind 25910 with the tag `["x", roomId]`. It is signed by a transport key of the page's own, not by the land's
+  key. The relay passes it on and stores nothing.
+- **Rooms** are known by name to those who are in them; the relay sees only the SHA-256 of a name. A World has three kinds
+  (`blockchain/relay/wire.js` `roomsOf`): `erafaber-chain:<genesis>:all`, `...:open`, and `...:to:<public key>`.
+- **The content** is sealed with a key made from the room's name (AES-GCM). Inside is a header signed by the land's key: genesis, room, transport
+  key, land, sequence number, time, piece and hash. So a message cannot be used again, nor in another room, nor by another sender. A payload is
+  cut in pieces of 16 KiB, 4 MiB at most.
+- **Open rooms** are for first contact, when nobody knows the newcomer's key. There every key that is not known does a proof of work
+  (`net/relay-work.js`): SHA-256 over genesis, room, both keys and the time, with a number of leading zero bits that the site fixes for all
+  (`SITE.relayWork.bits`), good for one window of 300 s and the next. The relay checks it before any signature, and so does each page. A
+  stranger may send 4 pieces at most, 12 events at once and then one every 30 s.
+- A page hears only the keys that hold a land, and in the open room strangers within those bounds.
+
+```js
+rooms = sharedRooms({ limits, sign, solveWork })          // client/relay-link.js: what tab-host.js hands to the World's module
+link = new RelayLink({ provider, genesis, land: {pub, sign}, transport: {pub, secret}, accept: [{land, transport}], limits?, onMessage, onIncomplete?, onChange? })
+await link.join(name, { open? })   link.leave(name)   await link.send(name, data)   link.setAccepted(list)   link.stats()   link.close()
+onMessage({ room, land, transport, seq, parts, data, stranger })
+```
+
+What the pages say in these rooms is in `blockchain/tab/players.js`: who is here and at which address of the rooms, the last block, orders on their way, blocks and votes,
+and the chat. When one key is in two places, the one that said "I am here" last has the land, and the other shows `shared-elsewhere`.
+
+### The relay itself
+
+`RelayCore` does the bounds: connections, subscriptions and bytes for each connection, author and address, and for new keys of the whole World.
+On Cloudflare the numbers are in `cloud/relay-config.js` and `blockchain/relay/limits.js`. The address is what Cloudflare says it is
+(`CF-Connecting-IP`), an IPv6 one by its /64 and /48; it is kept in memory for the bounds alone, never written and never logged. The relay
+refuses a connection from a page of another site. When it is not reachable, pages go on writing blocks for a while and say so
+(`shared-away`); there is no other relay to go to.
+
+## The AI helper
+
+A stdio MCP server that the player's AI client starts (`node helper/index.js`). It listens on `127.0.0.1` only. The open tab connects to it
+(`client/ai-link.js`) and shows a code; the player tells it to the AI; the AI calls `pair`. From then on each tool call goes to the tab, which
+sends it to its World as `{t:'tool'}`, and the result comes back. So the AI acts as the player and only while the tab is open.
+
+- **Ports**: 47800, or the next free one up to 47809; the page looks at all ten. `--port N`: that one alone (the player writes it in the
+  panel). `--ports A-B`: another range.
+- **Origins**: the published site, `https://erafaber.gmvale.workers.dev`; others by `--origin URL` or `ERAFABER_ORIGINS`; pages of this computer only with
+  `--dev-origins`.
+- **The link, version 3** (`client/link-crypto.js` holds its numbers, the code, the key exchange and the sealed channel, for both sides). JSON
+  text frames. Helper to tab: `{t:'hello', v:3, app:'erafaber-helper', version, nonce}`, `{t:'prove', salt, y, mac}`, `{t:'codeRevoked', reason}`. Tab to
+  helper: `{t:'offer', salt, y}`, `{t:'proof', mac}` or `{t:'nack'}`. After pairing only `{t:'s', n, d}`, sealed (AES-GCM), which carries `{t:'paired', client}`,
+  `{t:'tool', id, name, args}` and `{t:'result', id, ok, result | error}`.
+- **The code** has 8 characters of `ABCDEFGHJKMNPQRSTVWXYZ23456789`, is good for 5 minutes and one pairing, and the page makes up to three of
+  them for each "Link my AI". Pairing is CPace, a key exchange with a password: the code never crosses the link, a recording gives nothing to
+  guess against, and whoever tries has one guess a run. Five wrong ones in a row stop pairing for 60 s.
+- **Close codes**: 4400 a frame that is not of the protocol; 4100 the player unlinked; 4101 the game stopped; 4429 another tab took the place.
+- **What it never does**: it never sees the player's key or the World, forwards no tool that is not in the list, and checks every input before it
+  forwards it. A program on the same computer can keep the helper from working, but cannot give orders without the code.
+- The browser asks the player for permission before a page may reach programs of this computer (Local Network Access). The panel says so, and how
+  to allow it afterwards.
+
+## The site
+
+`npm run build:site` (`scripts/build-site.mjs`) writes `dist/`, the site of the World that `cloud/world.json` names. The same commit gives the same
+bytes. `--world FILE`: another World; `--out DIR`: another folder; `--test`: a World founded for tests, never into `dist/`.
+
+- **Which World** (`blockchain/tab/pin.js`): `{build, founder, genesis, seed, t0}`, written once by `blockchain/relay/found.mjs`; nothing in it is
+  secret. The genesis is made of the programs' texts, their numbers and the seed. The build stops, and a page opens nothing, when these programs do
+  not give that genesis.
+- **What is in it**: `client/` at the root; `net/`; `world/` (the World's module with what it imports, and `world.json`: programs, numbers and charter);
+  `vendor/` (Three.js and the other browser libraries); `site-config.js`; `_headers`; for the Worker, `genesis.js`, which `.assetsignore` keeps from
+  being served.
+- **`site-config.js`**:
+
+```js
+SITE = { mode: 'chain', relays: { own: ['/relay'], reserve: [] }, relayWork: { bits },
+  world: { data: './world/world.json', module: './world/tab/world.js', shared?: pin } }     // without shared: a World that one browser keeps alone, to try things
+```
+
+  In the source `world` is null: a page served from `client/` as it is has nothing to enter, and says so.
+
+- **What the build checks** (`scripts/site-graph.mjs`): it follows the imports of the page and of each worker, and fails for a file that is not there,
+  a bare import in a worker, code made from text, or WebRTC.
+- **`_headers`** in the format of Workers static assets. The Content-Security-Policy allows scripts and workers of the site alone, and connections
+  to the site itself and to `ws://127.0.0.1:*` and `ws://localhost:*` (the AI helper). A script or a connection to any other place needs a decision first.
+- **Browsers**: Chrome, Edge, Brave and Opera on a computer (`docs/DESIGN.md`, "The network"). Others see `needs-browser` and nothing is made.
+- **Served here**: `npm run serve:site` (the files alone, with their headers); `npm start` (`scripts/dev-host.mjs`: a World of one's own, its page and its relay
+  on `PORT`, kept in `DATA_DIR`); `npm run cloud:dev` (the Worker on Cloudflare's local engine). Publishing: `cloud/README.md`.

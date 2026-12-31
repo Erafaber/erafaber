@@ -1,5 +1,7 @@
 # The World for N players on a planet: the joint report of the study
 
+> The scripts of this study are not here any more: they ran the first game program, `game/game.era`, and the game that ran before the chain, and both are gone. They ran at commit `f7a4d10`, where they can be read and run (`git show f7a4d10:blockchain/study/scale/engine/conform.mjs`). Its results are kept as they were measured, and so is what it says of files that are gone.
+
 **For the maintainer, in plain words** (2026-12-17). Three fronts were studied, each checked by an independent agent: `regions/` (who computes what), `engine/` (what runs a program), `view/` (how the screen is fed). Where a checker's measurement contradicted an author, the checker's stands here.
 
 1. **What makes the World hold N players is cutting it into regions of one land each, not a faster engine.** Today every node runs every land: that stops at 28 lands of 10 settlers, and at 17 inside the chain's safety margin (derived from the measured run of 24 lands). The best complete engine measured makes a block 1.5 times faster; a thousand lands would need 40 times (measured and derived).

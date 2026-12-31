@@ -1,5 +1,5 @@
 // THE WORLD IN THE TAB (blockchain/CONTRACT.md, "Row 12c4"): a World of the chain that one browser alone keeps, whole: made or opened again, its blocks written by the driver, its player's seat, the claim of a land, the
-// messages of the page and the answers to it. Plain ES module: no DOM, no worker, nothing of the game (sim/, client/, server/, helper/). The clock, the timers, chance, the storage, the key and the way to speak are handed in, so
+// messages of the page and the answers to it. Plain ES module: no DOM, no worker, nothing of the page (client/, helper/). The clock, the timers, chance, the storage, the key and the way to speak are handed in, so
 // Node's tests run all of it in simulated time.
 //
 //   const world = await openWorld({ me, data, storage, clock, timers, random, seed, post, tell })

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The Erafaber helper: a stdio MCP server that an AI client (Claude Code, Codex, any MCP client)
-// launches, linking the AI to the player's open game tab (docs/plan/stage2.md "The AI helper").
+// launches, linking the AI to the player's open game tab (SPEC.md "The AI helper").
 //
 //   node helper/index.js [--port N] [--ports A-B] [--origin URL]... [--dev-origins]
 //

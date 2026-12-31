@@ -16,7 +16,7 @@
 //   - no key of a land is written but by its own copy for its own participant; what a program, the same text, the rule itself try;
 //   - the fuel of a turn of 10 settlers; turns on little fuel do fewer ticks through the same states;
 //   - a vote changes every land's text in one block, at work;
-//   - row 9's programs and fixtures, every vector file and every recorded head of the commit before the delivery are unchanged.
+//   - every vector file and every recorded head of the commit before the delivery is unchanged.
 // Everything but the times is equal in Node and in Chromium. Firefox is no node of the World (chain-money.mjs).
 import fs from 'node:fs';
 import http from 'node:http';
@@ -38,9 +38,9 @@ const BOX = path.join(ROOT, 'blockchain');
 const LIB = path.join(HERE, '..', 'lib');
 const SERVED = ['chain-lands-probe.mjs', 'chain-lands-needs-probe.mjs', 'chain-lands-worker.mjs'];
 const WORKER_MS = 75000;      // a worker's share of the parts, at most
-const BEFORE = '041c52e';     // the commit before the delivery: what it recorded, and row 9's programs, stay byte for byte
-const KEPT = /^blockchain\/(test\/(vectors\/.+|game\/.+|[a-z0-9-]+-head\.json)|game\/(game|move)\.era)$/;
-const MIN_KEPT = 35;          // 15 vector files with their programs, 9 recorded heads, 9 fixtures, 2 programs of row 9
+const BEFORE = '041c52e';     // the commit before the delivery: what it recorded stays byte for byte
+const KEPT = /^blockchain\/test\/(vectors\/.+|[a-z0-9-]+-head\.json)$/;
+const MIN_KEPT = 24;          // 15 vector files with their programs, 9 recorded heads
 const SHARES = [['recorded'], ['day'], ['attack', 'writers', 'fuel', 'vote'], ['war', 'track'], ['quiet']]; // the parts each worker runs
 const MIN_READ = 750;         // a land after a block, of a recorded scenario: 31 blocks or more of 24 lands and chain.wild
 
@@ -121,7 +121,7 @@ async function inChromium(inputs) {
 /** The files of BEFORE that KEPT names and are not byte for byte the same now: {kept, changed}. */
 function recordedBefore() {
   const git = (...a) => execFileSync('git', a, { cwd: ROOT, maxBuffer: 1 << 28 });
-  const list = git('ls-tree', '-r', '--name-only', BEFORE, '--', 'blockchain/test', 'blockchain/game').toString().split('\n').filter((f) => KEPT.test(f));
+  const list = git('ls-tree', '-r', '--name-only', BEFORE, '--', 'blockchain/test').toString().split('\n').filter((f) => KEPT.test(f));
   const changed = list.filter((f) => { const p = path.join(ROOT, f); return !fs.existsSync(p) || !fs.readFileSync(p).equals(git('show', `${BEFORE}:${f}`)); });
   return { kept: list.length, changed };
 }
@@ -133,7 +133,7 @@ export async function run(ctx) {
   const head = (name) => JSON.parse(fs.readFileSync(path.join(BOX, 'test', name), 'utf8')), records = { work: head('lands-head.json'), war: head('lands-war-head.json') };
   try {
     const { kept, changed } = recordedBefore();
-    r.atLeast(`row 9's programs and fixtures, vector files and recorded heads of ${BEFORE}, the commit before the delivery`, kept, MIN_KEPT);
+    r.atLeast(`vector files and recorded heads of ${BEFORE}, the commit before the delivery`, kept, MIN_KEPT);
     r.equal('those that are no longer byte for byte the same', changed, []);
   } catch (e) { r.ok(`git gives what ${BEFORE} recorded`, false, String(e?.message || e).split('\n')[0]); }
 

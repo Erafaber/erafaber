@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createAuth, toHex, fromHex, isPublicKeyHex, JOIN_PREFIX, joinText } from '../sim/auth.js';
+import { createAuth, toHex, fromHex, isPublicKeyHex, JOIN_PREFIX, joinText } from '../net/auth.js';
 
 const HOST = 'play.example:443';
 
@@ -88,7 +88,7 @@ test('verifyJoin rejects malformed input without throwing', async () => {
 });
 
 // Replay of an old nonce is NOT detected here: verifyJoin only checks the signature for the
-// nonce it is given. The caller (GameHost) must hand out a fresh nonce per connection and
+// nonce it is given. The caller (client/tab-host.js) must hand out a fresh nonce per connection and
 // forget it after one join attempt. This test documents that contract.
 test('verifyJoin is stateless: a captured join verifies again, so the caller must retire nonces', async () => {
   const auth = createAuth();

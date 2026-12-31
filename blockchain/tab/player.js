@@ -1,5 +1,5 @@
 // One player at a node of the World (blockchain/CONTRACT.md, "Row 12c4"): its Node, the driver that makes it live (src/keeper.js) and the seat that says what its key signs (game/seat.js), joined. The one whose tab it is
-// (world.js) and, in the tests alone, those beside him (neighbours.js) are the same. Plain ES module: no DOM, no clock of its own, nothing of the game (sim/).
+// (world.js) and, in the tests alone, those beside him (neighbours.js) are the same. Plain ES module: no DOM, no clock of its own, nothing of the page (client/).
 //
 //   const p = new Player({ node, me: {pub, sign}, link, shelf, clock, timers, random, storage, texts, memory, on })
 //     texts: the World's nine programs by name (game/lands.js Lands); memory: what page.memory gave before

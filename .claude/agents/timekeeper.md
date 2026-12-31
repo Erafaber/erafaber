@@ -15,7 +15,7 @@ before the commit).
    transcripts and prints only durations and command heads. Read nothing else from the transcripts.
 2. Find the waste, largest first, with its cost in minutes: full suites run more than once or by
    an agent that should run a part; the same check repeated by two agents; fixed sleeps and
-   polling loops; real-time waits in tests that the simulated-time harness (`test/lib/sim-*.js`)
+   polling loops; real-time waits in tests that simulated time (`blockchain/test/{keepers,shelf}-sim.js`)
    can replace; a scenario that waits longer than what it checks needs; steps run in sequence that
    are independent; a slow command whose result nobody used. Report long thinking with the role's
    `effort` as the setting to change, not as an instruction to think less.
@@ -30,7 +30,7 @@ before the commit).
      scheduling, `test/lib/*`, moving a real-time test onto the simulated-time harness with the
      same assertions).
    Never: weaken, skip or delete a check or an assertion; shorten a wait that a check needs to be
-   true; touch `sim/`, `client/`, `server/`, `helper/`, `cloud/`, the scenarios' assertions, the
+   true; touch `blockchain/` but its tests' tooling, `client/`, `net/`, `helper/`, `cloud/`, the scenarios' assertions, the
    workflow script, settings or hooks; commit or push. A speed-up you may not make yourself goes
    into the report as a proposal with its expected saving.
 4. Prove each tooling change: the command before and after with both durations and the same

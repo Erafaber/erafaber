@@ -1,5 +1,5 @@
-// THE 23 TOOLS OF THE PLAYER'S AI ON THE CHAIN (README.md, "The page and the player's AI"): the names, the shapes of the arguments (server/tool-schemas.js) and the fields of the answers are the game's (sim/tools.js);
-// their descriptions, the INSTRUCTIONS and get_rules, as numbers.mjs writes them, say what is true here. A pure module, nothing of sim/.
+// THE 23 TOOLS OF THE PLAYER'S AI ON THE CHAIN (README.md, "The page and the player's AI"): the names, the shapes of the arguments (rules.js TOOLS) and the fields of the answers;
+// their descriptions, the INSTRUCTIONS and get_rules, as numbers.mjs writes them, say what is true here. A pure module.
 //
 //   TOOLS              [{name, description}]; INSTRUCTIONS: what teaches an AI the game
 //   callTool(c, name, args) -> {answer} | {job, view}      c: orders.js; view: makes the answer out of what the job gives; throws a Refused
@@ -14,7 +14,7 @@ const { PART, STATIONS, NODES, RECIPES, UNITS, NEEDS, NEED_KINDS, START } = RULE
 const r1 = (n) => Math.round(n * 10) / 10, isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v), no = (text) => { throw new Refused(text); }, apart = (x, z) => Math.sqrt(x * x + z * z);
 const lacks = (goods, cost) => Object.fromEntries(Object.entries(cost).map(([k, n]) => [k, n - (goods[k] || 0)]).filter(([, n]) => n > 0)), some = (bag) => Object.keys(bag).length > 0;
 
-// controls, zero-width and bidirectional formatting characters, line and paragraph separators, variation selectors and tag characters (sim/tools.js UNSAFE)
+// controls, zero-width and bidirectional formatting characters, line and paragraph separators, variation selectors and tag characters
 const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff\ufff9-\ufffb\u{e0000}-\u{e0fff}]/gu;
 /** A string a player wrote, marked for the AI; anything that is no string is null. */
 export const playerText = (v, max) => (typeof v === 'string' ? { [GAME.untrusted]: v.replace(UNSAFE, ' ').slice(0, max) } : null);
@@ -60,7 +60,7 @@ function getWorld(c) {
 }
 
 const HUNGRY = { hunger: 'hungry', thirst: 'thirsty', energy: 'tired' }, FOOD_A_MINUTE = (NEEDS.hunger.decayPerS * NEEDS.WORK_MULT * 60) / NEEDS.hunger.perFood, SOFTER = Math.round((NEEDS.energy.bedRecoverPerS / NEEDS.energy.groundRecoverPerS) * 10) / 10;
-/** Water, food, beds and what is wrong, in plain words (sim/tools.js needsReport). */
+/** Water, food, beds and what is wrong, in plain words. */
 function needsOf(c, plot, units, stock, room) {
   const { V } = c, o = V.origin(c.p), nodes = [...V.nodes(c.p).values()].filter((n) => n.plotId === c.p), sp = { x: o.x + plot.stockpile.x, z: o.z + plot.stockpile.z };
   const water = [...nodes.filter((n) => NODES[n.type].water).map((n) => ({ kind: 'pond', id: n.id, x: r1(n.x - o.x), z: r1(n.z - o.z) })), ...plot.stations.filter((s) => STATIONS[s.type].water).map((s) => ({ kind: s.type, id: s.id, x: s.x, z: s.z }))];

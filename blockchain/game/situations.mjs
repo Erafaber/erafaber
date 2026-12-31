@@ -1,16 +1,15 @@
 // The situations the chain was compared with the old game on (blockchain/game/README.md, "The reference"), built with its
-// calls, which test/tape.js answers from the recordings, and what the Era programs are given to start from. A tool and the
+// calls, which test/tape.js answers from the recordings, and what the lands' programs are given to start from. Tools and
 // tests import this file; nothing in blockchain/src does.
 //
-//   situation(name)          {world, owners, ticks, snap, orders(world, tick) -> [{tick, plot, units, order}], work?}
-//   setupOf(world, owners, n, share, {work, build})  the input of the Era setup entry: the world as integers of the scale
-//   record(name)             runs the game: {name, ticks, setup digest, orders given, snapshots, kills, destroyed}
-//   SITUATIONS               the first part's six (movement and combat), recorded into fixtures
-//   WORK_SITUATIONS          the second part's six (work and needs), recorded when the tests run (record.mjs)
-import { World, refusal } from '../test/tape.js';
+//   situation(name)          {world, owners, ticks, orders(world, tick) -> [{tick, plot, units, order}], work?}
+//   setupOf(world, owners, n, share, {work, build})  a World as integers of the scale: what load.js setupSteps cuts into the grounds of its plots
+//   SITUATIONS               six of movement and combat
+//   WORK_SITUATIONS          six of work and needs
+//   GROUND_SITUATIONS        gathering abroad and on the ground of nobody (groundSituation)
+//   crowd(n)                 a World of n settlers a land
+import { World } from '../test/tape.js';
 import { CONFIG, CRATER_PLOT, NODES, ORIGINS } from './rules.js';
-import { createHash } from 'node:crypto';
-import { GAME_FUEL } from './chain-game.js';
 import { toD, countDown } from './numbers.mjs';
 import { regionOf } from './load.js';
 import fs from 'node:fs';
@@ -27,24 +26,20 @@ export const ownerName = (plot) => 'land' + plot;
 
 // ---------------------------------------------------------------- the world as the Era setup takes it
 
-/** The rule's share of fuel a run on the game's test chain (chain-game.js GAME_FUEL), the default of setupOf. */
-export const GAME_SHARE = GAME_FUEL.ruleShare;
 const fx = (v) => Math.round(v * D);
 const plotOrigin = (p) => ORIGINS[p];
 const NEED = ['hunger', 'thirst', 'energy'];
 /**
- * The input of the setup entry (game.era): the numbers, the land owners (plot -> participant, "" for none), the
+ * A World as the programs are given it: the numbers, the land owners (plot -> participant, "" for none), the
  * stockpiles, the blocking nodes [x, z, r], the parts [id, x, z, sx, sz, y, sy, rot in thousandths of a degree, hp,
  * max hp, gate] and stations [id, type, x, z, rot, hp] of each plot (world coordinates), the units [id, number,
- * kind, plot, x, z, hp, weapon tier], the tick, the ticks a run (a block) makes and the rule's share of fuel a run
- * (from it the cells of path search a run may expand, game.era setup). With `work` (the second part's situations)
+ * kind, plot, x, z, hp, weapon tier] and the tick. `n` and `share` are only passed on: nothing reads them. With `work`
  * also every node [id, number, type, x, z, amount, max, plot (-1 none), the tick it grows again (0 none)], each
- * plot's stock, and each unit's health and needs as the game's doubles ([m, k], numbers.mjs toD) and what it
- * carries; without it (the first part's six, whose digests stand) no stock and no node is given, health is the
- * thousandths above and needs are full. With `build` (the lands' own, row 11a) each part has besides its shape, material, colour and what it rests on (0 the
+ * plot's stock, and each unit's health and needs as decimals ([m, k], numbers.mjs toD) and what it carries; without it no
+ * stock and no node is given, and needs are full. With `build` each part has besides its shape, material, colour and what it rests on (0 the
  * ground, else 1 + the place of a part of its plot by which a way leads down), a planted node 1 (a sapling or a stump) or 2 (grown), and `signs` the texts, {id: text}.
  */
-export function setupOf(world, owners, n = 1, share = GAME_SHARE, { work = false, build = false } = {}) {
+export function setupOf(world, owners, n = 1, share = 10000000, { work = false, build = false } = {}) {
   const plots = [];
   for (const plot of world.plots) {
     if (!plot.parts.length && !plot.stations.length) continue;
@@ -74,7 +69,7 @@ export function setupOf(world, owners, n = 1, share = GAME_SHARE, { work = false
     units,
   };
   if (work) {
-    for (const nd of world.nodes.values()) if (nd.planted && !build) throw new Error('setupOf: planted nodes are building, a later part');
+    for (const nd of world.nodes.values()) if (nd.planted && !build) throw new Error('setupOf: planted nodes are building (build: true)');
     out.rs = [...world.nodes.values()].map((nd) => {
       const left = world.regrow.get(nd.id);
       return [nd.id, Number(nd.id.slice(1)), nd.type, fx(nd.x), fx(nd.z), nd.amount, nd.max, nd.plotId === null ? -1 : nd.plotId, left === undefined ? 0 : world.tickCount + countDown(left), ...(build && nd.planted ? [nd.amount > 0 ? 2 : 1] : [])];
@@ -90,25 +85,6 @@ function restingOn(world, plot) {
   if (on.includes(-1)) throw new Error('setupOf: a part hangs in the air');
   return on;
 }
-// the share is the chain's, not the world's: left out, so the recorded digests stand
-export const setupDigest = ({ share, ...setup }) => createHash('sha256').update(JSON.stringify({ ...setup, num: null })).digest('hex');
-
-/**
- * The worst case of path work (MEASURE.md, game.test.js): on the gate situation's setup, the settlers of `lands`
- * ordered into plot 8's walled enclosure, whose gate lets only land 8's units in, again every `every` ticks:
- * [{tick, plot, units, order}] for measure-core.js's replay plan.
- */
-export function unreachableOrders(setup, lands, ticks = 200, every = 30) {
-  const o = plotOrigin(8);
-  const order = { type: 'move', x: fx(o.x + 12), z: fx(o.z + 9) };
-  const out = [];
-  for (let t = 0; t < ticks; t += every) for (const p of lands) {
-    const units = setup.units.filter((u) => u[3] === p && u[2] === 'settler').map((u) => u[0]);
-    if (units.length) out.push({ tick: t, plot: p, units, order });
-  }
-  return out;
-}
-
 /** The plot whose land, or chain.wild when nobody holds it, keeps a node: that of its ground, or in the wild the nearest. */
 export const keeperOf = (node) => regionOf(NUM, fx(node.x), fx(node.z));
 /** An order of the game as the Era order entry takes it: world coordinates in the scale. With the game's `world` an order to gather names the plot that keeps the node, as an AI must when it is not its own. */
@@ -123,7 +99,7 @@ export function eraOrder(o, world = null) {
 
 // ---------------------------------------------------------------- building the situations
 
-/** A world of 24 lands, each claimed by a player; `full`: needs at 100 (the first part's six: needs were out of it). */
+/** A world of 24 lands, each claimed by a player; `full`: needs at 100. */
 function world24(seed, { full = true, online = false } = {}) {
   const world = new World({ seed });
   const players = new Map();
@@ -140,7 +116,7 @@ function world24(seed, { full = true, online = false } = {}) {
 }
 const local = (plot, x, z) => { const o = plotOrigin(plot); return { x: o.x + x, z: o.z + z }; };
 const unitsOf = (world, plot) => [...world.units.values()].filter((u) => u.plotId === plot).map((u) => u.id);
-/** Gives a land what a step of the situation needs (the economy is not part of this delivery). */
+/** Gives a land what a step of the situation needs. */
 const give = (world, players, plot, stock) => Object.assign(players.get(plot).stock, stock);
 /** Removes the nodes of a land under a rectangle (local), so parts can stand there (`keepWater`: ponds stay). */
 function clear(world, players, plot, x0, z0, x1, z1, keepWater = false) {
@@ -164,7 +140,7 @@ function nearestOf(world, plot, type, skip = 0) {
 }
 const gatherAt = (tick, plot, id, node) => ({ tick, plot, units: [id], order: { type: 'gather', nodeId: node.id } });
 
-/** Each situation: its world after setup, the ticks it runs, the ticks between snapshots, and its orders. */
+/** Each situation: its world after setup, the ticks it runs, and its orders. */
 const BUILD = {
   // 24 lands with their starting settlers walking across their land around trees and rocks, twice
   start() {
@@ -182,7 +158,7 @@ const BUILD = {
       }
       return out;
     };
-    return { world, owners, ticks: 300, snap: 25, orders };
+    return { world, owners, ticks: 300, orders };
   },
   // a guard line of archers and a dog attacked by a raid of three from the land north of it
   'guard-raid'() {
@@ -203,7 +179,7 @@ const BUILD = {
       if (t === 120) return [{ tick: t, plot: D0, units: [dog], order: { type: 'idle' } }];
       return [];
     };
-    return { world, owners, ticks: 400, snap: 20, orders };
+    return { world, owners, ticks: 400, orders };
   },
   // archers of the land east break a wall of the land west, whose ballista shoots them in its land and in the wild
   ballista() {
@@ -227,7 +203,7 @@ const BUILD = {
       if (t === 200) return [{ tick: t, plot: A, units: [ballista], order: { type: 'attack', target: { kind: 'unit', id: archers[2], plotId: B } } }];
       return [];
     };
-    return { world, owners, ticks: 320, snap: 20, orders };
+    return { world, owners, ticks: 320, orders };
   },
   // an enclosure with a gate: the land's own settler walks the long way round and in, a neighbour's cannot
   gate() {
@@ -250,7 +226,7 @@ const BUILD = {
       if (t === 260) return [{ tick: t, plot: A, units: [a[0]], order: { type: 'move', x: beyond.x, z: beyond.z } }];
       return [];
     };
-    return { world, owners, ticks: 500, snap: 25, orders };
+    return { world, owners, ticks: 500, orders };
   },
   // settlers walking across their land are hunted by armed settlers of the land west of them, and die walking
   dying() {
@@ -266,7 +242,7 @@ const BUILD = {
       ];
       return [];
     };
-    return { world, owners, ticks: 300, snap: 20, orders };
+    return { world, owners, ticks: 300, orders };
   },
   // every land busy at once: walks, guards, raids of a neighbour, attacks on a neighbour's units
   busy() {
@@ -294,12 +270,12 @@ const BUILD = {
       }
       return out;
     };
-    return { world, owners, ticks: 300, snap: 25, orders };
+    return { world, owners, ticks: 300, orders };
   },
 };
 export const SITUATIONS = Object.keys(BUILD);
 
-// ---------------------------------------------------------------- the second part: work and needs
+// ---------------------------------------------------------------- work and needs
 const TYPES = ['tree', 'rock', 'bush'];
 /** Every land's settlers to the nearest tree, rock and bush (one each) of their land. */
 function gatherAll(w, t, kinds = TYPES, shift = 0) {
@@ -319,7 +295,7 @@ const WORK = {
   gather() {
     const { world, owners } = world24(21, { full: false, online: true });
     const orders = (w, t) => (t === 0 || t === 450 ? gatherAll(w, t, TYPES, t ? 1 : 0) : []);
-    return { world, owners, ticks: 900, snap: 50, orders, work: true };
+    return { world, owners, ticks: 900, orders, work: true };
   },
   // a land with a workbench, a kiln and a furnace crafting a chain of recipes, its tools speeding its gathering,
   // a bow crafted and equipped; crafts refused for a missing station, missing goods and a full stockpile
@@ -353,7 +329,7 @@ const WORK = {
       if (t === 300) out.push(...gatherAll(w, t, ['rock', 'tree', 'reeds']).filter((o) => o.plot === A));
       return out;
     };
-    return { world, owners, ticks: 600, snap: 25, orders, work: true };
+    return { world, owners, ticks: 600, orders, work: true };
   },
   // a land left without food: its settlers weaken (slower, slower work) and die of hunger; a land whose settlers eat
   // and drink at its pond; one that sleeps on the ground and one in a bed; one that collapses away from home
@@ -379,7 +355,7 @@ const WORK = {
       if (t === 200) { const q = local(E, 3, 3); return [{ tick: t, plot: E, units: [unitsOf(w, E)[1]], order: { type: 'move', x: q.x, z: q.z } }]; }
       return [];
     };
-    return { world, owners, ticks: 1100, snap: 25, orders, work: true };
+    return { world, owners, ticks: 1100, orders, work: true };
   },
   // gathering interrupted by a raid: a land gathers; its east neighbour's settlers raid its stockpile and carry the
   // goods home, and one of them, armed, hunts a gatherer, whose load is dropped where it dies
@@ -396,7 +372,7 @@ const WORK = {
       if (t === 400) return [{ tick: t, plot: B, units: [h1], order: { type: 'raid', plotId: A } }];
       return [];
     };
-    return { world, owners, ticks: 700, snap: 25, orders, work: true };
+    return { world, owners, ticks: 700, orders, work: true };
   },
   // a land's crates and well destroyed by its neighbour while it gathers, drinks and crafts: its storage falls with
   // its crates (deliveries and a craft that adds goods then stop at the smaller storage) and its thirsty settlers
@@ -429,7 +405,7 @@ const WORK = {
       if (t === 400) return [{ tick: t, plot: A, craft: { recipe: 'plank', times: 5 } }, { tick: t, plot: A, craft: { recipe: 'stone_tools', times: 1 } }];
       return [];
     };
-    return { world, owners, ticks: 700, snap: 25, orders, work: true };
+    return { world, owners, ticks: 700, orders, work: true };
   },
   // 24 lands all working at once for a long run: gathering wood, stone, food and fiber, eating, drinking, sleeping,
   // crafting stone tools now and then; the idle ordered back to work every 200 ticks
@@ -441,7 +417,7 @@ const WORK = {
       if (t % 800 === 400) for (const plot of LANDS) out.push({ tick: t, plot, craft: { recipe: 'stone_tools', times: 1 } });
       return out;
     };
-    return { world, owners, ticks: 3000, snap: 250, orders, work: true };
+    return { world, owners, ticks: 3000, orders, work: true };
   },
 };
 export const WORK_SITUATIONS = Object.keys(WORK);
@@ -538,66 +514,4 @@ export function situation(name) {
   if (BUILD[name]) return BUILD[name]();
   if (WORK[name]) return WORK[name]();
   throw new Error('no situation ' + name);
-}
-
-// ---------------------------------------------------------------- recording
-
-const r4 = (v) => Math.round(v * D);
-/** A unit at a snapshot: [id, x, z, hp, state, order type, the unit that hit it last] (x, z, hp in the scale). */
-const unitSnap = (u) => [u.id, r4(u.x), r4(u.z), Math.round(u.hp * H), u.state, u.order.type, u._retId];
-/** The same in the second part, and: its health and needs as the game's doubles, what it carries, its care. */
-const workSnap = (u) => [u.id, r4(u.x), r4(u.z), u.hp, u.state, u.order.type, u._retId, NEED.filter((k) => k in u.needs).map((k) => u.needs[k]), { ...u.carry }, u._care ? u._care.kind : null];
-const clean = (bag) => Object.fromEntries(Object.entries(bag).filter(([, v]) => v > 0).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
-
-/** Runs the situation in the game: what the replays compare with. */
-export function record(name) {
-  const s = situation(name);
-  const { world } = s;
-  const work = !!s.work;
-  const setup = setupOf(world, s.owners, 1, GAME_SHARE, { work });
-  const given = [], snaps = [], kills = [], destroyed = [];
-  let tick = 0;
-  world.on('event', (e) => { if (e.kind === 'kill') kills.push(work ? [tick, e.unitId, e.byPlotId, e.cause] : [tick, e.unitId, e.byPlotId]); });
-  const partsOf = () => new Map(world.plots.map((p) => [p.id, new Set([...p.parts.map((x) => x.id), ...p.stations.map((x) => x.id)])]));
-  const ids = new Set(world.units.keys());
-  let before = partsOf();
-  for (tick = 0; tick <= s.ticks; tick++) {
-    if (tick > 0) {
-      world.tick(1);
-      const now = partsOf();
-      for (const [p, ids2] of before) for (const id of ids2) if (!now.get(p).has(id)) destroyed.push([tick, p, id]);
-      before = now;
-      if (!work) for (const u of world.units.values()) if (u._care) throw new Error(`record ${name}: unit ${u.id} looks after a need at tick ${tick} (needs are not part of this delivery)`);
-      for (const id of world.units.keys()) if (!ids.has(id)) throw new Error(`record ${name}: a unit came at tick ${tick} (a wanderer or a recruit: not in this part)`);
-      for (const p of world.plots) if (p.truce) throw new Error(`record ${name}: land ${p.id} entered truce at tick ${tick} (not in this part)`);
-    }
-    if (tick % s.snap === 0) {
-      const snap = { tick, units: [...world.units.values()].map(work ? workSnap : unitSnap) };
-      if (work) {
-        snap.stock = {};
-        for (const p of world.players.values()) snap.stock[p.plotId] = clean(p.stock);
-        snap.nodes = [...world.nodes.values()].filter((n) => n.amount !== n.max).map((n) => [n.id, n.amount]);
-        snap.loot = world.loot.map((l) => [r4(l.x), r4(l.z), clean(l.items)]);
-      }
-      snaps.push(snap);
-    }
-    if (tick === s.ticks) break;
-    for (const o of s.orders(world, tick)) {
-      const owner = world.plots[o.plot].ownerId;
-      if (o.craft) {
-        let ok = 1;
-        try { world.craft(owner, o.craft.recipe, o.craft.times); } catch (e) { refusal(e); ok = 0; }
-        given.push({ ...o, ok });
-      } else if (o.equip) {
-        let ok = 1;
-        try { world.equipUnit(owner, o.equip.unit, o.equip.weapon); } catch (e) { refusal(e); ok = 0; }
-        given.push({ ...o, ok });
-      } else {
-        let r;
-        try { r = world.orderUnits(owner, o.units, o.order); } catch (e) { r = { error: refusal(e) }; }
-        given.push({ ...o, order: eraOrder(o.order), ordered: r.error ? 0 : r.ordered });
-      }
-    }
-  }
-  return { name, ticks: s.ticks, setup: setupDigest(setup), orders: given, snaps, kills, destroyed };
 }

@@ -29,8 +29,7 @@ async function beside(names) {
 }
 /**
  * The lands that part from the comparison, measured, each for a cause README.md lists and game-lockstep.js checks of the unit that
- * differs: gather 24 and 21 (a path of equal cost), long 17 (the same), 23 and 14 (a reach within the position error). With row 9's
- * program 24, 21, 17 and 23 part at the same places.
+ * differs: gather 24 and 21 (a path of equal cost), long 17 (the same), 23 and 14 (a reach within the position error).
  */
 const PARTED = { start: [], gather: [21, 24], craft: [], hunger: [], long: [14, 17, 23] };
 const check = (name, r) => {

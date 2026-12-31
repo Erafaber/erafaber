@@ -1,4 +1,4 @@
-// The tab side of the helper (docs/plan/stage2.md "The AI helper"): a WebSocket server on
+// The tab side of the helper (SPEC.md "The AI helper"): a WebSocket server on
 // 127.0.0.1 that one open game tab links to, paired by a one-time code.
 //
 //   const link = new TabLink({ origins, ... });  await link.listen();  → port
@@ -19,8 +19,8 @@
 //     tab → helper: {t:'result', id, ok, result | error}
 // Anything else closes the connection (4400). An offer is used for one prove: the tab sends a new
 // one after a nack. The pairing code itself never crosses the link, and a recording of the link
-// gives nothing to test guesses against (client/link-crypto.js). The tab never sends its key, its
-// land's AI secret or anything else: only pairing steps and tool results.
+// gives nothing to test guesses against (client/link-crypto.js). The tab never sends its key or
+// anything else: only pairing steps and tool results.
 //
 // Holding the slots: at most MAX_TABS unpaired connections. One that has not offered within
 // OFFER_WAIT_MS, or has waited longer than UNPAIRED_MAX_MS, is closed; when the slots are full a
@@ -454,7 +454,7 @@ export class TabLink {
     const id = `h${++this._n}`;
     const msg = { t: 'tool', id, name, args: parsed.data };
     // the tab sends {t:'tool', id:'ai:<n>', name, args} to its host, which closes the whole game
-    // connection on a tool call over HOST_MAX_CHARS. Valid arguments always fit (sim/host.js);
+    // connection on a tool call over HOST_MAX_CHARS. Valid arguments always fit (net/limits.js maxToolMessageChars);
     // this only guards against a schema that grows past the limit.
     const size = JSON.stringify(msg).length;
     if (size + 16 > HOST_MAX_CHARS) {

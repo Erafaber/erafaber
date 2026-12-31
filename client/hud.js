@@ -14,7 +14,7 @@ const MAX_BLUEPRINTS_PER_OFFER = 3;
 export class Hud {
   constructor(actions) {
     this.a = actions;
-    this.me = { id: null, plotId: null, aiSecret: null, name: '' };
+    this.me = { id: null, plotId: null, name: '' };
     this.plots = new Map();
     this.land = null;
     this.offers = [];
@@ -37,7 +37,7 @@ export class Hud {
 
   // ---------- login ----------
   /**
-   * What it says is this.words, set before by playShared, playAlone or the old game's page: {enter: the button, explain, busy: [title, text] while another tab plays, keyless, opening, resume}.
+   * What it says is this.words, set before by playShared or playAlone: {enter: the button, explain, busy: [title, text] while another tab plays, keyless, opening, resume}.
    * opts.keyless: the key was forgotten here, so entering makes a new land unless a key file is imported first.
    */
   showLogin(defaultName, hasLand, onSubmit, opts = {}) {
@@ -68,7 +68,7 @@ export class Hud {
     $('start-local').classList.toggle('hidden', !enter);
   }
   /**
-   * A World this browser keeps alone (site mode 'chain'): what the page says of others, of relays or of taking the land to
+   * A World this browser keeps alone (a site to try things): what the page says of others, of relays or of taking the land to
    * another device is not true here, so it says something else. facts: the lines of the join screen.
    */
   playAlone(facts) {
@@ -92,7 +92,7 @@ export class Hud {
     $('chain-info').title = 'How long the World has run, in seconds of its own time: it moves only while this tab is open.';
     $('tab-note-close').onclick = () => $('tab-note').classList.add('hidden');
   }
-  /** The one World that several people share (site mode 'chain' with a World pinned). facts: the lines of the join screen. */
+  /** The one World that several people share (the site names its pin). facts: the lines of the join screen. */
   playShared(facts) {
     this.words = {
       busy: ['Your land is open in another tab of this browser.', 'One tab at a time plays a land in the World. Switch to that tab, or close it: this tab takes over as soon as it is closed.'],
@@ -116,10 +116,13 @@ export class Hud {
   sharedElsewhere(on) { $('shared-elsewhere').classList.toggle('hidden', !on); if (!on) $('shared-play-here').disabled = false; }
   sharedOthers(n) { $('shared-others').classList.toggle('hidden', n === null); $('shared-others').textContent = n === 0 ? 'No other land is played now' : n === 1 ? '1 other land is played now' : `${n} other lands are played now`; }
   /** This World does not open in this browser: said in the place of the form. */
-  needsBrowser() {
+  needsBrowser() { this._noForm('login-needs'); }
+  /** The site names no World: there is nothing to enter. */
+  noWorld() { this._noForm('login-none'); }
+  _noForm(why) {
     for (const id of ['login-form', 'login-facts', 'local-explain', 'login-resume']) $(id).classList.add('hidden');
     document.querySelector('#login .login-foot').classList.add('hidden');
-    $('login-needs').classList.remove('hidden');
+    $(why).classList.remove('hidden');
   }
   /** The World is still being made: {height, of}. */
   loginMaking({ height, of }) { this.loginError(`The World is being made: ${Math.min(of, height + 1)} of ${of}…`, 'busy'); }
@@ -165,7 +168,7 @@ export class Hud {
 
   // ---------- data ----------
   setSession(msg) {
-    this.me = { id: msg.you.id, plotId: msg.you.plotId, aiSecret: msg.you.aiSecret, name: storage.name };
+    this.me = { id: msg.you.id, plotId: msg.you.plotId, name: storage.name };
     this.plots.clear();
     this.plotImgs.clear();
     for (const p of msg.world.plots || []) this.setPlot(p, false);
@@ -650,7 +653,7 @@ export class Hud {
         const cause = CAUSE_TEXT[evt.cause];
         if (cause) {
           this.feed(`${sw(evt.plotId)}<b style="color:#fff">${esc(evt.unitName || 'Unit')}</b> (${esc(this.landName(evt.plotId))}) died ${cause}`, `evt ${mineDied ? 'bad' : ''}`);
-          // no toast here: the server's death notice (with the advice) is already shown as one
+          // no toast here: the World's death notice (with the advice) is already shown as one
           break;
         }
         this.feed(`${sw(evt.plotId)}<b style="color:#fff">${esc(evt.unitName || 'Unit')}</b> (${esc(this.landName(evt.plotId))}) fell${evt.byPlotId != null ? ` in combat with ${esc(this.landName(evt.byPlotId))}` : ''}`, `evt ${mineDied ? 'bad' : mineKilled ? 'good' : ''}`);
@@ -887,7 +890,6 @@ export class Hud {
   /** A line about the browser's permission to reach the helper (null = none). */
   setAiBlocked(text) { this.aiBlocked = text; if (this._aiView) this.renderAiLink(this._aiView); }
   _fillAiPanel() {
-    if (this.fillAi) { this.fillAi(); return; }   // the old game's Node host: its own commands
     // the helper runs from a clone of the repository until it is published (then: npx)
     const helper = '"$PWD/helper/index.js"';
     // a game served from this computer (serve:site, development) needs --dev-origins: the helper

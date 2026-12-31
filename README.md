@@ -12,16 +12,17 @@ a kiln, a furnace, iron). The view is top-down 3D (Three.js) in the browser.
 public crater. It has no game server. The game runs in each player's browser tab, on a chain of blocks that the
 players' pages write in turn and check for each other; every rule of the game is a program on that chain. The
 pages talk through one relay, on the site's own address, which also keeps the last copy of the World, so
-that it is still there when everybody has left. (Until the maintainer publishes the new World, that address
-still shows the one before it. On your own computer: [Quick start](#quick-start).)
+that it is still there when everybody has left. (Until the maintainer publishes this version, that address
+shows an earlier one. On your own computer: [Quick start](#quick-start).)
 
 **Built today:** settlers with hunger, thirst and tiredness, free-form parts, stations and crafting,
 a market with escrow and blueprints, raids, walls, gates, ballistas and truce, a Three.js client, a
 key generated in the browser, and a small helper through which each player's own AI runs their land
-([Connect your AI](#connect-your-ai)).
+([Connect your AI](#connect-your-ai)). The chain already takes new programs, judged by validators that are AIs
+([blockchain/README.md](blockchain/README.md)); the game's page does not offer it yet.
 
-**Planned, not built:** players' AIs that write new programs for the World, approved by other players' AIs, so
-that players develop the game together; and after that the map as planet Earth. See [ROADMAP.md](ROADMAP.md) for the
+**Planned, not built:** new things in the World itself, written as programs by players' AIs and approved by other
+players' AIs, so that players develop the game together; and after that the map as planet Earth. See [ROADMAP.md](ROADMAP.md) for the
 order and [docs/DESIGN.md](docs/DESIGN.md) for the decisions and the reasons.
 
 ## Design pillars
@@ -33,12 +34,11 @@ order and [docs/DESIGN.md](docs/DESIGN.md) for the decisions and the reasons.
    height depends on the strength of the material, and parts need physical support.
 5. **The land is small and fixed.** Trees, workshops, houses and walls compete for the same ground.
 6. **Anything can be traded:** materials, tools, weapons, coins and blueprints (designs made by AIs).
-7. **The AI never sends executable code.** Everything is declarative, validated and limited by the World.
+7. **The tools of your AI are declarative**: data that the World checks and limits, never code that your page would run.
 
 ## Quick start
 
-Requirements: Node.js with ES modules support (the project uses `"type": "module"`), and Chrome, Edge, Brave or
-Opera on a computer.
+Requirements: Node.js 26, and Chrome, Edge, Brave or Opera on a computer.
 
 ```bash
 npm install
@@ -65,8 +65,6 @@ npm start -- --test --rich    # and each land begins with goods for a town
 
 **Lands are not kept forever.** Your land stands still while your page is closed, and from two minutes after you left nobody can
 raid or attack it. A land without buildings is given up after 30 minutes away, one with buildings after 7 days.
-
-**The old game** (the World before this one, on a Node server) can still be started until it is deleted: `npm run start:old`.
 
 ## How to play
 
@@ -257,10 +255,11 @@ and `get_rules` first.
 ## Testing
 
 ```bash
-npm test             # fast suites: test/*.test.js, rules and simulation in memory (~10 s)
-npm run test:real    # test/real/*.test.js: real relays, the local Worker, the AI helper (~30 s); when relay, cloud or helper code changes
-npm run test:all     # npm test && npm run test:chain && npm run test:real
-npm run verify       # scripts/verify/run.mjs : end-to-end verification suite
+npm test             # the page, the relay's protocol, the helper and the site's build, in memory
+npm run test:chain   # the World: the chain, its programs, the relay's shelf, several people in one World
+npm run test:real    # real sockets, the local Worker, the AI helper as a process
+npm run test:all     # the three above
+npm run verify       # the game played in a real browser (scripts/verify/README.md)
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how the suites fit the development process.
@@ -273,33 +272,16 @@ blockchain/       the World: a chain whose programs are the game (blockchain/REA
   game/           the game as programs, its numbers and names (rules.js), the AI's tools
   tab/            the World in a browser tab, the site's build, the page and relay on one port
   relay/          the relay that keeps the World's last copy; founding a World (found.mjs)
-client/           Three.js client (no bundler; HTML, CSS and ES modules)
+client/           the page: Three.js, no bundler; HTML, CSS and ES modules
 net/              what page, relay and helper share: the relay's protocol, proof of work, signed messages, bounds
 helper/           stdio MCP helper: links the player's AI client to their open game tab
 cloud/            the Cloudflare Worker: the site and the relay at /relay; how to publish (cloud/README.md)
-sim/              the OLD game: the simulation (deleted with row 12c6d of blockchain/CONTRACT.md)
-  config.js       world constants: grid, plot size, wild strips, tick rate, player limit
-  rules.js        game rules as data and pure helpers (costs, recipes, shapes, nodes, units, needs)
-  nav.js          obstacle grid and A* pathfinding
-  market.js       offers with escrow, blueprints
-  world.js        world state, simulation, land editing, persistence
-  units.js        unit behaviour (orders, combat, raids)
-  needs.js        hunger, thirst and tiredness (mixed into World)
-  world-geom.js   geometry helpers shared by world and units
-  state-delta.js  compact state messages for the WebSocket
-  dmath.js, emitter.js, storage.js   deterministic math, event emitter, memoryStorage
-  chain.js        the chain of signed commands: blocks, one-chain rule, rule versions (rule-versions.js)
-  world-node.js   the World's node: rotating keeper, newcomer sync, land draw, sleep and wake
-  tools.js        the AI's tools, shared by the development host and the tab
-server/           the OLD game: its Node host (npm run start:old)
-  mcp.js          MCP server (tools and instructions for the AI)
-  storage.js      fileStorage (node:fs); re-exports memoryStorage
-  index.js        Express, WebSocket and tick loop
-test/             node:test suites (npm test); test/real/ needs real relays, the local Worker or the helper (npm run test:real)
+scripts/          npm start, the site's build, a local server of the built site
+test/             fast suites (npm test); test/real/ needs real sockets, the local Worker or processes (npm run test:real)
 scripts/verify/   end-to-end verification suite (npm run verify)
 docs/DESIGN.md    design decisions and the reasons behind them
 data/             the Worlds of npm start (git-ignored; holds keys: never publish it)
-SPEC.md           contract between modules
+SPEC.md           the shapes and messages between the modules
 NOTES.md          implementation decisions
 BACKLOG.md        known minor problems
 ROADMAP.md        what comes next, in order

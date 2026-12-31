@@ -29,10 +29,8 @@ You get a list of problems with severities and evidence. You may edit any projec
      scenario takes minutes and the next fix makes its result stale. Use `--engine chromium` unless the failing check is engine-specific: the
      launching session's `npm run verify` before the commit runs both engines;
    - for `blockchain/` fixes, only the changed vectors in one engine while fixing, then
-     `blockchain/test/engines.mjs` once, after the last fix. Use `blockchain/game/measure.mjs
-     --quick` or `--fuel` while fixing (`--engines node` is no quick check); run the full `measure.mjs` only
-     if the fix changes `game.era`, `measure*.js` or the box, and `measure-regions.mjs` or
-     `measure-lands.mjs` (or another `*measure*.mjs`, such as `blockchain/test/keepers-measure.mjs`, or `shared-measure.mjs`, real time: `--lands 4 --away 10` while fixing) only if it changes the code that one measures: once, after the last fix, node and then the browsers in
+     `blockchain/test/engines.mjs` once, after the last fix. Run
+     `blockchain/game/measure-lands.mjs` (or another `*measure*.mjs`, such as `blockchain/test/keepers-measure.mjs`, or `shared-measure.mjs`, real time: `--lands 4 --away 10` while fixing) only if it changes the code that one measures: once, after the last fix, node and then the browsers in
      two calls under `timeout 590` (`measure-lands.mjs` takes 3 to 4 minutes: one call, both engines; while fixing use its `--quick`, fuel only, in seconds), never two measurements
      at the same time. A recorded head (`blockchain/test/*-record.mjs`) that a fix moves is a fault
      unless its script's header allows recording it again; then do the comparison it asks for and record once, after the last fix. A full measurement
@@ -55,7 +53,7 @@ You get a list of problems with severities and evidence. You may edit any projec
    afterwards. Read a log again instead of rerunning the command to see more of its output. Do not
    run the full suites (`npm test` is one, quick as it is), nor `node --test "blockchain/test/*.test.js"`, which is the same as
    `npm run test:chain`: the launching session runs them before the commit. A new test of logic
-   that depends on time uses simulated time (`test/lib/sim-*.js`), never a real wait. Keep
+   that depends on time uses simulated time (`blockchain/test/{keepers,shelf}-sim.js`), never a real wait. Keep
    `docs/plan/features.json` truthful: `passes` is true only when the suite covers the
    delivery and passes.
    Change files with Edit or Write, or with a scratchpad script that writes nothing and exits with an

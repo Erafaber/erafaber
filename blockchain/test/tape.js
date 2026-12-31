@@ -1,26 +1,26 @@
-// THE OLD GAME AS IT ANSWERED (blockchain/README.md, "The recordings"). The chain was built beside a game that ran before it (sim/), and its tests compare the two at every step. What that game showed and
+// THE OLD GAME AS IT ANSWERED (blockchain/README.md, "The recordings"). The chain was built beside a game that ran before it, and its tests compare the two at every step. What that game showed and
 // answered is recorded (recorded/*.tape), and this module plays it back: `World` and `GameHost` have the fields and the calls of the old game's by the same names, but hold no rule of it. Each call is looked
 // for on the tape: the one recorded there gives its recorded answer, and what it changed is changed here; any other call fails, with the text of both. So a test reads what the old game held after the very
 // calls it made, or it does not go on.
 //
 //   new World({seed, scene})   a World of the old game (scene: a name of its own on the tapes, no more): units, nodes, plots, players, loot, regrow, market..., rows of plain fields. What a test writes into them itself goes to the tape with its next call, as a
-//                         part of that call: another value written is another call. W.ask(name, ...) asks what is no call of the game (old-game.mjs ASKS).
+//                         part of that call: another value written is another call. W.ask(name, ...) asks what was no call of the game (how near it was to a tie, its walk grid).
 //   asked(name, ...args)  the answer of a function of the old game that needs no World (what a part costs)
 //   refusal(e)            in a catch around a call of the old game: what it said, but a call that is not on the tape is thrown again
 //   given(name)           data taken from the old game that is no answer to a call (the places of its nodes, the texts of its refusals)
 //
-// The recordings were made by record-game.mjs, which plays the same calls on sim/ itself; both go with it (blockchain/CONTRACT.md, row 12c6d), and the recordings are never made again. When a rule of the
+// The recordings were made of the old game itself, which is gone, and can never be made again; what made them can be read at commit 58e840e (blockchain/test/record-game.mjs, old-game.mjs). When a rule of the
 // World is changed on purpose, the comparison with the old game ends to hold there: the test then names the change and what differs, as game/differences.js does; no recording is made of the chain instead.
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { parentPort, threadId } from 'node:worker_threads';
+import { parentPort } from 'node:worker_threads';
 import { CONFIG, ORIGINS } from '../game/rules.js';
 
 export const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'recorded');
 /** Places are recorded in this fraction of a unit, the scale the chain keeps them in and every comparison is made on. */
-export const FINE = 1e4;
+const FINE = 1e4;
 const isObj = (v) => v !== null && typeof v === 'object';
 /** A call's text, a long one from a little before its character `at`, the first that differs. */
 const cut = (t, at = 0) => { if (t.length <= 600) return t; const from = at < 400 ? 0 : at - 200, to = from + 600; return `${from ? `(from character ${from}) ...` : ''}${t.slice(from, to)}${to < t.length ? '...' : ''} (${t.length} characters)`; };
@@ -57,11 +57,11 @@ function packed(v) {
   if (Array.isArray(v)) return v.map(packed);
   return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => [k, packed(x)]));
 }
-export const textOf = (name, args, edits = []) => { const a = args.map(packed); while (a.length && isObj(a.at(-1)) && a.at(-1).$n === 'undefined') a.pop(); return JSON.stringify(edits.length ? [name, a, packed(edits)] : [name, a]); };
+const textOf = (name, args, edits = []) => { const a = args.map(packed); while (a.length && isObj(a.at(-1)) && a.at(-1).$n === 'undefined') a.pop(); return JSON.stringify(edits.length ? [name, a, packed(edits)] : [name, a]); };
 
 // ---------------------------------------------------------------- patches: a value told by what differs from the last of its kind
 /** 0: the same; [v]: this instead; {field: patch, "-": [fields gone]}, of a list also {"#": its length}. */
-export function applyPatch(old, p) {
+function applyPatch(old, p) {
   if (p === 0) return old;
   if (Array.isArray(p)) return p[0];
   if (Array.isArray(old)) { const out = old.slice(0, p['#'] ?? old.length); for (const k of Object.keys(p)) if (k !== '#') out[k] = applyPatch(out[k], p[k]); return out; }
@@ -75,21 +75,19 @@ let index = null;
 const files = new Map(), roots = new Map();
 export const indexOf = () => (index ??= fs.existsSync(path.join(DIR, 'index.json')) ? JSON.parse(fs.readFileSync(path.join(DIR, 'index.json'), 'utf8')) : { files: {} });
 /** A file: a line for each recording, its name, a tab and its JSON; of a World without its runs, which have a line each behind it that begins with a tab, and how each of them begins. Each is read when it is asked for: a test needs a few of many. */
-export function unroll(bytes) {
+function unroll(bytes) {
   const out = {}, held = []; for (const line of zlib.brotliDecompressSync(bytes).toString('utf8').split('\n')) if (line[0] === '\t') held.at(-1).push(line); else held.push([line]);
   for (const [first, ...rest] of held) { const i = first.indexOf('\t'); lazy(out, first.slice(0, i), () => { const all = JSON.parse(first.slice(i + 1)); if (!all.heads) return all; const { heads, ...others } = all, v = { runs: [], ...others }; rest.forEach((l, r) => lazy(v.runs, r, () => JSON.parse(l))); return Object.defineProperty(v, 'heads', { value: heads }); }); }
   return out;
 }
 const lazy = (o, k, make) => { let v; Object.defineProperty(o, k, { configurable: true, enumerable: true, get: () => (v ??= make()) }); };
-/** The bytes of a file, unpacked: what unroll() reads. */
-export const lined = (holds) => Object.entries(holds).map(([k, v]) => { if (!v.runs) return `${k}\t${JSON.stringify(v)}`; const { runs, ...rest } = v; return [`${k}\t${JSON.stringify({ heads: headsOf(v), ...rest })}`, ...runs.map((r) => '\t' + JSON.stringify(r))].join('\n'); }).join('\n');
 /** Where each run of a reel leaves another, and with what call: [run, place, number of its text]. */
 const headsOf = (reel) => reel.heads || reel.runs.map((x) => [x.p, x.k, x.ops[0]]);
 /** What is recorded under a name: a World by how it began ('World {"seed":7}'), or data. */
 function reel(key) {
   if (roots.has(key)) return roots.get(key);
   const file = Object.entries(indexOf().files).find(([, f]) => f.holds.includes(key))?.[0];
-  if (!file) throw miss(`the old game: nothing is recorded of ${key} (blockchain/test/recorded; record-game.mjs)`);
+  if (!file) throw miss(`the old game: nothing is recorded of ${key} (blockchain/test/recorded)`);
   if (!files.has(file)) files.set(file, unroll(fs.readFileSync(path.join(DIR, file))));
   const got = files.get(file)[key]; if (got === undefined) throw new Error(`the old game: ${file} should hold ${key} and does not`);
   roots.set(key, got); return got;
@@ -150,11 +148,8 @@ export class Tape {
 }
 
 // ---------------------------------------------------------------- the World played back
-const live = () => globalThis[Symbol.for('erafaber.old-game')] || null;
 const same = (a, b) => { if (a === b) return true; if (!isObj(a) || !isObj(b)) return a !== a && b !== b; if (Array.isArray(a) !== Array.isArray(b)) return false; const k = Object.keys(a); return k.length === Object.keys(b).length && k.every((x) => x in b && same(a[x], b[x])); }; // eslint-disable-line no-self-compare
 const clone = (v) => { if (!isObj(v)) return v; if (Array.isArray(v)) { const l = new Array(v.length); for (let i = 0; i < l.length; i++) l[i] = clone(v[i]); return l; } const o = {}; for (const k in v) o[k] = clone(v[k]); return o; };
-/** Fields whose parts change one by one; a test may hold on to them. */
-export const PARTED = new Set(['needs', 'stock']);
 /** Bags of a row that a test may write into; what else of it is an object is frozen, so that a write into one fails instead of being missed. */
 const OPEN = new Set(['needs', 'carry', 'stock']);
 const freeze = (v) => { if (isObj(v) && !Object.isFrozen(v)) { Object.freeze(v); for (const k of Object.keys(v)) freeze(v[k]); } return v; };
@@ -164,28 +159,14 @@ const CALLS = ['join', 'setReclaimRules', 'setOnline', 'touch', 'tick', 'placePa
   'reclaimIdlePlots', 'staticState', 'dynamicState', 'landState', 'getPlayerByPub', '_cap', '_used', '_steal', '_damagePart', '_damageUnit', '_landChanged', '_plotChanged', '_rebuildNodeNav', '_rebuildPlotIndex', '_markAttacked', '_dropPlayer', '_checkParts', '_solidPartAt', '_makeUnit'];
 const TRADES = ['createOffer', 'acceptOffer', 'cancelOffer', 'saveBlueprint', 'deleteBlueprint', 'listOffers', 'listBlueprints'];
 
-const tally = { values: 0 };
-/** How many values of the old game the tests of this process have read (record-game.mjs --count). */
-export const counted = () => tally.values;
-const leaves = (v) => { if (!isObj(v)) return 1; let n = 0; for (const k of Object.keys(v)) n += leaves(v[k]); return n; };
-const COUNT = process.env.ERAFABER_OLD_COUNT; let book = null, due = false;
-const counting = () => COUNT !== undefined;
-/** Writes the count down once the test has read what it wanted, and before a thread gives its answer: it may be ended as soon as it has. */
-const write = () => { due = false; book ??= fs.openSync(path.join(COUNT, `${process.pid}-${threadId}`), 'w'); fs.writeSync(book, String(tally.values).padEnd(20), 0); };
-function noted() { if (!COUNT || due) return; due = true; queueMicrotask(write); }
-if (COUNT && parentPort) { const { postMessage } = parentPort; parentPort.postMessage = function (...a) { write(); return postMessage.apply(this, a); }; }
-const MAY = new Set(['cost', 'refund', 'refused']), RAW = new WeakMap(), raw = (r) => RAW.get(r) || r;
-/**
- * A row that says when a test writes into it (table.dirty, the rows written into), so that not every row of a World need be looked at before each call. While the recordings are made or counted its reads are counted too, and one of
- * a field it has not fails (but `refused`, `cost` and `refund`, by which the tests tell one kind of answer from another).
- */
+const RAW = new WeakMap(), raw = (r) => RAW.get(r) || r;
+/** A row that says when a test writes into it (table.dirty, the rows written into), so that not every row of a World need be looked at before each call. */
 function watched(row, table) {
   const traps = {
     defineProperty(t, k, d) { table.dirty.add(t); return Reflect.defineProperty(t, k, d); },
     deleteProperty(t, k) { table.dirty.add(t); return delete t[k]; },
     set(t, k, v) { table.dirty.add(t); t[k] = OPEN.has(k) ? bag(v, table, t) : isObj(v) && !(table.plots && (k === 'parts' || k === 'stations')) ? freeze(v) : v; return true; },
   };
-  if (counting()) traps.get = (t, k) => { if (typeof k === 'symbol' || k === 'toJSON' || k === 'then' || MAY.has(k)) return t[k]; if (!(k in t)) throw new Error(`the old game: a row has no ${k} on the tape (${Object.keys(t).join(' ')})`); const v = t[k]; if (typeof v !== 'function') { tally.values += leaves(v); noted(); } return v; };
   const p = new Proxy(row, traps); RAW.set(p, row); return p;
 }
 /** A bag of OPEN, which says of its row that a test wrote into it. */
@@ -221,7 +202,7 @@ export class World {
     // of each table: all(), the rows as the tests have them (a list or a Map); shadow, id -> the row as the last call left it; rows, given: the same side by side, in their order (of: the Map they were in); dirty: the rows a test
     // wrote into, or into a bag of theirs; loose: those it made itself, which do not say so and are looked at before every call
     for (const [name, t] of this.#tables) Object.assign(t, { at: new Map(), dirty: new Set(), given: [], loose: new Set(), of: null, plots: name === 'plots', rows: [], shadow: new Map() });
-    this.#game = live() ? live().open(key) : new Tape(key); this.#game.read = (col) => this.#held(col);
+    this.#game = new Tape(key); this.#game.read = (col) => this.#held(col);
     this.#take(this.#game.do('["begin",[]]'));
   }
   /** The parts, or the stations, of plot p: a list its row holds. */
@@ -250,7 +231,6 @@ export class World {
     for (const e of r.events) { if (e[0].startsWith('to ')) { this.#messages(Number(e[0].slice(3)), e[1]); continue; } for (const [what, fn] of this.#hears) if (what === e[0]) fn(e[1]); }
     if (r.error !== undefined) throw r.type === 'TypeError' ? new TypeError(r.error) : new Error(r.error);
     if (r.ref) return this.#row(...r.ref);
-    if (counting()) { tally.values += leaves(r.value); noted(); }
     if (name === '_makeUnit') { const t = this.#tables.get('units'), row = watched(r.value, t); for (const k of OPEN) if (k in r.value) r.value[k] = bag(r.value[k], t, r.value); for (const k in r.value) if (!OPEN.has(k)) freeze(r.value[k]); REF.set(row, ['made', r.value.id]); return row; }
     return r.value === null ? undefined : r.value;
   }
@@ -329,9 +309,9 @@ export class GameHost {
 
 /** The answer of a function of the old game that needs no World. */
 export function asked(name, ...args) {
-  const text = textOf(name, args), v = live() ? live().asked(text) : reel('asked ' + name)[text];
+  const text = textOf(name, args), v = reel('asked ' + name)[text];
   if (v === undefined) throw miss(`the old game was not asked this: ${cut(text)} (recorded/, "asked ${name}")`);
-  if (counting()) { tally.values += leaves(v); noted(); } return clone(v);
+  return clone(v);
 }
-/** Data taken from the old game (old-game.mjs GIVEN). */
-export function given(name) { const v = live() ? live().given(name) : reel('given ' + name); if (counting()) { tally.values += leaves(v); noted(); } return clone(v); }
+/** Data taken from the old game: the places of its nodes, the texts of its refusals. */
+export function given(name) { return clone(reel('given ' + name)); }

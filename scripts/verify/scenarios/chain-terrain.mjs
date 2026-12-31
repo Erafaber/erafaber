@@ -3,7 +3,7 @@
 // in workers of Chromium, which share the parts; its inputs are built in Node (lib/chain-terrain-input.mjs) and no code of the game goes to the browser; what is asked, with its thresholds, is in
 // lib/chain-terrain-checks.mjs:
 //   - no order at all: chains of two authors come to the same World at every block and seal it at the blocks the documents say; another seed is another genesis and another ground;
-//   - the ground of six seeds beside sim/: counts, margins, least distances; the walk grids and ponds beside those worked out from the nodes;
+//   - the ground of six seeds beside the rules (blockchain/game/rules.js WILD): counts, margins, least distances; the walk grids and ponds beside those worked out from the nodes;
 //   - strangers call setup, ground, seal and main in every block of the making and after it: refused, and no key is another; a claim before the seal refused with its reason, the first after it given a plot;
 //   - participants on three nodes claim, begin, and gather in the wild nearest them and in the crater; a replay, and a node from a snapshot of the middle of the making;
 //   - random play of Worlds that made themselves (Node alone).

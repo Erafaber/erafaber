@@ -1,4 +1,4 @@
-// THE NOTICES of the game (sim/world.js _notice) for the player of a land that is a program: "Your land is under attack!", who died and of what, what a land lacks (README.md, "Notices"). Nothing of them is in the state
+// THE NOTICES for the player of a land that is a program: "Your land is under attack!", who died and of what, what a land lacks (README.md, "Notices"). Nothing of them is in the state
 // and no program knows them: they are read out of what the land's keys said after two consecutive blocks. A pure module, without DOM and without Node: a page, an AI's helper and a test use the same.
 //
 //   let memory = {};                                                        the pauses, a page's own: lost with it, and then a notice may come once more
@@ -13,7 +13,7 @@ import { NOTICES as N } from './lands-numbers.js';
 
 /** What a unit is called: the game draws a name for each, a land's unit has it from its number ("u7.312"), the same for everybody who looks. kind: 'settler', 'animal', 'ballista'. */
 export function unitName(id, kind = 'settler') { const list = N.unitNames[kind] || [N.units[kind] || kind]; return list[Number(id.slice(id.lastIndexOf('.') + 1).replace('u', '')) % list.length]; }
-/** "10 iron, 2 iron ore" (sim/units.js bagNames). */
+/** "10 iron, 2 iron ore". */
 export const goodsText = (bag) => Object.keys(bag).map((k) => `${bag[k]} ${N.goods[k] || k}`).join(', ');
 
 const fill = (text, by) => text.replace(/\$\{([^}]*)\}/g, (all, k) => (k in by ? by[k] : all));

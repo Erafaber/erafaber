@@ -3,20 +3,9 @@
 **For the maintainer, in plain words.** Two tests are used below. "By the time measured": a block's measured time,
 doubled for safety, fits in the time a block has. "By the margin": the chain's price test (`prices.js`) allows work up
 to 10 times slower than ordinary, so the fuel a node must keep room for has to fit even at 10 times the measured time of
-a unit of fuel. The numbers are of 2026-12-22, on today's programs (the game's state by region), in Node and Chromium.
-- **Does one computer run the whole World in time?** Yes, by the time measured: one block a second of 10 ticks, 24 lands
-  of 10 settlers working, take 222 ms in Node and 218 in Chromium (worst 267 and 245). Lands of 3 take 134 and 125. A land
-  holds at most 12 units, so lands of 10 are today's game.
-- **And by the margin?** Not the whole World. One region of a land of 10 does (0.89 of the second in Node, 0.92 in
-  Chromium), its own and three more to check do not. The reason is the room reserved, not the work: the region reserves
-  4,100,000 fuel a second and spends 521,000. The study of the fuel limit says what to do about it
-  (`blockchain/study/fuel/REPORT.md`, its opening lines); it is not built.
-- **What did the regions cost?** 24 lands of 10 spend 12,922,000 fuel a block of 10 ticks; as one World they spent
-  3,933,000. Each tick is now a run of its own for each region ("By region" below).
-- **Where is the ceiling?** 24 lands of 30 settlers working do not run at all: after the first tick their joined lands
-  need more fuel than a group may be given, and the World stops there. It is beyond today's game (12 units a land).
-- **And with each land a program of its own?** (2026-12-23, not on the game's chain yet.) The same 24 lands of 10 take 39 ms a block in Node and 56
-  in Chromium (worst 57 and 118) and 2,784,000 fuel instead of 12,871,000. **With lands that see and fight each other** (row 9d): 39 ms in Node, 39 in Chromium and 2,843,000 fuel at work; all 24 lands of 3 at war,
+a unit of fuel. In Node and Chromium.
+- **Does one computer run the whole World in time?** Yes, by the time measured: one block a second of 10 ticks, 24 lands of 10 settlers working, take 39 ms in Node and 56 in Chromium (worst 57 and 118; 2026-12-23). A land holds at most 12 units.
+  **With lands that see and fight each other** (row 9d): 39 ms in Node, 39 in Chromium and 2,843,000 fuel at work; all 24 lands of 3 at war,
   20 and 22 ms. Full lands (10 to 12 settlers) fighting do 1 to 5 of their ten ticks a block: their fight is slower, not cut ("Lands at war").
   **With needs computed when read** (row 10, 2026-12-24): 36 and 34 ms and 2,395,000 fuel at work; lands that rest, 12 settlers each, 1.4 ms and 74,000 fuel instead of 1,801,000.
   **With building** (row 11a, 2026-12-24): a land that builds nothing pays under 1 % more; 25 parts on a land of 575 cost 165,000 fuel in one order.
@@ -99,7 +88,7 @@ Row 12c3 (`blockchain/CONTRACT.md`). 24 lands that all take a turn in every bloc
 |---|---|---|---|---|---|
 | 3 settlers each, at work | 20.36 / 50.53 | 1.92 / 4.66 | 2.03 / 4.56 | 17.7 / 27.9 | 1.65, 142.3 |
 | 12 settlers each, at work | 43.28 / 64.7 | 4.4 / 6.5 | 4.93 / 7.09 | 63.9 / 110.5 | 2.81, 211 |
-| the recorded war `busy` | 23.92 / 55.22 | 1.37 / 2.55 | 1.65 / 3.01 | 24.1 / 47.3 | 1.56, 137 |
+| the recorded war `busy` (2026-12-30) | 13.16 / 32.29 | 1.28 / 3.12 | 1.52 / 2.56 | 8.3 / 29.7 | 1.53, 136.1 |
 
 | Asking first, and what reads at once | ms, median / worst of 25 |
 |---|---|
@@ -498,7 +487,7 @@ Rows 9c and 9d together: lands that see each other, fight and raid by message (R
 Fuel, ticks and bytes are the same in both engines, turn by turn; the two recorded scenarios of 24 participants on a chain (work, and war) give one head each in both.
 Measured again the same day on chain version 8 (row 9d2: a land hears lands alone): every figure of fuel, ticks, keys and characters below is the same, since neither text changed. The times are those of the first run; the second shared the machine with other work.
 
-| 24 lands, a turn of 10 ticks | 3 settlers, working | 10 | 12 | `busy`: all at war, 3 each | row 9, 10 working |
+| 24 lands, a turn of 10 ticks | 3 settlers, working | 10 | 12 | `busy`: all at war, 3 each | by region (row 9), 10 working |
 |---|---|---|---|---|---|
 | fuel of a turn, median / worst | 45,608 / 66,038 | **118,835 / 174,794** | 138,128 / 205,922 | **57,015 / 152,497** | 520,548 / 632,177 |
 | fuel of the block of 24 | 1,074,331 / 1,499,657 | 2,842,897 / 3,988,565 | 3,316,306 / 4,693,473 | 1,538,476 / 2,357,603 | 12,870,997 / 15,626,469 |
@@ -508,7 +497,7 @@ Measured again the same day on chain version 8 (row 9d2: a land hears lands alon
 | ms of the block in Chromium | 25.5 / 39.1 | 38.9 / 45.8 | 43.3 / 51.0 | 22.2 / 50.7 | 218 / 245 |
 | turns of fewer than 10 ticks | 0 of 480 | 0 of 480 | 0 of 480 | 0 of 720 | |
 
-`busy` with row 9's programs, 10 ticks a block: 4,802,017 / 9,192,824 fuel, 85.4 / 111.7 ms in Node ("N ticks a block" below). The messages are not in the turn's figures; they have a lane of their own.
+`busy` with row 9's program by region, 10 ticks a block: 4,802,017 / 9,192,824 fuel, 85.4 / 111.7 ms in Node ("Before the lands" below). The messages are not in the turn's figures; they have a lane of their own.
 A land at peace pays 1 to 7 % more (the median; the worst turn 2 to 13 %) than row 9c's text ("A land as a program" below): it looks at who is near and its units are two keys; the ticks of its units were made cheaper to pay for that.
 
 **A land attacked, and one that attacks.** All settlers on the attacked land's ground from the first block, with crossbows, and so much health that nobody dies in the 20 blocks: a fight as large at its end as at its beginning.
@@ -589,7 +578,7 @@ The figures of row 9c's text (commit 6057a62), before lands met; today's are abo
 working in the box, 20 blocks of 10 ticks, Node v26.13.1 and Chromium 159, one machine, load about 1. Every settler that is idle is sent to gather, and each land makes
 tools every 50 ticks. Fuel, ticks and bytes are the same in both engines, turn by turn; the recorded scenario of 24 participants on a chain gives one head in both.
 
-| A turn (a land's block of 10 ticks) | 3 settlers | 10 settlers | 12, the game's most | row 9, 10 settlers (ten runs) |
+| A turn (a land's block of 10 ticks) | 3 settlers | 10 settlers | 12, the game's most | by region (row 9), 10 settlers (ten runs) |
 |---|---|---|---|---|
 | fuel, median / worst | 42,637 / 58,521 | **116,524 / 170,356** | 136,271 / 202,544 | 520,548 / 632,177 |
 | keys and characters read, median | 19, 11,595 | 49, 19,058 | 55, 20,785 | 240, 119,610 |
@@ -599,7 +588,7 @@ tools every 50 ticks. Fuel, ticks and bytes are the same in both engines, turn b
 | ms in Chromium | 1.10 / 6.40 | 2.30 / 9.90 | 1.80 / 11.0 | 22.5 / 36.0 |
 | turns that did fewer than 10 ticks | 0 of 480 | 0 of 480 | 0 of 480 | |
 
-| The block of 24 lands on one computer | lands of 3 | lands of 10 | lands of 12 | row 9, lands of 10 |
+| The block of 24 lands on one computer | lands of 3 | lands of 10 | lands of 12 | by region (row 9), lands of 10 |
 |---|---|---|---|---|
 | fuel, median / worst | 1,028,861 / 1,319,755 | 2,783,768 / 3,886,498 | 3,273,094 / 4,615,747 | 12,870,997 / 15,626,469 |
 | ms in Node | 18.8 / 35.2 | 38.7 / 57.3 | 41.9 / 45.4 | 222 / 267 |
@@ -620,331 +609,22 @@ Besides a turn: an order 12,466 to 16,653 (it reads the land and checks each uni
 turn of their own before it: 127,753 for small ones, 200,001 for the largest, turned (`lands-budget.test.js` holds each under 240,000).
 The times are of the box alone: no signature, digest or block is in them, nor in row 9's.
 
-## By region (delivery chain-game-regions, 2026-12-17)
+## Before the lands (2026-12-16 to 22; that program is gone)
 
-The game's state by region (README.md "Regions"), one node running every region: each tick planned (`chain.game
-plan`), then each group's tick a run of its own on k shares of a region. `npm run chain:measure-regions` (Node v26.13.1
-and Chromium 159, one machine, load about 1); fuel, bytes and digests are the same in both engines. The working worlds of
-the sections below at 10 ticks a block, 20 blocks (the first block, where every settler is ordered, is left out of the
-medians); w(b) cut to land 0 as the scale study's region; guard-raid a tick a block. The full `measure.mjs` could not be
-run then (it did not end within 10 minutes); it was on 2026-12-22, and the sections from "What was measured" on are its
-tables. Measured again after the review's fixes (a copied window's price, copies
-shared and cut to a frame, a group's share and memory fixed numbers), the same day; the numbers of the first
-measurement in brackets where they changed.
+The game was first tried on the chain as one program that ticked the whole World (`game.era`), then as the same program run by region, a land each. The lands took its place. Its text, its measurement and all its tables
+can be read at the commits named here (`git show c346372:blockchain/game/MEASURE.md` has the last whole run); what is kept is what a decision that stands was made on. Every figure is measured, on the machine and engines above, unless it says derived.
+**The World** below is 24 lands working, of 3 or of 10 settlers (a settler gathers and hauls, the lands craft, needs are looked after), 10 ticks a block; **the share** is the fuel the chain gives a rule that runs at every block.
 
-| | before (one World, Era version 4) | by region | the scale study |
-|---|---|---|---|
-| a region of one land of 10 working, 10 ticks a block: fuel of a block, median / worst | 185,472 / 240,959 | **520,548 / 632,177** (10 runs; [520,011 / 631,596]) | 162,369 / 205,689 |
-| the same: the share it needs | 400,000 a block | **410,000 a run of a tick** (a block: 10 runs) | 570,000 |
-| w(a), 24 lands of 3 working, as 24 regions: fuel of a block, median / worst | (one run) | 5,999,814 / 6,333,507 | |
-| w(a): the share a region needs | 2,000,000 the World a block | **400,000** a region a tick | |
-| w(b), 24 lands of 10 working, as 24 regions: fuel of a block, median / worst | 3,933,024 / 4,604,237 | **12,870,997 / 15,626,469** | 3,453,883 / 3,909,584 (24 lands, one run) |
-| w(b): the share a region needs | 5,000,000 the World a block | **630,000** a region a tick | |
-| w(b): the largest group | the World | 22 regions (the first block: 240 settlers ordered at once, their searches' windows) | |
-| the worst tick of a joined pair | | **490,902** (guard-raid, land 2 + land 7: the raiders' first searches across both frames, on copied grids); 230,116 (w(b), lands 22 + 23) | 83,266 (guard-raid, the checker) |
-| the region's share on which guard-raid gives the game's results (replayed by region against the game's fixture) | 410,000 and 500,000 the World a block give them | **800,000** (a pair: 1,600,000; [1,600,000] before copies were priced as measured and shared); 500,000 to 700,000: 36 of 1,468 unit-snaps differ from tick 60, the kills too (a copy not paid, the search cut to a frame) | |
-| a region's state, one land of 10 | 99,290 (13,680 deflated), of it its own 12,099, the World's walk grid 73,729 | **13,397** (2,809 deflated): its own 10,780, its frame's walk grid 95 keys, 2,617 | 12,099 its own |
-| the same, guard-raid's land 7 (3 units, a wall) | | 5,822 (1,353 deflated) | |
-| what a block reads for that region (10 runs) | 44 keys, 18,735 / 20,230 (the study) | **240 keys, 119,610 / 124,370** | 18,735 |
-| what it writes | 5 keys, 9,509 | **122 keys, 56,073 / 57,240** | 9,509 |
-| the time to take the region's state in and hash it (a store of its pairs, its digest), the juror's start | 40.7 ms Node, 28.6 Chromium (the study: 3,136 keys, the World's grid in it) | **2.87 ms Node, 2.50 Chromium** (153 keys) | |
-| a block of the region, ms median / worst | | 14.7 / 25.3 Node, 22.5 / 36.0 Chromium | 3.25 Node, 4.10 Chromium |
-| the memory of a run, worst | | 1,174,427 (one land); 7,248,328 (w(b), a group of 22) | |
+| Decision | The figures it was made on | Commit |
+|---|---|---|
+| The path search is built into the box (Era version 3) | written in Era, the searches took 39 % of the fuel of units that walk and nearly all of the worst blocks, and the game's results needed a share of 10,000,000 a tick; with the box's search 1,000,000 | `9055cfb`, `bc1ba18` |
+| A program may read the fuel it has left, and doubles are built in (Era version 4) | lands of 3 needed a share of 3,000,000 and lands of 10 one of 8,500,000, twice what they spent, since a run stops at its own count of the most it may need; with `fuel()`, `fadd`, `fsub` and `fcmp` 1,500,000 and 3,750,000 | `183b9eb`, `d35b193` |
+| A key looked up in a record costs more in version 4 (`lookupPad` 80, a key's characters past 32 four times) | a short key that the host keeps as a slice of a two-byte string cost 5.3 to 6.0 times the ordinary unit; priced so, the worst a program of version 4 can do is 3.2 to 3.5 times. The World's shares rose to 2,000,000 and 5,000,000 | `d35b193` |
+| Ten ticks are one run, not ten | one run for the ten ticks cost 0.4 to 0.5 times the fuel of ten runs; by region, a run a tick, a land of 10 spent 520,548 fuel a block where one run had spent 185,472, read 240 keys and not 44, and wrote 122 and not 5 | `c20e26f` |
+| Needs are computed when read (row 10) | 90 % of the fuel of a working tick was spent by an idle one too: every unit was read, stepped and written back at every tick | `c346372` |
+| Movement is not an event on the chain (ordered, worked out whole, arriving at its block) | the cheapest rule by far (6,553 fuel a block for lands of 3) and the dearest order: 318,197 fuel for lands of 3, 6,099,008 for lands of 30; and it has no needs and no work | `c346372` |
+| A land is a program with a copy for each player (row 9c) | 24 lands of 10: 12,870,997 fuel a block and 222 ms in Node by region, 2,783,768 and 38.7 ms as lands ("A land as a program", above) | `c20e26f`, `6057a62` |
+| The room a run reserves, not its work, is what does not fit | one region of a land of 10 reserved 4,100,000 fuel a second and spent 521,000; by the margin a node held its own (0.89 of the second) and not three more to check. The study of the fuel limit says what to do (`blockchain/study/fuel/REPORT.md`, its opening lines) | `c346372` |
+| The WebAssembly engine waits (row 13) | by the time measured, today's interpreter held one block a second of 24 lands of 10 with twice the time to spare; it is 12 to 25 ns a unit of fuel, the less the longer a run | `c346372` |
 
-**Where it is worse, and why.** A region of one land costs 2.8 times its fuel of before a block and 3.2 times the
-study's: each tick is a run of its own (in the study and before, one run a block of 10 ticks), so a block reads the
-region's numbers (`game/tn`, about 5,000 fuel), its frame, progress and summary, every unit (a key each), and writes back
-every unit (its needs change every tick), its progress and summary ten times, not once; a unit's needs worked out for the
-joining add their part. So a block reads 6.4 times and writes 5.9 times the bytes the study measured. What a juror is
-handed is smaller than anything before: 13,397 characters, 0.14 of the study's prototype, taken in and hashed in 3 ms
-instead of 30 to 40. The share a region needs (410,000 a tick) is above what a run of a block needed (400,000), since a
-run keeps room for one item, which does not shrink with ten runs; the floors (setup's) are 128,226 to 452,226 a region
-(README.md "The fuel of a run"). The joined pair's worst tick (490,902) is 5.9 times the checker's: the raiders' first
-searches have windows across two frames and run on a grid copied row by row from them. Those copies are why guard-raid
-needs 800,000 a region (twice the share the one World's run needed for the whole World) to give the game's results:
-410,000, the share every tick ends on, is not the share the results hold on, and the chain's default 500,000 is below it.
-On one chain (the rule's one run) a group is begun only when the fuel left holds its whole share (at most
-`num.region.cap`, 8,000,000) and the memory left its stated bound and `num.region.grid`: a block of the test chain's
-10,000,000 holds 3 ticks of the working day as one group (about 9 before the fix), and on a region's share of 10,000,000
-few groups of the World a block, so the chain's tests run on 500,000 or 800,000 a region.
-What would buy back most: the needs computed when read (row 10: an idle unit not written every tick), a region running
-its ticks of a block in one run when nothing reaches it (not built), and the WebAssembly engine (row 13).
-
-## Era version 4: measured again (delivery chain-era-v4, 2026-12-17; before the regions)
-
-**The record of that delivery: one run of the World a block. Today's numbers are in the sections after it.**
-
-The measurement before it was delivery chain-game-work's (Era version 3, three
-engines; in this file's history, below). Since then the tick reads the fuel it has left (`fuel()`) instead of counting its
-work by stated bounds, and the game's doubles are the box's decimals (`fcmp`, `fadd`, `fsub`); Firefox is no longer measured (the World on the
-chain supports the Chromium family only: `blockchain/study/scale/DECISIONS.md` D10). Version 4 also prices a key
-looked up in a record otherwise: a larger fixed part for each key compared (`lookupPad` 80, not 32) and a key's
-characters past 32 four times (`prices.js` PRICES_V4). The fix pass of the delivery found that a short key the host keeps
-as a slice of a two-byte string, in a record of many keys sharing its prefix, cost 5.3 to 6.0 times the ordinary unit at
-version 3's price whatever its length (every compare goes the host's slow way); the long-key price alone did not cover
-it. The fixed part makes every lookup of version 4 dearer, and the game's fuel rose with it (the column "first
-measured" is the delivery's first run, before the fix pass). One full run (`npm run chain:measure`, Node v26.13.1, then
-Chromium 159, one machine, nothing else running); fuel is the same in both engines.
-
-| | before (Era version 3) | first measured (version 4, lookupPad 32) | now (version 4) | the scale study said |
-|---|---|---|---|---|
-| w(a), 24 lands of 3 working, 10 ticks a block: the share every block needs to end its ticks | 3,000,000 | 1,500,000 | **2,000,000** | 1,500,000 (both changes; 1,750,000 for the same world as Era 3's) |
-| w(b), 24 lands of 10 working, the same | 8,500,000 | 3,750,000 | **5,000,000** | 3,750,000 (both; 4,000,000 for the same world), at most 4,250,000 with the count alone |
-| w(c), 24 lands of 30 working, the same | more than 10,000,000 | 9,250,000 | **more than 10,000,000** (7 or 8 of its 10 ticks a block) | did not end on 10,000,000 with the count alone (its checker) |
-| w(b): fuel of a block, median / worst | 3,453,885 / 3,909,586 | 2,759,739 / 3,247,699 | 3,933,024 / 4,604,237 | 2,769,347 / 3,257,307 (the decimals built in) |
-| a region of one land of 10 working (w(b) cut to land 0), 10 ticks a block: fuel median / worst | 162,369 / 205,689 (the regions front) | 134,222 / 178,129 | 185,472 / 240,959 | |
-| the same region: the share every block needs (steps of 10,000) | 570,000 (the regions front) | 340,000 | **400,000** | 225,000 to 270,000, a guess |
-| the 24-land start replayed: fuel of a tick, median / worst | 137,790 / 241,536 | 120,759 / 221,088 | 148,914 / 264,333 | |
-| the price test: the worst of what a program of version 4 can do, times the ordinary unit | 7.7 (Node, the long key) | 2.9 Node, 3.3 Chromium; but 6.0 for a short sliced key, a case the test did not have | **3.2 Node** (the walled-off path search; the short sliced keys 2.0 to 3.1), **3.3 Node and 3.5 Chromium** in engines.mjs's shorter test (a loop over an empty record; a store write of keys outside ASCII, at version 2's price) | 3.2 |
-
-**Where a number differs from the study's.** Every share is above the study's: the study measured the count and the
-decimals at version 3's price of a lookup, and version 4's price of a lookup is higher (above). The region of one land
-needs 400,000, not 225,000 to 270,000: the study guessed by the ratio of share to worst fuel of 24 lands (1.09 to 1.31),
-but a run keeps room for the writing back and for the most one unit may do, which does not shrink with the region (the
-ratio is 1.66 here). It is 30 % less than the 570,000 of the regions front. setup's floors did not change (they are
-stated bounds, not prices). The worst of the price test is about the study's 3.2 in Node and 3.5 in Chromium's shorter
-run, on cases version 4 does not reprice (one machine).
-
-**What it says.** By the margin of the price test (the share times the rule's time a unit times 10 within a second),
-one block a second of 10 ticks allows a share of about 8,250,000 in Node and in Chromium (the rule's 12.1 ns a unit for
-w(b) in both, this run with nothing beside it; the delivery's first run, beside other tests, measured 18.7 and 17.4 and
-so about 5,350,000 and 5,750,000): w(b), 24 lands of 10, fits in both on 5,000,000 (it did not before version 4), w(c)
-does not. A region of one land needs 400,000, so a node runs its own region and three it is drawn to check with
-1,600,000, about a fifth of the margin; by the time measured a region's block of 10 ticks took 2.8 ms in Node and 2.4 ms
-in Chromium. A genesis whose rule has a share S needs ruleFuel of at least 8 S and blockFuel of at least 8 S +
-16,000,000 (below).
-
-Words used below: **fuel** is the chain's count of the work a program does (the same on every node and engine); **the
-box** is the interpreter that runs a program within a budget of fuel; **a rule's share** is the fuel the box gives a
-rule that runs at every block (the chain's default 500,000; a genesis may name another); **a region's share** is what
-one region's run of one tick is given, a group of k joined regions k times that, at most 8,000,000 (README.md
-"Regions"); **the count** is the most a run may still need, by stated bounds (README.md, "The fuel of a run"): it begins
-a piece of work only when the share holds its bound; **the digest** is the hash of the whole state a block ends with;
-**the price test's factor** (`prices.js` PRICE_FACTOR, 10) is how much slower than ordinary work the costliest work of a
-unit of fuel may be; **row 10, row 13** are deliveries of `blockchain/CONTRACT.md`'s table; **moving** the first part's
-cases (every unit walks); **working** the second part's (every settler gathers and hauls, the lands craft, the needs
-spread so that settlers eat, drink and sleep within the 200 ticks); **p99** the time 99 % of the blocks of a case stay
-below.
-
-## What was measured
-
-Everything from here on was measured by `npm run chain:measure` on 2026-12-22, one full run (7 min 41 s: Node's timed
-cases, then Chromium's, one at a time with nothing else running; then what is fuel alone, on threads), a 24-thread Linux
-machine (WSL2), Node v26.13.1, Chromium 159.0.8154.6, each engine's box in a worker. Fuel, endings and results are the same
-in both engines and in a second run. Nothing here is estimated unless the line says "derived" and from what. **The worst
-milliseconds are single samples**: the p99 is given beside them and no verdict rests on one block alone. At 10 ticks a
-block a case has 20 blocks, so its p99 is its worst. The tables of before the regions (one run of the World a block, Era
-version 3, Firefox too) are in this file's history: `git show c346372:blockchain/game/MEASURE.md`.
-
-- **The box as the chain runs it.** `load.js GameWorld` runs the game's programs (Era version 4) as a node does: each
-  tick planned, then each group of regions a run of its own. The time of a block is three things: the box's runs (the
-  interpreter with its reads and writes of the store, and the box's path search), applying their writes, and bringing the
-  state digest up to date (`state-store.js`). The `chain` row does the same work on a node of a chain, every block
-  authored and timed whole. The lands' orders and crafts are calls the lands pay, not the rule: they are counted apart.
-- **The share.** Every case runs on a region's share of 10,000,000 (`chain-game.js` GAME_FUEL, the box's limit of a call),
-  unless the line says otherwise. The share each N-ticks case needs was found apart, on smaller shares (below).
-- **The situations.** (a) 24 lands of 3 settlers (72 units), (b) 10 and (c) 30 settlers a land (240 and 720), moving; w(a),
-  w(b) and w(c) the same counts working, on the world with its goods. A land sends its idle settlers to gather at its
-  trees, rocks, bushes and reeds in turn, and crafts stone tools every 50 ticks. Their hunger, thirst and tiredness start
-  between 31 and 45, 33 and 45, and 17 and 27. "Idle" is the same world with no order: only the needs, their care and the
-  writing back. "A region" is w(b) cut to land 0. The recorded situations were replayed with their orders. The **costliest
-  orders** send settlers again every 30 ticks into a walled enclosure whose gate lets only its own land in (the `gate`
-  situation's plot 8). The game holds at most 12 units a land: (c) and w(c) are beyond today's game.
-- **Three ways of writing the tick:** a tick a block; N ticks a block (the same rule, `game/cfg` n); and movement as an
-  event (`move.era`, a block of 10 ticks), which has no needs and no work.
-
-## A tick a block (10 blocks a second of game time)
-
-| Case | units | fuel a block, median / p99 / worst | Node ms, median / p99 / worst | Chromium ms | ns a unit, Node / Chromium |
-|---|---|---|---|---|---|
-| (a) 3 a land, moving | 72 | 537,951 / 568,295 / 725,348 | 14.4 / 26.9 / 39.6 | 13.2 / 22.0 / 44.8 | 22.4 / 21.6 |
-| w(a) 3 a land, working | 72 | 600,747 / 690,986 / 807,172 | 16.4 / 28.9 / 31.2 | 14.8 / 31.3 / 43.5 | 22.9 / 22.1 |
-| (b) 10 a land, moving | 240 | 1,168,688 / 1,236,003 / 1,863,384 | 27.7 / 29.7 / 36.1 | 23.5 / 26.7 / 34.7 | 18.3 / 16.0 |
-| (c) 30 a land, moving | 720 | 2,952,120 / 3,173,627 / 4,172,235 | 55.1 / 79.6 / 88.9 | 51.5 / 58.5 / 65.7 | 14.9 / 13.4 |
-| w(b) 10 a land, working | 240 | 1,276,778 / 1,833,698 / 1,968,946 | 29.2 / 42.3 / 58.4 | 26.5 / 38.0 / 39.7 | 16.8 / 15.8 |
-| w(c) 30 a land, working (1) | 720 | 895,342 / 895,342 / 4,504,916 | 14.5 / 16.3 / 74.4 | 13.0 / 15.0 / 68.7 | 16.2 / 14.5 |
-| w(a) 3 a land, idle | 72 | 540,137 / 654,720 / 676,468 | 14.1 / 17.3 / 20.6 | 13.1 / 16.3 / 19.6 | 22.4 / 20.7 |
-| w(c) 30 a land, idle (1) | 720 | 817,987 / 817,987 / 3,350,111 | 13.1 / 15.2 / 64.5 | 11.7 / 16.1 / 57.0 | 16.2 / 14.7 |
-| replay `start` | 72 | 458,040 / 562,764 / 872,192 | 12.6 / 15.2 / 18.2 | 11.5 / 13.6 / 18.2 | 22.3 / 20.5 |
-| replay `guard-raid` | 73 | 439,765 / 484,702 / 908,010 | 12.0 / 19.4 / 22.1 | 11.3 / 19.1 / 23.5 | 23.2 / 21.8 |
-| replay `ballista` | 73 | 456,906 / 499,347 / 719,984 | 12.2 / 16.0 / 21.0 | 11.4 / 17.1 / 19.4 | 22.6 / 20.9 |
-| replay `gate` | 72 | 452,822 / 468,017 / 609,490 | 11.8 / 14.2 / 23.8 | 11.2 / 13.9 / 20.6 | 22.3 / 21.1 |
-| replay `dying` | 72 | 447,296 / 711,600 / 774,480 | 12.3 / 15.0 / 18.6 | 11.0 / 13.3 / 14.1 | 23.0 / 20.6 |
-| replay `busy` | 72 | 430,226 / 1,523,709 / 2,292,052 | 10.3 / 19.7 / 27.1 | 9.00 / 18.2 / 22.7 | 17.4 / 15.4 |
-| costliest orders, one land | 72 | 454,568 / 1,351,216 / 1,907,775 | 12.5 / 22.5 / 31.4 | 11.4 / 21.1 / 29.5 | 22.5 / 20.6 |
-| costliest orders, every land | 72 | 368,310 / 3,410,042 / 3,495,393 | 8.25 / 42.1 / 44.6 | 7.40 / 40.8 / 41.7 | 14.4 / 13.6 |
-| a region: one land of 10, working | 10 | 50,775 / 164,971 / 181,423 | 1.54 / 2.77 / 2.90 | 1.60 / 2.70 / 3.10 | 24.7 / 25.0 |
-| (a) on a node of the chain (100 blocks) | 72 | 567,602 / 602,081 / 736,497 | 17.8 / 27.6 / 43.0 | 13.6 / 28.4 / 35.1 | |
-
-Every block ended its tick but those of (1).
-
-(1) **24 lands of 30 working end their first tick and no other.** In the second all 25 regions join in one group, which
-counts 8,814,252 (idle: 8,736,897), more than the 8,000,000 a group is given at most (`num.region.cap`). So it never
-begins its work and the World waits for it: the median is the cost of a block that does nothing. BACKLOG.md "A group of
-every region may need more than its share" is the same limit.
-
-Of a block (Node) the box's runs are 76 to 85 % of the time at a tick a block and 95 to 97 % at 10 ticks (one digest for ten
-ticks). The digest takes 0.2 to 12.0 ms (medians), applying the writes 0.6 ms or less at a tick a block.
-
-The time of a unit of fuel falls with the size of the run: in the crowds 20 to 23 ns for lands of 3, 16 to 18 for lands of
-10, 13 to 15 for lands of 30. It is 14 to 17 where path searches fill the runs (`busy`, the costliest orders of every land).
-
-## The share a replay needs to give the game's results
-
-The recorded situations replayed a tick a block on smaller shares of a region. Fuel and results are the same in every
-engine: computed in Node. **The first part's six**: "the game's" means every unit alive and dead as in the game at every
-snapshot, the same kills at the same ticks and positions within 0.01. Otherwise the cell says from which tick a
-position differs, and by how much at most.
-
-| Situation | 250,000 | 350,000 | 500,000 (the chain's) | 1,000,000 | 2,000,000 and more |
-|---|---|---|---|---|---|
-| start | from 25, up to 1.40 | the same | the same | the same | the same |
-| guard-raid | from 60, up to 0.71, kills differ | the same | from 60, up to 3.50, kills differ | the game's | the game's |
-| ballista | the game's | the game's | the game's | the game's | the game's |
-| gate | refused at setup | the game's | the game's | the game's | the game's |
-| dying | the game's | the game's | the game's | the game's | the game's |
-| busy | from 25, up to 3.34, kills differ | the same | the same | the same | the same |
-
-`start` and `busy` differ on every share, and that is not the share: 72 units ask for a path in one tick, the game serves
-16 a tick for the whole World, the regions 16 a group (README.md "Regions", the one named change of behaviour). They are
-tested against references of their own. guard-raid gives the game's results from 800,000 ("By region").
-
-**The second part's five short ones** were replayed beside the game, tick by tick (`blockchain/test/
-game-lockstep.js`). "The game's" means every land equal to the game at every tick: its units' positions within 0.01;
-their state, order, care, load, health and needs, exactly; its stock, storage and stations, its nodes' goods and the
-loot, exactly. A land may part from the comparison at its first difference only for a cause README.md lists, checked by
-the test: a path chosen otherwise at an exactly equal cost ("path"), or an arrival decided within the position error
-("reach").
-
-| Situation | 500,000, 1,000,000, 2,000,000 and 10,000,000 |
-|---|---|
-| gather (24 lands, 900 ticks) | 15 lands part at tick 2 or 3 (path): 72 settlers ask at once, as above. As one group (`num.region.one`, the game's limit of paths) 2 part |
-| craft (600 ticks) | the game's |
-| hunger (1,100 ticks) | the game's |
-| raid-work (700 ticks) | the game's |
-| ruin (700 ticks) | the game's |
-
-The long run (`long`, 24 lands working for 3,000 ticks, `game-long.test.js`, as one group) parts 2 lands of 24 (land 17 at
-tick 402: path; land 23 at tick 581: reach). All the others equal the game at every one of the 3,000 ticks.
-
-`setup` refuses a share below what one run of a region may need (README.md, "The fuel of a run"): 128,226 (start) to
-319,836 (gate) in the first part's worlds, 393,846 (long) to 452,226 (ruin) in the worlds with goods, 396,316 for w(a),
-623,942 for w(b), 1,274,302 for w(c), and 219,212 and 479,172 for the moving (b) and (c).
-
-## N ticks a block
-
-| Case | ticks a block | fuel a block, median / worst | ticks ended a block (least) | Node ms, median / worst | Chromium ms | ns a unit, Node / Chromium |
-|---|---|---|---|---|---|---|
-| (a) 3 a land, moving | 5 | 2,658,930 / 2,921,317 | 5 | 60.0 / 66.2 | 55.6 / 64.9 | 21.3 / 19.8 |
-| (b) 10 a land, moving | 5 | 5,737,168 / 6,749,415 | 5 | 102.3 / 124.8 | 95.9 / 104.1 | 16.8 / 15.6 |
-| (c) 30 a land, moving | 5 | 14,299,729 / 17,293,245 | 5 | 213.4 / 239.4 | 198.5 / 225.4 | 13.9 / 13.0 |
-| (a) 3 a land, moving | 10 | 5,240,760 / 5,577,049 | 10 | 116.1 / 133.6 | 108.7 / 115.6 | 21.5 / 20.0 |
-| (b) 10 a land, moving | 10 | 11,245,501 / 12,511,478 | 10 | 194.7 / 207.8 | 181.0 / 213.8 | 16.6 / 15.6 |
-| (c) 30 a land, moving | 10 | 28,232,497 / 32,361,973 | 10 | 408.0 / 438.6 | 387.7 / 417.7 | 13.9 / 13.1 |
-| w(a) 3 a land, working | 10 | 6,069,933 / 6,600,770 | 10 | 133.6 / 142.0 | 125.3 / 154.3 | 21.3 / 20.3 |
-| w(b) 10 a land, working | 10 | 12,921,843 / 16,191,814 | 10 | 222.3 / 266.6 | 218.3 / 245.4 | 15.9 / 15.7 |
-| w(c) 30 a land, working (1) | 10 | 895,342 / 5,400,260 | 0 | 13.6 / 86.6 | 13.5 / 84.7 | 14.8 / 14.6 |
-| a region: one land of 10, working | 10 | 521,131 / 642,833 | 10 | 12.1 / 13.1 | 12.3 / 21.3 | 21.6 / 22.4 |
-| replay `guard-raid` | 10 | 4,397,650 / 5,051,596 | 10 | 101.9 / 124.9 | 95.6 / 105.2 | 22.1 / 20.8 |
-| replay `busy` | 10 | 4,802,017 / 9,192,824 | 10 | 85.4 / 111.7 | 80.6 / 106.2 | 16.5 / 15.4 |
-| costliest orders, one land | 10 | 4,598,127 / 6,044,823 | 10 | 109.7 / 140.2 | 99.6 / 117.1 | 22.3 / 20.6 |
-| costliest orders, every land | 10 | 5,358,918 / 20,485,751 | 10 | 122.2 / 277.1 | 111.5 / 257.0 | 14.7 / 13.7 |
-
-Every run ended ok; (1) as above. In the crowds ten ticks in one block cost 0.96 to 1.03 times the fuel of ten blocks of one
-tick (derived, the medians of the two tables): each tick is a run of its own either way. Before the regions, one run for the
-ten ticks cost 0.4 to 0.5 times as much.
-
-**The share an N-ticks case needs.** Each case was run again on smaller shares, in steps of 10,000. The share needed is the
-smallest a region's tick may be given on which every block ended its n ticks. It says that the World keeps the clock, not
-that it gives the game's results: guard-raid ends its ticks on 160,000 and gives the game's results from 800,000.
-
-| Case | ticks a block | the largest count of a run | share needed, a region a tick |
-|---|---|---|---|
-| (a) 3 a land, moving | 5 | 399,413 | 130,000 |
-| (b) 10 a land, moving | 5 | 1,005,868 | 220,000 |
-| (c) 30 a land, moving | 5 | 2,739,773 | 510,000 |
-| (a) 3 a land, moving | 10 | 399,413 | 130,000 |
-| (b) 10 a land, moving | 10 | 1,005,868 | 220,000 |
-| (c) 30 a land, moving | 10 | 2,739,773 | 520,000 |
-| w(a) 3 a land, working | 10 | 899,599 | 400,000 |
-| w(b) 10 a land, working | 10 | 3,829,885 | 630,000 |
-| w(c) 30 a land, working | 10 | n/a | more than 10,000,000 (the box's limit of a call) |
-| a region: one land of 10, working | 10 | 289,370 | 410,000 |
-| replay `guard-raid` | 10 | 164,558 | 160,000 |
-| replay `busy` | 10 | 2,516,616 | 160,000 |
-| costliest orders, one land | 10 | 1,190,378 | 320,000 |
-| costliest orders, every land | 10 | 4,144,153 | 320,000 |
-
-"The largest count" is that of a group's run, on the share needed: joined regions count together, and are given k shares.
-
-## Movement as an event (`move.era`, 10 ticks a block)
-
-| Case | rule's fuel a block: median / worst | Node ms / Chromium (median / worst) | a land's order: fuel; Node / Chromium ms | orders in 20 blocks |
-|---|---|---|---|---|
-| (a) 3 a land | 6,553 / 15,767 | 0.95 / 3.50; 0.70 / 3.00 | 318,197; 4.29 / 4.61 | 89 |
-| (b) 10 a land | 27,419 / 67,639 | 1.38 / 4.35; 1.30 / 4.50 | 1,051,338; 13.2 / 12.7 | 122 |
-| (c) 30 a land | 51,711 / 147,701 | 2.21 / 3.14; 2.10 / 3.00 | 6,099,008; 61.8 / 59.2 | 443 |
-
-The rule is the first part's: the event form has no needs and no work (README.md). Its rule is the cheapest by far, and its
-order the dearest: 318,197 fuel for lands of 3 and 6,099,008 for lands of 30, where the same orders cost 21,685 and 47,201
-with a tick. Before the regions they were 37,735 and 169,449; why they grew so much was not measured.
-
-## Where the fuel goes
-
-w(a), 3 settlers a land working, a tick a block, median 600,747 fuel:
-
-| Part | fuel a tick | of the median | how it is known |
-|---|---|---|---|
-| the fixed reading, every unit's own tick when idle, writing it back | 540,137 | 90 % | measured: the idle case |
-| gathering, hauling, walking to the nodes and home | 60,610 | 10 % | measured: the working case less the idle case |
-| the needs' decay | at least 20,185 | 3.3 % | measured: the decay done twice in every unit's tick, the difference over 200 ticks |
-| the path searches | at least 3,910 | 0.6 % | measured: every search done twice, the difference over 200 ticks |
-
-The last two are parts of the first two. In the moving cases the searches are at least 1.4 % (a) and 2.5 % (c). For w(c)
-no figure is given: its World stops (1). One tick of 24 regions of 30 settlers in which nothing but the reading and the
-writing back is done costs 1,590,469 fuel (29.2 ms in Node), with the goods 2,930,572 (42.9 ms).
-
-## The block rate each way holds
-
-**By the time measured**: 1,000 / (2 x ms) blocks a second, one computer running every region of the World.
-
-| Way, case | needs (blocks a second) | by the p99: Node / Chromium | by the worst | verdict |
-|---|---|---|---|---|
-| a tick a block, w(a) working | 10 | 17.3 / 16.0 | 16.0 / 11.5 | holds |
-| a tick a block, w(b) working | 10 | 11.8 / 13.2 | 8.6 / 12.6 | holds, with almost no room |
-| a tick a block, (c) moving | 10 | 6.3 / 8.5 | 5.6 / 7.6 | no |
-| a tick a block, costliest orders, every land | 10 | 11.9 / 12.3 | 11.2 / 12.0 | holds, with almost no room |
-| 10 ticks a block, w(a) working | 1 | 3.5 / 3.2 | the same | holds |
-| 10 ticks a block, w(b) working | 1 | 1.9 / 2.0 | the same | holds |
-| 10 ticks a block, (b) moving | 1 | 2.4 / 2.3 | the same | holds |
-| 10 ticks a block, (c) moving | 1 | 1.1 / 1.2 | the same | holds, with almost no room |
-| 10 ticks a block, replay `busy` | 1 | 4.5 / 4.7 | the same | holds |
-| 10 ticks a block, costliest orders, every land | 1 | 1.8 / 1.9 | the same | holds |
-| 10 ticks a block, one region of 10 | 1 | 38.2 / 23.5 | the same | holds |
-| either way, w(c) working | | | | does not run (1) |
-
-**By the margin** (derived): the fuel reserved, times the case's measured time of a unit, times 10, within the second. A block
-of 10 ticks reserves 10 times the share needed for each region.
-
-| 10 ticks a block | fuel reserved | seconds: Node / Chromium | verdict |
-|---|---|---|---|
-| one region of a land of 10 working | 4,100,000 | 0.89 / 0.92 | holds |
-| the same and three more to check | 16,400,000 | 3.5 / 3.7 | no |
-| w(a), every region | 96,000,000 | 20 / 19 | no |
-| w(b), every region | 151,200,000 | 24 / 24 | no |
-
-The gap between the two tests is the room reserved. `blockchain/study/fuel/REPORT.md` measures where it goes and what closes
-it: counting what the runs spend and keeping room for one run, the same region needs 920,000.
-
-## What would buy the most now (not built)
-
-1. **Counting what is spent, not what is reserved** (the fuel study's recommendation): the region's own run and three to
-   check then take 72 to 78 % of the second by the margin, instead of 3.5 times it.
-2. **The needs computed when read** (row 10 of `blockchain/CONTRACT.md`): 90 % of a working tick is what an idle one costs,
-   because every unit is written back at every tick.
-3. **Ten ticks of a region in one run when nothing reaches it** (not in the table of deliveries): a run a tick costs about 3
-   times the fuel of one run a block ("By region").
-4. **The WebAssembly engine** (row 13): every time above scales with the time of a unit of fuel.
-
-What this list said before the regions, and where it went: a tighter count was built (Era version 4, `fuel()`); a larger
-budget than the box's limit of a call was not, and is needed by w(c) only, beyond today's game.
+A genesis whose rule has a share S needs a `ruleFuel` of at least 8 S and a `blockFuel` of at least 8 S + 16,000,000.

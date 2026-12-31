@@ -1,4 +1,4 @@
-// The market of chain.market beside the game's (sim/market.js), one order after the other (blockchain/CONTRACT.md row 11b): what is refused and why, and what every land has after each.
+// The market of chain.market beside the game's, one order after the other (blockchain/CONTRACT.md row 11b): what is refused and why, and what every land has after each.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Trading, dice, drawnPart, total } from './lands-market.js';

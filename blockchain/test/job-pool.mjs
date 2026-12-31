@@ -1,5 +1,5 @@
 // Jobs that do not depend on each other, run at the same time on worker threads of Node: for the measurement scripts
-// (test/engines.mjs, game/measure.mjs), whose fuel, endings and digests are the same under any load. What is timed is
+// (test/engines.mjs, game/measure-lands.mjs), whose fuel, endings and digests are the same under any load. What is timed is
 // never given to it: with other threads busy a block's time measured half as long again.
 //
 //   main thread:  const values = await runJobs(new URL('./x-jobs.mjs', import.meta.url), jobs, {threads})

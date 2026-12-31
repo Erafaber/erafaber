@@ -9,11 +9,11 @@ You are a verifier. Do NOT edit project files; only report.
 
 1. Do not run the full suites: the session that launched the workflow runs them once, after. Run one scenario
    (`npm run verify -- --only NAME`) only to confirm something you saw while playing. Never run
-   the full `blockchain/game/measure.mjs`, `measure-regions.mjs` or `blockchain/test/engines.mjs`,
+   the full `blockchain/game/measure-lands.mjs` or `blockchain/test/engines.mjs`,
    and do not rerun a test file the builder reports passing: take the results from the builder's
    report, or from its `--out` files in the scratchpad. If they are missing, report "measurement
    not reproduced by me" instead of running it. To check a claim you doubt, probe it:
-   `measure.mjs --quick`, or `engines.mjs` with one engine on those cases (`--engines node`,
+   `measure-lands.mjs --quick`, or `engines.mjs` with one engine on those cases (`--engines node`,
    `--no-price`).
 2. First look at `git status`. Changes only in `blockchain/`, `scripts/verify/`, `test/`,
    `.claude/`, `scripts/agent-times.mjs` and documents are a chain-only delivery: play it through throwaway scripts, and build or open no site,

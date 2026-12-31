@@ -1,8 +1,8 @@
-// The relay function on Cloudflare: what the Worker of the site (worker.js, the relay of
-// the chain) and that of the old game (cloud/old-worker.js) have in common. It passes messages between
-// players: it RUNS RelayCore (net/relay-proto.js, the same code as scripts/dev-relay.mjs), stores nothing
-// (ephemeral events), decides nothing about the game and logs nothing. Decisions and sources: NOTES.md
-// "Cloud relay"; how to run, publish and roll back: cloud/README.md.
+// The relay function on Cloudflare: the half of the site's Worker that passes messages between players
+// (blockchain/relay/worker.js adds the shelf and its World; cloud/worker.js publishes both). It RUNS
+// RelayCore (net/relay-proto.js, the same code as the relay in Node, blockchain/relay/node-relay.mjs),
+// stores nothing (ephemeral events), decides nothing about the game and logs nothing. Decisions and
+// sources: NOTES.md "Cloud relay"; how to run, publish and roll back: cloud/README.md.
 //
 //   relayWorker(world)     the Worker's handler. world() -> {gid, limits}: the World's name and RelayCore's limits for it
 //   RelayObject            the Durable Object where connections meet; an entry extends it and gives _world(), the same
@@ -91,11 +91,13 @@ export function relayWorker(world) {
  * frames sent and not yet read per connection; when full, idle places are reclaimed.
  */
 export class RelayObject extends DurableObject {
-  constructor(ctx, env) {
+  /** own: the entry's bounds, CLOUD's by default; a test relay's are these but for what its test gives. */
+  constructor(ctx, env, own = CLOUD) {
     super(ctx, env);
+    this.own = own;
     this.test = testMode(env);
     this.core = null;
-    this.bounds = { ...CLOUD };
+    this.bounds = { ...own };
     this.conns = new Map();         // live server socket -> {id, source, prefix, pending, openedAt, core, held}
     // sockets the relay closed itself that may still hold frames the client has not read: workerd
     // keeps those frames until the client reads them or the connection ends, and offers no way to
@@ -108,7 +110,7 @@ export class RelayObject extends DurableObject {
     this.stats = { reclaimed: 0, unread: 0, slow: 0, released: 0 };
     this.connects = new Map();      // source -> new-connection bucket (least recently used first)
     this.pendingTotal = 0;
-    this.opts = { delayMs: 0, refuse: null };   // test relays only (as scripts/dev-relay.mjs)
+    this.opts = { delayMs: 0, refuse: null };   // test relays only (cloud/test/relay-fixture.mjs)
     this.closedForTest = false;
   }
 
@@ -329,7 +331,7 @@ export class RelayObject extends DurableObject {
         this.core = null;
         return text(400, `${err.message}\n`);
       }
-      this.bounds = { ...CLOUD, ...(cfg.bounds || {}) };
+      this.bounds = { ...this.own, ...(cfg.bounds || {}) };
       this.connects.clear();
       this.opts.delayMs = Number(cfg.delayMs) || 0;
       this.opts.refuse = typeof cfg.refuse === 'string' ? cfg.refuse : null;

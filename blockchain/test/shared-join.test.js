@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { founding } from '../relay/found.mjs';
 import { sha256 } from '../src/sha256.js';
 import { LAND_NUMBERS } from '../game/lands-numbers.js';
+import { CHAT } from '../tab/shared.js';
 import { DATA, Group, RICH, Page, Place } from './shared-lib.js';
 
 const J = JSON.stringify;
@@ -22,6 +23,8 @@ test('three come in one after the other and each gets a land; an order in one is
   const [a, b, c] = pages; a.world.take({ t: 'chat', text: '  hello\u202e <b>all</b>\u0007 ' + 'x'.repeat(300) }); await G.run(500);
   for (const p of pages) { const said = p.of('event').filter((m) => m.kind === 'chat'); assert.equal(said.length, 1); assert.equal(said[0].name, 'Ada'); assert.match(said[0].text, /^hello  <b>all<\/b> {2}x+$/); assert.equal(said[0].text.length, 200); }
   b.world.take({ t: 'chat', text: 'one' }); b.world.take({ t: 'chat', text: 'two' }); await G.run(500); assert.deepEqual(c.of('event').filter((m) => m.kind === 'chat').map((m) => m.text).slice(1), ['one']); assert.deepEqual(b.of('error').map((m) => m.message), ['Slow down with the chat.']);
+  // the pace is a wait, not an end: after it the next line goes
+  await G.run(CHAT.gap); b.world.take({ t: 'chat', text: 'three' }); await G.run(500); assert.deepEqual(c.of('event').filter((m) => m.kind === 'chat').map((m) => m.text).slice(1), ['one', 'three']); assert.equal(b.of('error').length, 1);
   assert.deepEqual(pages.map((p) => p.world.stats().wrong), [null, null, null]); G.close();
 });
 

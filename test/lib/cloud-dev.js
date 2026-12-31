@@ -1,11 +1,11 @@
 // The cloud Worker for the REAL tests of test/real/cloud*.test.js: one local Worker per test file
 // (cloud/dev.mjs startCloudDev, `wrangler dev --local`: workerd and Miniflare, nothing sent to a
 // Cloudflare account), started before the file's first test and stopped after its last, on a free
-// port, with the test controls on and a site built into a folder of its own with `bits` of
-// proof-of-work difficulty (the Worker reads the same site-config.js as the page).
+// port, with the test controls on. It is the Worker that is published (cloud/wrangler.jsonc), with the
+// site of a World for tests founded in a folder of its own; its relay asks every stamp the full work.
 //
-//   const W = cloudWorker({ bits: 12 })   // registers node:test before/after hooks
-//   W.url, W.siteDir, W.tmp               // set once the hooks ran
+//   const W = cloudWorker()               // registers node:test before/after hooks
+//   W.url, W.siteDir, W.tmp, W.genesis    // set once the hooks ran; genesis: the hash that names the World
 //   await W.client(path, { address, origin, headers })   // a ws client as a client at `address` (CF-Connecting-IP)
 //   await W.answer(ws, ev)                // the OK for one EVENT
 //   await W.state(name)                   // a relay object's state (test controls)
@@ -17,10 +17,9 @@ import path from 'node:path';
 import { WebSocket as WsClient } from 'ws';
 import { startCloudDev } from '../../cloud/dev.mjs';
 import { RELAY_PATH } from '../../cloud/relay-config.js';
-import { solveWork, workWindow } from '../../sim/relay-work.js';
-import { toHex } from '../../sim/relay-proto.js';
-import { genesisId } from '../../sim/chain.js';
-import { SITE } from '../../client/site-config.js';
+import { WORK, solveWork, workWindow } from '../../net/relay-work.js';
+import { toHex } from '../../net/relay-proto.js';
+import { worldIn } from '../../scripts/dev-host.mjs';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function until(fn, ms = 5000, what = 'condition') {
@@ -29,11 +28,13 @@ export async function until(fn, ms = 5000, what = 'condition') {
   assert.fail(`timed out waiting for ${what}`);
 }
 
-export function cloudWorker({ bits }) {
+export function cloudWorker() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-cloud-test-'));
-  const W = { tmp, siteDir: path.join(tmp, 'site'), dev: null, url: null, sockets: [], bits };
+  const W = { tmp, siteDir: path.join(tmp, 'site'), dev: null, genesis: null, url: null, sockets: [] };
   before(async () => {
-    W.dev = await startCloudDev({ old: true, test: true, siteDir: W.siteDir, buildArgs: ['--work-bits', String(bits)] });
+    const world = path.join(tmp, 'world');
+    W.genesis = (await worldIn(world, 'test')).pin.genesis;
+    W.dev = await startCloudDev({ test: true, siteDir: W.siteDir, buildArgs: ['--world', path.join(world, 'world.json'), '--test'] });
     W.url = W.dev.url;
   });
   after(async () => {
@@ -59,12 +60,11 @@ export function cloudWorker({ bits }) {
     return ws.got.find((m) => m[0] === 'OK' && m[1] === ev.id);
   };
   W.state = async (name = 'world') => (await fetch(`${W.url}/__test/world/${name}/state`)).json();
-  W.worldGenesis = () => genesisId({ ...SITE.genesis, name: 'world' });
-  /** A stamp at `bits` for a transport key in a room of the World (the relay checks it against the key that signs). */
-  W.stamp = async (tp, roomId, { genesis, bits: b = bits } = {}) => {
+  /** now: the created_at (s) of the events it goes with. A stamp of `bits` of work for a transport key in a room of the World (the relay checks it against the key that signs). */
+  W.stamp = async (tp, roomId, { genesis = W.genesis, bits = WORK.BITS, now = Math.floor(Date.now() / 1000) } = {}) => {
     const lc = toHex(crypto.getRandomValues(new Uint8Array(32)));   // the relay cannot see the land key; the tabs check lc
-    const window = workWindow(Math.floor(Date.now() / 1000));
-    const r = await solveWork({ genesis, roomId, tp, lc, window, bits: b, sliceMs: Infinity });
+    const window = workWindow(now);
+    const r = await solveWork({ genesis, roomId, tp, lc, window, bits, sliceMs: Infinity });
     return { lc, window, nonce: r.nonce };
   };
   return W;

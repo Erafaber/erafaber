@@ -10,7 +10,7 @@ const INTERP_DELAY = 150;   // ms behind the newest snapshot (10 Hz → one and 
 // keeper's tab gets one a tick). Shown at INTERP_DELAY units would stand still most of the second, then
 // step: frames that come about a block apart are shown that much later, so a unit walks from where it was
 // at one block to where it is at the next over the second between (the state at each block is the chain's;
-// only the drawing between is interpolated). NOTES.md "The AI in the World" (pre-publish-fixes).
+// only the drawing between is interpolated). NOTES.md "The AI in the World".
 const SLOW_FRAMES_MS = 400;  // frames this far apart on average: a follower's
 const MAX_DELAY = 1400;      // ... shown at most this far behind
 const TELEPORT = 4;          // a move longer than this between two frames 100 ms apart is a jump, not a walk (scaled by the gap)
@@ -220,7 +220,7 @@ class UnitView {
   }
 }
 
-/** Previous Map(id → unit) + state message → new Map (same rules as sim/state-delta.js applyState). */
+/** Previous Map(id → unit) + state message → new Map (SPEC.md "WebSocket protocol", `state`). */
 function mergeUnits(prev, msg) {
   const out = msg.full ? new Map() : new Map(prev);
   for (const id of msg.gone || []) out.delete(id);
@@ -294,7 +294,7 @@ export class UnitLayer {
     return rt;
   }
 
-  // `msg` is a delta (see sim/state-delta.js): full unit objects for new/changed units,
+  // `msg` is a delta (SPEC.md "WebSocket protocol", `state`): full unit objects for new/changed units,
   // [id, x, z, angle, hp, state, needs?] tuples for units that only moved, ids of units that are gone;
   // `full: true` replaces everything.
   push(msg) {

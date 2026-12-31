@@ -1,16 +1,17 @@
 // REAL tests of the project on Cloudflare Workers (test/real/: not in `npm test`; `npm run test:real`,
 // CONTRIBUTING.md "Which tests to run"). Run them when you change cloud/* (worker.js, relay-config.js,
-// dev.mjs, wrangler.jsonc, test/), sim/relay-proto.js, sim/relay-work.js or scripts/build-site.mjs,
-// and before every commit.
+// dev.mjs, wrangler.jsonc, test/), blockchain/relay/worker.js, net/relay-proto.js, net/relay-work.js or
+// scripts/build-site.mjs, and before every commit.
 //
-// What is specific to the cloud relay (delivery cloud-relay), on the Worker run on this machine with
-// `wrangler dev --local` (cloud/dev.mjs; workerd and Miniflare, nothing sent to a Cloudflare account;
-// test/lib/cloud-dev.js: one Worker for this file): the World's relay configured from the site (work,
-// genesis, open rooms, the new-key ceiling), the per-source budget keyed by the forwarded client
+// What is specific to the cloud relay, on the Worker that is published (cloud/wrangler.jsonc,
+// cloud/worker.js), run on this machine with `wrangler dev --local` (cloud/dev.mjs; workerd and
+// Miniflare, nothing sent to a Cloudflare account; test/lib/cloud-dev.js: one Worker for this file):
+// the World's relay configured for the World of its site (work, genesis, open room, the new-key
+// ceiling), the per-source budget keyed by the forwarded client
 // address with IPv6 grouped by /64, connection bounds, the static site with its security headers, an
 // endpoint that refuses what is not the protocol, limits that outlive connections and quiet time,
 // non-readers, the reclaiming of idle places, the throughput of the one object. The protocol tests it
-// shares with the dev relay run against it in test/real/cloud-shared.test.js (a Worker of its own, in
+// shares with the relay in Node run against it in test/real/cloud-shared.test.js (a Worker of its own, in
 // parallel). The pure parts of cloud/relay-config.js (the client address, the CLOUD budget) are
 // tested in test/cloud-config.test.js. What local mode cannot show is listed in NOTES.md "Cloud relay".
 import { test } from 'node:test';
@@ -20,21 +21,21 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocket as WsClient } from 'ws';
-import { OLD_CONFIG, freePort, readConfig, startCloudDev } from '../../cloud/dev.mjs';
-import { RELAY_PATH, cloudLimits, worldOpenRooms, siteBits, WORKER_HEADERS } from '../../cloud/relay-config.js';
-import { RELAY_PROTO, RELAY_LIMITS } from '../../sim/relay-proto.js';
-import { WORK, stampTag, workBits } from '../../sim/relay-work.js';
-import { SITE } from '../../client/site-config.js';
+import { genesisHash } from '../../blockchain/src/chain.js';
+import { freePort, readConfig, startCloudDev } from '../../cloud/dev.mjs';
+import { CLOUD, RELAY_PATH, cloudLimits, WORKER_HEADERS } from '../../cloud/relay-config.js';
+import { roomsOf } from '../../blockchain/relay/wire.js';
+import { RELAY_PROTO, RELAY_LIMITS } from '../../net/relay-proto.js';
+import { WORK, stampTag, workBits } from '../../net/relay-work.js';
 import { newTransportKey, signEvent, roomFromName } from '../../client/relay-crypto.js';
-import { siteRelays } from '../../client/old-relays.js';
 import { cloudWorker, sleep, until } from '../lib/cloud-dev.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const BITS = 12;
-const W = cloudWorker({ bits: BITS });
-const { tmp, sockets, client, oks, answer, state, worldGenesis, stamp } = W;
+const { BITS } = WORK;
+const W = cloudWorker();
+const { tmp, sockets, client, oks, answer, state, stamp } = W;
 const SITE_DIR = W.siteDir;
 
 // ---------- the port ----------
@@ -42,73 +43,69 @@ const SITE_DIR = W.siteDir;
 test('a port on which another program answers is not taken for the Worker', async () => {
   const port = await freePort(), other = http.createServer((q, r) => r.end('somebody else'));
   await new Promise((done) => other.listen(port, '127.0.0.1', done));
-  try { await assert.rejects(startCloudDev({ old: true, port, build: false }), /taken by another program/); } finally { other.close(); }
+  try { await assert.rejects(startCloudDev({ port, build: false }), /taken by another program/); } finally { other.close(); }
 });
 
 // ---------- the configuration ----------
 
-test('configuration: one Worker for the site and the relay, the relay path agreed everywhere, no logs, no test controls in the published config', () => {
-  const cfg = readConfig(OLD_CONFIG);
-  assert.equal(cfg.main, 'old-worker.js');
+test('configuration: one Worker for the site and the relay, the relay path agreed everywhere, no logs, no test controls in the published config', async () => {
+  const cfg = readConfig();
+  assert.equal(cfg.main, 'worker.js');
   assert.equal(cfg.assets.directory, '../dist');
   assert.deepEqual(cfg.assets.run_worker_first, [RELAY_PATH], 'the Worker runs first only for the relay');
-  assert.equal(cfg.alias['erafaber-site-config'], '../dist/site-config.js', 'the Worker reads the page\'s own site-config.js');
-  assert.deepEqual(cfg.durable_objects.bindings, [{ name: 'WORLD_RELAY', class_name: 'WorldRelay' }]);
-  assert.deepEqual(cfg.exports, { WorldRelay: { type: 'durable-object', storage: 'sqlite' }, ChainShelf: { type: 'durable-object', storage: 'sqlite' } }, 'the new World\'s shelf stays declared: publishing the old game again must not touch it');
+  assert.deepEqual(cfg.alias, { 'erafaber-chain-genesis': '../dist/genesis.js' }, 'the Worker takes its World from the build of the page');
+  assert.deepEqual(cfg.durable_objects.bindings, [{ name: 'WORLD_RELAY', class_name: 'WorldRelay' }, { name: 'CHAIN_SHELF', class_name: 'ChainShelf' }]);
+  assert.deepEqual(cfg.exports, { WorldRelay: { type: 'durable-object', storage: 'sqlite' }, ChainShelf: { type: 'durable-object', storage: 'sqlite' } });
   assert.equal(cfg.observability.enabled, false, 'Workers Logs off: they would keep cf-connecting-ip');
   assert.equal(cfg.workers_dev, true);
   assert.equal(cfg.preview_urls, false);
   assert.equal(cfg.vars, undefined, 'no variables: ERAFABER_TEST is given only on the wrangler dev command line');
   assert.ok(!JSON.stringify(cfg).includes('ERAFABER_TEST'));
   assert.ok(!JSON.stringify(cfg).includes('"remote"'), 'no remote bindings');
-  const worker = fs.readFileSync(path.join(ROOT, 'cloud/relay.js'), 'utf8') + fs.readFileSync(path.join(ROOT, 'cloud/old-worker.js'), 'utf8');
+  const worker = ['cloud/relay.js', 'cloud/worker.js', 'blockchain/relay/worker.js'].map((f) => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n');
   assert.ok(!/console\./.test(worker), 'the Worker logs nothing');
   assert.ok(!/\blog\s*:/.test(worker), 'RelayCore gets no log function');
   assert.ok(/import \{[^}]*RelayCore[^}]*\} from '\.\.\/net\/relay-proto\.js'/.test(worker), 'it runs RelayCore');
-  // the build's default: the project's relay first, as a path on the site's own origin, then the reserve
-  const cfgJs = fs.readFileSync(path.join(SITE_DIR, 'site-config.js'), 'utf8');
-  assert.match(cfgJs, /relays: \{"own":\["\/relay"\],"reserve":\["wss:\/\//);
-  // the World's one open room (first contact), "{genesis}" filled in by the tabs and the Worker
-  assert.match(cfgJs, /relayOpenRooms: \["erafaber:world:\{genesis\}:open"\]/);
-  assert.deepEqual(SITE.relayOpenRooms, ['erafaber:world:{genesis}:open']);
-  const r = siteRelays({ relays: { own: [RELAY_PATH], reserve: ['wss://nos.lol'] } }, 'https://erafaber.example.workers.dev/');
-  assert.deepEqual(r, { own: ['wss://erafaber.example.workers.dev/relay'], reserve: ['wss://nos.lol'] });
-  assert.deepEqual(siteRelays({ relays: { own: [RELAY_PATH], reserve: [] } }, 'http://127.0.0.1:8787/x').own, ['ws://127.0.0.1:8787/relay']);
+  // the build's site: the project's relay alone, as a path on the site's own origin (the page makes its address of it:
+  // test/host.test.js), at the work that the relay asks, for the World that the Worker was built for
+  const { SITE } = await import(pathToFileURL(path.join(SITE_DIR, 'site-config.js')).href), { GENESIS } = await import(pathToFileURL(path.join(SITE_DIR, 'genesis.js')).href);
+  assert.deepEqual(SITE.relays, { own: [RELAY_PATH], reserve: [] });
+  assert.deepEqual(SITE.relayWork, { bits: BITS });
+  assert.equal(SITE.world.shared.genesis, W.genesis);
+  assert.equal(genesisHash(GENESIS), W.genesis);
   const csp = /Content-Security-Policy: (.*)/.exec(fs.readFileSync(path.join(SITE_DIR, '_headers'), 'utf8'))[1];
   const connect = csp.split('; ').find((d) => d.startsWith('connect-src ')).split(' ').slice(1);
   assert.equal(connect[0], "'self'", 'the same-origin relay needs no host of its own');
   assert.ok(!connect.some((x) => /\/relay$/.test(x) || x === 'wss:' || x === 'ws:'));
-  // a site with the reserve only, on request; never both
-  const none = spawnSync(process.execPath, [path.join(ROOT, 'scripts/build-site.mjs'), '--old', '--out', path.join(tmp, 'none'), '--no-own-relay', '--reserve-relay', 'wss://nos.lol'], { encoding: 'utf8' });
-  assert.equal(none.status, 0, none.stderr);
-  assert.match(fs.readFileSync(path.join(tmp, 'none', 'site-config.js'), 'utf8'), /relays: \{"own":\[\],"reserve":\["wss:\/\/nos\.lol"\]\}/);
-  assert.equal(spawnSync(process.execPath, [path.join(ROOT, 'scripts/build-site.mjs'), '--old', '--out', path.join(tmp, 'both'), '--no-own-relay', '--own-relay', '/relay'], { encoding: 'utf8' }).status, 1);
-  // a path with a query is refused by the build
-  const bad = spawnSync(process.execPath, [path.join(ROOT, 'scripts/build-site.mjs'), '--old', '--out', path.join(tmp, 'bad'), '--own-relay', '/relay?x=1'], { encoding: 'utf8' });
-  assert.equal(bad.status, 1);
-  assert.match(bad.stderr, /a path on this site's origin/);
+  // and no option of the build gives a page another relay
+  for (const args of [['--no-own-relay'], ['--own-relay', '/relay?x=1'], ['--reserve-relay', 'wss://relay.example']]) {
+    const other = spawnSync(process.execPath, [path.join(ROOT, 'scripts/build-site.mjs'), '--world', path.join(tmp, 'world', 'world.json'), '--test', '--out', path.join(tmp, 'other'), ...args], { encoding: 'utf8' });
+    assert.equal(other.status, 1, args[0]);
+    assert.match(other.stderr, /not known here/);
+    assert.equal(fs.existsSync(path.join(tmp, 'other')), false);
+  }
 });
 
 test('the World relay is configured from the site: genesis, the fixed difficulty, the new-key ceiling, open rooms', async () => {
-  const gid = await worldGenesis();
+  const gid = W.genesis;
   const s = await state();
-  assert.deepEqual(s.limits.work, { genesis: gid, bits: BITS }, 'work: the World genesis and the bits of the site this Worker serves');
+  assert.deepEqual(s.limits.work, { genesis: gid, bits: BITS }, 'work: the World genesis and the bits that the page of this Worker searches at');
   assert.deepEqual(s.limits.worldNewKeys, { burst: 20, perSecond: 2 });
   assert.equal(s.limits.openBurst, 10);
   assert.equal(s.limits.openPerSecond, 1 / 6);
   assert.deepEqual(s.limits.kinds, [RELAY_PROTO.KIND]);
-  const open = await worldOpenRooms(SITE, gid);
-  assert.deepEqual(open, [(await roomFromName(`erafaber:world:${gid}:open`)).id], 'the World\'s open room, named in the site');
+  // the World's one open room (first contact), by the id that the pages compute (client/relay-crypto.js)
+  const open = [(await roomFromName(roomsOf(gid).open)).id];
   assert.deepEqual(s.limits.openRooms, open);
   assert.deepEqual(s.limits, { ...RELAY_LIMITS, ...cloudLimits({ genesis: gid, bits: BITS, openRooms: open }) });
   assert.ok(!Object.keys(s.limits).some((k) => /^world/.test(k) && k !== 'worldNewKeys'), 'no per-event World ceiling');
-  // open rooms named in the site: the ids the tabs compute (client/relay-crypto.js), "{genesis}" filled in
-  const ids = await worldOpenRooms({ relayOpenRooms: ['hello', 'claim:{genesis}'] }, gid);
-  assert.deepEqual(ids, [(await roomFromName('hello')).id, (await roomFromName(`claim:${gid}`)).id]);
-  assert.deepEqual(cloudLimits({ genesis: gid, bits: 21, openRooms: ids }).openRooms, ids);
   assert.throws(() => cloudLimits({ genesis: 'x', bits: 21 }), /genesis/);
-  assert.equal(siteBits({}), WORK.BITS);
-  assert.equal(siteBits({ relayWork: { bits: 18 } }), 18);
+  assert.throws(() => cloudLimits({ genesis: gid, bits: 0 }), /bits/);
+  // the bounds of its one object, which also holds the shelf's desk: at most CLOUD's, and what the players can make it hold is under 20 MiB of the 128 MB (blockchain/relay/worker.js, "MEMORY")
+  const b = s.bounds, MiB = 1024 * 1024;
+  for (const [k, v] of Object.entries(b)) assert.ok(v <= CLOUD[k], `${k}: ${v}`);
+  assert.ok(b.maxUnreadTotal + b.maxConnections * (b.unreadAlways + 256) + b.maxPendingTotal + b.maxConnections * 2 * 40 * 1024 <= 20 * MiB, JSON.stringify(b));
+  assert.ok(b.maxConnections >= 2 * 24, 'a tab for each land of the World, and as many who watch');
 });
 
 // ---------- 2. what is specific to the cloud relay ----------
@@ -188,11 +185,11 @@ test('the WebSocket endpoint refuses what is not the protocol, and pages of othe
 });
 
 test('per source: open-room events are charged to the forwarded client address, IPv6 grouped by its /64, whatever the connection', async () => {
-  const gid = await worldGenesis();
+  const gid = W.genesis;
   const room = 'c1'.repeat(32);
   const now = Math.floor(Date.now() / 1000);
   const keys = await Promise.all([0, 1, 2].map(() => newTransportKey()));
-  const st = await Promise.all(keys.map((k) => stamp(k.pub, room, { genesis: gid })));
+  const st = await Promise.all(keys.map((k) => stamp(k.pub, room, { genesis: gid, now })));
   const ev = (i, n) => signEvent({ created_at: now, tags: [['x', room], stampTag(st[i])], content: `open ${i} ${n} ${Math.random()}` }, keys[i]);
   // two hosts of one /64, two connections: one budget of 10 (openBurst), then one per 6 s
   const a1 = await client(RELAY_PATH, { address: '2001:db8:aa:1::a' });
@@ -208,14 +205,14 @@ test('per source: open-room events are charged to the forwarded client address, 
   const c = await client(RELAY_PATH, { address: '198.51.100.23' });
   assert.equal((await answer(b, await ev(1, 0)))[2], true);
   assert.equal((await answer(c, await ev(2, 0)))[2], true);
-  // without valid work: refused by the relay itself (the World genesis, the site's bits)
+  // without valid work: refused by the relay itself (the World genesis, the full work)
   // (a nonce that is work here by chance, 1 in 2^BITS for a random key, is passed over)
   const worksHere = (s) => workBits(gid, room, keys[2].pub, s.lc, s.window, s.nonce) >= BITS;
   const lazy = ['00', '01', '02', '03'].map((x) => ({ ...st[2], nonce: x.repeat(8) })).find((s) => !worksHere(s));
   const weak = await signEvent({ created_at: now, tags: [['x', room], stampTag(lazy)], content: 'weak' }, keys[2]);
   assert.match((await answer(c, weak))[3], /^pow: /);
   let other;
-  do other = await stamp(keys[2].pub, room, { genesis: 'ab'.repeat(32) }); while (worksHere(other));
+  do other = await stamp(keys[2].pub, room, { genesis: 'ab'.repeat(32), now }); while (worksHere(other));
   const otherWorld = await signEvent({ created_at: now, tags: [['x', room], stampTag(other)], content: 'another world' }, keys[2]);
   assert.match((await answer(c, otherWorld))[3], /^pow: /);
   const s = await state();
@@ -278,7 +275,7 @@ test('limits outlive connections and quiet time: an address that spent its open-
   // the object accepts sockets with the standard API (not hibernation): it stays in memory with its
   // buckets while it has sockets, and an address's bucket does not belong to its connection. 12 s is
   // longer than the 10 s after which a hibernatable object would be put to sleep (and lose its memory).
-  const gid = await worldGenesis();
+  const gid = W.genesis;
   const room = 'c2'.repeat(32);
   const key = await newTransportKey();
   const st = await stamp(key.pub, room, { genesis: gid });
@@ -300,8 +297,8 @@ test('limits outlive connections and quiet time: an address that spent its open-
 });
 
 test('a newcomer\'s claim right after a burst of 600 valid stamped events from 60 keys is accepted and delivered by the relay', async () => {
-  // the relay's part of the shared test left out above: the burst does not stop the relay from taking
-  // and passing on a new key's claim at once (what the keeper's link then does with it is the link's)
+  // the relay's part: the burst does not stop the relay from taking and passing on a new key's claim at
+  // once (what the link that hears them does with it: test/relay.test.js)
   const name = `burst${process.pid}`;
   assert.equal((await fetch(`${W.url}/__test/world/${name}`, { method: 'POST', body: JSON.stringify({ limits: { openBurst: 1e6, openPerSecond: 1e6 } }) })).status, 200);
   const p = `/__test/relay/${name}`;
@@ -313,7 +310,7 @@ test('a newcomer\'s claim right after a burst of 600 valid stamped events from 6
   const keys = await Promise.all(Array.from({ length: 60 }, () => newTransportKey()));
   const pool = [];
   for (const k of keys) {
-    const st = await stamp(k.pub, room, { genesis: 'a1'.repeat(32), bits: 10 });
+    const st = await stamp(k.pub, room, { genesis: 'a1'.repeat(32), bits: 10, now });
     for (let i = 0; i < 10; i++) pool.push(await signEvent({ created_at: now, tags: [['x', room], stampTag(st)], content: `burst ${i}` }, k));
   }
   const socks = await Promise.all([0, 1, 2, 3, 4].map((i) => client(p, { address: `203.0.113.${90 + i}` })));
@@ -324,7 +321,7 @@ test('a newcomer\'s claim right after a burst of 600 valid stamped events from 6
   await until(() => keeper.got.filter((m) => m[0] === 'EVENT').length === pool.length, 15000, 'the burst delivered');
   const N = await newTransportKey();
   const n = await client(p, { address: '203.0.113.99' });
-  const claim = await signEvent({ created_at: now, tags: [['x', room], stampTag(await stamp(N.pub, room, { genesis: 'a1'.repeat(32), bits: 10 }))], content: 'claim' }, N);
+  const claim = await signEvent({ created_at: now, tags: [['x', room], stampTag(await stamp(N.pub, room, { genesis: 'a1'.repeat(32), bits: 10, now }))], content: 'claim' }, N);
   const t1 = Date.now();
   assert.equal((await answer(n, claim))[2], true);
   await until(() => keeper.got.some((m) => m[0] === 'EVENT' && m[2].id === claim.id), 5000, 'the claim delivered');

@@ -1,12 +1,11 @@
 {
- "note": "What the old game (sim/) answered and showed, by the name each World began with: played back by blockchain/test/tape.js. Made by blockchain/test/record-game.mjs out of sim/, which both go in row 12c6d of blockchain/CONTRACT.md; from then on never made again, and never from the chain.",
+ "note": "What the game that ran before the chain answered and showed, by the name each World began with: played back by blockchain/test/tape.js. It was recorded of that game itself, which is gone: never made again, and never from the chain. What made it can be read at commit 58e840e (blockchain/test/record-game.mjs, old-game.mjs). Some Worlds hold ways that nobody who is left goes: a tape is not written anew to leave them out.",
  "files": {
   "game-and-11.tape": {
    "holds": [
     "World {\"seed\":13}"
    ],
    "users": [
-    "blockchain/test/game.test.js",
     "blockchain/test/lands-absent-faults.test.js",
     "blockchain/test/lands-beside-calls.test.js",
     "blockchain/test/lands-beside-events.test.js",
@@ -15,9 +14,7 @@
     "blockchain/test/lands-goods.test.js",
     "blockchain/test/lands-notices.test.js",
     "blockchain/test/lands-page.test.js",
-    "blockchain/test/record-game.mjs --more",
-    "scripts/verify/run.mjs --only chain-fights --engine chromium",
-    "scripts/verify/run.mjs --only chain-game --engine chromium"
+    "scripts/verify/run.mjs --only chain-fights --engine chromium"
    ]
   },
   "game-and-9.tape": {
@@ -25,16 +22,13 @@
     "World {\"seed\":15}"
    ],
    "users": [
-    "blockchain/test/game.test.js",
     "blockchain/test/lands-beside-calls.test.js",
     "blockchain/test/lands-beside-events.test.js",
     "blockchain/test/lands-fights.test.js",
     "blockchain/test/lands-goods.test.js",
     "blockchain/test/lands-notices.test.js",
     "blockchain/test/lands-page.test.js",
-    "blockchain/test/record-game.mjs --more",
-    "scripts/verify/run.mjs --only chain-fights --engine chromium",
-    "scripts/verify/run.mjs --only chain-game --engine chromium"
+    "scripts/verify/run.mjs --only chain-fights --engine chromium"
    ]
   },
   "game-long-and-7.tape": {
@@ -42,14 +36,11 @@
     "World {\"seed\":25}"
    ],
    "users": [
-    "blockchain/test/game-long.test.js",
-    "blockchain/test/game-work.test.js",
     "blockchain/test/lands-beside-calls.test.js",
     "blockchain/test/lands-beside-events.test.js",
     "blockchain/test/lands-notices-long.test.js",
     "blockchain/test/lands-page.test.js",
-    "blockchain/test/lands.test.js",
-    "blockchain/test/record-game.mjs --more"
+    "blockchain/test/lands.test.js"
    ]
   },
   "game-needs-and-11-a.tape": {
@@ -57,8 +48,6 @@
     "World {\"seed\":23}"
    ],
    "users": [
-    "blockchain/test/game-needs.test.js",
-    "blockchain/test/game-work.test.js",
     "blockchain/test/lands-absent-next.test.js",
     "blockchain/test/lands-beside-calls.test.js",
     "blockchain/test/lands-beside-events.test.js",
@@ -67,7 +56,6 @@
     "blockchain/test/lands-page.test.js",
     "blockchain/test/lands-track.test.js",
     "blockchain/test/lands.test.js",
-    "blockchain/test/record-game.mjs --more",
     "scripts/verify/run.mjs --only chain-lands --engine chromium"
    ]
   },
@@ -76,8 +64,6 @@
     "World {\"seed\":24}"
    ],
    "users": [
-    "blockchain/test/game-needs.test.js",
-    "blockchain/test/game-work.test.js",
     "blockchain/test/lands-absent-faults.test.js",
     "blockchain/test/lands-absent-next.test.js",
     "blockchain/test/lands-beside-calls.test.js",
@@ -86,7 +72,6 @@
     "blockchain/test/lands-notices-work.test.js",
     "blockchain/test/lands-page.test.js",
     "blockchain/test/lands-raids.test.js",
-    "blockchain/test/record-game.mjs --more",
     "scripts/verify/run.mjs --only chain-fights --engine chromium"
    ]
   },
@@ -95,8 +80,6 @@
     "World {\"seed\":14}"
    ],
    "users": [
-    "blockchain/test/game-needs.test.js",
-    "blockchain/test/game.test.js",
     "blockchain/test/lands-beside-calls.test.js",
     "blockchain/test/lands-beside-events.test.js",
     "blockchain/test/lands-claims-hand.test.js",
@@ -104,10 +87,8 @@
     "blockchain/test/lands-notices.test.js",
     "blockchain/test/lands-page.test.js",
     "blockchain/test/lands-raids.test.js",
-    "blockchain/test/record-game.mjs --more",
     "scripts/verify/run.mjs --only chain-absent --engine chromium",
     "scripts/verify/run.mjs --only chain-fights --engine chromium",
-    "scripts/verify/run.mjs --only chain-game --engine chromium",
     "scripts/verify/run.mjs --only chain-market --engine chromium"
    ]
   },
@@ -116,9 +97,7 @@
     "World {\"seed\":21}"
    ],
    "users": [
-    "blockchain/test/game-needs.test.js",
-    "blockchain/test/game-regions.test.js",
-    "blockchain/test/game-work.test.js",
+    "blockchain/game/measure-lands.mjs",
     "blockchain/test/lands-absent-next.test.js",
     "blockchain/test/lands-attacks.test.js",
     "blockchain/test/lands-beside-calls.test.js",
@@ -139,8 +118,10 @@
     "blockchain/test/lands-needs.test.js",
     "blockchain/test/lands-notices-work.test.js",
     "blockchain/test/lands-notices.test.js",
+    "blockchain/test/lands-page-measure.mjs",
     "blockchain/test/lands-page.test.js",
     "blockchain/test/lands-quiet.test.js",
+    "blockchain/test/lands-record.mjs",
     "blockchain/test/lands-rivals-attacks.test.js",
     "blockchain/test/lands-rivals-bush.test.js",
     "blockchain/test/lands-rivals-claims.test.js",
@@ -153,10 +134,8 @@
     "blockchain/test/lands.test.js",
     "blockchain/test/mail-parts.test.js",
     "blockchain/test/order-turns.test.js",
-    "blockchain/test/record-game.mjs --more",
     "scripts/verify/run.mjs --only chain-claims --engine chromium",
     "scripts/verify/run.mjs --only chain-fights --engine chromium",
-    "scripts/verify/run.mjs --only chain-game --engine chromium",
     "scripts/verify/run.mjs --only chain-grounds --engine chromium",
     "scripts/verify/run.mjs --only chain-lands --engine chromium",
     "scripts/verify/run.mjs --only chain-market --engine chromium"
@@ -167,15 +146,12 @@
     "World {\"seed\":26}"
    ],
    "users": [
-    "blockchain/test/game-needs.test.js",
-    "blockchain/test/game-work.test.js",
     "blockchain/test/lands-beside-calls.test.js",
     "blockchain/test/lands-beside-events.test.js",
     "blockchain/test/lands-fights.test.js",
     "blockchain/test/lands-goods.test.js",
     "blockchain/test/lands-notices-work.test.js",
     "blockchain/test/lands-page.test.js",
-    "blockchain/test/record-game.mjs --more",
     "scripts/verify/run.mjs --only chain-fights --engine chromium"
    ]
   },
@@ -184,8 +160,6 @@
     "World {\"seed\":22}"
    ],
    "users": [
-    "blockchain/test/game-regions.test.js",
-    "blockchain/test/game-work.test.js",
     "blockchain/test/lands-absent-next.test.js",
     "blockchain/test/lands-beside-calls.test.js",
     "blockchain/test/lands-beside-events.test.js",
@@ -193,8 +167,6 @@
     "blockchain/test/lands-notices-work.test.js",
     "blockchain/test/lands-page.test.js",
     "blockchain/test/lands.test.js",
-    "blockchain/test/record-game.mjs --more",
-    "scripts/verify/run.mjs --only chain-game --engine chromium",
     "scripts/verify/run.mjs --only chain-lands --engine chromium"
    ]
   },
@@ -203,18 +175,14 @@
     "World {\"seed\":12}"
    ],
    "users": [
-    "blockchain/test/game-regions.test.js",
-    "blockchain/test/game.test.js",
     "blockchain/test/lands-beside-calls.test.js",
     "blockchain/test/lands-beside-events.test.js",
     "blockchain/test/lands-fights.test.js",
     "blockchain/test/lands-goods.test.js",
     "blockchain/test/lands-notices.test.js",
     "blockchain/test/lands-page.test.js",
-    "blockchain/test/record-game.mjs --more",
     "scripts/verify/run.mjs --only chain-building --engine chromium",
     "scripts/verify/run.mjs --only chain-fights --engine chromium",
-    "scripts/verify/run.mjs --only chain-game --engine chromium",
     "scripts/verify/run.mjs --only chain-page --engine chromium"
    ]
   },
@@ -223,21 +191,20 @@
     "World {\"seed\":16}"
    ],
    "users": [
-    "blockchain/test/game-regions.test.js",
-    "blockchain/test/game.test.js",
+    "blockchain/game/measure-lands.mjs",
     "blockchain/test/lands-beside-calls.test.js",
     "blockchain/test/lands-build-chain.test.js",
     "blockchain/test/lands-goods.test.js",
     "blockchain/test/lands-grounds-goods.test.js",
     "blockchain/test/lands-inbox.test.js",
     "blockchain/test/lands-notices.test.js",
+    "blockchain/test/lands-page-measure.mjs",
     "blockchain/test/lands-page.test.js",
     "blockchain/test/lands-raids.test.js",
+    "blockchain/test/lands-record.mjs",
     "blockchain/test/lands-war.test.js",
     "blockchain/test/order-turns.test.js",
-    "blockchain/test/record-game.mjs --more",
     "scripts/verify/run.mjs --only chain-fights --engine chromium",
-    "scripts/verify/run.mjs --only chain-game --engine chromium",
     "scripts/verify/run.mjs --only chain-grounds --engine chromium",
     "scripts/verify/run.mjs --only chain-lands --engine chromium"
    ]
@@ -247,17 +214,13 @@
     "World {\"seed\":11}"
    ],
    "users": [
-    "blockchain/test/game-work.test.js",
-    "blockchain/test/game.test.js",
     "blockchain/test/lands-absent-faults.test.js",
     "blockchain/test/lands-beside-calls.test.js",
     "blockchain/test/lands-notices.test.js",
     "blockchain/test/lands-page-list.test.js",
     "blockchain/test/lands-page.test.js",
     "blockchain/test/lands.test.js",
-    "blockchain/test/record-game.mjs --more",
-    "scripts/verify/run.mjs --only chain-building --engine chromium",
-    "scripts/verify/run.mjs --only chain-game --engine chromium"
+    "scripts/verify/run.mjs --only chain-building --engine chromium"
    ]
   },
   "game.tape": {
@@ -266,7 +229,7 @@
     "asked dhypot"
    ],
    "users": [
-    "blockchain/test/game.test.js"
+    "blockchain/test/numbers.test.js"
    ]
   },
   "lands-absent-attacks-and-10.tape": {
@@ -411,7 +374,6 @@
     "blockchain/test/lands-grounds.test.js",
     "blockchain/test/lands-notices.test.js",
     "blockchain/test/lands-page.test.js",
-    "blockchain/test/record-game.mjs --more",
     "scripts/verify/run.mjs --only chain-market --engine chromium"
    ]
   },
@@ -660,8 +622,7 @@
     "blockchain/test/lands-beside-calls.test.js",
     "blockchain/test/lands-grounds.test.js",
     "blockchain/test/lands-notices.test.js",
-    "blockchain/test/lands-page.test.js",
-    "blockchain/test/record-game.mjs --more"
+    "blockchain/test/lands-page.test.js"
    ]
   },
   "lands-beside-calls-and-4.tape": {
@@ -687,7 +648,6 @@
     "blockchain/test/lands-grounds.test.js",
     "blockchain/test/lands-notices.test.js",
     "blockchain/test/lands-page.test.js",
-    "blockchain/test/record-game.mjs --more",
     "scripts/verify/run.mjs --only chain-grounds --engine chromium"
    ]
   },
@@ -700,8 +660,7 @@
     "blockchain/test/lands-beside-events.test.js",
     "blockchain/test/lands-grounds.test.js",
     "blockchain/test/lands-notices.test.js",
-    "blockchain/test/lands-page.test.js",
-    "blockchain/test/record-game.mjs --more"
+    "blockchain/test/lands-page.test.js"
    ]
   },
   "lands-beside-calls-and-6.tape": {
@@ -714,7 +673,6 @@
     "blockchain/test/lands-grounds.test.js",
     "blockchain/test/lands-notices.test.js",
     "blockchain/test/lands-page.test.js",
-    "blockchain/test/record-game.mjs --more",
     "scripts/verify/run.mjs --only chain-grounds --engine chromium"
    ]
   },
@@ -1210,11 +1168,7 @@
   }
  },
  "users": [
-  "blockchain/test/game-long.test.js",
-  "blockchain/test/game-needs.test.js",
-  "blockchain/test/game-regions.test.js",
-  "blockchain/test/game-work.test.js",
-  "blockchain/test/game.test.js",
+  "blockchain/game/measure-lands.mjs",
   "blockchain/test/keepers-lands.test.js",
   "blockchain/test/lands-absent-attacks.test.js",
   "blockchain/test/lands-absent-chain.test.js",
@@ -1259,6 +1213,7 @@
   "blockchain/test/lands-notices-work.test.js",
   "blockchain/test/lands-notices.test.js",
   "blockchain/test/lands-page-list.test.js",
+  "blockchain/test/lands-page-measure.mjs",
   "blockchain/test/lands-page-node.test.js",
   "blockchain/test/lands-page-seat.test.js",
   "blockchain/test/lands-page-words.test.js",
@@ -1267,6 +1222,7 @@
   "blockchain/test/lands-plans.test.js",
   "blockchain/test/lands-quiet.test.js",
   "blockchain/test/lands-raids.test.js",
+  "blockchain/test/lands-record.mjs",
   "blockchain/test/lands-rivals-attacks.test.js",
   "blockchain/test/lands-rivals-bush.test.js",
   "blockchain/test/lands-rivals-claims.test.js",
@@ -1284,8 +1240,8 @@
   "blockchain/test/lands.test.js",
   "blockchain/test/mail-parts.test.js",
   "blockchain/test/mail-turns.test.js",
+  "blockchain/test/numbers.test.js",
   "blockchain/test/order-turns.test.js",
-  "blockchain/test/record-game.mjs --more",
   "blockchain/test/shared-apart.test.js",
   "blockchain/test/shared-back.test.js",
   "blockchain/test/shared-join.test.js",
@@ -1304,7 +1260,6 @@
   "scripts/verify/run.mjs --only chain-building --engine chromium",
   "scripts/verify/run.mjs --only chain-claims --engine chromium",
   "scripts/verify/run.mjs --only chain-fights --engine chromium",
-  "scripts/verify/run.mjs --only chain-game --engine chromium",
   "scripts/verify/run.mjs --only chain-grounds --engine chromium",
   "scripts/verify/run.mjs --only chain-keepers --engine chromium",
   "scripts/verify/run.mjs --only chain-lands --engine chromium",

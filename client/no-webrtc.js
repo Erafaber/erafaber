@@ -1,6 +1,6 @@
 // No WebRTC (docs/DESIGN.md "The network": browsers never connect to each other, so no player
 // learns another's IP address). Imported FIRST by the page (client/main.js) and by every worker
-// (client/host-worker.js): a module with no imports is evaluated before any module imported after
+// (client/tab-host.js): a module with no imports is evaluated before any module imported after
 // it, so this runs before any other code of the page or the worker.
 //
 // It deletes every WebRTC interface from the global object: the peer connection and its prefixed

@@ -9,20 +9,18 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Browser } from './tab-lib.js';
 import { ALL_TEXTS, NUM } from './lands-terrain.js';
+import { WORK } from '../../net/relay-work.js';
+import { notAsItLies, siteHolds } from '../../scripts/verify/lib/site-holds.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-tab-')), run = (script, ...args) => spawnSync(process.execPath, [path.join(ROOT, script), ...args], { encoding: 'utf8' });
 after(() => fs.rmSync(tmp, { force: true, recursive: true }));
 const files = (dir, base = dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name), base) : [path.relative(base, path.join(dir, e.name))])).sort();
 const read = (dir, name) => fs.readFileSync(path.join(tmp, dir, name), 'utf8'), config = async (dir) => (await import(pathToFileURL(path.join(tmp, dir, 'site-config.js')).href)).SITE;
 
-test('the build is what the page of the World reaches: files of client/ and net/ as they are, and the World\'s modules, texts and numbers; nothing of the old game', async () => {
-  assert.equal(run('scripts/build-site.mjs', '--old', '--out', path.join(tmp, 'site')).status, 0); const made = run('blockchain/tab/build.mjs', '--out', path.join(tmp, 'tab')); assert.equal(made.status, 0, made.stderr);
-  const site = files(path.join(tmp, 'site')), tab = files(path.join(tmp, 'tab')), own = tab.filter((f) => !f.startsWith('world/')); assert.deepEqual(own.filter((f) => !site.includes(f)), []);
-  for (const f of own) if (f !== 'site-config.js' && f !== '_headers') assert.equal(read('tab', f), read('site', f), f);
-  // the old game's own files, which its site has and this one has not
-  assert.deepEqual(site.filter((f) => !own.includes(f) && !f.startsWith('sim/')), ['host-worker.js', 'idb-storage.js', 'old-page.css', 'old-page.js', 'old-relays.js', 'old-transport.js', 'world-host.js', 'world-panel.js', 'world-store.js']);
-  for (const f of tab) assert.ok(!f.startsWith('vendor/') && f.endsWith('.js') ? !/['"`][./]*sim\//.test(read('tab', f)) : true, f);
-  const was = await config('site'), is = await config('tab'); assert.equal(was.mode, 'static'); assert.deepEqual(is, { mode: 'chain', relays: { own: [], reserve: [] }, relayWork: was.relayWork, world: { data: './world/world.json', module: './world/tab/world.js' } });
+test('the build is what the page of the World reaches: files of client/ and net/ as they are, and the World\'s modules, texts and numbers; no file more than those written down', async () => {
+  const made = run('blockchain/tab/build.mjs', '--out', path.join(tmp, 'tab')); assert.equal(made.status, 0, made.stderr);
+  const tab = files(path.join(tmp, 'tab')); assert.deepEqual(tab, siteHolds()); assert.deepEqual(notAsItLies(path.join(tmp, 'tab')), []);
+  assert.deepEqual(await config('tab'), { mode: 'chain', relays: { own: [], reserve: [] }, relayWork: { bits: WORK.BITS }, world: { data: './world/world.json', module: './world/tab/world.js' } });
   const data = JSON.parse(read('tab', 'world/world.json')); assert.deepEqual(data.texts, { ...ALL_TEXTS }); assert.deepEqual(data.num, NUM); assert.deepEqual(data.lands, {}); assert.equal(data.charter, fs.readFileSync(path.join(ROOT, 'blockchain/CHARTER.md'), 'utf8'));
   // nothing of the tests: no neighbours, no question they answer
   for (const f of tab) assert.ok(!/neighbours/.test(f) && (!f.endsWith('.js') || f.startsWith('vendor/') || !/class Beside|k: 'beside'/.test(read('tab', f))), f);
@@ -30,7 +28,7 @@ test('the build is what the page of the World reaches: files of client/ and net/
 
 test('a build for tests says so, holds the neighbours and gives lands soon; one with goods gives goods', async () => {
   const made = run('blockchain/tab/build.mjs', '--out', path.join(tmp, 'rich'), '--test', '--rich'); assert.equal(made.status, 0, made.stderr); assert.match(read('rich', 'site-config.js'), /A SITE FOR TESTS: NEVER TO BE PUBLISHED/);
-  assert.equal((await config('rich')).world.module, './world/tab/neighbours.js'); assert.ok(files(path.join(tmp, 'rich')).includes('world/tab/neighbours.js')); const { lands, num } = JSON.parse(read('rich', 'world/world.json')); assert.equal(lands.claim.every, 1); assert.equal(lands.claim.stock.wood, 900); assert.equal(num.store.base, 3000);
+  assert.equal((await config('rich')).world.module, './world/tab/neighbours.js'); assert.deepEqual(files(path.join(tmp, 'rich')), siteHolds({ tests: true })); assert.ok(files(path.join(tmp, 'rich')).includes('world/tab/neighbours.js')); const { lands, num } = JSON.parse(read('rich', 'world/world.json')); assert.equal(lands.claim.every, 1); assert.equal(lands.claim.stock.wood, 900); assert.equal(num.store.base, 3000);
   const inside = run('blockchain/tab/build.mjs', '--out', 'blockchain/no-such-folder'); assert.notEqual(inside.status, 0); assert.match(inside.stderr, /emptied first/, 'a folder of the repository is never emptied');
   assert.notEqual(run('blockchain/tab/build.mjs', '--out', path.join(tmp, 'x'), '--rich').status, 0, 'goods for the players of a real World'); assert.equal(fs.existsSync(path.join(tmp, 'x')), false); assert.notEqual(run('blockchain/tab/build.mjs').status, 0);
 });

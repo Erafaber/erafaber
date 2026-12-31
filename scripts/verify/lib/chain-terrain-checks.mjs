@@ -53,7 +53,7 @@ export function groundOf(pairs, G = { rects: rects(), spacing: spacing() }) {
 function groundChecks(r, T, pairs, G) {
   const g = groundOf(pairs, G), strips = G.rects.length - 1, all = strips * Object.values(WILD.PER_STRIP).reduce((a, b) => a + b, 0) + Object.values(WILD.CRATER).reduce((a, b) => a + b, 0), W = `${T}: `;
   r.equal(`${W}nodes on ${strips} strips and in the crater, as many as the game puts there`, g.nodes.length, all);
-  r.equal(`${W}each within the margins of a strip or of the crater, of each kind as many as sim/rules.js WILD says`, [g.bad.place, g.bad.counts], [[], []]);
+  r.equal(`${W}each within the margins of a strip or of the crater, of each kind as many as the rules' WILD says`, [g.bad.place, g.bad.counts], [[], []]);
   r.ok(`${W}no two nearer than the game's ${G.spacing / D}`, g.bad.near.length === 0 && g.least >= G.spacing, `least ${(g.least / D).toFixed(4)} ${J(g.bad.near)}`);
   r.equal(`${W}each full, kept by the plot nearest to it, the crater's its own, numbered from 1`, [g.bad.full, g.bad.keeper, g.bad.names], [[], [], []]);
   r.equal(`${W}the walk grid of every plot's frame is the one worked out from the nodes`, g.bad.grid, []); r.equal(`${W}and its ponds`, g.bad.water, []);

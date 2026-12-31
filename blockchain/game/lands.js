@@ -1,7 +1,7 @@
 // The loader of the lands (blockchain/game/README.md, "A land as a program"): the programs (chain.world, claims, land, wild, build, works, market, plans, terrain) as a genesis lists them (world-genesis.js),
 // what a World's setup is as calls of the first and the last, and a bench that runs lands in the box as the chain runs a call of a copy
-// (messages.js hostOf: the same options). Plain ES module, the same in Node and in a browser; it imports nothing from the game
-// (sim/) and nothing of it is imported by blockchain/src.
+// (messages.js hostOf: the same options). Plain ES module, the same in Node and in a browser; nothing of it is
+// imported by blockchain/src.
 //
 //   const g = new Lands({land, world, claims, wild, build, works, market, plans})   the texts of the .era files of those names; without wild nobody keeps the nodes of nobody's ground,
 //                                          without build and works nobody builds, nothing falls that a blow left hanging, and no settler comes to a land without one; without market and plans nobody trades
@@ -17,7 +17,7 @@
 //   g.plans(plot, entry, x, who)           a participant's collection of blueprints: save, forget, take
 //   g.offers({of, to, open}), g.dealings(p), g.blueprints(p), g.blueprint(p, id), g.bought(p)   what is offered, what became of p's requests, its blueprints
 //   placing(g, plot, bp, at)               a blueprint as orders to place, tried on g (a copy of a node's state): what it costs, what is missing, the first refusal
-//   g.units(), g.stock(p), g.stations(p), g.nodes(), g.loot()   what the lands hold, as row 9's reader (load.js) gives it
+//   g.units(), g.stock(p), g.stations(p), g.nodes(), g.loot()   what the lands hold, places in world coordinates
 import { run, compile, ENDING, LIMITS_V2 } from '../src/box.js';
 import { RULES as RULES_OF } from '../src/limits.js';
 import { StateStore } from '../src/state-store.js';
@@ -314,7 +314,7 @@ export class LandsReader {
   }
   /** What `drawn` takes of a land, as its keys are now. */
   scene(p) { return Object.fromEntries(['dead', 'seen', 'track', 'turn', 'units'].map((k) => [k, this.read(this.name(p) + '/' + k)])); }
-  /** A land's units as row 9's reader gives them (load.js): short names, places in world coordinates. */
+  /** A land's units: short names, places in world coordinates. */
   unitsOf(p) {
     if (!this.begun(p)) return [];
     const f = frameOf(this.num, p), at = (list) => list.map((v, i) => v + (i % 2 ? f.z : f.x));

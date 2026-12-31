@@ -1,15 +1,13 @@
 // The project's relay function on Cloudflare (cloud/worker.js): what it is configured with, as pure
-// functions with no Cloudflare import, so the Worker, the site build and the tests share them.
-// Decisions and sources: NOTES.md "Cloud relay"; the contract: docs/plan/stage2.md "Transports"
-// (what cloud-relay must do) and "Site build".
-import { RELAY_PROTO, RELAY_LIMITS, sha256Hex, isHex64 } from '../net/relay-proto.js';
-import { WORK } from '../net/relay-work.js';
+// functions with no Cloudflare import, so the Worker, the relay in Node (blockchain/relay/limits.js),
+// the site build and the tests share them. Decisions and sources: NOTES.md "Cloud relay"; the
+// contract: SPEC.md "The relay link" and "The site".
+import { RELAY_PROTO, sha256Hex, isHex64 } from '../net/relay-proto.js';
 
 /**
- * The path of the relay on the site's own origin. The page lists it as a relative URL in
- * SITE.relays.own (the build's default), so it needs no host of its own in the CSP: connect-src
- * 'self' covers a WebSocket to the page's own host. cloud/wrangler.jsonc names it in
- * assets.run_worker_first (test/cloud.test.js checks the two agree).
+ * The path of the relay on the site's own origin, the one relay a page opens (client/tab-host.js), so it
+ * needs no host of its own in the CSP: connect-src 'self' covers a WebSocket to the page's own host.
+ * cloud/wrangler.jsonc names it in assets.run_worker_first (test/real/cloud.test.js holds the two together).
  */
 export const RELAY_PATH = '/relay';
 
@@ -17,7 +15,8 @@ export const RELAY_PATH = '/relay';
 export const roomIdOf = (name) => sha256Hex(`erafaber-room:v1\n${name}`);
 
 /**
- * The Worker's own bounds, around RelayCore (cloud/worker.js), per World (one Durable Object).
+ * The Worker's own bounds, around RelayCore (cloud/relay.js), per World (one Durable Object);
+ * blockchain/relay/worker.js BOUNDS lowers some of them for the relay that also holds the shelf.
  * Memory: 128 MB per isolate (NOTES.md "Cloud relay"); these keep the worst case of what clients
  * can make it hold well under that, so nobody can get the object reset (and its limits with it) by
  * filling its memory.
@@ -25,13 +24,12 @@ export const roomIdOf = (name) => sha256Hex(`erafaber-room:v1\n${name}`);
 export const CLOUD = Object.freeze({
   maxConnections: 256,            // all addresses together (24 lands, watchers; 100 tabs fit)
   // one address (IPv4) or one /64 (IPv6): a household, a school or an office behind one NAT, where
-  // every land of the World and 16 watchers may sit (world-node: the World's 24 lands behind one
-  // address must not be refused, or the refused tabs move to the reserve; was 16). The memory
-  // bounds below rest on maxConnections only, so they hold; 7 addresses (was 16) can now fill the
-  // relay, which then reclaims idle places (reclaimIdleMs) as before.
+  // every land of the World and 16 watchers may sit: the World's 24 lands behind one address must not
+  // be refused. The memory bounds below rest on maxConnections only; 7 addresses can fill the relay,
+  // which then reclaims idle places (reclaimIdleMs).
   maxConnectionsPerSource: 40,
-  maxConnectionsPerPrefix: 64,    // one IPv6 /48 (prefixOf): a delegated home /56 or a site cannot take every place through its many /64s (was 32)
-  connectBurst: 48, connectPerSecond: 0.5,   // new connections per source: all 40 places at once, then one per 2 s (the link backs off 1, 2, 4 ... 30 s; was 20)
+  maxConnectionsPerPrefix: 64,    // one IPv6 /48 (prefixOf): a delegated home /56 or a site cannot take every place through its many /64s
+  connectBurst: 48, connectPerSecond: 0.5,   // new connections per source: all 40 places at once, then one per 2 s (the link backs off 1, 2, 4 ... 30 s)
   maxPendingBytes: 1024 * 1024,   // frames of one connection waiting to be handled (the link sends at most 1 MiB burst)
   maxPendingTotal: 32 * 1024 * 1024,         // all connections together
   // frames the object has sent and the client has not read yet (WebSocket bufferedAmount). workerd
@@ -63,9 +61,9 @@ export const CLOUD = Object.freeze({
 
 /**
  * The RelayCore limits of the World's relay (net/relay-proto.js RELAY_LIMITS for the rest):
- * docs/plan/stage2.md "Transports", what cloud-relay must configure. genesis: the World's genesis
- * id; bits: SITE.relayWork.bits (the same fixed difficulty the page searches at); openRooms: the
- * room ids of the World's open rooms (worldOpenRooms).
+ * blockchain/relay/limits.js playersLimits gives them for a World. genesis: the hash that names it; bits:
+ * the work of a stamp (net/relay-work.js WORK.BITS, which the page searches at); openRooms: the room ids
+ * of the World's open rooms.
  */
 export function cloudLimits({ genesis, bits, openRooms = [] }) {
   if (!isHex64(genesis)) throw new Error('cloudLimits: genesis must be the World genesis id (64 hex)');
@@ -83,9 +81,9 @@ export function cloudLimits({ genesis, bits, openRooms = [] }) {
     // and its largest event is about 23.3 KB on the wire (RELAY_PROTO.PIECE_BYTES sealed, base64)
     maxSubscriptions: 2,
     maxFilters: 4,
-    // values per filter list: a World link lists the 24 lands' transport keys, at most 64 keys heard in
-    // rosters (sim/world-node.js), its own, and a few rooms; 1000 (RelayCore's default) let idle
-    // connections make every event cost 3 times more to match (BACKLOG, filter size). world-node.
+    // values per filter list: a link lists the transport keys of the lands it plays with, its own and a
+    // few rooms (test/cloud-config.test.js counts them); 1000 (RelayCore's default) would let idle
+    // connections make every event cost 3 times more to match.
     maxFilterValues: 128,
     maxMessageBytes: 40 * 1024,
     maxContentChars: RELAY_PROTO.MAX_CONTENT_CHARS,
@@ -94,27 +92,6 @@ export function cloudLimits({ genesis, bits, openRooms = [] }) {
     openKeys: 20000,
     recentIds: 20000,
   };
-}
-
-/**
- * The room ids of the World's open rooms, from SITE.relayOpenRooms: room names, where "{genesis}"
- * stands for the World's genesis id. Empty until delivery one-world names them; until then the
- * relay still treats every event with a proof-of-work tag as an open-room event and checks it.
- */
-export async function worldOpenRooms(site, genesis) {
-  const names = Array.isArray(site?.relayOpenRooms) ? site.relayOpenRooms : [];
-  const out = [];
-  for (const n of names) {
-    if (typeof n !== 'string' || !n) throw new Error('SITE.relayOpenRooms: room names (strings)');
-    out.push(await roomIdOf(n.split('{genesis}').join(genesis)));
-  }
-  return out;
-}
-
-/** The difficulty the page searches at (client/relay-link.js siteWork): SITE.relayWork.bits, else WORK.BITS. */
-export function siteBits(site) {
-  const b = site?.relayWork?.bits;
-  return Number.isInteger(b) && b >= 1 && b <= 40 ? b : WORK.BITS;
 }
 
 // ---------- the client's address ----------
@@ -202,5 +179,3 @@ export const WORKER_HEADERS = Object.freeze({
   'Referrer-Policy': 'no-referrer',
   'Cache-Control': 'no-store',
 });
-
-export { RELAY_LIMITS };

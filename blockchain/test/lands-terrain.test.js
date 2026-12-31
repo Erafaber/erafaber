@@ -19,8 +19,8 @@ test('the text for a seed: the same to the byte whatever the order of the number
   assert.throws(() => of({ ticks: 0 })); assert.throws(() => of({ num: { ...NUM, extra: 0.5 } }), /integers/); assert.throws(() => of({ text: TEMPLATE.replace('@tries@', '') + '@wild@' }), /a place for each/);
   // a value written into a text and read back by the language is the value
   for (const v of [LAND_NUMBERS, NUM, { a: ['"\\\n\u0001\u007f\u2028\ud83d\ude00', -5, true, false], 'while': { range: 0, 'a b': [] } }]) { const c = compile(`fn main(x) { return ${literal(v)}; }`, 6); assert.ok(c.ok, c.text); assert.equal(run(c.program, 'null', { version: 6 }).result, canon(v)); }
-  // it is for a page too: nothing of Node, nothing of the game's own code
-  for (const file of ['world-genesis.js', 'lands.js', 'lands-numbers.js', 'load.js']) { const t = fs.readFileSync(new URL('../game/' + file, import.meta.url), 'utf8'); for (const [, from] of t.matchAll(/^import .* from '([^']+)'/gm)) assert.ok(!from.startsWith('node:') && !from.includes('sim/'), `${file}: ${from}`); }
+  // it is for a page too: nothing of Node, nothing from outside this folder and ../src
+  for (const file of ['world-genesis.js', 'lands.js', 'lands-numbers.js', 'load.js']) { const t = fs.readFileSync(new URL('../game/' + file, import.meta.url), 'utf8'); for (const [, from] of t.matchAll(/^import .* from '([^']+)'/gm)) assert.match(from, /^(\.|\.\.\/src)\/[\w-]+\.js$/, file); }
 });
 
 test('a genesis lists nine programs in the order of their names, of which three run by themselves', () => {

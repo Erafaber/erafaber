@@ -8,7 +8,8 @@
 //   5. KILLS times the browser's process is killed in the middle of orders: nothing told is lost, nothing is there twice; then once in the middle of one call of LARGE parts: it ends whole, once, and the page says so
 //   6. two neighbours (the test build's): a raid on the player's land, told in a notice, a fight, and an offer accepted on the page, the goods on both sides
 //   7. a reload: the same land, stats, World and neighbours
-//   beside 6: the build without --test, played to its land: no neighbours, no answer to the test's question; the files of both builds and of the site's own build
+//   beside 6: the build without --test, played to its land: no neighbours, no answer to the test's question; the files of both builds
+//   a build that names no World (client/site-config.js as it lies in the source): the page says so, offers no way in and makes nothing
 //   Firefox, when cached: the page says that this World needs another browser, and makes nothing.
 // The order is the clock's: neighbours take the World from its first copy, at block 60, so what needs none comes before.
 import fs from 'node:fs';
@@ -18,6 +19,7 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Report, engineOn } from '../lib/check.mjs';
 import { RANGE, impostor, scanSettled, spawnHelper, waitRangeFree } from '../lib/ai-helper.mjs';
+import { notAsItLies, siteHolds } from '../lib/site-holds.mjs';
 import { act, beside, chromiumPath, closePanel, follow, freePlaces, hasLand, isVisible, landOf, logOf, pickUnit, placeStation, serveSite, startChromium, stats, straightWay, treeInView, until, visible } from '../lib/chain-tab-browser.mjs';
 import { RECIPES, STATIONS, TOOLS } from '../../../blockchain/game/rules.js';
 
@@ -47,15 +49,12 @@ const HELPER_WAIT_MS = 10000;
 const node = (...args) => new Promise((resolve, reject) => execFile(process.execPath, args, { cwd: ROOT }, (e, out, err) => (e ? reject(new Error(`${args[0]}: ${err || e.message}`)) : resolve(out))));
 const files = (dir, base = dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name), base) : [path.relative(base, path.join(dir, e.name)).split(path.sep).join('/')])).sort();
 
-/** What the three builds hold. */
+/** What the two builds hold: what is written down in lib/site-holds.mjs, and nothing more. */
 async function builds(r, dirs) {
   const config = async (dir) => (await import(pathToFileURL(path.join(dir, 'site-config.js')).href)).SITE, text = (dir, f) => fs.readFileSync(path.join(dir, f), 'utf8');
-  const [site, tab, test] = [files(dirs.site), files(dirs.tab), files(dirs.test)], own = (f) => /\.(js|json|html)$/.test(f) && !f.startsWith('vendor/');
-  r.equal('the site\'s own build: mode', (await config(dirs.site)).mode, 'static');
-  r.equal('the site\'s own build: a World\'s module', (await config(dirs.site)).world ?? null, null);
-  r.equal('files of the site\'s own build that hold something of the chain', site.filter((f) => /^world\/|\.era$|CHARTER|neighbours/.test(f) || (own(f) && /blockchain|world\/tab|chain\.(claims|region|plans|works)\b/i.test(text(dirs.site, f)))), []);
-  r.equal('the World\'s build without its folder: files that the old site does not have, or has otherwise', tab.filter((f) => !f.startsWith('world/') && (!site.includes(f) || text(dirs.tab, f) !== text(dirs.site, f))), ['_headers', 'site-config.js']);
-  r.equal('... and files of the old game in it', tab.filter((f) => /^sim\/|^(host-worker|idb-storage|old-page|old-relays|old-transport|world-host|world-panel|world-store)\./.test(f)), []);
+  const [tab, test] = [files(dirs.tab), files(dirs.test)], own = (f) => /\.(js|json|html)$/.test(f) && !f.startsWith('vendor/');
+  for (const [label, list, holds] of [['without --test', tab, siteHolds()], ['with it', test, siteHolds({ tests: true })]]) r.equal(`files of the build ${label} that are not those written down, and those that it has not`, [list.filter((f) => !holds.includes(f)), holds.filter((f) => !list.includes(f))], [[], []]);
+  r.equal('files of both that are not as they lie in client/, net/, blockchain/ and the libraries', [notAsItLies(dirs.tab), notAsItLies(dirs.test)], [[], []]);
   const is = await config(dirs.tab), was = await config(dirs.test);
   r.equal('the build without --test: mode and module', [is.mode, is.world?.module], ['chain', './world/tab/world.js']);
   r.equal('files of the build without --test that hold the neighbours or their question', tab.filter((f) => /neighbours/.test(f) || (own(f) && /class Beside|=== 'beside'/.test(text(dirs.tab, f)))), []);
@@ -157,11 +156,13 @@ export async function play(r, { outDir, servers, tmp }) {
       r.ok(`a crate chosen in the panel and placed by a click stands there within ${EFFECT_MS} ms`, ...await placeStation(page, 'crate', EFFECT_MS)); await shot(page, 'walked');
     });
     const controls = () => part('gather, craft, arm', async () => {
-      const mine = (await landOf(page)).units.filter((u) => u.kind === 'settler'), tree = await treeInView(page), gatherer = mine[0].id;
+      const mine = (await landOf(page)).units.filter((u) => u.kind === 'settler'), gatherer = mine[0].id; let tree = await treeInView(page);
       r.ok('a tree of the land is in view', !!tree);
       let gathers = false;
       for (let i = 0; i < 3 && !gathers; i++) {
-        r.ok('a settler clicked is selected', await pickUnit(page, gatherer)); await page.mouse.click(tree.sx, tree.sy, { button: 'right' });
+        r.ok('a settler clicked is selected', await pickUnit(page, gatherer));
+        // (the panel that opens for him may cover the tree seen before: one that is in view beside the panel is clicked)
+        const now = await treeInView(page); r.ok('a tree of the land is in view beside his panel', !!now); if (now) tree = now; await page.mouse.click(tree.sx, tree.sy, { button: 'right' });
         gathers = await until(page, ([id, node]) => { const o = window.__game.units.latest.units.get(id)?.order; return o?.type === 'gather' && o.nodeId === node; }, [gatherer, tree.id], EFFECT_MS); if (!gathers) m.lostClicks?.push(await page.evaluate(() => window.__met));
       }
       r.ok(`a right click on the tree: he gathers, within ${EFFECT_MS} ms`, gathers);
@@ -315,16 +316,29 @@ async function refused(r, base) {
   } finally { await firefox.close(); }
 }
 
+/** A site whose configuration names no World: the page says so in the place of the form, and does nothing else. */
+async function unnamed(r, { from, shots, tmp, up }) {
+  const dir = path.join(tmp, 'unnamed'); fs.cpSync(from, dir, { recursive: true }); fs.copyFileSync(path.join(ROOT, 'client/site-config.js'), path.join(dir, 'site-config.js')); const s = await serveSite(dir); up.push(s.child);
+  const { chromium } = await import('playwright-core'), browser = await chromium.launch({ executablePath: chromiumPath(), headless: true, args: ['--enable-unsafe-swiftshader'] });
+  try {
+    const page = await (await browser.newContext({ viewport: { height: 860, width: 1400 } })).newPage(), wrong = [], workers = [], P = (t) => `a site that names no World: ${t}`; page.on('console', (e) => { if (e.type() === 'error') wrong.push(e.text()); }); page.on('pageerror', (e) => wrong.push(e.message)); page.on('worker', (w) => workers.push(w.url()));
+    await page.goto(s.base + '/', { waitUntil: 'load' }); r.ok(P('the page says so'), await isVisible(page, 'no-world', 10000)); const words = await visible(page, 'no-world').textContent().catch(() => ''); r.ok(P('... in plain words: no World, nothing made, who can mend it'), /has no World/.test(words) && /Nothing was made or saved/.test(words) && /Whoever runs this site/.test(words), words);
+    await until(page, () => !!window.__game, null, 15000); const count = async (ids) => (await Promise.all(ids.map((id) => visible(page, id).count()))).reduce((a, b) => a + b); r.equal(P('ways to enter, facts of a World, other notices'), [await count(['start-local-world', 'join-name', 'import-key']), await count(['world-facts']), await count(['needs-browser', 'single-host', 'tab-warn', 'tab-note', 'old-world'])], [0, 0, 0]);
+    r.equal(P('databases, workers and errors'), [await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name).filter((n) => n !== 'erafaber')), workers, wrong], [[], [], []]); fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, 'no-world.png') });
+  } finally { await browser.close(); }
+}
+
 export async function run(ctx) {
-  const r = new Report(), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-chain-tab-')), dirs = { site: path.join(tmp, 'site'), tab: path.join(tmp, 'tab'), test: path.join(tmp, 'test') }, up = [];
+  const r = new Report(), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-chain-tab-')), dirs = { tab: path.join(tmp, 'tab'), test: path.join(tmp, 'test') }, up = [];
   try {
     // one after another: the heavy scenarios that start beside this one load their pages in the same seconds
-    await node('scripts/build-site.mjs', '--old', '--out', dirs.site); await node('blockchain/tab/build.mjs', '--out', dirs.tab); await node('blockchain/tab/build.mjs', '--out', dirs.test, '--test', '--rich');
+    await node('blockchain/tab/build.mjs', '--out', dirs.tab); await node('blockchain/tab/build.mjs', '--out', dirs.test, '--test', '--rich');
     await builds(r, dirs);
     if (ctx.browser === false) return r.result();
     const servers = {}; for (const k of ['tab', 'test']) { const s = await serveSite(dirs[k]); up.push(s.child); servers[k] = s.base; }
     const headers = (await fetch(servers.test + '/')).headers, policy = headers.get('content-security-policy') ?? ''; r.ok('the page is served with the site\'s policy: no eval, workers of its own', /script-src 'self'/.test(policy) && !/unsafe-eval/.test(policy) && /worker-src 'self'/.test(policy), policy);
     if (engineOn('firefox')) await refused(r, servers.test);
+    if (engineOn('chromium')) await unnamed(r, { from: dirs.tab, shots: path.join(ctx.outDir || tmp, 'chain-tab'), tmp, up });
     if (engineOn('chromium')) await play(r, { outDir: ctx.outDir || tmp, servers, tmp });
   } finally { for (const c of up) c.kill(); fs.rmSync(tmp, { force: true, maxRetries: 5, recursive: true, retryDelay: 200 }); }
   return r.result();

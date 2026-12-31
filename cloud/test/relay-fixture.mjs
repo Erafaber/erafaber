@@ -1,13 +1,13 @@
-// The cloud relay in the shape of scripts/dev-relay.mjs startDevRelay, so the protocol tests of
+// The cloud relay in the shape of test/real/node-relay.mjs startTestRelay, so the protocol tests of
 // test/real/relay.test.js run UNCHANGED against the Worker in local mode (test/real/cloud-shared.test.js
 // runs that file in a child `node --test` with ERAFABER_RELAY_TEST=cloud, which makes it import this
-// file instead of the dev relay). Each startDevRelay() is a relay of its own: a Durable Object of the Worker (a "test relay",
+// file instead of the relay in Node). Each startTestRelay() is a relay of its own: a Durable Object of the Worker (a "test relay",
 // /__test/relay/<name>, test mode only) with the limits the test gives on top of RELAY_LIMITS, the
-// same defaults as the dev relay, behind the Worker's own bounds (cloud/relay-config.js CLOUD).
+// same defaults as in Node, behind the Worker's own bounds (blockchain/relay/worker.js BOUNDS).
 //
 //   ERAFABER_CLOUD_URL=http://127.0.0.1:<port>   the Worker (cloud/dev.mjs startCloudDev({test: true}))
 //
-// What the dev relay gives synchronously (relay.core.counts, .authors, .sources; relay.connections;
+// What the relay in Node gives synchronously (relay.core.counts, .authors, .sources; relay.connections;
 // dropClients()) is read from the object at the moment of the call, with a synchronous request made
 // by a helper thread (Atomics.wait), so a test sees the state the object has then.
 import { Worker, MessageChannel, receiveMessageOnPort } from 'node:worker_threads';
@@ -48,7 +48,7 @@ function syncRequest(url, method = 'GET', body = undefined) {
 
 // ---------- the relays ----------
 
-/** A free port that nothing listens on: the dev relay's port, which tests reuse to restart "the same" relay. */
+/** A free port that nothing listens on: a relay's port, which tests reuse to restart "the same" relay. */
 const freePort = () => new Promise((resolve, reject) => {
   const s = net.createServer();
   s.once('error', reject);
@@ -57,7 +57,7 @@ const freePort = () => new Promise((resolve, reject) => {
 const byPort = new Map();   // port -> relay name
 let n = 0;
 
-export async function startDevRelay({ port = 0, limits = {}, delayMs = 0, refuse = null, bounds = undefined } = {}) {
+export async function startTestRelay({ port = 0, limits = {}, delayMs = 0, refuse = null, bounds = undefined } = {}) {
   let p = port, name = byPort.get(port);
   if (!name) {
     p = port || await freePort();
@@ -74,7 +74,7 @@ export async function startDevRelay({ port = 0, limits = {}, delayMs = 0, refuse
     url: `${WS_BASE}/__test/relay/${name}`,
     options,
     name,
-    /** What the dev relay's RelayCore shows the tests, read from the object now. */
+    /** What RelayCore shows the tests, read from the object now. */
     get core() {
       const s = state();
       return { counts: s.counts, authors: new Map(s.authors.map((k) => [k, true])), sources: new Map(s.sources.map((k) => [k, true])), sourceChecks: new Map(s.sourceChecks.map((k) => [k, true])), L: s.limits, state: s };

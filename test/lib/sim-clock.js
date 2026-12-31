@@ -1,11 +1,10 @@
-// A virtual clock for tests of the World's node (NOTES.md "Simulated time for the World node's
-// tests"). The node takes `now`, `timers` and `random` from its caller (sim/world-node.js WorldNode);
-// here they are virtual: no test waits wall-clock time for a silence, a hold or a budget, it moves
-// the clock.
+// A virtual clock for the tests of the relay link and of the AI link (test/relay.test.js,
+// test/helper.test.js, test/ai-link.test.js): no test waits wall-clock time for a pause, a budget or a
+// search, it moves the clock.
 //
 //   const clock = new SimClock({ seed })         // virtual ms since 1970, starting at SIM_EPOCH
-//   clock.now()                                  // the node's `now`
-//   clock.timers                                 // the node's `timers` {setTimeout, clearTimeout, setInterval, clearInterval}
+//   clock.now()                                  // for what takes `now` from its caller
+//   clock.timers                                 // {setTimeout, clearTimeout, setInterval, clearInterval}
 //   await clock.advance(ms)                      // fires every timer due within ms, in time order
 //   await clock.run(cond | promise, { maxMs, what })  // fires timers until cond() is truthy (-> its value)
 //                                                // or the promise settles (-> its value, or it throws);
@@ -31,21 +30,19 @@
 //   2. no promise passed to track() is pending;
 //   3. one macrotask turn (a setImmediate, so every microtask queued before it has run) passed during
 //      which no WebCrypto call and no track() started.
-// Every continuation of the node's asynchronous work (its chain queue, signatures and hashes, the
-// memory stores, the relays' checks, the simulated network) is a microtask, a WebCrypto promise, a
-// tracked promise or a virtual timer; so once settled, nothing is left but virtual timers, and
+// Every continuation of the asynchronous work under test (signatures and hashes, the relays' checks,
+// the simulated network) is a microtask, a WebCrypto promise, a tracked promise or a virtual timer; so once settled, nothing is left but virtual timers, and
 // nothing runs until the clock fires the next one. Work that settle() cannot see (a file written
-// without track()) would make a run depend on the machine's speed: wrap it (test/lib/sim-world.js
-// trackedStore does it for a store on disk).
+// without track()) would make a run depend on the machine's speed: wrap it.
 //
 // Deterministic: the same test gives the same order of events on every run. Timers fire in a total
 // order; between two firings everything runs to quiescence; random bytes and choices come from seeds
-// (rng(), getRandomValues, the keys in test/lib/sim-world.js); and WebCrypto (the only work that
+// (rng(), getRandomValues); and WebCrypto (the only work that
 // finishes on other threads) is serialized: each wrapped call's promise settles only after the
 // previous call's did, each in a macrotask of its own, whatever the thread pool finishes first.
-// The trace (note(), digest()) records the deliveries and role changes; the tests compare digests.
+// The trace (note(), digest()) records the deliveries; test/sim-lib.test.js compares digests.
 //
-// Speed (fastCrypto, on by default): the operations the node and the link make by the thousand
+// Speed (fastCrypto, on by default): the operations the link makes by the thousand
 // (SHA-256 digests, Ed25519 signatures and their checks, importing Ed25519 keys, the room keys'
 // HKDF, AES-GCM) are computed at once with node:crypto, which gives the same bytes as WebCrypto (the
 // same algorithms; the test 'the fast WebCrypto path gives WebCrypto's bytes' checks it); their
@@ -53,9 +50,9 @@
 // and will not export, another algorithm, any call the fast path does not recognize exactly) goes
 // to WebCrypto itself.
 import nodeCrypto from 'node:crypto';
-import { sha256Sync } from '../../sim/relay-work.js';
+import { sha256Sync } from '../../net/relay-work.js';
 
-/** The virtual clock's start: 2026-07-01T00:00:00Z, after every test World's t0 (SITE.genesis.t0 is 2026-01-01). */
+/** The virtual clock's start: 2026-07-01T00:00:00Z. */
 export const SIM_EPOCH = Date.UTC(2026, 6, 1);
 
 const SUBTLE_METHODS = ['encrypt', 'decrypt', 'sign', 'verify', 'digest', 'generateKey', 'deriveKey', 'deriveBits', 'importKey', 'exportKey', 'wrapKey', 'unwrapKey'];
@@ -228,7 +225,7 @@ export function rng(seed) {
   };
 }
 
-/** A timer handle (what Node's timers give, as far as the node and the link use it). */
+/** A timer handle (what Node's timers give, as far as the link uses it). */
 class Handle {
   constructor(clock, fn, at, every) { this.clock = clock; this.fn = fn; this.at = at; this.every = every; this.seq = clock._seq++; this.cancelled = false; }
   unref() { return this; }
@@ -299,8 +296,7 @@ export class SimClock {
   get elapsed() { return this.t - this.epoch; }
 
   // Node's rule for a delay: truncated to whole milliseconds, and 1 when below 1 or above 2^31 - 1
-  // (so the clock, like Date.now(), only ever reads whole milliseconds: the node saves times it
-  // reads and checks them with Number.isSafeInteger)
+  // (so the clock, like Date.now(), only ever reads whole milliseconds)
   _add(fn, ms, every) {
     if (typeof fn !== 'function') throw new Error('SimClock: a timer needs a function');
     const n = Math.trunc(Number(ms));

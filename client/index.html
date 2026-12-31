@@ -97,11 +97,11 @@
       <canvas id="minimap" width="360" height="360" data-testid="minimap"></canvas>
       <!-- how far the World has run: read only -->
       <div id="chain-info" class="chain-info hidden" data-testid="chain-height" title="How long the World has run, in seconds of its own time: it moves only while a player's tab runs it.">World time <span id="chain-height" class="mono">0</span> s</div>
-      <!-- a World that several people share (site mode 'chain'): who was heard in the last minute -->
+      <!-- a World that several people share: who was heard in the last minute -->
       <div id="shared-others" class="chain-info hidden" data-testid="shared-others"></div>
     </div>
 
-    <!-- a World this browser keeps alone (site mode 'chain'): while the land is not there yet -->
+    <!-- while the land is not there yet -->
     <div id="tab-watching" class="tab-watching panel hidden" data-testid="tab-watching" role="status">You are watching the World while a plot is drawn for you. Your land is there in a few seconds, or in a minute or two when nobody else is here.</div>
 
     <!-- Help card -->
@@ -138,6 +138,11 @@
         <b>This World needs another browser.</b>
         <span>It opens in Chrome, Edge, Brave or Opera on a computer. Nothing was made or saved in this browser.</span>
       </div>
+      <!-- a build that names no World in site-config.js: there is nothing to enter -->
+      <div id="login-none" class="login-busy hidden" data-testid="no-world" role="alert">
+        <b>This site has no World.</b>
+        <span>It was put up without naming the World it is for, so there is nothing to enter here. Whoever runs this site must build it again for a World. Nothing was made or saved in this browser.</span>
+      </div>
       <form id="login-form">
         <label for="name-input">Your name</label>
         <input id="name-input" data-testid="join-name" maxlength="20" placeholder="e.g. Ana" autocomplete="off" required>
@@ -163,7 +168,7 @@
     </div>
   </div>
 
-  <!-- a World this browser keeps alone (site mode 'chain'): what the player must do something about, while it lasts; and what is said once -->
+  <!-- what the player must do something about, while it lasts; and what is said once -->
   <div class="tab-bars">
     <div id="tab-warn" class="tab-bar warn hidden" data-testid="tab-warn" role="alert"></div>
     <!-- a World that several people share: the others cannot be reached, or the same key plays on another computer -->

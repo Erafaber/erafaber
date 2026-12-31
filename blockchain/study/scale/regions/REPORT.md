@@ -1,5 +1,7 @@
 # Regions: who computes what
 
+> The scripts of this study are not here any more: they ran the first game program, `game/game.era`, and the game that ran before the chain, and both are gone. They ran at commit `f7a4d10`, where they can be read and run (`git show f7a4d10:blockchain/study/scale/regions/2-jury.mjs`). Its results are kept as they were measured, and so is what it says of files that are gone.
+
 **For the maintainer, in plain words** (the detail and how each number was got are below).
 
 1. Today every node runs every land. Measured, that ends at 28 lands of 10 settlers (one run cannot be larger) and, with the chain's safety margin, at 16 or 17 lands in Node and Chromium and 4 to 10 in Firefox. It cannot reach thousands.

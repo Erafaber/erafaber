@@ -1,5 +1,5 @@
 // THE PAGE (README.md, "The page and the player's AI"): the state of a World of lands as the messages the game's page already reads (SPEC.md, "Data model" and "WebSocket protocol"), and what changed between
-// two blocks as the same messages. A pure module, the same in Node and in a browser's worker: no DOM, no clock, nothing random, nothing of the game (sim/). It reads a World by get(key) alone, so a node of a
+// two blocks as the same messages. A pure module, the same in Node and in a browser's worker: no DOM, no clock, nothing random. It reads a World by get(key) alone, so a node of a
 // chain and the box (lands.js) serve alike.
 //
 //   const page = new Page({ get: (k) => node.read(k), who: pub, memory });   who: the participant who looks, null: a stranger. memory: what page.memory gave before, or nothing
@@ -25,7 +25,7 @@ export const bagOf = (goods) => Object.fromEntries(Object.entries(goods || {}).f
 /** 0, 90, 180 or 270 of a station as the land keeps it, its cosine and sine. */
 const turnOf = (s) => (s.c > 0 ? 0 : s.s > 0 ? 90 : s.c < 0 ? 180 : 270);
 export const toolTier = (goods) => Math.max(0, ...Object.keys(goods || {}).filter((k) => goods[k] > 0).map((k) => RULES.MATERIALS[k]?.tool || 0));
-/** The era of a land by its stations and tools (sim/rules.js eraOf). */
+/** The era of a land by its stations and tools. */
 function eraOf(stations, tool) { const has = (t) => stations.some((s) => s.type === t); return has('furnace') ? ERAS[0] : has('kiln') ? ERAS[1] : has('workbench') ? ERAS[2] : tool >= 1 ? ERAS[3] : ERAS[4]; }
 
 /** The reader of the lands, each key's text turned into a value once while it stays the same. */

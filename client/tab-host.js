@@ -1,10 +1,10 @@
-// The World this browser keeps alone (site-config.js mode 'chain', client/site.js): a module Web Worker of the page (client/transport.js TabHost) around the World's own module, which the
-// configuration names (SITE.world.module) and this file knows only by what it is handed and gives back. The site built by scripts/build-site.mjs has no such module and never starts this worker.
+// The World this browser keeps alone: a module Web Worker of the page (client/transport.js TabHost) around the World's own module, which the
+// configuration names (SITE.world.module) and this file knows only by what it is handed and gives back.
 //
 // Here is what belongs to the browser and the page:
 // - one tab at a time keeps the World: this worker holds a Web Lock for its whole life. A second tab is told 'busy' and waits; when the first closes it goes on from what is saved;
 // - the player's key (client/identity.js signAs) signs for the World, and never leaves that module;
-// - the join of SPEC.md ("WebSocket protocol"): hello with a nonce, a signed join, and the limits of today's host for sizes and rates (net/limits.js DEFAULT_LIMITS). A page is answered by this worker alone, but its messages
+// - the join of SPEC.md ("WebSocket protocol"): hello with a nonce, a signed join, and the limits for sizes and rates (net/limits.js DEFAULT_LIMITS). A page is answered by this worker alone, but its messages
 //   come partly from the player's AI, so they are bounded all the same;
 // - the storage: texts by name in an IndexedDB database of its own (client/site.js TAB_DB). A put is answered when its transaction is complete, and not before: the World shows nothing that is not saved.
 //
@@ -43,7 +43,6 @@ self.onmessage = (ev) => {
       case 'close': { const c = conns.get(m.c); if (c) gone(c); break; }
       case 'stats': post({ k: 'reply', id: m.id, value: { ...(world ? world.stats() : {}), openedMs, webrtc: { removed: REMOVED_RTC, gone: noWebRTC() } } }); break;
       case 'again': world?.again?.(); post({ k: 'reply', id: m.id, value: !!world }); break;
-      case 'chain': post({ k: 'reply', id: m.id, value: null }); break;   // the World of the other host is exported here; this one is not
       case 'stall': {
         const until = performance.now() + Math.min(120000, Math.max(0, Number(m.ms) || 0));
         while (performance.now() < until) { /* busy */ }
@@ -190,9 +189,11 @@ function receive(c, data) {
   if (c.count > L.floodPerSecond) { close(c, 1008, 'too many messages'); return; }
   if (c.count > L.maxMsgPerSecond) return;
   // only a tool call may be long (an AI's place_parts through the page, client/ai-link.js)
-  if (data.length > L.maxMessageChars && (data.length > L.maxToolMessageChars || !data.startsWith('{"t":"tool"'))) { close(c, 1009, 'message too big'); return; }
+  const long = data.length > L.maxMessageChars;
+  if (long && (data.length > L.maxToolMessageChars || !data.startsWith('{"t":"tool"'))) { close(c, 1009, 'message too big'); return; }
   let m;
   try { m = JSON.parse(data); } catch { say(c, { t: 'error', message: 'Invalid message.' }); return; }
+  if (long && m?.t !== 'tool') { close(c, 1009, 'message too big'); return; }   // it began as a tool call and is none: a later "t" wins
   if (m === null || typeof m !== 'object' || Array.isArray(m)) return;
   if (m.t === 'join') { join(c, m).catch((err) => { console.error('tab host: join', err); refuse(c, 'Could not join.', 1011, 'join error'); }); return; }
   if (joined !== c) { if (!c.joining) say(c, { t: 'error', message: 'Send join first.' }); return; }

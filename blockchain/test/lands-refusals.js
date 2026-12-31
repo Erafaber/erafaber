@@ -4,7 +4,7 @@ import { given } from './tape.js';
 
 const patternOf = (text) => new RegExp('^' + text.split('\u0001').map((s) => s.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')).join('.*') + '$', 's');
 const read = (path) => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
-/** What the game throws at a player: [{file, line, re, text}], out of its sources (old-game.mjs GIVEN.throws). */
+/** What the game throws at a player: [{file, line, re, text}], as they were in its sources. */
 export const GAME_THROWS = given('throws').map(({ file, line, text }) => ({ file, line, re: patternOf(text), text: text.replaceAll('\u0001', '...') }));
 
 /** The same of a program: literals, and the calls join([...], ""), cat(a, b) and at(i, text) that put them together; the arguments from `at` on, a list of texts. */

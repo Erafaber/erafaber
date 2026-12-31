@@ -59,7 +59,7 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
    One delivery is about 8 agents (two of them timekeeper checkpoints); recent `chain-` deliveries
    took 80 to 150 minutes. Change a role's model or effort in its file.
    The one override is `reviewModel: 'opus'` in the workflow args, for deliveries that do not
-   touch `sim/`, identity, saves or the network, or for an account without Fable. Precedence
+   touch the World's programs, identity, saves or the network, or for an account without Fable. Precedence
    (sub-agents page): a model the script passes, then the file's `model`, then
    `CLAUDE_CODE_SUBAGENT_MODEL`, then the session model; `CLAUDE_CODE_EFFORT_LEVEL` beats every
    `effort` field, so unset it before a delivery. There is no general fallback: only an
@@ -96,8 +96,7 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     `npm run test:all` and `npm run verify -- --changed` are run once, by the launching session,
     before the commit; no agent of the workflow runs them (the launching session's run is the
     gate for `passes`). `--changed` reads the uncommitted files: when they are only documents, `chain-`
-    scenarios, the old game (`sim/`, `server/`, `client/old-*`, `cloud/old-*`) and
-    `scripts/agent-times.mjs` it runs the chain scenarios and `determinism`, otherwise every scenario
+    scenarios and `scripts/agent-times.mjs` it runs the chain scenarios and `determinism`, otherwise every scenario
     (about 10 minutes): a change of `blockchain/` runs every one. The full `npm run verify` always runs before the maintainer
     publishes. A chain scenario's name and seconds go in `scripts/verify/lib/chain-scenarios.json`;
     an edit of `run.mjs` or `package.json` makes the gate run everything. What each role runs, and in
@@ -122,8 +121,7 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
       (`A > a.log 2>&1 & B > b.log 2>&1; wait`): separate Bash calls in one message run one after the other.
     - Commands run in the foreground (one Bash call, `timeout: 600000`) with their output in a
       file that is read again, never in the background with a `sleep`, `until` or `pgrep` poll.
-    - Measurement scripts (`blockchain/test/engines.mjs`, `blockchain/game/measure.mjs`,
-      `measure-regions.mjs`, `measure-lands.mjs`, `blockchain/test/keepers-measure.mjs`, `blockchain/test/shared-measure.mjs`, `blockchain/relay/measure.mjs`) are tests too: one engine, with the script's own short form (`--quick`, `--fuel`, `--no-live`, `--cases A`, `--lands 4 --away 10`), on the changed cases while
+    - Measurement scripts (`blockchain/test/engines.mjs`, `blockchain/game/measure-lands.mjs`, `blockchain/test/keepers-measure.mjs`, `blockchain/test/shared-measure.mjs`, `blockchain/relay/measure.mjs`) are tests too: one engine, with the script's own short form (`--quick`, `--fuel`, `--no-live`, `--cases A`, `--lands 4 --away 10`), on the changed cases while
       tuning, and the full run once after the last change, by the builder (who first reads its own diff
       against the brief, since a later edit repeats the run and the recorded heads), and by the fixer only if
       it changes what they measure. Two measurements never run at the same time. A script that runs every test
@@ -135,7 +133,7 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
     - Files are changed with Edit or Write, or with a script that fails unless every old text is found
       exactly once (edit and check then share a call); never a plain `sed -i` or Python replace, which
       misses in silence.
-    - Tests of logic that depends on time use simulated time (`test/lib/sim-*.js`); real time
+    - Tests of logic that depends on time use simulated time (`blockchain/test/{keepers,shelf}-sim.js`); real time
       belongs to the verification scenarios that need a real network, browser or process. Some slow
       tests are CPU, not waits, and stay: the shared 1,000-block run of `chain.test.js` and the day
       of blocks in `agent.test.js`.
@@ -147,15 +145,15 @@ Pick the first feature in `docs/plan/features.json` whose `passes` is false and 
 `args` (documented in the header of `.claude/workflows/delivery.js`). Example:
 
 ```text
-/delivery feature: "identity"; owns: "client/identity.js, client/account.js, client/idb-storage.js,
+/delivery feature: "identity"; owns: "client/identity.js, client/account.js,
 client/index.html, client/style.css, client/main.js, SPEC.md, NOTES.md"; brief: "1. Generate a key
 pair in the browser on first claim. 2. Export and import buttons with data-testids. 3. A key
 warning until the key is exported. 4. SPEC.md updated for the new auth shape."; scenario: "join with
 a fresh key, export, clear storage, import, same land"
 ```
 
-Take the file list and the brief from the delivery's contract (`docs/plan/stageN.md`, or
-`blockchain/CONTRACT.md` for a `chain-` delivery). Use
+Take the file list and the brief from the delivery's contract (`blockchain/CONTRACT.md`, or a
+file of its own). Use
 `skipBuild: true` when the code is already in the working tree. For a delivery of another shape
 (a design study, a migration), write a new script that follows the rules above.
 

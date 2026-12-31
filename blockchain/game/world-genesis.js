@@ -1,5 +1,5 @@
 // How a World begins by itself (blockchain/game/README.md, "A World makes itself"): the nine programs as a genesis lists them, with chain.terrain made from its file, the World's seed and the game's numbers.
-// Plain ES module, the same in Node and in a browser: it reads no file and imports nothing of the game (sim/); who calls it gives the texts and numbers.json.
+// Plain ES module, the same in Node and in a browser: it reads no file; who calls it gives the texts and numbers.json.
 //
 //   worldSeeds({texts, seed, num})             the nine programs for makeGenesis(name, author, [faberSeed(8), ...worldSeeds(...)], {chain: 8, charter}). texts: {build, claims, land, market, plans, terrain,
 //                                              wild, works, world}, the .era files as they are; seed: 64 hexadecimal digits in small letters; num: numbers.json

@@ -5,12 +5,12 @@
 // The stdio AI helper (helper/) and the tab side of its link (client/ai-link.js), end to end in
 // Node: an MCP client (JSON-RPC over an in-memory transport, or the real stdio of a spawned
 // helper) → the helper (TabLink: a ws server on 127.0.0.1, its Origin and Host checks, close codes,
-// frame limits) → a WebSocket from an AiLink (the page's code) with the page's Origin → a GameHost
-// and World standing in for the tab's in-tab host. docs/plan/stage2.md "The AI helper". The page's
+// frame limits) → a WebSocket from an AiLink (the page's code) with the page's Origin → the page's
+// host with its World (client/tab-host.js in Node: page-host.mjs). SPEC.md "The AI helper". The page's
 // rules that need no helper (a fake helper, or no helper at all) and the helper's MCP server before
 // any tab connects are tested in memory on simulated time in test/helper.test.js (NOTES.md "Tests
 // split: pure and real").
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
@@ -18,8 +18,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
-import { World } from '../../sim/world.js';
-import { GameHost, DEFAULT_LIMITS } from '../../sim/host.js';
 import { TOOLS } from '../../blockchain/game/tools.js';
 import { TOOL_SCHEMAS } from '../../helper/tool-schemas.js';
 import * as L from '../../helper/link.js';
@@ -29,7 +27,9 @@ import { parseArgs } from '../../helper/args.js';
 import * as A from '../../client/ai-link.js';
 import { AiLink, newPairingCode, formatCode } from '../../client/ai-link.js';
 import * as C from '../../client/link-crypto.js';
-import { randomB64, startPake, LINK_PROTOCOL, Channel, toB64, fromB64, cpaceGenerator, onCurve } from '../../client/link-crypto.js';
+import { randomB64, startPake, LINK_PROTOCOL, Channel, toB64, fromB64 } from '../../client/link-crypto.js';
+import { DEFAULT_LIMITS } from '../../net/limits.js';
+import { pageTab } from './page-host.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PAGE_ORIGIN = 'http://127.0.0.1:4173';     // serve-site's default: a development origin
@@ -96,21 +96,10 @@ async function mcpClient(link, clientName = 'Test AI', defer = null) {
   return { init, rpc, call, close: () => server.close() };
 }
 
-/** The tab: a World and GameHost (as client/host-worker.js runs them), joined as one player. */
-async function fakeTabHost(name = 'Ada') {
-  const world = new World({ seed: 5 });
-  const host = new GameHost({ world, log: () => {} });
-  const tab = { world, host, toHost: [], fromHost: [], link: null };
-  tab.conn = host.open({
-    send: (m) => { tab.fromHost.push(m); if (m.t === 'toolResult') tab.link?.onToolResult(JSON.parse(JSON.stringify(m))); },
-    close: () => {},
-  });
-  await host.receive(tab.conn, { t: 'join', name });
-  tab.player = [...world.players.values()].find((p) => p.name === name);
-  // Net.send: the tab's game connection (as text, like LocalTransport)
-  tab.send = (msg) => { tab.toHost.push(msg); host.receive(tab.conn, JSON.stringify(msg)); return true; };
-  return tab;
-}
+const TABS = [];
+afterEach(() => { for (const tab of TABS.splice(0)) tab.stop(); });
+/** The tab: the page's host with its World, joined as one player who holds a land. */
+async function fakeTabHost(name = 'Ada') { const tab = await pageTab(name); TABS.push(tab); return tab; }
 
 /** The page's AiLink with a WebSocket that carries the page's Origin (a browser sends it). */
 function pageLink(tab, ports, { origin = PAGE_ORIGIN, defer = null } = {}) {
@@ -271,7 +260,7 @@ test('pairing: the right code links; a tool call is forwarded to the tab and ans
   // forwarded: the tab's own player, through the tab's game connection
   const land = await ai.call('get_land');
   assert.equal(land.isError, false, land.text);
-  assert.equal(land.json.land.id, tab.player.plotId);
+  assert.equal(land.json.land.id, tab.plotId);
   const toolMsgs = tab.toHost.filter((m) => m.t === 'tool');
   assert.equal(toolMsgs.length, 1);
   assert.equal(toolMsgs[0].name, 'get_land');
@@ -291,7 +280,7 @@ test('pairing: the right code links; a tool call is forwarded to the tab and ans
   for (const r of [bad, ok, again]) assert.ok(!r.text.includes(raw) && !r.text.includes(code));
 });
 
-test('nothing secret crosses the link: the code never does, every frame after pairing is sealed, and no plaintext carries the code or the AI secret', TEST_TIMEOUT, async (t) => {
+test('nothing secret crosses the link: the code never does, every frame after pairing is sealed, and no plaintext carries the code or the player\'s key', TEST_TIMEOUT, async (t) => {
   const defer = cleanup(t);
   const plain = recordPlaintext();
   defer(plain.restore);
@@ -309,13 +298,13 @@ test('nothing secret crosses the link: the code never does, every frame after pa
   assert.deepEqual([...new Set(kinds)].sort(), ['offer', 'proof', 's'].sort(), kinds.join());
   for (const text of seen) {
     assert.ok(!text.toUpperCase().includes(code), 'the code never crosses the link');
-    assert.ok(!text.includes(tab.player.aiSecret), 'the AI secret never crosses');
+    assert.ok(!text.includes(tab.H.secret), 'the player\'s key never crosses');
     assert.ok(!text.includes('part_count'), 'results cross sealed');
   }
   // the plaintext inside the sealed frames: results went through, the secrets did not
   assert.ok(plain.texts.some((x) => x.includes('"t":"result"') && x.includes('part_count')), 'the recorder saw the results');
   for (const text of plain.texts) {
-    assert.ok(!text.includes(tab.player.aiSecret), 'no sealed result carries the AI secret');
+    assert.ok(!text.includes(tab.H.secret), 'no sealed result carries the player\'s key');
     assert.ok(!text.toUpperCase().includes(code), 'no sealed frame carries the code');
   }
 });
@@ -590,7 +579,7 @@ test('a program on a port of the range cannot pair, inject or read: it learns no
   assert.ok(rogueAtHelper[0]?.msgs.some((m) => m.t === 'prove'), 'the rogue tab got a prove');
   assert.equal((await rogueAtHelper[0].closed).code, 4001, 'the rogue tab was dropped, not paired');
   const land = await ai.call('get_land');
-  assert.equal(land.json.land.id, tab.player.plotId);
+  assert.equal(land.json.land.id, tab.plotId);
   assert.deepEqual(tab.toHost.map((m) => m.name), ['get_land'], 'no tool call from the rogue reached the game');
 });
 
@@ -822,7 +811,7 @@ test('one paired tab at a time: another tab is refused while paired, other waiti
   await until(() => pageB.state === 'linked');
   await until(() => pageA.state === 'searching', 2000, 'tab A dropped and looking again');
   const land = await ai.call('get_land');
-  assert.equal(land.json.land.id, tabB.player.plotId, 'the paired tab answers');
+  assert.equal(land.json.land.id, tabB.plotId, 'the paired tab answers');
   const late = rawSocket(link.port, undefined, defer);
   await late.opened;
   assert.equal((await late.closed).code, 4409);
@@ -900,7 +889,7 @@ test('the real stdio helper: two processes on one machine, MCP over stdin/stdout
     await until(() => page.state === 'linked');
     const land = await ai.call('get_land', {});
     assert.equal(land.isError, false, land.text);
-    assert.equal(JSON.parse(land.text).land.id, tab.player.plotId);
+    assert.equal(JSON.parse(land.text).land.id, tab.plotId);
     assert.ok(!b.err.includes(code.replace('-', '')), 'the code is not in the log');
     page.unlink();
   } finally {

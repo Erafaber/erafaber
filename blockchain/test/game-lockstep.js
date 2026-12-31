@@ -1,16 +1,15 @@
-// The second part's replays (blockchain/game/README.md, "The reference"): the old game (tape.js) and the Era
-// programs run side by side on the same situation and the same orders, compared at every tick. Every land is compared
+// The old game (tape.js) and the lands' programs (blockchain/game/README.md, "The reference") side by side on the same
+// situation and the same orders, compared at every tick. Every land is compared
 // in full (its units alive, each unit's position within POSITION_ERROR, state, order, care, what it carries, its
 // needs and health as the game's doubles, exactly, the unit that hit it last, its path and its goal; the land's stock,
 // its storage and its stations; its nodes' goods; its units' deaths, by whom and of what), the wild nodes and the loot while no land has parted.
-// A land parts from the comparison at its first difference only for one of the causes README.md lists for movement,
-// each checked here: (path) a unit of the land, at the game's position and with the game's goal, holds another path
+// A land parts from the comparison at its first difference only for one of two causes, each checked here: (path) a unit of the land, at the game's position and with the game's goal, holds another path
 // (exact ties of path cost broken on integers, or a search the expansion budget puts in another tick); (reach) a unit
 // of the land, at the game's position at the tick before, stood within POSITION_ERROR of a distance the game decides
 // at (an arrival, a reach). Any other first difference fails. What parted, when and why is returned.
-import { GameWorld, doubleOf, regionOf } from '../game/load.js';
+import { doubleOf, regionOf } from '../game/load.js';
 import { CRATER_PLOT } from '../game/rules.js';
-import { situation, setupOf, ownerName, GAME_SHARE, eraOrder, NUM, LANDS } from '../game/situations.mjs';
+import { situation, setupOf, ownerName, eraOrder, NUM, LANDS } from '../game/situations.mjs';
 import { refusal } from './tape.js';
 export { sx as scaled, clean };
 
@@ -21,7 +20,7 @@ const NEED = ['hunger', 'thirst', 'energy'];
 const clean = (bag) => Object.fromEntries(Object.entries(bag).filter(([, v]) => v > 0).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const sx = (v) => Math.round(v * D);
-/** The distances (scale) the game decides arrivals and reaches at: the numbers of game/num that are lengths. */
+/** The distances (scale) the game decides arrivals and reaches at: the numbers of numbers.json that are lengths. */
 const THRESHOLDS = (() => {
   const t = [...Object.values(NUM.near), NUM.hv.reach, NUM.hv.near, ...Object.values(NUM.need.rc), ...Object.values(NUM.need.nr), NUM.loot.pick, NUM.slack, NUM.aggro, NUM.repl];
   for (const a of NUM.atk) for (const k of Object.values(NUM.units)) t.push(a.rng + k.r);
@@ -43,27 +42,22 @@ function targetsOf(W, u) {
 const nearThreshold = (gx, gz, pts) => pts.some((p) => { const d = Math.hypot(gx - sx(p.x), gz - sx(p.z)); return THRESHOLDS.some((t) => Math.abs(d - t) <= POSITION_ERROR); });
 
 /**
- * Runs the situation `name` in the game and in the programs (the text of game.era) side by side.
+ * Runs the situation `name` in the game and in the World of programs that make() gives (game/lands.js) side by side.
  * besides(t): orders of tick t that the situation has not (recorded.test.js).
- * → {parted: [[tick, land, cause, what differed]], ticks, fuel: [a run's fuel], counted, worst, kills, states, cares,
+ * → {parted: [[tick, land, cause, what differed]], ticks, worst, kills, states, cares,
  *    crafts: {ok, refused}, orders: {ok, refused}, compared: unit-ticks compared}
  */
-export function lockstep(name, { game, share = GAME_SHARE, one = false, make = () => new GameWorld({ game, share }), lifted = false, only = LANDS, besides = null, fail = (m) => { throw new Error(m); } } = {}) {
+export function lockstep(name, { make, lifted = false, only = LANDS, besides = null, fail = (m) => { throw new Error(m); } } = {}) {
   const s = situation(name), W = s.world;
-  // make: the World beside the game, the programs of row 9 or others that answer the same (game/lands.js). lifted: the
-  // game's own limit of path searches a tick lifted (each land has its own). only: the lands the World beside the game has
+  // lifted: the game's own limit of path searches a tick lifted (each land has its own). only: the lands the World beside the game has
   // (the game always has them all), so that threads may share a long situation
   const g = make();
   if (lifted) W.lift();
-  // one: the whole World run as one group (its limit of path searches a tick the World's, as the game's): for the
-  // situations where more than 16 units of the World ask for a path in one tick (game-regions.test.js shows the regions
-  // give the one group's results with that limit lifted on both sides)
-  const num = one ? { ...NUM, region: { ...NUM.region, one: true } } : NUM;
-  const input = { ...setupOf(W, s.owners, 1, share, { work: true }), num };
+  const input = setupOf(W, s.owners, 1, undefined, { work: true });
   if (only.length < LANDS.length) input.owners = input.owners.map((o, p) => (only.includes(p) ? o : ''));
   const su = g.setup(input);
   if (su.ending !== 0) fail(`${name}: the setup ended ${su.ending}: ${su.text}`);
-  const out = { parted: [], ticks: s.ticks, fuel: [], counted: [], worst: 0, kills: [], states: new Set(), cares: new Set(), crafts: { ok: 0, refused: 0 }, orders: { ok: 0, refused: 0 }, compared: 0, groups: 0 };
+  const out = { parted: [], ticks: s.ticks, worst: 0, kills: [], states: new Set(), cares: new Set(), crafts: { ok: 0, refused: 0 }, orders: { ok: 0, refused: 0 }, compared: 0 };
   const parted = new Set();
   let gameKills = [];
   const plotOf = new Map([...W.units.values()].map((u) => [u.id, u.plotId]));
@@ -75,13 +69,9 @@ export function lockstep(name, { game, share = GAME_SHARE, one = false, make = (
       W.tick(1);
       const r = g.tick(t);
       if (r.ending !== 0) fail(`${name} tick ${t}: the run ended ${r.ending}: ${r.text} (line ${r.line})`);
-      // every group's run within its count and its share (k shares of a region), no read outside its group
-      for (const x of r.runs) if (!(x.fuel <= x.f && x.f <= x.share)) fail(`${name} tick ${t}: a run of ${x.rs}: ${x.fuel} fuel, counted ${x.f}, share ${x.share}`);
-      if (r.result.miss !== 0) fail(`${name} tick ${t}: a run read outside its group`);
+      // every land's turn within the fuel it has
+      for (const x of r.runs) if (!(x.fuel <= x.share)) fail(`${name} tick ${t}: the turn of land ${x.rs}: ${x.fuel} fuel of ${x.share}`);
       if (r.result.ok !== 1) fail(`${name} tick ${t}: the run ended ${r.result.ok} ticks`);
-      out.fuel.push(r.fuel);
-      out.counted.push(r.runs.reduce((n, x) => n + x.f, 0));
-      out.groups = Math.max(out.groups, ...r.runs.map((x) => x.rs.length));
       eraKills = r.result.ev.filter((e) => e[0] === 'kill').map((e) => [e[1], e[2], e[3] ?? null]);
       for (const k of gameKills) out.kills.push([t, ...k]);
     }

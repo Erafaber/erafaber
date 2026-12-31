@@ -7,8 +7,6 @@
       "Bash(node scripts/verify/run.mjs *)",
       "Bash(npm run build:site)",
       "Bash(node scripts/build-site.mjs)",
-      "Bash(node --check sim/*)",
-      "Bash(node --check server/*)",
       "Bash(node --check client/*)",
       "Bash(node --check scripts/*)",
       "Bash(node --check test/*)"

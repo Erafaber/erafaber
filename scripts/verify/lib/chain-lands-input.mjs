@@ -31,7 +31,7 @@ export const DAY_TICKS = 400, TURN = 10;
 const CRAFTS = 13;   // the land of the situation `craft` that has stations and orders of its own
 const NEAR_ZERO = { 1: ['hunger', 0.4], 3: ['thirst', 1.3], 4: ['energy', 0.9], 9: ['hunger', 0.6], 10: ['thirst', 0.8], 16: ['energy', 0.5] };
 const SECOND = [6, 15, 17];   // the lands that work at the second nearest nodes: day()
-const NEEDS_WORK = ['harvesting', 'hauling', 'fighting'];   // sim/needs.js WORK_STATES, which it does not export: chain.world/num need.work
+const NEEDS_WORK = ['harvesting', 'hauling', 'fighting'];   // chain.world/num need.work
 const clean = (bag) => Object.fromEntries(Object.entries(bag).filter(([, v]) => v > 0).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
 
 /** The nearest node of a kind to a land's stockpile with goods left, on its own ground (skip: the one after). */

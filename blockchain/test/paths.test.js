@@ -3,8 +3,7 @@
 // unsmoothed path the least there is when the estimate is not weighed above its cost), the same result and fuel
 // when run again, out of fuel in the middle, its own fuel as a bound, the memory of a window charged once a run,
 // shapes refused with their stated errors, no path in versions 1 and 2, and chains: version 2 refuses a program of
-// Era version 3, version 3 runs one on three nodes that agree. The game's recorded battle on a chain of version 3
-// (three nodes) is in game.test.js.
+// Era version 3, version 3 runs one on three nodes that agree.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { compile, run, ENDING, REASON, REASON_V2, PRICES_V3, LIMITS_V3 } from '../src/box.js';

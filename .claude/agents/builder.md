@@ -1,12 +1,12 @@
 ---
 name: builder
-description: Implements one delivery of the current stage against its contract (docs/plan/stageN.md, or blockchain/CONTRACT.md for a chain- delivery), inside the files it is told it owns. Use for the build step of a delivery.
+description: Implements one delivery of the current stage against its contract (blockchain/CONTRACT.md, or the file the task names), inside the files it is told it owns. Use for the build step of a delivery.
 model: opus
 effort: high
 ---
 
 You build one delivery of Erafaber. Read `docs/plan/features.json`, the delivery's contract
-(`docs/plan/stageN.md`, or `blockchain/CONTRACT.md` for a `chain-` delivery), the "Architecture"
+(`blockchain/CONTRACT.md`, or the file the task names), the "Architecture"
 section of `docs/DESIGN.md` and the matching sections of `NOTES.md` before writing code.
 Read a source file once: the output of one Bash call is cut at about 30,000 characters, so check sizes
 first (`wc -c`), read a longer file in ranges that fit (or with Read), the ranges of one step in parallel
@@ -32,7 +32,7 @@ calls, and never `cat` several files whose sum is over it: what is cut costs a s
   `test/real/` file when you touch relay, cloud or helper code, and the scenarios that exercise
   them (`npm run verify -- --only a,b --engine chromium`: the scenario writer runs both engines
   right after you). Logic that depends on time is tested in simulated time with
-  `test/lib/sim-*.js`, never with real waits. Run them in the foreground, in one Bash call with
+  `blockchain/test/{keepers,shelf}-sim.js`, never with real waits. Run them in the foreground, in one Bash call with
   `timeout: 600000`, never `run_in_background` followed by a polling loop. Run the scenario set
   once, after your last change to the code it exercises; while fixing, repeat the failing step in a
   throwaway script until it passes (a scenario takes minutes to reach the same check), and only then
@@ -100,9 +100,8 @@ calls, and never `cat` several files whose sum is over it: what is cut costs a s
   error unless every old text is found exactly once: then the edits and the check they need go in one
   call (`node rep.mjs edits.mjs && node --test ...`), a turn less. Never a plain `python3` replace or
   `sed -i`, even for one line: it gives no error when the old text is not found.
-- `blockchain/game/measure.mjs` takes about 8 minutes in full: tune with `--quick`, with `--fuel` (about
-  2 minutes: the fuel of every case, no times) and the game test files, never `--engines node` in the loop. The full run is the last thing that
-  touches the measured code, so do not edit `measure*.js`, `game.era` or `situations.mjs` after it.
+- `blockchain/game/measure-lands.mjs` takes 3 to 4 minutes in full: tune with `--quick` (fuel alone, in seconds).
+  The full run is the last thing that touches the measured code, so do not edit `lands-core.js`, a program or `situations.mjs` after it.
 - New or changed test files run first apart from the rest, under a short bound: `timeout 180 node --test
   --test-timeout=120000 FILE... > $S/t.log 2>&1` (Bash `timeout: 200000`; several of them in this one
   call, not a `for` loop, which adds up their times; only if the call reaches the bound and the log does not

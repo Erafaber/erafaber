@@ -1,5 +1,5 @@
 // The measurement of the lands (measure-lands.mjs, MEASURE.md "A land as a program"), the same in Node and in a browser's worker: lands
-// working in the box as copies of chain.land (lands.js), the plan of measure-core.js's working worlds: each block, after the turns, a
+// working in the box as copies of chain.land (lands.js), by one plan: each block, after the turns, a
 // land sends its idle settlers to gather at a tree, rock, bush or reeds of its own, and every 50 ticks it makes stone tools.
 import { Lands, LAND } from './lands.js';
 

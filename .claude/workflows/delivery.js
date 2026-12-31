@@ -28,7 +28,7 @@ const a = args && typeof args === 'object' ? args : {}
 if (!a.feature) throw new Error('delivery: args.feature is required (an id in docs/plan/features.json)')
 if (!a.skipBuild && (!a.brief || !a.owns)) throw new Error('delivery: args.brief and args.owns are required (or skipBuild: true)')
 
-const STATE = `Delivery: "${a.feature}" of docs/plan/features.json. Read the delivery's contract (docs/plan/stageN.md, or blockchain/CONTRACT.md for a chain- delivery) and the matching sections of NOTES.md.${a.state ? `\nState: ${a.state}` : ''}`
+const STATE = `Delivery: "${a.feature}" of docs/plan/features.json. Read the delivery's contract (blockchain/CONTRACT.md, or the file the brief names) and the matching sections of NOTES.md.${a.state ? `\nState: ${a.state}` : ''}`
 const TASK = `${a.brief ? `\n\nWhat was to be delivered:\n${a.brief}` : ''}${a.owns ? `\nFiles the builder owned: ${a.owns}` : ''}`
 const TREE = '\nThe delivery is uncommitted in the working tree: see `git status --porcelain`, `git diff HEAD`, and read in full every untracked file git status lists (git diff does not show them).'
 const PROBLEM = { type: 'object', required: ['file', 'severity', 'description', 'evidence', 'fix'], properties: {

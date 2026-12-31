@@ -1,5 +1,5 @@
 // A WORLD THAT SEVERAL PEOPLE SHARE, in one of their pages (blockchain/CONTRACT.md, "Row 12c5b"): what world.js needs in the place of what a World kept alone has: the relay's shelf, the players' link, this computer's own clock, and what the player is told of all that.
-// Plain ES module: no DOM, no worker, nothing of the game (sim/, client/); the socket, the rooms, the clock, the timers, chance, the storage and the key are handed in, so Node's tests run all of it in simulated time.
+// Plain ES module: no DOM, no worker, nothing of the page (client/); the socket, the rooms, the clock, the timers, chance, the storage and the key are handed in, so Node's tests run all of it in simulated time.
 //
 //   openWorld({ ...as world.js, shared: { pin, socket: { WebSocket, url }, rooms } })
 //     pin       which World (pin.js). The genesis is made again from this build's own programs: when its hash is not the pinned one an error says so in plain words, nothing is stored and nobody is asked anything
@@ -28,7 +28,7 @@ import { under } from './store.js';
 
 /** ms. silent: without an answer of the relay (it is asked every LIVE.poll); closed: without a connection; taking: in which a page that came goes over one that had the land; still: a chain that grows no more is all there is to get; stood: seconds a World nobody was in stood still that are worth a word; word: that something was said to be wrong before its end is worth one. */
 const WAITS = Object.freeze({ closed: 4000, insist: 4000, silent: 22000, stood: 180, still: 2500, taking: 15000, word: 5000 });
-/** Of what a player says to the others: characters of a line, ms between two of one land (today's: sim/host.js), and lines that wait to be shown. */
+/** Of what a player says to the others: characters of a line, ms between two of one land, and lines that wait to be shown. */
 export const CHAT = Object.freeze({ chars: 200, gap: 700 });
 const STRANGE = 'This version of the game and the World that is kept at this address do not belong together: it is another World than the one this page was made for. Nothing of it was opened and nothing was changed. Reload the page; if this stays, whoever runs this site has to build it anew.';
 export const APART = 'This version of the game and the World it was made for do not belong together: the World was founded with other programs than these. Nothing was opened and nothing was changed. Reload the page; if this stays, whoever runs this site has to build it anew.';

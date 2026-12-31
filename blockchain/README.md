@@ -22,13 +22,11 @@ work on it does not wait for, or block, the game.
 
 ## Boundaries
 
-- This folder imports nothing from the game (`sim/`, `client/`, `server/`, `helper/`, `cloud/`),
-  and knows nothing about lands, settlers or maps: it speaks of participants, programs, calls,
-  proposals and votes. The game will use it; it does not use the game.
-- `game/` and `test/` need nothing of the game's rules (row 12c6a): their numbers and texts are in `game/rules.js`, and what the
-  old game answered is recorded ("The recordings"). Three files read `sim/`, and go with it in row 12c6d: `test/old-game.mjs`,
-  `test/record-game.mjs` and `test/rules-old.test.js`. `test/recorded.test.js` walks the imports. What the page, the relay and this folder
-  share of the network is in `net/`.
+- `src/` and `agent/` import nothing from the page, the helper or the Worker (`client/`, `helper/`, `cloud/`) and nothing of `game/`:
+  they know nothing about lands, settlers or maps, and speak of participants, programs, calls, proposals and votes. The game uses
+  the chain; the chain does not use the game.
+- `game/` is the World as programs of the chain. Its numbers and texts have one home, `game/rules.js`; what the game that ran
+  before the chain answered is recorded ("The recordings"). What the page, the relay and this folder share of the network is in `net/`.
 - Plain JavaScript ES modules that run unchanged in Node and in a browser; deterministic (no
   wall clock, no `Math.random`); no runtime dependency.
 - `relay/` (row 12c5a) has files of two kinds: the shelf's own modules import `src/` alone, and those that join them to
@@ -89,44 +87,20 @@ proposal nobody judges for a day may be cancelled by its author, its price back.
 is in `LANGUAGE.md` (Era) and `CHAIN.md` (the orders, votes, rules of all, $FABER and review); the validator
 agent gives its AI both.
 
-Delivery 7, **today's game as programs, measured**, is built in parts in [`game/`](game/README.md); the first is
-movement and combat, where the risk of speed is (`NOTES.md`, "Blockchain: the game as programs, movement and
-combat"). `game/game.era` does in Era, on integers, what `sim/units.js` and `sim/nav.js` do in a tick (paths, steps,
-what blocks the way, targets, attacks and shots, damage to units and parts, death), the tick a rule that runs at every
-block and the orders a land's calls; every number it reads is the game's, generated into the state. Replayed on six
-situations recorded in the real game it gives the game's kills at the same ticks and positions within 0.0043 of a
-unit, and its walk grid is the game's cell for cell. The measurement ([`game/MEASURE.md`](game/MEASURE.md),
-`npm run chain:measure`) first said the game's results need a rule's share of 10,000,000 a tick a block, which the
-interpreter held at under one block a second with the price test's margin; its search of paths was 39 % of the fuel of
-moving units and nearly all of the worst blocks. So the path search is built into the box: **Era version 3** is version
-2 and `path(grid, ask)` (`src/paths.js`; `LANGUAGE.md`; `NOTES.md`, "Blockchain: a path search built into the box"), A*
-on a grid the program keeps in the store (tiles of packed cells, read as `read()` reads them, within its reach), the
-straight line first and smoothing as options, priced by the cells it expands, the tiles it reads, the lines it steps
-and the waypoints it gives, never more than the fuel the program gives it; **chain version 3** is version 2 whose
-programs may be of Era version 2 or 3 (a chain of version 1 or 2 refuses a program of Era version 3; every recorded
-head unchanged). `game.era` searches with it: the game's results now need a share of 1,000,000 (500,000, the chain's
-default, for five of the six recorded situations), paths are at least 4 % of the fuel, and by the limits one block a
-second of 10 ticks holds today's game in the three engines and the costliest orders in Node and Chromium: the
-WebAssembly engine is no longer needed for movement and combat in Node and Chromium (MEASURE.md, its history). A run counts
-its whole work by stated bounds and begins a unit's or a shot's tick only when its share holds it, so no land's order
-can stop the tick: a tick the share cannot hold goes on at the next block, and `setup` refuses a share too small for
-one run of its world. A genesis of version 2 may name the fuel of a block, of its rules and of a rule's share (`makeGenesis(...,
-{blockFuel, ruleFuel, ruleShare})`; absent, the chain's constants, so no genesis made before changed). `game/` reads
-the game only in its recording tools and its tests; nothing in `src/` imports it.
+Delivery 7 tried the game on the chain with one program that ticked the whole World, and measured it. That program is gone (it can be read
+at commit `58e840e`, `blockchain/game/game.era`): the lands took its place (row 9c). What was decided on its figures stands, and the figures
+are in [`game/MEASURE.md`](game/MEASURE.md), "Before the lands":
 
-The second part is **the settlers' work and needs** (`NOTES.md`, "Blockchain: the game as programs, work and needs"):
-gathering, hauling, the needs and their care (eating, drinking, sleeping, a collapse, death of hunger or thirst),
-crafting, a land's weapons and the loot of a death. `game.era` now holds two programs, because one source holds at most
-65,536 characters: `chain.game`, the tick, and `chain.land`, a land's orders, crafts and weapons and the setup. The
-game's needs, health and timers are kept as the game's own doubles, added and subtracted in integers with the rounding
-of IEEE 754, so every threshold is crossed at the game's tick. Replayed beside the game tick by tick, 24 lands working
-for 3,000 ticks equal it exactly in stock, needs, health and goods. The two lands of 24 that part do so for a listed
-cause of movement, a path of equal cost or an arrival within the position error. The measurement says one block a
-second of 10 ticks holds today's game in the three engines by the time measured. By the price test's margin, taken on
-the share a case needs to end its ticks (about twice the fuel it spends, since a run stops at its own count), it holds
-lands of 3 settlers in Node and Chromium only (a share of 3,000,000) and lands of 10 in no engine (8,500,000). So lands
-of 10 need a tighter count or the WebAssembly engine, and Firefox needs the engine (MEASURE.md, its history). Building is a program of the lands (row 11a, `game/build.era` and `works.era`), and so are the market and blueprints (row 11b, `game/market.era`, `plans.era`). Era version 3's `path` takes a
-unit of at most 65,536 (it was 1,048,576), so its line of sight is exact in every engine.
+- The search of paths was 39 % of the fuel of moving units and nearly all of the worst blocks. So it is built into the box: **Era version
+  3** is version 2 and `path(grid, ask)` (`src/paths.js`; `LANGUAGE.md`; `NOTES.md`, "Blockchain: a path search built into the box"), A* on
+  a grid the program keeps in the store (tiles of packed cells, read as `read()` reads them, within its reach), the straight line first and
+  smoothing as options, priced by the cells it expands, the tiles it reads, the lines it steps and the waypoints it gives, never more than
+  the fuel the program gives it. It takes a unit of at most 65,536, so its line of sight is exact in every engine. **Chain version 3** is
+  version 2 whose programs may be of Era version 2 or 3 (a chain of version 1 or 2 refuses a program of Era version 3).
+- A genesis of version 2 may name the fuel of a block, of its rules and of a rule's share (`makeGenesis(..., {blockFuel, ruleFuel, ruleShare})`;
+  absent, the chain's constants).
+- The game's needs, health and timers are kept as its own doubles, added and subtracted in integers with the rounding of IEEE 754, so every
+  threshold is crossed at the game's tick.
 
 The scale study (`study/scale/`; the maintainer's decisions, `study/scale/DECISIONS.md`, 2026-12-17) decided the
 World in regions of one land checked by juries of 3 (`CONTRACT.md`, "The World in regions") and a new order of
@@ -134,9 +108,7 @@ deliveries (its rows 8 to 22). Row 8 is built: **Era version 4** is version 3, `
 part of a run's meaning at every point) and the decimals `fcmp`, `fadd`, `fsub` (the game's doubles, IEEE 754's
 rounding in integers, `src/doubles.js`), and every lookup of a key in a record priced higher: a larger fixed part
 for each key compared and its characters past 32 four times (`PRICES_V4`); **chain version 4** runs Era 2, 3 and 4.
-The game's tick counts by the fuel it has left and keeps its doubles as decimals: w(b) needs a share of 5,000,000
-instead of 8,500,000, within the margin in Node and Chromium, and a region of one land of 10 needs 400,000
-(MEASURE.md). The World on the chain supports the Chromium
+The World on the chain supports the Chromium
 family only: Firefox left the chain's tests and measurements.
 
 The study of a World organized by programs (`study/programs/`; the maintainer's decisions, `study/programs/DECISIONS.md`,
@@ -155,7 +127,7 @@ adds a rule of all with a copy for each participant: one text, changed by a vote
 participant a program `chain.<rule>.<participant>` with keys, links, messages and a budget of its own (`src/registry.js`;
 `NOTES.md`, "Blockchain: a rule with a copy for each participant"). On it, a land is a program
 (row 9c, for what happens inside one land): `chain.land`, a copy for each player, with the World's numbers and each land's beginning in `chain.world`. Its ten
-ticks are one run of 119,000 fuel for 10 settlers working, under a quarter of row 9's, asked by its player's order once a block (`game/README.md`, "A land as a program").
+ticks are one run of 119,000 fuel for 10 settlers working, asked by its player's order once a block (`game/README.md`, "A land as a program").
 Lands fight and raid by message (row 9d): each computes its own units, wherever they stand, and tells the other what they did (the same file, "Lands that meet").
 **Chain version 8** (row 9d2) lets an inbox say whose messages it takes: the chain refuses the rest before they take a place or fuel of the receiver, so a land hears lands alone and no number of keys takes the places of its inbox. An inbox may also ask for a lot (`draw`, row 12a): 64 digits that nobody but the block's author could know when the message was sent, the one way in which a program meets chance.
 Half of a block's fuel for messages goes first to the rules of all and their copies, the other half at least to all other programs (row 9d3), so the messages of programs that keep themselves busy hold no blow back
@@ -165,7 +137,7 @@ Units gather from another land's nodes and on the ground of nobody too (row 9e):
 A World makes itself from its genesis, with nobody's order (row 12c1): `chain.terrain` holds the World's seed and numbers and answers with its ground, and the rules that keep it write it down in the first five blocks (the same file, "A World makes itself"; `game/world-genesis.js`).
 **Chain version 9** (row 12c2) is version 8 whose blocks are written by the lands, by turns: a lot among the lands awake gives each 60 blocks, a silent writer is replaced after 3 s, every land marks every 30th block, and of two branches the one more lands stand behind wins. The place that joins the players (the shelf, `src/shelf.js`; the relay from row 12c5) keeps the last copy of the World, signed by them: nobody writes more than 120 blocks above it, and whoever comes back or was cut off goes on from it, so two Worlds never live side by side. A node goes back up to 1,200 blocks for it, keeps the last 3,600 in its storage and no more than a stated amount in memory (`src/keepers.js`, `branches.js`, `past.js`), and `src/keeper.js` makes it live: given a clock, timers, a link, a shelf and a land's key it writes, takes over, asks for what it missed, keeps the last copy and tells the player what happened (`CONTRACT.md`, "Row 12c2").
 The World in the shapes the page and the AI know (row 12c3): modules that make today's messages of the chain's state, today's commands and 23 tools into orders and back, and say what a land's key signs for each block (`game/README.md`, "The page and the player's AI"); a node tells whoever listens what each order it ran answered (`node.listen`).
-One browser plays the page of the game on such a World that it keeps alone (row 12c4): "The World in a tab", below. The relay that keeps the last copy and runs its blocks (row 12c5a): "The World's relay", below. Several people play one World together through that relay (row 12c5b): "Several people in one World", below. The published game does not use any of it yet (row 12c6).
+One browser plays the page of the game on such a World that it keeps alone (row 12c4): "The World in a tab", below. The relay that keeps the last copy and runs its blocks (row 12c5a): "The World's relay", below. Several people play one World together through that relay (row 12c5b): "Several people in one World", below.
 
 ## The box (`src/`)
 
@@ -310,16 +282,14 @@ node blockchain/test/messages-record.mjs    # records the head of the scenario o
 node blockchain/test/links-record.mjs       # records the head of the scenario of live links (links-head.json), the same way
 node blockchain/test/copies-record.mjs      # records the head of the scenario of a rule with copies (copies-head.json), the same way
 node blockchain/test/inbox-record.mjs       # records the head of the scenario of an inbox that names its senders (inbox-head.json), the same way
-node blockchain/game/record.mjs             # records the game's situations into test/game/ (a fixture there is never rewritten; --check)
-node blockchain/game/numbers.mjs --check    # game/numbers.json is what game/rules.js gives now
-node blockchain/test/record-game.mjs        # makes the recordings of the old game that are missing (test/recorded/; --check, --count: "The recordings")
-npm run chain:measure                       # the game's tick in Node and Chromium: the tables of game/MEASURE.md (~8 min; --fuel: fuel alone, no times, ~2 min; --quick: Node only)
+node blockchain/test/lands-record.mjs       # records the heads of the lands' two scenarios (lands-head.json, lands-war-head.json), the same way (--check)
+node blockchain/game/numbers.mjs --check    # game/numbers.json, lands-numbers.js and game-rules.js are what game/rules.js gives now
+npm run chain:measure-lands                 # the lands' turns in Node and Chromium: the tables of game/MEASURE.md (--quick: fuel alone, in seconds)
 ```
 
 ### The recordings
 
-The chain's game was built beside one that ran before it (`sim/`), and its tests compare the two at every step. Since row 12c6a
-they do so without that game: what it showed and answered lies in `test/recorded/*.tape`, and `test/tape.js` plays it back.
+The chain's game was built beside one that ran before it, which is gone, and its tests compare the two at every step: what it showed and answered lies in `test/recorded/*.tape`, and `test/tape.js` plays it back.
 
 - **A test reads an old World as before**: `new World({seed})` and `GameHost` of `tape.js` have the fields and the calls of the
   old game's by the same names, and no rule of it. Each call is looked for on the tape. The one recorded there gives its recorded
@@ -333,26 +303,16 @@ they do so without that game: what it showed and answered lies in `test/recorded
   programs (1/10,000 of a unit), which every comparison is made on; needs, health and all else are the game's own doubles, bit
   for bit. `W.ask(...)`, `asked(...)` and `given(...)` give what is no call: the walk grid, how near a tie an order was, what a
   part costs, the texts of the refusals.
-- **They were made once**, by `node blockchain/test/record-game.mjs` out of `sim/`: it runs every test, scenario and tool that
-  reads the old game on the live one, writes their calls down and plays them alone. It makes only files that are missing.
-  `--check`: is each what the game gives now? `--count`: how many values of the old game each program reads, live and recorded.
-- **They are never made again after row 12c6d**, when `sim/` and this command go, and never from the chain. When a rule of the
-  World is changed on purpose, the comparison ends to hold where the change is: the test then names the change and what differs,
-  as `game/differences.js` does. A new test of a new rule needs no recording.
+- **They can never be made again**: the game they were made of is gone. What recorded it can be read at commit `58e840e`
+  (`blockchain/test/record-game.mjs` and `old-game.mjs`). `test/recorded/index.json` names what each file holds and who reads it.
+- **And they are never made from the chain.** When a rule of the World is changed on purpose, the comparison ends to hold where the
+  change is: the test then names the change and what differs, as `game/differences.js` does. A new test of a new rule needs no recording.
+- **They are looked after by** `test/recorded.test.js`: a fault planted in a tape is found by the comparison that reads it, and a call that is not on it is refused.
 
-The proof of delivery 7's first part is `test/game.test.js`: the numbers the programs read equal the game's (generated by
-`game/numbers.mjs`; the Era text holds none); the integer square root exact and cos and sin within 3e-8 of the old game's
-over wide sets of inputs; the six fixtures of `test/game/` (recorded from the real game by `game/record.mjs`, and still what
-the game gives) replayed on the programs: the same units alive at every snapshot, killed at the same tick by the same land,
-the same wall destroyed at the same tick, positions within 0.01 of a unit, the same last attacker of every unit, the same
-orders refused; the walk grid equal to the game's in every cell, at setup and after the wall falls; a unit obeying only its
-own land's orders; the recorded battle on three nodes of a chain whose genesis names the game's fuel, every block agreed,
-the rule voted in force (a chain of version 3 since the box searches); a tick of the 24-land start under 65,000 fuel
-(median) and 240,000 (worst; 2,800,000 with the search in Era); the fuel of every
-run at most its own count and the count at most the share, with every land ordering its units where they cannot go or
-far away during the recorded battles, on the chain's default share, at 10 ticks a block and on a share that cannot hold a
-whole tick (every run ends ok and carries the tick on), and a share too small for a world refused at setup; the genesis's
-fuel parameters and their defaults; the move order as an event (`game/move.era`).
+The proof of the game's numbers is `test/numbers.test.js`: the digest of every table of `game/rules.js` and of the files that `game/numbers.mjs`
+makes of them, so that none changes unseen; that what the programs read says the same as the tables; the programs' integer square root
+exact, and their cos and sin within 3e-8 of the old game's floats over a wide set of inputs. The proof of the lands beside the old game is in `test/lands*.test.js`
+(`game/README.md`, "The reference").
 
 The proof of programs that meet by reading and by message (delivery `chain-messages`, chain version 5) is in six files, on the
 programs of `message-programs.js`: `messages.test.js` (the recorded scenario of `messages-scenario.js` on three nodes, a node
@@ -410,7 +370,7 @@ The proof of the relay's shelf (delivery `chain-shelf`): the lives above are on 
 `shelf-false.test.js` (each false state of "What it does not close", refused here and taken by the shelf that counts), `shelf-desk.test.js` (bounds, turns, how long an honest copy waits), `shelf-stop.test.js` (killed at every write; the statement), `shelf-block.test.js` (the length of a block), `shelf-dear.test.js` (the dearest blocks), `shelf-keeper.test.js` (wrong clocks, refused copies), `shelf-socket.test.js` (real nodes over WebSockets), and `test/real/chain-shelf.test.js` (Cloudflare's local engine). What players met (delivery `chain-world`): `shelf-turns.test.js` (who is next, and marks that count for nothing), `shelf-said.test.js` (an empty shelf, a wrong clock, a storage that fails), `shelf-folder.test.js` (one relay a folder, what it prints), `shelf-found.test.js` (founding a World, by its commands), `keepers-newcomer.test.js` (a newcomer beside forty keys that never stop).
 The proof of several people in one World (delivery `chain-world`), pages whole in simulated time with their relay: `shared-join.test.js` (coming in, leaving, coming back, the World asleep, another World pinned), `shared-relay.test.js` (the relay away, killed, emptied; a page alone), `shared-stranger.test.js` (floods, false blocks and copies), `shared-twice.test.js` (one key on two computers), `shared-wait.test.js` (who comes and does not hear the others waits), `shared-back.test.js` (the relay begins again: who waits for whom), `shared-many.test.js` (ten at once), `shared-long.test.js` (the longest answers, and the paces), `shared-link.test.js` (the page's own rooms over real sockets) and `shared-random.test.js` (random lives; more: `node blockchain/test/shared-random.mjs`). `test/real/chain-world.test.js`: three nodes, the relay for Cloudflare on its local engine stopped and started, a newcomer. `test/shared-measure.mjs`: the figures, in Chromium.
 
-The proof of a land given up (delivery `chain-absent`, chain version 8): a seed that says `every` in `chain8.test.js`; `lands-absent.test.js` (the same absences free the same lands as in `sim/`; each thing that can be under way when a land is given up), `lands-absent-play.test.js` (random play with every node and good counted at every block, messages refused, lost and late, blocks in which the rule has no room) and `lands-absent-faults.test.js` (eleven planted faults it sees),
+The proof of a land given up (delivery `chain-absent`, chain version 8): a seed that says `every` in `chain8.test.js`; `lands-absent.test.js` (the same absences free the same lands as in the old game; each thing that can be under way when a land is given up), `lands-absent-play.test.js` (random play with every node and good counted at every block, messages refused, lost and late, blocks in which the rule has no room) and `lands-absent-faults.test.js` (eleven planted faults it sees),
 `lands-absent-siege.test.js` (the same with walls and stations under attack), `lands-absent-next.test.js` (the next holder's World beside one in which nobody held the plot, key by key for 1,000 ticks), `lands-absent-rounds.test.js` (what the state keeps), `lands-absent-attacks.test.js`, `lands-absent-chain.test.js` (three nodes, a replay, a snapshot in the middle of a closing) and `lands-absent-reader.test.js` (what the reader says).
 
 The proof of improving what exists (delivery `chain-upgrades`) is `test/upgrade.test.js`: the recorded scenario of

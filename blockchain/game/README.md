@@ -1,274 +1,72 @@
-# The game as programs: movement, combat, work and needs, by region
+# The game as programs: a land as a program
 
-Delivery 7 of `blockchain/CONTRACT.md`: the rules of today's game written in Era, outside the game, with the game's own
-behaviour as the reference, and the time of a block measured ([MEASURE.md](MEASURE.md)). The first part built movement
-and combat (`sim/units.js`, `sim/nav.js`). The second part built the settlers' work and needs: gathering, hauling, the
-needs and their care, crafting, the weapons a land gives, and the loot dropped at a death (`sim/units.js`,
-`sim/needs.js`, `sim/world.js` craft). Row 9 of the contract (delivery chain-game-regions) put the game's state by
-region: every land a region of its own, joined to its neighbours while their things meet ("Regions" below). Building
-with free-form parts is not in these programs: the lands have it (row 11a, "Building" below), and the market, blueprints and the moving of a stockpile too (row 11b, "The market"). The game is not changed; `blockchain/src` imports nothing from it.
-
-Rows 9c to 11b cut a land out again, as one program with a copy for each player, and let lands fight, and gather on each other's ground, by message: [A land as a program](#a-land-as-a-program), at the
-end. All before it is about the programs of row 9, which stay as the reference.
+The rules of the game written in Era as programs of the chain: a program with a copy for each player holds a land, and lands fight,
+raid, gather on each other's ground and trade by message. What they are is under [A land as a program](#a-land-as-a-program); before it stand the numbers they
+share and the game they are compared with. The time and the fuel they take are in [MEASURE.md](MEASURE.md). `blockchain/src` imports nothing from here.
 
 | File | What it is |
 |---|---|
-| `game.era` | three programs, split at the lines `// ==== chain.region` and `// ==== chain.land` (`load.js programsOf`): a source holds at most 65,536 characters. **`chain.game`**: the rule of all that runs at every block (`main`: the groups of each tick, a call of `chain.region` each), the groups planned for a node that runs the regions apart (`entry plan`), whether an order fits the ceiling (`view fits`), the integer maths and the decimals for the tests (`view math`). **`chain.region`**: the tick of a group of regions (`entry tick`), a path as the tick plans it (`entry route`). **`chain.land`**: a land's order (`order`), its craft (`craft`), its weapons (`equip`), the World written in three steps (`setup`, `region`, `seal`), the most an item of a group's tick may count (`view most`). All of Era version 4 (the box's `path`, `fuel()`, the decimals `fcmp`, `fadd`, `fsub`). The functions two of them need are the same text in both. |
-| `move.era` | the move order written as an event (`chain.move`): ordered, arriving, asked where it is; for the measurement |
-| `numbers.json` | every number of the game the programs read. `numbers.mjs` generates it from `rules.js`, and the chain's own (`ERA`, `FUEL`, `REGION`: the ceiling, the radii of the joining) |
-| `rules.js` | the one home of the game's numbers and texts, as plain data: the tables of materials, parts, nodes, units, needs, stations and recipes, the bounds of the World, of trade, of claims and of absence, the notices, the names, the tools and their texts. A number is changed here and nowhere else; `numbers.mjs` then writes `numbers.json`, `lands-numbers.js` and `game-rules.js`. While `sim/` is there, `blockchain/test/rules-old.test.js` says that the two agree |
-| `load.js` | the programs run in the box exactly as the chain runs them (`GameWorld`: a node that runs the regions apart, or the rule's one run; the chain's state store and digest); the setup split into the regions' frames (`setupSteps`); the state read in world coordinates (`GameReader`), a region's digest and the World's; no game import |
-| `chain-game.js` | the same on nodes of the chain: a genesis whose seeds are the three programs, the rule's version that runs at every block put in force by a vote of all |
-| `situations.mjs`, `record.mjs` | the situations, built in Worlds of the old game as it was recorded (`blockchain/test/tape.js`; `blockchain/README.md`, "The recordings"), and the tool that writes them down: the first part's six as fixtures in `blockchain/test/game/`, the second part's six recorded again when a test needs them, with their digests in `blockchain/test/game/work.json`. No file here imports `sim/` |
-| `record-regions.mjs` | the regions' references of `busy` and `start` (`blockchain/test/game/*-regions.json`), recorded once from the programs ("The reference") |
-| `measure.mjs`, `measure-core.js`, `measure-worker.js`, `measure-fuel.mjs`, `measure-regions.mjs` | the measurement (`npm run chain:measure`, `--fuel`, `--quick`; `npm run chain:measure-regions`) in Node and Chromium; `measure-fuel.mjs` its parts that are fuel alone, on threads |
+| `rules.js` | the one home of the game's numbers and texts, as plain data: the tables of materials, parts, nodes, units, needs, stations and recipes, the bounds of the World, of trade, of claims and of absence, the notices, the names, the tools and their texts. A number is changed here and nowhere else; `numbers.mjs` then writes `numbers.json`, `lands-numbers.js` and `game-rules.js`. `blockchain/test/numbers.test.js` holds the digest of each table, so that none changes unseen |
+| `numbers.json` | every number of the game the programs read, in their scale, made by `numbers.mjs` from `rules.js`. It holds also some that no program reads (`numbers.mjs`, ERA): a World is founded on its text |
+| `load.js` | a plot's frame, the ground of a point, a World's setup cut into the grounds of its plots (`setupSteps`), a decimal as the number it stands for |
+| `situations.mjs` | the situations, built in Worlds of the old game as it was recorded (`blockchain/test/tape.js`; `blockchain/README.md`, "The recordings"), as integers of the scale |
 
 ```bash
-node blockchain/game/numbers.mjs            # numbers.json from rules.js (--check: fails unless it is what rules.js gives)
-node blockchain/game/record.mjs             # the fixtures and digests of the situations (never rewritten; --check; --out DIR)
-node blockchain/game/record-regions.mjs     # the regions' references of busy and start (never rewritten; --check)
-npm run chain:measure                       # the tables of MEASURE.md (~8 min); --fuel: fuel alone, no times (~2 min); --quick: Node, a few ticks
-npm run chain:measure-regions               # MEASURE.md "By region": Node and Chromium (~1.5 min); --quick
-node --test blockchain/test/game.test.js    # the first part: numbers, maths, the six replays, three nodes, the walk grid, liveness
-node --test blockchain/test/game-work.test.js blockchain/test/game-needs.test.js blockchain/test/game-long.test.js
-                                            # the second part: numbers, doubles, six replays beside the game, isolation, liveness
-node --test blockchain/test/game-regions.test.js   # by region: digests, the joining against one World, the ceiling
+node blockchain/game/numbers.mjs            # numbers.json, lands-numbers.js and game-rules.js from rules.js (--check: fails unless they are what rules.js gives)
+node --test blockchain/test/numbers.test.js # that no number changed unseen, that the programs' say the same, their integer maths
 node --test blockchain/test/paths.test.js   # the box's path search against a plain one, its line of sight against BigInt
 ```
 
 ## The scale (integers only)
 
-Era has integers only; the game computes on floats (`sim/dmath.js`). The programs keep:
+Era has integers only; the game computed on floats. The programs keep:
 
 | Quantity | Unit | Largest error against the game, measured |
 |---|---|---|
-| position, length, distance | 1/10,000 of a world unit, local to a region's frame (below); a group's run works in the frame of its smallest column and row, where every position of its regions is at least 0 | a unit's position at every snapshot of the six recorded situations of the first part: 0.0043 of a unit (stated bound 0.01); a distance is the floor of the exact square root, less than 1/10,000 below the game's `dhypot` |
-| a unit's health, hunger, thirst and tiredness, the time of a harvest under way and of a meal | the game's own double, kept as [m, k] = m / 2^k with m from 2^52 below 2^53 (0 is [0, 0]): added, subtracted and compared in integers with the rounding of IEEE 754, by the box's decimals | none: equal, bit for bit, at every tick of the six replays of the second part (`game-lockstep.js`), and on 6,500 pairs of doubles against JavaScript's own (`game-work.test.js`) |
+| position, length, distance | 1/10,000 of a world unit, local to a plot's frame: it begins a wild strip before the land, 48 units a side (`load.js` frameOf) | a unit's position: 0.01, stated and checked at every tick; a distance is the floor of the exact square root, less than 1/10,000 below the game's |
+| a unit's health, hunger, thirst and tiredness, the time of a harvest under way and of a meal | the game's own double, kept as [m, k] = m / 2^k with m from 2^52 below 2^53 (0 is [0, 0]): added, subtracted and compared in integers with the rounding of IEEE 754, by the box's decimals | none: equal, bit for bit, at every tick beside the game (`game-lockstep.js`), and beside JavaScript's own (`era4.test.js`) |
 | a part's or a station's health | 1/1,000 of a point | equal (damage is whole thousandths) |
 | time | ticks (0.1 s) | none: each duration of the game is the number of ticks its own float sequence takes (`numbers.mjs` countDown, countUp, countReach) |
 | a walk's step with needs low | 1/10,000, the game's `speed x 0.7^n x dt` rounded | below 1/20,000 a step; exact but for three needs low (1,200.5 rounded to 1,200) |
 | a shot's flight | sub-steps | none: the sub-steps it lives are counted from the game's float sequence, by weapon and target |
-| cos and sin of a rotation | 1/100,000,000, from thousandths of a degree | below 3e-8, exact at multiples of 90 degrees |
-| a path's cost | 1/1,000,000 of a cell (diagonal 1,414,214), f = 1000 g + 1001 h (the game's W = 1.001) | equal ordering, but exact ties: see "Where the programs cannot match" |
-| the walk grid | cells of 0.5, 5 bits a cell (0 free, 1 solid, 2 + plot: that plot's gate), each region's frame its own | equal, cell for cell, at setup and after a wall falls, in every frame that holds the cell |
-| goods (stocks, loads, nodes, loot) | whole items | equal at every tick of the replays |
-
-## Regions
-
-**A region** is a land and the ground around it: region r is plot r (0 to 24; 12, the crater, a region without owner).
-Its ground is the land and half of each wild strip beside it (the World's edge strips whole). **Its frame** begins a
-wild strip before its land: a point of region r is `world - (36 col, 36 row)` units, and the frame is 48 units a side
-(the land and the whole strips around it). Positions stored are local to the frame of the region a thing belongs to: a
-unit to its land's (wherever it walks), a node, a station, a part, a heap of loot to the region whose ground holds it,
-a shot to its shooter's land. No planet-wide position is needed inside a run: a region's address (its column and row)
-names its neighbours, and a group's run shifts each thing by its region's offset when it reads it and back when it
-writes it. The bounds of `blockchain/study/scale/regions/1-coords.mjs` hold: a group's frame spans the test World at
-most.
-
-**Its keys** (`game/<r>/...`), one a thing: `f` its frame (owner, stockpile, water: its land's ponds and wells and the
-ponds outside every land, the regions its destroyed things spill into, its largest sizes, the most an item of it may
-count); `c` its progress (the last tick it ended; for a group inside a tick its part, next item and the places of its
-units); `j` its summary (below); `k` its land's stock; `p` its land's parts with their solid index and the nodes near
-them; `t/<id>` each station; `u/<id>` each unit of its land; `d/<id>` each node; `h/<n>` each shot; `l/<n>` each heap of
-loot; `n/<k>` the 384 tiles of its frame's walk grid (24 cells of a row; an absent tile is free ground: 95 to 136 kept in the recorded worlds, by their walls and nodes);
-`m` its sizes for the seal. The World's own keys: `game/num`, `game/tn` (the numbers a tick reads), `game/lim` (the
-World's largest goods and loot), `game/cfg` {n, sh: a region's share, rule: the rule's share on one chain}, `game/w`
-{t: the last tick every region ended, p: the next planned, gs: its groups}, `game/fl` (each region's floors), `game/ni`
-(a node's region), `game/ready`.
-
-**The walk grid a region's own.** A frame holds its own ground and a copy of the half strips its neighbours own, so
-that every search whose start and goal are in the land has its window (24 cells around them) inside one frame. A
-destroyed part or station changes cells within 1.3 units of its land: those cells are copied in the frames of the
-neighbours listed in the land's `f.sl`, and a group of two or more regions also joins those, so every copy changes in
-the same tick. A search whose window is held by a frame of the group runs on it; else on a grid of the window's rows
-copied from the frames (a key a row under `game/<h>/x<n>/`, deleted when the run ends), paid from the path work
-(`cpy` a row, `cpyT` a tile of it) and from `num.region.grid` of memory. A copy serves every later search of the run
-whose cells it holds, until a cell of the group's grid changes. A copy the run cannot pay is not refused whole: the
-search is cut to the frame of the group that holds the unit's place and its start and comes nearest its goal (its window
-clipped to that frame, its goal the nearest cell of the frame, no straight line first), so the unit walks there, its
-path not reached, and asks again when it ends. Where that happens the results differ from the one World's (guard-raid
-gives them from a region's share of 800,000, MEASURE.md "By region"); it never stops a unit for good.
-
-**A group's share** is `min(num.region.cap, k × game/cfg sh)` for a group of k regions, and the memory of its copies
-`num.region.grid`, on a node and on one chain alike (`chain.game shareOf`, `load.js groupTick`): a group's tick is a
-function of its regions' keys and these numbers, never of what ran before it in the block. On one chain the rule begins
-a group only when its fuel left holds `res` and the group's whole share and its memory left the group's stated bound and
-`grid` (the first group of a run whatever its memory); else the tick goes on at the next block. Setup refuses a rule's
-share below `pm + 2 res + min(cap, 25 × sh)` (the largest group and the tick's planning).
-
-**Digests.** A region's digest is SHA-256 of its pairs (key and canonical value) in order, from its keys alone
-(`GameReader.regionDigest`, `digestOfPairs`); the World's is SHA-256 of the digest of its own keys and every region's,
-in order (the tree is row 15). The chain's own state digest (`state-store.js`) is unchanged. A change inside one region
-changes its digest and no other's (`game-regions.test.js`); a destroyed edge part also changes the copies of the frames
-that hold its cells.
-
-**The joining.** Each region's summary `j` lists the regions its things may read in the next tick: where each unit
-stands (a step, its pick of loot and a cell around it), a guard's watch around its post, a retaliation's reach while it
-lasts, the target land of a raid or an attack, a gathered node's region (and the regions within `num.repl` of an empty
-wild node), the window of a search a unit waits for when its land's frame does not hold it, a shot's target land and
-its flight; `h` its shots' part, `s` its spill list, `w` its waiting orders, `u` its units. The radii are
-`num.region` (`numbers.mjs` regionNumbers, from the game's numbers). Before each tick the rule joins the regions by
-these lists (union of what each needs, smallest region first), takes the waiting orders that fit, adds the spill links of
-every group of two or more, and runs each group that has anything to tick (a group's first region first). Those of a
-group are run as one: its units by number, its paths, its shots, as one World would run them. So the regions give the one
-World's results, unit by unit (`game-regions.test.js`: the checker's probe raid sent as a plain move; busy and the
-first 200 ticks of 24 lands gathering with the limit of paths lifted on both sides).
-
-**The limit of 16 path searches a tick is a group's** (and its 40,000 cells), not the World's: the one named change of
-behaviour. Where more than 16 units of the World ask for a path in one tick (busy, start, gather, long), the regions
-serve each land's at once where the game serves 16 a tick; "The reference" says how they are compared.
-
-**The ceiling**: `num.region.ceiling` (9, `numbers.mjs` REGION) regions in a group an order may join. An order whose
-regions (its target's land, a guard's watch, the nodes around an empty wild node) would put its land's group above the
-ceiling (and add to it) waits: `chain.land order` takes it (ending ok, `waits` counted), keeps it on the units (`wo`, its
-regions `wn`) and lists it in the summary; the rule releases it at the start of the first tick where it fits, applied as
-an order given just before that tick; a later order of the same units replaces it. While a group is inside a tick, an
-order that needs a region outside it waits too. What an order does not join, the tick may: a search's window, a chase, a
-retaliation, a shot join the regions they reach when they happen (busy joined up to 25 at once). The ceiling bounds what
-orders start, not those.
-
-## How an AI gives each order
-
-Every call is a land's: on a chain, `{kind: "call", program: "chain.land", entry, input}` signed by the land's
-participant. `caller()` must own the plot and every unit named, so a land acts only on itself; any other call is
-refused (214). Points are local to the land's region's frame, in 1/10,000 of a unit: the land's corner is at (12, 12)
-units of it, its stockpile at its centre unless moved (`load.js` and `chain-game.js` take world coordinates and shift
-them).
-- `order {plot, units: [id, ...], order}`, 1 to 100 units: `{type: "move", x, z}`, `{type: "guard", x, z}` (a
-  ballista guards where it stands), `{type: "gather", nodeId}` (a node of the world: a tree, rock, bush, reeds, clay
-  pit, sand patch, a vein; not water; the land's tools must reach the node's tier), `{type: "raid", plotId}` (another
-  owned land), `{type: "attack", target: {kind: "unit" | "part" | "station", id, plotId?}}`, `{type: "home"}`,
-  `{type: "idle"}`. A unit that cannot take it is skipped (a ballista moves never, a dog stays on its land, gathering
-  and raiding need a unit that carries); none taking it is refused. An order breaks off a care under way, and needs
-  above 0 then wait 25 s. It answers `{ordered, skipped, waits}`: an order that would pass the ceiling waits.
-- `craft {plot, recipe, times}`: a recipe of `sim/rules.js` RECIPES, 1 to 1,000 times. It is made at once from the
-  land's stock into its stock, as the game makes it. It needs the recipe's station on the land, the goods, and room in
-  the storage when it makes more than it takes.
-- `equip {plot, unit, weapon}`: `"bow"` or `"crossbow"` from the stock to a settler on its land, or `null` to put the
-  weapon back (with room in the storage).
-
-## How the tick is a rule
-
-The rule (`chain.game main`) is called by the chain at the start of every block (signer and caller `chain`). For each
-of `game/cfg` n ticks it plans the groups (above) and calls `chain.region:tick` for each group not done, with its
-regions in the input (`g0`, `g1`, ...: the slots `chain.region`'s declared reach names, `load.js` REGION_REACH, so a
-group's run reaches its regions' keys and the World's numbers, nothing else) and k shares of a region. A node that runs
-the regions apart (`load.js GameWorld`, mode `regions`, the default) does the same with runs of its own: `chain.game
-plan`, then one run of `chain.region:tick` a group, a tick at a time. Both give the same state (`game-regions.test.js`).
-A group's tick goes: the waiting orders it takes, the paths of the queue (units by the tick and number they asked),
-every unit by its number (its timers; its needs' decay, the damage of hunger or thirst at 0 and death; healing at home;
-traps; a collapse; loot picked up; a need at 0 looked after even in a fight; defence, guard duty and retaliation; the
-care of a low need; then its order), the shots, the loot that ages out; then each region's summary. The gather order
-walks to the node, harvests at the interval its land's best tool gives, takes the nearest node of the kind when one
-runs out (of the same ground, its own or the wild, and only within `num.repl`, 14 units, of that one; else it goes idle), waits by a bush that grows again, and hauls the load
-home into the stock as far as the storage holds. A raid takes what the raider can carry of the other land's stock, the
-most valuable first. A node that runs out grows again at the start of the tick the game gives it, read when it is next
-looked at. Events (kills, things destroyed) carry their place in the World's order (the phase and the unit's or shot's
-number), so the events of a tick read the same whatever the groups.
-
-**Stubs of what is not in this part**, read but never changed. These programs do not build (the lands do, row 11a): parts and stations are fixed but
-for their destruction (a crate destroyed lowers its land's storage; a destroyed well stays in its water list and is
-skipped when a drink is planned); no planting or removing of nodes; no collapse of parts that rested on a destroyed one;
-no moving of a stockpile, no market and so no escrow that a raid could seize: the lands have them (rows 11a and 11b, below). Also left out: no recruit, no
-dismissing, no wanderer, no truce, no notices or counts of kills, no angle (display only). Needs and timers are
-ticked here; the lands compute them when read (row 10, "Needs and timers" below).
-
-## The fuel of a run
-
-A rule that runs out of fuel changes nothing (`rules.js blockStart`), and the next block would start from the same
-state: the world would stop for every land, for good. The tick reads `fuel()`: a group's run keeps apart what writing
-its regions back may cost (`w.res`, its summaries and each unit's needs worked out included), and begins a piece only
-when that and the piece's stated most are within the fuel left of its share (`fl(w)`), so it never begins a piece it
-cannot pay. The stated bounds (`numbers.mjs` ERA and FUEL, in `game/num`) cover a path search and all the rest; since
-the regions a unit, a node, a station, a shot, a heap is a key read and written with a key's access (`unit`, `rgN`,
-`blkPart`, `shot`, `ltI` and their writes), a region of a group read and written (`grp`, `grpW`), what a unit needs next
-(`nds`), a row of a copied search grid (`cpy`, and `cpyT` a tile of it).
-
-- **An item at a time.** A unit's or a shot's tick begins only when the writing back and the most that item may cost
-  are within the fuel left. That most (`itemMax`) is taken from the group's own lands' largest sizes (their parts,
-  nodes, water, beds: `f.lm`, the most of each among the group's regions) and the World's goods and loot (`game/lim`);
-  for a region alone it is worked out at seal (`f.im`), for a group asked of `chain.land:most`.
-- **Paths take what the rest leaves**: at most `nav.pathPart` (80) of 100 of the group's share and what its last tick's
-  work leaves, always `nav.pathMin` (20) of it.
-- **The share is a region's.** `game/cfg` sh is a region's share of a run of a tick; a group of k regions is given k
-  shares, at most `num.region.cap` (8,000,000; "Regions"). `seal` computes each region's floor (what one run of it may
-  need at the most: reading and writing it back, every unit with a whole path, its shots, the loot, a tick begun, and one
-  item) and refuses a share below the largest; on one chain (the rule's one run, `cfg.rule`) it refuses a rule's share
-  below the largest group's share with the tick's planning and reserves (`pm + 2 res + min(cap, 25 sh)`). A group's
-  floor is at most its regions' floors together; their sum for the whole World can pass `cap` (9,493,016 in the craft
-  world on the tests' share: BACKLOG.md). The six worlds of the first part need 128,226 to 319,836 a region, the second
-  part's 393,846 to 452,226, the gate world with its goods 561,926 (its walls).
-- **On one chain** the rule calls a group only when the fuel left holds the group's whole share and what the call keeps
-  back (`num.region.res`), and the memory left (`num.region.mem`, 14,000,000, a run's memory being its calls' together)
-  the group's stated bound and its copies' `num.region.grid` (the first group of a run whatever its memory): a tick the
-  rule cannot end goes on at the next block, the groups done kept in `game/w`. The share and the memory a group is given
-  are fixed numbers, so that its tick is the same as on a node.
+| cos and sin of a rotation | 1/100,000,000, from thousandths of a degree | below 3e-8, exact at multiples of 90 degrees (`numbers.test.js`) |
+| a path's cost | 1/1,000,000 of a cell (diagonal 1,414,214), f = 1000 g + 1001 h (the game's W = 1.001) | equal ordering, but exact ties: see "Where the programs cannot match the game" |
+| the walk grid | cells of 0.5 | equal, cell for cell, but the ties below |
+| goods (stocks, loads, nodes, loot) | whole items | equal at every tick |
 
 ## The reference
 
-`situations.mjs` builds the situations in the real game. The first part's six (`start`, `guard-raid`, `ballista`,
-`gate`, `dying`, `busy`) are replayed from their fixtures by region (`game.test.js`); `busy` and `start` (72 units asking
-for a path in one tick) against their regions' references (`record-regions.mjs`, exact to the unit of the scale), the
-four others against the game's. They are set up without goods, as they were recorded: no stock and no node, needs full.
-So there a raider coming home is still "walking" where the game's is "hauling". The second part's six are set up with
-their goods and needs: `gather`, `craft`, `hunger`, `raid-work`, `ruin`, `long` (24 lands working for 3,000 ticks).
+`situations.mjs` builds the situations in the game that ran before the chain, as it was recorded: six of movement and combat (`start`,
+`guard-raid`, `ballista`, `gate`, `dying`, `busy`), six of work and needs (`gather`, `craft`, `hunger`, `raid-work`, `ruin`, and `long`, 24 lands
+working for 3,000 ticks), and some of gathering abroad.
 
-They are run in the game and in the programs side by side and compared at every tick (`blockchain/test/
-game-lockstep.js`). Every land is compared in full: its units alive; each unit's position within 0.01, its state,
-order, care, load, needs and health exactly, the unit that hit it last, its path and its goal; its stock and its nodes'
-goods exactly; its storage and its stations; its deaths, by whom and of what. The wild nodes and the loot are compared
-while no land has parted. A land parts from the comparison at its first difference only for one of the movement causes
-below, checked by the test for the unit that differs. `craft`, `hunger`, `raid-work` and `ruin` are run by region and
-part none; `gather` and `long` (72 settlers asking for a path at once) are run as one group (`num.region.one`: the
-World's limit of paths, the game's) and part as before: `gather` 2 lands (24 at tick 6, 21 at 625), `long` 2 (17 at tick
-402, 23 at 581). `game-regions.test.js` shows that by region, with the limit of paths lifted on both sides, `busy` and
-the first 200 ticks of `gather` give the one group's results unit by unit, and the checker's probe raid (land 7's guards
-2.5 units nearer its edge, land 2's raiders sent by a plain move) the one World's.
+`blockchain/test/game-lockstep.js` runs one in the game and in the lands' programs side by side and compares them at every tick. Every land is compared in full: its units
+alive; each unit's position within 0.01, its state, order, care, load, needs and health exactly, the unit that hit it last, its path
+and its goal; its stock and its nodes' goods exactly; its storage and its stations; its deaths, by whom and of what. The wild nodes and
+the loot are compared while no land has parted. A land parts from the comparison at its first difference only for one of the first two causes
+below, checked for the unit that differs. Which part, and how the fights are compared: "Beside the game", at the end.
 
 ### Where the programs cannot match the game
 
 - **A path of exactly equal cost.** The programs' path costs are integers, the game's are floats summed in an order. Of
   two routes of equal cost the game takes the one its rounding makes cheaper, and the box the one its heap gives
-  first. Seen in `gather` (lands 24 and 21) and `long` (land 17).
-- **An arrival decided within the position error** (positions within 0.01): seen in `long` (land 23).
+  first.
+- **An arrival decided within the position error** (positions within 0.01).
 - **The same, elsewhere than at a reach** (found on 2026-12-23 by 40 made-up Worlds of 24 lands, random buildings and orders, 800 ticks each, 960
   lands): the last step of a path (the program has arrived, the game has 0.001 or less to go, or the reverse: a tick between them); the edge of a
   land, where healing stops; and a cell of the walk grid whose centre is exactly on the edge of a grown shape, which integers call blocked and the
   game's floats free (81 of 8,847,360 cells, each such a tie). A walk between two points may also be a little more than 0.01 off, 0.014 at most.
-  Row 9's programs do the same in the same places. Needs and goods never differed but after one of these causes.
-- **The limit of searches a tick is a group's**, not the World's (above): where more than 16 units ask at once the
-  regions serve them sooner than the game. The expansion budget of a tick (40,000 cells) is a group's too.
-- A search expands at most 4,000 cells (the game: 40,000), and a run's path work is bounded by its share. On a share
-  below what a situation's searches need, the units start later than the game's.
-- On a share that cannot hold a whole tick, the tick goes on at the next run; on one chain, at the next block.
+  Needs and goods never differed but after one of these causes.
+- **The game's limit of 16 path searches a tick** is the whole World's; each land has its own. Where more than 16 units ask at once the lands serve them sooner.
+- A search expands at most 4,000 cells (the game: 40,000).
 - A path keeps at most 16 waypoints, and a unit at the end of a path cut there asks again. A line of sight looks only
   inside the search window.
 - A walk's step with three needs low is rounded to 1/10,000 (1,200.5 to 1,200).
-- A settler getting up from a bed takes the nearest free point to where it lay down, looking at most as far as
-  `fuel.leave` pays.
-- The first part's six worlds have no goods (above). A part destroyed puts the walk grid again from its land's shapes
-  and the nodes near them. Exact ties are broken by the game's heap steps on integers. A cell under the gates of two
-  lands keeps one.
-- Crafting has no queue and takes no time, as in the game.
-- An order that would pass the ceiling waits; the game has no ceiling.
-
-## On the chain
-
-`game.test.js` runs the recorded battle (`guard-raid`, 403 blocks) on three nodes of a chain of version 4 whose genesis
-seeds the three programs and names the game's fuel (`chain-game.js` GAME_FUEL: a block of 100,000,000, the rules
-80,000,000, a share of 10,000,000; block 1 the setup, its 25 regions and the seal). Every block agrees on every node, an
-order of another land's key is refused in its receipt (214), and the units alive at the end are the game's.
-`game-work.test.js` runs a working day: `gather`'s 24 lands as one group, 10 ticks a block until 300 ticks. The nodes
-agree on every block's digest, and every land that did not part holds the game's stock at the end. `chain-game.js`'s
-first node also answers the keys of before (`game/u/<plot>`, `game/s/<plot>`, `game/cfg` t) for the verification
-suite's probes written then; `reader()` is the way now. The fuel a tick needs, and what the chain's limits would have to
-be, are in [MEASURE.md](MEASURE.md).
 
 ## A land as a program
 
 Rows 9c, 9d, 9d2, 9d3, 9e, 9e2, 10, 11a, 11b, 11c, 12a, 12b and 12c1 of `blockchain/CONTRACT.md` (deliveries chain-lands, chain-fights, chain-inbox, chain-mail-share, chain-grounds, chain-rivals, chain-needs, chain-building, chain-market, chain-fair, chain-claims, chain-absent and chain-terrain): a land as a program with a copy for each player, lands that
-fight, raid and gather from each other's ground by message, building, trade, lands claimed by lot and given up, and a World that makes itself, on chain version 8 and Era version 6. The programs of row 9 above stay as the reference until row 12c6 replaces the game's
-rules. The game does not use it yet.
+fight, raid and gather from each other's ground by message, building, trade, lands claimed by lot and given up, and a World that makes itself, on chain version 9 and Era version 6. The page plays it (`../README.md`, "Several people in one World").
 
 | File | What it is |
 |---|---|
@@ -284,7 +82,7 @@ rules. The game does not use it yet.
 | `plans.era` | **`chain.plans`**, one rule with a copy for each participant: its blueprints ("Blueprints") |
 | `notices.js` | what a player is told, read out of a land's keys; the names of units ("Notices") |
 | `lands.js` | the nine in the box as the chain runs them, messages too (`Lands`; `begin()`: a World that makes itself), what lands hold in world coordinates (`LandsReader`), the setup of the tests as calls (`worldSteps`, `claimSteps`, `wildSteps`) |
-| `lands-numbers.js` | the numbers only the lands need (the truce, all of building, the bounds of trade) and those of the wild (`WILD_NUMBERS`), made from `rules.js` by `numbers.mjs`. Apart from `numbers.json`, whose digest is in row 9's records |
+| `lands-numbers.js` | the numbers only the lands need (the truce, all of building, the bounds of trade) and those of the wild (`WILD_NUMBERS`), made from `rules.js` by `numbers.mjs`. Apart from `numbers.json`, whose text recorded heads stand on |
 | `measure-lands.mjs`, `lands-core.js`, `lands-worker.js`, `lands-measure-jobs.mjs`, `lands-war-cases.mjs` | the measurement ([MEASURE.md](MEASURE.md), "Lands at war" and "A land as a program") |
 
 ```bash
@@ -584,7 +382,7 @@ A claim ends when it is granted; when its unit died before asking, at its land's
 
 ### Building
 
-Rows 11a and 11b. Building is an order of a land's participant to it, **`build`**, at once, on the land as it stands between two ticks, as `craft` is. What the game allows and refuses is allowed and refused here (`sim/world.js`); what it costs and gives back is the same, but for the ties at the end of this section.
+Rows 11a and 11b. Building is an order of a land's participant to it, **`build`**, at once, on the land as it stands between two ticks, as `craft` is. What the game allows and refuses is allowed and refused here; what it costs and gives back is the same, but for the ties at the end of this section.
 
 **Who decides, who writes.** Two rules without copies and without a key of their own decide: `chain.build` (parts, and what falls) and `chain.works` (stations, plants, nodes, units, the stockpile); a program holds 65,536 characters, and the two together are more. What both need stands in both, the same text (`lands-cut.test.js` compares them). An AI need not know which: the land's one entry calls the right one, and `chain.build:plan` answers for all. `chain.land` alone writes the land's keys. A reading of another program sees the last block's keys, so the land hands over **the keys this block already changed** (a blow, an order before), and the rule asked reads the others itself: the order is decided on what stands now. It answers {said, sets, writes}, and one short entry of `land.era` serves every order. Handing over the whole land, the other way, would cost its size at every order. Units of other lands are as the last block left them. All of it is the land's own run and fuel.
 
@@ -650,11 +448,11 @@ After an order that adds a station, a node or a unit `floor` is at most 240,000 
 
 **A walker in the way.** A new solid part, station or plant moves the land's own units aside to the nearest free cell; a ballista, or a unit of another land, refuses it. A raider that walks onto the spot in the same block is in the next block's keys: it stands in the wall and walks out of it, as whoever is caught in a wall does.
 
-**Moving the stockpile** (`sim/world.js` `setLandInfo`, `_checkStockpileMove`). Its middle stays 1.5 inside the ground and 1.5 clear of solid parts, stations and nodes. It is moved only 1,200 ticks (120 s) after the last move, 600 ticks (60 s) after a blow on anything of the land's ground or a raid, of its stock or of what it has at the market, and with no settler of another land on the ground or within 12 units of it.
+**Moving the stockpile** (`set_land_info`). Its middle stays 1.5 inside the ground and 1.5 clear of solid parts, stations and nodes. It is moved only 1,200 ticks (120 s) after the last move, 600 ticks (60 s) after a blow on anything of the land's ground or a raid, of its stock or of what it has at the market, and with no settler of another land on the ground or within 12 units of it.
 A blow counts when its message is applied, a block after it was struck; one that waits (`due`) counts as struck now. A raid that found goods only at the market counts from the land's next turn or order to trade, which takes in what is left; till then it holds the stockpile for two blocks only (`BACKLOG.md`). What follows: its walkers bring their loads to the new place, raiders under way go there, nothing is built on it, and other lands read it in `land`. An order to the place where it lies already is taken and is no move.
 **The times are the land's own ticks**, as all its times. A land that stands still waits longer, never less, and its stockpile lies where every raider can read it: standing still gains its owner nothing. A land slowed by a fight waits longer in blocks, too. In truce nobody raids it, but its owner must order the move, and has to come back for that, which ends the truce with the next turn.
 
-**What differs from the game**, beside `sim/` over 20,000 random orders, 24 lands building for 600 ticks and six Worlds with raiders:
+**What differs from the game**, beside the old game over 20,000 random orders, 24 lands building for 600 ticks and six Worlds with raiders:
 
 - **Ties of rounding**, 25 orders of 20,000: a box that overlaps another by exactly 0.001, or a gap of exactly 0.15 or 0.35. The game's doubles fall on one side or the other; here it is exact. Width: 0.0000003.
 - **Cost**: exact, rounded up. The game's doubles give one unit more in 38 of 200,000 random parts with sizes in tenths, none with sizes in thousandths, hundredths or quarters.
@@ -664,7 +462,7 @@ A blow counts when its message is applied, a block after it was struck; one that
 
 ### The market
 
-Row 11b. The rules, limits and refusals are the game's (`sim/market.js`, `SPEC.md` "Trade"); a land is named by its plot, and `lands.js` takes and tells its player's name ("Names"). **`chain.market` holds what is offered and decides every trade, alone.** So a trade is one run of one program, whole or not at all.
+Row 11b. The rules, limits and refusals are the game's (`SPEC.md` "Trade"); a land is named by its plot, and `lands.js` takes and tells its player's name ("Names"). **`chain.market` holds what is offered and decides every trade, alone.** So a trade is one run of one program, whole or not at all.
 
 **The orders**, from a land's participant to its own land, by the entry `trade`. Ask first, as in building; the answer is the decision's own text on what the last block shows:
 
@@ -823,7 +621,7 @@ The rules run after a block's messages and before its orders, in the order of th
 
 **Five blocks**, for each of 3,000 seeds. A run makes as many plots as its fuel allows. One that is cut short writes nothing, and one that is missed is made up for in a later block: the World is the same, later. What is made is read off the keys (a walk grid, a plot's nodes), not counted. Afterwards the three cost 1,113 fuel a block together when nothing is due.
 
-**The ground** is of the game's kind (`sim/world.js` `_generateWild`), not a copy of one the game made: on each of the 60 strips of the wild 2 coal veins, 2 iron veins, 2 trees, a rock and a pond, 1.2 from its edge; in the crater 8 gold veins, 6 crystal nodes, 4 iron veins and a pond, 2 from its edge; 1.6 at least between two nodes, 80 tries for each.
+**The ground** is of the game's kind, not a copy of one the game made: on each of the 60 strips of the wild 2 coal veins, 2 iron veins, 2 trees, a rock and a pond, 1.2 from its edge; in the crater 8 gold veins, 6 crystal nodes, 4 iron veins and a pond, 2 from its edge; 1.6 at least between two nodes, 80 tries for each.
 One that finds no place is left out, as in the game (none in 700 Worlds). Places are whole 1/10,000 of a unit. Each strip and the crater is drawn from the seed and its own number, so `chain.terrain` answers for one plot from the four strips beside it. A node is `n<plot of its keeper>.<number>`; a land claimed there counts on above.
 
 | Reading of `chain.terrain` | Answer |
@@ -845,7 +643,7 @@ A participant without a land is answered so, and nothing is written.
 
 ### A land is claimed
 
-Row 12a. The rules are the game's (`sim/world-chain.js` `claimProblem`, `sim/world.js` `_claim`): one land a participant, 24 at most, never the crater; but no wait between two new lands, where the game had ten minutes (the maintainer, 2026-12-30: friends who begin together play at once, and one person with many keys may take many lands at once). The programs still know a wait, for a World whose numbers have one (`claim.every`). `lands.js`: `reader.claims()` says {next: the block from which one may be claimed, waits: the claim whose lot is not drawn yet}.
+Row 12a. The rules are the game's: one land a participant, 24 at most, never the crater; but no wait between two new lands, where the game had ten minutes (the maintainer, 2026-12-30: friends who begin together play at once, and one person with many keys may take many lands at once). The programs still know a wait, for a World whose numbers have one (`claim.every`). `lands.js`: `reader.claims()` says {next: the block from which one may be claimed, waits: the claim whose lot is not drawn yet}.
 
 ```js
 node.view('chain.claims', 'plan', JSON.stringify({ name: 'Ada', who }));   // {name: as it would be now, next, why: '' when it can}: costs nothing
@@ -907,7 +705,7 @@ The game tells nobody in words that a land was given up, so there is no notice: 
 | 1 | `chain.claims` | the plot leaves `holders`, the participant `of/`: from the next block on nobody finds a land there and nobody can order for it. `closing/<plot>`, `gone/<participant>` say so; the names stay, so the plot is not drawn | at once |
 | 2 | the land (`hits`) | `turn` and `seen` go, in one run | `turn` is gone |
 | 3 | `chain.wild` (`back`) | takes the nodes of the wild nearest the plot with amounts and regrowth, what messages took of them put in, then `owed/`, what the land granted and nobody took yet. The nodes of the plot's own ground end | `back/<plot>` is [the block of 1, as many as there are plots] |
-| 3 | `chain.market` (`shut`) | the plot's offers end with what they hold (`sim/market.js` `dropPlayer`), with its requests, records and titles; offers of others addressed to it end, goods and storage given back | `shut/<plot>`, the same |
+| 3 | `chain.market` (`shut`) | the plot's offers end with what they hold, with its requests, records and titles; offers of others addressed to it end, goods and storage given back | `shut/<plot>`, the same |
 | 4 | the land, `chain.plans` | all their keys, some a message; a blueprint somebody bought and has not taken yet stays for the buyer | the land has no key, the collection no `sizes` |
 | 5 | `chain.claims` | the land's beginning, its names. The plot is free, and its last holder may claim | 2 to 4 are done, no message of them waits, and 20 blocks have passed since 2, the most an effect lives |
 
@@ -942,7 +740,7 @@ a text goes when its buyer has it or holds no land. After 80 blocks of claims an
 
 ### Names
 
-A player's name is canonical and the only one of its spelling, large and small letters alike (`sim/world.js` `cleanName`, `_uniqueName`): control characters go, blanks become one, cut at 20, " 2" behind a name that is taken. It is settled when the lot is drawn, or by `rename`. A land has a name (40), a description (300) and a colour,
+A player's name is canonical and the only one of its spelling, large and small letters alike: control characters go, blanks become one, cut at 20, " 2" behind a name that is taken. It is settled when the lot is drawn, or by `rename`. A land has a name (40), a description (300) and a colour,
 "Ada's land", "" and its plot's colour to begin with.
 
 ```js
@@ -984,7 +782,7 @@ In war (`guard-raid`, `ballista`, `dying`, `busy`) the texts are the same for th
 
 ### The page and the player's AI
 
-Row 12c3. What a tab needs to show the World of the chain as today's page shows the game, and to play it by today's commands and 23 tools, as pure modules: the same in Node and in a browser's worker, no DOM, no clock, nothing random, nothing of `sim/`, `client/`, `server/` or `helper/`. What they need of the game's numbers and words `numbers.mjs` writes into `game-rules.js` (`--check`). They read a World by `get(key)` alone.
+Row 12c3. What a tab needs to show the World of the chain as the page shows it, and to play it by the page's commands and the 23 tools of the player's AI, as pure modules: the same in Node and in a browser's worker, no DOM, no clock, nothing random, nothing of `client/` or `helper/`. What they need of the game's numbers and words `numbers.mjs` writes into `game-rules.js` (`--check`). They read a World by `get(key)` alone.
 
 | File | What it is |
 |---|---|
@@ -1105,4 +903,3 @@ that parts from the game's and fails when there is none: a blow heard a block la
 - **What a fight costs** (no row's): walking, work and blows are still stepped every tick, and a fight is what costs most: two lands of 10 at each other do 4 to 5 ticks a block, not 10 (MEASURE.md), most of it lines of fire and shots.
 - **Room**: 524 characters are left in `land.era`, 4,813 in `world.era`, 10,210 in `build.era`, 27,137 in `works.era`, 28,284 in `claims.era`, 34,939 in `market.era`, 51,317 in `plans.era`, 57,855 in `wild.era`. In `land.era` there is room for a call or two. A change of a test or a rule to a land's keys must leave `turn.rest` empty, or the next turn may be a quiet one that does not see it.
 - **Of building**: 40 parts an order, not the game's 200; drawing it is row 20.
-- **Row 12c6**: the move of the game onto the chain. A World makes itself (row 12c1) and its lands write its blocks (row 12c2); what a page and an AI need of it stands in modules (row 12c3, "The page and the player's AI"), one tab plays it (row 12c4; `../README.md`, "The World in a tab"), and so do several people together (row 12c5b; the same file, "Several people in one World"). The move is still to come.

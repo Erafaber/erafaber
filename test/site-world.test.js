@@ -1,5 +1,5 @@
-// The site of the World (scripts/build-site.mjs, blockchain/tab/site.mjs): never without the World's pin, never a World for tests by accident, the same bytes each time, and nothing of the old game in it.
-// It is built in a copy of the tree that holds nothing of the old game: no sim/, no server/, and none of the client's old modules.
+// The site of the World (scripts/build-site.mjs, blockchain/tab/site.mjs): never without the World's pin, never a World for tests by accident, the same bytes each time, and no file in it but those written down (scripts/verify/lib/site-holds.mjs).
+// It is built in a copy of the tree that holds nothing else than what the build needs.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,16 +10,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { founding } from '../blockchain/relay/found.mjs';
 import { genesisHash } from '../blockchain/src/chain.js';
 import { WORK } from '../net/relay-work.js';
+import { notAsItLies, siteHolds } from '../scripts/verify/lib/site-holds.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-site-world-')), tree = path.join(tmp, 'tree'), at = (...p) => path.join(tmp, ...p);
-/** The old game's modules of the client: the page of the World loads none of them. */
-const OLD = ['host-worker.js', 'idb-storage.js', 'old-page.css', 'old-page.js', 'old-relays.js', 'old-transport.js', 'world-host.js', 'world-panel.js', 'world-store.js'];
 const build = (...args) => { const r = spawnSync(process.execPath, [path.join(tree, 'scripts/build-site.mjs'), ...args], { encoding: 'utf8' }); return { code: r.status, text: r.stdout + r.stderr }; };
 const files = (dir, base = dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name), base) : [path.relative(base, path.join(dir, e.name)).split(path.sep).join('/')])).sort();
 const pinned = (name, kind) => { const { pin } = founding({ build: kind, founder: 'c'.repeat(64), seed: 'd'.repeat(64), now: 1798000000000 }); fs.writeFileSync(at(name), JSON.stringify(pin, null, 2) + '\n'); return pin; };
 
 before(() => {
-  for (const d of ['blockchain/game', 'blockchain/relay', 'blockchain/src', 'blockchain/tab', 'blockchain/CHARTER.md', 'client', 'net', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(tree, d), { recursive: true, filter: (s) => path.basename(s) !== 'verify' && !(path.dirname(s) === path.join(ROOT, 'client') && OLD.includes(path.basename(s))) });
+  for (const d of ['blockchain/game', 'blockchain/relay', 'blockchain/src', 'blockchain/tab', 'blockchain/CHARTER.md', 'client', 'net', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(tree, d), { recursive: true, filter: (s) => path.basename(s) !== 'verify' });
   fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(tree, 'node_modules'), 'dir'); fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(tree, 'package.json'));
 });
 after(() => fs.rmSync(tmp, { force: true, recursive: true }));
@@ -29,19 +28,18 @@ test('without the World\'s pin no site is built, and it says so in plain words, 
   const other = build('--world', at('nowhere.json'), '--out', at('none')); assert.equal(other.code, 1); assert.match(other.text, /there is no .*nowhere\.json/); assert.equal(fs.existsSync(at('none')), false);
 });
 
-test('the site of a World for players: from cloud/world.json, the page of that World alone, nothing of the old game, no other host, the genesis for the relay', async () => {
+test('the site of a World for players: from cloud/world.json, the page of that World alone, no file more than those written down, no other host, the genesis for the relay', async () => {
   const pin = pinned('tree/pin.json', 'game'); fs.mkdirSync(path.join(tree, 'cloud')); fs.renameSync(at('tree/pin.json'), path.join(tree, 'cloud/world.json'));
   const r = build('--out', at('game')); assert.equal(r.code, 0, r.text); assert.match(r.text, /founded for players/); assert.doesNotMatch(r.text, /TESTS/); const list = files(at('game')), read = (f) => fs.readFileSync(at('game', f), 'utf8');
   const { SITE } = await import(pathToFileURL(at('game/site-config.js')).href); assert.deepEqual(SITE, { mode: 'chain', relays: { own: ['/relay'], reserve: [] }, relayWork: { bits: WORK.BITS }, world: { data: './world/world.json', module: './world/tab/world.js', shared: pin } });
-  assert.deepEqual(list.filter((f) => /^(sim|server)\/|\.era$|neighbours|\/test\//.test(f) || OLD.includes(f)), []); for (const f of ['index.html', 'main.js', 'tab-host.js', 'net/auth.js', 'world/tab/world.js', 'world/world.json', 'vendor/three/three.module.js', '_headers']) assert.ok(list.includes(f), f);
-  for (const f of list.filter((x) => !x.startsWith('vendor/') && x.endsWith('.js'))) assert.doesNotMatch(read(f), /['"`][./]*sim\//, f);
+  assert.deepEqual(list, siteHolds({ pin: true })); assert.deepEqual(notAsItLies(at('game')), []); assert.deepEqual(list.filter((f) => /\.era$|neighbours|\/test\//.test(f)), []); for (const f of ['index.html', 'main.js', 'tab-host.js', 'net/auth.js', 'world/tab/world.js', 'world/world.json', 'vendor/three/three.module.js', '_headers']) assert.ok(list.includes(f), f);
   // no text of the old game that the new page would show, nor the elements it was in
   for (const f of ['index.html', 'style.css']) assert.doesNotMatch(read(f), /world-panel|solo-|chain-alarm|chain-discarded|ai-server|join-button|test phase|reserve relay/i, f);
   const csp = Object.fromEntries(/Content-Security-Policy: (.*)/.exec(read('_headers'))[1].split('; ').map((d) => [d.split(' ')[0], d.split(' ').slice(1)])); assert.deepEqual(csp['connect-src'], ["'self'", 'ws://127.0.0.1:*', 'ws://localhost:*']); assert.deepEqual(csp['worker-src'], ["'self'"]); assert.ok(csp['script-src'].every((s) => s === "'self'" || /^'sha256-/.test(s)));
   // the genesis that the Worker imports, and that it does not serve
   const { GENESIS } = await import(pathToFileURL(at('game/genesis.js')).href); assert.equal(genesisHash(GENESIS), pin.genesis); assert.equal(read('.assetsignore'), 'genesis.js\n');
   const again = build('--out', at('again')); assert.equal(again.code, 0, again.text); assert.deepEqual(files(at('again')), list); for (const f of list) assert.ok(fs.readFileSync(at('game', f)).equals(fs.readFileSync(at('again', f))), f + ' is the same to the byte');
-  assert.match(build('--out', at('x'), '--test').text, /founded for players: build its site without --test/); assert.match(build('--out', at('x'), '--work-bits', '8').text, /--work-bits is for a site with --test/); assert.match(build('--out', at('x'), '--dev-founding').text, /--old/); assert.equal(fs.existsSync(at('x')), false);
+  assert.match(build('--out', at('x'), '--test').text, /founded for players: build its site without --test/); assert.match(build('--out', at('x'), '--work-bits', '8').text, /--work-bits is for a site with --test/); assert.match(build('--out', at('x'), '--dev-founding').text, /--dev-founding is not known here/); assert.match(build('--out', at('x'), '--old').text, /--old is not known here/); assert.equal(fs.existsSync(at('x')), false);
 });
 
 test('what closing the page may lose is said wherever a player reads of it: the last minute, a land just given too, when others play on first', () => {

@@ -1,10 +1,10 @@
 // (chain-site) The site as it is built, on the two hosts it has (delivery "chain-site", blockchain/CONTRACT.md row 12c6b: scripts/build-site.mjs, blockchain/tab/site.mjs, scripts/dev-host.mjs, cloud/, helper/, client/old-world.js): the command behind
 // `npm start`, and the Worker of cloud/wrangler.jsonc on Cloudflare's local engine, each with a World for tests of its own, both played at the same time.
 //   THE BUILD (without a browser): refused where no World is founded, and for a World for tests without --test, in words; the same bytes twice, and the same that npm start serves
-//   EACH HOST (without a browser): every file with the bytes of the build, its type and the headers that _headers says; the page may reach its own origin and the helper's ports alone; none of the old game's files, nor what the host keeps for itself
+//   EACH HOST (without a browser): every file with the bytes of the build, its type and the headers that _headers says; the page may reach its own origin and the helper's ports alone; the files that lib/site-holds.mjs writes down and no other; none of the old game's, nor what the host keeps for itself
 //   IN CHROMIUM, on each: two profiles get a land each; one builds by a click and the other sees it; chat both ways; the real helper linked by the code on the screen lists the 23 tools and builds a part; a reload keeps the land; the host stopped and started: the
 //     same World, and both pages go on without a reload. No console error, nothing asked of anywhere but the page's origin and the helper's ports
-//   WHO WAS THERE BEFORE: a profile that founded and played the old World on the old site, at the very address where npm start then serves the new one: told once, nothing deleted before the button, the key and the player the same
+//   WHO WAS THERE BEFORE: a profile that holds what a browser kept of the old World and of a solo world before it (lib/old-world-browser.json, recorded from the old site), at the address where npm start serves the new one: told once, nothing deleted before the button, the key and the player the same
 //   IN FIREFOX, on each: the page says which browsers it opens in, and makes nothing
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -14,9 +14,10 @@ import { TOOLS } from '../../../blockchain/game/game-rules.js';
 import { SOLO } from '../../../client/old-world.js';
 import { Report, engineOn, sleep } from '../lib/check.mjs';
 import { RANGE, impostor, privateKeyHex, scanSettled, spawnHelper, waitRangeFree } from '../lib/ai-helper.mjs';
-import { chromiumPath, closePanel, isVisible, placeStation, serveSite, visible } from '../lib/chain-tab-browser.mjs';
-import { NOT_THERE, builds, devHost, given, kept, pinOf, policyOf, served, workerHost } from '../lib/chain-site-lib.mjs';
-import { Person, command, files, freePort } from '../lib/chain-world-lib.mjs';
+import { chromiumPath, closePanel, isVisible, placeStation, visible } from '../lib/chain-tab-browser.mjs';
+import { NOT_THERE, OLD, builds, devHost, given, kept, pinOf, policyOf, putOld, served, workerHost } from '../lib/chain-site-lib.mjs';
+import { Person, files, freePort } from '../lib/chain-world-lib.mjs';
+import { siteHolds } from '../lib/site-holds.mjs';
 
 export const name = 'chain-site';
 export const description = 'The site as it is built (blockchain, row 12c6b), served by npm start\'s command and by the Worker on its local engine: every file and header, nothing of the old game; two profiles in Chromium with a land each, orders, chat, the AI helper, a reload, the host stopped and started; who was in the old World told once; Firefox told which browser; the builds that are refused';
@@ -97,15 +98,10 @@ function quiet(r, P, all, h, names) {
 /** The player that the browser's key is: its public half, 64 hex digits. */
 const playerOf = (page) => page.evaluate(() => new Promise((done) => { const q = indexedDB.open('erafaber'); q.onerror = () => done(null); q.onsuccess = () => { const db = q.result, g = db.transaction('identity').objectStore('identity').get('pair'); g.onerror = () => done(null); g.onsuccess = () => { db.close(); done(g.result?.pub ?? null); }; }; }));
 const digest = async (page) => { const hex = await privateKeyHex(page); return hex === null ? null : crypto.createHash('sha256').update(hex).digest('hex'); };
-/** The old site at the address where the new one will be: Olga founds the old World there and plays. → what her browser holds then */
-async function before(r, { dir, olga, port }) {
-  const all = lists(), { child } = await serveSite(dir, port, ['--relay']); olga.all = all;
-  try {
-    const page = await olga.open(); await isVisible(page, 'start-local-world', 20000); await olga.enter('Olga'); await visible(page, 'world-found').first().click({ timeout: 40000 }); await visible(page, 'confirm-ok').first().click({ timeout: 5000 }); r.ok('the old site: Olga founds the old World and plays', await olga.hasLand(20000), await page.evaluate(() => window.__game.world?.info ?? null)); const id = await playerOf(page);
-    // (a solo world of before the old World, which that site keeps and no longer makes)
-    await page.evaluate(() => new Promise((done, fail) => { localStorage.setItem('erafaber.localWorld', 'solo'); const q = indexedDB.open('erafaber-worlds', 1); q.onupgradeneeded = () => q.result.createObjectStore('saves').put('a solo world', 'solo'); q.onsuccess = () => { q.result.close(); done(); }; q.onerror = () => fail(q.error); }));
-    const key = await digest(page); await olga.close(); const p = await olga.context.newPage(); await p.goto(olga.url + 'LICENSE.none').catch(() => {}); const had = await kept(p); await p.close(); return { had, id, key };
-  } finally { olga.page = null; await new Promise((done) => { child.once('exit', done); child.kill(); }); }
+/** Olga's browser before she opens the new site: what the old one left in it, at its address (a page that is not there has the same store, and runs nothing of the site). → what it holds */
+async function before(olga) {
+  const page = await olga.context.newPage(); await page.goto(olga.url + 'LICENSE.none'); await putOld(page);
+  const was = { had: await kept(page), id: await playerOf(page), key: await digest(page) }; await page.close(); return was;
 }
 /** The same browser at the same address, where the new site is now. */
 async function after(r, { h, olga, shot, stay, was }) {
@@ -141,21 +137,19 @@ async function firefox(r, hosts, shots) {
 
 export async function run(ctx) {
   const r = new Report(), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-chain-site-')), shots = path.join(ctx.outDir || tmp, 'chain-site'), port = await freePort(), dev = devHost(path.join(tmp, 'dev'), port), worker = workerHost(path.join(tmp, 'worker')), hosts = [dev, worker], T0 = Date.now(), ms = r.metric('ms', {});
-  const played = ctx.browser !== false && engineOn('chromium'), old = path.join(tmp, 'old'), helpers = [], fakes = []; let n = 0, olga = null, was = null;
+  const played = ctx.browser !== false && engineOn('chromium'), helpers = [], fakes = []; let n = 0, olga = null, was = null;
   const shot = async (p, label) => { if (p?.page) { await Promise.race([p.page.evaluate(() => window.__drawScene?.()).catch(() => {}), sleep(3000)]); await p.page.screenshot({ path: path.join(shots, `${String(++n).padStart(2, '0')}-${label.replace(/\W+/g, '-')}.png`) }).catch(() => {}); } };
   fs.mkdirSync(shots, { recursive: true });
   try {
-    const made = await command('scripts/build-site.mjs', '--old', '--out', old, '--dev-founding'); r.equal('the old site is built, by its name', made.code, 0);
-    // the old site first, at the address that npm start takes after it; the Worker starts beside it
-    const second = worker.start(); second.catch(() => {});
-    if (played) { r.metric('chromium', chromiumPath()); olga = await Person.make({ all: lists(), dir: path.join(tmp, 'olga'), name: 'Olga', origins: [dev.url], url: dev.url }); was = await before(r, { dir: old, olga, port }); }
-    await dev.start(); await second; ms.started = Date.now() - T0; r.ok('npm start\'s command founds a World and says where to play', /is founded \(for tests\)/.test(dev.said) && dev.said.includes(dev.url), dev.said);
+    const second = worker.start(); second.catch(() => {}); await dev.start();
+    if (played) { r.metric('chromium', chromiumPath()); olga = await Person.make({ all: lists(), dir: path.join(tmp, 'olga'), name: 'Olga', origins: [dev.url], url: dev.url }); was = await before(olga); }
+    await second; ms.started = Date.now() - T0; r.ok('npm start\'s command founds a World and says where to play', /is founded \(for tests\)/.test(dev.said) && dev.said.includes(dev.url), dev.said);
 
-    const now = new Set(files(dev.site)), gone = files(old).filter((f) => !now.has(f)).map((f) => '/' + f); r.atLeast('files of the old site that the new one does not have', gone.length, 20); r.metric('oldFiles', gone.length);
+    r.atLeast('files of the old site that the new one does not have', OLD.served.length, 20);
     await Promise.all([builds(r, { dev, tmp }), ...hosts.map(async (h) => {
-      const P = (t) => `${h.label}: ${t}`, s = await served(h), policy = await policyOf(h); r.metric(`${h.label} files`, s.kinds); r.equal(P('files whose bytes, type or headers are not those of the build'), s.bad.slice(0, 10), []); r.equal(P('kinds of files seen'), Object.keys(s.kinds).sort(), ['.css', '.html', '.js', '.json']); r.atLeast(P('rules in _headers'), s.rules, 1);
+      const P = (t) => `${h.label}: ${t}`, s = await served(h), policy = await policyOf(h); r.metric(`${h.label} files`, s.kinds); r.equal(P('files whose bytes, type or headers are not those of the build'), s.bad.slice(0, 10), []); r.equal(P('files of the site that are not those written down, and those that it has not'), [files(h.site).filter((f) => !siteHolds({ pin: true }).includes(f)), siteHolds({ pin: true }).filter((f) => !files(h.site).includes(f))], [[], []]); r.equal(P('kinds of files seen'), Object.keys(s.kinds).sort(), ['.css', '.html', '.js', '.json']); r.atLeast(P('rules in _headers'), s.rules, 1);
       r.equal(P('what the page may reach'), policy['connect-src'], ["'self'", 'ws://127.0.0.1:*', 'ws://localhost:*']); r.ok(P('no code from text or from elsewhere'), policy['script-src']?.every((x) => x === "'self'" || /^'sha256-/.test(x)) && policy['worker-src']?.join() === "'self'" && policy['object-src']?.join() === "'none'", policy);
-      r.equal(P('files of the old game that are served'), await given(h, gone), []); r.equal(P('... and of what the host keeps for itself, or the old server answered'), await given(h, NOT_THERE), []);
+      r.equal(P('files of the old game that are served'), await given(h, OLD.served), []); r.equal(P('... and of what the host keeps for itself, or the old server answered'), await given(h, NOT_THERE), []);
     })]); ms.asked = Date.now() - T0;
 
     const told = ctx.browser !== false && engineOn('firefox') ? firefox(r, hosts, shots).catch((e) => { r.ok('Firefox: looked at to its end', false, String(e?.message || e)); }) : null;

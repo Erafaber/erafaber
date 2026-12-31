@@ -1,5 +1,4 @@
-// The Chromium of the chain's scenarios: launch() of scenarios/browser.mjs, kept here too because that file starts the old game's server with it (blockchain/CONTRACT.md, "Row 12c6", 12c6a: the chain's scenarios
-// need nothing of the game's rules).
+// The Chromium of the chain's scenarios: launch() of scenarios/browser.mjs, kept here too: no scenario of the chain loads one of the others.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

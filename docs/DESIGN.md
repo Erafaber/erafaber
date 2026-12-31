@@ -1,7 +1,7 @@
 # Erafaber — design decisions
 
-This file records what has been decided and why. `SPEC.md` and `sim/rules.js` describe
-what the code does today; this file describes where the game is going. When the two
+This file records what has been decided and why. `SPEC.md`, `blockchain/README.md` and
+`blockchain/game/README.md` describe what the code does today; this file describes where the game is going. When the two
 disagree, the code is the present and this file is the plan. `ROADMAP.md` gives the order.
 
 ## Pillars
@@ -24,16 +24,15 @@ disagree, the code is the present and this file is the plan. `ROADMAP.md` gives 
 
 Everything in the repository is in English, including the game's interface.
 
-## Architecture (decided, not built yet)
+## Architecture (decided; built but for the explorer, light clients and a validator with the tab closed)
 
 **Hosting.** One project on Cloudflare Workers: the static site, plus one serverless
 function that only passes messages between players (see "The network"). Cloudflare Pages
 became part of Workers, so the site and the function live together. The address is the
 free `workers.dev` one for now; a domain of its own may come later. The source lives on
-GitHub.
-The project runs no machine and nothing that decides anything in the game.
+GitHub. The project runs no machine and nothing that decides anything in the game.
 
-**The browser tab is the node.** The site serves the client and the whole simulation.
+**The browser tab is the node.** The site serves the client and the programs of the World.
 Tabs exchange signed blocks and commands through relays, never directly (see "The network").
 
 **Ledger of signed commands, re-execution.** Orders, builds, crafting, trades, land
@@ -68,7 +67,7 @@ Brave, Opera) on desktop as full nodes, and every limit is planned on their figu
 not a node of it (decided by the maintainer on 2026-12-17: the scale study measured Firefox 1.6 to
 1.9 times slower than Chrome on the box when fresh, and about twice as slow after about five
 minutes of an open tab, cause not found). Until then this read "Chrome, Edge and Firefox on desktop are supported as
-full nodes"; the published game of stage 2 keeps Firefox until the game moves onto the chain.
+full nodes". On any other browser the page says which ones the World needs, and opens nothing.
 Safari is best effort. Phones are light clients: they verify signatures and send commands but do
 not simulate or validate.
 
@@ -89,7 +88,10 @@ A colluding majority can censor and reorder recent events but cannot counterfeit
 stolen key is a stolen land. Discovery depends on third-party relays. Changing the rules
 requires every node to update together.
 
-## One world, one continuous map (decided, not built yet)
+## One world, one continuous map (decided; built for a World of 24 lands that every node runs whole)
+
+Today's World is one map of 24 lands, and every tab runs all of it. The endless map, the checking by
+juries, the pending two minutes, the screen's guess and the handling of a proven fraud are not built.
 
 Decided on 2026-12-12 after three specialist studies. There is exactly one world, for
 everyone. No private worlds, no practice worlds, no invite links: whoever opens the site
@@ -152,7 +154,7 @@ the site.
 **Not designed yet.** The network between tabs at this scale, the detail of the order
 blocks, phones, rule upgrades, and measurements in real browsers.
 
-## The World in groups of programs (decided; reading, messages, live links and groups built; the game not on them yet)
+## The World in groups of programs (decided; built, and the game stands on them; a group computed and checked apart from the others is not)
 
 Decided by the maintainer on 2026-12-22, on the study of a World organized by programs
 (`blockchain/study/programs/REPORT.md`; the answers are its `DECISIONS.md`). It says what the World
@@ -183,7 +185,7 @@ section of the same name, the table of deliveries).
   works in it and no one starves. In a fight the other side may ask too, so no one freezes a land to escape.
 - **Two lands fight by message.** Each computes its own units and sees the other as it was a second ago; a blow lands
   a second later. No attacker spends the attacked land's share of work, nobody leaves a fight by closing something, and many
-  lands may fight at once. The cost: a fight does not go blow by blow as in today's game; two units may kill each other.
+  lands may fight at once. The cost: a fight does not go blow by blow as in today's game; two units may kill each other. ("Today's game" in this section is the simulation before the chain.)
 - **A program made for many** (a market) takes requests as messages. The validators refuse one that would
   tie everyone who uses it to one computer.
 - **Why.** In the simulation, 10,000 programs like those of today's game leave the busiest computer with
@@ -195,7 +197,7 @@ section of the same name, the table of deliveries).
   must be split.
 - **What is not known.** The programs of the study were synthetic, with no network and no real jury.
 
-## The World in regions (decided, not built yet)
+## The World in regions (decided; needs computed when read are built, the rest is not)
 
 **Since 2026-12-22 the unit is the group of programs, not the region of one land** (the section above).
 What is said here of a region's jury, draw, cut and sleep holds for a group's.
@@ -230,8 +232,8 @@ it is built, are in `blockchain/CONTRACT.md` ("The World in regions", the table 
 - **Chrome and its family only** (above, "Browsers"). The safety margin of the box's prices stays 10
   until the worst case is measured on more than one machine; then it is set, never below 5.
 - **The engine**: the small changes first (a program reads the fuel it has left; the game's
-  decimal arithmetic built into the box; every lookup of a long key priced by its length), and a
-  WebAssembly engine right after the game moves onto the chain, a certain step: no limits on what
+  decimal arithmetic built into the box; every lookup of a long key priced by its length; built), and a
+  WebAssembly engine right after the game moves onto the chain, a certain step (not built yet): no limits on what
   fits inside a land.
 - **Open**: who orders the blocks; one person holding many keys, now urgent (many keys would also
   buy seats on one's own jury); the network at this scale.
@@ -283,11 +285,12 @@ describes it again. Open: how the public data bounds a description (so that an e
 cannot find gold wherever its player walks); who describes a place when the explorer's AI has
 an interest in it; what an unexplored place is while no description is accepted.
 
-## The World is its programs (decided, not built yet)
+## The World is its programs (decided; the chain, the registry, the votes, the validator and today's game are built; looks and interface as programs are not)
 
 Decided by the maintainer on 2026-12-15, thinking the design again from zero. It is the
-foundation: where an older section of this file says otherwise, this one holds, and what exists
-today is adapted to it step by step (`ROADMAP.md`). Playing the game and developing the game
+foundation: where an older section of this file says otherwise, this one holds. What is built of it is in
+`blockchain/` (its README says what each part does); the page of the game does not show proposals and
+votes yet (`ROADMAP.md`). Playing the game and developing the game
 become one activity, shared by three parties:
 
 - **The human** wants and chooses, and owns the land and its key.
@@ -428,9 +431,10 @@ fields it declares); views drawn on a phone.
 any program that plays through the helper with the same tools and limits. Others see only its
 signed calls.
 
-Open, to settle before the stage contract:
-- The language of programs and its box: a small language of the game or a standard one with a
-  fuel meter; proof that it gives the same result in every browser.
+Open when this was decided, and what became of it:
+- (Settled by the study of the box, `blockchain/study/REPORT.md`) The language of programs and its box: a small
+  language of the game with a fuel meter, Era (`blockchain/LANGUAGE.md`); the same vectors give the same result in
+  Node and in the browser.
 - (Settled on 2026-12-15) A land is active for a vote when it gave an order or a vote in the
   last days (seven days of the World, to start with). A rule of all can be replaced by a new
   vote of more than 2/3; the past stays as it is: what was made, built or traded under the old
@@ -438,12 +442,14 @@ Open, to settle before the stage contract:
   approved; the rule comes into force one day later. One person holding many lands is left
   without a limit for now (three players who know each other); it must be settled before the
   World opens to strangers.
-- What a vote costs the owner of the validator's AI, and what happens to a land whose AI
+- (Open) What a vote costs the owner of the validator's AI, and what happens to a land whose AI
   never judges.
-- How fast the box is: how many calls fit in a block of one second on the planet.
-- In which order today's rules become programs of the registry, without stopping the World.
+- (Measured for 24 lands, `blockchain/game/MEASURE.md`; open for the planet) How fast the box is: how many
+  calls fit in a block of one second.
+- (Settled) In which order today's rules become programs of the registry: rows 8 to 12 of
+  `blockchain/CONTRACT.md`. They are all programs now, in a new World.
 
-## The network (decided, not built yet)
+## The network (decided; built for one World that every node runs whole)
 
 **No player learns another player's IP address.** Browsers never connect to each other:
 WebRTC is not used, and the build fails if it appears. Every message goes through a relay.
@@ -451,15 +457,13 @@ WebRTC is not used, and the build fails if it appears. Every message goes throug
 **Who does see an IP.** Someone on the path always does; the choice is who. The site is
 served by Cloudflare, which sees every visitor's address anyway, so messages pass through
 a serverless function on Cloudflare: no new party sees it. The function only forwards
-messages and decides nothing. When the game moves onto the chain it also keeps the last copy of
+messages and decides nothing. It also keeps the last copy of
 the World, signed by the players, and the World goes on from that copy alone, so that two groups
 never play on in two Worlds; it runs the blocks of a copy before it takes it, so that no false
-World takes the place of the true one, but chooses nothing. Without the function the World then
+World takes the place of the true one, but chooses nothing. Without the function the World
 waits, and is not played on over the public relays (decided by the maintainer on 2026-12-27;
-before, it held no game state). In the
-published game of stage 2, if it is down or blocked, the game
-falls back to public relays run by volunteers (the Nostr network) and tells the player
-that those operators then see the address. Other players can still see a land's public key
+before, it held no game state, and when it was down the game fell back to public relays run by
+volunteers, the Nostr network, whose operators then saw the address). Other players can still see a land's public key
 and when it is active.
 
 **What crosses the relays.** Signed commands and blocks, not the state of the world: every
@@ -468,34 +472,36 @@ cross: a juror drawn to a group of programs it does not hold, a newcomer and a l
 state under its digest (13,680 bytes deflated for a land of 10, measured) or the fields they draw. Only messages from lands registered on the chain
 are listened to, so strangers cannot flood a room.
 
-## The test phase of the World (decided, not built yet)
+## The test phase of the World (decided; built)
 
 The World goes live before the cross-checking of the continuous map exists, and says so.
 
 - **Start.** The constants of the start (map seed, start time, version of the rules) are
-  fixed in the site. The maintainer writes block 1 once, at publication, and its hash is then
-  pinned in the site: from then on no tab can write another block 1, and a chain that does
-  not descend from the pinned block is refused by everyone. Nobody can start a second world.
+  fixed in the site. The maintainer founds the World once, at publication, and the hash of its beginning is
+  pinned in the site: from then on no tab can begin another, and a chain that does
+  not descend from the pinned beginning is refused by everyone. Nobody can start a second world. (On the chain
+  the pin is the hash of the genesis, which holds the programs themselves: `cloud/world.json`. Before the chain it was that of block 1.)
 - **One chain.** One block a second, holding signed orders and a hash of the state. If two
   continuations appear, the one with recent activity from more of the older lands wins and
   every tab moves to it by itself. After a network split the smaller side loses its last
-  minutes; "never goes back in time" holds only once the cross-checking exists.
+  minutes; "never goes back in time" holds only once the cross-checking exists. (Since 2026-12-27 the copy that
+  the relay keeps bounds this: nobody writes more than 120 blocks above it, "The network".)
 - **Keeper.** One connected player orders the blocks for 60 s, then the role passes by lot;
   a silent keeper is replaced after 3 s.
-- **Size.** 24 lands, a new one every 10 minutes (on the new chain at once, one after another: decided
-  2026-12-30), the plot drawn by lot. When the map is
+- **Size.** 24 lands, a new one at once, one after another (decided 2026-12-30; before, one every
+  10 minutes), the plot drawn by lot. When the map is
   full, newcomers watch until the endless map arrives.
-- **Nobody online.** The World sleeps, kept in every player's browser, and wakes with the
-  next player who holds it. A newcomer who arrives alone waits for one: it cannot play until
-  a player who holds the chain opens the game. If every holder were lost for ever, only a new
-  site configuration could start another World.
+- **Nobody online.** The World sleeps, kept by the relay and in its players' browsers, and wakes with the
+  next player, a newcomer too, who gets it from the relay ("The network"; before 2026-12-27 a newcomer who arrived
+  alone waited for a player who held the chain). If the relay lost its copy, its founder's key gives it
+  another from a node that holds one (`blockchain/README.md`, "The World's relay").
 - **Rule fixes do not reset the World.** New rules take effect at an agreed block and every
   tab switches together.
 - **What is not prevented in this phase**, and players are told: one person can take many
   lands; the keeper can censor for its 60 s and bias the draw; a fresh tab can be shown a
   false state. Orders apply about a second late.
 
-## Open-ended inventions (decided, not built yet)
+## Open-ended inventions (decided; proposals, juries, reviews and $FABER are built on the chain, inventing in the game is not)
 
 Revised by the maintainer on 2026-12-15: other players' AIs, not formulas, decide what an
 invention is worth; this comes before the continuous map (`ROADMAP.md`).

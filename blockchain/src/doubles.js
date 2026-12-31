@@ -1,9 +1,9 @@
 // The decimal built-ins of Era version 4: fcmp(a, b), fadd(a, b), fsub(a, b) on decimals [m, k] = m / 2^k, the
-// numbers a program keeps as IEEE 754 keeps a double (the game's health and needs, blockchain/game/game.era), added
+// numbers a program keeps as IEEE 754 keeps a double (a land's health and needs, blockchain/game/land.era), added
 // and subtracted with IEEE 754's rounding (to the nearest, ties to even) in integers only: every product, quotient,
-// sum and remainder below is of whole numbers under 2^53, so it is exact in every engine. Written from the scale
-// study's prototype (blockchain/study/scale/engine/lib/doubles.js, itself a line of JavaScript for a line of the Era
-// functions game.era had), with two changes: a value outside the domain is a fault, and a result is always a new list.
+// sum and remainder below is of whole numbers under 2^53, so it is exact in every engine. Written from the prototype
+// of the scale study (blockchain/study/scale/engine/REPORT.md), itself a line of JavaScript for a line of the Era functions
+// that did this before, with two changes: a value outside the domain is a fault, and a result is always a new list.
 //
 // The domain: a list of exactly two integers [m, k], m = 0 (zero, whatever k) or 2^52 <= m < 2^53 (the mantissa of a
 // double, normalized), |k| at most LIMITS_V4.exponent. Not a list of two integers: a fault 205 (wrong kind); a list

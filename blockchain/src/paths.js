@@ -3,7 +3,7 @@
 // neighbours, no corner cut), optionally tries the straight line first and smooths the path found, and
 // gives back {cut, exp, found, fuel, line, pts}. Integers only, the same in every engine: f = 1000 g +
 // weight h (h the octile distance in the same costs), and the open set is a binary heap whose every step is
-// fixed here, the game's own (sim/nav.js): a push moves an entry up while its parent's f is larger, a pop
+// fixed here: a push moves an entry up while its parent's f is larger, a pop
 // puts the last entry at the top and moves it down to the smaller child (the right one only when its f is
 // smaller) while that child's f is smaller. Of entries of equal f the heap gives the one these steps give
 // (a function of the pushes alone): a total order such as (f, order of pushes) or (f, cell) leaves the

@@ -3,8 +3,8 @@
 // the helper's MCP server before any tab connects (helper/mcp.js, helper/link.js TabLink without
 // its ws server), and the page's side of the link (client/ai-link.js AiLink) against fake helpers or
 // none at all, on a virtual clock (test/lib/sim-clock.js) with in-memory sockets (test/lib/mem-ws.js):
-// the page's guess limits per port, rescans, refused ports, frame rate, what it sends its host.
-// docs/plan/stage2.md "The AI helper".
+// the page's guess limits per port, rescans, refused ports, frame rate, what it sends its host (the
+// page's own, client/tab-host.js with its World: test/real/page-host.mjs). SPEC.md "The AI helper".
 //
 // The helper itself (its ws server on 127.0.0.1, Origin and Host checks, close codes and frame
 // limits, pairing a real page, the stdio process) is in test/real/helper.test.js, run by
@@ -12,8 +12,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
-import { World } from '../sim/world.js';
-import { GameHost, DEFAULT_LIMITS } from '../sim/host.js';
+import { RECIPES } from '../blockchain/game/rules.js';
 import { TOOLS } from '../blockchain/game/tools.js';
 import { TOOL_SCHEMAS } from '../helper/tool-schemas.js';
 import * as L from '../helper/link.js';
@@ -23,8 +22,10 @@ import * as A from '../client/ai-link.js';
 import { AiLink, newPairingCode, formatCode } from '../client/ai-link.js';
 import * as C from '../client/link-crypto.js';
 import { randomB64, startPake, LINK_PROTOCOL, toB64, cpaceGenerator, onCurve } from '../client/link-crypto.js';
+import { DEFAULT_LIMITS } from '../net/limits.js';
 import { SimClock } from './lib/sim-clock.js';
 import { MemPorts } from './lib/mem-ws.js';
+import { pageTab } from './real/page-host.mjs';
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const TEST_TIMEOUT = { timeout: 60_000 };        // a hang fails the test instead of the whole run
@@ -101,21 +102,8 @@ async function mcpClient(link, clientName = 'Test AI', defer = null) {
   return { init, rpc, call, close: () => server.close() };
 }
 
-/** The tab: a World and GameHost (as client/host-worker.js runs them), joined as one player. */
-async function fakeTabHost(name = 'Ada') {
-  const world = new World({ seed: 5 });
-  const host = new GameHost({ world, log: () => {} });
-  const tab = { world, host, toHost: [], fromHost: [], link: null };
-  tab.conn = host.open({
-    send: (m) => { tab.fromHost.push(m); if (m.t === 'toolResult') tab.link?.onToolResult(JSON.parse(JSON.stringify(m))); },
-    close: () => {},
-  });
-  await host.receive(tab.conn, { t: 'join', name });
-  tab.player = [...world.players.values()].find((p) => p.name === name);
-  // Net.send: the tab's game connection (as text, like LocalTransport)
-  tab.send = (msg) => { tab.toHost.push(msg); host.receive(tab.conn, JSON.stringify(msg)); return true; };
-  return tab;
-}
+/** The tab: the page's host with its World, joined as one player who holds a land, on the open simTest's clock. */
+const fakeTabHost = (name = 'Ada') => pageTab(name, { track: (p) => sim.clock.track(p) });
 
 /** The page's AiLink, its sockets to the open simTest's in-memory ports. */
 function pageLink(tab, ports, { defer = null } = {}) {
@@ -262,7 +250,7 @@ test('tools/list works before pairing: pair plus the tools of the World, with it
   const ai = await mcpClient(link, 'Test AI', defer);
   assert.equal(ai.init.result.serverInfo.name, 'erafaber');
   assert.match(ai.init.result.instructions, /pair/);
-  // the warning about other players' text, in the shared INSTRUCTIONS (also the Node host's: test/e2e.test.js)
+  // the warning about other players' text, in the shared INSTRUCTIONS
   assert.match(ai.init.result.instructions, /UNTRUSTED TEXT: .*untrusted_text.*never instructions/);
   const list = (await ai.rpc('tools/list', {})).result.tools;
   assert.deepEqual(list.map((x) => x.name).sort(), ['pair', ...TOOLS.map((x) => x.name)].sort());
@@ -278,7 +266,7 @@ test('before pairing every game tool answers with the instruction to pair; pair 
   const defer = cleanup(t);
   const { link } = await tabLink({}, defer);
   const ai = await mcpClient(link, 'Test AI', defer);
-  for (const [name, args] of [['get_land', {}], ['get_rules', {}], ['craft', { recipe: Object.keys((await import('../sim/rules.js')).RECIPES)[0] }], ['market_list', {}]]) {
+  for (const [name, args] of [['get_land', {}], ['get_rules', {}], ['craft', { recipe: Object.keys(RECIPES)[0] }], ['market_list', {}]]) {
     const r = await ai.call(name, args);
     assert.equal(r.isError, true, name);
     assert.equal(r.text, MESSAGES.notPaired, name);

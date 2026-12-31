@@ -56,6 +56,22 @@ test('the genesis of version 2 holds the day and the charter, both in its hash; 
   assert.match(genesisShape({ ...v1, day: 5 }), /a genesis has/, 'a version 1 genesis with a day is not one');
 });
 
+test('the fuel of a block and of its rules are parameters of a genesis; the defaults are the chain\'s constants, and are never written', () => {
+  const pub = 'a'.repeat(64), g = (o) => makeGenesis('x', pub, [], { chain: 2, day: 5, charter: 'c', ...o }), plain = g({}), more = { blockFuel: 100000000, ruleFuel: 80000000, ruleShare: 10000000 };
+  assert.deepEqual(Object.keys(plain).sort(), ['author', 'blockFuel', 'chain', 'charter', 'day', 'era', 'name', 'seeds'], 'a genesis that names no fuel keeps the text of every genesis made before');
+  assert.deepEqual([chainParams(plain).orderFuel, chainParams(plain).share], [CHAIN.blockFuel - RULES.fuel, RULES.share]);
+  const own = g(more); assert.equal(genesisShape(own), '');
+  assert.deepEqual([chainParams(own).orderFuel, chainParams(own).share], [more.blockFuel - more.ruleFuel, more.ruleShare]);
+  for (const bad of [
+    { ruleShare: 10000001, ruleFuel: 90000000, blockFuel: 200000000 }, // a share above a run's budget
+    { ruleShare: 1000000, ruleFuel: 7000000, blockFuel: 30000000 }, // no room for 8 shares
+    { ruleShare: 1000000, ruleFuel: 20000000, blockFuel: 20000000 }, // no room for the orders
+    { blockFuel: 19999999 }, // below the chain's block
+  ]) assert.throws(() => g(bad), canon(bad));
+  assert.throws(() => makeGenesis('x', pub, [], more), /version 2 only/);
+  assert.notEqual(genesisShape({ ...plain, ruleFuel: RULES.fuel, ruleShare: RULES.share }), '', 'the defaults are never written');
+});
+
 test('orders of a vote of all: their shapes on version 2, and no order at all on version 1', () => {
   const base = { signer: 'b'.repeat(64), seq: 1, sig: 'c'.repeat(128) };
   const rule = { kind: 'propose', size: 'rule', name: 'r', era: 2, source: 'fn main(x) { return 0; }', ...base };

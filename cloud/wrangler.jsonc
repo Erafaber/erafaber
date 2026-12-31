@@ -26,8 +26,8 @@
   // two Durable Objects: the relay (every player's connection, the desk) and the shelf (the storage, the
   // check), so that no block that is run holds up a message. Declared with "exports" (the current form;
   // "migrations" is the legacy one and the two exclude each other), SQLite-backed as new namespaces and
-  // the free plan require. WorldRelay has been live since the old game and keeps nothing; ChainShelf is
-  // created by the first publication on the new chain, and `wrangler rollback` does not go back over that
+  // the free plan require. WorldRelay is live under that name and keeps nothing; ChainShelf is
+  // created by the first publication of the World on the chain, and `wrangler rollback` does not go back over that
   // (README.md, "The way back")
   "durable_objects": {
     "bindings": [{ "name": "WORLD_RELAY", "class_name": "WorldRelay" }, { "name": "CHAIN_SHELF", "class_name": "ChainShelf" }]

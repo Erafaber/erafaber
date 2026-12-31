@@ -1,5 +1,5 @@
 // Proof of work for strangers in open rooms (client/relay-link.js; NOTES.md "Relay link", "Proof of
-// work"; docs/plan/stage2.md "Transports"). Portable: no Node, no DOM, synchronous SHA-256 written
+// work"; SPEC.md "The relay link"). Portable: no Node, no DOM, synchronous SHA-256 written
 // out here (WebCrypto's digest is asynchronous: about 2 µs of work but 10 to 30 µs of promise per
 // call, so a search of millions of attempts would spend most of its time waiting; the verifier
 // also needs it synchronous, to drop junk before it is queued). Shared by the link, the worker
@@ -36,7 +36,7 @@ export const WORK = Object.freeze({
   WINDOW_S: 300,
   // The default difficulty (site configuration: SITE.relayWork.bits, scripts/build-site.mjs
   // --work-bits). 21 bits = 2.1 million attempts on average. Measured on one Ryzen 9 5900X core
-  // (NOTES.md "Proof of work"): 3.5 million attempts a second in Node, 3.2 in a Chromium 153 worker,
+  // (NOTES.md "Relay link"): 3.5 million attempts a second in Node, 3.2 in a Chromium 153 worker,
   // 2.5 in a Firefox 155 worker (1.8 to 2.3 with two game pages running beside), so 0.6 to 1.2 s on
   // average; a mid-range laptop (0.6 to 0.7 of that core) about 1 to 2 s, a mid-range phone (a
   // quarter to a third; an estimate) about 3 to 5 s. The time is random (exponential): half the

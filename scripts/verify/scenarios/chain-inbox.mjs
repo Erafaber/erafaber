@@ -12,7 +12,7 @@
 //   - (delivery "chain-mail-share", row 9d3) programs that write to themselves fill the block's fuel for messages and the copies of a rule are heard, block by
 //     block, as without them, which on version 7 they are not (control); a rule with full inboxes leaves players' programs their half; no group waits
 //     past the bound; late nodes, a replay, and a block with the groups served in another order.
-// In Node alone, what existed before stays: every vector file, fixture, program of row 9 and recorded head of the commit before the
+// In Node alone, what existed before stays: every vector file and recorded head of the commit before the
 // delivery, and of the commit before chain-mail-share, byte for byte, but the lands' two heads, recorded again on version 8 and by delivery
 // chain-grounds; today's chain reaches the two of version 7 again with the lands as that commit had them (lib/chain-lands-old.mjs).
 // The parts are shared between two threads of Node and two workers of Chromium. Everything but the times is equal in Node and in Chromium. Firefox is no node of the World (chain-money.mjs).
@@ -37,10 +37,10 @@ const LIB = path.join(HERE, '..', 'lib');
 const SERVED = ['chain-inbox-probe.mjs', 'chain-inbox-worker.mjs'];
 const WORKER_MS = 60000;      // the browser's worker, and each of Node's threads, at most
 const BEFORE = '30a62ca';     // the commit before the delivery
-const KEPT = /^blockchain\/(test\/(vectors\/.+|game\/.+|[a-z0-9-]+-head\.json)|game\/(game|move)\.era)$/;   // the lands' texts move with every delivery of theirs: chain-grounds.mjs compares what they give
+const KEPT = /^blockchain\/test\/(vectors\/.+|[a-z0-9-]+-head\.json)$/;   // the lands' texts move with every delivery of theirs: chain-grounds.mjs compares what they give
 const LANDS = { work: 'blockchain/test/lands-head.json', war: 'blockchain/test/lands-war-head.json' };   // recorded again, on version 8 and by chain-grounds
-const MIN_KEPT = 35;          // the files of BEFORE that KEPT names, but the two of LANDS
-const SHARED = 'f9baa08', MIN_SHARED = 36;   // the commit before chain-mail-share, and its files that KEPT names, but the two of LANDS
+const MIN_KEPT = 24;          // the files of BEFORE that KEPT names, but the two of LANDS
+const SHARED = 'f9baa08', MIN_SHARED = 25;   // the commit before chain-mail-share, and its files that KEPT names, but the two of LANDS
 const SHARES = [PARTS.filter((p) => p !== 'share'), ['share']];   // the parts each thread and each worker runs
 
 /** Serves blockchain/src and blockchain/test read-only, the probe, the worker and an empty page, on a port the system picks. */
@@ -121,7 +121,7 @@ const landsOnSeven = async (which) => { const x = await inThread({ which, commit
 const git = (...a) => execFileSync('git', a, { cwd: ROOT, maxBuffer: 1 << 28 });
 /** The files of a commit that KEPT names, but `except`, and those that are not byte for byte the same now: {kept, changed}. */
 function recordedBefore(commit, except) {
-  const list = git('ls-tree', '-r', '--name-only', commit, '--', 'blockchain/test', 'blockchain/game').toString().split('\n').filter((f) => KEPT.test(f) && !except.includes(f));
+  const list = git('ls-tree', '-r', '--name-only', commit, '--', 'blockchain/test').toString().split('\n').filter((f) => KEPT.test(f) && !except.includes(f));
   const changed = list.filter((f) => { const p = path.join(ROOT, f); return !fs.existsSync(p) || !fs.readFileSync(p).equals(git('show', `${commit}:${f}`)); });
   return { kept: list.length, changed };
 }
@@ -137,7 +137,7 @@ export async function run(ctx) {
   const other = chromium === null ? inChromium() : null, seven = Object.keys(LANDS).map((which) => [which, landsOnSeven(which)]);
   try {
     const { kept, changed } = recordedBefore(BEFORE, Object.values(LANDS));
-    r.atLeast(`programs of row 9, fixtures, vector files and recorded heads (but the lands' two) of ${BEFORE}, the commit before the delivery`, kept, MIN_KEPT);
+    r.atLeast(`vector files and recorded heads (but the lands' two) of ${BEFORE}, the commit before the delivery`, kept, MIN_KEPT);
     r.equal('those that are no longer byte for byte the same', changed, []);
     const all = recordedBefore(SHARED, Object.values(LANDS));
     r.atLeast(`the same of ${SHARED}, the commit before chain-mail-share`, all.kept, MIN_SHARED);

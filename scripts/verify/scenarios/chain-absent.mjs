@@ -1,7 +1,7 @@
 // (chain-absent) A land given up (delivery "chain-absent", blockchain/CONTRACT.md row 12b: blockchain/game/claims.era `main`, a seed that says `every`, and what the land, the wild, the market and the
 // blueprints do when it tells them; chain version 8). What is run is in lib/chain-absent-probe.mjs (its header lists the parts), the same code in Node (threads) and in workers of Chromium, which share
 // the parts; its inputs are built in Node (lib/chain-absent-input.mjs) and no code of the game goes to the browser; what is asked, with its thresholds, is in lib/chain-absent-checks.mjs, which gives the
-// real game (sim/) the same absences:
+// old game (its recordings, blockchain/test/tape.js) the same absences:
 //   - three nodes, 23 lands and one that is claimed and never begins: an empty land and a built one given up at the block the rule says, one that comes back in time keeps all; what the land beside had
 //     under way (digging, a load granted, a raid, an offer, a blueprint bought); the plots drawn again; the same participant refused with the reason, then claiming; one keeper a node and all goods counted
 //     at every block; a replay, and a node from a snapshot in the middle of a closing;

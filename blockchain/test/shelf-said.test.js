@@ -1,4 +1,4 @@
-// What a player hears of the place that keeps the World (src/keeper.js; blockchain/CONTRACT.md, "Row 12c5b", "From the verifiers of row 12c5a"), in simulated time: an order on an empty shelf, a clock that is wrong, a shelf that cannot save.
+// What a player hears of the place that keeps the World (src/keeper.js; blockchain/CONTRACT.md, "Row 12c5b", "From the verifiers of row 12c5a"), in simulated time: an order on an empty shelf, a clock that is wrong, a shelf that cannot save, play that was undone.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { canon, parseCanon } from '../src/canon.js';
@@ -25,6 +25,16 @@ test('a clock an hour ahead: whoever has it is told that it is wrong, never that
   assert.ok(told(x, 'clock').at(-1)?.seconds < -3500, JSON.stringify(told(x, 'clock'))); for (const e of told(x, 'live')) { assert.doesNotMatch(e.text, /in the World with others|Nobody else/); assert.match(e.text, /clock is wrong/); }
   const r = await asked(S, x); assert.equal(r.ok, false); assert.match(r.text, /clock is .* ahead of the World's/);
   x.off = 0; x.keeper.wake(); await S.run(120000); assert.equal(told(x, 'clock').at(-1).seconds, 0); assert.match(told(x, 'live').at(-1).text, /with others/); assert.equal((await asked(S, x)).ok, true); assert.deepEqual((await settled(S)).faults, []);
+});
+
+test('cut off for half a minute with orders of its own: its player is told once, in plain words, how much of what was played was undone, and each of those orders comes into the World again, once', async () => {
+  const S = await world(3, { ms: 70000, orders: false, seed: 'parted' }), x = S.live.get(0), y = S.live.get(1), before = y.node.seqs(x.pub).last, given = [];
+  S.cut([[0], [1, 2]]); for (let i = 0; i < 4; i++) { given.push(await asked(S, x)); await S.run(2500); } await S.run(20000); assert.ok(given.every((r) => r.ok)); assert.equal(y.node.seqs(x.pub).last, before); S.heal(); await S.run(40000);
+  const said = told(x, 'branch'), [e] = said; assert.equal(said.length, 1, JSON.stringify(said)); assert.deepEqual([e.back, e.lost, e.gone], [4, 0, false]); assert.ok(e.seconds >= 30 && e.seconds <= 45, String(e.seconds));
+  assert.equal(e.text, `The World went on without the last ${e.seconds} seconds that were played here: they were undone.`); assert.doesNotMatch(e.text, /block|branch/i); for (const i of [1, 2]) assert.equal(told(S.live.get(i), 'branch').length, 0);
+  // each order it was told of is said to wait again, and then to be in the World
+  const of = (hash) => told(x, 'order').filter((o) => o.hash === hash).map((o) => o.what); for (const { hash } of given) assert.deepEqual(of(hash), ['held', 'back', 'held']);
+  assert.deepEqual((await S.blocks(y)).flatMap((b) => b.orders).filter((o) => o.signer === x.pub).map((o) => o.seq), Array.from({ length: before + 4 }, (_, i) => i + 1)); assert.deepEqual((await settled(S)).faults, []);
 });
 
 test('a shelf that answers and cannot save: the lands are told once, with what it means, and once when it saves again', async () => {

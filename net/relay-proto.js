@@ -1,8 +1,8 @@
 // The relay protocol: the small subset of the Nostr relay protocol (NIP-01) that every message
-// between tabs travels through (docs/plan/stage2.md "Transports", RelayLink; NOTES.md "Relay link").
+// between tabs travels through (SPEC.md "The relay link"; NOTES.md "Relay link").
 // Portable: no Node, no DOM; SHA-256 through WebCrypto. Shared by the page's link
-// (client/relay-link.js), the local relay (scripts/dev-relay.mjs, through RelayCore), the
-// measurement (scripts/measure-relays.mjs), the tests and the relay function on Cloudflare (cloud/worker.js).
+// (client/relay-link.js), the relay in Node (blockchain/relay/node-relay.mjs), the relay function on
+// Cloudflare (cloud/relay.js), both through RelayCore, and the tests.
 //
 // The subset, checked against the NIP-01 text (nostr-protocol/nips, fetched 2026-12-13):
 //   client → relay  ["EVENT", event]  ["REQ", subId, filter...]  ["CLOSE", subId]
@@ -44,7 +44,7 @@ export const RELAY_PROTO = Object.freeze({
   MAX_PARTS: 256,                   // MAX_PAYLOAD_BYTES / PIECE_BYTES
 });
 
-/** What a relay that speaks the subset enforces (RelayCore defaults, scripts/dev-relay.mjs). */
+/** What a relay that speaks the subset enforces (RelayCore's defaults; those of the World's relay: cloud/relay-config.js cloudLimits). */
 export const RELAY_LIMITS = Object.freeze({
   maxMessageBytes: 65536,           // one client message (NIP-11 max_message_length)
   maxContentChars: 32768,           // NIP-11 max_content_length
@@ -66,7 +66,7 @@ export const RELAY_LIMITS = Object.freeze({
   connBytesBurst: 8 * 1024 * 1024, connBytesPerSecond: 2 * 1024 * 1024,
   // the same per SOURCE (every connection of one address together), charged with the connection's:
   // a relay that lets one address open several connections bounds the checking that address can
-  // cause (the cloud relay, cloud/relay-config.js). null: off (the dev relay: one bucket per connection)
+  // cause (cloud/relay-config.js cloudLimits). null: off (one bucket per connection)
   sourceEventBurst: null, sourceEventPerSecond: null,
   sourceBytesBurst: null, sourceBytesPerSecond: null,
   // a connection whose events fail the signature check this often is told why and closed
@@ -76,9 +76,9 @@ export const RELAY_LIMITS = Object.freeze({
   kinds: null,                      // null: every ephemeral kind; or a list (the project's relay: [KIND])
   recentIds: 20000,                 // ids remembered for 'duplicate'
   // OPEN-ROOM events (they carry the game's proof of work, a ["pow", ...] tag, or are tagged with a
-  // room listed in openRooms), per SOURCE: the caller of open() names the source (the dev relay: the
-  // socket's address; the cloud relay: the client's address, delivery cloud-relay), so several
-  // connections from one address share one budget. Charged before the signature check.
+  // room listed in openRooms), per SOURCE: the caller of open() names the source (in Node: a hash of the
+  // socket's address; on Cloudflare: the client's address), so several connections from one address
+  // share one budget. Charged before the signature check.
   openBurst: 20, openPerSecond: 2,
   maxSources: 50000,                // source buckets kept (least recently used evicted)
   openRooms: null,                  // null, or room ids whose events must carry valid work
@@ -95,7 +95,7 @@ export const RELAY_LIMITS = Object.freeze({
   // it. Charged only for events whose work and signature verified, so junk cannot spend it.
   // There is deliberately NO per-event World ceiling: the relay has no per-stranger-key budget like
   // the tabs, so one key with one stamp could spend such a ceiling from many addresses and lock every
-  // newcomer out (docs/plan/stage2.md, cloud-relay). null: off. {burst, perSecond}:
+  // newcomer out (NOTES.md "Cloud relay"). null: off. {burst, perSecond}:
   worldNewKeys: null,
   openKeys: 50000,                  // transport keys remembered as seen in open rooms (least recently used evicted)
 });
@@ -246,8 +246,8 @@ export const matchAny = (ev, filters) => filters.some((f) => matchFilter(ev, f))
 // ---------- a relay ----------
 
 /**
- * The relay side of the subset, without the socket: scripts/dev-relay.mjs puts it behind a
- * WebSocket server, the relay function on Cloudflare (cloud/worker.js) behind a Durable Object.
+ * The relay side of the subset, without the socket: blockchain/relay/node-relay.mjs puts it
+ * behind a WebSocket server, the relay function on Cloudflare (cloud/relay.js) behind a Durable Object.
  * Ephemeral: nothing is stored, a REQ is answered with EOSE at once and then gets the matching
  * events that arrive while it is open, the sender's own subscriptions included (so a client sees
  * its echo). Every EVENT is answered with OK.
@@ -466,7 +466,7 @@ export class RelayCore {
     this._out(c, ['EOSE', subId]);   // ephemeral only: nothing stored to send first
   }
 
-  /** NIP-11 relay information document (what scripts/dev-relay.mjs answers on HTTP). */
+  /** NIP-11 relay information document (what a relay answers to an HTTP request that accepts application/nostr+json). */
   info(name = 'erafaber relay') {
     return {
       name, description: 'Relays ephemeral events only; stores nothing.', supported_nips: [1, 11],

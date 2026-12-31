@@ -10,61 +10,53 @@ Before you start, read [docs/DESIGN.md](docs/DESIGN.md) (decisions and reasons) 
 
 ```bash
 npm install
-npm start          # http://localhost:3000 (PORT, DATA_FILE and the limits: see README)
-npm run dev        # same, restarted on every change
-npm test           # the fast suites: test/*.test.js, rules and simulation in memory (about 10 s)
-npm run test:real  # the real-thing suites: test/real/*.test.js, real relays, the local Worker, the helper (about 30 s)
-npm run test:all   # npm test && npm run test:chain && npm run test:real
-npm run verify     # node scripts/verify/run.mjs : end-to-end verification suite, 4 heavy scenarios at a time (--jobs N)
-npm run verify -- --changed   # only the scenarios the uncommitted changes need (scripts/verify/README.md)
+npm start            # a World of your own at http://127.0.0.1:3000 (PORT, DATA_DIR: see README.md)
+npm test             # test/*.test.js, in memory
+npm run test:chain   # blockchain/test/*.test.js: minutes, on every core
+npm run test:real    # test/real/*.test.js: real sockets, the local Worker, the helper as a process
+npm run test:all     # the three, one after the other
+npm run verify       # the game played in a real browser (scripts/verify/README.md)
+npm run verify -- --changed   # only the scenarios that the uncommitted changes need
 ```
+
+For experiments use your own `PORT` and your own `DATA_DIR`, a folder outside the repository. Never commit `data/`, `node_modules/` or
+an identity file: `data/` and identity files hold keys.
 
 ### Which tests to run
 
-- **While you work**: `npm test`, and the test files of the modules you touch (`node --test test/NAME.test.js`).
-- **When you touch the relay, the cloud Worker or the AI helper**: also `npm run test:real` (or the one file:
-  `node --test test/real/NAME.test.js`). The files of `test/real/` say at their top which sources they cover:
-  `relay.test.js` and `cloud-shared.test.js` sim/relay-proto.js, sim/relay-work.js, client/relay-link.js,
-  client/relay-crypto.js, scripts/dev-relay.mjs, cloud/*; `cloud.test.js` cloud/* (worker.js,
-  relay-config.js, dev.mjs, wrangler.jsonc, test/) and scripts/build-site.mjs; `helper.test.js` helper/*,
-  client/ai-link.js, client/link-crypto.js, server/tool-schemas.js, sim/tools.js.
-- **Before every commit**: `npm run test:all && npm run verify -- --changed`. When only documents, a
-  `chain-` scenario or the old game (`sim/`, `server/`...) changed it runs the chain scenarios and `determinism`; otherwise every one.
-- **Before publishing**: `npm run test:all && npm run verify`, everything, whatever changed.
+**While you work**, the test files of what you touch, by name (`node --test test/NAME.test.js`), and one scenario
+(`npm run verify -- --only NAME --engine chromium`):
 
-`npm test` holds the rules in memory: RelayCore, the relay link's checks, budgets and reassembly, the
-page's side of the AI link, the World's node and store, on simulated time where time matters (below).
-`test/real/` holds what needs the real thing: a WebSocket server and real sockets (close codes,
-back-pressure, frame limits, Origin and Host checks), the Worker under `wrangler dev --local` (workerd,
-CF-Connecting-IP, Durable Object memory over quiet time), spawned processes (the stdio helper, the dev
-relay's command line). Each file of `test/real/` runs its tests one after the other; the files run side
-by side (the two cloud files each start a Worker of their own). A new test goes in `test/` unless it
-needs one of those; NOTES.md "Tests split: pure and real" says what the pure side does not exercise.
+| You change | Run |
+|---|---|
+| `blockchain/src/` | the test files of the module in `blockchain/test/` (`blockchain/README.md`, "Tests"); before you finish, `npm run test:chain` |
+| `blockchain/game/` | `blockchain/test/lands-*.test.js` of the rule (`blockchain/game/README.md` lists them); scenarios `chain-lands`, `chain-page` |
+| `blockchain/tab/` | `blockchain/test/tab*.test.js`, `blockchain/test/shared*.test.js`; scenarios `chain-tab`, `chain-world` |
+| `blockchain/relay/` | `blockchain/test/shelf*.test.js`; `test/real/chain-shelf.test.js`, `test/real/chain-world.test.js` |
+| `net/`, the relay link | `test/auth.test.js`, `test/relay.test.js`, and `npm run test:real` |
+| `cloud/` | `test/cloud-config.test.js`, and `npm run test:real` |
+| `helper/`, the page's side of the link | `test/helper.test.js`, `test/ai-link.test.js`, `test/tool-schemas.test.js`, `test/real/helper.test.js` |
+| `client/` | the scenarios that use the screen (`scripts/verify/README.md`) |
+| the site build, `npm start` | `test/site-world.test.js`, `test/real/dev-host.test.js`; scenario `chain-site` |
+| documents | `npm test`: a test looks for the files and headings that they name |
 
-Syntax check for a single file: `node --check sim/world.js`.
+**Before every commit**: `npm run test:all && npm run verify -- --changed`. When only documents or a `chain-` scenario changed, it plays the
+chain's scenarios and `determinism`; otherwise every one. **Before publishing**: `npm run test:all && npm run verify`, everything, whatever changed.
 
-Do not commit `node_modules/` or `data/world.json` (both are in `.gitignore`). Point `DATA_FILE`
-at a scratch file and use your own `PORT` when you run the server for experiments.
+### Writing a test
 
-Tests of the World's node run in simulated time (`test/world-sim*.test.js`, harness in `test/lib/`,
-NOTES.md "Simulated time for the World node's tests"): real `WorldNode`s and the real relay link on a
-virtual clock and an in-memory network of `RelayCore` relays, so a 150 s hold costs a fraction of a
-second and every run is the same history. Write a new node test with `simTest(name, async (W) => ...)`;
-never wait wall-clock time in one: drive the clock (`W.until`, `W.run(promise)`, `W.advance`). Bounds
-are virtual milliseconds; time constants are the product's unless the test is about a shortened one.
-Only what needs a real process or a real relay stays on real time (`test/world-runner.test.js`: the
-policy's rules and `scripts/world-node.mjs`; `test/real/`). The same clock runs other tests in memory:
-the relay link's checks against a lying relay (`test/lib/sim-liar.js`) or a `RelayCore` relay
-(`test/lib/sim-net.js`) in `test/relay.test.js`, the page's AI link against fake helpers on in-memory
-sockets (`test/lib/mem-ws.js`) in `test/helper.test.js`, World nodes on the page's store in
-`test/world-store.test.js`. While a clock is open the global timers are virtual: a bare
-`setTimeout` promise never settles unless the clock is driven (`S.run`, `S.until`, `S.sleep`).
+- **Pure or real.** A test goes in `test/` or `blockchain/test/` and runs in memory. `test/real/` is for what needs the real thing: sockets, the
+  Worker on Cloudflare's local engine, processes.
+- **Time is simulated.** Whoever needs a clock is given one: the World in a tab, the keepers and the shelf run whole on a virtual clock and an
+  in-memory network (`blockchain/test/tab-lib.js`, `shared-lib.js`, `keepers-sim.js`, `shelf-sim.js`), and so do the relay link and the AI link (`test/lib/sim-clock.js`,
+  `sim-net.js`, `mem-ws.js`). Never wait real time for a rule.
+- **Compared with a recording.** The rules were built beside an earlier simulation, and what that one answered is recorded in
+  `blockchain/test/recorded/` (`blockchain/README.md`, "The recordings"). The recordings are never made again. A new rule needs none.
+- **A scenario** finds elements only by `data-testid`, never by visible text, so the interface can be reworded. A new control that the suite needs
+  gets one, listed in `scripts/verify/README.md`.
+- Never weaken a test to make it pass.
 
-`npm test` checks the rules and the simulation directly; `npm run test:real` the relays, the Worker and
-the helper for real. `npm run verify` drives a real server and
-a real browser. It finds elements only by their `data-testid` attributes and never by visible
-text, so the interface can be reworded without breaking it. When you add a control the suite
-needs, give it a `data-testid`.
+Syntax check of one file: `node --check FILE`.
 
 ## The build, verify, fix process
 
@@ -113,49 +105,57 @@ and `scripts/`.
 
 ## The contract files
 
-Three files define how the modules talk to each other. Change them deliberately:
+Change these deliberately. Everything else follows them:
 
-- `SPEC.md`: the design pillars, the data model, the simulation rules, the module APIs, the
-  WebSocket protocol, the HTTP routes and the MCP tools.
-- `sim/rules.js`: all game numbers and rules as data, plus pure helpers (`partCost`,
-  `storageCap`, `eraOf`, item-bag helpers). Other modules import numbers from here instead of copying them.
-- `sim/config.js`: world constants (grid, plot size, wild strips, tick rate, player limit) and
-  the plot geometry helpers.
+- `SPEC.md`: the shapes and messages between the modules.
+- `blockchain/game/rules.js`: the numbers of the game, its names and texts, and the tools of the player's AI, as data.
+- the programs, `blockchain/game/*.era`: the rules themselves (`blockchain/game/README.md` explains them, `blockchain/LANGUAGE.md` their language).
 
-Rules for these files:
+A change of a shape (a field, a message, a signature) changes `SPEC.md` in the same change. A number is never copied out of
+`rules.js`: import it. (The tables of `README.md` are the one place where numbers are written out; keep them in step.) If you find
+a mistake in one of these files, say so in the pull request instead of working around it.
 
-- Numbers can change freely. Changing a shape of data (a key name, a field, a function signature)
-  affects every module: update `SPEC.md` in the same change.
-- Never copy a number from `rules.js` into code, docs or the AI instructions. Import it. (The
-  README tables are the one place numbers are written out; keep them in step.)
-- If you find a real mistake in one of them, say so in the pull request instead of working around it.
+## Changing a rule of the World
 
-## Proposing a rule change
+**The programs are the World.** The genesis of a World is a hash over the text of its programs, its numbers and its seed. Any edit of a program
+gives another genesis, and so another World: one number, one word, one character of a comment. The site is built for the World that
+`cloud/world.json` names, and the build stops when the programs in this folder do not give that genesis.
 
-1. Open an issue (or a pull request) that states the current behaviour, the proposed change and
-   the reason, in terms of the design pillars in the README and `docs/DESIGN.md`.
-2. Check the pillars. A change that adds levels, XP, artificial unlocks, blocks, or lets the AI send
-   executable code will not be accepted.
-3. Change the number or rule in `sim/rules.js`, and update `SPEC.md` when the contract changes.
-4. Record the decision in `NOTES.md`, one line per decision.
-5. Run `npm test` and `npm run verify`, and play a short session to see the effect (craft, build, fight).
+**While no World is published**, a rule changes here:
+
+1. Say what happens now, what should happen and why, in an issue or a pull request, in terms of the pillars (`SPEC.md`) and
+   `docs/DESIGN.md`. Levels, XP, artificial unlocks and blocks are not accepted.
+2. Change the number or text in `rules.js`, then run `node blockchain/game/numbers.mjs`. It writes `numbers.json`, `lands-numbers.js` and
+   `game-rules.js`, which are never edited by hand (`--check` tells whether they are in step). A rule that is more than a number is changed in its program.
+3. Run the tests of that rule. Where one compares with a recording, the comparison ends where your change is: the test names the change, and
+   `blockchain/game/differences.js` says it for players when they would notice.
+4. The recorded heads of the lands move with any text of a program. Compare the end of the scenario with the one before and record it again only as the
+   top of `blockchain/test/lands-record.mjs` says. A head that moves when no program or number changed is a fault.
+5. Measure what a block costs when the change adds work: `npm run chain:measure-lands` (`-- --quick` first).
+6. Write the decision in `NOTES.md`, correct `blockchain/game/README.md` and the tables of `README.md`, and play a short session.
+
+**Once a World is published**, its programs belong to those who play in it, and this folder cannot change them. A new version of a rule is proposed on the chain and
+comes into force by the vote of all its active participants (`blockchain/README.md`; `blockchain/CHAIN.md`, "IMPROVING WHAT EXISTS"). The files that the
+published World was founded with stay as they are here, or its site can no longer be built.
 
 ## Code style
 
 - Plain JavaScript ES modules (`"type": "module"`). No build step and no bundler. Do not add runtime dependencies without discussion.
 - Node built-ins imported with the `node:` prefix (`import { EventEmitter } from 'node:events';`).
 - Two-space indentation, single quotes, semicolons, trailing commas in multi-line literals.
-- Named exports for classes and helpers. The server entry point starts only when run directly.
+- Named exports for classes and helpers.
 - Errors are `Error` objects with a clear English message. Messages shown to players, messages
   returned to the AI, UI labels, comments and test names are all in English.
 - Comments are short and say why, not what.
-- Typed arrays and binary heaps for hot paths (see `sim/nav.js`); avoid per-tick allocations in the simulation.
-- Validate all input from the AI or the browser at the boundary (`bagValidate`, zod schemas in `server/mcp.js`). The AI never sends code.
+- What every node must compute alike (`blockchain/src/` and the programs) reads no wall clock and no `Math.random`, uses no `Math.sin`, `cos`, `atan2`, `hypot`
+  or `pow`, and sorts with a total order.
+- Validate all input at the boundary: from the AI (`helper/tool-schemas.js`, `blockchain/game/orders.js`), from other players, from files.
 - Never hardcode the project folder path.
 
 Keep each change small and focused. Match the existing file's style rather than reformatting it.
 
 ## Documentation
 
-Every number in the docs must match `sim/rules.js` and `sim/config.js`. When you change a
-rule, check the production chain and MCP tools sections of `README.md`, and `SPEC.md`.
+Documents say what is, in short sentences. When you change a rule, check the production chain and the tools in `README.md`, and
+`blockchain/game/README.md`; when you change a shape, `SPEC.md`. A decision goes into `NOTES.md`, a known minor problem into `BACKLOG.md`. No document names a
+file, a command or a heading that is not there.

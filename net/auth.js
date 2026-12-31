@@ -16,7 +16,7 @@
 // word). The nonce is always the last 32 characters, so a host containing ':' is unambiguous.
 //
 // Replay: verifyJoin only proves that the holder of `pub` signed THIS nonce. Making a nonce
-// single-use and short-lived is the caller's job (GameHost): send a fresh nonce per
+// single-use and short-lived is the caller's job (client/tab-host.js): send a fresh nonce per
 // connection in {t:'hello'} and discard it once a join was attempted. Nonces are not part
 // of the simulation state, which is why newNonce takes a random source from the host.
 //
@@ -31,8 +31,8 @@
 // and its SHA-256 (64 hex); piece: this piece's raw bytes.
 // Domain separation: each kind of land signature starts with its own prefix and every verifier
 // rebuilds the text with ITS prefix, so a relay message never verifies as a join
-// ("erafaber-join:"), a chain command ("erafaber-command:v1\n") or a block
-// ("erafaber-block:v1\n"), nor the reverse; the AI link signs nothing with the land key (its
+// ("erafaber-join:"), an order of the chain ("erafaber-chain-order:v1\n") or the signature of a block
+// ("erafaber-chain-block-sig:v1\n"), nor the reverse; the AI link signs nothing with the land key (its
 // proofs are CPace MACs). The genesis keeps a message to its world, the room to its room, the
 // transport key to the event that carries it, the sequence number makes a replay or a reordering
 // by a relay visible to the receiver.

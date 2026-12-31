@@ -1,4 +1,4 @@
-// The tab side of the AI helper (docs/plan/stage2.md "The AI helper", helper/link.js). No DOM:
+// The tab side of the AI helper (SPEC.md "The AI helper", helper/link.js). No DOM:
 // the HUD draws `view()` (client/hud.js).
 //
 // On "Link my AI" the page opens a WebSocket to ws://127.0.0.1:<port> for every port of the
@@ -11,9 +11,9 @@
 // with keys from that exchange. The first helper that proves and confirms ({t:'paired'}, sealed)
 // keeps the link; the page closes the others. From then on the helper sends {t:'tool', id, name,
 // args}; the page sends the call to its own host through the game connection (`send`, i.e.
-// Net.send: the in-tab world's GameHost runs it for this player, sim/tools.js) and returns the
+// Net.send: the World in this tab runs it for this player, blockchain/game/tools.js) and returns the
 // host's toolResult as {t:'result', id, ok, result | error}. Only pairing steps and tool results
-// cross the link: never the code, the player's key or the land's AI secret.
+// cross the link: never the code or the player's key.
 //
 // A program that listens on a port of the range is not trusted with anything: it cannot pair or
 // send tool calls without the code, it gets one guess per run (MAX_WRONG_PROOFS per port and
@@ -88,8 +88,8 @@ export async function loopbackPermission() {
 export class AiLink {
   /**
    * send(msg) → bool: a message to this tab's game host (Net.send; false when not joined).
-   * unavailable() → string | null: why the tab has no game connection now, for the AI (the World page:
-   *   looking, waiting, syncing; sim/world-node.js callRefusal), else the generic "not connected".
+   * unavailable() → string | null: why the tab has no game connection now, for the AI (the
+   *   World is still being opened), else the generic "not connected".
    * onChange(): the state changed (draw view()). makeSocket(url): a WebSocket (tests pass one).
    * ports(): the ports to scan. random: for the code (tests). codeTtlMs: a code's life (tests).
    * lastPort: {get() → port | null, set(port)}, the port that last paired (default: this browser's).

@@ -1,5 +1,7 @@
 # What the view needs from the regions and from the engine (study, front 3)
 
+> The scripts of this study are not here any more: they ran the first game program, `game/game.era`, and the game that ran before the chain, and both are gone. They ran at commit `f7a4d10`, where they can be read and run (`git show f7a4d10:blockchain/study/scale/view/frame.mjs`). Its results are kept as they were measured, and so is what it says of files that are gone.
+
 **For the maintainer, in plain words** (2026-12-17; everything below this block is the detail and how to rerun it).
 
 1. **A look that runs at every frame does not fit today's box, and a faster engine alone will not fix it.** Drawing 10,000 things that way takes 0.25 s a frame (0.43 s in Firefox) against the 0.017 s a frame has. Two thirds of that time (almost nine tenths in Firefox) is not the program running: it is the state going in and the drawing coming out as text.

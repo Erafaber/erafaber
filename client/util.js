@@ -32,7 +32,7 @@ export function plotAt(x, z) {
   return row * GEO.GRID + col;
 }
 
-// Rotation convention (NOTES.md, same as world.js/nav.js): `rot` is a three.js yaw in
+// Rotation convention (SPEC.md "Data model"): `rot` is a three.js yaw in
 // degrees, local +x maps to world (cos r, -sin r).
 export const yawFromRot = (rotDeg) => ((rotDeg || 0) * Math.PI) / 180;
 // Unit angle: direction = (cos(angle), sin(angle)) on x/z. Models face +z locally.

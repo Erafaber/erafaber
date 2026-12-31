@@ -1,4 +1,4 @@
-// The relay link: how tabs reach each other (docs/plan/stage2.md "Transports", RelayLink;
+// The relay link: how tabs reach each other (SPEC.md "The relay link";
 // docs/DESIGN.md "The network"; decisions and the protocol subset: NOTES.md "Relay link").
 //
 // Tabs never connect to each other. A link joins ROOMS (by name; relays only ever see a hash) and
@@ -94,7 +94,7 @@ function takeAll(pairs, t) {
 
 const ACTIVE = new Set();   // open links of this page or worker (relayStatus)
 
-/** Read-only state of this page's most recent open link (test hook, the page's reserve notice), or null. */
+/** Read-only state of this page's most recent open link (test hook), or null. */
 export function relayStatus() {
   let last = null;
   for (const l of ACTIVE) last = l;

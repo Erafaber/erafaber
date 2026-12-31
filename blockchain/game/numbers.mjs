@@ -1,8 +1,7 @@
 // The numbers of the game that the programs need, as integers of the scale of blockchain/game/README.md, made of rules.js,
 // the one home of the game's numbers and texts, and of what the chain itself adds here (ERA, REGION, FUEL, BUILD, TRADE,
 // CLAIM, AWAY, CHAIN_WORDS). A tool and a test may import this file; nothing in blockchain/src does. The Era programs never
-// hold a number of the game: setup writes this record into the state (game/num) and they read it there. (The words "from
-// sim/" in the texts it writes are of the time when it read the old game: they are bytes of files that hashes stand on.)
+// hold a number of the game: the World's setup writes this record into the state (chain.world/num) and they read it there.
 //
 //   node blockchain/game/numbers.mjs            writes blockchain/game/numbers.json, lands-numbers.js (landNumbers) and game-rules.js (gameRules)
 //   node blockchain/game/numbers.mjs --check    fails unless the three are what rules.js gives
@@ -20,70 +19,15 @@ export const NUMBERS_FILE = path.join(here, 'numbers.json');
 /** The scale of every quantity (README.md): positions and lengths, health, cos and sin, path costs. */
 export const SCALE = Object.freeze({ pos: 10000, hp: 1000, trig: 100000000, cost: 1000000 });
 /**
- * The Era version's own numbers, not the game's: the walk grid's tile (cells a key), the search window, and the
- * bounds of path work by fuel (README.md, "Paths"): a search expands at most `cap` cells (the game: 40,000), and a
- * run spends on paths at most `pathPart` of 100 of the rule's share. Since Era version 3 the box searches (path):
- * a run's path work pays what the box's search spends (it never spends more than it is given: the search is cut
- * there), its fixed price (`callFuel`, a bound above PRICES_V3.path), the Era work around it (`searchFuel`), each
- * tile of the walk grid the Era side reads (FUEL.tile) and each cell looked at for the nearest free point
- * (`freeFuel`); a path keeps at most `keep` waypoints. Before Era version 3 (delivery chain-game-move) the Era
- * search was counted at searchFuel 25,000, cellFuel 1,200 a cell expanded, stepFuel 100 a cell a line of sight
- * crossed and allocFuel 3 a cell of a larger window. The rest of a run is counted too (README.md, "The fuel of a
- * run"): `FUEL` gives a stated bound of each piece of work of the tick, of reading the state and of writing it back;
- * game.test.js checks that the count is above the fuel every run spends, and that no order makes a run end out of
- * fuel.
+ * The path search's own numbers, not the game's: it expands at most `cap` cells (the game: 40,000) in a window `margin` cells wider than its two ends,
+ * and a path keeps at most `keep` waypoints. The others here, and all of REGION and FUEL below, bounded the runs of the programs that the game was first
+ * tried with on the chain (MEASURE.md, "Before the lands"): no program reads them, and they stay because the text of numbers.json is part of what a World is
+ * founded on.
  */
 export const ERA = Object.freeze({ tile: 24, perInt: 8, margin: 24, cap: 4000, pathPart: 80, pathMin: 20, searchFuel: 2000, callFuel: 400, freeFuel: 60, keep: 16 });
-/**
- * The World by region (delivery chain-game-regions, README.md "Regions"), the chain's own numbers: `ceiling` the most
- * regions (lands) one group may join by an order (an order that would pass it waits; the study's margin holds about
- * 9 lands of 10 in one run, blockchain/study/scale/regions/REPORT.md "3"); `slack` the cells a search's start or goal
- * may move to the nearest free cell beyond its window; `res` the fuel the rule keeps back around each call of a group's
- * tick on one chain; `mem` the memory the rule's one run there gives its calls of a group's tick, by stated bounds of a
- * call (`memFix` and, for each region of the group, `memReg` and `memUnit` a unit; measured 148,434 for a region with
- * nothing to tick, 187,706 with 3 settlers, 1,768,574 for the 25 regions of 72 units, MEASURE.md "Regions"): a run's
- * memory is its calls' together, 33,554,432 at the most, and the rest is left to what grows with the fuel spent (tiles,
- * a search's rows, the largest window of its searches). `cap` the most fuel a group's share is (k shares of a region
- * for a group of k, at most cap: below the box's 10,000,000 of a call and the test chain's rule share, whose run begins
- * a group only when its fuel left holds the group's whole share, so that a block holds several ticks of the World as
- * one group, game-work.test.js) and `grid` the memory a group's searches may take for their copied windows (busy's
- * copies need more than 2,000,000 to keep its reference): both the same on a node and on one chain, so that a group's
- * tick is a function of its regions' keys and these numbers alone; the rule begins a group only when the memory left
- * holds its stated bound and `grid` whole (mem 14,000,000, up from 10,000,000, so that a block still holds 3 ticks of
- * the World as one group). The radii of the joining come from the game's numbers.
- */
+/** Read by no program (see ERA). */
 export const REGION = Object.freeze({ ceiling: 9, slack: 8, res: 20000, mem: 14000000, memFix: 150000, memReg: 60000, memUnit: 20000, memRow: 800, memTile: 500, cap: 8000000, grid: 4000000 });
-/**
- * The stated bounds of the fuel of a run's work outside the path searches (game.era, "the fuel of a run"): run and
- * save the fixed work of a run and of its writing back; plot a land's units read and written; unit, unitW a unit
- * read, written; point an integer of a path read, or written; shot, shotW a shot read, written; pq an entry of the
- * path queue read and written; at a unit's place in the tick in progress read and written; tick, tickU a tick's
- * own work, fixed and a unit; uTick a unit's tick outside what is counted apart; combat its defence, guard and
- * retaliation looked at; move a walk towards a point, fixed; strike a target looked at (in range, in sight); resolve
- * an order's or a shot's target found; hit a damage done; fire a shot made; walk a step of a walk along a path;
- * foeFix, foe a search for the nearest foe and a unit it looks at; stn a station looked at (healing, traps); rayFix,
- * ray a line of fire and a step of it; solid, solidIx a point tested against the parts and a part of its index
- * cell; blk, blkPart, blkIx a land's parts read: fixed, a part or station, an entry or cell of its solid index;
- * blkW, blkWPart, blkWIx the same written; blkNd a node near the land kept with its parts, read or written; tile, tileW a tile of the walk grid read, written; shotT, shotScan, sub a
- * shot's tick, a unit it looks at, a sub-step; dst, dPart, dIx, dCell a part destroyed, a part or station of its
- * land, an entry and a cell of the solid index made again; cell a cell of the walk grid cleared; node a node
- * looked at; rfix, rcell a shape put on the walk grid and a cell it covers; ev an event of the result.
- * The second part (work and needs): unit, unitW now bound a unit with its needs and health (the game's doubles),
- * unitC, unitWC a care under way, and unitI, unitWI each kind of goods it carries; need a unit's needs and their timers decayed
- * (and its death of hunger or thirst); care a tick of looking after a need; plan a need's care planned, wtr a source
- * of water and bed a bed or a unit looked at for it; gat a tick of gathering; nscan a node looked at for one that
- * replaces a node run out; rg, rgN a region of nodes read: fixed, a node; rgW, rgWN written; stk, stkI a land's stock
- * read: fixed, an item; stkW, stkWI written; bag, bagI goods taken from a bag (one sort) or a bag made again: fixed,
- * an item; loot, ltS a pick of loot and a heap looked at; lt, ltI the loot read: fixed, a heap; ltW, ltWI written;
- * drop a heap dropped at a death; leave a unit getting up from a bed (its nearest free point); wt, wtI the sources
- * of water read: fixed, a source.
- * By region (chain-game-regions): a unit, a shot, a heap, a node, a station is a key of its own, so each is read and
- * written with a key's access; grp, grpW a region of a group read (its frame, its progress, its keys scanned) and
- * written back (its progress, its summary); nds what a unit or a shot needs next worked out; cpy a row of a search grid
- * copied from the frames (a write and its delete) and cpyT a tile of it (read from its frame, copied into the row;
- * measured at most 692 of 1,000 of cpy 800 and cpyT 600 a copy in busy, 506 in guard-raid: NOTES.md); join, joinW a region's summary
- * joined into the groups of a tick and a waiting order looked at (on one chain, held before the rule plans).
- */
+/** Read by no program (see ERA). */
 export const FUEL = Object.freeze({
   run: 12000, save: 3000, plot: 300, unit: 900, unitW: 1200, unitC: 190, unitWC: 260, unitI: 12, unitWI: 16, point: 12, shot: 700, shotW: 700, pq: 60, at: 30,
   tick: 2000, tickU: 120, uTick: 600, combat: 200, move: 300, strike: 250, resolve: 150, hit: 150, fire: 400,
@@ -106,7 +50,7 @@ function exact(v, scale, what) {
   return r;
 }
 // The game counts time in seconds of floats, a tick at a time (TICK_DT); the chain counts ticks. Each duration is
-// the number of ticks its own float sequence takes, so the two count the same ticks (README.md, "Time").
+// the number of ticks its own float sequence takes, so the two count the same ticks (README.md, "The scale").
 /** Ticks until a countdown set to `s` and lowered by TICK_DT each tick is <= 0 (cooldowns, repath, trap). */
 export function countDown(s) { let t = s, k = 0; do { t -= TICK_DT; k++; } while (!(t <= 0) && k < 1e6); return k; }
 /** Ticks until a count from 0 raised by TICK_DT each tick is > `s` (stuck). */
@@ -119,8 +63,8 @@ export function lifeOf(left, speed, steps) { const travel = speed * TICK_DT; let
 // ---------------------------------------------------------------- the game's floats as the programs keep them
 // A quantity the game keeps in a float and compares with thresholds (needs, health, the time of a harvest, the time
 // of a meal) is kept by the programs as that very double, exactly: [m, k], the value m / 2^k with m from 2^52 below
-// 2^53 (0 is [0, 0]); game.era adds and subtracts them with the rounding of IEEE 754 (to the nearest, ties to even),
-// in integers (README.md, "The scale").
+// 2^53 (0 is [0, 0]); fadd and fsub of the language add and subtract them with the rounding of IEEE 754 (to the nearest,
+// ties to even), in integers (README.md, "The scale").
 const T52 = 2 ** 52;
 /** The double x >= 0 as [m, k] (exact: only multiplications by 2). */
 export function toD(x) {
@@ -134,14 +78,7 @@ export function toD(x) {
 /** The double [m, k] stands for (exact). */
 export const fromD = (d) => (d[0] === 0 ? 0 : d[0] * 2 ** -d[1]);
 
-/**
- * The joining's numbers (game/num region): the half sides, in the scale, of the squares whose regions a unit's or a
- * shot's next tick may read. pos: where it stands (a step of the fastest kind, the loot it picks, a cell); guard: a
- * guard's watch around its post (the aggro radius, a foe's step, a cell); reach: a retaliation's beyond the unit's own
- * range (the ballista's extra, the largest radius, a step, a cell); node: the nodes looked at for one that replaces a
- * node run out (its radius and a cell). With REGION: the ceiling, a search's slack, the rule's reserve; one: false (true
- * runs the whole World as one group: the tests' reference).
- */
+/** REGION with the radii that go with it, in the scale. Read by no program (see ERA). */
 function regionNumbers(units, P, D) {
   const cell = Math.round(CONFIG.NAV_CELL * D);
   const step = Math.max(...Object.values(units).map((k) => k.step));
@@ -153,7 +90,7 @@ function regionNumbers(units, P, D) {
   };
 }
 
-/** The record setup writes into game/num. */
+/** The record that numbers.json holds, which a World is founded on. */
 export function gameNumbers() {
   const P = INNER, D = SCALE.pos, H = SCALE.hp, hz = CONFIG.TICK_HZ, dt = TICK_DT;
   const cells = Math.ceil(WORLD_SIZE / CONFIG.NAV_CELL - 1e-9);
@@ -265,7 +202,7 @@ export function gameNumbers() {
 }
 
 /**
- * The numbers only the lands of row 9d need (land.era), apart from numbers.json, whose text row 9's recorded digests hold whole.
+ * The numbers only the lands of row 9d need (land.era), apart from numbers.json, whose text recorded heads hold whole.
  * truce: the blocks (one a second) without a turn asked by its participant after which a land is in truce, the game's own two waits
  * one after the other: a silent land goes offline (rules.js AWAY.OFFLINE_S), and offline it enters truce (TRUCE.OFFLINE_S).
  */
@@ -409,10 +346,10 @@ function gameRules() {
   };
 }
 export const GAME_RULES_FILE = path.join(here, 'game-rules.js');
-const rulesText = () => `// Made by numbers.mjs gameRules() from sim/: the game as a page and a player's AI have it (page.js, orders.js, tools.js). A module, so that a browser's worker reads it too.\n${Object.entries(gameRules()).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `export const ${k} = ${plainText(v)};\n`).join('')}`;
+const rulesText = () => `// Made by numbers.mjs gameRules() from rules.js: the game as a page and a player's AI have it (page.js, orders.js, tools.js). A module, so that a browser's worker reads it too.\n${Object.entries(gameRules()).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => `export const ${k} = ${plainText(v)};\n`).join('')}`;
 export const LAND_NUMBERS_FILE = path.join(here, 'lands-numbers.js');
 const plainText = (x) => JSON.stringify(x).replace(/[^ -~]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
-const landText = () => `// Made by numbers.mjs landNumbers() from sim/: the numbers only chain.land needs. A module, so that a browser's worker reads it too.\nexport const LAND_NUMBERS = Object.freeze(${plainText(landNumbers())});\n// The nodes of the wild and of the crater (wildNumbers), of chain.terrain.\nexport const WILD_NUMBERS = Object.freeze(${plainText(wildNumbers())});\n// And what notices.js says (noticeNumbers).\nexport const NOTICES = Object.freeze(${plainText(noticeNumbers())});\n`;
+const landText = () => `// Made by numbers.mjs landNumbers() from rules.js: the numbers only chain.land needs. A module, so that a browser's worker reads it too.\nexport const LAND_NUMBERS = Object.freeze(${plainText(landNumbers())});\n// The nodes of the wild and of the crater (wildNumbers), of chain.terrain.\nexport const WILD_NUMBERS = Object.freeze(${plainText(wildNumbers())});\n// And what notices.js says (noticeNumbers).\nexport const NOTICES = Object.freeze(${plainText(noticeNumbers())});\n`;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const text = JSON.stringify(gameNumbers(), null, 1) + '\n';

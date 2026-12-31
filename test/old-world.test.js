@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import * as identity from '../client/identity.js';
 import { OLD_DATABASES, OLD_FLAGS, SOLO, TOLD, deleteOldWorld, hasOldWorld, hasSoloWorld } from '../client/old-world.js';
 
 const code = (f) => fs.readFileSync(new URL('../client/' + f, import.meta.url), 'utf8');
@@ -31,7 +32,15 @@ test('another tab that holds it open is waited for a moment, and said; an error 
   await assert.rejects(deleteOldWorld({ remove: remover({ 'erafaber-worlds': 'error' }), store: box() }), /no room/);
 });
 
-test('the names are those the old modules use, and the key\'s database is none of them', () => {
-  assert.match(code('world-store.js'), new RegExp(`'${OLD_DATABASES[0]}'`)); assert.match(code('idb-storage.js'), new RegExp(`'${OLD_DATABASES[1]}'`)); const net = code('net.js') + code('old-transport.js') + code('old-page.js'); for (const k of OLD_FLAGS) assert.ok(net.includes(k.slice('erafaber.'.length)), k);
+test('the names are those that a browser of the old World holds, and the key\'s database is none of them', async () => {
+  // such a browser, recorded from the old site itself (it says how)
+  const { databases, localStorage: kept } = JSON.parse(fs.readFileSync(new URL('../scripts/verify/lib/old-world-browser.json', import.meta.url), 'utf8'));
+  assert.deepEqual(Object.keys(databases).sort(), ['erafaber', ...OLD_DATABASES].sort()); for (const [name, { stores }] of Object.entries(databases)) assert.ok(Object.values(stores).some((s) => s.records.length > 0), name + ' holds something');
+  // (the token is a server's, of a land played before the site was one: no browser of the site has it)
+  assert.deepEqual(OLD_FLAGS.filter((k) => !(k in kept)), ['erafaber.token']); assert.equal(await has(Object.keys(databases), kept), true); assert.equal(await has([], kept), true); assert.equal(await hasSoloWorld({ databases: async () => [], store: box(kept) }), true);
+  // deleted from it: all of the old World, and nothing of the key or of what the new page goes on using
+  const asked = [], store = box(kept); assert.equal(await deleteOldWorld({ remove: remover({}, asked), store }), true); assert.deepEqual(asked.sort(), Object.keys(databases).filter((n) => n !== 'erafaber').sort()); assert.deepEqual(store.keys(), Object.keys(kept).filter((k) => !OLD_FLAGS.includes(k)).sort()); assert.equal(await has(['erafaber'], Object.fromEntries(store.keys().map((k) => [k, kept[k]]))), false);
+  // and its key is one that this page reads: the same database, store and record
+  assert.match(databases.erafaber.stores.identity.records.find(([k]) => k === 'pair')[1].pub, /^[0-9a-f]{64}$/); assert.match(code('identity.js'), /'pair'/); assert.equal(typeof identity.storedPublicKey, 'function');
   const key = /indexedDB\.open\(\s*(['"\w.]+)/.exec(code('identity.js'))[1], name = key.startsWith("'") ? key.slice(1, -1) : new RegExp(`${key}\\s*=\\s*'([^']+)'`).exec(code('identity.js'))[1]; assert.equal(name, 'erafaber'); assert.ok(!OLD_DATABASES.includes(name));
 });

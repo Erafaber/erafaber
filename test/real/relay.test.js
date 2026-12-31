@@ -1,35 +1,40 @@
 // REAL relay tests (test/real/: not in `npm test`; `npm run test:real`, CONTRIBUTING.md "Which
-// tests to run"). Run them when you change any of: sim/relay-proto.js, sim/relay-work.js,
-// client/relay-link.js, client/relay-crypto.js, scripts/dev-relay.mjs, cloud/* (this file's bodies
-// also run against the Worker: test/real/cloud-shared.test.js), and before every commit.
+// tests to run"). Run them when you change any of: net/relay-proto.js, net/relay-work.js,
+// client/relay-link.js, client/relay-crypto.js, blockchain/relay/node-relay.mjs, cloud/* (this file's
+// bodies also run against the Worker: test/real/cloud-shared.test.js), and before every commit.
 //
-// The relay link on real relays: scripts/dev-relay.mjs (a ws server running RelayCore) and real
+// The relay link on real relays: the relay in Node (blockchain/relay/node-relay.mjs, through
+// test/real/node-relay.mjs) and real
 // WebSockets: rooms, whom a link listens to, limits, split payloads, several relays, reconnects, the
 // reserve, open rooms under floods from many loopback addresses, the relay's budgets per key, per
-// connection and per source address, the dev relay's command line. Every test here starts a relay,
+// connection and per source address, the relay's command line. Every test here starts a relay,
 // so test/real/cloud-shared.test.js runs each body unchanged against the cloud relay too
 // (ERAFABER_RELAY_TEST=cloud below). The rules these tests share with RelayCore and RelayLink alone
 // (filters, signatures, drops, budgets, reassembly, proof of work) are tested in memory on simulated
 // time in test/relay.test.js (NOTES.md "Tests split: pure and real").
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket as WsClient } from 'ws';
 import { RelayLink, relayProvider, relayStatus, LINK_LIMITS } from '../../client/relay-link.js';
 import { newTransportKey, signEvent, roomFromName, seal, unseal } from '../../client/relay-crypto.js';
-import { RELAY_PROTO, RELAY_LIMITS, eventSerialization, toHex, sha256Hex } from '../../sim/relay-proto.js';
-import { relayMessageBytes } from '../../sim/auth.js';
-import { solveWork, landCommit, workBits, workWindow, stampTag } from '../../sim/relay-work.js';
-import { keySigner } from '../../sim/chain.js';
+import { RELAY_PROTO, RELAY_LIMITS, eventSerialization, toHex, sha256Hex } from '../../net/relay-proto.js';
+import { relayMessageBytes } from '../../net/auth.js';
+import { WORK, solveWork, landCommit, workBits, workWindow, stampTag } from '../../net/relay-work.js';
+import { playersLimits } from '../../blockchain/relay/limits.js';
+import { roomsOf } from '../../blockchain/relay/wire.js';
+import { genesisHash } from '../../blockchain/src/chain.js';
 
-// The relay under test: the dev relay (scripts/dev-relay.mjs), or with ERAFABER_RELAY_TEST=cloud the
-// Worker in local mode through cloud/test/relay-fixture.mjs (the same startDevRelay shape; it needs
+// The relay under test: the relay in Node (test/real/node-relay.mjs), or with ERAFABER_RELAY_TEST=cloud
+// the Worker in local mode through cloud/test/relay-fixture.mjs (the same startTestRelay shape; it needs
 // ERAFABER_CLOUD_URL). Chosen here, explicitly, so a run against the cloud can never fall back to the
-// dev relay unnoticed: relay() below checks which one answered.
-const UNDER_TEST = process.env.ERAFABER_RELAY_TEST === 'cloud' ? 'cloud' : 'dev';
-const { startDevRelay } = UNDER_TEST === 'cloud' ? await import('../../cloud/test/relay-fixture.mjs') : await import('../../scripts/dev-relay.mjs');
+// relay in Node unnoticed: relay() below checks which one answered.
+const UNDER_TEST = process.env.ERAFABER_RELAY_TEST === 'cloud' ? 'cloud' : 'Node';
+const { startTestRelay } = UNDER_TEST === 'cloud' ? await import('../../cloud/test/relay-fixture.mjs') : await import('./node-relay.mjs');
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -38,9 +43,11 @@ const FAST = { backoffMs: 50, maxBackoffMs: 200, spreadMs: 20, reserveAfterMs: 3
 const cleanup = [];
 after(async () => { for (const f of cleanup.reverse()) await f(); });
 
+/** A land: its key, which signs bytes, and its transport key. */
 async function party() {
   const pair = await crypto.subtle.generateKey({ name: 'Ed25519' }, false, ['sign', 'verify']);
-  return { land: await keySigner(pair), transport: await newTransportKey() };
+  const land = { pub: toHex(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))), sign: async (bytes) => toHex(new Uint8Array(await crypto.subtle.sign('Ed25519', pair.privateKey, bytes))) };
+  return { land, transport: await newTransportKey() };
 }
 const entry = (p) => ({ land: p.land.pub, transport: p.transport.pub });
 
@@ -63,15 +70,15 @@ async function until(fn, ms = 5000, what = 'condition') {
 }
 const subscribed = (...links) => until(() => links.every((l) => l.stats().relays.some((r) => r.subscribed)), 5000, 'subscriptions');
 async function relay(opts = {}) {
-  const r = await startDevRelay(opts);
+  const r = await startTestRelay(opts);
   cleanup.push(() => r.close());
-  // the cloud fixture's relays are test relays of the Worker; the dev relay's are its own ws servers
+  // the cloud fixture's relays are test relays of the Worker; those in Node are ws servers of their own
   assert.equal(r.url.includes('/__test/relay/'), UNDER_TEST === 'cloud', `the relay under test is the ${UNDER_TEST} relay (${r.url})`);
   return r;
 }
 
 /**
- * A proof of work (sim/relay-work.js) for `sender` in a room, with hooks to make it wrong: another
+ * A proof of work (net/relay-work.js) for `sender` in a room, with hooks to make it wrong: another
  * room, genesis, land key or transport key, another window. → the stamp {lc, window, nonce, bits}.
  */
 async function stampFor(sender, roomName, { bits = 10, genesis = G, room = null, land = null, tp = null, window = workWindow(Math.floor(Date.now() / 1000)) } = {}) {
@@ -138,7 +145,7 @@ async function lyingRelay() {
 
 // ---------- the protocol ----------
 
-test('dev relay: ephemeral events only, signatures checked, OK for every EVENT, EOSE at once, authors and tag filters, NIP-11', async () => {
+test('relay: ephemeral events only, signatures checked, OK for every EVENT, EOSE at once, authors and tag filters, NIP-11', async () => {
   const r = await relay();
   const ws = new WebSocket(r.url);
   const got = [];
@@ -157,6 +164,7 @@ test('dev relay: ephemeral events only, signatures checked, OK for every EVENT, 
   const old = await signEvent({ created_at: now - 3600, tags: [['x', room]], content: 'e' }, key);
   for (const ev of [ok, stranger, otherRoom, stored, forged, old, ok]) ws.send(JSON.stringify(['EVENT', ev]));
   ws.send('not json');
+  ws.send(new Uint8Array([1, 2, 3]));
   ws.send(JSON.stringify(['REQ', 's2', { kinds: [1], bogus: true }]));
   await until(() => got.filter((m) => m[0] === 'OK').length === 7 && got.some((m) => m[0] === 'CLOSED'), 3000, 'answers');
   const oks = got.filter((m) => m[0] === 'OK');
@@ -170,7 +178,7 @@ test('dev relay: ephemeral events only, signatures checked, OK for every EVENT, 
   assert.match(okOf(old)[0][3], /^invalid: created_at/);
   const events = got.filter((m) => m[0] === 'EVENT');
   assert.deepEqual(events.map((m) => m[2].id), [ok.id], 'only the subscribed author, room and kind, once');
-  assert.ok(got.some((m) => m[0] === 'NOTICE'));
+  assert.deepEqual(got.filter((m) => m[0] === 'NOTICE').map((m) => m[1]), ['invalid: not JSON', 'invalid: binary frames are not supported']);
   assert.match(got.find((m) => m[0] === 'CLOSED')[2], /^unsupported:/);
   ws.close();
   const info = await (await fetch(r.url.replace('ws:', 'http:'), { headers: { accept: 'application/nostr+json' } })).json();
@@ -178,7 +186,7 @@ test('dev relay: ephemeral events only, signatures checked, OK for every EVENT, 
   assert.deepEqual(info.supported_nips, [1, 11]);
 });
 
-test('dev relay: per-author rate limit answers rate-limited with a delay; oversized messages are refused', async () => {
+test('relay: per-author rate limit answers rate-limited with a delay; oversized messages are refused', async () => {
   const r = await relay({ limits: { eventBurst: 3, eventPerSecond: 1 } });
   const ws = new WebSocket(r.url);
   const got = [];
@@ -398,7 +406,7 @@ test('the reserve: used only while no own relay serves, reported, left again whe
   p.close();
 });
 
-test('dev relay: forged events naming another key do not spend its budget; a connection sending junk is limited, then closed', async () => {
+test('relay: forged events naming another key do not spend its budget; a connection sending junk is limited, then closed', async () => {
   const r = await relay({ limits: { eventBurst: 5, eventPerSecond: 0.01, maxBadEvents: 20 } });
   const victim = await newTransportKey();
   const open = async () => {
@@ -539,7 +547,7 @@ test('first contact: an open room hears keys the link does not know, flagged and
   assert.ok(k2.log.msgs.every((m) => m.stranger && (m.land === N.land.pub || m.land === M.land.pub)));
 });
 
-// ---------- proof of work in open rooms (sim/relay-work.js) ----------
+// ---------- proof of work in open rooms (net/relay-work.js) ----------
 
 test('open room: junk from fresh transport keys through an honest relay does not stop a real newcomer\'s claim', async () => {
   // the attack of the review: anonymous sockets send junk with the room tag and fresh, correctly
@@ -589,20 +597,9 @@ test('open room: junk from fresh transport keys through an honest relay does not
   assert.ok(socks.some((s) => s.oks.some((m) => /^rate-limited: too many open-room events from this address/.test(m[3]))));
 });
 
-test('dev relay: the World-wide ceiling on new keys in open rooms holds whatever the number of addresses (command-line flags); it needs the work checked', async () => {
-  // scripts/dev-relay.mjs as the project's relay would run: the World's genesis and work, and the ceiling
-  const child = spawn(process.execPath, [path.join(ROOT, 'scripts/dev-relay.mjs'), '--port', '0', '--genesis', G, '--work-bits', '8', '--world-new-keys', '4,0.01'], { stdio: ['ignore', 'pipe', 'pipe'] });
-  cleanup.push(() => child.kill());
-  const { url, line } = await new Promise((res, rej) => {
-    let out = '';
-    child.stdout.on('data', (d) => { out += d; const m = /listening on (ws:\/\/[^/\s]+)\//.exec(out); if (m) res({ url: m[1], line: out }); });
-    child.once('exit', (code) => rej(new Error(`dev-relay exited ${code}`)));
-  });
-  assert.match(line, /World-wide ceiling: worldNewKeys 4 burst, 0\.01\/s/);
-  // without --genesis the relay does not check work, a new key would cost nothing: refused
-  const noWork = spawnSync(process.execPath, [path.join(ROOT, 'scripts/dev-relay.mjs'), '--port', '0', '--world-new-keys', '4,0.01'], { encoding: 'utf8', timeout: 10000 });
-  assert.equal(noWork.status, 2);
-  assert.match(noWork.stderr, /--world-new-keys needs --genesis/);
+test('relay: the World-wide ceiling on new keys in open rooms holds whatever the number of addresses; it needs the work checked, and a World\'s relay has both without being asked (command line)', async () => {
+  // the ceiling lowered, and the work, so that a test can reach it
+  const { url } = await relay({ limits: { work: { genesis: G, bits: 8 }, worldNewKeys: { burst: 4, perSecond: 0.01 } } });
   const room = (await roomFromName('hello')).id;
   const now = Math.floor(Date.now() / 1000);
   const answer = async (ws, ev) => {
@@ -610,7 +607,8 @@ test('dev relay: the World-wide ceiling on new keys in open rooms holds whatever
     await until(() => ws.oks.some((m) => m[1] === ev.id), 3000, 'an answer');
     return ws.oks.find((m) => m[1] === ev.id);
   };
-  const stamped = async (P, content) => signEvent({ created_at: now, tags: [['x', room], stampTag(await stampFor(P, 'hello', { bits: 8 }))], content }, P.transport);
+  const window = workWindow(now);   // (every event here is of that moment, whenever it is made)
+  const stamped = async (P, content) => signEvent({ created_at: now, tags: [['x', room], stampTag(await stampFor(P, 'hello', { bits: 8, window }))], content }, P.transport);
   // junk spends no ceiling: a valid stamp on an event whose signature fails, and an event without work
   const J = await party();
   const j = await anonSocket(url, '127.0.0.20');
@@ -636,10 +634,10 @@ test('dev relay: the World-wide ceiling on new keys in open rooms holds whatever
   // closed-room traffic is not open-room traffic: no ceiling
   const c = await anonSocket(url, '127.0.0.40');
   assert.equal((await answer(c, await signEvent({ created_at: now, tags: [['x', 'f0'.repeat(32)]], content: 'a block' }, (await party()).transport)))[2], true);
-  // the same in-process, with the counts: a RelayCore option, off by default, refused without work
+  // the same with the counts: a RelayCore option, off by default, refused without work
   assert.equal(RELAY_LIMITS.worldNewKeys, null);
   assert.ok(!Object.keys(RELAY_LIMITS).some((k) => /^world/.test(k) && k !== 'worldNewKeys'), 'no other World-wide ceiling');
-  await assert.rejects(startDevRelay({ port: 0, limits: { worldNewKeys: { burst: 2, perSecond: 0.01 } } }), /worldNewKeys needs limits\.work/);
+  await assert.rejects(startTestRelay({ port: 0, limits: { worldNewKeys: { burst: 2, perSecond: 0.01 } } }), /worldNewKeys needs limits\.work/);
   const r = await relay({ limits: { work: { genesis: G, bits: 8 }, worldNewKeys: { burst: 2, perSecond: 0.01 } } });
   const ws = await Promise.all([0, 1, 2].map((i) => anonSocket(r.url, `127.0.0.${50 + i}`)));
   const oks = [];
@@ -649,10 +647,30 @@ test('dev relay: the World-wide ceiling on new keys in open rooms holds whatever
   assert.deepEqual(oks, [true, true, false, true, true]);
   assert.equal(r.core.counts.newKeysLimited, 1);
   assert.equal(r.core.counts.openLimited, 0, 'no address went over its own budget');
+  // a World's relay: its limits have the ceiling and the full work, and the one that the command starts takes no work below it
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-relay-')), genesis = { name: 'a World for the command', programs: {} }, chain = genesisHash(genesis), file = path.join(dir, 'genesis.json');
+  cleanup.push(() => fs.rmSync(dir, { force: true, recursive: true }));
+  const L = await playersLimits(chain);
+  assert.deepEqual([L.work, L.worldNewKeys], [{ genesis: chain, bits: WORK.BITS }, { burst: 20, perSecond: 2 }]);
+  fs.writeFileSync(file, JSON.stringify(genesis));
+  const child = spawn(process.execPath, [path.join(ROOT, 'blockchain/relay/node-relay.mjs'), '--genesis', file, '--dir', path.join(dir, 'shelf'), '--port', '0'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  cleanup.push(() => new Promise((done) => { if (child.exitCode !== null) done(); else { child.once('exit', done); child.kill(); } }));
+  const its = await new Promise((res, rej) => {
+    let out = '';
+    for (const from of [child.stdout, child.stderr]) from.on('data', (d) => { out += d; const m = / at (ws:\/\/[^\s]+): /.exec(out); if (m) res(m[1]); });
+    child.once('exit', (code) => rej(new Error(`node-relay exited ${code}: ${out}`)));
+  });
+  const open = roomsOf(chain).open, there = await anonSocket(its, '127.0.0.60'), of = { id: (await roomFromName(open)).id };
+  const said = async (tags) => (await answer(there, await signEvent({ created_at: now, tags: [['x', of.id], ...tags], content: 'hello' }, J.transport)))[3];
+  assert.match(await said([]), /^pow: no stamp/);
+  let little;
+  do little = await stampFor(J, open, { bits: 8, genesis: chain, window }); while (little.bits >= WORK.BITS);
+  assert.match(await said([stampTag(little)]), new RegExp(`^pow: \\d+ bits of work, ${WORK.BITS} needed`));
+  assert.equal(await said([stampTag(await stampFor(J, open, { bits: WORK.BITS, genesis: chain, window }))]), '');
 });
 
-test('dev relay: one transport key with one stamp, flooding an open room from many addresses as fast as its buckets allow, does not lock a newcomer out', async () => {
-  // the project's relay as cloud-relay would configure it: the work checked, the new-key ceiling on
+test('relay: one transport key with one stamp, flooding an open room from many addresses as fast as its buckets allow, does not lock a newcomer out', async () => {
+  // as a World's relay is configured: the work checked, the new-key ceiling on
   const r = await relay({ limits: { work: { genesis: G, bits: 8 }, worldNewKeys: { burst: 4, perSecond: 0.01 } } });
   const room = (await roomFromName('hello')).id;
   const now = Math.floor(Date.now() / 1000);
@@ -661,13 +679,14 @@ test('dev relay: one transport key with one stamp, flooding an open room from ma
     await until(() => ws.oks.some((m) => m[1] === ev.id), 5000, 'an answer');
     return ws.oks.find((m) => m[1] === ev.id);
   };
+  const window = workWindow(now);   // (every event here is of that moment, whenever it is made)
   // a keeper already in the room before the flood
   const K = await party();
   const kws = await anonSocket(r.url, '127.0.1.1');
-  assert.equal((await answer(kws, await signEvent({ created_at: now, tags: [['x', room], stampTag(await stampFor(K, 'hello', { bits: 8 }))], content: 'keeper' }, K.transport)))[2], true);
+  assert.equal((await answer(kws, await signEvent({ created_at: now, tags: [['x', room], stampTag(await stampFor(K, 'hello', { bits: 8, window }))], content: 'keeper' }, K.transport)))[2], true);
   // the attacker: ONE key, ONE stamp (one search), 20 addresses, each address's whole open-room budget
   const A = await party();
-  const st = stampTag(await stampFor(A, 'hello', { bits: 8 }));
+  const st = stampTag(await stampFor(A, 'hello', { bits: 8, window }));
   const addrs = 20;
   const per = RELAY_LIMITS.openBurst;
   const socks = [];
@@ -684,20 +703,20 @@ test('dev relay: one transport key with one stamp, flooding an open room from ma
   // the newcomer: a new key with its own stamp, from an address of its own: its claim is accepted
   const N = await party();
   const nws = await anonSocket(r.url, '127.0.3.1');
-  const claim = await answer(nws, await signEvent({ created_at: now, tags: [['x', room], stampTag(await stampFor(N, 'hello', { bits: 8 }))], content: 'claim' }, N.transport));
+  const claim = await answer(nws, await signEvent({ created_at: now, tags: [['x', room], stampTag(await stampFor(N, 'hello', { bits: 8, window }))], content: 'claim' }, N.transport));
   assert.equal(claim[2], true, `the newcomer's claim is accepted (${claim[3]})`);
   // and the keeper's answer in the open room too
-  const ans = await answer(kws, await signEvent({ created_at: now, tags: [['x', room], stampTag(await stampFor(K, 'hello', { bits: 8 }))], content: 'answer' }, K.transport));
+  const ans = await answer(kws, await signEvent({ created_at: now, tags: [['x', room], stampTag(await stampFor(K, 'hello', { bits: 8, window }))], content: 'answer' }, K.transport));
   assert.equal(ans[2], true, `the keeper's answer is accepted (${ans[3]})`);
   assert.equal(r.core.counts.newKeysLimited, 0, 'three new keys, under the ceiling: the flood spent one unit of it');
 });
 
-test('dev relay: open-room events are charged per source address (its connections share it); with a genesis the relay checks the work itself', async () => {
+test('relay: open-room events are charged per source address (its connections share it); with a genesis the relay checks the work itself', async () => {
   const r = await relay({ limits: { openBurst: 3, openPerSecond: 0.01 } });
   const room = (await roomFromName('hello')).id;
   const now = Math.floor(Date.now() / 1000);
   const N = await party();
-  const st = await stampFor(N, 'hello', { bits: 12 });
+  const st = await stampFor(N, 'hello', { bits: 12, window: workWindow(now) });
   const stamped = async () => signEvent({ created_at: now, tags: [['x', room], stampTag({ ...st })], content: String(Math.random()) }, await newTransportKey());
   const a1 = await anonSocket(r.url, '127.0.0.1');
   const a2 = await anonSocket(r.url, '127.0.0.1');
@@ -710,7 +729,9 @@ test('dev relay: open-room events are charged per source address (its connection
   assert.equal(a.filter((m) => m[2] === true).length, 4, 'three open-room events from 127.0.0.1 (two connections together), and the unstamped one');
   assert.equal(a.filter((m) => /^rate-limited: too many open-room events from this address/.test(m[3])).length, 1);
   assert.deepEqual(b.oks.map((m) => m[2]), [true, true], 'another address has its own budget');
-  assert.deepEqual([...r.core.sources.keys()].sort(), ['127.0.0.1', '127.0.0.3']);
+  // (the relay in Node keeps no address: a hash of each, salted anew at every start)
+  const known = [...r.core.sources.keys()].sort();
+  if (UNDER_TEST === 'cloud') assert.deepEqual(known, ['127.0.0.1', '127.0.0.3']); else assert.ok(known.length === 2 && known.every((x) => /^[0-9a-f]{64}$/.test(x)), String(known));
   // the work checked by the relay (the project's relay knows the World's genesis and its open room)
   const r2 = await relay({ limits: { work: { genesis: G, bits: 12 }, openRooms: [room] } });
   const c = await anonSocket(r2.url, '127.0.0.4');
@@ -731,6 +752,3 @@ test('dev relay: open-room events are charged per source address (its connection
   assert.equal(res.closed[2], true, 'a closed room needs no work');
   assert.equal(r2.core.counts.noWork, 2);
 });
-
-// ---------- no WebRTC ----------
-

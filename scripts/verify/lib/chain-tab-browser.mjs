@@ -22,10 +22,10 @@ export function chromiumPath() {
   return found;
 }
 
-/** Serves a built site: {child, base}. (That of scenarios/site.mjs, which starts the old game's server with it.) */
-export function serveSite(dir, port = 0, args = []) {
+/** Serves a built site: {child, base}. */
+export function serveSite(dir, port = 0) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [path.join(ROOT, 'scripts/serve-site.mjs'), '--port', String(port), '--dir', dir, ...args], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [path.join(ROOT, 'scripts/serve-site.mjs'), '--port', String(port), '--dir', dir], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     const t = setTimeout(() => { child.kill(); reject(new Error(`serve-site did not start: ${out}`)); }, 10000);
     const on = (d) => {

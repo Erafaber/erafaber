@@ -1,15 +1,14 @@
 // The relay link's rules in memory (client/relay-link.js, delivery relay-link): what a link drops and
 // counts (forged land signatures, replays, other rooms and worlds, unknown keys, bad transport
 // signatures, oversized, stale, too fast, out of order), the proof of work of open rooms
-// (sim/relay-work.js), the broadcast provider, transport keys; the protocol module
-// (sim/relay-proto.js: NIP-01 ids and signatures, filters); domain separation of the land signature
-// (sim/auth.js); the no-WebRTC rule (client/no-webrtc.js, scripts/build-site.mjs).
+// (net/relay-work.js), the broadcast provider, transport keys; the protocol module
+// (net/relay-proto.js: NIP-01 ids and signatures, filters); domain separation of the land signature
+// (net/auth.js); the no-WebRTC rule (client/no-webrtc.js, scripts/build-site.mjs).
 //
-// What needs real relays and real WebSockets (scripts/dev-relay.mjs, the cloud Worker, floods from
+// What needs real relays and real WebSockets (blockchain/relay/node-relay.mjs, the cloud Worker, floods from
 // many loopback addresses, reconnects, the reserve) is in test/real/relay.test.js, run by
-// `npm run test:real` (NOTES.md "Tests split: pure and real"). The tests here that once used a lying
-// relay over a real WebSocket server use SimLiar (test/lib/sim-liar.js) on a virtual clock
-// (test/lib/sim-clock.js): the same link, the same events, the same assertions; bounds are virtual
+// `npm run test:real` (NOTES.md "Tests split: pure and real"). The lying relay
+// here is SimLiar (test/lib/sim-liar.js) on a virtual clock (test/lib/sim-clock.js): bounds are virtual
 // milliseconds.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,14 +16,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { RelayLink, broadcastProvider, siteWork, LINK_LIMITS } from '../client/relay-link.js';
-import { DEFAULT_RELAYS, siteRelays } from '../client/old-relays.js';
 import { newTransportKey, transportKeyFrom, signEvent, roomFromName, seal, unseal, schnorrVerify, verifyEventSig } from '../client/relay-crypto.js';
-import { RELAY_PROTO, eventSerialization, eventIdBytes, verifyEvent, matchFilter, filterProblem, fromHex, toHex, sha256Hex } from '../sim/relay-proto.js';
-import { relayMessageBytes, verifyRelayMessage, createAuth, joinMessage, RELAY_MSG_PREFIX, verifyEd25519 } from '../sim/auth.js';
-import { WORK, sha256Sync, solveWork, landCommit, workBits, workBytes, workWindow, checkStamp, stampTag } from '../sim/relay-work.js';
-import { keySigner, commandText, signCommand, verifyCommand } from '../sim/chain.js';
+import { RELAY_PROTO, eventSerialization, eventIdBytes, verifyEvent, matchFilter, filterProblem, fromHex, toHex, sha256Hex } from '../net/relay-proto.js';
+import { relayMessageBytes, verifyRelayMessage, createAuth, joinMessage, RELAY_MSG_PREFIX, verifyEd25519 } from '../net/auth.js';
+import { WORK, sha256Sync, solveWork, landCommit, workBits, workBytes, workWindow, checkStamp, stampTag } from '../net/relay-work.js';
+import { blockSigText, consentText, drawText, orderSigText } from '../blockchain/src/chain.js';
+import { markText } from '../blockchain/src/keepers.js';
+import { worldIn } from '../scripts/dev-host.mjs';
 import { SimClock, rng } from './lib/sim-clock.js';
 import { SimLiar } from './lib/sim-liar.js';
 import { SimNet } from './lib/sim-net.js';
@@ -68,7 +68,8 @@ function simTest(name, fn) {
 
 async function party() {
   const pair = await crypto.subtle.generateKey({ name: 'Ed25519' }, false, ['sign', 'verify']);
-  return { land: await keySigner(pair), transport: await newTransportKey() };
+  const land = { pub: toHex(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey))), sign: async (bytes) => toHex(new Uint8Array(await crypto.subtle.sign('Ed25519', pair.privateKey, bytes))) };
+  return { land, transport: await newTransportKey() };
 }
 const entry = (p) => ({ land: p.land.pub, transport: p.transport.pub });
 
@@ -87,7 +88,7 @@ function link(me, accept, { provider, limits = {}, genesis = G, Link = RelayLink
 const subscribed = (S, ...links) => S.until(() => links.every((l) => l.stats().relays.some((r) => r.subscribed)), 5000, 'subscriptions');
 
 /**
- * A proof of work (sim/relay-work.js) for `sender` in a room, with hooks to make it wrong: another
+ * A proof of work (net/relay-work.js) for `sender` in a room, with hooks to make it wrong: another
  * room, genesis, land key or transport key, another window. → the stamp {lc, window, nonce, bits}.
  */
 async function stampFor(sender, roomName, { bits = 10, genesis = G, room = null, land = null, tp = null, window = workWindow(Math.floor(now() / 1000)) } = {}) {
@@ -183,7 +184,7 @@ test('filters: lists are ORs, fields ANDs, an empty list matches nothing; unknow
   assert.equal(filterProblem({ '#x': ['anything'], limit: 0 }), null);
 });
 
-test('land signature: domain separation from joins and chain commands, bound to genesis, room, transport key, sequence', async () => {
+test('land signature: domain separation from joins and all that a key signs in the chain, bound to genesis, room, transport key, sequence', async () => {
   const p = await party();
   const piece = new TextEncoder().encode('{"t":"cmd"}');
   const head = { v: 1, g: G, room: 'b2'.repeat(32), tp: p.transport.pub, land: p.land.pub, seq: 7, t: 1000, m: 7, i: 0, n: 1, len: piece.length, h: await sha256Hex(piece) };
@@ -203,12 +204,18 @@ test('land signature: domain separation from joins and chain commands, bound to 
   const joinSig = await p.land.sign(joinMessage('local:x', nonce));
   assert.equal(await auth.verifyJoin({ pub: p.land.pub, sig: joinSig, nonce, hostId: 'local:x' }), true);
   assert.equal(await verifyRelayMessage(head, piece, joinSig), false);
-  // nor a chain command, either way
-  const c = { v: 1, g: G, land: p.land.pub, seq: 1, tk: 0, k: 'cmd', a: { t: 'order' } };
-  const { s } = await signCommand(c, p.land.sign);
-  assert.equal(await verifyCommand(c, s, G), true);
-  assert.equal(await verifyRelayMessage(head, piece, s), false);
-  assert.equal(await verifyEd25519(p.land.pub, sig, new TextEncoder().encode(commandText(c))), false);
+  // nor what the same key signs in the chain, either way: an order, a consent, a block, its draw, the mark of a keeper
+  const order = { by: p.land.pub, entry: 'order', input: '{}', kind: 'call', program: 'erafaber.lands', seq: 1 };
+  const texts = [orderSigText(order, G), consentText(G, p.land.pub, 1), blockSigText(G), drawText(G, 1), markText(G, 1, G)];
+  assert.equal(new Set(texts.map((x) => x.slice(0, x.indexOf('\n')))).size, texts.length, 'each has a first line of its own');
+  for (const text of texts) {
+    const as = new TextEncoder().encode(text), s = await p.land.sign(as);
+    assert.equal(await verifyEd25519(p.land.pub, s, as), true);
+    assert.equal(await verifyRelayMessage(head, piece, s), false, text.slice(0, 30));
+    assert.equal(await auth.verifyJoin({ pub: p.land.pub, sig: s, nonce, hostId: 'local:x' }), false, text.slice(0, 30));
+    assert.equal(await verifyEd25519(p.land.pub, sig, as), false, text.slice(0, 30));
+    assert.equal(await verifyEd25519(p.land.pub, joinSig, as), false, text.slice(0, 30));
+  }
   // the same bytes under the relay prefix are the only thing that verifies
   assert.equal(await verifyEd25519(p.land.pub, sig, bytes), true);
 });
@@ -316,7 +323,7 @@ simTest('broadcast provider (BroadcastChannel shim): tabs of one browser, no rel
   assert.equal(b.stats().usingReserve, false);
 });
 
-test('transport keys: fresh per call, restored from the stored secret, events verify; siteRelays falls back to the defaults', async () => {
+test('transport keys: fresh per call, restored from the stored secret, events verify', async () => {
   const k1 = await newTransportKey();
   const k2 = await newTransportKey();
   assert.notEqual(k1.pub, k2.pub);
@@ -325,9 +332,6 @@ test('transport keys: fresh per call, restored from the stored secret, events ve
   assert.equal(ev.kind, RELAY_PROTO.KIND);
   assert.equal(await verifyEventSig(ev), true);
   assert.equal(await verifyEventSig({ ...ev, pubkey: k2.pub }), false);
-  assert.deepEqual(siteRelays({ mode: 'static' }), { own: [...DEFAULT_RELAYS.own], reserve: [...DEFAULT_RELAYS.reserve] });
-  assert.deepEqual(siteRelays({ relays: { own: ['wss://own.example'], reserve: [] } }), { own: ['wss://own.example'], reserve: [] });
-  for (const u of DEFAULT_RELAYS.reserve) assert.match(u, /^wss:\/\//);
 });
 
 test('proof of work: SHA-256 as WebCrypto; a stamp is bound to world, room, transport key, land key and a recent window; the default in Node', async () => {
@@ -480,7 +484,7 @@ simTest('open room: a newcomer that joins AFTER a burst of valid stamps gets its
   await S.run(n.send('hello', '{"t":"claim","real":0}'));
   await S.until(() => k.log.msgs.some((m) => m.land === N.land.pub), 5000, 'the late newcomer\'s claim');
   const tookMs = S.now() - t1;
-  // its retries (one-world resends an unanswered claim, seconds apart) reuse the same stamp while its
+  // its retries (a page sends an unanswered claim again, seconds apart) reuse the same stamp while its
   // window is valid
   for (let i = 1; i <= 3; i++) { await S.sleep(1000); await S.run(n.send('hello', `{"t":"claim","real":${i}}`)); }
   await S.until(() => k.log.msgs.filter((m) => m.land === N.land.pub).length === 4, 3000, 'the retries');
@@ -537,6 +541,15 @@ test('open room: the pre-check of a junk event costs one hash, however much vali
   }
 });
 
+test('what a player reads before joining the World that everybody shares: plain words, and who sees the network address of a page on the relay', () => {
+  const list = /const SHARED_FACTS = \[\n([\s\S]*?)\n\];/.exec(fs.readFileSync(path.join(ROOT, 'client/main.js'), 'utf8'))[1];
+  const facts = [...list.matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((m) => m[1].replace(/\\'/g, '\''));
+  assert.ok(facts.length >= 4, String(facts.length));
+  for (const w of [/\brelays?\b/i, /\bkeepers?\b/i, /\bblocks?\b/i, /\bbranch(es)?\b/i, /\bchain\b/i, /\bnodes?\b/i, /\bvalidators?\b/i, /\boperators?\b/i]) assert.doesNotMatch(facts.join(' '), w, `no "${w.source}" in the join screen's facts`);
+  assert.ok(facts.some((f) => /Whoever runs this site also sees your network address/.test(f)), 'the relay\'s side sees the address');
+  assert.ok(facts.some((f) => /may be lost/.test(f)), 'what may be lost is said');
+});
+
 test('no-webrtc: the guard removes the peer connection, its aliases and the rest of the RTC family', async () => {
   const name = ['RTC', 'Peer', 'Connection'].join('');
   globalThis[name] = class {};
@@ -552,44 +565,33 @@ test('no-webrtc: the guard removes the peer connection, its aliases and the rest
   delete globalThis.RTCnotAnInterface;
 });
 
-test('build-site: no WebRTC name anywhere in dist/, connect-src lists exactly the relays, relays in site-config.js', () => {
+test('build-site: no WebRTC name anywhere in the site, connect-src names no relay but the site itself, the work of open rooms in site-config.js', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'erafaber-relay-build-'));
   cleanup.push(() => fs.rmSync(tmp, { recursive: true, force: true }));
-  const build = (out, extra = [], cwdRoot = ROOT) => spawnSync(process.execPath, [path.join(cwdRoot, 'scripts/build-site.mjs'), '--old', '--out', out, ...extra], { encoding: 'utf8', env: { ...process.env, ERAFABER_OWN_RELAYS: '', ERAFABER_RESERVE_RELAYS: '', ERAFABER_WORK_BITS: '' } });
-  const out = path.join(tmp, 'dist');
-  const res = build(out, ['--own-relay', 'wss://relay.erafaber.example', '--own-relay', 'ws://127.0.0.1:7777']);
+  const { pin } = await worldIn(path.join(tmp, 'world'), 'test');
+  const build = (out, extra = []) => spawnSync(process.execPath, [path.join(ROOT, 'scripts/build-site.mjs'), '--world', path.join(tmp, 'world/world.json'), '--test', '--out', out, ...extra], { encoding: 'utf8' });
+  const config = async (dir) => (await import(pathToFileURL(path.join(dir, 'site-config.js')))).SITE;
+  const out = path.join(tmp, 'site');
+  const res = build(out);
   assert.equal(res.status, 0, res.stderr);
   const csp = /Content-Security-Policy: (.*)/.exec(fs.readFileSync(path.join(out, '_headers'), 'utf8'))[1].split('; ');
-  const connect = csp.find((d) => d.startsWith('connect-src ')).split(' ').slice(1);
-  const origins = DEFAULT_RELAYS.reserve.map((u) => new URL(u).origin.replace('https:', 'wss:'));
-  assert.deepEqual(connect, ["'self'", 'wss://relay.erafaber.example', 'ws://127.0.0.1:7777', ...DEFAULT_RELAYS.reserve, 'ws://127.0.0.1:*', 'ws://localhost:*']);
-  assert.ok(!connect.includes('wss:'), 'no blanket wss:');
-  assert.ok(origins.length > 0);
-  const cfg = fs.readFileSync(path.join(out, 'site-config.js'), 'utf8');
-  assert.match(cfg, /relays: \{"own":\["wss:\/\/relay\.erafaber\.example","ws:\/\/127\.0\.0\.1:7777"\],"reserve":\[/);
-  // the proof of work of open rooms: the fixed difficulty, by default and overridden, read by the page with siteWork
-  assert.ok(cfg.includes(`relayWork: ${JSON.stringify({ bits: WORK.BITS })}`), cfg);
-  const out2 = path.join(tmp, 'dist-work');
+  // the relay is on the site's own origin; beside it only the AI's helper on this computer: no blanket wss:, no other host
+  assert.equal(csp.find((d) => d.startsWith('connect-src ')), "connect-src 'self' ws://127.0.0.1:* ws://localhost:*");
+  const site = await config(out);
+  assert.deepEqual(site.relays, { own: ['/relay'], reserve: [] });
+  assert.equal(site.world.shared.genesis, pin.genesis);
+  // the proof of work of open rooms: the fixed difficulty, by default and for a test, read by the page with siteWork
+  assert.deepEqual(site.relayWork, { bits: WORK.BITS });
+  assert.deepEqual(siteWork(site), { workBits: WORK.BITS });
+  const out2 = path.join(tmp, 'site-work');
   assert.equal(build(out2, ['--work-bits', '18']).status, 0);
-  assert.ok(fs.readFileSync(path.join(out2, 'site-config.js'), 'utf8').includes('relayWork: {"bits":18}'));
-  assert.deepEqual(siteWork({ relayWork: { bits: 18 } }), { workBits: 18 });
-  assert.deepEqual(siteWork({ mode: 'static' }), {}, 'none given: the link defaults (WORK.BITS)');
-  assert.notEqual(build(path.join(tmp, 'dist-bad'), ['--work-bits', 'lots']).status, 0);
-  assert.ok(fs.existsSync(path.join(out, 'work-worker.js')), 'the proof-of-work worker is in dist/');
+  assert.deepEqual(siteWork(await config(out2)), { workBits: 18 });
+  assert.deepEqual(siteWork({ mode: 'chain' }), {}, 'none given: the link defaults (WORK.BITS)');
+  assert.notEqual(build(path.join(tmp, 'site-bad'), ['--work-bits', 'lots']).status, 0);
+  assert.ok(fs.existsSync(path.join(out, 'work-worker.js')), 'the proof-of-work worker is in the site');
   assert.ok(fs.existsSync(path.join(out, 'vendor/noble-secp256k1/index.js')), 'the secp256k1 library is vendored');
+  // (that a build with the name in one file fails: test/site-world.test.js)
   const re = new RegExp(['RTC', 'Peer', 'Connection'].join(''), 'i');
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
   for (const f of walk(out)) assert.ok(!re.test(fs.readFileSync(f, 'latin1')), `${f} names WebRTC`);
-  // a plain ws:// relay that is not loopback is refused
-  const bad = build(path.join(tmp, 'bad'), ['--own-relay', 'ws://relay.example']);
-  assert.equal(bad.status, 1);
-  assert.match(bad.stderr, /wss:\/\/ only/);
-  // a copy of the sources with the name planted in one client file: the build fails
-  const copy = path.join(tmp, 'src');
-  for (const d of ['client', 'net', 'sim', 'scripts']) fs.cpSync(path.join(ROOT, d), path.join(copy, d), { recursive: true });
-  fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(copy, 'node_modules'), 'dir');
-  fs.appendFileSync(path.join(copy, 'client/util.js'), `\n// new ${['RTC', 'Peer', 'Connection'].join('')}()\n`);
-  const planted = build(path.join(tmp, 'planted'), [], copy);
-  assert.equal(planted.status, 1);
-  assert.match(planted.stderr, /util\.js names WebRTC/);
 });

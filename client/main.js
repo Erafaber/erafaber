@@ -12,7 +12,7 @@ import { Net, storage } from './net.js';
 import { LocalTransport, TabHost } from './transport.js';
 import { oldWorldNotice } from './old-world.js';
 import * as identity from './identity.js';
-import { chromiumOnComputer, detectMode, keepsWorld, keptName, SHARED } from './site.js';
+import { chromiumOnComputer, keepsWorld, keptName, NAMES_WORLD, SHARED } from './site.js';
 import { SITE } from './site-config.js';
 import { AiLink, savedPort, loopbackPermission } from './ai-link.js';
 import { Account } from './account.js';
@@ -20,8 +20,8 @@ import { buildStation } from './models.js';
 import { GEO, GAME_NAME, setWorldGeometry, setRules, rules, plotOrigin, yawFromRot, bagTotal, bagHas,
   itemName, nodeName, stationName, unitKindName, stateLabel, esc, bagPlain } from './util.js';
 
-// a World this browser keeps alone and already plays (mode 'chain'): its worker opens it while this page still builds its scene
-const keeps = SITE?.mode === 'chain' && chromiumOnComputer() && await identity.storedPublicKey().then(keepsWorld).catch(() => false);
+// a World this browser already plays: its worker opens it while this page still builds its scene
+const keeps = NAMES_WORLD && chromiumOnComputer() && await identity.storedPublicKey().then(keepsWorld).catch(() => false);
 if (keeps && !storage.name) storage.name = await identity.storedPublicKey().then(keptName).catch(() => '');
 const early = keeps && storage.name ? new TabHost() : null;
 if (early) {
@@ -29,11 +29,8 @@ if (early) {
   await early.up;   // a browser starts a worker only while the page is free, and building the scene keeps it busy
 }
 
-// 'chain': the page of the World. Its site is built for it (scripts/build-site.mjs): with the one World that several people share (SITE.world.shared), or, to try, one that this browser keeps alone. The World runs in a worker of this
-// tab (client/tab-host.js): the player joins it, watches for the seconds in which his land is drawn, and plays.
-// 'server', 'static': the old game's page. What only it does is in a module of its own, which is fetched here and nowhere else. (The name is no text in the import(): the site's build follows those, and does not hold that module.)
-const MODE = await detectMode(), OLD_PAGE = './old-page.js';
-const old = MODE === 'chain' ? null : await (await import(OLD_PAGE)).openOldPage(MODE);
+// The page of the World. Its site is built for it (scripts/build-site.mjs): with the one World that several people share (SITE.world.shared), or, to try, one that this browser keeps alone. The World runs in a worker of this
+// tab (client/tab-host.js): the player joins it, watches for the seconds in which his land is drawn, and plays. A site that names no World says so and offers no way in.
 
 const w3d = new World3D(document.getElementById('game'));
 const lands = new LandLayer(w3d.scene);
@@ -98,22 +95,20 @@ hud.setupChat((text) => net.sendChat(text));
 
 function send(obj) {
   if (watching) { hud.toast('You watch the World: you have no land yet.', 'warn'); return; }
-  if (!net.send(obj)) hud.toast(old ? old.notSent : 'Not connected to the World right now.', 'err');
+  if (!net.send(obj)) hud.toast('Not connected to the World right now.', 'err');
 }
 
 // ---------- network ----------
-const ALONE = MODE === 'chain';
-const TOGETHER = ALONE && SHARED !== null;   // the same page on the one World that several people share, over /relay on this origin
-let back = ALONE;   // this World gave its land before this page opened
-let local = null;   // the host of the World in this tab: its TabHost (the old game's: client/old-page.js)
+const TOGETHER = SHARED !== null;   // the same page on the one World that several people share, over /relay on this origin
+let back = true;    // this World gave its land before this page opened
+let local = null;   // the host of the World in this tab: its TabHost
 let watching = false;          // connected as a watcher of the World (no land)
-let want = 'none';             // the connection the old World's state asks for: 'none' | 'watch' | 'player'
 let aiLink = null;             // the link to the player's AI through the stdio helper
 
-const makeTransport = () => (old ? old.transport() : new LocalTransport(local));
+const makeTransport = () => new LocalTransport(local);
 
 let noted = '';
-/** Starts the World this browser keeps alone (once), and joins it when it is open. */
+/** Starts the World in this tab (once), and joins it when it is open. */
 function startTab() {
   if (local) return;
   local = early ?? new TabHost();
@@ -150,15 +145,12 @@ function together(s) {
 window.addEventListener('pageshow', (e) => { if (e.persisted && local) location.reload(); });
 
 // ---------- how far the World has run (read only) ----------
-const chain = { height: null, hash: null, genesis: null, alarms: 0, lastAlarm: null, discarded: [] };
+const chain = { height: null, hash: null, genesis: null };
 function onChain(msg) {
   if (Number.isInteger(msg.height)) { chain.height = msg.height; hud.setChain(msg.height); }
   if (typeof msg.hash === 'string') chain.hash = msg.hash;
   if (typeof msg.genesis === 'string') chain.genesis = msg.genesis;
-  old?.onChain(msg);
 }
-old?.bind({ hud, chain, get net() { return net; }, get account() { return account; }, get aiLink() { return aiLink; }, get joined() { return joined; }, get watching() { return watching; },
-  get want() { return want; }, set want(v) { want = v; }, get local() { return local; }, set local(v) { local = v; } });
 
 const net = new Net({
   welcome(msg) {
@@ -182,19 +174,19 @@ const net = new Net({
     if (!joined) {
       joined = true;
       hud.hideLogin({ watching });
-      old?.entered();
       w3d.zoom = w3d.zoomTarget = watching ? 70 : 32;
       if (watching) w3d.lookAt(96, 96, true);
     }
-    old?.welcomed();
-    if (ALONE) { if (watching) back = false; hud.tabWatching(watching, local.info?.shared?.land); if (local.info?.shared) together(local.info.shared); }
+    if (watching) back = false;
+    hud.tabWatching(watching, local.info?.shared?.land);
+    if (local.info?.shared) together(local.info.shared);
     if (watching) return;
     if (!homed) {
       homed = true;
       hud.helpOnce();   // a spectator who now plays its land: "How to play" (it was not shown while watching)
       w3d.zoom = w3d.zoomTarget = 32;
       if (back) hud.toast(TOGETHER ? 'Welcome back to your land!' : 'Welcome back! Your World goes on from where it stood.');
-      else hud.toast(old?.greeting ?? 'Welcome! This is your land. Select your settlers and right-click a tree to gather.');
+      else hud.toast('Welcome! This is your land. Select your settlers and right-click a tree to gather.');
     }
     if (homeOf !== me.plotId) {   // (a land just given may be another one a moment later: the World settled on other blocks)
       if (homeOf !== null) hud.toast('This is your land now: the World went on without the one you had before.');
@@ -232,54 +224,50 @@ const net = new Net({
     else hud.toast(text, 'err');
   },
   status(ok) {
-    if (joined) hud.setConnected(ok || !!old?.quiet);
+    if (joined) hud.setConnected(ok);
     if (!ok) aiLink?.hostDown();
   },
   toolResult(msg) { aiLink?.onToolResult(msg); },
   chain(msg) { onChain(msg); },
   closed(code) {
-    if (old?.closed()) return;
     aiLink?.gameStopped();   // for good (net.js does not retry): the AI link ends with it
     if (code === 4000) hud.showBanner('Connection closed: you joined from another tab. Reload the page to play here.');
     else if (!joined) hud.loginError(hud.lastLoginError || 'Could not join.');
-    else hud.showBanner(old ? old.stopped : 'The world stopped. Reload the page.');
+    else hud.showBanner('The world stopped. Reload the page.');
   },
-}, makeTransport, { useLegacyToken: !!old?.server });
+}, makeTransport);
 
 // ---------- the player's AI (the stdio helper, client/ai-link.js) ----------
-if (!old?.server) {
-  aiLink = new AiLink({
-    send: (m) => net.send(m),
-    // with no game connection (the World not here yet, waiting, syncing): why, in words the AI can act on
-    unavailable: () => (ALONE ? 'The World is still being opened in the game tab: nothing was sent. Ask again in a few seconds.' : old.unavailable),
-    // a large call takes a piece a block there, and its World answers within 45 s; the helper waits 60 s
-    ...(ALONE ? { hostTimeoutMs: 55_000 } : {}),
-    onChange: () => {
-      hud.renderAiLink(aiLink.view());
-      old?.linked(aiLink.state === 'linked');
-      if (aiLink.state === 'notfound') checkLoopback();
-    },
-  });
-  // Local Network Access (Chromium 147+, Firefox 153+): a public https page needs the player's
-  // permission to reach 127.0.0.1. Refused, every attempt fails like a closed port: say so.
-  const checkLoopback = async () => {
-    const perm = await loopbackPermission();
-    hud.setAiBlocked(perm === 'denied'
-      ? 'This browser blocks the site from reaching apps on this device, so it cannot find the helper. Allow "Apps on this device" (local network access) in the site settings (the icon left of the address bar), then click Link again.'
-      : null);
-  };
-  hud.bindAiLink({
-    async start() {
-      await checkLoopback();
-      aiLink.start();
-    },
-    unlink: () => aiLink.unlink(),
-    setPort: (n) => savedPort.set(n),
-    port: savedPort.get(),
-  });
-  aiLink.onCall = (c) => hud.renderAiActivity(c);
-  hud.renderAiLink(aiLink.view());
-}
+aiLink = new AiLink({
+  send: (m) => net.send(m),
+  // with no game connection (the World not here yet, waiting, syncing): why, in words the AI can act on
+  unavailable: () => 'The World is still being opened in the game tab: nothing was sent. Ask again in a few seconds.',
+  // a large call takes a piece a block there, and its World answers within 45 s; the helper waits 60 s
+  hostTimeoutMs: 55_000,
+  onChange: () => {
+    hud.renderAiLink(aiLink.view());
+    if (aiLink.state === 'notfound') checkLoopback();
+  },
+});
+// Local Network Access (Chromium 147+, Firefox 153+): a public https page needs the player's
+// permission to reach 127.0.0.1. Refused, every attempt fails like a closed port: say so.
+const checkLoopback = async () => {
+  const perm = await loopbackPermission();
+  hud.setAiBlocked(perm === 'denied'
+    ? 'This browser blocks the site from reaching apps on this device, so it cannot find the helper. Allow "Apps on this device" (local network access) in the site settings (the icon left of the address bar), then click Link again.'
+    : null);
+};
+hud.bindAiLink({
+  async start() {
+    await checkLoopback();
+    aiLink.start();
+  },
+  unlink: () => aiLink.unlink(),
+  setPort: (n) => savedPort.set(n),
+  port: savedPort.get(),
+});
+aiLink.onCall = (c) => hud.renderAiActivity(c);
+hud.renderAiLink(aiLink.view());
 
 // ---------- the player's key ----------
 const account = new Account({
@@ -288,33 +276,25 @@ const account = new Account({
   async onImported(pub, { inGame }) {
     storage.flag('keyless', false);
     if (inGame || local) {
-      // play the imported key's land: save this tab's world, then come back joined with the new key
+      // play the imported key's land: come back joined with the new key
       net.disconnect();
-      await old?.save();
       storage.joined = true;
       location.reload();
       return;
     }
-    if (ALONE) {
-      const has = await keepsWorld(pub).catch(() => false);
-      hud.showLogin(storage.name, has, onJoin, { ...loginOpts(), keyless: false });
-      hud.loginError(`Key imported (${pub.slice(0, 8)}…). ${TOGETHER ? 'Enter the World to play its land.' : has ? 'Its World is saved in this browser: enter to play it.' : 'This browser holds no World of that key: entering makes a new one.'}`, 'info');
-      return;
-    }
-    hud.showLogin(storage.name, false, onJoin, { ...loginOpts(), keyless: false });
-    hud.loginError(`Key imported (${pub.slice(0, 8)}…). ${old.imported}`, 'info');
+    const has = await keepsWorld(pub).catch(() => false);
+    hud.showLogin(storage.name, has, onJoin, { ...loginOpts(), keyless: false });
+    hud.loginError(`Key imported (${pub.slice(0, 8)}…). ${TOGETHER ? 'Enter the World to play its land.' : has ? 'Its World is saved in this browser: enter to play it.' : 'This browser holds no World of that key: entering makes a new one.'}`, 'info');
   },
   async onForgotten() {
     net.disconnect();
-    await old?.save();
     // the reload shows the join screen with no key (import-key); a key is created only when the player enters the World again (onJoin)
     storage.joined = false;
-    old?.forgotten();
     storage.flag('keyless', true);
     location.reload();
   },
 });
-if (ALONE && !TOGETHER) {
+if (!TOGETHER) {
   // what the account panel says of the World and of other devices (client/account.js) is not true of a World kept here alone
   const confirm = account.confirm.bind(account);
   account.confirm = (o) => confirm({ ...o, text: o.text.replace('Your land stays in the world. To play it again, here or on another device,', 'Your World stays saved in this browser. To play it again here,') });
@@ -338,7 +318,6 @@ w3d.buildGround();
 for (let i = 0; i < 25; i++) lands.build({ id: i, ownerId: null, parts: [], stations: [] });
 async function onJoin(name) {
   storage.name = name;
-  if (old) { old.join(name); return; }
   // the World's module signs with the player's key from the worker: it must exist first
   try { await identity.loadOrCreate(); } catch {
     hud.loginError('This browser could not create or read your player identity (it needs WebCrypto Ed25519 and IndexedDB).');
@@ -367,18 +346,16 @@ const SHARED_FACTS = [
   'Your land belongs to the key in this browser: save the key file.',
 ];
 if (TOGETHER) hud.playShared(SHARED_FACTS);
-else if (ALONE) hud.playAlone(TAB_FACTS);
-else old.openLogin();
+else hud.playAlone(TAB_FACTS);
 hud.onPlayHere = () => local?.again();
-const fits = !ALONE || chromiumOnComputer();
-// a World kept here alone is looked for where it is saved: what localStorage was told last may be missing after a crash
-const resumed = old ? old.resumed : keeps;
-hud.showLogin(storage.name, resumed, onJoin, loginOpts());
-if (!fits) hud.needsBrowser();
+// (keeps: the World is looked for where it is saved: what localStorage was told last may be missing after a crash)
+hud.showLogin(storage.name, keeps, onJoin, loginOpts());
+if (!NAMES_WORLD) hud.noWorld();
+else if (!chromiumOnComputer()) hud.needsBrowser();
 if (TOGETHER) oldWorldNotice();   // who has the old World in this browser is told once
 // back to the World this browser already plays: resume it at once
-if (storage.name && resumed) {
-  hud.loginError(old ? old.opening : 'Opening the World…', 'busy');
+if (storage.name && keeps) {
+  hud.loginError('Opening the World…', 'busy');
   onJoin(storage.name);
 }
 
@@ -868,7 +845,6 @@ function frame(now) {
   prev = now;
   const t = now / 1000;
 
-  old?.frame(now);
   if (joined) {
     // camera pan: keys + screen edges (only while the pointer is over the 3D view)
     let px = 0, pz = 0;
@@ -905,26 +881,12 @@ requestAnimationFrame(frame);
 
 document.title = GAME_NAME;
 // debug/test hook (read-only views)
-window.__game = { w3d, lands, nodes, units, hud, me, select, resolveTarget, placementCheck, mode: MODE, net, account, get aiLink() { return aiLink; },
+window.__game = { w3d, lands, nodes, units, hud, me, select, resolveTarget, placementCheck, mode: SITE.mode, net, account, get aiLink() { return aiLink; },
   get land() { return land; }, get local() { return local; },
-  // the World in this tab (read only): info (what its host says of it), watching, and stats() (the worker's figures); of the old World also asides (chains kept aside) and canFound
-  world: {
-    get info() { return local?.info ?? null; }, get asides() { return local?.asides ?? []; }, get canFound() { return !!local?.canFound; },
-    get watching() { return watching; }, get want() { return want; },
-    stats: () => (local ? local.stats().then((s) => s?.world ?? null) : Promise.resolve(null)),
-  },
-  // the chain (read only): height, last block hash, genesis id, alarms; exportBlocks() resolves to
-  // the kept chain ({format: 'erafaber-chain', genesis, base, blocks, ...}: SPEC.md "Chain"), or
-  // null when this page does not run the old game's World
-  chain: {
-    get height() { return chain.height; }, get hash() { return chain.hash; }, get genesis() { return chain.genesis; },
-    get alarms() { return chain.alarms; }, get lastAlarm() { return chain.lastAlarm; }, get discarded() { return chain.discarded.slice(); },
-    exportBlocks: () => (local && local.status === 'ready' ? local._request('chain') : Promise.resolve(null)),
-    stats: () => (local ? local.stats().then((s) => s?.chain ?? null) : Promise.resolve(null)),
-  },
-  // the old page's relay link (read only): null until the game opens one (delivery one-world), then its
-  // providers, relays (connected, echo latency, accepted, refused), usingReserve, counts and drops
-  get relay() { return old?.relay ?? null; },
+  // the World in this tab (read only): info (what its host says of it), and whether this page only watches
+  world: { get info() { return local?.info ?? null; }, get watching() { return watching; } },
+  // the chain (read only): height, last block hash, genesis id
+  chain: { get height() { return chain.height; }, get hash() { return chain.hash; }, get genesis() { return chain.genesis; } },
   // WebRTC removed at start-up (client/no-webrtc.js): the names removed, and whether any is left
   webrtc: { removed: REMOVED_RTC, get gone() { return noWebRTC(); } },
 };

@@ -1,5 +1,5 @@
 // What the tests of a World that makes itself share (blockchain/CONTRACT.md row 12c1): the World from a seed in the box, what chain.terrain says of its ground in the game's own coordinates, and the same places as a
-// setup by orders. Plain data: nothing here reads the game (sim/) but through lands-war.js and situations.mjs.
+// setup by orders. Plain data: nothing here reads the old game but through lands-war.js and situations.mjs.
 import fs from 'node:fs';
 import { sha256 } from '../src/sha256.js';
 import { frameOf } from '../game/load.js';
@@ -35,7 +35,7 @@ export function madeWorld(seed, n, { texts = TEXTS, claim = {}, num = (x) => x }
 
 /** What a reading of chain.terrain answers. */
 export function says(g, entry, x) { const r = g.call(TERRAIN, entry, x, null); if (r.ending !== 0) throw new Error(`${entry} ${x}: ${r.text}`); return r.result; }
-/** The strip of the wild or the crater (the last) in which a place of the World lies, by the game's own count (sim/world.js _wildStrips); -1: in none. */
+/** The strip of the wild or the crater (the last) in which a place of the World lies, by the game's own count; -1: in none. */
 export function stripOf(x, z, W = NUM.world) {
   const at = (v) => [Math.floor(v / W.step), v % W.step < W.wild], [a, wx] = at(x), [b, wz] = at(z);
   if (!wx && !wz) return b * W.grid + a === W.crater ? 2 * W.grid * (W.grid + 1) : -1;

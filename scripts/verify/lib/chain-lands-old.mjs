@@ -1,4 +1,4 @@
-// The lands as an earlier commit had them, played on today's blockchain/src: that commit's blockchain/game, blockchain/test and sim/ in a
+// The lands as an earlier commit had them, played on today's blockchain/src: that commit's blockchain/game, blockchain/test and sim (its rules) in a
 // temporary folder of its own, whose blockchain/src is a link to today's. For the scenarios that ask what an earlier text of the lands
 // gave (chain-inbox.mjs, chain-grounds.mjs). Node only.
 //

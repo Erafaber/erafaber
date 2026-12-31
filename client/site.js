@@ -1,34 +1,12 @@
-// How this page is served, decided once at start-up:
-//   'server': by the Node development host (server/index.js): join it over a WebSocket.
-//   'static': as a static site (dist/, Cloudflare Workers static assets): no game server, the world runs in
-//             this tab (client/host-worker.js).
-//   'chain':  as a static site whose World this browser keeps alone (client/tab-host.js): a build of its own,
-//             whose site-config.js says where the World's module is (`world`). With `world.shared` it is not kept
-//             alone: it is the one World several people share, over /relay on the page's own origin. The published
-//             site is 'static'.
-// scripts/build-site.mjs writes dist/site-config.js with mode 'static'. The source file says
-// null, and then the page asks /api/health, which only the Node host answers with JSON
-// {ok: true} (a static host answers 404 or its fallback page). No hostname guessing.
+// What this site is built for (client/site-config.js, which the build writes: blockchain/tab/site.mjs) and what this browser holds of it. A site names its World in `SITE.world`: with `shared` (its pin) the one World that several
+// people share, over /relay on the page's own origin; without it, to try things, a World that this browser keeps alone. Either runs in this tab (client/tab-host.js).
 import { SITE } from './site-config.js';
 
-export async function detectMode() {
-  if (SITE && ['static', 'server', 'chain'].includes(SITE.mode)) return SITE.mode;
-  try {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 4000);
-    const r = await fetch('/api/health', { cache: 'no-store', signal: ctl.signal });
-    clearTimeout(timer);
-    if (r.ok && /json/i.test(r.headers.get('content-type') || '')) {
-      const body = await r.json();
-      if (body && body.ok === true) return 'server';
-    }
-  } catch { /* no server */ }
-  return 'static';
-}
-
+/** Whether this site names a World. One that does not has nothing to enter (client/main.js says so). */
+export const NAMES_WORLD = SITE?.mode === 'chain' && !!SITE.world;
 /** Where a World that this browser keeps alone is saved (client/tab-host.js): texts by name in one object store. */
 export const TAB_DB = 'erafaber-tab', TAB_TEXTS = 'texts';
-/** The one World that several people share, when this build of mode 'chain' names one (its pin: SITE.world.shared), or null: then this browser keeps a World alone. */
+/** The one World that several people share, when this site names it (its pin: SITE.world.shared), or null: then this browser keeps a World alone. */
 export const SHARED = (SITE?.mode === 'chain' && SITE.world?.shared) || null;
 /** Whether this browser holds a World of this key; of a World that is shared, whether this key was in it from this browser. Makes nothing: no database, no World. */
 export async function keepsWorld(pub) {

@@ -4,6 +4,6 @@
 // is published, under the names that cloud/wrangler.jsonc declares. How to run, publish and go back:
 // cloud/README.md.
 //
-// WorldRelay is the name of the class that has been live since before the World was on the chain: it
-// keeps nothing, so the chain's relay takes its place under that name, and only ChainShelf is new.
+// WorldRelay is the name under which the relay's class is live, so the chain's relay carries it; that
+// object keeps nothing. ChainShelf keeps the shelf.
 export { ChainRelay as WorldRelay, ChainShelf, default } from '../blockchain/relay/worker.js';

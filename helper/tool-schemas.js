@@ -1,7 +1,6 @@
 // zod argument schemas of the game tools, made of the World's own numbers and names
 // (blockchain/game/rules.js, which also says each tool's shape as JSON Schema: test/tool-schemas.test.js
-// holds the two together). Used by the helper, and by the old game's server through
-// server/tool-schemas.js: every schema is a strict object, so unknown fields (e.g. plotId) are
+// holds the two together). Every schema is a strict object, so unknown fields (e.g. plotId) are
 // validation errors before anything is sent to the tab.
 //
 //   TOOL_SCHEMAS  { [toolName]: zod raw shape }      (z.strictObject(shape) is the input schema)

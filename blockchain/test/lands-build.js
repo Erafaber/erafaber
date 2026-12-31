@@ -135,7 +135,7 @@ export function drawnPart(at, { flat = 3 } = {}) {
 }
 export { PART, STATIONS, NODES, UNITS, dice, tickOf };
 
-// How near the game is to a tie, in units, as its doubles have it (old-game.mjs, where they are): of a cell of the walk grid with the edge of what covers it (the third of each of `ties` in the answer to 'grid'), and
+// How near the game is to a tie, in units, as its doubles have it: of a cell of the walk grid with the edge of what covers it (the third of each of `ties` in the answer to 'grid'), and
 /** of a part with resting on one of `others`: one that is just deep enough under it, or just near enough to its foot; */
 export const restTie = (world, q, others) => world.ask('restTie', { ...q }, others.filter((s) => s !== q).map((s) => ({ ...s }))) ?? Infinity;
 /** of an order of parts or of a station with touching a node, the stockpile or a unit just so, with overlapping what stands by just a thousandth, or with a part's resting on what is under it. */

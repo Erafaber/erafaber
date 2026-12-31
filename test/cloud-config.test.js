@@ -1,11 +1,18 @@
 // The pure parts of the cloud relay's configuration (cloud/relay-config.js): the client address a
-// budget is charged to (sourceOf, prefixOf, clientAddress) and the CLOUD bounds' memory budget.
+// budget is charged to (sourceOf, prefixOf, clientAddress), the CLOUD bounds' memory budget, and that
+// a whole World fits its bounds: its lands behind one address, the lists of its filters, its open room.
 // Nothing here starts the Worker; what needs it is in test/real/cloud.test.js and
 // test/real/cloud-shared.test.js (`npm run test:real`; NOTES.md "Tests split: pure and real").
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CLOUD, sourceOf, prefixOf, clientAddress } from '../cloud/relay-config.js';
-import { RELAY_PROTO } from '../sim/relay-proto.js';
+import { CLOUD, cloudLimits, sourceOf, prefixOf, clientAddress } from '../cloud/relay-config.js';
+import { LAND_NUMBERS } from '../blockchain/game/lands-numbers.js';
+import { playersLimits } from '../blockchain/relay/limits.js';
+import { roomsOf } from '../blockchain/relay/wire.js';
+import { LINK } from '../blockchain/tab/players.js';
+import { roomFromName } from '../client/relay-crypto.js';
+import { RELAY_LIMITS, RELAY_PROTO } from '../net/relay-proto.js';
+import { WORK } from '../net/relay-work.js';
 
 test('the client address: IPv4 whole, IPv6 by its /64, IPv4-mapped as IPv4, anything else one shared "unknown"', () => {
   assert.equal(sourceOf('203.0.113.7'), '203.0.113.7');
@@ -38,4 +45,23 @@ test('CLOUD: the worst case of unread frames fits the memory budget, and an hone
   const pieces = Math.ceil(1.4e6 / RELAY_PROTO.PIECE_BYTES);
   assert.ok(2 * pieces * 23.3e3 <= CLOUD.maxBufferedBytes, 'a reader that reads nothing while a snapshot arrives on two subscriptions keeps it');
   assert.ok(CLOUD.unreadAlways >= 40 * 1024 + 256, 'one largest message always fits what a socket may always hold');
+});
+
+test('a whole World behind one address fits the relay, a filter holds every key a page listens to, and page and relay name the same open room', async () => {
+  const lands = LAND_NUMBERS.claim.lands, genesis = 'a'.repeat(64);
+  assert.ok(CLOUD.maxConnectionsPerSource >= lands + 8, 'every land and some who watch, behind one address');
+  assert.ok(CLOUD.maxConnectionsPerPrefix >= CLOUD.maxConnectionsPerSource);
+  const limits = await playersLimits(genesis);
+  // the keys heard last, the other pages of the player's own key, and the page's own (client/relay-link.js _filters)
+  const listed = LINK.accepted + LINK.twins + 1;
+  assert.ok(listed >= lands + LINK.peers, 'every land and the keys without one that are remembered');
+  assert.ok(limits.maxFilterValues >= listed, `${listed} keys in a filter`);
+  assert.ok(RELAY_LIMITS.maxFilterValues >= listed);
+  // the room in which the work is asked: the relay asks it there and nowhere else, so a page must mean the same one
+  const rooms = roomsOf(genesis);
+  assert.deepEqual(limits.openRooms, [(await roomFromName(rooms.open)).id]);
+  assert.ok(![rooms.all, rooms.to(genesis)].includes(rooms.open));
+  assert.deepEqual(limits.work, { genesis, bits: WORK.BITS });
+  assert.throws(() => cloudLimits({ genesis: 'x', bits: WORK.BITS }), /genesis/);
+  assert.throws(() => cloudLimits({ genesis, bits: 0 }), /bits/);
 });

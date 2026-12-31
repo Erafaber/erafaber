@@ -123,7 +123,7 @@ function made(n, extra, builds, texts = TEXTS) {
   for (let i = 0; i < 2; i++) { g.height++; r = g.turn(P); most = Math.max(most, r.fuel); if (r.ending !== 0 || r.result.begun) break; }
   return { g, r, most };
 }
-/** 600 parts, the game's most, in the forms that weigh most: each within the land's ground, up to 12 units a side (sim/rules.js). */
+/** 600 parts, the game's most, in the forms that weigh most: each within the land's ground, up to 12 units a side (../game/rules.js). */
 const walls = (sx, sz, angle, room) => Array.from({ length: 600 }, (_, k) => ['p' + (1000000 + k), 240000 + ((k % 25) - 12) * room, 240000 + (Math.floor(k / 25) - 12) * room, sx, sz, 0, 20000, angle(k), 1234567, 1234567, k % 9 === 0]);
 const WALLS = {
   'thick with small ones': walls(6000, 6000, (k) => (k * 37000) % 360000, 9300),
