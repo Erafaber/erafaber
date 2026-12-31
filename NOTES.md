@@ -3418,3 +3418,11 @@ answered is recorded, and the recordings can no longer be made again: the game a
 - **Guards that were missing and were written now**: all that a player's key signs begins with words of its own kind (`signed-words.test.js`); `blockchain/src` has no clock, chance or arithmetic that engines may do otherwise (`engine-free.test.js`); a page's connection key is kept (`shared-kept.test.js`); what the numbers are for (`lands-sense.test.js`).
 - **The studies' scripts that ran the first programs are gone**; each report names the commit at which they ran.
 - **The packages `express` and `@modelcontextprotocol/node`** went with the server that used them.
+
+## Leaving while an order waits (`client/{main,transport,tab-host}.js`, `blockchain/tab/world.js`, `test/host.test.js`, the scenario `site`, 2026-12-31)
+
+- **What waits** is counted from the click on: a message the World's worker has not looked at (`LocalTransport` `sent` and `taken`), then a call that no block has answered (`world.js` `#counted`). An order that is signed is kept
+  by the browser and goes in when the page is back, so most of what the browser asks about would not be lost; which would be is not known in the moment of leaving, and the wait is a second or two. The calls of the player's AI count too.
+- **The browser is listened to only while something waits** (`beforeunload`): a page that always listens may be kept out of the browser's cache for going back. The words of the question are the browser's own.
+- **No question** when the page reloads by itself, on what its player has just confirmed (a key imported or forgotten), nor in a page nobody has touched since it was loaded: a browser refuses that one and writes an error to the console.
+- **A closed connection waits for nothing**, and neither does a worker that has died: whoever leaves then is not held.

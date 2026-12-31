@@ -120,7 +120,9 @@ transport is `LocalTransport` on a `TabHost` (`client/transport.js`), which owns
 | `{k:'stats', id}`, `{k:'stall', id, ms}` | figures; a pause of the worker, for tests |
 
 **Worker to page**: `{k:'up'}` (it runs), `{k:'busy'}` (another tab has the World), `{k:'ready', created}`, `{k:'error', message}`,
-`{k:'world', info}`, `{k:'msg', c, data}`, `{k:'close', c, code, reason}`, `{k:'reply', id, value}`.
+`{k:'world', info}`, `{k:'msg', c, data}`, `{k:'close', c, code, reason}`, `{k:'reply', id, value}`, `{k:'waiting', calls}` and
+`{k:'waiting', calls, c, taken}` (calls of the page that no block has answered yet; how many `recv` of connection `c` the worker has
+looked at: while either says that something waits, the page has the browser ask before it is left).
 
 ```js
 info = { making: null | {height, of},     // how far the World is made, while it is

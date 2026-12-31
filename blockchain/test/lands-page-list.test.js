@@ -20,6 +20,8 @@ import { T0, person, quickCrypto } from './keepers-bench.js';
 import { Beside, apart, atHand } from './lands-beside.js';
 import { claimNumbers } from './lands-claims.js';
 import { drawnCall, many, seated, woodBox } from './lands-seat.js';
+import { GAME } from '../game/game-rules.js';
+import { UNITS } from '../game/rules.js';
 import { ALL_TEXTS, LAND_NUMBERS, NUM, madeOf, seedOf } from './lands-terrain.js';
 import { dice } from './lands-war.js';
 
@@ -51,6 +53,14 @@ test('half of what each piece cost comes back (line: refund)', () => {
   // (sixty an order come down: 59 of wood and one of stone, twice, and ten more)
   const row = many(a, 130).map((q, i) => ({ ...q, material: i % 60 === 59 ? 'stone' : 'wood' })), r = ask({ args: { parts: row }, tool: 'place_parts' });
   assert.ok(r.ok, r.error); const x = ask({ args: { ids: r.result.ids }, tool: 'remove_parts' }).result; assert.equal(x.removed, 130); assert.deepEqual([r.result.cost, x.refund], [{ stone: 2, wood: 128 }, { wood: 63 }], 'the game gives 64 of wood and 1 of stone');
+});
+test('a ballista alone beside the stockpile, and one raider without a weapon: he dies on the land with a load in his hands, which stays there (line: thief)', () => {
+  // (in the game he had one in 2 of 30 places tried; that nothing gets home, from every side: lands-sense.test.js)
+  const T = seated(5, 2), [home, thief] = T.seats, V = home.seat.page.world, p = home.seat.page.plot, q = thief.seat.page.plot, ask = (s, name, args) => { const id = T.call(s, { args, tool: name }); if (!s.had.has(id)) T.settle(); const a = s.had.get(id); assert.ok(a.ok, name + ': ' + a.error); };
+  for (const n of [...V.nodes(p).values()]) if (n.plotId === p && n.type !== 'pond') ask(home, 'remove_node', { node_id: n.id }); ask(home, 'recruit', { kind: 'ballista', x: 15, z: 12 }); for (const m of V.units(p).filter((u) => u.kind === 'settler')) ask(home, 'dismiss_unit', { unit_id: m.id });
+  const [u] = V.units(q).filter((e) => e.kind === 'settler'), theirs = { ...thief.mirror.land.stock }; assert.ok(!u.weapon); ask(thief, 'order_units', { order: { plot_id: p, type: 'raid' }, unit_ids: [u.id] }); let i = 0; while (V.units(q).some((e) => e.id === u.id)) { assert.ok(++i < 200, 'the raider lives'); T.block(); } T.block(); T.block();
+  const o = V.origin(p), heaps = home.mirror.loot.filter((h) => h.x >= o.x && h.x <= o.x + GAME.land && h.z >= o.z && h.z <= o.z + GAME.land), lies = heaps.reduce((n, h) => n + Object.values(h.items).reduce((a, b) => a + b, 0), 0), { raided } = home.mirror.land.stats;
+  assert.ok(raided > 0 && raided <= UNITS.settler.carry, raided + ' raided'); assert.equal(lies, raided, 'all of it lies on the land'); assert.deepEqual(thief.mirror.land.stock, theirs, 'nothing got home');
 });
 test('the 23 tools by name, and their arguments by the schemas of the server', async () => {
   assert.deepEqual(TOOLS.map((x) => x.name), OLD.map((x) => x.name)); assert.equal(TOOLS.length, 23); for (const x of TOOLS) assert.ok(x.description.length > 20); assert.ok(/next block/.test(INSTRUCTIONS) && /untrusted_text/.test(INSTRUCTIONS));

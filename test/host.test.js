@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { RECIPES } from '../blockchain/game/rules.js';
+import { LocalTransport, TabHost } from '../client/transport.js';
 import { joinText, toHex } from '../net/auth.js';
 import { DEFAULT_LIMITS as L, retryWait } from '../net/limits.js';
 import { playing, tabHost } from './real/page-host.mjs';
@@ -137,6 +138,23 @@ test('every rate refusal of the tool bucket names the wait, rounded up to 0.1 s,
   const b = await joined(H, 'Ana'); b.send({ id: 'anew', name: 'market_list', t: 'tool' }); assert.equal(b.last('toolResult').id, 'anew');
   // the count of messages goes by the clock too: 150 over three seconds (each with its millisecond more), none dropped
   const n = world.taken.length; for (let s = 0; s < 3; s++) { await H.run(1001); for (let i = 0; i < 50; i++) b.send({ t: 'chat', text: '' }); } assert.equal(world.taken.length, n + 150);
+});
+
+test('the page knows whether something it sent still waits: for the worker to look at it, or for the block that answers it', async () => {
+  // the page's own half (client/transport.js) before the worker's: what the one posts reaches the other when the test says so
+  const H = await tabHost({ wait: false }), T = new TabHost(), said = [], toWorker = [], toPage = [], w = { onmessage: null, postMessage: (m) => { toWorker.push(m); }, terminate() {} }; T._spawn = () => w; T.onWaiting = (yes) => said.push(yes); let at = 0;
+  const deliver = () => { for (const m of toWorker.splice(0)) H.post(m); for (; at < H.out.length; at++) toPage.push(H.out[at]); for (const m of toPage.splice(0)) w.onmessage({ data: m }); }, goes = async (is) => { await H.until(() => { deliver(); return is(); }); };
+  const c = new LocalTransport(T), msgs = []; c.onMessage = (m) => msgs.push(m); const opened = c.open(); await goes(() => T.status === 'ready'); await opened; await goes(() => msgs.some((m) => m.t === 'hello')); assert.equal(T.waiting, false); assert.deepEqual(said, []);
+  c.send({ host: H.hostId, name: 'Ana', pub: H.pub, sig: await H.sign(joinText(H.hostId, msgs[0].nonce)), t: 'join' }); await goes(() => H.world?.player.seat && msgs.some((m) => m.t === 'welcome' && Number.isInteger(m.you.plotId))); await goes(() => H.world.player.seat.page.world.reader.begun(H.world.player.seat.page.plot)); deliver(); said.length = 0;
+  // an order: it waits from the click on, before the worker has seen it, until its block; once
+  c.send({ recipe: 'stone_tools', t: 'craft' }); assert.equal(T.waiting, true, 'at once'); deliver(); assert.equal(T.waiting, true, 'the worker has it, no block does'); await goes(() => msgs.findLast((m) => m.t === 'land')?.land.stock.stone_tools === 1); assert.equal(T.waiting, false); assert.deepEqual(said, [true, false]);
+  // what is answered without a block waits no longer than the worker takes to look at it: a refusal, a tool that reads
+  for (const m of [{ recipe: 'nothing', t: 'craft' }, { args: {}, id: 1, name: 'get_land', t: 'tool' }, { t: 'no such command' }]) { c.send(m); assert.equal(T.waiting, true); deliver(); assert.equal(T.waiting, false, m.t); }
+  // several at once; the connection closed with one under way: nobody waits for it any more
+  for (let i = 0; i < 3; i++) c.send({ args: { recipe: 'stone_tools' }, id: 'c' + i, name: 'craft', t: 'tool' }); await goes(() => msgs.filter((m) => m.t === 'toolResult' && String(m.id).startsWith('c')).length === 3); assert.equal(T.waiting, false);
+  const { page } = H.world.player.seat, [u] = page.world.units(page.plot); c.send({ order: { type: 'move', x: u.x + 1, z: u.z }, t: 'order', unitIds: [u.id] }); deliver(); assert.equal(T.waiting, true, 'an order to a settler'); c.close(); deliver(); assert.equal(T.waiting, false);
+  // a worker that has died keeps nobody
+  const d = new LocalTransport(T); d.open(); await goes(() => d.c !== null); d.send({ t: 'craft' }); assert.equal(T.waiting, true); w.onerror({ message: 'gone' }); assert.equal(T.waiting, false); assert.deepEqual(H.faults, []);
 });
 
 test('the page of a World that several people share opens one relay, on its own origin, and signs what goes there with the player\'s key', async () => {

@@ -127,10 +127,19 @@ function startTab() {
     if (info.shared) together(info.shared);
     if (info.note && info.note !== noted) hud.tabNote(noted = info.note);   // said once: it comes with every message
   };
+  local.onWaiting = asksToStay;
+  asksToStay(local.waiting);
   if (local.status === 'idle') { local.start(); return; }
   if (local.info) local.onWorld({ info: local.info });   // what it said before anyone listened
   local.onStatus(local.status, local.detail);
 }
+
+// An order that no block holds yet may be lost with the page: while one waits, the browser asks before it leaves. At no other
+// time, nor when the page goes by itself, on what its player has just confirmed (leaves). A page that nobody has touched since
+// it was loaded may not ask: a browser writes an error to the console when it tries.
+const stay = (e) => { if (navigator.userActivation?.hasBeenActive === false) return; e.preventDefault(); e.returnValue = true; };
+function asksToStay(waiting) { if (waiting) window.addEventListener('beforeunload', stay); else window.removeEventListener('beforeunload', stay); }
+function leaves() { if (local) local.onWaiting = null; asksToStay(false); location.reload(); }
 
 /** What a World that several people share tells of itself: how far this page has got, whether the others can be reached, whether the land is played elsewhere. */
 function together(s) {
@@ -142,7 +151,7 @@ function together(s) {
 }
 
 // a page brought back from the back-forward cache: its World may have gone on elsewhere meanwhile; start again
-window.addEventListener('pageshow', (e) => { if (e.persisted && local) location.reload(); });
+window.addEventListener('pageshow', (e) => { if (e.persisted && local) leaves(); });
 
 // ---------- how far the World has run (read only) ----------
 const chain = { height: null, hash: null, genesis: null };
@@ -279,7 +288,7 @@ const account = new Account({
       // play the imported key's land: come back joined with the new key
       net.disconnect();
       storage.joined = true;
-      location.reload();
+      leaves();
       return;
     }
     const has = await keepsWorld(pub).catch(() => false);
@@ -291,7 +300,7 @@ const account = new Account({
     // the reload shows the join screen with no key (import-key); a key is created only when the player enters the World again (onJoin)
     storage.joined = false;
     storage.flag('keyless', true);
-    location.reload();
+    leaves();
   },
 });
 if (!TOGETHER) {
@@ -340,7 +349,7 @@ const SHARED_FACTS = [
   'When everybody has left, the World stands still until somebody comes back.',
   'Closing the page: what was done in the last minute or so before it, a land just given too, may be lost if others play on before you return.',
   'Your land stands still while you are away, and from two minutes after you left nobody can raid or attack it.',
-  'Orders take effect two or three seconds after you give them. An order given in the last seconds before you close the page may be lost.',
+  'Orders take effect two or three seconds after you give them. While one waits, the browser asks before you leave the page: if you leave then, it may be lost.',
   'Other players see your name, your land, your key\'s public part and when you are here. Whoever runs this site also sees your network address.',
   'One person may hold several lands.',
   'Your land belongs to the key in this browser: save the key file.',

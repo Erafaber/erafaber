@@ -500,6 +500,15 @@ The World goes live before the cross-checking of the continuous map exists, and 
 - **What is not prevented in this phase**, and players are told: one person can take many
   lands; the keeper can censor for its 60 s and bias the draw; a fresh tab can be shown a
   false state. Orders apply about a second late.
+- **What may be undone or lost, and stays so** (decided by the maintainer on 2026-12-31). When several people enter an
+  empty World within seconds of each other, one may lose the land just given and gets another a moment later. When a
+  page closes in the very second in which it wrote a block that reached nobody, and is back within the minute, up to a
+  minute of the others is undone, and their orders go in again. What one page alone saw since the relay's last copy, a
+  minute or so, goes with it when others play on before it is back, a land just given too. The page says the first
+  two when they happen, and warns of the third before the World is entered. A remedy would touch how two chains are
+  told apart, or when a copy is given: neither is worth it for this.
+- **An order is not lost without a word** (decided on the same day): while one waits for its block, the browser asks
+  before the page is left.
 
 ## Open-ended inventions (decided; proposals, juries, reviews and $FABER are built on the chain, inventing in the game is not)
 

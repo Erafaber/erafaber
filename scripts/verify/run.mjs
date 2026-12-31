@@ -44,7 +44,7 @@ const DRAWS_ALL = ['browser'];
 const STEADY = ['economy', 'chain', 'determinism', ...Object.keys(CHAIN)], STEADY_JOBS = 2;
 // Seconds a scenario takes alone (measured): with several jobs the longest start first, so the
 // suite's wall time is close to its heavy scenarios' time divided by the jobs.
-const EXPECTED_S = { ...chainSeconds('expectedS'), 'one-world': 170, world: 124, 'ai-world': 107, site: 92, cloud: 70, helper: 48, browser: 45, relay: 45, live: 43, determinism: 33, economy: 12, chain: 11, combat: 4 };
+const EXPECTED_S = { ...chainSeconds('expectedS'), 'one-world': 230, world: 124, 'ai-world': 107, site: 92, cloud: 70, helper: 48, browser: 45, relay: 45, live: 43, determinism: 33, economy: 12, chain: 11, combat: 4 };
 // Where each scenario has a network of its own (lib/own-net.mjs) no two meet on a port. Elsewhere, scenarios
 // that hold the same resource never run at the same time: the AI helper's fixed ports
 // (127.0.0.1:47800-47809, helper/link.js DEFAULT_PORTS) are filled by `helper` (helpers and impostors)

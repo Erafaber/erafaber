@@ -9,7 +9,7 @@
 //     clock     () -> ms since 1970; timers {setTimeout, clearTimeout}; random () -> [0, 1); seed () -> 64 hexadecimal digits, of a World that is made; stopwatch () -> ms that only ever grow, whatever is done to the clock (clock.js)
 //     post      (message): one of SPEC.md for the page that joined
 //     tell      (event): {type: 'making', height, of} while the World is being made; {type: 'made'}; {type: 'aside', why, text}: the one kept before could not go on, a new one began; {type: 'warn', text}: what the player must
-//               do something about, '' when it is over
+//               do something about, '' when it is over; {type: 'waiting', calls}: how many of the page's calls no block has answered yet, each time it changes
 //     shared    a World that several people share, and how they are reached (shared.js): then nothing is made here, the clock is this computer's own, and what is said below of a World kept alone (its shelf, its founding, what is put aside) does not hold
 //   world.join(name)      a page comes: welcome, state, chain, and from then on what every block changed. Who holds no land watches, and a land is claimed under that name as soon as one can be had
 //   world.leave()         it goes; the World goes on
@@ -86,7 +86,7 @@ export async function openWorld(o) {
 export class TabWorld {
   #o; #own; #me; #player; #play; #timers; #time; #opened; #lagged = false; #news = []; #out = Promise.resolve(); #timer = null; #kept = ''; #name = ''; #asked = ''; #memory;
   #with; #dirty = false; // what a shared World has in the place of what is kept here (shared.js), or null; blocks went by that the page was not told of
-  #joined = false; #calls = new Map(); #ids = 0; #claim = null; #bare = false; #said = ''; #warnings = new Map(); #warned = ''; #stopwatch; #took = { block: [], page: [] };
+  #joined = false; #calls = new Map(); #waits = 0; #ids = 0; #claim = null; #bare = false; #said = ''; #warnings = new Map(); #warned = ''; #stopwatch; #took = { block: [], page: [] };
   constructor(o, { genesis, node, own, texts, with: shared = null }, crypto, time) {
     this.#o = o; this.#with = shared; this.#own = own; this.#me = o.me; this.#time = time; this.clock = time.now; this.#timers = o.timers; this.#stopwatch = o.stopwatch; this.#opened = o.stopwatch(); this.node = node; this.genesis = genesis; this.texts = texts;
     this.#play = new Playback({ clock: o.stopwatch, post: (m) => { if (this.#joined) o.post(m); }, timers: o.timers });
@@ -136,6 +136,7 @@ export class TabWorld {
       if (this.#player.seat === null) this.#making();
       this.#player.second();
       for (const [id, c] of this.#calls) if (c.tool !== undefined && now - c.at >= 1000 * MOST) { this.#calls.delete(id); this.#say({ error: LONG, id: c.tool, ok: false, t: 'toolResult' }); }
+      this.#counted();
       this.#warn('back', this.#lagged && lag > LIVE.lead && this.#stopwatch() - this.#opened < LAG ? `This computer's clock is ${inWords(lag)} behind the World's: it is wrong now, or it ran ahead when you last played. The World goes on all the same. If the clock is wrong, set it right.` : '');
       this.#with?.second(); this.#want(); this.#tick();
     }, 1000);
@@ -153,7 +154,7 @@ export class TabWorld {
   /** The name of who holds a land with this key, or null. */
   nameOf(key) { const { seat } = this.#player; return seat === null ? null : seat.page.world.look(this.node.head.height).reader.playerOf(key) || null; }
   /** This page only watches from here on (until the player's start); whoever waits for an answer has one. */
-  halt(text) { this.#player.watch(); this.#claim = null; for (const [id, c] of this.#calls) { this.#calls.delete(id); this.#answer(c, { error: text + ' What was under way may still be applied: look at get_land.', ok: false }); } }
+  halt(text) { this.#player.watch(); this.#claim = null; for (const [id, c] of this.#calls) { this.#calls.delete(id); this.#answer(c, { error: text + ' What was under way may still be applied: look at get_land.', ok: false }); } this.#counted(); }
   /** This page takes the land back from another of the same key. */
   again() { this.#with?.again(); }
 
@@ -185,10 +186,10 @@ export class TabWorld {
   #welcome() { if (!this.#joined || this.#player.seat === null || this.#with?.hold) return; const list = this.#player.open().map((m) => this.#shown(m)); this.#then(() => this.#play.block([], list)); }
 
   join(name) {
-    this.#name = cleanName(name) || 'Player'; this.#joined = true; this.#calls.clear(); this.#said = ''; this.#welcome(); this.#tellNews();
+    this.#name = cleanName(name) || 'Player'; this.#joined = true; this.#calls.clear(); this.#counted(); this.#said = ''; this.#welcome(); this.#tellNews();
     this.#want();
   }
-  leave() { this.#joined = false; this.#calls.clear(); this.#play.stop(); }
+  leave() { this.#joined = false; this.#calls.clear(); this.#counted(); this.#play.stop(); }
 
   take(m) {
     if (this.#with !== null && m.t === 'chat') { const no = this.#with.chat(m.text); if (no !== '') this.#say({ message: no, t: 'error' }); return; }
@@ -200,14 +201,17 @@ export class TabWorld {
     const no = this.#with?.refusal(what) ?? ''; if (no !== '') { this.#answer(whose, { error: no, ok: false }); return; }
     if (this.#with?.hold) { this.#answer(whose, { error: 'This page is still coming to the World: nothing was done. Ask again in a few seconds.', ok: false }); return; }
     if (this.#player.seat === null) { this.#answer(whose, { error: 'The World is still being made: nothing was done. Ask again in a few seconds.', ok: false }); return; }
-    const id = ++this.#ids; this.#calls.set(id, { at: this.clock(), ...whose }); this.#player.call(id, what);
+    const id = ++this.#ids; this.#calls.set(id, { at: this.clock(), ...whose }); this.#player.call(id, what); this.#counted();
   }
+  /** The page asks its player before it is left while a call waits: it is told when that changes. */
+  #counted() { const calls = this.#calls.size; if (calls !== this.#waits) { this.#waits = calls; this.tell({ calls, type: 'waiting' }); } }
   #answered(list) {
     for (const { id, ...a } of list) {
       if (typeof id === 'string') { this.#news.push(a.ok ? `What was asked before this page was closed is done now: ${a.result.text}.` : `What was asked before this page was closed was not finished. ${a.error.replace(/ \(ids: [^)]*\)/, '')}`); this.#tellNews(); continue; }
       const c = this.#calls.get(id); this.#calls.delete(id);
       if (id === this.#claim) this.#claimed(a); else if (c !== undefined) this.#answer(c, a);
     }
+    this.#counted();
   }
   /** What became of the calls the page was closed on (player.js): nobody waits for their answers any more, so the player is told; and what a shared World has to say. Not while his page does not show the World yet: it has no place for a notice before (show() says them). */
   #tellNews() { if (this.#joined && !this.#with?.hold) for (const text of this.#news.splice(0)) this.#say({ kind: 'notice', playerId: this.#me.pub, t: 'event', text }); }

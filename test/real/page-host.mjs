@@ -4,7 +4,7 @@
 //
 //   const H = await tabHost({ data, openWorld, wait, shared, hostId })     data: a World's (blockchain/test/tab-lib.js QUICK when not given); openWorld: another World in the place of blockchain/tab/world.js; wait: false: not until it is ready
 //     H.pub, H.sign(text): the player's key; H.secret: its private half, as nobody but identity.js should ever see it
-//     H.out: all the worker said to its page; H.faults: what it wrote to the console; H.post(m): the page to the worker; H.run(ms): its time goes by
+//     H.out: all the worker said to its page (of a connection that H.open did not make: here alone); H.faults: what it wrote to the console; H.post(m): the page to the worker; H.run(ms): its time goes by
 //     H.handed: what the World was opened with (blockchain/tab/world.js, openWorld); H.world: what it gave back
 //   const c = H.open()     a connection of the page: c.msgs, c.of(t), c.last(t), c.errors(), c.closed ({code, reason} or null), c.send(message or text)
 //   await H.join(c, name)     joins as client/net.js does, and waits until the host took it (H.joined: the names) or closed the connection; await H.proof(c, name, more): that join, not sent; more: fields that differ
@@ -64,7 +64,7 @@ export async function tabHost({ data = QUICK, hostId = 'local:tab', openWorld = 
     // The signature is checked in real time, and the clock stands still meanwhile: how busy the computer is must not decide in which second of the World a join falls (the bounds of a connection go by the second).
     async join(c, name) { const n = H.joined.length, most = performance.now() + 30000; c.send(await H.proof(c, name)); while (c.closed === null && H.joined.length === n) { if (performance.now() > most) throw new Error('the join was not answered' + (H.faults.length ? '\n' + H.faults.join('\n') : '')); await new Promise((r) => setImmediate(r)); } },
   };
-  function heard(m) { H.out.push(m); const c = conns.get(m.c); if (m.k === 'msg') { const x = JSON.parse(m.data); c.msgs.push(x); c.onMessage?.(x); } else if (m.k === 'close') c.closed = { code: m.code, reason: m.reason }; }
+  function heard(m) { H.out.push(m); const c = conns.get(m.c); if (c === undefined) return; if (m.k === 'msg') { const x = JSON.parse(m.data); c.msgs.push(x); c.onMessage?.(x); } else if (m.k === 'close') c.closed = { code: m.code, reason: m.reason }; }
   HOSTS.set(n, H); await import(`../../client/tab-host.js?host=${n}`); H.post({ hostId, k: 'start' });
   if (wait) await H.until(() => H.out.some((m) => m.k === 'ready' || m.k === 'error')); return H;
 }

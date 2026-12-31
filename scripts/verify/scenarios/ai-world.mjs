@@ -60,7 +60,7 @@ async function play(r, h, { HA, HB, rules, shots, strange, tmp }) {
   };
   try {
     node = await new Outside().open(h); const [A, B] = await Promise.all(['Ana', 'Bo'].map((name) => h.person({ all, name, tmp }).then((p) => { people.push(p); return p; }))), a = new AiLink(A, HA), b = new AiLink(B, HB);
-    /** Closes the page right after a block that the node outside has: of one that nobody else had, whoever writes on would lose his blocks to it when she is back (BACKLOG.md, "A block that only its writer had"). */
+    /** Closes the page right after a block that the node outside has: of one that nobody else had, whoever writes on would lose his blocks to it when she is back (docs/DESIGN.md, "The test phase of the World"). */
     const leaves = async (p) => { const h = node.height; await until(() => node.height > h, 10000); await p.close(); };
     /** The blocks are written by `by` for the next TERM ones: the other's page is closed when they are not, and opened again. -> was it closed? */
     const writes = async (by, other) => { if (node.writer === by.me.id && node.left >= TERM) return false; if (other.page) await leaves(other); if (!await until(() => node.writer === by.me.id && node.left >= TERM, 40000)) throw new Error(by.name + ' does not write the blocks'); return true; };

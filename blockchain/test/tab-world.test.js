@@ -34,7 +34,7 @@ test('closed and opened again: the same World where it was, however long it was 
   const was = { genesis: w.node.genesisHash, height: w.node.head.height, land: (await B.tool('get_land')).result }; B.close(); await B.run(5 * 3600 * 1000);
   const from = B.clock.now; w = await B.open(); w.join('Ada'); assert.equal(w.node.genesisHash, was.genesis); assert.equal(w.node.head.height, was.height, hash); assert.ok(!B.told.some((e) => e.type === 'aside' || e.type === 'making')); await B.until(() => B.mirror.you, 1);
   assert.equal(B.mirror.you.plotId, was.land.land.id); assert.deepEqual((await B.tool('get_land')).result, was.land, 'the World stood still'); const s = await B.until(() => w.node.head.height >= was.height + 2); t.diagnostic(`two blocks more ${s} s after it was opened`); assert.ok(s < 3, 'nobody is listened for: ' + s);
-  const next = await B.tool('place_parts', { parts: many({ seat: w.player.seat }, 1) }); assert.ok(next.ok, next.error); assert.ok(B.clock.now - from < 8000); await B.run(130000); assert.equal(w.stats().copy % 60, 0); assert.ok(w.stats().copy >= was.height); assert.equal(B.told.length, 0, J(B.told)); B.close();
+  const next = await B.tool('place_parts', { parts: many({ seat: w.player.seat }, 1) }); assert.ok(next.ok, next.error); assert.ok(B.clock.now - from < 8000); await B.run(130000); assert.equal(w.stats().copy % 60, 0); assert.ok(w.stats().copy >= was.height); assert.deepEqual(B.told, [{ calls: 1, type: 'waiting' }, { calls: 0, type: 'waiting' }], 'nothing but that its one order waited, and was answered'); B.close();
 });
 
 test('a World a key; one of other programs, or that cannot be read, is put aside whole and a new one begins; a storage that does not answer puts nothing aside', { timeout: 60000 }, async () => {

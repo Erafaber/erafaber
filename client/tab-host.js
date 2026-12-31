@@ -14,6 +14,7 @@
 //
 // Page → worker: {k:'start', hostId} | {k:'open', c} | {k:'recv', c, data} | {k:'close', c} | {k:'stats', id} | {k:'again', id}: the player takes his land back from another computer | {k:'stall', id, ms} (test hook: blocks the worker for ms)
 // Worker → page: {k:'up'}: it runs | {k:'busy'} | {k:'ready', created} | {k:'error', message} | {k:'world', info} | {k:'msg', c, data (JSON text)} | {k:'close', c, code, reason} | {k:'reply', id, value}
+//   {k:'waiting', calls} | {k:'waiting', calls, c, taken}: how many calls of the page no block has answered yet, and how many 'recv' of connection c this worker has looked at
 //   info: {making: null or {height, of}: how far the World is made, warn: what the player must do something about or '', note: said once, or '', shared: null, or of a shared World what it tells of itself {away, coming, elsewhere, land, others, share}}
 import { REMOVED_RTC, noWebRTC } from './no-webrtc.js';   // first: no WebRTC in this worker either
 import { createAuth } from '../net/auth.js';
@@ -30,6 +31,7 @@ const conns = new Map();   // the page's connection number -> what is known of i
 const joins = [];          // seconds of the last joins (each sends the whole World)
 const bucket = { at: 0, tokens: L.toolBurst };
 const info = { making: null, note: '', shared: null, warn: '' };
+let calls = 0;             // of the page, that no block has answered yet
 const auth = createAuth();
 
 self.onmessage = (ev) => {
@@ -39,7 +41,7 @@ self.onmessage = (ev) => {
     switch (m.k) {
       case 'start': if (!started) { started = true; post({ k: 'up' }); hostId = String(m.hostId); start().catch(fatal); } break;
       case 'open': open(m.c); break;
-      case 'recv': { const c = conns.get(m.c); if (c) receive(c, typeof m.data === 'string' ? m.data : ''); break; }
+      case 'recv': { const c = conns.get(m.c); if (c) try { c.taken++; receive(c, typeof m.data === 'string' ? m.data : ''); } finally { post({ c: c.n, calls, k: 'waiting', taken: c.taken }); } break; }
       case 'close': { const c = conns.get(m.c); if (c) gone(c); break; }
       case 'stats': post({ k: 'reply', id: m.id, value: { ...(world ? world.stats() : {}), openedMs, webrtc: { removed: REMOVED_RTC, gone: noWebRTC() } } }); break;
       case 'again': world?.again?.(); post({ k: 'reply', id: m.id, value: !!world }); break;
@@ -149,6 +151,7 @@ async function start() {
 
 /** What the World tells of itself: it is being made, it is made, something the player must know. */
 function tell(e) {
+  if (e.type === 'waiting') { calls = e.calls; post({ calls, k: 'waiting' }); return; }
   if (e.type === 'making') info.making = { height: e.height, of: e.of };
   else if (e.type === 'made') info.making = null;
   else if (e.type === 'warn') info.warn = e.text;
@@ -163,7 +166,7 @@ const say = (c, m) => { if (!c.closing) post({ k: 'msg', c: c.n, data: JSON.stri
 
 function open(n) {
   if (!world) return;   // the page opens connections only after 'ready'
-  const c = { closing: false, count: 0, from: now(), joining: false, n, nonce: auth.newNonce((buf) => crypto.getRandomValues(buf)) };
+  const c = { closing: false, count: 0, from: now(), joining: false, n, nonce: auth.newNonce((buf) => crypto.getRandomValues(buf)), taken: 0 };
   conns.set(n, c);
   c.timer = setTimeout(() => { if (joined !== c && !c.joining) close(c, 1008, 'join timeout'); }, L.joinTimeoutS * 1000);
   say(c, { t: 'hello', nonce: c.nonce });

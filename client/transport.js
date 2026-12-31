@@ -126,7 +126,9 @@ export const TAB_HOST_ID = 'local:tab';
 /**
  * The World in this tab (client/tab-host.js), in a module Web Worker; one per page.
  * onWorld({info}): how far it is made and what the player must know; `info` keeps the latest. There is nothing to save
- * when the page goes: every block is saved before the page hears of it.
+ * when the page goes: every block is saved before the page hears of it. What no block holds yet may be lost with the page:
+ * `waiting` says whether there is any of that (a message the worker has not looked at, a call without its answer), and
+ * onWaiting(waiting) when it changes.
  */
 export class TabHost extends WorkerHost {
   constructor() {
@@ -134,14 +136,27 @@ export class TabHost extends WorkerHost {
     this.up = new Promise((resolve) => { this._up = resolve; setTimeout(resolve, 1000); });   // its worker runs (or takes long: nobody waits more)
     this.info = null;
     this.onWorld = null;
+    this.waiting = false;
+    this.onWaiting = null;
+    this._calls = 0;   // those without their answer, as the worker last said
+  }
+  _waits() {
+    const waiting = this.status !== 'error' && (this._calls > 0 || [...this.conns.values()].some((t) => t.taken < t.sent));
+    if (waiting !== this.waiting) { this.waiting = waiting; this.onWaiting?.(waiting); }
   }
   /** A shared World: this page takes the land back from another computer that plays it with the same key. */
   again() { return this._request('again'); }
   /** `detail` is kept: the page may start its host before it listens (client/main.js). */
-  _set(status, detail) { this.detail = detail; super._set(status, detail); }
+  _set(status, detail) { this.detail = detail; super._set(status, detail); this._waits(); }
+  _post(msg) { super._post(msg); const t = msg.k === 'recv' && this.conns.get(msg.c); if (t) t.sent++; this._waits(); }
   _spawn() { return new Worker(new URL('./tab-host.js', import.meta.url), { type: 'module', name: 'erafaber-tab' }); }
   _startMessage() { return { k: 'start', hostId: this.hostId }; }
-  _onWorker(m) { if (m?.k === 'up') this._up(); else super._onWorker(m); }
+  _onWorker(m) {
+    if (m?.k === 'up') this._up();
+    else if (m?.k === 'waiting') { this._calls = m.calls; const t = this.conns.get(m.c); if (t) t.taken = m.taken; }
+    else super._onWorker(m);
+    this._waits();
+  }
 }
 
 /** A connection to the WorkerHost of this tab. */
@@ -150,6 +165,8 @@ export class LocalTransport {
     this.local = local;
     this.hostId = local.hostId;
     this.c = null;
+    this.sent = 0;    // messages given to the worker, and those it has looked at (TabHost)
+    this.taken = 0;
     this.onMessage = null;
     this.onClose = null;
     this._closed = false;

@@ -41,7 +41,7 @@ const PARTS = 90;             // in one call of the AI: three blocks' work (40 a
 const ANSWER_MS = 45000;      // an AI's call is answered within this (the contract)
 const TAKEOVER_MS = 10000;
 const KILLS = 3, BURST = 24, TOLD = 5;   // at each kill: small calls sent, and answers heard before the process is killed
-const LARGE = 90;             // parts of the call that is cut in the middle: three blocks' work
+const LARGE = 170;            // parts of the call that is cut in the middle: five blocks' work, so that a busy computer has time to see its first part and kill the browser before the last
 const NEIGHBOUR_MS = 60000;   // both neighbours hold a land within this, waited for after everything that needs none
 const FIGHT_MS = 90000;       // raiders cross at most the whole World (some 200 units at 3.5 a second)
 const HELPER_WAIT_MS = 10000;
@@ -95,7 +95,7 @@ export async function play(r, { outDir, servers, tmp }) {
   /** Opens the page of a World that is there already and waits until it is played. */
   const again = async (go) => { const from = Date.now(); await go(); const ok = await hasLand(page, 30000), ms = Date.now() - from; m.openMs.push(ms); return ok; };
   const part = async (name, fn) => { const from = Date.now(); try { await fn(); return true; } catch (e) { r.ok(`${name}: played to its end`, false, String(e?.stack || e).split('\n').slice(0, 4).join(' | ')); if (page) await shot(page, 'broken'); return false; } finally { m.ms[name] = Date.now() - from; } };
-  const tool = (id, name, args) => page.evaluate(([id, name, args]) => window.__game.net.send({ args, id, name, t: 'tool' }), [id, name, args]);
+  const tool = (id, name, args) => page.evaluate(([id, name, args]) => window.__game.net.send({ t: 'tool', id, name, args }), [id, name, args]);   // (`t` first, as client/ai-link.js sends it: only then may a call be long)
   const answered = async (id, ms) => { const from = Date.now(); while (!told.answers.has(id) && Date.now() - from < ms) await page.waitForTimeout(50); return told.answers.get(id)?.[0] ?? { error: `no answer within ${ms} ms`, ok: false }; };
   const make = {}; let clicked = 0, apart = null;
   try {
