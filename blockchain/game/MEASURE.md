@@ -12,6 +12,26 @@ a unit of fuel. In Node and Chromium.
   **With the market** (row 11b, 2026-12-25): a land that has nothing there pays under 1 % more; the dearest request costs its land 73,897 fuel and the keeper 8,978 to 21,027 of the 24,000 a message has.
 - **Not measured yet:** Firefox (no node of the World on the chain).
 
+## A block, faster (delivery chain-faster, 2026-12-31)
+
+Row 12d (`blockchain/CONTRACT.md`). `node blockchain/test/replay-measure.mjs --from W,B --code DIR`: the blocks after a copy of a World of 24 lands, 120 of lands at work and 40 of lands that build, save plans and trade all the time, run by a node opened from
+the copy; "before" is commit `4ca5ce8` on the same blocks, taking turns with this tree. One computer (AMD Ryzen 9 5900X, WSL2), nothing beside it, three passes, one run; ms a block of the second and third pass. Every head is the recorded one.
+
+| ms a block | before: median, mean, worst | now | times | heap before, now |
+| - | - | - | - | - |
+| at work, Node 26 | 25.3, 25.8, 56 | **15.4**, 15.7, 64 | 1.64 | 39, 26 MB |
+| at work, Chromium 159 | 22.9, 22.9, 37 | **13.2**, 13.2, 26 | 1.73 | 20, 12 MB |
+| building all the time, Node 26 | 69.1, 70.4, 102 | **39.0**, 40.0, 92 | 1.77 | 65, 37 MB |
+| building all the time, Chromium 159 | 60.1, 60.4, 81 | **35.0**, 35.5, 55 | 1.72 | 36, 19 MB |
+
+**The bound of the row holds**: the median at most 1/1.3 of the commit's, in both engines and on both. In the first pass, while the engine still compiles: 16.1 and 14.7 ms at work (27.7 and 22.7), 41.6 and 39.4 building (72.7 and 67.5). The heap is the node, its blocks and what the box keeps, after its garbage was collected.
+**An hour away** (computed, 3,600 blocks): 48 s of running blocks in Chromium for lands at work instead of 82, 2.1 minutes instead of 3.6 for lands that build all the time. A page in use took 50 ms a block where this replay took 23 ("Several people in one World"); were that to shrink alike, its hour takes some 1.7 minutes instead of 3. The bound of 10 s for coming back does not hold yet.
+**What is kept** (`src/limits.js` `READINGS`: 524,288 characters, 4,096 texts, 8,388,608 units of memory): a block at work reads 680 values, 238,000 characters, and finds 88 of 100 of them; a block of building 1,375 values, 662,000 characters, and finds 74. With a bound in characters alone these would be 89 and 76, with eight times as many 90 and 78, with a quarter 87 and 64.
+Full of these Worlds' values it holds 2.4 and 2.3 MB (Node); full of the values that take the most for what they count, **3.7 MB** (short lists of small integers; empty records 3.4), 0.7 of the shortest texts.
+**The least heap these blocks run in** (Node, `--max-old-space-size` in steps of 4 MB): 28 MB instead of 44 at work, 44 instead of 68 building. The relay's check took 56 and 72 MB before ("The relay runs the blocks", below), so it has more to spare within Cloudflare's 128; there it was not measured again.
+**The price test** holds: the worst of a read that is never found again is 1.1 times an ordinary unit of fuel (a value read again and again but thrown out in between), the worst of all 4.1 in Node and 6.0 in Chromium, of the 10 allowed.
+**What a block is made of now** (its own time, at work and building): the machine 25 and 24 of 100; values 20 and 24, of them the search for a field 8 and 5, handing out what was read 6 and 6, writing 2 and 3; SHA-256 9 and 11, the state digest 6 and 7 of them; the box around a run 8 and 6; the chain's canonical texts, wherever they are asked for, 7 and 9; the language's compiler, the signatures and the reach 3 each.
+
 ## Several people in one World (delivery chain-world, 2026-12-29)
 
 Row 12c5b (`blockchain/CONTRACT.md`). `node blockchain/test/shared-measure.mjs --out DIR --away 60,200`: two pages in Chromium without a window and 22 more players as nodes without a page, all on one computer (AMD Ryzen 9 5900X, WSL2) with the Node relay; 24 lands at work, every one ordering; stamps of 8 bits; the scene drawn by the processor. Wall clock, one run (the brackets: another run of the same day).
@@ -30,7 +50,7 @@ Row 12c5b (`blockchain/CONTRACT.md`). `node blockchain/test/shared-measure.mjs -
 | The same of the shelf | 52 and 0.1 thousand; the page whose copy is taken sends it, some 0.2 MB | |
 | 22 people who come at once: all have a land after | 119 s (95) | none |
 
-**The bound that does not hold** is coming back within the hour: whoever was away for less runs each block it missed, which is what makes its state its own and not the word of others. It holds to somewhat over a minute away; the page says how far it is. In a World of four lands a block takes 7.6 ms, and an hour some half a minute (computed). The WebAssembly engine (row 13) is what changes it.
+**The bound that does not hold** is coming back within the hour: whoever was away for less runs each block it missed, which is what makes its state its own and not the word of others. It holds to somewhat over a minute away; the page says how far it is. In a World of four lands a block takes 7.6 ms, and an hour some half a minute (computed). Since row 12d a block takes some 1.7 times less ("A block, faster", above), and the hour of 24 lands some 1.7 minutes (computed). The WebAssembly engine (row 13) alone does not bring it under the bound, for running instructions is a quarter of a block; a way that does not wait for the missed blocks is in `BACKLOG.md`.
 **With real stamps** (21 bits, a World of players, three pages): shown after 2.7 to 4.5 s, the first land after 20 s; the relay killed: told after 4.5 s; started again: all as one within 40 s.
 **On Cloudflare's local engine** (`test/real/chain-world.test.js`, nodes without a page): shown in 4 to 12 s, a land after 11 to 31 s, an order at another node in 0.2 s, the relay stopped: told in 4.6 to 4.9 s, back 9.5 to 10.8 s after it started.
 **What a newcomer is given** (`test/shared-long.test.js`, by the paces of the link and the relay): the last 120 blocks of 24 lands at work are 1.84 million characters and take 1.8 s; of lands that build and trade all the time 6.3 million, 9.9 s; were every block as long as one may be, 31.5 million, 55 s.

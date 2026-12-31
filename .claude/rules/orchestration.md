@@ -121,10 +121,11 @@ that launched a workflow must check afterwards is in `.claude/CLAUDE.md` ("How w
       (`A > a.log 2>&1 & B > b.log 2>&1; wait`): separate Bash calls in one message run one after the other.
     - Commands run in the foreground (one Bash call, `timeout: 600000`) with their output in a
       file that is read again, never in the background with a `sleep`, `until` or `pgrep` poll.
-    - Measurement scripts (`blockchain/test/engines.mjs`, `blockchain/game/measure-lands.mjs`, `blockchain/test/keepers-measure.mjs`, `blockchain/test/shared-measure.mjs`, `blockchain/relay/measure.mjs`) are tests too: one engine, with the script's own short form (`--quick`, `--fuel`, `--no-live`, `--cases A`, `--lands 4 --away 10`), on the changed cases while
+    - Measurement scripts (`blockchain/test/engines.mjs`, `blockchain/game/measure-lands.mjs`, `blockchain/test/keepers-measure.mjs`, `blockchain/test/shared-measure.mjs`, `blockchain/test/replay-measure.mjs`, `blockchain/relay/measure.mjs`) are tests too: one engine, with the script's own short form (`--quick`, `--fuel`, `--no-live`, `--cases A`, `--lands 4 --away 10`), on the changed cases while
       tuning, and the full run once after the last change, by the builder (who first reads its own diff
       against the brief, since a later edit repeats the run and the recorded heads), and by the fixer only if
-      it changes what they measure. Two measurements never run at the same time. A script that runs every test
+      it changes what they measure. Two measurements never run at the same time, and the verifiers, who work side by side, run none in full: what is timed beside them is false. A World made for a
+      measurement is kept in a file and read again (`replay-measure.mjs --from`), not made for each run. A script that runs every test
       file or scenario (a recording, a count) counts as one: it takes the programs as an argument, and after its
       one full pass only those that failed or that an edit reaches run again.
       What is fuel, endings or digests goes on threads (`blockchain/test/job-pool.mjs`); what is timed never does.

@@ -852,7 +852,7 @@ What delivery chain-links mended holds on chain version 6; a version is never ed
 
 ## Left by the build of chain-world (2026-12-29)
 
-- **Coming back after more than a minute or so into a World of 24 lands at work takes longer than 10 s** (`blockchain/src/keeper.js`, by the contract: who is back within an hour runs the blocks it missed): 15 s after 200 s, some three minutes after an hour (`blockchain/game/MEASURE.md`). The page says how far it is. Fix: show the World from the last copy at once and run what was missed behind it, or the WebAssembly engine (row 13).
+- **Coming back after more than a minute or so into a World of 24 lands at work takes longer than 10 s** (`blockchain/src/keeper.js`, by the contract: who is back within an hour runs the blocks it missed): 15 s after 200 s when it was measured, before a block was computed faster (row 12d); after an hour some 1.7 minutes now (computed, `blockchain/game/MEASURE.md`). The page says how far it is. Fix: show the World from the last copy at once and run what was missed behind it. The WebAssembly engine (row 13) alone does not do it: running instructions is a quarter of a block.
 - **24 lands played all day pass the Free plan's 100,000 requests** (`blockchain/game/MEASURE.md`, "Several people in one World"): every land signs a turn in every block, some two million messages a day through the relay. Fix: turns sent every other second, or the Paid plan.
 - **Many who come at the same moment wait for their lands** (`blockchain/tab/players.js` `LINK`): ten at once a minute and a half at most, 22 at once two minutes, for all are strangers and a stranger says one thing in 30 s. Fix: the relay's own word that a key knocked, or lands that vouch.
 - **A key without a land alone in the World waits half a minute to a minute for its land** (`src/keepers.js`: without a land awake there is a block about every 20 s); the page says why. Fix: a rule of the chain, so not in passing.
@@ -894,3 +894,11 @@ What delivery chain-links mended holds on chain version 6; a version is never ed
   kinds than its `KINDS` (`.txt`, `.sh`, `.tape`). None is wrong today. Fix: hold the names after `--only` against `scripts/verify/scenarios/`, and join the quoted parts of a `path.join` that begins at the root.
 - **Recordings hold calls that no test makes any more** (`blockchain/test/recorded/`): their readers went with the first programs, and the tapes cannot be recorded again. They cost
   only their size. Fix: a tool that writes a tape anew without the branches that no test enters.
+
+## From the verifiers of chain-faster (2026-12-31)
+
+- **A script that replaces `Array[Symbol.species]` after the box was loaded changes what a run reads** (`blockchain/src/capture.js` `copyArray`, which is `Array.prototype.slice` and asks the array for its constructor; used by `values.js`
+  `copyValue` and `newArray`, and by `machine.js` for the keys of a record): it was so before for `keys` and lists of 7 to 32 elements, and is now for every list and record read from the store. In a browser the box runs in a worker of its own, where no
+  script of a page runs. Fix: copy by index into an array made without slice, wherever it is used, with that replacement beside the one of the host's Map in `faster-reading.test.js`; then `replay-measure.mjs` again, for slice is the fast way.
+- **The relay's memory and times are from before a block was computed faster** (`blockchain/relay/worker.js`, its header; `blockchain/game/MEASURE.md`, "The relay runs the blocks"): both should be less now. Fix: run `node blockchain/relay/measure.mjs`
+  and write down what it says.

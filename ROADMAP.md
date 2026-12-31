@@ -21,6 +21,9 @@ is in `blockchain/CONTRACT.md`.
 - **The first publication of this World** is the maintainer's (`cloud/README.md`).
 - **The WebAssembly engine**, a certain step (row 13): the same results and the same fuel as the interpreter's, faster, so that nothing
   has to be left out of a land.
+- **Settlers who die of thirst beside water.** An order ends a care, so an AI that sends its orders again every 2 s interrupts the 3 s a drink
+  takes (`BACKLOG.md`, "The rules of the game"). The remedy changes `blockchain/game/land.era`: another World if it comes before the publication, a
+  new version of that program if it comes after.
 - **Programs on the player's machine** (3a). The helper becomes an interface for programs the AI writes: documented data shapes, events to wait
   for, one call for what a routine needs. An example routine keeps a land fed and working with no message from the player. Nothing of the
   World changes.

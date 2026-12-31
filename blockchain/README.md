@@ -155,7 +155,7 @@ One browser plays the page of the game on such a World that it keeps alone (row 
 | `store.js` | the store's interface (get, put, delete, scan), `MemoryStore`, and the overlay that holds a run's writes |
 | `reach.js` | declarations of reach: checked, canonical text and digest, filled for a run (a callee acts within its own) |
 | `state.js` | what a version 2 run has beside its registers: the store, the reach in force, the frames of calls, the signer and the caller, the signer's allowances, text and sort |
-| `values.js`, `sha256.js`, `capture.js` | values, the input reader and the result writer; the digest; the captured host functions |
+| `values.js`, `sha256.js`, `capture.js` | values, the input reader, what the box keeps of the texts it read (`reading`, bounded by `READINGS` of `limits.js`) and the result writer; the digest, and the hashes of the state's tree; the captured host functions |
 
 ## The chain (`src/`)
 
@@ -284,6 +284,7 @@ node blockchain/test/copies-record.mjs      # records the head of the scenario o
 node blockchain/test/inbox-record.mjs       # records the head of the scenario of an inbox that names its senders (inbox-head.json), the same way
 node blockchain/test/lands-record.mjs       # records the heads of the lands' two scenarios (lands-head.json, lands-war-head.json), the same way (--check)
 node blockchain/game/numbers.mjs --check    # game/numbers.json, lands-numbers.js and game-rules.js are what game/rules.js gives now
+node blockchain/test/replay-measure.mjs     # ms a block for a node that runs what others wrote, 24 lands at work, in Node and Chromium (~25 s; --code DIR: another tree on the same blocks; --quick: 20 s)
 npm run chain:measure-lands                 # the lands' turns in Node and Chromium: the tables of game/MEASURE.md (--quick: fuel alone, in seconds)
 ```
 
@@ -472,6 +473,8 @@ out of fuel in the middle, its own fuel as a bound, a window's memory charged on
 texts, no path in versions 1 and 2, a chain of version 2 refusing it and one of version 3 running it on three nodes; the
 price test has its adversarial grids (`price-cases.js` WORST_V3: the goal walled off on the largest window, a maze, a
 key a cell, whole rows a key, the smallest call), run in the three engines by `test/engines.mjs`.
+
+What the box keeps of the texts it read, and its SHA-256: `test/faster-reading.test.js` (the same runs on values read for the first time, read before and let go since, on every budget; a run changes nothing another reads; the bound), `test/faster-sha256.test.js` (against Node's, and the state digest against one worked out whole), `test/faster-price.test.js` and `test/faster-memory.test.js` (its worst time and memory).
 
 ## The World in a tab
 

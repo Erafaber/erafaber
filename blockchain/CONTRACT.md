@@ -284,7 +284,6 @@ groups and slots): a chain of versions 1 to 4 and its programs stay as they are.
 | Before row | Question |
 |---|---|
 | 12 | F3, the factor as one number or two; F6, what ties the fuel of a block to the second |
-| 13 | P8, which is F5: how a run that does not fit goes on. Until then programs keep their reserves |
 | 14 | P12, whose digest |
 | 16 | P11, where messages travel |
 
@@ -293,6 +292,14 @@ Answered on 2026-12-22 (`study/fuel/DECISIONS.md`), for row 9a: **a new program 
 version of the language only**, from the chain version of row 9a on, and programs in force keep theirs (F4);
 **the corrected prices come with the WebAssembly engine**, row 13, measured on it and attacked before, so the
 version of row 9a keeps the prices of version 4 for what version 4 can do (F7).
+
+Measured on 2026-12-31, before row 13 was started (24 lands, 120 blocks replayed in Node): running instructions is 14 to 24 % of a block's time, so an
+engine that ran them in no time would make a block 1.2 to 1.3 times faster. Reading stored values as text and SHA-256 are about half of it. The maintainer put row 12d
+before row 13 for this. With row 12d built, running instructions is a quarter of a block, so such an engine would make it 1.3 times faster at most.
+
+Answered on 2026-12-31, for row 13: **how a run that does not fit goes on** (P8, which is F5): as today. A program keeps its own reserve, stops
+where it may and goes on in the next block; the box does not carry a run over, so no engine has to write down a suspended run. Carry-over may
+come later, as a new version.
 
 **To settle inside the delivery named**:
 - Row 9a: settled ("Open, to settle inside the delivery named", its entry "Row 9a").
@@ -418,7 +425,8 @@ delivery chain-era-v4), and is usable alone.
 | 12c6a | **The chain stands without the game** (built: delivery chain-records): the game's numbers and texts get their home in `blockchain/game/`; every test, tool and scenario of the chain that compares with the game compares with results recorded from it | The chain's tests and scenarios pass in a copy of the repository without the game's rules, with as many comparisons as beside the live game, and find the same planted faults |
 | 12c6b | **The site on the chain** (built: delivery chain-site): `npm run build:site`, `npm start`, the Worker and the helper are the new World's; the site holds nothing of the old game, which can still be built and started by name for the scenarios that play it | The site as it is built, from the development host and from the local Worker, in Chromium: two players and an AI; every scenario of the old game as before |
 | 12c6c | **The scenarios on the chain** (built: delivery chain-scenarios): every scenario of the game plays the new World, check by check; those that fail when the chain's fill the cores are mended | Every scenario of the game, on the new chain, in Chromium; no check gone without its place in a list |
-| 12c6d | **What was there before goes** (not built: delivery chain-move): `sim/`, `server/` and all that only they needed are deleted, the programs of row 9 too; the documents speak of what is | The full `npm run verify` and `npm run test:all`; nothing names a file that is gone |
+| 12c6d | **What was there before goes** (built: delivery chain-move): `sim/`, `server/` and all that only they needed are deleted, the programs of row 9 too; the documents speak of what is | The full `npm run verify` and `npm run test:all`; nothing names a file that is gone |
+| 12d | **Stored values and digests, faster** (built: delivery chain-faster; added on 2026-12-31, before row 13): what a stored text reads as is kept, so that a run neither reads it twice nor again when it has not changed, and the box's SHA-256 does less work for the same digest. No program, price, limit, number or format changes | Every vector and every recorded head as before, in Node and Chromium, and the World that `cloud/world.json` pins still begins alike; a run never sees what another did to a value; the kept texts are bounded in characters; blocks of 24 lands replayed from a copy take at most 1/1.3 of the time they took at commit `4ca5ce8` |
 | 13 | **The WebAssembly engine** (not built), a certain delivery right after row 12, with the version of the language that corrects the prices (F7) | Every vector gives the interpreter's result, ending and fuel, inside a run too (on every budget), in Node and Chromium; the faults the study found in candidate B have vectors; the price test, with the cases of the fuel study's checker, on the new list, attacked by someone who did not write it |
 | 14 | **A group's run checked by a jury** (not built; not before the seed of its draw is designed and attacked): the hand-over of a state under its digest, with the links that stand, the run again, the draw with its new seed, the cut | Nodes in memory: a planted false digest is stopped by one honest juror; the checker's seed-grinding probe finds no friendly jury |
 | 15 | **The common chain as a tree of the digests** (not built; of programs or of groups: P12) | A node checks its own branch only; a false child is refused |
@@ -1086,6 +1094,14 @@ maintainer, the same day): its verifiers found that programs that write to thems
   - The options of the relay link that no page gives (the public reserve, several relays) stay with their tests, and are in `BACKLOG.md`.
   - The relay in Node now does what the Worker does: it answers a request for its description, and one whose address cannot be read does not end it.
   - One answer of the game is another, and was not known before: a ballista beside the stockpile kills a lone raider only after he has a load in his hands (24 of 30 places tried, against 2 of 30). He dies on the land and nothing gets home. Open for the maintainer (`BACKLOG.md`).
+- Row 12d (delivery chain-faster: stored values and digests, faster), settled on 2026-12-31 (`NOTES.md`, "Blockchain: a block computed faster"; figures in `game/MEASURE.md`, "A block, faster"). No program, number, price, limit of a program or format changed, and every recorded head and vector is as it was.
+  - *What is kept, and where*: what a text of the store reads as (value, fuel, memory), by the text, in the box (`src/values.js` `reading`), for the whole process. `capture.js` captures the host's Map for it. A store needs nothing new.
+  - *What a run gets* is a copy to the last list, made after its fuel and memory are charged, which are the same and at the same points whether the text was found or not. A text read for the first time is read once, so its value is built before the run has paid: at most some 3 MB beside the run's budget, for the longest value there may be, one at a time.
+  - *The bound* is three numbers, `READINGS` in `limits.js`: 524,288 characters, 4,096 texts and 8,388,608 units of the box's memory. The third was added to the two asked for: characters alone say little of the bytes (an empty record takes some 40 for each).
+  - *The digests* are the same; the tree of the state digest is kept as words, not as texts.
+  - *Beyond the two*, by the profile: a value passed between programs is copied without a text in between, a field is found with fewer comparisons, a key without anything to escape is quoted without a buffer.
+  - *Its bound holds*: 1.64 and 1.73 times faster at work (Node, Chromium), 1.77 and 1.72 when all lands build.
+  - *For row 13*: what is kept of a text holds the fuel and the memory of its reading as sums, by the one list of prices that reading has in every version. A version that reads at other prices must keep its own apart, or a text that is found would be charged as another version's.
 - Delivery chain-upgrades (improving what exists: "A new version" above; `docs/DESIGN.md`, "Improving what exists"), settled
   (`NOTES.md`, "Blockchain: improving what exists"; `blockchain/CHAIN.md`, "IMPROVING WHAT EXISTS"; `src/upgrade.js`), on a chain with
   $FABER only (every other chain, and the recorded heads of deliveries 3 to 5 and the vectors, unchanged). **What the World has

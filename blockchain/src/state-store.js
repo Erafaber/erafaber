@@ -6,7 +6,7 @@
 // SHA-256(quote(key)). A key's leaf is SHA-256(quote(key) + " " + value). A bucket's hash is
 // SHA-256 of its leaves joined in key order (an empty bucket: SHA-256 of nothing). The buckets are
 // the leaves of a full binary tree of 12 levels whose nodes are SHA-256(left + right), the hashes
-// written in hex; the digest is SHA-256("erafaber-chain-state:v1\n" + root). It is a function of the
+// written in hex (kept here as words, sha256.js); the digest is SHA-256("erafaber-chain-state:v1\n" + root). It is a function of the
 // set of keys and values alone, whatever the history that made it, and it is kept up: a change of
 // a key marks its bucket, and digest() hashes again only the leaves that changed, the buckets
 // marked and the 12 nodes above each (a block that changes k keys costs at most k leaves, k
@@ -28,13 +28,12 @@
 
 import { MemoryStore } from './store.js';
 import { quote, find } from './values.js';
-import { sha256 } from './sha256.js';
-import { joinParts } from './capture.js';
+import { hashPair, hashTexts, hexOf, sha256 } from './sha256.js';
+import { Int32 } from './capture.js';
 
 export const BUCKET_BITS = 12;
 export const BUCKETS = 1 << BUCKET_BITS;
 const HEAD = 'erafaber-chain-state:v1\n';
-const EMPTY = sha256('');
 const add = (a, x) => { a[a.length] = x; };
 
 /** The bucket of a key: the first 12 bits of SHA-256 of the key as the box writes it. */
@@ -42,11 +41,11 @@ export const bucketOf = (key) => parseInt(sha256(quote(key)).slice(0, 3), 16);
 
 export class StateStore {
   #store = new MemoryStore();
-  // per bucket: its keys in order and their leaves (undefined: to hash again)
+  // per bucket: its keys in order and, at the same places, their leaves (null: to hash again)
   #keys = [];
   #leaves = [];
   #bucketOfKey = new Map();
-  // tree[0] holds the BUCKETS bucket hashes, tree[BUCKET_BITS] the root
+  // tree[0] holds the BUCKETS bucket hashes, tree[BUCKET_BITS] the root, each hash as eight words
   #tree = [];
   #dirty = new Uint8Array(BUCKETS);
   #dirtyList = [];
@@ -57,14 +56,14 @@ export class StateStore {
   work = { leaves: 0, buckets: 0, nodes: 0 };
 
   constructor() {
-    let h = EMPTY;
+    // of a store without keys the nodes of one level are all alike: hashed once, then copied
     for (let level = 0, width = BUCKETS; level <= BUCKET_BITS; level++, width >>= 1) {
-      const row = new Array(width);
-      for (let i = 0; i < width; i++) row[i] = h;
+      const row = new Int32(8 * width);
+      if (level === 0) hashTexts([], row, 0); else hashPair(this.#tree[level - 1], 0, row, 0);
+      for (let i = 8; i < row.length; i++) row[i] = row[i - 8];
       this.#tree[level] = row;
-      h = sha256(h + h);
     }
-    for (let b = 0; b < BUCKETS; b++) { this.#keys[b] = []; this.#leaves[b] = new Map(); }
+    for (let b = 0; b < BUCKETS; b++) { this.#keys[b] = []; this.#leaves[b] = []; }
   }
 
   get(key) { return this.#store.get(key); }
@@ -83,22 +82,20 @@ export class StateStore {
     if (before === (value === null ? undefined : value)) return;
     if (this.#previous !== null && this.#journal === null && !this.#undoing) { if (value === null) this.#previous.delete(key); else this.#previous.put(key, value); }
     if (this.#journal !== null && !this.#journaled.has(key)) { this.#journaled.add(key); add(this.#journal, [key, before]); }
-    const b = this.#bucket(key), ks = this.#keys[b], leaves = this.#leaves[b];
+    const b = this.#bucket(key), ks = this.#keys[b], leaves = this.#leaves[b], found = find(ks, key);
     if (value === null) {
       this.#store.delete(key);
-      const at = find(ks, key);
-      for (let j = at; j < ks.length - 1; j++) ks[j] = ks[j + 1];
-      ks.length = ks.length - 1;
-      leaves.delete(key);
+      for (let j = found; j < ks.length - 1; j++) { ks[j] = ks[j + 1]; leaves[j] = leaves[j + 1]; }
+      ks.length = ks.length - 1; leaves.length = ks.length;
       this.#bucketOfKey.delete(key);
     } else {
-      if (before === undefined) {
-        const at = -1 - find(ks, key);
-        for (let j = ks.length; j > at; j--) ks[j] = ks[j - 1];
+      const at = found < 0 ? -1 - found : found;
+      if (found < 0) {
+        for (let j = ks.length; j > at; j--) { ks[j] = ks[j - 1]; leaves[j] = leaves[j - 1]; }
         ks[at] = key;
       }
       this.#store.put(key, value);
-      leaves.set(key, undefined);
+      leaves[at] = null;
     }
     if (!this.#dirty[b]) { this.#dirty[b] = 1; add(this.#dirtyList, b); }
   }
@@ -137,13 +134,9 @@ export class StateStore {
     const list = this.#dirtyList, tree = this.#tree, work = this.work;
     let parents = [];
     for (let i = 0; i < list.length; i++) {
-      const b = list[i], ks = this.#keys[b], leaves = this.#leaves[b], parts = [];
-      for (let k = 0; k < ks.length; k++) {
-        let leaf = leaves.get(ks[k]);
-        if (leaf === undefined) { leaf = sha256(quote(ks[k]) + ' ' + this.#store.get(ks[k])); leaves.set(ks[k], leaf); work.leaves++; }
-        parts[k] = leaf;
-      }
-      tree[0][b] = ks.length ? sha256(joinParts(parts, '')) : EMPTY;
+      const b = list[i], ks = this.#keys[b], leaves = this.#leaves[b];
+      for (let k = 0; k < ks.length; k++) if (leaves[k] === null) { leaves[k] = sha256(this.#store.get(ks[k]), quote(ks[k]) + ' '); work.leaves++; }
+      hashTexts(leaves, tree[0], b);
       work.buckets++;
       this.#dirty[b] = 0;
       add(parents, b >> 1);
@@ -158,13 +151,13 @@ export class StateStore {
         const p = parents[i];
         if (p === last) continue;
         last = p;
-        row[p] = sha256(below[2 * p] + below[2 * p + 1]);
+        hashPair(below, 2 * p, row, p);
         work.nodes++;
         add(next, p >> 1);
       }
       parents = next;
     }
-    return sha256(HEAD + tree[BUCKET_BITS][0]);
+    return sha256(hexOf(tree[BUCKET_BITS], 0), HEAD);
   }
 
   /** A store made from pairs [[key, value], ...] (a snapshot), with its digest computed whole. */

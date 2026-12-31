@@ -34,7 +34,8 @@ grow it only if the small one does not settle the question. You are usually the 
 verifier and the fixer waits for you.
 Run the test files you need in one `node --test A B` call; never the full `npm test`, `npm run
 test:chain`, `npm run test:real` or `npm run verify` (the launching session runs them), and never the full
-`blockchain/test/engines.mjs --speed --chain-speed`: use the builder's numbers,
+`blockchain/test/engines.mjs --speed --chain-speed` or a `*measure*.mjs` script (what is timed beside
+the other verifiers is false): use the builder's numbers,
 and probe a doubted bound with one engine and one case (`--engines node`). A test file the
 builder's report says passed is not run again to see that it passes; run it only with a probe
 of your own.

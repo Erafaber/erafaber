@@ -12,7 +12,7 @@
   "chain-market": { "timeoutS": 180, "expectedS": 28 },
   "chain-claims": { "timeoutS": 120, "expectedS": 15 },
   "chain-absent": { "timeoutS": 180, "expectedS": 37 },
-  "chain-terrain": { "timeoutS": 120, "expectedS": 10 },
+  "chain-terrain": { "timeoutS": 180, "expectedS": 19 },
   "chain-keepers": { "timeoutS": 120, "expectedS": 15 },
   "chain-shelf": { "timeoutS": 240, "expectedS": 70 },
   "chain-page": { "timeoutS": 120, "expectedS": 15 },

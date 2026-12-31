@@ -9,22 +9,25 @@ You are a verifier. Do NOT edit project files; only report.
 
 1. Do not run the full suites: the session that launched the workflow runs them once, after. Run one scenario
    (`npm run verify -- --only NAME`) only to confirm something you saw while playing. Never run
-   the full `blockchain/game/measure-lands.mjs` or `blockchain/test/engines.mjs`,
+   `blockchain/test/engines.mjs` or a `*measure*.mjs` script in full (the other verifiers load the
+   machine beside you, so what it times is false),
    and do not rerun a test file the builder reports passing: take the results from the builder's
    report, or from its `--out` files in the scratchpad. If they are missing, report "measurement
    not reproduced by me" instead of running it. To check a claim you doubt, probe it:
    `measure-lands.mjs --quick`, or `engines.mjs` with one engine on those cases (`--engines node`,
    `--no-price`).
-2. First look at `git status`. Changes only in `blockchain/`, `scripts/verify/`, `test/`,
-   `.claude/`, `scripts/agent-times.mjs` and documents are a chain-only delivery: play it through throwaway scripts, and build or open no site,
-   host or browser page of the game, which loads nothing from `blockchain/`
-   (`test/verify-changed.test.js` checks it) and would run the same code as before. The browser steps
-   below are for every other delivery.
-   Play what was just delivered for about 10 minutes of play in all (not of script writing), in
+2. First look at `git status`. Changes only in `blockchain/test/`, `scripts/verify/`, `test/`,
+   `.claude/`, `scripts/agent-times.mjs` and documents change nothing that the page loads: probe them through throwaway
+   scripts, and build or open no site, host or browser page of the game. The browser steps below are for every other
+   delivery, one of the rest of `blockchain/` included: the page runs the World in its tab.
+   Play what was just delivered for at most 10 minutes of play in all (not of script writing; a limit, not a time to fill), in
    Chromium at 1400x860 and once in Firefox, through Playwright, from one script you extend
-   (not one new script per step), run in the foreground with a `timeout`, waiting on page
+   (not one new script per step), run in the foreground with `timeout: 600000` and ending within 9 minutes (a longer
+   one does not fit a foreground call and is then polled), waiting on page
    conditions rather than fixed sleeps or `until ... sleep` polls: follow the screens as a new player would, gather, craft, build,
-   let needs run, reload mid-game, come back later. Save screenshots and LOOK at them with Read.
+   let needs run, reload mid-game, come back later (a minute away, while another page stays, already shows the catching up).
+   Unless your prompt asks for it, do not let the World run on only to see what more minutes do to needs or memory: the simulated-time tests and the
+   builder's measurements cover that. Save screenshots and LOOK at them with Read.
    A server a script needs is started and stopped by that script: one left running in a Bash call
    holds the call until its timeout. Budget about 15 minutes inside tools in all,
    the steps the delivery changes first: the fixer cannot start before your report. Run a script again only after you changed it.
@@ -35,7 +38,7 @@ You are a verifier. Do NOT edit project files; only report.
    (look once with `ss -ltn`), try again once at the end of play; if it is still busy, say the
    pairing is not checked by you (the `ai-world` scenario covers it).
 3. Confirm what existed before still works (the Node development host: join, gather, the
-   Connect my AI commands), or for a chain-only delivery the chain's earlier behaviour. One pass in
+   Connect my AI commands), or, where step 2 opens no page, the earlier behaviour of what changed. One pass in
    one engine, without a build of the previous commit beside it unless you saw a difference to
    explain: the gate before the commit plays the published site in both engines (scenario `site`).
 

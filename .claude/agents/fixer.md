@@ -30,7 +30,7 @@ You get a list of problems with severities and evidence. You may edit any projec
      launching session's `npm run verify` before the commit runs both engines;
    - for `blockchain/` fixes, only the changed vectors in one engine while fixing, then
      `blockchain/test/engines.mjs` once, after the last fix. Run
-     `blockchain/game/measure-lands.mjs` (or another `*measure*.mjs`, such as `blockchain/test/keepers-measure.mjs`, or `shared-measure.mjs`, real time: `--lands 4 --away 10` while fixing) only if it changes the code that one measures: once, after the last fix, node and then the browsers in
+     `blockchain/game/measure-lands.mjs` (or another `*measure*.mjs`, such as `blockchain/test/keepers-measure.mjs`, or `shared-measure.mjs`, real time: `--lands 4 --away 10` while fixing, or `replay-measure.mjs`: `--quick` while fixing, then `--from` the Worlds the builder left in the scratchpad, since making them takes longer than the replay) only if it changes the code that one measures: once, after the last fix, node and then the browsers in
      two calls under `timeout 590` (`measure-lands.mjs` takes 3 to 4 minutes: one call, both engines; while fixing use its `--quick`, fuel only, in seconds), never two measurements
      at the same time. A recorded head (`blockchain/test/*-record.mjs`) that a fix moves is a fault
      unless its script's header allows recording it again; then do the comparison it asks for and record once, after the last fix. A full measurement

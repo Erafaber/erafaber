@@ -11,7 +11,7 @@
 import { LIMITS, LIMITS_V2, LIMITS_V5 } from './limits.js';
 import { ENDING, REASON_V2 as REASON } from './codes.js';
 import { PRICES_V2 as P, PRICES_V6 as P6, keyFuel, reachFuel, whoFuel, allowFuel, scanFuel, joinFuel, sliceFuel, sortFuelOf, stringFuel, lookupFuel, moveFuel, listMemory, recordMemory, stringMemory, sendFuel, applyFuel, nameFuel, carryFuel } from './prices.js';
-import { Rec, find, Stop, newArray, readInput, writeResult, quote } from './values.js';
+import { Rec, find, Stop, newArray, reading, copyValue, measureResult, writeResult, quote } from './values.js';
 import { resolve, holds, holdsPrefix, resolveWork, filledChars, startsWith, takes, EMPTY_SET } from './reach.js';
 import { Overlay } from './store.js';
 import { isArray, sliceText, joinParts, charCodeAt, freeze, dict } from './capture.js';
@@ -223,19 +223,19 @@ export class World {
     if (k.length > L2.key) throw fault(REASON.badArgument, what + ': a key is longer than ' + L2.key + ' characters');
   }
 
-  /** A value of the store or of the overlay, read as an input is read; `ours`: written by this run. */
+  /** A value of the store or of the overlay, read as an input is read; `ours`: written by this run. Its fuel and memory are the same whether the box kept what the text reads as (values.js) or reads it now. */
   parse(text, ours) {
     if (!ours && (typeof text !== 'string' || text.length > L2.value)) throw fault(REASON.storeValue, 'a value in the store is not an Era value');
     const first = text.length >> P.inputShift;
     this.charge(first);
     let r;
-    try { r = readInput(text, false); } catch (e) {
+    try { r = reading(text); } catch (e) {
       if (e instanceof Stop) throw fault(REASON.storeValue, 'a value in the store is not an Era value: ' + e.text);
       throw e;
     }
     this.charge(r.fuel - first);
     this.alloc(r.memory);
-    return readInput(text, true).value;
+    return r.kept ? copyValue(r.value) : r.value;
   }
 
   /** read(key): the value, or null when the key is not there. */
@@ -282,13 +282,13 @@ export class World {
     const first = text.length >> P.inputShift;
     if (!pay(first)) return undefined;
     let r;
-    try { r = readInput(text, false); } catch (e) {
+    try { r = reading(text); } catch (e) {
       if (e instanceof Stop) throw fault(REASON.storeValue, 'a value in the store is not an Era value: ' + e.text);
       throw e;
     }
     if (!pay(r.fuel - first)) return undefined;
     this.alloc(r.memory);
-    return readInput(text, true).value;
+    return r.kept ? copyValue(r.value) : r.value;
   }
 
   /** path(grid, ask): a path searched on a grid of the store (paths.js). */
@@ -499,15 +499,14 @@ export class World {
 
   // ---------------------------------------------------------------- calls between programs
 
-  /** A value copied for another program: written as a result is written, read as an input is read. */
+  /** A value copied for another program: it costs being written as a result is and read as an input is, and what comes out is the same (a tree: a list met twice is two), but no text is made. */
   copy(value, limit) {
     let w;
-    try { w = writeResult(value, this.fuel, limit); } catch (e) { if (e instanceof Stop) this.fuel = e.fuelLeft; throw e; }
+    try { w = measureResult(value, this.fuel, limit); } catch (e) { if (e instanceof Stop) this.fuel = e.fuelLeft; throw e; }
     this.fuel = w.fuelLeft;
-    const text = w.text, r = readInput(text, false);
-    this.charge(r.fuel);
-    this.alloc(P.writer + r.memory + text.length);
-    return readInput(text, true).value;
+    this.charge(w.fuel);
+    this.alloc(P.writer + w.memory + w.length);
+    return copyValue(value);
   }
 
   /**

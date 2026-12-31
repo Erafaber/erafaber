@@ -264,6 +264,16 @@ export const KEEPERS = Object.freeze({
   marks: 40, // milestones whose marks a node keeps, the last ones (as far as it goes back): a branch is weighed, and a copy given to the shelf, with them
 });
 
+/**
+ * What the box keeps of the texts of the store it has read (values.js reading()), for the whole process, whatever the nodes and the runs in it. No limit of
+ * a program and nothing of the chain's: a node with other numbers here computes the same World, sooner or later. Each is of all that is kept.
+ */
+export const READINGS = Object.freeze({
+  chars: 524288, // characters of the texts: a block of 24 lands reads some 240,000 at work and 660,000 when all of them build, most of them again and again (game/MEASURE.md)
+  entries: 4096, // texts
+  memory: 8388608, // of the values and their texts, in the box's units of memory (prices.js: one bounds a byte)
+});
+
 /** The numbers of the driver that makes a node live (keeper.js). None of them is the chain's: two nodes with others of them agree all the same. */
 export const LIVE = Object.freeze({
   step: 250, // ms between two looks at the clock

@@ -6,7 +6,9 @@
 //   - the ground of six seeds beside the rules (blockchain/game/rules.js WILD): counts, margins, least distances; the walk grids and ponds beside those worked out from the nodes;
 //   - strangers call setup, ground, seal and main in every block of the making and after it: refused, and no key is another; a claim before the seal refused with its reason, the first after it given a plot;
 //   - participants on three nodes claim, begin, and gather in the wild nearest them and in the crater; a replay, and a node from a snapshot of the middle of the making;
-//   - random play of Worlds that made themselves (Node alone).
+//   - random play of Worlds that made themselves (Node alone);
+//   - a block computed faster (delivery "chain-faster", row 12d; lib/chain-faster.mjs, its probe in lib/chain-faster-probe.mjs): blocks of Worlds of several lands replayed with nothing read before, on what is kept and after it was thrown out, programs that
+//     change what they read, SHA-256 beside node:crypto's, and the genesis that cloud/world.json pins, in Node and, on the files of a built site, in Chromium.
 // Chromium gives the digests Node gives. Firefox is no node of the World (chain-money.mjs).
 import fs from 'node:fs';
 import http from 'node:http';
@@ -15,11 +17,12 @@ import { Worker as NodeWorker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { Report, engineOn } from '../lib/check.mjs';
 import { launch } from '../lib/chain-chromium.mjs';
+import { faster } from '../lib/chain-faster.mjs';
 import { terrainInputs } from '../lib/chain-terrain-input.mjs';
 import { playChecks, terrainChecks } from '../lib/chain-terrain-checks.mjs';
 
 export const name = 'chain-terrain';
-export const description = 'A World that makes itself from its genesis (blockchain, row 12c1: chain v8): chains of two authors come to the same World with no order at all, sealed at the blocks the documents say; the ground of six seeds beside the game\'s counts, margins and least distances, the walk grids beside those worked out from the nodes; strangers\' orders to make it refused in every block, no key changed; a claim refused before the seal, taken after it; participants gather in the wild and in the crater; another seed, another genesis and ground; a replay, a node from the middle of the making; random play; the same digests in Node and Chromium';
+export const description = 'A World that makes itself from its genesis (blockchain, row 12c1: chain v8): chains of two authors come to the same World with no order at all, sealed at the blocks the documents say; the ground of six seeds beside the game\'s counts, margins and least distances, the walk grids beside those worked out from the nodes; strangers\' orders to make it refused in every block, no key changed; a claim refused before the seal, taken after it; participants gather in the wild and in the crater; another seed, another genesis and ground; a replay, a node from the middle of the making; random play; the same digests in Node and Chromium. And a block computed faster (row 12d): the blocks of Worlds of several lands give their writer\'s heads whether the texts of the store were read before, or not, or thrown out since; programs that change what they read; SHA-256 beside node:crypto\'s; the genesis cloud/world.json pins; in Node and in Chromium on a built site\'s own files';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BOX = path.resolve(HERE, '../../../blockchain');
@@ -113,7 +116,7 @@ export async function run(ctx) {
   // Chromium's workers beside Node's threads: nothing here measures time
   const chromium = ctx?.browser === false ? 'skipped (--no-browser)' : !engineOn('chromium') ? 'not run (--engine)' : null;
   const other = chromium === null ? inChromium(inputs) : null;
-  const plays = PLAYS.map((list) => inThread({ plays: list }));
+  const plays = PLAYS.map((list) => inThread({ plays: list })), fast = new Report(), block = faster(fast, { chromium: chromium === null });
   const node = joined(await Promise.all(SHARES.map((parts) => inThread({ parts, inputs }))));
 
   if (node.error) r.ok('Node: the threads ran to the end', false, node.error);
@@ -132,6 +135,7 @@ export async function run(ctx) {
       r.equal('Chromium: no page errors; files asked for that are not the chain\'s, its tests\' or the lands\' (none of the game)', [c.pageErrors, c.refused], [[], []]);
     }
   }
+  await block; r.checks.push(...fast.checks); Object.assign(r.metrics, fast.metrics);
   r.metric('seconds', Math.round((performance.now() - t0) / 1000));
   return r.result();
 }

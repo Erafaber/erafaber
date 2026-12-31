@@ -4,10 +4,10 @@
 // sorted by UTF-16 code unit and its values, in two arrays). No host object crosses the wall: the
 // input is text read by the box's own reader, and the result is text written by its own writer.
 
-import { LIMITS } from './limits.js';
+import { LIMITS, READINGS } from './limits.js';
 import { ENDING, REASON } from './codes.js';
 import { PRICES, sortFuel, listMemory, recordMemory, stringMemory } from './prices.js';
-import { charCodeAt, sliceText, joinParts, fromCharCode, isArray, copyArray, ArrayOf, Bytes, textOfBytes, decodeBytes, subBytes } from './capture.js';
+import { charCodeAt, sliceText, joinParts, fromCharCode, isArray, copyArray, ArrayOf, Bytes, textOfBytes, decodeBytes, subBytes, MapOf, mapGet, mapSet, mapSize } from './capture.js';
 
 const MAX = 9007199254740991;
 
@@ -40,10 +40,11 @@ export class Rec {
 export function find(keys, key) {
   let lo = 0, hi = keys.length;
   while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if (keys[mid] < key) lo = mid + 1; else hi = mid;
+    const mid = (lo + hi) >>> 1, k = keys[mid];
+    if (k === key) return mid; // (asked first: two strings are told equal sooner than they are put in order)
+    if (k < key) lo = mid + 1; else hi = mid;
   }
-  return lo < keys.length && keys[lo] === key ? lo : -1 - lo;
+  return -1 - lo;
 }
 
 /** How a run stops early: an ending, its reason, the reader's text. */
@@ -59,8 +60,9 @@ export class Stop {
  * rule: not valid, nested deeper than LIMITS.nesting, a number that is not an integer in range, a
  * key twice in one record. The text is already known to be within LIMITS.input.
  * With build false nothing is kept (value is undefined) but every rule is checked and the fuel
- * and memory are the same: the box reads once to check and to count, and builds the values only
- * if they fit the budget, so the host never holds more than the budget allows.
+ * and memory are the same: the box reads an input once to check and to count, and builds the values only
+ * if they fit the budget, so the host never holds more than the budget allows. (A value of the store, whose
+ * text is at most LIMITS_V2.value characters, is built at once: reading().)
  */
 export function readInput(text, build) {
   const n = text.length;
@@ -235,6 +237,68 @@ function sortRecord(keys, vals) {
   return new Rec(k, v);
 }
 
+// ---------------------------------------------------------------- what was read, kept
+//
+// The programs of a World read the same texts of the store again and again: a value that has not
+// changed since the last block, or that several of them read. What a text reads as (its value, and the
+// fuel and the memory its reading costs) is a function of the text alone, so it is kept by the text,
+// for the whole process, and a text that is found is not read again. A run never gets what is kept:
+// values change in place (a field set, an element pushed), so each reading hands out copyValue() of
+// it, made only once its memory is paid for. A caller charges what the reading says, so nothing a
+// program or a node can see tells a text found from one read now. (Both are sums by the one list of
+// prices that reading has in every version of Era: a version that reads at other prices has to keep its
+// own apart, CONTRACT.md, "Row 12d".) A text read now is read once: its
+// value is built before the run has paid for it, at most some 3 MB for the longest text there may
+// be, of which there is one at a time.
+//
+// BOUNDED (limits.js READINGS): by the characters of the texts, by their number, and by the memory
+// the box would charge for the values, which bounds their bytes whatever their shape. The kept texts
+// are in two halves: a text goes into the young one, and so does one found in the old one; when
+// the young one is full it becomes the old one, and what the old one held is let go. So what is read
+// often stays, nothing is searched for something to throw out, and a program that reads thousands of
+// texts pays for each what it paid before.
+//
+// Only lists, records and strings are kept. A number or a word is read as fast as it is found, and an
+// engine may give a text of digits a place in a Map that anybody can foresee.
+
+let young = new MapOf(), old = new MapOf(), youngChars = 0, youngMemory = 0, oldChars = 0, oldMemory = 0;
+
+/** What the text of a value of the store reads as: {value, fuel, memory, kept}, or the Stop readInput throws. Of a kept one the caller takes copyValue(value) and never changes the value itself. */
+export function reading(text) {
+  let r = mapGet(young, text);
+  if (r !== undefined) return r;
+  r = mapGet(old, text);
+  if (r === undefined) {
+    const c = text.length > 0 ? charCodeAt(text, 0) : 0, now = readInput(text, true);
+    r = { value: now.value, fuel: now.fuel, memory: now.memory, kept: c === 34 || c === 91 || c === 123 };
+    if (!r.kept) return r;
+  }
+  const chars = text.length, memory = r.memory + 2 * chars;
+  if (chars > READINGS.chars / 2 || memory > READINGS.memory / 2) { r.kept = false; return r; }
+  if (youngChars + chars > READINGS.chars / 2 || youngMemory + memory > READINGS.memory / 2 || mapSize(young) >= READINGS.entries / 2) {
+    old = young; oldChars = youngChars; oldMemory = youngMemory;
+    young = new MapOf(); youngChars = 0; youngMemory = 0;
+  }
+  mapSet(young, text, r);
+  youngChars += chars; youngMemory += memory;
+  return r;
+}
+/** What is kept now, {chars, entries, memory}, a text in both halves counted twice (for tests and measurements). */
+export const readingsKept = () => ({ chars: youngChars + oldChars, entries: mapSize(young) + mapSize(old), memory: youngMemory + oldMemory });
+/** Lets everything kept go (for tests and measurements: nothing but the time of the next readings changes). */
+export function forgetReadings() { young = new MapOf(); old = new MapOf(); youngChars = 0; youngMemory = 0; oldChars = 0; oldMemory = 0; }
+
+/** A value of its own, down to the last list: every list and record new, with their arrays (a new field moves the keys in place); strings and numbers never change. */
+export function copyValue(v) {
+  if (v === null || typeof v !== 'object') return v;
+  return v instanceof Rec ? new Rec(copyArray(v.k), copyItems(v.v)) : copyItems(v);
+}
+function copyItems(list) {
+  const l = copyArray(list), n = l.length;
+  for (let i = 0; i < n; i++) { const x = l[i]; if (typeof x === 'object' && x !== null) l[i] = copyValue(x); }
+  return l;
+}
+
 // ---------------------------------------------------------------- the result writer
 //
 // The writer makes no host string while it writes: it writes ASCII bytes into one buffer of the
@@ -345,9 +409,62 @@ export function writeResult(value, fuelLeft, limit = LIMITS.result) {
   return { text: at <= TEXT_BLOCK ? textOfBytes(bytes) : decodeBytes(bytes), fuelLeft: fuel };
 }
 
+/**
+ * What writing a value as writeResult does and reading that text back as readInput does would cost, without making the text: {length,
+ * fuelLeft, fuel, memory}, length: the characters of the text; fuelLeft: after the writing; fuel and memory: of the reading. It charges and
+ * stops exactly as writeResult does, at the same points. For a value passed from one program to another (state.js copy), which
+ * is then copyValue() of it.
+ */
+export function measureResult(value, fuelLeft, limit) {
+  let fuel = fuelLeft, at = 0, values = 0, sort = 0, memory = 0;
+  const stop = (ending, reason, text) => { const s = new Stop(ending, reason, text); s.fuelLeft = ending === ENDING.outOfFuel ? 0 : fuel; throw s; };
+  const charge = (units) => { if (units > fuel) stop(ENDING.outOfFuel, REASON.none, 'out of fuel while writing the result'); fuel -= units; };
+  const room = (length) => { at += length; if (at > limit) stop(ENDING.fault, REASON.resultTooLarge, 'the result is longer than ' + limit + ' characters'); };
+  const SHIFT = PRICES.outputShift;
+  const measure = (s) => {
+    const first = (s.length + 2) >> SHIFT;
+    charge(first);
+    const length = writtenLength(s);
+    charge((length >> SHIFT) - first);
+    memory += stringMemory(s.length);
+    return length;
+  };
+  function write(v, depth) {
+    charge(PRICES.outputValue);
+    values++;
+    if (v === null || v === true) { room(4); return; }
+    if (v === false) { room(5); return; }
+    if (typeof v === 'number') { const n = ('' + v).length; charge(n >> SHIFT); room(n); return; }
+    if (typeof v === 'string') { room(measure(v)); return; }
+    if (depth >= LIMITS.nesting) stop(ENDING.fault, REASON.resultTooDeep, 'the result is nested deeper than ' + LIMITS.nesting + ' levels');
+    if (isArray(v)) {
+      room(1);
+      for (let i = 0; i < v.length; i++) { if (i) room(1); write(v[i], depth + 1); }
+      room(1);
+      memory += listMemory(v.length);
+      return;
+    }
+    const k = v.k, vals = v.v, n = k.length;
+    let chars = 0;
+    room(1);
+    for (let i = 0; i < n; i++) {
+      room(measure(k[i]) + (i ? 2 : 1));
+      chars += k[i].length;
+      write(vals[i], depth + 1);
+    }
+    room(1);
+    sort += sortFuel(n, chars);
+    memory += recordMemory(n);
+  }
+  write(value, 0);
+  return { length: at, fuelLeft: fuel, fuel: values * PRICES.inputValue + (at >> PRICES.inputShift) + sort, memory };
+}
+
 /** The text of a string as the writer writes it (quoted, ASCII only): how a key enters a digest. */
 export function quote(s) {
-  const n = s.length, b = new Bytes(writtenLength(s));
+  const n = s.length, written = writtenLength(s);
+  if (written === n + 2) return '"' + s + '"'; // nothing to escape: nearly every key and every hash
+  const b = new Bytes(written);
   let at = 0;
   b[at++] = 34;
   for (let i = 0; i < n; i++) {

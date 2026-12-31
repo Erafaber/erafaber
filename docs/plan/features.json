@@ -57,6 +57,7 @@
     { "id": "chain-records", "title": "The chain stands without the game; its numbers have their home in blockchain/game and its tests, tools and scenarios compare with results recorded from the game (blockchain/CONTRACT.md, row 12c6a)", "dependsOn": ["chain-world"], "passes": true },
     { "id": "chain-site", "title": "The site, the development host, the Worker and the helper on the new chain; the old game only by name, for the scenarios that play it (blockchain/CONTRACT.md, row 12c6b)", "dependsOn": ["chain-records"], "passes": true },
     { "id": "chain-scenarios", "title": "Every scenario of the game plays the new World, check by check, in Chromium (blockchain/CONTRACT.md, row 12c6c)", "dependsOn": ["chain-site"], "passes": true },
-    { "id": "chain-move", "title": "The game has moved onto the chain; today's rules and chain are deleted, and the documents speak of what is (blockchain/CONTRACT.md, row 12c6d)", "dependsOn": ["chain-scenarios"], "passes": true }
+    { "id": "chain-move", "title": "The game has moved onto the chain; today's rules and chain are deleted, and the documents speak of what is (blockchain/CONTRACT.md, row 12c6d)", "dependsOn": ["chain-scenarios"], "passes": true },
+    { "id": "chain-faster", "title": "Blockchain: a block computed faster, the same World; what a stored text reads as is kept, each run with a copy of its own, and the box's SHA-256 does less work for the same digest (blockchain/CONTRACT.md, row 12d)", "dependsOn": ["chain-move"], "passes": true }
   ]
 }
